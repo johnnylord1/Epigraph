@@ -558,20 +558,23 @@ async fn run_shutdown_command(arguments: Vec<std::ffi::OsString>) -> anyhow::Res
 }
 
 fn run_autostart_command(arguments: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
-    let [action] = arguments.as_slice() else {
-        bail!("autostart requires exactly one action: install, remove, or status");
-    };
+    const USAGE: &str = "autostart requires an action: install, remove, status, reconcile, or preference status|set on|set off";
+    let arguments: Vec<String> = arguments
+        .iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let executable = std::env::current_exe()
         .context("failed to resolve Epigraph Core executable")?
         .canonicalize()
         .context("failed to canonicalize Epigraph Core executable")?;
-    match action.to_string_lossy().as_ref() {
-        "install" => super::autostart::install(&executable),
-        "remove" => {
+    match arguments.as_slice() {
+        ["install"] => super::autostart::install(&executable),
+        ["remove"] => {
             super::autostart::remove(&executable)?;
             Ok(())
         }
-        "status" => {
+        ["status"] => {
             println!(
                 "{}",
                 if super::autostart::is_registered(&executable)? {
@@ -582,7 +585,31 @@ fn run_autostart_command(arguments: Vec<std::ffi::OsString>) -> anyhow::Result<(
             );
             Ok(())
         }
-        other => bail!("unsupported autostart action '{other}'"),
+        ["reconcile"] => {
+            let data_dir = SyncdConfig::from_env().data_dir;
+            let registered = super::autostart::reconcile(&executable, &data_dir)?;
+            println!("{}", if registered { "registered" } else { "not-registered" });
+            Ok(())
+        }
+        ["preference", "status"] => {
+            let data_dir = SyncdConfig::from_env().data_dir;
+            println!(
+                "{}",
+                if super::autostart::keep_reachable(&data_dir) {
+                    "on"
+                } else {
+                    "off"
+                }
+            );
+            Ok(())
+        }
+        ["preference", "set", value @ ("on" | "off")] => {
+            let data_dir = SyncdConfig::from_env().data_dir;
+            super::autostart::write_keep_reachable(&data_dir, *value == "on")?;
+            super::autostart::reconcile(&executable, &data_dir)?;
+            Ok(())
+        }
+        _ => bail!("{USAGE}"),
     }
 }
 

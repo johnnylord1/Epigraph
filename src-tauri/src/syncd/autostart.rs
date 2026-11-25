@@ -1,10 +1,12 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context};
+use serde::{Deserialize, Serialize};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "Epigraph Core";
 const LEGACY_RUN_VALUE: &str = "Aethon Core";
+const PREFERENCE_FILE: &str = "autostart-preference.json";
 
 pub fn install(executable: &Path) -> anyhow::Result<()> {
     #[cfg(not(windows))]
@@ -44,6 +46,12 @@ pub fn install(executable: &Path) -> anyhow::Result<()> {
 }
 
 pub fn remove(executable: &Path) -> anyhow::Result<bool> {
+    remove_inner(executable, false)
+}
+
+/// `tolerate_foreign` leaves a canonical entry that targets another install in place
+/// instead of failing, so reconcile never clobbers a different Epigraph Core.
+fn remove_inner(executable: &Path, tolerate_foreign: bool) -> anyhow::Result<bool> {
     #[cfg(not(windows))]
     {
         let _ = executable;
@@ -67,12 +75,13 @@ pub fn remove(executable: &Path) -> anyhow::Result<bool> {
         let mut removed = false;
         match key.get_value::<String, _>(RUN_VALUE) {
             Ok(existing) => {
-                if !registered_command_targets(&existing, executable) {
+                if registered_command_targets(&existing, executable) {
+                    key.delete_value(RUN_VALUE)
+                        .context("failed to remove Epigraph Core autostart registration")?;
+                    removed = true;
+                } else if !tolerate_foreign {
                     bail!("refusing to remove Epigraph Core autostart because it targets another executable");
                 }
-                key.delete_value(RUN_VALUE)
-                    .context("failed to remove Epigraph Core autostart registration")?;
-                removed = true;
             }
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => {
@@ -127,6 +136,58 @@ pub fn is_registered(executable: &Path) -> anyhow::Result<bool> {
             })
             .unwrap_or(false);
         Ok(canonical || legacy)
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct AutostartPreference {
+    keep_reachable: bool,
+}
+
+/// Opt-in preference: keep Epigraph Core registered for login. A missing or unreadable
+/// file means off, so a damaged preference never silently enables autostart.
+pub fn keep_reachable(data_dir: &Path) -> bool {
+    std::fs::read(data_dir.join(PREFERENCE_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<AutostartPreference>(&bytes).ok())
+        .is_some_and(|preference| preference.keep_reachable)
+}
+
+pub fn write_keep_reachable(data_dir: &Path, enabled: bool) -> anyhow::Result<()> {
+    std::fs::create_dir_all(data_dir).context("failed to create Epigraph Core data directory")?;
+    let body = serde_json::to_vec_pretty(&AutostartPreference {
+        keep_reachable: enabled,
+    })
+    .context("failed to encode autostart preference")?;
+    let path: PathBuf = data_dir.join(PREFERENCE_FILE);
+    let temp = data_dir.join(format!("{PREFERENCE_FILE}.tmp"));
+    if let Err(error) = write_then_replace(&temp, &path, &body) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error).context("failed to save autostart preference");
+    }
+    Ok(())
+}
+
+fn write_then_replace(temp: &Path, path: &Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(temp)?;
+    file.write_all(body)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(temp, path)
+}
+
+/// Make the Run entry match the preference. Idempotent. Only this install's canonical
+/// entry and the legacy Aethon entry are touched; another install's entry is left alone
+/// when the preference is off. Returns whether autostart is kept after reconciling.
+pub fn reconcile(executable: &Path, data_dir: &Path) -> anyhow::Result<bool> {
+    if keep_reachable(data_dir) {
+        install(executable)?;
+        Ok(true)
+    } else {
+        remove_inner(executable, true)?;
+        Ok(false)
     }
 }
 
@@ -237,6 +298,40 @@ mod tests {
             r#""D:\Other\Aethon\aethon-syncd.exe" serve --lan"#,
             &legacy
         ));
+    }
+
+    fn temp_data_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "epigraph-autostart-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn keep_reachable_defaults_to_off_and_round_trips_atomically() {
+        let dir = temp_data_dir("roundtrip");
+        assert!(!keep_reachable(&dir));
+        write_keep_reachable(&dir, true).unwrap();
+        assert!(keep_reachable(&dir));
+        write_keep_reachable(&dir, false).unwrap();
+        assert!(!keep_reachable(&dir));
+        assert!(!dir.join("autostart-preference.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_or_unrecognized_preference_reads_as_off() {
+        let dir = temp_data_dir("corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(PREFERENCE_FILE), b"{not json").unwrap();
+        assert!(!keep_reachable(&dir));
+        std::fs::write(dir.join(PREFERENCE_FILE), br#"{"future_field": 1}"#).unwrap();
+        assert!(!keep_reachable(&dir));
+        std::fs::write(dir.join(PREFERENCE_FILE), br#"{"keep_reachable": true}"#).unwrap();
+        assert!(keep_reachable(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

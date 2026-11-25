@@ -87,6 +87,16 @@ impl DevicePresence {
         self.inner.lock().unwrap().local_stream_opens
     }
 
+    /// Whether a paired device has an event stream open right now.
+    pub fn has_open_device_stream(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .devices
+            .values()
+            .any(|presence| presence.open_streams > 0)
+    }
+
     /// Claim the single watch that stops the Core once devices leave. False when one already runs.
     pub fn arm_exit_when_devices_leave(&self) -> bool {
         !self.exit_when_devices_leave.swap(true, Ordering::SeqCst)

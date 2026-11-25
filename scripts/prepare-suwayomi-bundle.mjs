@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -193,9 +194,46 @@ export async function ensureWindowsSuwayomiBundle({
     if (!await hasCompleteWindowsBundle(bundleRoot, artifact.requiredFiles)) {
       throw new Error("Suwayomi bundle did not match the certified runtime and Java hashes");
     }
+    await ensureSuwayomiLauncher(bundleRoot);
     return { status: "staged", copiedFiles };
   } finally {
     if (temporaryRoot) await fsp.rm(temporaryRoot, { recursive: true, force: true });
+  }
+}
+
+async function ensureSuwayomiLauncher(bundleRoot) {
+  const javaw = path.join(bundleRoot, "jre", "bin", "javaw.exe");
+  const launcher = path.join(bundleRoot, "jre", "bin", "epigraph-suwayomi.exe");
+  if (!await isNonEmptyFile(javaw)) {
+    return;
+  }
+  await fsp.copyFile(javaw, launcher);
+  const psScript = `
+$bytes = [System.IO.File]::ReadAllBytes($env:EPIGRAPH_LAUNCHER_PATH)
+$old = [System.Text.Encoding]::Unicode.GetBytes("OpenJDK Platform binary")
+$newText = "Epigraph Suwayomi"
+if ($newText.Length -gt 23) { $newText = $newText.Substring(0, 23) }
+$new = [System.Text.Encoding]::Unicode.GetBytes($newText.PadRight(23, [char]0))
+$idx = -1
+for ($i = 0; $i -le $bytes.Length - $old.Length; $i++) {
+  $match = $true
+  for ($j = 0; $j -lt $old.Length; $j++) {
+    if ($bytes[$i + $j] -ne $old[$j]) { $match = $false; break }
+  }
+  if ($match) { $idx = $i; break }
+}
+if ($idx -ge 0) {
+  [Array]::Copy($new, 0, $bytes, $idx, $old.Length)
+  [System.IO.File]::WriteAllBytes($env:EPIGRAPH_LAUNCHER_PATH, $bytes)
+}
+`;
+  try {
+    execFileSync("powershell.exe", ["-NoProfile", "-Command", psScript], {
+      env: { ...process.env, EPIGRAPH_LAUNCHER_PATH: launcher },
+      stdio: "pipe",
+    });
+  } catch {
+    // Launcher copy still works with the default description if resource patching fails.
   }
 }
 

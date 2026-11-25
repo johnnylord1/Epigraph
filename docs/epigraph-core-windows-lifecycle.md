@@ -2,19 +2,23 @@
 
 The Windows Core is a current-user daemon. Quitting the Epigraph desktop stops the persistent Core and its Suwayomi unless a paired device is connected:
 
-- Quit sends the authenticated shutdown below with `unlessDevicesConnected`. A device is a paired client with an open `/v1/events` stream or a request in the last 120 seconds; the desktop's own local-authority token never counts.
-- With a device connected, the Core declines (`200`, `keptForDevices: true`) and keeps serving it. It stops itself (`DevicesDisconnected`) once no device has been connected for 5 minutes, checked every 30 seconds. A desktop that opens the app again (a new local-authority event stream) ends that watch, and its next Quit decides again.
+The Core's sign-in autostart is opt-in. The preference lives in `autostart-preference.json` in the Core data directory (`keep_reachable`, default `false`, written atomically). With the preference off, Quit stops the persistent Core and its Suwayomi even when devices are connected; this replaces the earlier behaviour of always keeping an attached Core for devices.
+
+- Quit sends the authenticated shutdown below. With the preference on, it sends `unlessDevicesConnected`; with it off, it stops unconditionally. A device is a paired client with an open `/v1/events` stream or a request in the last 120 seconds; the desktop's own local-authority token never counts.
+- With the preference on and a device connected, the Core declines (`200`, `keptForDevices: true`) and keeps serving it. It stops itself (`DevicesDisconnected`) once no device has been connected for 5 minutes, checked every 30 seconds. A desktop that opens the app again (a new local-authority event stream) ends that watch, and its next Quit decides again.
 - With no device connected, the Core stops as for any other shutdown. Accepting a shutdown ends open event streams, so the server's graceful shutdown does not wait on them.
-- A Core the desktop launched without a sign-in autostart (`Epigraph Core` in `HKCU\...\Run`) is owned by the desktop and contained in a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Quit waits 8 seconds for the graceful stop, then ends whatever is left of the tree, including the Suwayomi Java it started. The same job ends the tree if the desktop crashes or is ended from Task Manager. When the Core is kept for devices, Quit clears kill-on-close and releases the job instead.
-- A Core registered to start at sign-in, or found already running, is only attached. Quit asks it to stop the same way but never kills it, and a failed request only detaches.
+- A Core the desktop launched itself is owned by the desktop and contained in a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Quit waits 8 seconds for the graceful stop and then waits for the Core's exit (matched by PID and process identity), and only then ends whatever is left of the tree, including the Suwayomi Java it started. The same job ends the tree if the desktop crashes or is ended from Task Manager. When the Core is kept for devices, Quit clears kill-on-close and releases the job instead.
+- A Core found already running, or registered to start at sign-in, is only attached. Quit asks it to stop the same way (following the preference above) and never kills it. After a successful request the desktop waits for the exit as above; a failed request only detaches.
 
 Updates, uninstall and restarts still stop the Core with devices connected. When the registration cannot be read, the desktop treats the Core as attached. Phase-gate (ephemeral) Cores always end with their desktop and are contained the same way.
 
 ## Commands
 
-- `epigraph-syncd.exe serve --lan` starts the persistent LAN Core.
+- `epigraph-syncd.exe serve --lan` starts the persistent LAN Core. The desktop launches it; the installer no longer starts it.
 - `epigraph-syncd.exe shutdown --reason <manual|restart|pre-update|uninstall>` performs an authenticated shutdown and waits for the process to exit.
-- `epigraph-syncd.exe autostart install|remove|status` manages only `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Epigraph Core`.
+- `epigraph-syncd.exe autostart install|remove|status` manages only `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Epigraph Core`. `install` writes the canonical value and removes a legacy `Aethon Core` entry that targets `aethon-syncd.exe`; `remove` refuses a foreign target.
+- `epigraph-syncd.exe autostart reconcile` is idempotent and makes the Run entry match the preference: installs it when `keep_reachable` is on, otherwise removes it. It returns the resulting state.
+- `epigraph-syncd.exe preference status` prints the current preference. `epigraph-syncd.exe preference set on|off` writes the preference atomically and then runs `reconcile`, so the Run entry follows the setting at once.
 
 The shutdown client reads `runtime.json`, pins its TLS certificate fingerprint, verifies the discovery descriptor's `serverId`, obtains a loopback-only local-authority token, submits the expected PID, and waits for both the manifest and process to disappear. The server stops mDNS, drains Axum with a bounded grace period, and closes SQLite before releasing the runtime manifest and process lock.
 
@@ -22,7 +26,7 @@ No command deletes the Core database, certificates, paired-device state, importe
 
 ## Installer behavior
 
-`src-tauri/windows/epigraph-core-hooks.nsh` is configured as the Tauri NSIS installer hook file. Pre-update and pre-uninstall stop the identified Core and Epigraph-owned Suwayomi processes before installed binaries are changed. Failure aborts before file replacement or removal. Post-install registers current-user autostart and starts the Core; an autostart registration failure is logged but does not roll back an otherwise valid installation.
+`src-tauri/windows/epigraph-core-hooks.nsh` is configured as the Tauri NSIS installer hook file. Pre-update and pre-uninstall stop the identified Core and Epigraph-owned Suwayomi processes before installed binaries are changed. Failure aborts before file replacement or removal. Post-install runs `autostart reconcile`, so the Run entry matches the existing preference (a fresh install defaults to no autostart and writes no entry). It no longer starts the Core. A reconcile failure is logged but does not roll back an otherwise valid installation.
 
 The release gate is:
 
@@ -37,7 +41,11 @@ The sidecar preparation step builds the release binary, verifies it is not a pla
 
 At startup, Core can attach lifecycle metadata for an already-running Suwayomi whose `server.owner.json`, loopback endpoint, PID, Java executable, and exact `rootDir` argument agree. During update/uninstall it stops only such validated owned processes.
 
-The persistent Core now starts or reattaches the main owned Suwayomi profile without a Tauri `AppHandle`. The shared Rust supervisor resolves the managed or bundled JAR relative to `epigraph-syncd.exe`, prefers `javaw.exe`, applies `CREATE_NO_WINDOW`, reuses the existing `server.owner.json` identity contract, and coordinates with the desktop through `server.spawn.lock`. Readiness requires the exact rootDir process and the expected loopback listener; a foreign process or occupied port is reported but never terminated.
+The persistent Core now starts or reattaches the main owned Suwayomi profile without a Tauri `AppHandle`. The shared Rust supervisor resolves the managed or bundled JAR relative to `epigraph-syncd.exe`, prefers `epigraph-suwayomi.exe` (falling back to `javaw.exe`), applies `CREATE_NO_WINDOW`, reuses the existing `server.owner.json` identity contract, and coordinates with the desktop through `server.spawn.lock`. Readiness requires the exact rootDir process and the expected loopback listener; a foreign process or occupied port is reported but never terminated.
+
+When `keep_reachable` is enabled and no desktop local-authority stream is attached, the Core manages Suwayomi on demand: it stops the owned Suwayomi after 15 minutes without Suwayomi-backed requests or open paired-device event streams, pre-warms it on paired-device `/v1/events` opens or authenticated device requests, and coalesces cold-start wakes up to 45 seconds before returning the existing retryable 503 if unavailable.
+
+Headless Core (`serve --lan` without the desktop log-drain marker) writes its own bounded, rotated `syncd-sidecar.log` (8 MiB cap, rotating to `.log.1`) in the Core data directory.
 
 Headless startup is deliberately limited to an existing managed profile. A directory with managed evidence (`server.conf`, H2 data, extensions, or an owner manifest) may be recovered after login; an absent profile is not created. Remote and shared Suwayomi endpoints remain external dependencies and are never started, restarted, or stopped by this supervisor. Persistent startup runs in the background so Core pairing and non-Suwayomi domains remain available while Suwayomi becomes ready.
 
