@@ -12,6 +12,18 @@ The Core's sign-in autostart is opt-in. The preference lives in `autostart-prefe
 
 Updates, uninstall and restarts still stop the Core with devices connected. When the registration cannot be read, the desktop treats the Core as attached. Phase-gate (ephemeral) Cores always end with their desktop and are contained the same way.
 
+## Process names
+
+Each Epigraph process has its own name in Task Manager:
+
+| Process | Executable | Shown as |
+| --- | --- | --- |
+| Desktop app | `epigraph.exe` | Epigraph |
+| Core (sync, pairing, comics bridge) | `epigraph-syncd.exe` | Epigraph Core |
+| Comics server (Suwayomi on the bundled Java) | `jre/bin/epigraph-suwayomi.exe` | Epigraph Suwayomi |
+
+`scripts/prepare-suwayomi-bundle.mjs` makes `epigraph-suwayomi.exe` from the bundled `javaw.exe`. Editing its description invalidates the JDK's Authenticode signature, so the script removes that signature, and the launcher is unsigned like the other Epigraph executables. If the script cannot make it, the bundle ships without it and Epigraph starts `javaw.exe` as before. Process ownership checks accept both names; the `rootDir` argument still decides which Suwayomi belongs to Epigraph.
+
 ## Commands
 
 - `epigraph-syncd.exe serve --lan` starts the persistent LAN Core. The desktop launches it; the installer no longer starts it.
@@ -41,9 +53,28 @@ The sidecar preparation step builds the release binary, verifies it is not a pla
 
 At startup, Core can attach lifecycle metadata for an already-running Suwayomi whose `server.owner.json`, loopback endpoint, PID, Java executable, and exact `rootDir` argument agree. During update/uninstall it stops only such validated owned processes.
 
-The persistent Core now starts or reattaches the main owned Suwayomi profile without a Tauri `AppHandle`. The shared Rust supervisor resolves the managed or bundled JAR relative to `epigraph-syncd.exe`, prefers `epigraph-suwayomi.exe` (falling back to `javaw.exe`), applies `CREATE_NO_WINDOW`, reuses the existing `server.owner.json` identity contract, and coordinates with the desktop through `server.spawn.lock`. Readiness requires the exact rootDir process and the expected loopback listener; a foreign process or occupied port is reported but never terminated.
+The persistent Core now starts or reattaches the main owned Suwayomi profile without a Tauri `AppHandle`. The shared Rust supervisor resolves the managed or bundled JAR relative to `epigraph-syncd.exe`, prefers the bundled `epigraph-suwayomi.exe` launcher (falling back to `javaw.exe`), applies `CREATE_NO_WINDOW`, reuses the existing `server.owner.json` identity contract, and coordinates with the desktop through `server.spawn.lock`. Readiness requires the exact rootDir process and the expected loopback listener; a foreign process or occupied port is reported but never terminated.
 
-When `keep_reachable` is enabled and no desktop local-authority stream is attached, the Core manages Suwayomi on demand: it stops the owned Suwayomi after 15 minutes without Suwayomi-backed requests or open paired-device event streams, pre-warms it on paired-device `/v1/events` opens or authenticated device requests, and coalesces cold-start wakes up to 45 seconds before returning the existing retryable 503 if unavailable.
+### Suwayomi on demand
+
+With `keep_reachable` off, the Core runs only while the desktop does, and it keeps the main Suwayomi supervised for that whole time.
+
+With `keep_reachable` on, the Core can outlive the desktop, so it runs the main Suwayomi only while something needs it:
+
+- an open desktop. The desktop holds a shared lock on `desktop-open.lock` in the Core data directory for as long as its process runs. Windows releases the lock when the process exits, crash included. If the lease cannot be read, the desktop counts as open.
+- a paired device with an open `/v1/events` stream.
+- a `/v1/suwayomi/` request in the last 15 minutes.
+
+When none of these has held for 15 minutes, the Core stops the Suwayomi it owns. It skips the stop while a `/v1/suwayomi/` request is being served or a start is under way. It also skips it during runtime maintenance (update, restore), because it needs the same shared maintenance lease.
+
+A paired device's `/v1/suwayomi/` request, authorized for `comics:profile:main`, starts Suwayomi again:
+
+- Requests that arrive together share one start, and each waits up to 25 seconds for it.
+- A route that still cannot reach Suwayomi answers with its existing retryable 503. The start keeps going, so the device's retry succeeds.
+- A request also holds off the idle stop until its answer is sent.
+- Internal Core work (mirrors, projections, catalog refresh) never starts Suwayomi by itself.
+
+The device protocol is unchanged.
 
 Headless Core (`serve --lan` without the desktop log-drain marker) writes its own bounded, rotated `syncd-sidecar.log` (8 MiB cap, rotating to `.log.1`) in the Core data directory.
 

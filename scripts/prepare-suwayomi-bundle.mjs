@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -147,6 +146,7 @@ export async function ensureWindowsSuwayomiBundle({
 } = {}) {
   if (!bundleRoot) throw new Error("bundleRoot is required");
   if (await hasCompleteWindowsBundle(bundleRoot, artifact.requiredFiles)) {
+    await ensureSuwayomiLauncher(bundleRoot);
     return { status: "present", copiedFiles: 0 };
   }
 
@@ -201,39 +201,97 @@ export async function ensureWindowsSuwayomiBundle({
   }
 }
 
-async function ensureSuwayomiLauncher(bundleRoot) {
+const JAVAW_DESCRIPTION = "OpenJDK Platform binary";
+const LAUNCHER_DESCRIPTION = "Epigraph Suwayomi";
+const PE32_PLUS_MAGIC = 0x20b;
+const SECURITY_DIRECTORY_INDEX = 4;
+
+export class LauncherInputError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "LauncherInputError";
+  }
+}
+
+function findAllOccurrences(buffer, needle) {
+  const positions = [];
+  for (let index = buffer.indexOf(needle); index !== -1; index = buffer.indexOf(needle, index + 1)) {
+    positions.push(index);
+  }
+  return positions;
+}
+
+// Produces an unsigned copy of a PE32+ javaw.exe with its FileDescription renamed.
+// Editing the image invalidates its Authenticode signature, so the signature
+// (the certificate table at the end of the file) is removed entirely.
+export function patchLauncherImage(input) {
+  const fail = (reason) => {
+    throw new LauncherInputError(reason);
+  };
+  if (input.length < 0x40 || input.readUInt16LE(0) !== 0x5a4d) fail("not a PE file (missing MZ header)");
+  const peOffset = input.readUInt32LE(0x3c);
+  if (peOffset + 24 > input.length || input.readUInt32LE(peOffset) !== 0x00004550) {
+    fail("not a PE file (missing PE signature)");
+  }
+  const optionalOffset = peOffset + 24;
+  const optionalSize = input.readUInt16LE(peOffset + 20);
+  if (input.readUInt16LE(optionalOffset) !== PE32_PLUS_MAGIC) fail("not PE32+ (optional header magic is not 0x20B)");
+  const dataDirectoryCount = input.readUInt32LE(optionalOffset + 108);
+  if (dataDirectoryCount <= SECURITY_DIRECTORY_INDEX || optionalOffset + optionalSize > input.length) {
+    fail("PE optional header has no certificate table directory");
+  }
+
+  const securityEntry = optionalOffset + 112 + SECURITY_DIRECTORY_INDEX * 8;
+  const certificateOffset = input.readUInt32LE(securityEntry);
+  const certificateSize = input.readUInt32LE(securityEntry + 4);
+  if (certificateSize > 0 && (certificateOffset < optionalOffset + optionalSize || certificateOffset + certificateSize !== input.length)) {
+    fail("certificate table does not end exactly at end of file");
+  }
+
+  const oldDescription = Buffer.from(JAVAW_DESCRIPTION, "utf16le");
+  const occurrences = findAllOccurrences(input, oldDescription);
+  if (occurrences.length !== 1) {
+    fail(`"${JAVAW_DESCRIPTION}" was found ${occurrences.length} times, expected exactly once`);
+  }
+
+  const output = Buffer.from(input);
+  const replacement = Buffer.alloc(oldDescription.length);
+  Buffer.from(LAUNCHER_DESCRIPTION, "utf16le").copy(replacement);
+  replacement.copy(output, occurrences[0]);
+  output.fill(0, securityEntry, securityEntry + 8);
+  output.writeUInt32LE(0, optionalOffset + 64);
+  return certificateSize > 0 ? output.subarray(0, certificateOffset) : output;
+}
+
+async function removeLauncher(launcher) {
+  await fsp.rm(launcher, { force: true }).catch((error) => {
+    console.warn(`Could not remove stale Epigraph Suwayomi launcher ${launcher}: ${error.message}`);
+  });
+}
+
+// Rebuilds jre/bin/epigraph-suwayomi.exe from jre/bin/javaw.exe on every run.
+// On unexpected input or failure no launcher is left behind and a warning is printed;
+// the Rust side then falls back to javaw.exe.
+export async function ensureSuwayomiLauncher(bundleRoot) {
   const javaw = path.join(bundleRoot, "jre", "bin", "javaw.exe");
   const launcher = path.join(bundleRoot, "jre", "bin", "epigraph-suwayomi.exe");
-  if (!await isNonEmptyFile(javaw)) {
+  let patched;
+  try {
+    patched = patchLauncherImage(await fsp.readFile(javaw));
+  } catch (error) {
+    await removeLauncher(launcher);
+    console.warn(`Epigraph Suwayomi launcher was not created from ${javaw}: ${error.message}. Task Manager will show javaw.exe.`);
     return;
   }
-  await fsp.copyFile(javaw, launcher);
-  const psScript = `
-$bytes = [System.IO.File]::ReadAllBytes($env:EPIGRAPH_LAUNCHER_PATH)
-$old = [System.Text.Encoding]::Unicode.GetBytes("OpenJDK Platform binary")
-$newText = "Epigraph Suwayomi"
-if ($newText.Length -gt 23) { $newText = $newText.Substring(0, 23) }
-$new = [System.Text.Encoding]::Unicode.GetBytes($newText.PadRight(23, [char]0))
-$idx = -1
-for ($i = 0; $i -le $bytes.Length - $old.Length; $i++) {
-  $match = $true
-  for ($j = 0; $j -lt $old.Length; $j++) {
-    if ($bytes[$i + $j] -ne $old[$j]) { $match = $false; break }
-  }
-  if ($match) { $idx = $i; break }
-}
-if ($idx -ge 0) {
-  [Array]::Copy($new, 0, $bytes, $idx, $old.Length)
-  [System.IO.File]::WriteAllBytes($env:EPIGRAPH_LAUNCHER_PATH, $bytes)
-}
-`;
+
+  const sibling = `${launcher}.${randomUUID()}.tmp`;
   try {
-    execFileSync("powershell.exe", ["-NoProfile", "-Command", psScript], {
-      env: { ...process.env, EPIGRAPH_LAUNCHER_PATH: launcher },
-      stdio: "pipe",
-    });
-  } catch {
-    // Launcher copy still works with the default description if resource patching fails.
+    await fsp.writeFile(sibling, patched, { flag: "wx" });
+    await fsp.rename(sibling, launcher);
+  } catch (error) {
+    await fsp.rm(sibling, { force: true }).catch(() => {});
+    await removeLauncher(launcher);
+    console.warn(`Epigraph Suwayomi launcher could not be written to ${launcher}: ${error.message}. Task Manager will show javaw.exe.`);
   }
 }
 
