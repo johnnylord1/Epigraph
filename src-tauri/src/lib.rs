@@ -9558,6 +9558,8 @@ pub fn run() {
             restore_commands::restore_context,
             cloudflare_solver::builtin_cloudflare_solver_url,
             desktop_background::set_close_to_background,
+            syncd_sidecar::get_keep_reachable,
+            syncd_sidecar::set_keep_reachable,
             desktop_background::show_background_notification,
             restore_commands::restore_session_admit,
             restore_commands::restore_session_release,

@@ -149,6 +149,7 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Added
 
+- Settings › General › Startup has "Keep reachable from phone" (off by default). When on, Epigraph Core starts at Windows sign-in and keeps running after you quit Epigraph, so paired devices can still reach the PC; its comics server sleeps when idle and wakes on demand. When off, quitting Epigraph stops the Core and the comics server, and nothing starts at sign-in. If your phone reaches this PC with Epigraph closed today, turn it on after updating.
 - The Desktop reader can show the source site's comments for the comic or novel chapter in view, in a panel docked to the right, left, or bottom of the page. It opens from the bottom bar, beside the page count, which also shows the chapter's comment count for MangaDex, WEBTOON, Asura, and Weeb Central.
 - Sign-ins made in the reader's comments panel (Disqus, Google, the source's own account) now stay saved across panel opens and app restarts, in a comments-only profile kept apart from library data. Sign-in windows open in a small window of their own; ad and other popups stay blocked. On macOS, Comments opens the page in the default browser.
 

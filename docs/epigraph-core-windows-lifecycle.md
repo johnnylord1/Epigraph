@@ -1,16 +1,21 @@
 # Epigraph Core Windows lifecycle
 
-The Windows Core is a current-user daemon. Quitting the Epigraph desktop stops the persistent Core and its Suwayomi unless a paired device is connected:
+The Windows Core is a current-user daemon. What Quit does with it depends on one preference, "Keep reachable from phone" in Settings › General › Startup (off by default).
 
-The Core's sign-in autostart is opt-in. The preference lives in `autostart-preference.json` in the Core data directory (`keep_reachable`, default `false`, written atomically). With the preference off, Quit stops the persistent Core and its Suwayomi even when devices are connected; this replaces the earlier behaviour of always keeping an attached Core for devices.
+The preference lives in `autostart-preference.json` in the Core data directory (`keep_reachable`, default `false`, written atomically). Turning it on writes the preference and installs the sign-in Run entry; it does not start a Core now. Turning it off removes the Run entry and leaves a running Core alone, and the next Quit applies the preference. A Core started at sign-in waits for a LAN address before it serves. If the registry write fails, the switch reverts to its previous value and shows an error.
 
-- Quit sends the authenticated shutdown below. With the preference on, it sends `unlessDevicesConnected`; with it off, it stops unconditionally. A device is a paired client with an open `/v1/events` stream or a request in the last 120 seconds; the desktop's own local-authority token never counts.
-- With the preference on and a device connected, the Core declines (`200`, `keptForDevices: true`) and keeps serving it. It stops itself (`DevicesDisconnected`) once no device has been connected for 5 minutes, checked every 30 seconds. A desktop that opens the app again (a new local-authority event stream) ends that watch, and its next Quit decides again.
-- With no device connected, the Core stops as for any other shutdown. Accepting a shutdown ends open event streams, so the server's graceful shutdown does not wait on them.
-- A Core the desktop launched itself is owned by the desktop and contained in a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Quit waits 8 seconds for the graceful stop and then waits for the Core's exit (matched by PID and process identity), and only then ends whatever is left of the tree, including the Suwayomi Java it started. The same job ends the tree if the desktop crashes or is ended from Task Manager. When the Core is kept for devices, Quit clears kill-on-close and releases the job instead.
-- A Core found already running, or registered to start at sign-in, is only attached. Quit asks it to stop the same way (following the preference above) and never kills it. After a successful request the desktop waits for the exit as above; a failed request only detaches.
+- **Off:** Quit stops the persistent Core and its Suwayomi, even when paired devices are connected. Phones reach the PC only while the desktop is open.
+- **On:** Quit leaves the Core running, whether this desktop launched it or found it running, so paired devices can still reach the PC. Its Suwayomi stops after 15 idle minutes and starts again on a device request (see "Suwayomi on demand" below). The Core also starts at the next Windows sign-in.
 
-Updates, uninstall and restarts still stop the Core with devices connected. When the registration cannot be read, the desktop treats the Core as attached. Phase-gate (ephemeral) Cores always end with their desktop and are contained the same way.
+How Quit stops or keeps the Core:
+
+- A Core the desktop launched itself is owned by the desktop and contained in a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. To stop it, Quit sends the authenticated shutdown below, waits 8 seconds for the graceful stop and then for the Core's exit (matched by PID and process identity), and only then ends whatever is left of the tree, including the Suwayomi Java it started. The same job ends the tree if the desktop crashes or is ended from Task Manager. To keep it, Quit clears kill-on-close and releases the job.
+- A Core found already running, or registered to start at sign-in, is only attached. Quit asks it to stop the same way and never kills it. After a successful request the desktop waits for the exit as above; a failed request only detaches.
+- A persistent Core writes its own bounded log, so it keeps logging after the desktop is gone. The desktop drains stdout and stderr only for phase-gate Cores.
+
+Updates, uninstall and restarts always stop the Core. When the sign-in registration cannot be read, the desktop treats the Core as attached. Phase-gate (ephemeral) Cores always end with their desktop and are contained the same way.
+
+The shutdown endpoint still accepts `unlessDevicesConnected` from older desktops: with a paired device connected, the Core declines (`200`, `keptForDevices: true`) and stops itself (`DevicesDisconnected`) once no device has been connected for 5 minutes. A device is a paired client with an open `/v1/events` stream or a request in the last 120 seconds; the desktop's own local-authority token never counts. The current desktop does not send it.
 
 ## Process names
 
@@ -76,7 +81,7 @@ A paired device's `/v1/suwayomi/` request, authorized for `comics:profile:main`,
 
 The device protocol is unchanged.
 
-Headless Core (`serve --lan` without the desktop log-drain marker) writes its own bounded, rotated `syncd-sidecar.log` (8 MiB cap, rotating to `.log.1`) in the Core data directory.
+A persistent Core (started at sign-in or by the desktop) writes its own bounded, rotated `syncd-sidecar.log` (8 MiB cap, rotating to `.log.1`) in the Core data directory. Only a Core started with the desktop log-drain marker, which the desktop sets for phase-gate Cores, leaves its log to the desktop.
 
 Headless startup is deliberately limited to an existing managed profile. A directory with managed evidence (`server.conf`, H2 data, extensions, or an owner manifest) may be recovered after login; an absent profile is not created. Remote and shared Suwayomi endpoints remain external dependencies and are never started, restarted, or stopped by this supervisor. Persistent startup runs in the background so Core pairing and non-Suwayomi domains remain available while Suwayomi becomes ready.
 

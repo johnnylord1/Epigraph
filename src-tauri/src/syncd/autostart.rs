@@ -191,6 +191,23 @@ pub fn reconcile(executable: &Path, data_dir: &Path) -> anyhow::Result<bool> {
     }
 }
 
+/// Saves the preference and makes the Run entry match it. When the entry cannot be made to
+/// match, the previous preference is written back, so the switch never claims a state the
+/// registry does not have.
+pub fn set_keep_reachable(executable: &Path, data_dir: &Path, enabled: bool) -> anyhow::Result<()> {
+    let previous = keep_reachable(data_dir);
+    write_keep_reachable(data_dir, enabled)?;
+    if let Err(error) = reconcile(executable, data_dir) {
+        return Err(match write_keep_reachable(data_dir, previous) {
+            Ok(()) => error.context("could not update Epigraph Core sign-in startup; the previous setting was kept"),
+            Err(restore) => error.context(format!(
+                "could not update Epigraph Core sign-in startup, and the previous setting could not be restored ({restore:#})"
+            )),
+        });
+    }
+    Ok(())
+}
+
 fn autostart_command(executable: &Path) -> anyhow::Result<String> {
     let raw_path = executable.to_string_lossy();
     #[cfg(windows)]
@@ -307,6 +324,18 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn set_keep_reachable_restores_the_previous_preference_when_the_entry_fails() {
+        let dir = temp_data_dir("restore");
+        write_keep_reachable(&dir, false).unwrap();
+        // A relative executable is rejected before any registry write, so reconcile fails.
+        let relative = Path::new("epigraph-syncd.exe");
+        assert!(set_keep_reachable(relative, &dir, true).is_err());
+        assert!(!keep_reachable(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
