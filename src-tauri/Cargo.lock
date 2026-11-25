@@ -1432,6 +1432,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "epigraph-syncd"
+version = "0.0.27"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "epigraph",
+ "tokio",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

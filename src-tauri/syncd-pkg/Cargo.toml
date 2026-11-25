@@ -1,0 +1,18 @@
+[package]
+name = "epigraph-syncd"
+version.workspace = true
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "epigraph-syncd"
+path = "../src/syncd_main.rs"
+
+[dependencies]
+# The shared library (crate epigraph_lib). Only what src/syncd_main.rs uses.
+epigraph_lib = { path = "..", package = "epigraph" }
+anyhow.workspace = true
+tokio.workspace = true
+
+[build-dependencies]
+embed-resource = "3"
