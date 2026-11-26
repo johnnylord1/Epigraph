@@ -178,10 +178,44 @@ fn write_then_replace(temp: &Path, path: &Path, body: &[u8]) -> std::io::Result<
     std::fs::rename(temp, path)
 }
 
+/// The Run entry starts `serve --lan` with no data directory, so at sign-in it always serves
+/// the user's real profile. Only a Core or desktop using that profile may change the entry.
+/// Test, automation and dev profiles (`--local-app-data-dir`, `EPIGRAPH_SYNCD_DATA_DIR`, debug
+/// builds) keep only their preference file and never touch the installed app's entry. The
+/// real folder comes from the Known Folder API, because `--local-app-data-dir` rewrites the
+/// `LOCALAPPDATA` variable of the process.
+fn owns_sign_in_entry(data_dir: &Path) -> bool {
+    dirs::data_local_dir()
+        .map(|root| same_directory(&root.join("Epigraph").join("syncd"), data_dir))
+        .unwrap_or(false)
+}
+
+fn same_directory(left: &Path, right: &Path) -> bool {
+    fn normalized(path: &Path) -> String {
+        let raw = path.to_string_lossy().replace('/', "\\");
+        let raw = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+        let trimmed = raw.trim_end_matches('\\');
+        if cfg!(windows) {
+            trimmed.to_lowercase()
+        } else {
+            trimmed.to_string()
+        }
+    }
+    normalized(left) == normalized(right)
+}
+
 /// Make the Run entry match the preference. Idempotent. Only this install's canonical
 /// entry and the legacy Aethon entry are touched; another install's entry is left alone
-/// when the preference is off. Returns whether autostart is kept after reconciling.
+/// when the preference is off. A profile other than the sign-in one never touches the
+/// registry. Returns whether this install is registered after reconciling.
 pub fn reconcile(executable: &Path, data_dir: &Path) -> anyhow::Result<bool> {
+    reconcile_entry(executable, data_dir, owns_sign_in_entry(data_dir))
+}
+
+fn reconcile_entry(executable: &Path, data_dir: &Path, owns_entry: bool) -> anyhow::Result<bool> {
+    if !owns_entry {
+        return Ok(false);
+    }
     if keep_reachable(data_dir) {
         install(executable)?;
         Ok(true)
@@ -195,9 +229,18 @@ pub fn reconcile(executable: &Path, data_dir: &Path) -> anyhow::Result<bool> {
 /// match, the previous preference is written back, so the switch never claims a state the
 /// registry does not have.
 pub fn set_keep_reachable(executable: &Path, data_dir: &Path, enabled: bool) -> anyhow::Result<()> {
+    set_keep_reachable_entry(executable, data_dir, enabled, owns_sign_in_entry(data_dir))
+}
+
+fn set_keep_reachable_entry(
+    executable: &Path,
+    data_dir: &Path,
+    enabled: bool,
+    owns_entry: bool,
+) -> anyhow::Result<()> {
     let previous = keep_reachable(data_dir);
     write_keep_reachable(data_dir, enabled)?;
-    if let Err(error) = reconcile(executable, data_dir) {
+    if let Err(error) = reconcile_entry(executable, data_dir, owns_entry) {
         return Err(match write_keep_reachable(data_dir, previous) {
             Ok(()) => error.context("could not update Epigraph Core sign-in startup; the previous setting was kept"),
             Err(restore) => error.context(format!(
@@ -332,10 +375,44 @@ mod tests {
         write_keep_reachable(&dir, false).unwrap();
         // A relative executable is rejected before any registry write, so reconcile fails.
         let relative = Path::new("epigraph-syncd.exe");
-        assert!(set_keep_reachable(relative, &dir, true).is_err());
+        assert!(set_keep_reachable_entry(relative, &dir, true, true).is_err());
         assert!(!keep_reachable(&dir));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_test_profile_saves_the_preference_without_touching_the_registry() {
+        let dir = temp_data_dir("isolated");
+        assert!(!owns_sign_in_entry(&dir));
+        // A relative executable fails at the first registry step, so success proves none ran.
+        let relative = Path::new("epigraph-syncd.exe");
+        set_keep_reachable(relative, &dir, true).unwrap();
+        assert!(keep_reachable(&dir));
+        assert!(!reconcile(relative, &dir).unwrap());
+        set_keep_reachable(relative, &dir, false).unwrap();
+        assert!(!keep_reachable(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_real_local_app_data_profile_owns_the_sign_in_entry() {
+        let root = dirs::data_local_dir().expect("local app data folder");
+        let real = root.join("Epigraph").join("syncd");
+        assert!(owns_sign_in_entry(&real));
+        assert!(!owns_sign_in_entry(
+            &root.join("Epigraph-dev").join("Epigraph").join("syncd")
+        ));
+        assert!(!owns_sign_in_entry(&root.join("Epigraph")));
+        #[cfg(windows)]
+        {
+            let spelled = format!(
+                r"\\?\{}\",
+                real.to_string_lossy().to_uppercase().replace('\\', "/")
+            );
+            assert!(owns_sign_in_entry(Path::new(&spelled)));
+        }
     }
 
     #[test]
