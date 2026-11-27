@@ -127,6 +127,11 @@ SELECT * FROM v4_entity_map
 WHERE server_id = :serverId AND profile_id = :profileId
   AND entity_type = :entityType AND entity_key = :entityKey;
 
+selectV4EntityMapByKeys:
+SELECT * FROM v4_entity_map
+WHERE server_id = :serverId AND profile_id = :profileId
+  AND entity_type = :entityType AND entity_key IN :entityKeys;
+
 selectV4DomainEntityMap:
 SELECT * FROM v4_entity_map
 WHERE server_id = :serverId AND profile_id = :profileId AND domain = :domain;
@@ -392,12 +397,6 @@ LIMIT :pageRows;
 hasV4LocalDigests:
 SELECT EXISTS(SELECT 1 FROM v4_local_digest WHERE server_id = :serverId AND profile_id = :profileId);
 
--- Live digests of one work: the work row itself plus every key under "workKey|" (chapters, folders, tracks).
-selectV4LocalDigestsForWork:
-SELECT * FROM v4_local_digest
-WHERE server_id = :serverId AND profile_id = :profileId AND domain = :domain AND deleted = 0
-  AND (entity_key = :workKey OR instr(entity_key, :prefix) = 1);
-
 selectV4LocalDigestsByType:
 SELECT * FROM v4_local_digest
 WHERE server_id = :serverId AND profile_id = :profileId AND domain = :domain AND entity_type = :entityType AND deleted = 0;
@@ -407,6 +406,11 @@ selectV4LocalDigestExact:
 SELECT * FROM v4_local_digest
 WHERE server_id = :serverId AND profile_id = :profileId AND domain = :domain
   AND entity_type = :entityType AND entity_key = :entityKey;
+
+selectV4LocalDigestsForKeys:
+SELECT * FROM v4_local_digest
+WHERE server_id = :serverId AND profile_id = :profileId AND domain = :domain
+  AND entity_type = :entityType AND entity_key IN :entityKeys;
 
 -- Stored digest rows of one type whose key lies in [fromKey, toKey), live or tombstoned. Served by the
 -- primary key: the bounds turn a prefix into an index range instead of a scan over the profile.

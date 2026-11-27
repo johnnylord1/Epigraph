@@ -28,6 +28,13 @@ internal interface V4DomainBridge {
         records: List<V4WireRecord>,
     )
 
+    /** A sync-scoped apply adapter. Implementations may retain small indexes across page transactions. */
+    fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession =
+        V4RemoteApplySession { records ->
+            applyRemoteRecords(serverId, profileId, records)
+            emptyList()
+        }
+
     /**
      * Digests the current local state without stamping clocks or enqueuing anything. Must be
      * side-effect free: it is used to refresh the baseline after remote applies.
@@ -85,6 +92,12 @@ internal interface V4DomainBridge {
 /** Works touched by a scoped local-edit pass, keyed by canonical work key. */
 internal data class V4LocalScope(val workKeys: Set<String>)
 
+internal fun interface V4RemoteApplySession {
+    suspend fun apply(records: List<V4WireRecord>): List<V4DigestedItem>
+
+    suspend fun directDigestCandidates(records: List<V4WireRecord>): Set<V4DigestKey> = emptySet()
+}
+
 /**
  * What one local-edit pass covers. [generation] is the pending-store generation read before the scope was
  * taken. [scope] is null for a full pass.
@@ -121,6 +134,15 @@ internal class CompositeV4DomainBridge(private vararg val bridges: V4DomainBridg
 
     override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) {
         for (bridge in bridges) bridge.applyRemoteRecords(serverId, profileId, records)
+    }
+
+    override fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession {
+        val sessions = bridges.map { it.remoteApplySession(serverId, profileId) }
+        return object : V4RemoteApplySession {
+            override suspend fun apply(records: List<V4WireRecord>) = sessions.flatMap { it.apply(records) }
+            override suspend fun directDigestCandidates(records: List<V4WireRecord>) =
+                sessions.flatMap { it.directDigestCandidates(records) }.toSet()
+        }
     }
 
     override suspend fun digestSnapshot(serverId: String, profileId: String): List<V4DigestedItem> =

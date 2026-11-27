@@ -1,6 +1,7 @@
 package epigraph.sync.v4
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -729,6 +730,7 @@ class V4SyncEngineTest {
         val seenSnapshotUrls = mutableListOf<HttpUrl>()
         val appliedBatches = mutableListOf<List<String>>()
         val localState = linkedMapOf<String, String>()
+        val secondPageRequested = CompletableDeferred<Unit>()
         var digestSnapshotCalls = 0
         var uploadedFollowUp = 0
 
@@ -746,7 +748,8 @@ class V4SyncEngineTest {
                         val cursor = request.url.queryParameter("cursor")
                         val body = when (cursor) {
                             null -> """{"profileId":"main","serverSeq":42,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":true,"nextCursor":"tier1:1","records":[{"serverSeq":1,"domain":"comics","entityType":"comic.work","entityKey":"src1:/w1","hlc":{"tsMs":100,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"title":"W1"}}]}"""
-                            "tier1:1" -> """{"profileId":"main","serverSeq":42,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":false,"records":[{"serverSeq":2,"domain":"comics","entityType":"comic.chapter","entityKey":"src1:/w1::c1","hlc":{"tsMs":101,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"name":"Ch1"}}]}"""
+                            "tier1:1" -> """{"profileId":"main","serverSeq":43,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":true,"nextCursor":"tier2:2","records":[{"serverSeq":2,"domain":"comics","entityType":"comic.chapter","entityKey":"src1:/w1::c1","hlc":{"tsMs":101,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"name":"Ch1"}}]}""".also { secondPageRequested.complete(Unit) }
+                            "tier2:2" -> """{"profileId":"main","serverSeq":43,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":false,"records":[{"serverSeq":3,"domain":"comics","entityType":"comic.chapter","entityKey":"src1:/w1::c2","hlc":{"tsMs":102,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"name":"Ch2"}}]}"""
                             else -> error("Unexpected cursor: $cursor")
                         }
                         jsonResponse(request, 200, body)
@@ -780,6 +783,7 @@ class V4SyncEngineTest {
                     localState[r.entityKey]?.let { d -> V4DigestedItem(V4DigestKey(r.domain, r.entityType, r.entityKey), digest = d, deleted = r.deleted) }
                 }
             override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) {
+                if (records.any { it.entityType == "comic.work" }) secondPageRequested.await()
                 appliedBatches += records.map { it.entityKey }
                 for (r in records) {
                     localState[r.entityKey] = "digest-${r.entityKey}"
@@ -791,12 +795,14 @@ class V4SyncEngineTest {
         val engine = V4SyncEngine("srv-1", "main", "android-1", store, V4CoreHttpClient(client, url, "0.1.0"), V4SseClient(client, url, "0.1.0"), bridge)
 
         val first = engine.syncOnce("tok") as V4SyncRunResult.Synced
-        assertEquals(2, first.appliedCount)
-        assertEquals(listOf(listOf("src1:/w1"), listOf("src1:/w1::c1")), appliedBatches)
+        assertEquals(3, first.appliedCount)
+        assertEquals(listOf(listOf("src1:/w1"), listOf("src1:/w1::c1"), listOf("src1:/w1::c2")), appliedBatches)
         assertEquals("dependency", seenSnapshotUrls[0].queryParameter("order"))
         assertEquals(null, seenSnapshotUrls[0].queryParameter("asOfSeq"))
         assertEquals("42", seenSnapshotUrls[1].queryParameter("asOfSeq"))
         assertEquals("tier1:1", seenSnapshotUrls[1].queryParameter("cursor"))
+        assertEquals("42", seenSnapshotUrls[2].queryParameter("asOfSeq"), "all pages stay pinned to the first watermark")
+        assertEquals("tier2:2", seenSnapshotUrls[2].queryParameter("cursor"))
         assertEquals(0, digestSnapshotCalls, "Streaming first sync should not re-scan full library")
 
         val followUp = engine.syncOnce("tok") as V4SyncRunResult.Synced
