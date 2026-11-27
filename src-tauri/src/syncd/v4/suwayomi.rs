@@ -780,10 +780,18 @@ pub(super) async fn run_comic_library_baselines(
     state: &SharedAppState,
     runtime: &V4Runtime,
 ) -> anyhow::Result<()> {
-    let profiles: Vec<String> =
-        sqlx::query_scalar("SELECT profile_id FROM v4_profile_watermarks WHERE current_seq > 0")
-            .fetch_all(&state.pool)
-            .await?;
+    let profiles: Vec<String> = sqlx::query_scalar(
+        "SELECT profile_id FROM v4_profile_watermarks WHERE current_seq > 0
+         UNION
+         SELECT DISTINCT t.profile_id
+         FROM paired_device_tokens AS t
+         JOIN paired_device_scopes AS s ON s.token_id = t.token_id
+         WHERE t.revoked_at_ms IS NULL
+           AND t.granted_via != 'local-authority'
+           AND s.scope_id = ('comics:profile:' || t.profile_id)",
+    )
+    .fetch_all(&state.pool)
+    .await?;
     for profile in profiles {
         let now = Instant::now();
         let ready = runtime

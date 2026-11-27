@@ -2794,6 +2794,47 @@ async fn desktop_comic_baseline_publishes_the_library_and_then_commits_nothing()
 }
 
 #[tokio::test]
+async fn desktop_comic_baseline_runs_for_paired_comics_profile_with_zero_watermark() {
+    let (_temp, state, _app, _token_alpha, _token_beta) = build_v4_test_env().await;
+    state
+        .config
+        .set_suwayomi_proxy_test_upstream("profile-alpha", &fake_suwayomi_library().await);
+
+    // Ensure profile-alpha has NO v4_profile_watermarks row (fresh Desktop + empty phone).
+    let wm_before: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM v4_profile_watermarks WHERE profile_id = 'profile-alpha'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(wm_before, 0);
+
+    // Simulate a remote paired device (granted_via='qr') with comics:profile:profile-alpha.
+    sqlx::query(
+        "UPDATE paired_device_tokens SET granted_via = 'qr' WHERE profile_id = 'profile-alpha'",
+    )
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    let runtime = V4Runtime::new();
+    super::suwayomi::run_comic_library_baselines(&state, &runtime)
+        .await
+        .unwrap();
+
+    let counts = live_record_counts(&state).await;
+    let works = counts
+        .iter()
+        .find(|(ty, _)| ty == "comic.work")
+        .map(|(_, c)| *c)
+        .unwrap_or(0);
+    assert!(
+        works > 0,
+        "desktop comic baseline must publish works when a remote device is paired even if watermark was 0"
+    );
+}
+
+#[tokio::test]
 async fn v4_bulk_ingest_100k_benchmark() {
     let (_temp, state, _app, _token, _token_beta) = build_v4_test_env().await;
     let total_records = 100_000usize;
