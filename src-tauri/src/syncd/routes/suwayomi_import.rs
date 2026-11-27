@@ -18,7 +18,8 @@ const MAX_TEXT_BYTES: usize = 2048;
 const MAX_TITLE_BYTES: usize = 512;
 const MAX_GENRES: usize = 64;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
-const RESTORE_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const RESTORE_POLL_INITIAL_INTERVAL: Duration = Duration::from_millis(100);
+const RESTORE_POLL_MAX_INTERVAL: Duration = Duration::from_millis(500);
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(180);
 
 pub(crate) const RESTORE_MUTATION: &str = r#"
@@ -230,7 +231,7 @@ pub(crate) async fn restore_backup_confirmed(
     categories: &[ImportCategory],
     portable_relations: bool,
 ) -> Result<(), AppError> {
-    let backup = gzip_stored(&encode_backup(works, categories));
+    let backup = gzip_fast(&encode_backup(works, categories));
     let maintained = || {
         AppError::service_unavailable(
             "SUWAYOMI_MAINTENANCE",
@@ -248,6 +249,7 @@ pub(crate) async fn restore_backup_confirmed(
 
     let id = start_restore(state, session, backup, portable_relations).await?;
     let started = tokio::time::Instant::now();
+    let mut poll_interval = RESTORE_POLL_INITIAL_INTERVAL;
     loop {
         let data = suwayomi_catalog::execute_graphql_document(
             state,
@@ -277,7 +279,8 @@ pub(crate) async fn restore_backup_confirmed(
                 true,
             ));
         }
-        tokio::time::sleep(RESTORE_POLL_INTERVAL).await;
+        tokio::time::sleep(poll_interval).await;
+        poll_interval = (poll_interval * 2).min(RESTORE_POLL_MAX_INTERVAL);
     }
     Ok(())
 }
@@ -373,9 +376,13 @@ async fn start_restore(
 
 /// A Mihon backup holding works, chapters and any supplied portable relations.
 fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8> {
-    let mut backup = Vec::new();
+    let total_chapters: usize = works.iter().map(|w| w.chapters.len()).sum();
+    let mut backup =
+        Vec::with_capacity(works.len() * 256 + total_chapters * 64 + categories.len() * 32);
+    let mut manga = Vec::with_capacity(256);
+    let mut encoded = Vec::with_capacity(64);
     for work in works {
-        let mut manga = Vec::new();
+        manga.clear();
         put_varint_field(
             &mut manga,
             1,
@@ -397,7 +404,7 @@ fn encode_backup(works: &[ImportWork], categories: &[ImportCategory]) -> Vec<u8>
         put_varint_field(&mut manga, 8, status as u64);
         put_varint_field(&mut manga, 13, work.date_added.max(0) as u64);
         for chapter in &work.chapters {
-            let mut encoded = Vec::new();
+            encoded.clear();
             put_text_field(&mut encoded, 1, &chapter.url);
             put_text_field(&mut encoded, 2, &chapter.name);
             put_text_field(
@@ -497,7 +504,17 @@ fn put_text_field(out: &mut Vec<u8>, field: u64, text: &str) {
     }
 }
 
-/// Gzip with uncompressed deflate blocks; Suwayomi only restores gzip backups.
+/// Fast gzip compression for Mihon/Suwayomi `.tachibk` backups.
+fn gzip_fast(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder =
+        flate2::write::GzEncoder::new(Vec::with_capacity(data.len() / 4 + 32), flate2::Compression::fast());
+    encoder.write_all(data).expect("vec write cannot fail");
+    encoder.finish().expect("vec finish cannot fail")
+}
+
+/// Gzip with uncompressed deflate blocks; kept for framing tests.
+#[cfg(test)]
 fn gzip_stored(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() + data.len() / 0xFFFF * 5 + 23);
     out.extend_from_slice(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]);
@@ -517,19 +534,11 @@ fn gzip_stored(data: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg(test)]
 fn crc32(data: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for byte in data {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
+    let mut crc = flate2::Crc::new();
+    crc.update(data);
+    crc.sum()
 }
 
 #[cfg(test)]
@@ -638,5 +647,17 @@ mod tests {
             .collect();
         assert!(normalized_import(json!({ "works": many })).is_err());
         assert!(normalized_import(work(json!([]))).is_ok());
+    }
+
+    #[test]
+    fn gzip_fast_round_trips_via_gz_decoder() {
+        use std::io::Read;
+        let payload = vec![0x42u8; 70_000];
+        let gz = gzip_fast(&payload);
+        assert_eq!(&gz[..3], &[0x1f, 0x8b, 8]);
+        let mut decoder = flate2::read::GzDecoder::new(gz.as_slice());
+        let mut decoded = Vec::new();
+        decoder.read_to_end(&mut decoded).unwrap();
+        assert_eq!(decoded, payload);
     }
 }

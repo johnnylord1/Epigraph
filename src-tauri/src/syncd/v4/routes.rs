@@ -163,9 +163,9 @@ fn require_grant(allowed: bool) -> Result<(), AppError> {
     Ok(())
 }
 
-fn validate_write_grants(
+fn validate_write_grants<P>(
     session: &AuthenticatedSession,
-    items: &[V4IncomingItem],
+    items: &[V4IncomingItem<P>],
 ) -> Result<(), AppError> {
     let grants = GrantedDomains::for_session(session);
     require_grant(items.iter().all(|item| {
@@ -234,16 +234,78 @@ pub async fn get_capabilities(
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotQuery {
     pub domain: Option<String>,
+    pub domains: Option<String>,
     #[serde(default = "default_true")]
     pub include_tombstones: bool,
     /// Exclusive cursor for a paged snapshot. Ignored unless `limit` is also present.
     pub after_seq: Option<i64>,
     /// Presence turns the request into one page of at most this many rows (clamped to 1..=5000).
     pub limit: Option<i64>,
+    /// Optional sequence ceiling (`server_seq <= asOfSeq`) for consistent multi-page snapshots.
+    pub as_of_seq: Option<i64>,
+    /// Optional ordering mode (`dependency` streams parent records before dependent records).
+    pub order: Option<String>,
+    /// Opaque keyset cursor (`"<tier>:<server_seq>"`) for `order=dependency` pagination.
+    pub cursor: Option<String>,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn parse_domains_filter(
+    domain: Option<&str>,
+    domains: Option<&str>,
+    grants: GrantedDomains,
+) -> Result<Option<Vec<String>>, AppError> {
+    if domain.is_some() && domains.is_some() {
+        return Err(AppError::BadRequest(
+            "Cannot specify both 'domain' and 'domains'.".to_string(),
+        ));
+    }
+    if let Some(d) = domain {
+        require_grant(grants.domain_allowed(d))?;
+        return Ok(Some(vec![d.to_string()]));
+    }
+    let Some(raw) = domains else {
+        return Ok(None);
+    };
+    let parsed: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    if parsed.is_empty() {
+        return Err(AppError::BadRequest(
+            "'domains' must contain at least one domain.".to_string(),
+        ));
+    }
+    for d in &parsed {
+        require_grant(grants.domain_allowed(d))?;
+    }
+    Ok(Some(parsed))
+}
+
+fn parse_dependency_cursor(raw: Option<&str>) -> Result<Option<(i32, i64)>, AppError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let Some((tier_str, seq_str)) = raw.split_once(':') else {
+        return Err(AppError::BadRequest(
+            "Invalid 'cursor' format; expected '<tier>:<server_seq>'.".to_string(),
+        ));
+    };
+    let tier = tier_str
+        .parse::<i32>()
+        .map_err(|_| AppError::BadRequest("Invalid cursor tier.".to_string()))?;
+    let seq = seq_str
+        .parse::<i64>()
+        .map_err(|_| AppError::BadRequest("Invalid cursor server_seq.".to_string()))?;
+    if !(0..=1).contains(&tier) || seq < 0 {
+        return Err(AppError::BadRequest("Invalid cursor bounds.".to_string()));
+    }
+    Ok(Some((tier, seq)))
 }
 
 pub async fn get_snapshot(
@@ -253,16 +315,36 @@ pub async fn get_snapshot(
     Query(query): Query<SnapshotQuery>,
 ) -> Result<Response, AppError> {
     let grants = GrantedDomains::for_session(&session);
-    if let Some(domain) = &query.domain {
-        require_grant(grants.domain_allowed(domain))?;
+    let domains_filter =
+        parse_domains_filter(query.domain.as_deref(), query.domains.as_deref(), grants)?;
+    if query.as_of_seq.is_some_and(|seq| seq < 0) {
+        return Err(AppError::BadRequest(
+            "asOfSeq must be non-negative.".to_string(),
+        ));
     }
+    let order_dependency = match query.order.as_deref() {
+        None => false,
+        Some("dependency") => true,
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "Unsupported 'order' value; expected 'dependency'.".to_string(),
+            ))
+        }
+    };
+    let cursor = parse_dependency_cursor(query.cursor.as_deref())?;
+
     let tomb_tag = if query.include_tombstones { "t1" } else { "t0" };
+    let domain_tag = domains_filter
+        .as_ref()
+        .map(|d| d.join(","))
+        .unwrap_or_else(|| "all".to_string());
     let etag = |seq| {
         format!(
-            "\"v4:{}:{}:{}:{}:{}\"",
+            "\"v4:{}:{}:{}:{}:{}:{}\"",
             session.profile_id,
-            query.domain.as_deref().unwrap_or("all"),
+            domain_tag,
             tomb_tag,
+            if order_dependency { "dep" } else { "seq" },
             grants.tag(),
             seq
         )
@@ -274,12 +356,12 @@ pub async fn get_snapshot(
         limit: limit.clamp(1, v4_db::V4_MAX_SNAPSHOT_PAGE_ITEMS),
     });
     // A later page is not the response its ETag names, so only a first page may answer 304.
-    let first_page = page.is_none_or(|page| page.after_seq == 0);
+    let first_page = page.is_none_or(|page| page.after_seq == 0 && cursor.is_none());
 
     if let Some(if_none_match) = headers
         .get(IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
-        .filter(|_| first_page)
+        .filter(|_| first_page && query.as_of_seq.is_none())
     {
         let watermark = v4_db::load_watermark(&state.pool, &session.profile_id)
             .await
@@ -294,12 +376,15 @@ pub async fn get_snapshot(
         }
     }
 
-    let mut snapshot = v4_db::load_snapshot_page(
+    let mut snapshot = v4_db::load_snapshot_page_with_options(
         &state.pool,
         &session.profile_id,
-        query.domain.as_deref(),
+        domains_filter.as_deref(),
         query.include_tombstones,
         page,
+        query.as_of_seq,
+        order_dependency,
+        cursor,
     )
     .await
     .map_err(|err| AppError::Internal(format!("Failed to load V4 snapshot: {err}")))?;
@@ -319,7 +404,7 @@ pub async fn get_snapshot(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkSyncRequest {
-    pub items: Vec<V4IncomingItem>,
+    pub items: Vec<V4IncomingItem<Box<serde_json::value::RawValue>>>,
     pub expected_server_seq: Option<i64>,
     #[serde(default = "default_true")]
     pub final_batch: bool,
@@ -394,7 +479,7 @@ pub async fn post_sync_bulk(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeltasRequest {
-    pub items: Vec<V4IncomingItem>,
+    pub items: Vec<V4IncomingItem<Box<serde_json::value::RawValue>>>,
 }
 
 pub async fn post_deltas(
@@ -449,6 +534,7 @@ pub struct ChangesQuery {
     pub since_seq: i64,
     #[serde(default = "default_changes_limit")]
     pub limit: i64,
+    pub domains: Option<String>,
 }
 
 fn default_changes_limit() -> i64 {
@@ -459,19 +545,26 @@ pub async fn get_changes(
     State(state): State<SharedAppState>,
     Extension(session): Extension<AuthenticatedSession>,
     Query(query): Query<ChangesQuery>,
-) -> Result<Json<v4_db::V4ChangesResponse>, AppError> {
+) -> Result<Json<v4_db::V4ChangesResponse<Box<serde_json::value::RawValue>>>, AppError> {
     if query.since_seq < 0 {
         return Err(AppError::BadRequest(
             "sinceSeq must be non-negative.".to_string(),
         ));
     }
+    let grants = GrantedDomains::for_session(&session);
+    let domains_filter = parse_domains_filter(None, query.domains.as_deref(), grants)?;
 
-    match v4_db::load_changes_paged(&state.pool, &session.profile_id, query.since_seq, query.limit)
-        .await
-        .map_err(|err| AppError::Internal(format!("Failed to load V4 changes: {err}")))?
+    match v4_db::load_changes_paged_with_domains(
+        &state.pool,
+        &session.profile_id,
+        query.since_seq,
+        query.limit,
+        domains_filter.as_deref(),
+    )
+    .await
+    .map_err(|err| AppError::Internal(format!("Failed to load V4 changes: {err}")))?
     {
         V4ChangesResult::Page(mut page) => {
-            let grants = GrantedDomains::for_session(&session);
             page.changes.retain(|record| grants.allows(record));
             Ok(Json(page))
         }
@@ -636,6 +729,8 @@ pub async fn get_events(
 
         let mut clock_tick = tokio::time::interval(V4_STREAM_CLOCK_TICK);
         clock_tick.tick().await; // consume immediate tick
+        let mut last_auth_check = tokio::time::Instant::now();
+        const AUTH_CHECK_MIN_INTERVAL: Duration = Duration::from_secs(2);
 
         loop {
             tokio::select! {
@@ -653,14 +748,17 @@ pub async fn get_events(
                                 last_sent_seq = last_sent_seq.max(live.server_seq);
                                 continue;
                             }
+                            if last_auth_check.elapsed() >= AUTH_CHECK_MIN_INTERVAL {
+                                last_auth_check = tokio::time::Instant::now();
+                                if !token_still_grants(&state, &session).await {
+                                    break;
+                                }
+                            }
                             last_sent_seq = live.server_seq;
                             match live.kind {
                                 V4LiveEventKind::Delta(record) => {
                                     if !grants.allows(&record) {
                                         continue;
-                                    }
-                                    if !token_still_grants(&state, &session).await {
-                                        break;
                                     }
                                     if let Ok(data) = serde_json::to_string(&record) {
                                         yield Ok(Event::default()
@@ -670,9 +768,6 @@ pub async fn get_events(
                                     }
                                 }
                                 V4LiveEventKind::BulkCommitted { record_count, server_seq, server_time_ms } => {
-                                    if !token_still_grants(&state, &session).await {
-                                        break;
-                                    }
                                     let data = json!({
                                         "recordCount": record_count,
                                         "serverSeq": server_seq,

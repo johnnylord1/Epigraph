@@ -144,10 +144,10 @@ async fn compress_response_within(response: Response, max_buffered: usize) -> Re
     // Keep the original bytes (a cheap clone) so a failed gzip task still sends a valid body.
     let to_compress = bytes.clone();
     let compressed = tokio::task::spawn_blocking(move || {
-        // Level 3 keeps most of the ratio of the default level at a fraction of its CPU.
+        // Fast compression (level 1) minimizes CPU on LAN while keeping high ratio on JSON.
         let mut encoder = GzEncoder::new(
             Vec::with_capacity(to_compress.len() / 6),
-            Compression::new(3),
+            Compression::fast(),
         );
         encoder.write_all(&to_compress).and_then(|()| encoder.finish())
     })

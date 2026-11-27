@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use serde_json::{value::RawValue, Value};
-use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool, Transaction};
+use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 
 use super::hlc::Hlc;
 use super::merge::{
@@ -36,7 +36,7 @@ pub(super) const ALLOWED_DOMAINS: &[&str] =
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct V4IncomingItem {
+pub struct V4IncomingItem<Payload = Value> {
     #[serde(default)]
     pub client_mutation_id: Option<String>,
     pub domain: String,
@@ -46,7 +46,7 @@ pub struct V4IncomingItem {
     pub deleted: bool,
     pub hlc: Hlc,
     #[serde(default)]
-    pub payload: Value,
+    pub payload: Payload,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,11 +112,14 @@ pub struct V4SnapshotResponse<Payload = Value> {
     /// The last scanned row's `server_seq`, or the request cursor when the page is empty.
     #[serde(default)]
     pub next_after_seq: i64,
+    /// Opaque keyset cursor (`"<tier>:<server_seq>"`) when `order=dependency` is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct V4ChangesResponse {
+pub struct V4ChangesResponse<Payload = Value> {
     pub protocol_version: u32,
     pub profile_id: String,
     pub server_seq: i64,
@@ -124,7 +127,7 @@ pub struct V4ChangesResponse {
     pub next_seq: i64,
     pub has_more: bool,
     pub server_time_ms: i64,
-    pub changes: Vec<V4WireRecord>,
+    pub changes: Vec<V4WireRecord<Payload>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,7 +173,9 @@ async fn read_watermark<'a>(
     })
 }
 
-pub(super) fn validate_incoming_item(item: &V4IncomingItem) -> Result<(), (&'static str, &'static str)> {
+pub(super) fn validate_incoming_item<P: IncomingPayload>(
+    item: &V4IncomingItem<P>,
+) -> Result<(), (&'static str, &'static str)> {
     if !ALLOWED_DOMAINS.contains(&item.domain.as_str()) {
         return Err((
             "INVALID_DOMAIN",
@@ -180,24 +185,10 @@ pub(super) fn validate_incoming_item(item: &V4IncomingItem) -> Result<(), (&'sta
     if item.entity_type.trim().is_empty() || item.entity_type.len() > 96 {
         return Err(("INVALID_ENTITY_TYPE", "entityType must be 1..=96 chars"));
     }
-    let domain_matches_type = match item.entity_type.split_once('.') {
-        Some(("comic", suffix)) => !suffix.is_empty() && item.domain == "comics",
-        Some(("novel", suffix)) => !suffix.is_empty() && item.domain == "novels",
-        Some(("book", suffix)) => !suffix.is_empty() && item.domain == "books",
-        Some(("extension", "pref")) | Some(("app", "pref")) => item.domain == "preferences",
-        Some(("extension", suffix)) => !suffix.is_empty() && item.domain == "extensions",
-        _ => false,
-    };
-    if !domain_matches_type {
-        return Err((
-            "INVALID_ENTITY_TYPE",
-            "entityType must belong to its domain",
-        ));
-    }
     let expected_domain = match item.entity_type.split_once('.') {
-        Some(("comic", _)) => "comics",
-        Some(("novel", _)) => "novels",
-        Some(("book", _)) => "books",
+        Some(("comic", suffix)) if !suffix.is_empty() => "comics",
+        Some(("novel", suffix)) if !suffix.is_empty() => "novels",
+        Some(("book", suffix)) if !suffix.is_empty() => "books",
         Some(("extension", "repo" | "installed")) => "extensions",
         Some(("extension" | "app", "pref")) => "preferences",
         _ => {
@@ -236,7 +227,49 @@ pub(super) fn validate_incoming_item(item: &V4IncomingItem) -> Result<(), (&'sta
     Ok(())
 }
 
-fn syncable_v4_preference(item: &V4IncomingItem) -> bool {
+pub trait IncomingPayload: Sized {
+    fn into_value(self) -> anyhow::Result<Value>;
+    fn into_raw_json_if_clean(self) -> Result<String, Self>;
+    fn as_value_for_pref(&self) -> Option<std::borrow::Cow<'_, Value>>;
+}
+
+impl IncomingPayload for Value {
+    fn into_value(self) -> anyhow::Result<Value> {
+        Ok(self)
+    }
+
+    fn into_raw_json_if_clean(self) -> Result<String, Self> {
+        Err(self)
+    }
+
+    fn as_value_for_pref(&self) -> Option<std::borrow::Cow<'_, Value>> {
+        Some(std::borrow::Cow::Borrowed(self))
+    }
+}
+
+impl IncomingPayload for Box<RawValue> {
+    fn into_value(self) -> anyhow::Result<Value> {
+        serde_json::from_str(self.get()).context("decode incoming V4 payload")
+    }
+
+    fn into_raw_json_if_clean(self) -> Result<String, Self> {
+        let raw = self.get();
+        if raw.contains(FIELD_CLOCKS)
+            || raw.contains(CHAPTER_CLOCKS)
+            || raw.contains(BOOK_POSITION_CLOCK)
+        {
+            Err(self)
+        } else {
+            Ok(raw.to_string())
+        }
+    }
+
+    fn as_value_for_pref(&self) -> Option<std::borrow::Cow<'_, Value>> {
+        serde_json::from_str(self.get()).ok().map(std::borrow::Cow::Owned)
+    }
+}
+
+fn syncable_v4_preference<P: IncomingPayload>(item: &V4IncomingItem<P>) -> bool {
     let valid_key = if item.entity_type == "extension.pref" {
         let mut identity = item.entity_key.splitn(3, ':');
         match (identity.next(), identity.next(), identity.next()) {
@@ -259,7 +292,12 @@ fn syncable_v4_preference(item: &V4IncomingItem) -> bool {
     };
     valid_key
         && (item.deleted
-            || item.payload.as_object().is_some_and(|fields| {
+            || item
+                .payload
+                .as_value_for_pref()
+                .as_deref()
+                .and_then(Value::as_object)
+                .is_some_and(|fields| {
                 if fields.len() != 2 {
                     return false;
                 }
@@ -275,7 +313,8 @@ fn syncable_v4_preference(item: &V4IncomingItem) -> bool {
             }))
 }
 
-const V4_SQL_BATCH_SIZE: usize = 256;
+const V4_SQL_BATCH_SIZE: usize = 2000;
+const V4_KEY_LOOKUP_BATCH_SIZE: usize = 1000;
 
 struct V4PendingChange {
     server_seq: i64,
@@ -301,7 +340,7 @@ impl V4PendingChange {
 }
 
 async fn load_v4_receipts(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     profile_id: &str,
     device_id: &str,
     ids: HashSet<&str>,
@@ -324,7 +363,7 @@ async fn load_v4_receipts(
         seen.extend(
             query
                 .build_query_scalar::<String>()
-                .fetch_all(&mut **tx)
+                .fetch_all(&mut *conn)
                 .await?,
         );
     }
@@ -332,12 +371,12 @@ async fn load_v4_receipts(
 }
 
 async fn load_v4_records_for_keys(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     profile_id: &str,
     keys: Vec<(&str, &str)>,
 ) -> anyhow::Result<HashMap<(String, String), StoredRecordState>> {
     let mut records = HashMap::new();
-    for chunk in keys.chunks(V4_SQL_BATCH_SIZE) {
+    for chunk in keys.chunks(V4_KEY_LOOKUP_BATCH_SIZE) {
         let mut query = QueryBuilder::new("WITH keys(entity_type, entity_key) AS (");
         query.push_values(chunk, |mut row, (kind, key)| {
             row.push_bind(*kind).push_bind(*key);
@@ -350,7 +389,7 @@ async fn load_v4_records_for_keys(
                  AND r.profile_id = ",
         );
         query.push_bind(profile_id);
-        for row in query.build().fetch_all(&mut **tx).await? {
+        for row in query.build().fetch_all(&mut *conn).await? {
             let entity_type: String = row.try_get("entity_type")?;
             let entity_key: String = row.try_get("entity_key")?;
             let payload_json: String = row.try_get("payload_json")?;
@@ -375,7 +414,7 @@ async fn load_v4_records_for_keys(
 }
 
 async fn write_v4_changes(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     profile_id: &str,
     now: i64,
     changes: &[V4PendingChange],
@@ -405,7 +444,7 @@ async fn write_v4_changes(
             .push_bind(&change.payload_json)
             .push_bind(now);
     });
-    log.build().execute(&mut **tx).await?;
+    log.build().execute(&mut *conn).await?;
     let mut records = QueryBuilder::new(
         "INSERT INTO v4_records (
             profile_id, domain, entity_type, entity_key, payload_json, deleted, hlc_ts_ms,
@@ -436,12 +475,12 @@ async fn write_v4_changes(
             origin_device_id = excluded.origin_device_id, server_seq = excluded.server_seq,
             updated_at_ms = excluded.updated_at_ms, deleted_at_ms = excluded.deleted_at_ms",
     );
-    records.build().execute(&mut **tx).await?;
+    records.build().execute(&mut *conn).await?;
     Ok(())
 }
 
 async fn write_v4_receipts(
-    tx: &mut Transaction<'_, Sqlite>,
+    conn: &mut sqlx::SqliteConnection,
     profile_id: &str,
     device_id: &str,
     now: i64,
@@ -461,7 +500,7 @@ async fn write_v4_receipts(
             .push_bind(*seq)
             .push_bind(now);
     });
-    query.build().execute(&mut **tx).await?;
+    query.build().execute(&mut *conn).await?;
     Ok(())
 }
 
@@ -469,11 +508,11 @@ async fn write_v4_receipts(
 /// SQLite transaction. Invalid items are reported in `rejected` without EVER dropping valid items.
 ///
 /// Caller MUST hold `V4Runtime::write_gate` so `server_seq` commits and broadcasts stay strictly ordered.
-pub async fn apply_v4_batch(
+pub async fn apply_v4_batch<P: IncomingPayload>(
     pool: &SqlitePool,
     profile_id: &str,
     origin_device_id: &str,
-    items: Vec<V4IncomingItem>,
+    items: Vec<V4IncomingItem<P>>,
     collect_committed_records: bool,
 ) -> anyhow::Result<V4WriteSummary> {
     apply_v4_batch_with_bulk_state(
@@ -487,16 +526,57 @@ pub async fn apply_v4_batch(
     .await
 }
 
-pub(super) async fn apply_v4_batch_with_bulk_state(
+pub(super) async fn apply_v4_batch_with_bulk_state<P: IncomingPayload>(
     pool: &SqlitePool,
     profile_id: &str,
     origin_device_id: &str,
-    items: Vec<V4IncomingItem>,
+    items: Vec<V4IncomingItem<P>>,
+    collect_committed_records: bool,
+    final_bulk_batch: bool,
+) -> anyhow::Result<V4WriteSummary> {
+    let mut conn = pool
+        .acquire()
+        .await
+        .context("acquire sqlite connection for v4 batch")?;
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *conn)
+        .await
+        .context("begin immediate v4 batch transaction")?;
+
+    let result = apply_v4_batch_inner(
+        &mut conn,
+        profile_id,
+        origin_device_id,
+        items,
+        collect_committed_records,
+        final_bulk_batch,
+    )
+    .await;
+
+    match result {
+        Ok(summary) => {
+            sqlx::query("COMMIT")
+                .execute(&mut *conn)
+                .await
+                .context("commit v4 batch transaction")?;
+            Ok(summary)
+        }
+        Err(err) => {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+            Err(err)
+        }
+    }
+}
+
+async fn apply_v4_batch_inner<P: IncomingPayload>(
+    tx: &mut sqlx::SqliteConnection,
+    profile_id: &str,
+    origin_device_id: &str,
+    items: Vec<V4IncomingItem<P>>,
     collect_committed_records: bool,
     final_bulk_batch: bool,
 ) -> anyhow::Result<V4WriteSummary> {
     let server_now = now_ms();
-    let mut tx = pool.begin().await.context("begin v4 batch transaction")?;
 
     // Ensure profile watermark row exists.
     sqlx::query(
@@ -530,7 +610,7 @@ pub(super) async fn apply_v4_batch_with_bulk_state(
         .filter(|id| !id.is_empty() && id.len() <= 128)
         .collect::<HashSet<_>>();
     let mut seen_receipts =
-        load_v4_receipts(&mut tx, profile_id, origin_device_id, wanted_receipts).await?;
+        load_v4_receipts(tx, profile_id, origin_device_id, wanted_receipts).await?;
 
     // Initial uploads can arrive as several disjoint batches. Read existing rows for
     // the current batch only and preserve intermediate merge state for repeated keys.
@@ -545,7 +625,7 @@ pub(super) async fn apply_v4_batch_with_bulk_state(
     let mut existing_cache = if current_seq == 0 {
         HashMap::new()
     } else {
-        load_v4_records_for_keys(&mut tx, profile_id, unique.into_iter().collect()).await?
+        load_v4_records_for_keys(tx, profile_id, unique.into_iter().collect()).await?
     };
 
     let mut accepted_count = 0usize;
@@ -582,71 +662,144 @@ pub(super) async fn apply_v4_batch_with_bulk_state(
         let cache_key = (item.entity_type.clone(), item.entity_key.clone());
 
         let clamped_hlc = item.hlc.clamp_to_server_now(server_now);
-        let mut payload = if item.deleted {
-            Value::Null
-        } else {
-            item.payload
-        };
-        if let Some(object) = payload.as_object_mut() {
-            object.remove(FIELD_CLOCKS);
-            object.remove(CHAPTER_CLOCKS);
-            object.remove(BOOK_POSITION_CLOCK);
-        }
-        let incoming_state = StoredRecordState {
-            domain: item.domain,
-            entity_type: item.entity_type,
-            entity_key: item.entity_key,
-            payload,
-            deleted: item.deleted,
-            hlc: clamped_hlc,
-            origin_device_id: origin_device_id.to_string(),
-        };
+        let is_repeated = repeated.contains(&cache_key);
+        let existing = existing_cache.get(&cache_key);
 
-        let outcome = merge_record(existing_cache.get(&cache_key), incoming_state);
-        let receipt_seq = if !outcome.changed {
-            noop_count += 1;
-            current_seq
+        let receipt_seq = if existing.is_none()
+            && !item.deleted
+            && !collect_committed_records
+            && !is_repeated
+        {
+            match item.payload.into_raw_json_if_clean() {
+                Ok(payload_json) => {
+                    global_seq = global_seq
+                        .checked_add(1)
+                        .context("V4 change sequence exhausted")?;
+                    current_seq = global_seq;
+                    let state = StoredRecordState {
+                        domain: item.domain,
+                        entity_type: item.entity_type,
+                        entity_key: item.entity_key,
+                        payload: Value::Null,
+                        deleted: false,
+                        hlc: clamped_hlc,
+                        origin_device_id: origin_device_id.to_string(),
+                    };
+                    if state.domain == "comics" {
+                        comics_target = Some(current_seq);
+                    }
+                    accepted_count += 1;
+                    changes.push(V4PendingChange {
+                        server_seq: current_seq,
+                        client_mutation_id: item.client_mutation_id.clone(),
+                        payload_json,
+                        state,
+                    });
+                    current_seq
+                }
+                Err(raw_payload) => {
+                    let mut payload = raw_payload.into_value()?;
+                    if let Some(object) = payload.as_object_mut() {
+                        object.remove(FIELD_CLOCKS);
+                        object.remove(CHAPTER_CLOCKS);
+                        object.remove(BOOK_POSITION_CLOCK);
+                    }
+                    let incoming_state = StoredRecordState {
+                        domain: item.domain,
+                        entity_type: item.entity_type,
+                        entity_key: item.entity_key,
+                        payload,
+                        deleted: false,
+                        hlc: clamped_hlc,
+                        origin_device_id: origin_device_id.to_string(),
+                    };
+                    let outcome = merge_record(None, incoming_state);
+                    global_seq = global_seq
+                        .checked_add(1)
+                        .context("V4 change sequence exhausted")?;
+                    current_seq = global_seq;
+                    let change = V4PendingChange {
+                        server_seq: current_seq,
+                        client_mutation_id: item.client_mutation_id.clone(),
+                        payload_json: serde_json::to_string(&outcome.state.payload)
+                            .context("serialize v4 record payload")?,
+                        state: outcome.state,
+                    };
+                    if change.state.domain == "comics" {
+                        comics_target = Some(current_seq);
+                    }
+                    accepted_count += 1;
+                    changes.push(change);
+                    current_seq
+                }
+            }
         } else {
-            global_seq = global_seq
-                .checked_add(1)
-                .context("V4 change sequence exhausted")?;
-            current_seq = global_seq;
-            let change = V4PendingChange {
-                server_seq: current_seq,
-                client_mutation_id: item.client_mutation_id.clone(),
-                payload_json: serde_json::to_string(&outcome.state.payload)
-                    .context("serialize v4 record payload")?,
-                state: outcome.state,
-            };
-            if change.state.domain == "comics" {
-                comics_target = Some(current_seq);
-            }
-            if outcome.merged {
-                merged_count += 1;
+            let mut payload = if item.deleted {
+                Value::Null
             } else {
-                accepted_count += 1;
+                item.payload.into_value()?
+            };
+            if let Some(object) = payload.as_object_mut() {
+                object.remove(FIELD_CLOCKS);
+                object.remove(CHAPTER_CLOCKS);
+                object.remove(BOOK_POSITION_CLOCK);
             }
-            if collect_committed_records {
-                committed_records.push(change.wire_record(server_now));
+            let incoming_state = StoredRecordState {
+                domain: item.domain,
+                entity_type: item.entity_type,
+                entity_key: item.entity_key,
+                payload,
+                deleted: item.deleted,
+                hlc: clamped_hlc,
+                origin_device_id: origin_device_id.to_string(),
+            };
+
+            let outcome = merge_record(existing, incoming_state);
+            if !outcome.changed {
+                noop_count += 1;
+                current_seq
+            } else {
+                global_seq = global_seq
+                    .checked_add(1)
+                    .context("V4 change sequence exhausted")?;
+                current_seq = global_seq;
+                let change = V4PendingChange {
+                    server_seq: current_seq,
+                    client_mutation_id: item.client_mutation_id.clone(),
+                    payload_json: serde_json::to_string(&outcome.state.payload)
+                        .context("serialize v4 record payload")?,
+                    state: outcome.state,
+                };
+                if change.state.domain == "comics" {
+                    comics_target = Some(current_seq);
+                }
+                if outcome.merged {
+                    merged_count += 1;
+                } else {
+                    accepted_count += 1;
+                }
+                if collect_committed_records {
+                    committed_records.push(change.wire_record(server_now));
+                }
+                if is_repeated {
+                    existing_cache.insert(cache_key, change.state.clone());
+                }
+                changes.push(change);
+                current_seq
             }
-            if repeated.contains(&cache_key) {
-                existing_cache.insert(cache_key, change.state.clone());
-            }
-            changes.push(change);
-            current_seq
         };
         if let Some(mutation_id) = item.client_mutation_id {
             receipts.push((mutation_id, receipt_seq));
         }
         if changes.len() == V4_SQL_BATCH_SIZE || receipts.len() == V4_SQL_BATCH_SIZE {
-            write_v4_changes(&mut tx, profile_id, server_now, &changes).await?;
-            write_v4_receipts(&mut tx, profile_id, origin_device_id, server_now, &receipts).await?;
+            write_v4_changes(tx, profile_id, server_now, &changes).await?;
+            write_v4_receipts(tx, profile_id, origin_device_id, server_now, &receipts).await?;
             changes.clear();
             receipts.clear();
         }
     }
-    write_v4_changes(&mut tx, profile_id, server_now, &changes).await?;
-    write_v4_receipts(&mut tx, profile_id, origin_device_id, server_now, &receipts).await?;
+    write_v4_changes(tx, profile_id, server_now, &changes).await?;
+    write_v4_receipts(tx, profile_id, origin_device_id, server_now, &receipts).await?;
 
     if let Some(target) = comics_target {
         sqlx::query(
@@ -701,8 +854,6 @@ pub(super) async fn apply_v4_batch_with_bulk_state(
         .await?;
     }
 
-    tx.commit().await.context("commit v4 batch transaction")?;
-
     Ok(V4WriteSummary {
         server_seq: current_seq,
         server_time_ms: server_now,
@@ -741,50 +892,202 @@ pub async fn load_snapshot_page(
     include_tombstones: bool,
     page: Option<SnapshotPage>,
 ) -> anyhow::Result<V4SnapshotResponse<Box<RawValue>>> {
+    let domains = domain_filter.map(|d| vec![d.to_string()]);
+    load_snapshot_page_with_options(
+        pool,
+        profile_id,
+        domains.as_deref(),
+        include_tombstones,
+        page,
+        None,
+        false,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn load_snapshot_page_with_options(
+    pool: &SqlitePool,
+    profile_id: &str,
+    domains_filter: Option<&[String]>,
+    include_tombstones: bool,
+    page: Option<SnapshotPage>,
+    as_of_seq: Option<i64>,
+    order_dependency: bool,
+    cursor: Option<(i32, i64)>,
+) -> anyhow::Result<V4SnapshotResponse<Box<RawValue>>> {
     let mut tx = pool.begin().await?;
     let watermark = read_watermark(&mut *tx, profile_id).await?;
-
-    let mut sql = String::from(
-        "SELECT server_seq, domain, entity_type, entity_key, deleted, \
-         hlc_ts_ms, hlc_counter, hlc_device_id, origin_device_id, \
-         payload_json, updated_at_ms \
-         FROM v4_records WHERE profile_id = ?",
-    );
-    if domain_filter.is_some() {
-        sql.push_str(" AND domain = ?");
-    }
-    if !include_tombstones {
-        sql.push_str(" AND deleted = 0");
-    }
-    match page {
-        // One extra row tells us whether another page exists without a second query.
-        Some(_) => sql.push_str(" AND server_seq > ? ORDER BY server_seq ASC LIMIT ?"),
-        None => sql.push_str(" ORDER BY server_seq ASC"),
-    }
+    let effective_as_of_seq = as_of_seq.unwrap_or(watermark.current_seq).max(0);
 
     let page_limit = page.map(|page| page.limit.clamp(1, V4_MAX_SNAPSHOT_PAGE_ITEMS));
-    let mut query = sqlx::query(&sql).bind(profile_id);
-    if let Some(domain) = domain_filter {
-        query = query.bind(domain);
+    let mut has_more = false;
+    let mut rows: Vec<(i32, sqlx::sqlite::SqliteRow)> = Vec::new();
+
+    let push_domain_filter = |sql: &mut String, domains_filter: Option<&[String]>| {
+        if let Some(domains) = domains_filter {
+            if !domains.is_empty() {
+                sql.push_str(" AND domain IN (");
+                for (idx, _) in domains.iter().enumerate() {
+                    if idx > 0 {
+                        sql.push_str(", ");
+                    }
+                    sql.push('?');
+                }
+                sql.push(')');
+            }
+        }
+    };
+
+    if order_dependency {
+        const TIER1_PRED: &str = "(entity_type LIKE '%.chapter' \
+            OR entity_type LIKE '%.category_assignment' \
+            OR entity_type LIKE '%.history' \
+            OR entity_type LIKE '%.tracking')";
+        let (start_tier, start_seq) = cursor.unwrap_or((0, 0));
+
+        // Query each tier in `server_seq ASC` order so SQLite walks the `(profile_id, server_seq)`
+        // index directly without a full-table scan + TEMP B-TREE sort on every page.
+        for tier in start_tier..=1 {
+            let after_seq = if tier == start_tier { start_seq } else { 0 };
+            let remaining = page_limit.map(|limit| limit - rows.len() as i64);
+            if let Some(rem) = remaining {
+                if rem <= 0 {
+                    // Check whether any row exists in this tier so `has_more` stays exact.
+                    let mut probe_sql = String::from(
+                        "SELECT 1 FROM v4_records WHERE profile_id = ? AND server_seq <= ? AND server_seq > ?",
+                    );
+                    push_domain_filter(&mut probe_sql, domains_filter);
+                    if !include_tombstones {
+                        probe_sql.push_str(" AND deleted = 0");
+                    }
+                    probe_sql.push_str(if tier == 0 {
+                        " AND NOT "
+                    } else {
+                        " AND "
+                    });
+                    probe_sql.push_str(TIER1_PRED);
+                    probe_sql.push_str(" ORDER BY server_seq ASC LIMIT 1");
+                    let mut probe = sqlx::query(&probe_sql)
+                        .bind(profile_id)
+                        .bind(effective_as_of_seq)
+                        .bind(after_seq);
+                    if let Some(domains) = domains_filter {
+                        for domain in domains {
+                            probe = probe.bind(domain.as_str());
+                        }
+                    }
+                    if probe.fetch_optional(&mut *tx).await?.is_some() {
+                        has_more = true;
+                    }
+                    break;
+                }
+            }
+
+            let mut sql = String::from(
+                "SELECT server_seq, domain, entity_type, entity_key, deleted, \
+                 hlc_ts_ms, hlc_counter, hlc_device_id, origin_device_id, \
+                 payload_json, updated_at_ms \
+                 FROM v4_records WHERE profile_id = ? AND server_seq <= ?",
+            );
+            if page_limit.is_some() {
+                sql.push_str(" AND server_seq > ?");
+            }
+            push_domain_filter(&mut sql, domains_filter);
+            if !include_tombstones {
+                sql.push_str(" AND deleted = 0");
+            }
+            sql.push_str(if tier == 0 { " AND NOT " } else { " AND " });
+            sql.push_str(TIER1_PRED);
+            if page_limit.is_some() {
+                sql.push_str(" ORDER BY server_seq ASC LIMIT ?");
+            } else {
+                sql.push_str(" ORDER BY server_seq ASC");
+            }
+
+            let mut query = sqlx::query(&sql)
+                .bind(profile_id)
+                .bind(effective_as_of_seq);
+            if page_limit.is_some() {
+                query = query.bind(after_seq);
+            }
+            if let Some(domains) = domains_filter {
+                for domain in domains {
+                    query = query.bind(domain.as_str());
+                }
+            }
+            if let Some(rem) = remaining {
+                query = query.bind(rem + 1);
+            }
+
+            let mut tier_rows = query.fetch_all(&mut *tx).await?;
+            if let Some(rem) = remaining {
+                if tier_rows.len() as i64 > rem {
+                    has_more = true;
+                    tier_rows.truncate(rem as usize);
+                }
+            }
+            rows.extend(tier_rows.into_iter().map(|r| (tier, r)));
+            if has_more {
+                break;
+            }
+        }
+    } else {
+        let mut sql = String::from(
+            "SELECT server_seq, domain, entity_type, entity_key, deleted, \
+             hlc_ts_ms, hlc_counter, hlc_device_id, origin_device_id, \
+             payload_json, updated_at_ms \
+             FROM v4_records WHERE profile_id = ? AND server_seq <= ?",
+        );
+        push_domain_filter(&mut sql, domains_filter);
+        if !include_tombstones {
+            sql.push_str(" AND deleted = 0");
+        }
+        match page {
+            // One extra row tells us whether another page exists without a second query.
+            Some(_) => sql.push_str(" AND server_seq > ? ORDER BY server_seq ASC LIMIT ?"),
+            None => sql.push_str(" ORDER BY server_seq ASC"),
+        }
+
+        let mut query = sqlx::query(&sql)
+            .bind(profile_id)
+            .bind(effective_as_of_seq);
+        if let Some(domains) = domains_filter {
+            for domain in domains {
+                query = query.bind(domain.as_str());
+            }
+        }
+        if let (Some(page), Some(limit)) = (page, page_limit) {
+            query = query.bind(page.after_seq).bind(limit + 1);
+        }
+        let mut fetched = query.fetch_all(&mut *tx).await?;
+        if let Some(limit) = page_limit {
+            has_more = fetched.len() as i64 > limit;
+            fetched.truncate(limit as usize);
+        }
+        rows.extend(fetched.into_iter().map(|r| (0, r)));
     }
-    if let (Some(page), Some(limit)) = (page, page_limit) {
-        query = query.bind(page.after_seq).bind(limit + 1);
-    }
-    let mut rows = query.fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
-    let mut has_more = false;
-    if let Some(limit) = page_limit {
-        has_more = rows.len() as i64 > limit;
-        rows.truncate(limit as usize);
-    }
     let next_after_seq = match rows.last() {
-        Some(row) => row.try_get("server_seq")?,
+        Some((_, row)) => row.try_get("server_seq")?,
         None => page.map_or(0, |page| page.after_seq),
+    };
+    let next_cursor = if order_dependency {
+        match rows.last() {
+            Some((tier, row)) => {
+                let seq: i64 = row.try_get("server_seq")?;
+                Some(format!("{tier}:{seq}"))
+            }
+            None => cursor.map(|(tier, seq)| format!("{tier}:{seq}")),
+        }
+    } else {
+        None
     };
 
     let mut records = Vec::with_capacity(rows.len());
-    for row in rows {
+    for (_, row) in rows {
         let payload_raw: String = row.try_get("payload_json")?;
         records.push(V4WireRecord {
             server_seq: row.try_get("server_seq")?,
@@ -807,13 +1110,14 @@ pub async fn load_snapshot_page(
     Ok(V4SnapshotResponse {
         protocol_version: 4,
         profile_id: profile_id.to_string(),
-        server_seq: watermark.current_seq,
+        server_seq: effective_as_of_seq,
         min_replayable_seq: watermark.min_replayable_seq,
         server_time_ms: now_ms(),
         record_count,
         records,
         has_more,
         next_after_seq,
+        next_cursor,
     })
 }
 
@@ -857,8 +1161,8 @@ pub(super) async fn load_changed_comics(
         .collect()
 }
 
-pub enum V4ChangesResult {
-    Page(V4ChangesResponse),
+pub enum V4ChangesResult<Payload = Box<RawValue>> {
+    Page(V4ChangesResponse<Payload>),
     ReplayWindowExpired {
         current_seq: i64,
         min_replayable_seq: i64,
@@ -875,7 +1179,17 @@ pub async fn load_changes_paged(
     profile_id: &str,
     since_seq: i64,
     limit: i64,
-) -> anyhow::Result<V4ChangesResult> {
+) -> anyhow::Result<V4ChangesResult<Box<RawValue>>> {
+    load_changes_paged_with_domains(pool, profile_id, since_seq, limit, None).await
+}
+
+pub async fn load_changes_paged_with_domains(
+    pool: &SqlitePool,
+    profile_id: &str,
+    since_seq: i64,
+    limit: i64,
+    domains_filter: Option<&[String]>,
+) -> anyhow::Result<V4ChangesResult<Box<RawValue>>> {
     let mut tx = pool.begin().await?;
     let watermark = read_watermark(&mut *tx, profile_id).await?;
     if since_seq < watermark.min_replayable_seq {
@@ -895,22 +1209,34 @@ pub async fn load_changes_paged(
     let clamped_limit = limit.clamp(1, V4_MAX_CHANGES_LIMIT);
     let fetch_limit = clamped_limit + 1;
 
-    let rows = sqlx::query(
-        r#"
-        SELECT server_seq, domain, entity_type, entity_key, deleted,
-               hlc_ts_ms, hlc_counter, hlc_device_id, origin_device_id,
-               payload_json, created_at_ms
-        FROM v4_change_log
-        WHERE profile_id = ? AND server_seq > ?
-        ORDER BY server_seq ASC
-        LIMIT ?
-        "#,
-    )
-    .bind(profile_id)
-    .bind(since_seq)
-    .bind(fetch_limit)
-    .fetch_all(&mut *tx)
-    .await?;
+    let mut sql = String::from(
+        "SELECT server_seq, domain, entity_type, entity_key, deleted, \
+         hlc_ts_ms, hlc_counter, hlc_device_id, origin_device_id, \
+         payload_json, created_at_ms \
+         FROM v4_change_log \
+         WHERE profile_id = ? AND server_seq > ?",
+    );
+    if let Some(domains) = domains_filter {
+        if !domains.is_empty() {
+            sql.push_str(" AND domain IN (");
+            for (idx, _) in domains.iter().enumerate() {
+                if idx > 0 {
+                    sql.push_str(", ");
+                }
+                sql.push('?');
+            }
+            sql.push(')');
+        }
+    }
+    sql.push_str(" ORDER BY server_seq ASC LIMIT ?");
+
+    let mut query = sqlx::query(&sql).bind(profile_id).bind(since_seq);
+    if let Some(domains) = domains_filter {
+        for domain in domains {
+            query = query.bind(domain.as_str());
+        }
+    }
+    let rows = query.bind(fetch_limit).fetch_all(&mut *tx).await?;
     tx.commit().await?;
 
     let has_more = rows.len() as i64 > clamped_limit;
@@ -930,7 +1256,7 @@ pub async fn load_changes_paged(
                 row.try_get::<String, _>("hlc_device_id")?,
             ),
             origin_device_id: row.try_get("origin_device_id")?,
-            payload: serde_json::from_str(&payload_raw).unwrap_or(Value::Null),
+            payload: RawValue::from_string(payload_raw).context("decode V4 change payload")?,
             updated_at_ms: row.try_get("created_at_ms")?,
         });
     }

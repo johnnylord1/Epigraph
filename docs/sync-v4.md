@@ -4,7 +4,7 @@ Sync V4 is the profile-scoped replication protocol and client layer shared betwe
 
 ## Persistence and Migrations
 
-Sync V4 state is stored in Syncd SQLite via migrations `0031`–`0034`:
+Sync V4 state is stored in Syncd SQLite via migrations `0031`–`0035`:
 
 - `v4_records`: current replicated state per `(profile_id, domain, entity_type, entity_key)` with Hybrid Logical Clock (`hlc`), `origin_device_id`, `deleted` tombstone flag, and JSON payload.
 - `v4_change_log`: ordered sequence (`server_seq`) for paginated catch-up and SSE replay.
@@ -20,12 +20,12 @@ All `/v4/*` routes require `require_v4_session`, which validates `X-Epigraph-Cli
 
 - `GET /v4/capabilities`: protocol and feature capabilities. Includes `supportsPagedSnapshot: true` and `maxSnapshotPageItems: 5000`.
 - `GET /v4/snapshot`: authoritative snapshot for cold-start hydration and `410 GONE` recovery.
-  - Query: `domain`, `includeTombstones` and the session's grant filter apply as before. Optional `limit` (i64) and `afterSeq` (i64, exclusive cursor) page the snapshot. `limit` is clamped to 1..=5000. Without `limit`, `afterSeq` is ignored and the full snapshot is returned.
-  - With `limit`, rows are ordered by `server_seq` ascending with `server_seq > afterSeq`. Paging is applied in SQL before grant filtering, so a page can hold fewer records than `limit` while `hasMore` is still true.
-  - Every response carries `hasMore` (bool) and `nextAfterSeq` (i64, the last scanned row's `server_seq`, or `afterSeq` when the page is empty). The full snapshot sends `hasMore: false`. Clients loop on `nextAfterSeq` until `hasMore` is false.
-  - `serverSeq` and `minReplayableSeq` are the watermark for the current page.
-  - `ETag` uses the unchanged formula. `If-None-Match` returns `304` only on a first page (`afterSeq` absent or `0`); later pages always return the body.
-- `GET /v4/changes?sinceSeq=...`: paginated change feed (default 1,000, max 2,000 records per page).
+  - Query: `domain` or comma-separated `domains` (mutually exclusive; validated against session grants), `includeTombstones`, and the session's grant filter apply as before. Optional `limit` (i64), `afterSeq` (i64, exclusive cursor), `asOfSeq` (i64, inclusive sequence ceiling for consistent multi-page reads), `order=dependency` (streams parent entities before dependent entities via a two-tier index scan), and `cursor` (`"<tier>:<server_seq>"`, for `order=dependency` pagination) page the snapshot. `limit` is clamped to 1..=5000. Without `limit`, `afterSeq` is ignored and the full snapshot is returned.
+  - With `limit` and default ordering, rows are ordered by `server_seq` ascending with `server_seq > afterSeq` and `server_seq <= asOfSeq`. With `order=dependency`, parent entities (works, categories, books, extensions, preferences) are returned before dependent entities (`*.chapter`, `*.category_assignment`, `*.history`, `*.tracking`), each tier ordered by `server_seq` ascending. Paging is applied in SQL before grant filtering, so a page can hold fewer records than `limit` while `hasMore` is still true.
+  - Every response carries `hasMore` (bool), `nextAfterSeq` (i64, the last scanned row's `server_seq`, or `afterSeq` when the page is empty), and optional `nextCursor` (string, present when `order=dependency` is active). The full snapshot sends `hasMore: false`. Clients loop on `nextCursor` (when `order=dependency`) or `nextAfterSeq` until `hasMore` is false, pinning `asOfSeq` to page 1's `serverSeq`.
+  - `serverSeq` (pinned to `asOfSeq` when provided) and `minReplayableSeq` are the watermark for the current page.
+  - `ETag` uses the unchanged formula (including ordering and domain filter tags). `If-None-Match` returns `304` only on a first page (`afterSeq` absent or `0`, `cursor` absent, and `asOfSeq` absent); later pages always return the body.
+- `GET /v4/changes?sinceSeq=...`: paginated change feed (default 1,000, max 2,000 records per page), with optional comma-separated `domains` filter validated against session grants.
 - `GET /v4/events?sinceSeq=...`: persistent SSE stream for realtime updates.
 - `POST /v4/deltas`: incremental delta push (max 500 items per request).
 - `POST /v4/sync/bulk`: bulk initial sync (max 50,000 items per request).

@@ -1032,6 +1032,143 @@ fn apply_v4_headers(req: reqwest::RequestBuilder, access_token: &str) -> reqwest
         .header(CLIENT_PROTOCOL_HEADER.as_str(), "4")
 }
 
+const DESKTOP_V4_DOMAINS: &str = "novels,books,extensions,preferences";
+const V4_PAGE_LIMIT: usize = 2000;
+const V4_BULK_GZIP_THRESHOLD_BYTES: usize = 4096;
+const SSE_CURSOR_FLUSH_INTERVAL: Duration = Duration::from_secs(5);
+const SSE_CURSOR_FLUSH_RELEVANT_BATCH: usize = 25;
+
+fn is_desktop_handled_domain(domain: &str) -> bool {
+    matches!(
+        domain,
+        "novels" | "books" | "extensions" | "preferences"
+    )
+}
+
+fn build_snapshot_url(base_url: &str, after_seq: Option<i64>, as_of_seq: Option<i64>) -> String {
+    let mut url = format!(
+        "{base_url}/v4/snapshot?domains={DESKTOP_V4_DOMAINS}&includeTombstones=true&limit={V4_PAGE_LIMIT}"
+    );
+    if let Some(after) = after_seq {
+        url.push_str(&format!("&afterSeq={after}"));
+    }
+    if let Some(as_of) = as_of_seq {
+        url.push_str(&format!("&asOfSeq={as_of}"));
+    }
+    url
+}
+
+fn build_changes_url(base_url: &str, since_seq: i64) -> String {
+    format!(
+        "{base_url}/v4/changes?sinceSeq={since_seq}&limit={V4_PAGE_LIMIT}&domains={DESKTOP_V4_DOMAINS}"
+    )
+}
+
+fn build_bulk_request_body(
+    chunk: &[V4IncomingItem],
+    final_batch: bool,
+) -> Result<(Vec<u8>, bool), String> {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    let raw = serde_json::to_vec(&json!({
+        "items": chunk,
+        "finalBatch": final_batch,
+    }))
+    .map_err(|err| err.to_string())?;
+
+    if raw.len() > V4_BULK_GZIP_THRESHOLD_BYTES {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        if encoder.write_all(&raw).is_ok() {
+            if let Ok(compressed) = encoder.finish() {
+                if compressed.len() < raw.len() {
+                    return Ok((compressed, true));
+                }
+            }
+        }
+    }
+    Ok((raw, false))
+}
+
+async fn post_bulk_chunks(
+    client: &reqwest::Client,
+    conn: &ActiveV4Connection,
+    items: &[V4IncomingItem],
+    context: &str,
+) -> Result<(), String> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let chunks: Vec<&[V4IncomingItem]> = items.chunks(15_000).collect();
+    let total = chunks.len();
+    let url = format!("{}/v4/sync/bulk", conn.base_url);
+    for (idx, chunk) in chunks.into_iter().enumerate() {
+        let final_batch = idx + 1 == total;
+        let (body, gzipped) = build_bulk_request_body(chunk, final_batch)?;
+        let mut req = apply_v4_headers(client.post(&url), &conn.access_token)
+            .header("Content-Type", "application/json");
+        if gzipped {
+            req = req.header("Content-Encoding", "gzip");
+        }
+        let resp = req.body(body).send().await.map_err(|err| err.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("{context}: HTTP {}", resp.status()));
+        }
+    }
+    Ok(())
+}
+
+struct SseCursorFlusher {
+    last_saved: i64,
+    latest: i64,
+    pending_relevant: usize,
+    last_flush: std::time::Instant,
+}
+
+impl SseCursorFlusher {
+    fn new(initial_seq: i64) -> Self {
+        Self {
+            last_saved: initial_seq,
+            latest: initial_seq,
+            pending_relevant: 0,
+            last_flush: std::time::Instant::now(),
+        }
+    }
+
+    fn note_seen(&mut self, seq: i64, relevant: bool) {
+        if seq > self.latest {
+            self.latest = seq;
+        }
+        if relevant {
+            self.pending_relevant += 1;
+        }
+    }
+
+    fn should_flush(&self) -> bool {
+        if self.latest <= self.last_saved {
+            return false;
+        }
+        self.pending_relevant >= SSE_CURSOR_FLUSH_RELEVANT_BATCH
+            || (self.pending_relevant > 0 && self.last_flush.elapsed() >= SSE_CURSOR_FLUSH_INTERVAL)
+            || self.last_flush.elapsed() >= SSE_CURSOR_FLUSH_INTERVAL * 3
+    }
+
+    fn mark_saved(&mut self, seq: i64) {
+        self.last_saved = self.last_saved.max(seq);
+        self.latest = self.latest.max(seq);
+        self.pending_relevant = 0;
+        self.last_flush = std::time::Instant::now();
+    }
+
+    async fn flush(&mut self, cursor_key: &str) {
+        if self.latest > self.last_saved {
+            save_cursor(cursor_key, self.latest).await;
+            self.mark_saved(self.latest);
+        }
+    }
+}
+
 /// Registers the local Core V4 session for `profile_id` and spawns at most one live SSE worker.
 pub async fn start_local_worker(
     app: AppHandle,
@@ -1162,64 +1299,79 @@ async fn sync_and_stream_once(
     let mut line_buf = String::new();
     let mut event_name = String::from("message");
     let mut data_buf = String::new();
+    let mut flusher = SseCursorFlusher::new(cursor);
 
-    while let Some(chunk) = stream.next().await {
-        let bytes = chunk.map_err(|err| err.to_string())?;
-        let text = String::from_utf8_lossy(&bytes);
-        line_buf.push_str(&text);
+    let stream_res: Result<(), String> = async {
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|err| err.to_string())?;
+            let text = String::from_utf8_lossy(&bytes);
+            line_buf.push_str(&text);
 
-        while let Some(nl) = line_buf.find('\n') {
-            let line = line_buf[..nl].trim_end_matches('\r').to_string();
-            line_buf.drain(..=nl);
+            while let Some(nl) = line_buf.find('\n') {
+                let line = line_buf[..nl].trim_end_matches('\r').to_string();
+                line_buf.drain(..=nl);
 
-            if line.is_empty() {
-                if !data_buf.is_empty() {
-                    let payload = std::mem::take(&mut data_buf);
-                    let ev = std::mem::replace(&mut event_name, String::from("message"));
-                    match ev.as_str() {
-                        "delta" => {
-                            if let Ok(record) = serde_json::from_str::<V4WireRecord>(&payload) {
-                                if record.server_seq > cursor {
-                                    apply_remote_records_to_sqlite(
-                                        app,
-                                        &conn.profile_id,
-                                        &[record.clone()],
-                                        false,
-                                    )?;
-                                    cursor = record.server_seq;
-                                    save_cursor(&cursor_key, cursor).await;
+                if line.is_empty() {
+                    if !data_buf.is_empty() {
+                        let payload = std::mem::take(&mut data_buf);
+                        let ev = std::mem::replace(&mut event_name, String::from("message"));
+                        match ev.as_str() {
+                            "delta" => {
+                                if let Ok(record) = serde_json::from_str::<V4WireRecord>(&payload) {
+                                    if record.server_seq > cursor {
+                                        let relevant = is_desktop_handled_domain(&record.domain);
+                                        if relevant {
+                                            apply_remote_records_to_sqlite(
+                                                app,
+                                                &conn.profile_id,
+                                                &[record.clone()],
+                                                false,
+                                            )?;
+                                        }
+                                        cursor = record.server_seq;
+                                        flusher.note_seen(cursor, relevant);
+                                        if flusher.should_flush() {
+                                            flusher.flush(&cursor_key).await;
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        "bulk_committed" | "catchup_required" => {
-                            match pull_changes_paged(app, client, conn, cursor).await {
-                                Ok(next_seq) => {
-                                    cursor = next_seq;
-                                    save_cursor(&cursor_key, cursor).await;
+                            "bulk_committed" | "catchup_required" => {
+                                match pull_changes_paged(app, client, conn, cursor).await {
+                                    Ok(next_seq) => {
+                                        cursor = next_seq;
+                                        save_cursor(&cursor_key, cursor).await;
+                                        flusher.mark_saved(cursor);
+                                    }
+                                    Err(err) if err == "REPLAY_EXPIRED" => {
+                                        cursor =
+                                            run_initial_desktop_merge(app, client, conn, false)
+                                                .await?;
+                                        save_cursor(&cursor_key, cursor).await;
+                                        flusher.mark_saved(cursor);
+                                    }
+                                    Err(err) => return Err(err),
                                 }
-                                Err(err) if err == "REPLAY_EXPIRED" => {
-                                    cursor =
-                                        run_initial_desktop_merge(app, client, conn, false).await?;
-                                    save_cursor(&cursor_key, cursor).await;
-                                }
-                                Err(err) => return Err(err),
                             }
+                            _ => {}
                         }
-                        _ => {}
                     }
+                } else if let Some(ev) = line.strip_prefix("event:") {
+                    event_name = ev.trim().to_string();
+                } else if let Some(data) = line.strip_prefix("data:") {
+                    if !data_buf.is_empty() {
+                        data_buf.push('\n');
+                    }
+                    data_buf.push_str(data.trim_start());
                 }
-            } else if let Some(ev) = line.strip_prefix("event:") {
-                event_name = ev.trim().to_string();
-            } else if let Some(data) = line.strip_prefix("data:") {
-                if !data_buf.is_empty() {
-                    data_buf.push('\n');
-                }
-                data_buf.push_str(data.trim_start());
             }
         }
+        Ok(())
     }
+    .await;
 
-    Ok(())
+    flusher.flush(&cursor_key).await;
+    stream_res
 }
 
 async fn run_initial_desktop_merge(
@@ -1260,38 +1412,34 @@ async fn run_initial_desktop_merge(
         }
     }
 
-    if !local_items.is_empty() {
-        for chunk in local_items.chunks(15_000) {
-            let url = format!("{}/v4/sync/bulk", conn.base_url);
-            let resp = apply_v4_headers(client.post(&url), &conn.access_token)
-                .json(&json!({ "items": chunk }))
-                .send()
-                .await
-                .map_err(|err| err.to_string())?;
-            if !resp.status().is_success() {
-                return Err(format!(
-                    "V4 desktop bulk upload failed: HTTP {}",
-                    resp.status()
-                ));
-            }
-        }
-    }
+    post_bulk_chunks(client, conn, &local_items, "V4 desktop bulk upload failed").await?;
 
-    // Pull full merged snapshot and apply novels & books directly into library_sqlite.
-    let snap_url = format!("{}/v4/snapshot?includeTombstones=true", conn.base_url);
-    let resp = apply_v4_headers(client.get(&snap_url), &conn.access_token)
-        .send()
-        .await
-        .map_err(|err| err.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!(
-            "V4 desktop snapshot failed: HTTP {}",
-            resp.status()
-        ));
+    // Pull paginated merged snapshot for desktop-handled domains and apply directly into library_sqlite.
+    let mut after_seq: Option<i64> = None;
+    let mut as_of_seq: Option<i64> = None;
+    let mut all_records = Vec::new();
+    loop {
+        let snap_url = build_snapshot_url(&conn.base_url, after_seq, as_of_seq);
+        let resp = apply_v4_headers(client.get(&snap_url), &conn.access_token)
+            .send()
+            .await
+            .map_err(|err| err.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "V4 desktop snapshot failed: HTTP {}",
+                resp.status()
+            ));
+        }
+        let snapshot: V4SnapshotResponse = resp.json().await.map_err(|err| err.to_string())?;
+        let pinned_seq = *as_of_seq.get_or_insert(snapshot.server_seq);
+        all_records.extend(snapshot.records);
+        if snapshot.has_more && snapshot.next_after_seq > after_seq.unwrap_or(0) {
+            after_seq = Some(snapshot.next_after_seq);
+            continue;
+        }
+        apply_remote_records_to_sqlite(app, &conn.profile_id, &all_records, true_initial_sync)?;
+        return Ok(pinned_seq);
     }
-    let snapshot: V4SnapshotResponse = resp.json().await.map_err(|err| err.to_string())?;
-    apply_remote_records_to_sqlite(app, &conn.profile_id, &snapshot.records, true_initial_sync)?;
-    Ok(snapshot.server_seq)
 }
 
 async fn pull_changes_paged(
@@ -1301,7 +1449,7 @@ async fn pull_changes_paged(
     mut cursor: i64,
 ) -> Result<i64, String> {
     loop {
-        let url = format!("{}/v4/changes?sinceSeq={cursor}&limit=2000", conn.base_url);
+        let url = build_changes_url(&conn.base_url, cursor);
         let resp = apply_v4_headers(client.get(&url), &conn.access_token)
             .send()
             .await
@@ -1831,20 +1979,7 @@ async fn push_v4_items(
             ));
         }
     } else {
-        for chunk in items.chunks(15_000) {
-            let url = format!("{}/v4/sync/bulk", conn.base_url);
-            let resp = apply_v4_headers(client.post(&url), &conn.access_token)
-                .json(&json!({ "items": chunk }))
-                .send()
-                .await
-                .map_err(|err| err.to_string())?;
-            if !resp.status().is_success() {
-                return Err(format!(
-                    "V4 desktop bulk push failed: HTTP {}",
-                    resp.status()
-                ));
-            }
-        }
+        post_bulk_chunks(&client, conn, &items, "V4 desktop bulk push failed").await?;
     }
     Ok(())
 }
@@ -2457,5 +2592,81 @@ mod tests {
             "books",
             Some(rev),
         ));
+    }
+
+    #[test]
+    fn snapshot_and_changes_urls_include_desktop_domains_and_pagination() {
+        let page1 = build_snapshot_url("http://127.0.0.1:4787", None, None);
+        assert_eq!(
+            page1,
+            "http://127.0.0.1:4787/v4/snapshot?domains=novels,books,extensions,preferences&includeTombstones=true&limit=2000"
+        );
+
+        let page2 = build_snapshot_url("http://127.0.0.1:4787", Some(42), Some(100));
+        assert_eq!(
+            page2,
+            "http://127.0.0.1:4787/v4/snapshot?domains=novels,books,extensions,preferences&includeTombstones=true&limit=2000&afterSeq=42&asOfSeq=100"
+        );
+
+        let changes = build_changes_url("http://127.0.0.1:4787", 77);
+        assert_eq!(
+            changes,
+            "http://127.0.0.1:4787/v4/changes?sinceSeq=77&limit=2000&domains=novels,books,extensions,preferences"
+        );
+    }
+
+    #[test]
+    fn bulk_request_body_sets_final_batch_and_gzips_large_payloads() {
+        use flate2::read::GzDecoder;
+        use std::io::Read;
+
+        let small_item = V4IncomingItem {
+            client_mutation_id: None,
+            domain: "novels".to_string(),
+            entity_type: "work".to_string(),
+            entity_key: "novel-1".to_string(),
+            deleted: false,
+            hlc: Hlc::new(1, 0, "dev"),
+            payload: json!({ "title": "Short" }),
+        };
+        let (raw, gzipped) = build_bulk_request_body(&[small_item.clone()], false).unwrap();
+        assert!(!gzipped);
+        let parsed: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(parsed["finalBatch"], json!(false));
+
+        let large_items: Vec<V4IncomingItem> = (0..100)
+            .map(|i| V4IncomingItem {
+                client_mutation_id: None,
+                domain: "novels".to_string(),
+                entity_type: "chapter".to_string(),
+                entity_key: format!("novel-1:ch-{i}"),
+                deleted: false,
+                hlc: Hlc::new(1, i, "dev"),
+                payload: json!({ "title": format!("Chapter {i} with repeated padding text") }),
+            })
+            .collect();
+        let (gz, gzipped) = build_bulk_request_body(&large_items, true).unwrap();
+        assert!(gzipped);
+        let mut decoder = GzDecoder::new(&gz[..]);
+        let mut decompressed = String::new();
+        decoder.read_to_string(&mut decompressed).unwrap();
+        let parsed: Value = serde_json::from_str(&decompressed).unwrap();
+        assert_eq!(parsed["finalBatch"], json!(true));
+        assert_eq!(parsed["items"].as_array().unwrap().len(), 100);
+    }
+
+    #[test]
+    fn sse_cursor_flusher_batches_ignored_and_relevant_events() {
+        let mut flusher = SseCursorFlusher::new(10);
+        for seq in 11..30 {
+            flusher.note_seen(seq, false);
+            assert!(!flusher.should_flush());
+        }
+        for i in 0..SSE_CURSOR_FLUSH_RELEVANT_BATCH {
+            flusher.note_seen(30 + i as i64, true);
+        }
+        assert!(flusher.should_flush());
+        flusher.mark_saved(flusher.latest);
+        assert!(!flusher.should_flush());
     }
 }

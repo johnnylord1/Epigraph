@@ -2792,3 +2792,223 @@ async fn desktop_comic_baseline_publishes_the_library_and_then_commits_nothing()
     assert_eq!(seq_after, seq_before, "the second run must not append to the change log");
     assert_eq!(live_record_counts(&state).await, published);
 }
+
+#[tokio::test]
+async fn v4_bulk_ingest_100k_benchmark() {
+    let (_temp, state, _app, _token, _token_beta) = build_v4_test_env().await;
+    let total_records = 100_000usize;
+    let chunk_size = 50_000usize;
+    let raw_payload = serde_json::value::RawValue::from_string(
+        r#"{"read":true,"bookmark":false,"lastPageRead":12,"sourceOrder":1}"#.to_string(),
+    )
+    .unwrap();
+
+    let mut chunks = Vec::with_capacity(2);
+    for chunk_idx in 0..2 {
+        let mut items = Vec::with_capacity(chunk_size);
+        let base = chunk_idx * chunk_size;
+        for i in 0..chunk_size {
+            let idx = base + i;
+            items.push(super::db::V4IncomingItem {
+                client_mutation_id: Some(format!("bench-mut-{idx}")),
+                domain: "comics".to_string(),
+                entity_type: "comic.chapter".to_string(),
+                entity_key: format!("src:work-{}:ch-{idx}", idx / 120),
+                deleted: false,
+                hlc: Hlc::new(1_700_000_000_000 + idx as i64, 0, "bench-device"),
+                payload: raw_payload.clone(),
+            });
+        }
+        chunks.push(items);
+    }
+
+    let start = std::time::Instant::now();
+    let mut total_accepted = 0usize;
+    for (idx, chunk) in chunks.into_iter().enumerate() {
+        let summary = super::db::apply_v4_batch_with_bulk_state(
+            &state.pool,
+            "profile-alpha",
+            "bench-device",
+            chunk,
+            false,
+            idx == 1,
+        )
+        .await
+        .unwrap();
+        total_accepted += summary.accepted_count;
+    }
+    let elapsed = start.elapsed();
+    eprintln!(
+        "v4_bulk_ingest_100k_benchmark: ingested {total_accepted} records in {:.3}s",
+        elapsed.as_secs_f64()
+    );
+    assert_eq!(total_accepted, total_records);
+    let max_duration = if cfg!(debug_assertions) {
+        std::time::Duration::from_secs(10)
+    } else {
+        std::time::Duration::from_secs(3)
+    };
+    assert!(
+        elapsed <= max_duration,
+        "100k bulk ingest took {:.3}s (target <= {:.3}s)",
+        elapsed.as_secs_f64(),
+        max_duration.as_secs_f64(),
+    );
+}
+
+#[tokio::test]
+async fn v4_snapshot_domains_as_of_seq_and_dependency_order() {
+    let (_temp, _state, app, token, _token_beta) = build_v4_test_env().await;
+
+    // Seed parent + dependent records across multiple domains.
+    let seed = json!({
+        "items": [
+            {
+                "clientMutationId": "s1",
+                "domain": "comics",
+                "entityType": "comic.chapter",
+                "entityKey": "s:w1:c1",
+                "hlc": { "tsMs": 1_700_000_000_001i64, "counter": 0, "deviceId": "dev-1" },
+                "payload": { "read": true }
+            },
+            {
+                "clientMutationId": "s2",
+                "domain": "novels",
+                "entityType": "novel.work",
+                "entityKey": "n:w1",
+                "hlc": { "tsMs": 1_700_000_000_002i64, "counter": 0, "deviceId": "dev-1" },
+                "payload": { "title": "Novel 1" }
+            },
+            {
+                "clientMutationId": "s3",
+                "domain": "books",
+                "entityType": "book.item",
+                "entityKey": "b:1",
+                "hlc": { "tsMs": 1_700_000_000_003i64, "counter": 0, "deviceId": "dev-1" },
+                "payload": { "title": "Book 1" }
+            },
+            {
+                "clientMutationId": "s4",
+                "domain": "comics",
+                "entityType": "comic.work",
+                "entityKey": "s:w1",
+                "hlc": { "tsMs": 1_700_000_000_004i64, "counter": 0, "deviceId": "dev-1" },
+                "payload": { "title": "Comic 1" }
+            }
+        ]
+    });
+    let (status, _, _) = v4_request(&app, Method::POST, "/v4/sync/bulk", &token, Some(seed)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 1. Both `domain` and `domains` -> 400.
+    let (status, _, _) = v4_request(
+        &app,
+        Method::GET,
+        "/v4/snapshot?domain=comics&domains=novels,books",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // 2. `domains=novels,books` on /v4/snapshot and /v4/changes.
+    let (status, _, snap) = v4_request(
+        &app,
+        Method::GET,
+        "/v4/snapshot?domains=novels,books",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let keys: Vec<&str> = snap["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["entityKey"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, vec!["n:w1", "b:1"]);
+
+    let (status, _, changes) = v4_request(
+        &app,
+        Method::GET,
+        "/v4/changes?sinceSeq=0&domains=novels,books",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let change_keys: Vec<&str> = changes["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["entityKey"].as_str().unwrap())
+        .collect();
+    assert_eq!(change_keys, vec!["n:w1", "b:1"]);
+
+    // 3. `order=dependency` with `cursor` / `nextCursor` streams parents before dependents.
+    let (status, _, page1) = v4_request(
+        &app,
+        Method::GET,
+        "/v4/snapshot?order=dependency&limit=3",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page1["hasMore"], json!(true));
+    let next_cursor = page1["nextCursor"].as_str().unwrap().to_string();
+    let p1_types: Vec<&str> = page1["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["entityType"].as_str().unwrap())
+        .collect();
+    assert_eq!(p1_types, vec!["novel.work", "book.item", "comic.work"]);
+
+    let (status, _, page2) = v4_request(
+        &app,
+        Method::GET,
+        &format!("/v4/snapshot?order=dependency&limit=3&cursor={next_cursor}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page2["hasMore"], json!(false));
+    let p2_types: Vec<&str> = page2["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["entityType"].as_str().unwrap())
+        .collect();
+    assert_eq!(p2_types, vec!["comic.chapter"]);
+
+    // 4. `asOfSeq` ceiling excludes newer writes.
+    let ceiling = snap["serverSeq"].as_i64().unwrap();
+    let newer = json!({
+        "items": [{
+            "clientMutationId": "s5",
+            "domain": "books",
+            "entityType": "book.item",
+            "entityKey": "b:2",
+            "hlc": { "tsMs": 1_700_000_000_005i64, "counter": 0, "deviceId": "dev-1" },
+            "payload": { "title": "Book 2" }
+        }]
+    });
+    let (status, _, _) = v4_request(&app, Method::POST, "/v4/sync/bulk", &token, Some(newer)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _, bounded) = v4_request(
+        &app,
+        Method::GET,
+        &format!("/v4/snapshot?domains=books&asOfSeq={ceiling}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bounded["serverSeq"], json!(ceiling));
+    assert_eq!(bounded["recordCount"], json!(1));
+    assert_eq!(bounded["records"][0]["entityKey"], json!("b:1"));
+}

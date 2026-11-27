@@ -265,7 +265,7 @@ pub(in crate::syncd) async fn capture_local_edits(
         }
         return Ok(());
     }
-    let items = items
+    let items: Vec<_> = items
         .into_iter()
         .enumerate()
         .map(|(index, (entity_type, entity_key, mut payload, deleted))| {
@@ -288,15 +288,38 @@ pub(in crate::syncd) async fn capture_local_edits(
             }
         })
         .collect();
-    let summary =
-        db::apply_v4_batch(&state.pool, profile, LOCAL_DESKTOP_ORIGIN, items, true).await?;
-    for record in summary.committed_records {
-        let _ = runtime.live_sender.send(V4LiveEvent {
-            profile_id: profile.to_owned(),
-            origin_device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
-            server_seq: record.server_seq,
-            kind: V4LiveEventKind::Delta(record),
-        });
+    let inline_deltas = items.len() <= 64;
+    let summary = db::apply_v4_batch(
+        &state.pool,
+        profile,
+        LOCAL_DESKTOP_ORIGIN,
+        items,
+        inline_deltas,
+    )
+    .await?;
+    if inline_deltas {
+        for record in summary.committed_records {
+            let _ = runtime.live_sender.send(V4LiveEvent {
+                profile_id: profile.to_owned(),
+                origin_device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
+                server_seq: record.server_seq,
+                kind: V4LiveEventKind::Delta(record),
+            });
+        }
+    } else {
+        let record_count = summary.accepted_count + summary.merged_count;
+        if record_count > 0 {
+            let _ = runtime.live_sender.send(V4LiveEvent {
+                profile_id: profile.to_owned(),
+                origin_device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
+                server_seq: summary.server_seq,
+                kind: V4LiveEventKind::BulkCommitted {
+                    record_count,
+                    server_seq: summary.server_seq,
+                    server_time_ms: summary.server_time_ms,
+                },
+            });
+        }
     }
     wake_projection();
     if catalog_captured {
@@ -855,7 +878,7 @@ pub(super) async fn capture_comic_library_baseline(
     }
     let now = crate::syncd::db::now_ms();
     let watermark = db::load_watermark(&state.pool, profile).await?;
-    let items = planned
+    let items: Vec<_> = planned
         .into_iter()
         .enumerate()
         .map(|(index, (entity_type, entity_key, payload))| db::V4IncomingItem {
@@ -872,15 +895,38 @@ pub(super) async fn capture_comic_library_baseline(
             payload,
         })
         .collect();
-    let summary =
-        db::apply_v4_batch(&state.pool, profile, LOCAL_DESKTOP_ORIGIN, items, true).await?;
-    for record in summary.committed_records {
-        let _ = runtime.live_sender.send(V4LiveEvent {
-            profile_id: profile.to_owned(),
-            origin_device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
-            server_seq: record.server_seq,
-            kind: V4LiveEventKind::Delta(record),
-        });
+    let inline_deltas = items.len() <= 64;
+    let summary = db::apply_v4_batch(
+        &state.pool,
+        profile,
+        LOCAL_DESKTOP_ORIGIN,
+        items,
+        inline_deltas,
+    )
+    .await?;
+    if inline_deltas {
+        for record in summary.committed_records {
+            let _ = runtime.live_sender.send(V4LiveEvent {
+                profile_id: profile.to_owned(),
+                origin_device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
+                server_seq: record.server_seq,
+                kind: V4LiveEventKind::Delta(record),
+            });
+        }
+    } else {
+        let record_count = summary.accepted_count + summary.merged_count;
+        if record_count > 0 {
+            let _ = runtime.live_sender.send(V4LiveEvent {
+                profile_id: profile.to_owned(),
+                origin_device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
+                server_seq: summary.server_seq,
+                kind: V4LiveEventKind::BulkCommitted {
+                    record_count,
+                    server_seq: summary.server_seq,
+                    server_time_ms: summary.server_time_ms,
+                },
+            });
+        }
     }
     wake_projection();
     Ok(true)
@@ -1202,7 +1248,7 @@ async fn project_comic_changes(
             .iter()
             .any(|record| !record.deleted && record.entity_type != "comic.chapter");
     if needs_restore {
-        restore_current_snapshot(state, session).await?;
+        restore_scoped_changes(state, session, &changes).await?;
     }
     // Restore preserves more advanced local progress. Apply explicit resets and removals
     // directly; ordinary initial chapter state already arrived through the backup.
@@ -1250,6 +1296,103 @@ fn record_landed_projection(profile_id: &str, catalog: bool, touched: &[i64]) {
     for &manga_id in touched {
         landed_works::record_work(profile_id, manga_id);
     }
+}
+
+async fn restore_scoped_changes(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    changes: &[&V4WireRecord],
+) -> anyhow::Result<()> {
+    let (affected_works, include_categories) = collect_scoped_targets(changes)?;
+    if affected_works.is_empty() && !include_categories {
+        return Ok(());
+    }
+    let snapshot =
+        db::load_snapshot(&state.pool, &session.profile_id, Some("comics"), true).await?;
+    let records = snapshot
+        .records
+        .into_iter()
+        .filter(|record| match record.entity_type.as_str() {
+            "comic.work" => affected_works.contains(&record.entity_key),
+            "comic.category_assignment" => {
+                affected_works.contains(work_of(&record.entity_key))
+            }
+            "comic.category" => include_categories || !affected_works.is_empty(),
+            "comic.chapter" | "comic.history" | "comic.tracking" => {
+                affected_works.contains(work_of(&record.entity_key))
+            }
+            _ => false,
+        })
+        .map(|record| {
+            let payload = serde_json::from_str(record.payload.get())?;
+            Ok(V4WireRecord {
+                server_seq: record.server_seq,
+                domain: record.domain,
+                entity_type: record.entity_type,
+                entity_key: record.entity_key,
+                deleted: record.deleted,
+                hlc: record.hlc,
+                origin_device_id: record.origin_device_id,
+                payload,
+                updated_at_ms: record.updated_at_ms,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let scoped = scoped_restore_records(records, changes)?;
+    if !scoped.is_empty() {
+        restore_comic_snapshot(state, session, &scoped).await?;
+    }
+    Ok(())
+}
+
+fn collect_scoped_targets(
+    changes: &[&V4WireRecord],
+) -> anyhow::Result<(BTreeSet<String>, bool)> {
+    let mut affected_works = BTreeSet::<String>::new();
+    let mut include_categories = false;
+    for record in changes {
+        if record.deleted {
+            continue;
+        }
+        match record.entity_type.as_str() {
+            "comic.work" => {
+                affected_works.insert(record.entity_key.clone());
+            }
+            "comic.chapter" | "comic.history" | "comic.tracking" => {
+                affected_works.insert(parent_key(record)?.to_owned());
+            }
+            "comic.category_assignment" => {
+                affected_works.insert(work_of(&record.entity_key).to_owned());
+                include_categories = true;
+            }
+            "comic.category" => {
+                include_categories = true;
+            }
+            _ => {}
+        }
+    }
+    Ok((affected_works, include_categories))
+}
+
+fn scoped_restore_records(
+    records: Vec<V4WireRecord>,
+    changes: &[&V4WireRecord],
+) -> anyhow::Result<Vec<V4WireRecord>> {
+    let (affected_works, include_categories) = collect_scoped_targets(changes)?;
+    Ok(records
+        .into_iter()
+        .filter(|record| match record.entity_type.as_str() {
+            "comic.work" => affected_works.contains(&record.entity_key),
+            "comic.chapter" | "comic.history" | "comic.tracking" => {
+                parent_key(record).is_ok_and(|key| affected_works.contains(key))
+            }
+            "comic.category_assignment" => {
+                affected_works.contains(work_of(&record.entity_key))
+            }
+            "comic.category" => include_categories || !affected_works.is_empty(),
+            _ => false,
+        })
+        .collect())
 }
 
 async fn restore_current_snapshot(
@@ -2593,5 +2736,39 @@ mod baseline_plan_tests {
         );
         let planned = plan_comic_library_baseline(&library, &chapters, &[], &stored);
         assert!(of_type(&planned, "comic.chapter").is_empty(), "{planned:?}");
+    }
+
+    #[test]
+    fn scoped_restore_records_excludes_unrelated_works_and_chapters() {
+        let work_a = key_of("https://s/a");
+        let work_b = key_of("https://s/b");
+        let rec = |entity_type: &str, entity_key: String, payload: Value| V4WireRecord {
+            server_seq: 1,
+            domain: "comics".to_owned(),
+            entity_type: entity_type.to_owned(),
+            entity_key,
+            deleted: false,
+            hlc: crate::syncd::v4::hlc::Hlc::new(1, 0, "dev"),
+            origin_device_id: "phone".to_owned(),
+            payload,
+            updated_at_ms: 1,
+        };
+        let snapshot = vec![
+            rec("comic.work", work_a.clone(), json!({ "sourceId": "1", "url": "https://s/a" })),
+            rec("comic.chapter", canonical_chapter_key(&work_a, "https://s/a/1"), json!({ "workKey": work_a })),
+            rec("comic.work", work_b.clone(), json!({ "sourceId": "1", "url": "https://s/b" })),
+            rec("comic.chapter", canonical_chapter_key(&work_b, "https://s/b/1"), json!({ "workKey": work_b })),
+            rec("comic.category_assignment", format!("{work_a}|cat:1"), json!({ "workKey": work_a, "categoryKey": "cat:1" })),
+            rec("comic.category", "cat:1".to_owned(), json!({ "name": "Reading", "order": 0 })),
+        ];
+        let change_a = rec(
+            "comic.work",
+            work_a.clone(),
+            json!({ "sourceId": "1", "url": "https://s/a" }),
+        );
+        let scoped = scoped_restore_records(snapshot, &[&change_a]).unwrap();
+        assert_eq!(scoped.len(), 4);
+        assert!(scoped.iter().any(|r| r.entity_type == "comic.category"));
+        assert!(!scoped.iter().any(|r| r.entity_key.contains(&work_b)));
     }
 }
