@@ -188,6 +188,12 @@ selectV4FavoriteChapters:
 SELECT c.* FROM chapters AS c JOIN mangas AS m ON m._id = c.manga_id
 WHERE m.favorite = 1 AND m.source != 0;
 
+selectV4FavoriteChaptersPage:
+SELECT c.* FROM chapters AS c JOIN mangas AS m ON m._id = c.manga_id
+WHERE m.favorite = 1 AND m.source != 0 AND c._id > :afterId
+ORDER BY c._id ASC
+LIMIT :limit;
+
 selectV4FavoriteCategoryAssignments:
 SELECT a.* FROM mangas_categories AS a JOIN mangas AS m ON m._id = a.manga_id
 WHERE m.favorite = 1 AND m.source != 0;

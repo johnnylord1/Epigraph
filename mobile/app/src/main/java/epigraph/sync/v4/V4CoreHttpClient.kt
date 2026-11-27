@@ -68,6 +68,9 @@ class V4CoreHttpClient(
         ifNoneMatch: String? = null,
         afterSeq: Long? = null,
         limit: Long? = null,
+        asOfSeq: Long? = null,
+        order: String? = null,
+        cursor: String? = null,
     ): CoreHttpResult<V4SnapshotResponse?> {
         val url = endpoint("v4/snapshot").newBuilder()
             .apply {
@@ -75,6 +78,9 @@ class V4CoreHttpClient(
                 addQueryParameter("includeTombstones", includeTombstones.toString())
                 if (afterSeq != null) addQueryParameter("afterSeq", afterSeq.toString())
                 if (limit != null) addQueryParameter("limit", limit.toString())
+                if (asOfSeq != null) addQueryParameter("asOfSeq", asOfSeq.toString())
+                if (!order.isNullOrBlank()) addQueryParameter("order", order)
+                if (!cursor.isNullOrBlank()) addQueryParameter("cursor", cursor)
             }
             .build()
         val req = protectedBuilder(url, accessToken)

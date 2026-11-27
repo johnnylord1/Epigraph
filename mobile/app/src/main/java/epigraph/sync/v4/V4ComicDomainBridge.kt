@@ -216,6 +216,19 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         val categoryKeys: Set<String>,
     )
 
+    private fun Database.loadFavoriteChaptersPaged(pageSize: Long = 2_000L): List<Chapters> {
+        val result = ArrayList<Chapters>()
+        var afterId = Long.MIN_VALUE
+        while (true) {
+            val page = v4_syncQueries.selectV4FavoriteChaptersPage(afterId = afterId, limit = pageSize).executeAsList()
+            if (page.isEmpty()) break
+            result.addAll(page)
+            if (page.size < pageSize) break
+            afterId = page.last()._id
+        }
+        return result
+    }
+
     /**
      * Pure read of the local comics library, or of the part [scope] names (null = whole library).
      * Stamps no clocks and enqueues nothing.
@@ -227,7 +240,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         val works = if (scope == null) favorites else favorites.filter { workKeys.getValue(it._id) in scope.workKeys }
         val workIds = if (scope == null) null else works.map { it._id }
         val chapterRows = if (workIds == null) {
-            v4_syncQueries.selectV4FavoriteChapters().executeAsList()
+            loadFavoriteChaptersPaged()
         } else {
             workIds.flatMap { v4_syncQueries.selectV4FavoriteChaptersForManga(it).executeAsList() }
         }

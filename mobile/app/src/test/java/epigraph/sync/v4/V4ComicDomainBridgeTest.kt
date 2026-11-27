@@ -503,4 +503,33 @@ class V4ComicDomainBridgeTest {
 
     private fun handler(database: Database, driver: JdbcSqliteDriver) =
         AndroidDatabaseHandler(database, driver, Dispatchers.IO, Dispatchers.IO)
+
+    @Test
+    fun `exportLocalSnapshot pages favorite chapters via keyset pagination`() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        val db = database(driver)
+        driver.execute(
+            null,
+            """
+            INSERT INTO mangas (_id, source, url, title, status, favorite, initialized, viewer, hide_title, chapter_flags)
+            VALUES (1, 123, '/big-work', 'Big Work', 1, 1, 1, 0, 0, 0)
+            """.trimIndent(),
+            0,
+        )
+        // Exceeds the 2000-row keyset page size so multiple pages are exercised.
+        val totalChapters = 2_500
+        for (i in 1..totalChapters) {
+            driver.execute(
+                null,
+                "INSERT INTO chapters (_id, manga_id, url, name, read, bookmark, last_page_read, pages_left, chapter_number, source_order, date_fetch, date_upload) " +
+                    "VALUES ($i, 1, '/ch/$i', 'Ch $i', 0, 0, 0, 0, $i.0, $i, 0, 0)",
+                0,
+            )
+        }
+        val bridge = V4ComicDomainBridge(handler(db, driver))
+        val clock = V4HlcClock("android-1")
+        val exported = bridge.exportLocalSnapshot("core", "main", clock)
+        val chapterKeys = exported.keys("comic.chapter")
+        assertEquals(totalChapters, chapterKeys.size)
+    }
 }

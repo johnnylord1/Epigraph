@@ -91,4 +91,17 @@ class V4CoreHttpClientTest {
         assertEquals(false, capabilities.value.supportsPagedSnapshot)
         assertEquals(0, capabilities.value.maxSnapshotPageItems)
     }
+
+    @Test
+    fun `snapshot sends asOfSeq order and cursor when provided`() = runTest {
+        val seen = mutableListOf<HttpUrl>()
+        val http = V4CoreHttpClient(interceptedClient(emptySnapshot, seen), "https://127.0.0.1:4777/".toHttpUrl(), "0.1.0")
+
+        http.snapshot("tok", limit = 5_000L, asOfSeq = 123L, order = "dependency", cursor = "tier0:42")
+
+        assertEquals("5000", seen[0].queryParameter("limit"))
+        assertEquals("123", seen[0].queryParameter("asOfSeq"))
+        assertEquals("dependency", seen[0].queryParameter("order"))
+        assertEquals("tier0:42", seen[0].queryParameter("cursor"))
+    }
 }
