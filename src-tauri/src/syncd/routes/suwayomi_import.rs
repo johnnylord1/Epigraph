@@ -18,9 +18,29 @@ const MAX_TEXT_BYTES: usize = 2048;
 const MAX_TITLE_BYTES: usize = 512;
 const MAX_GENRES: usize = 64;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
-const RESTORE_POLL_INITIAL_INTERVAL: Duration = Duration::from_millis(100);
-const RESTORE_POLL_MAX_INTERVAL: Duration = Duration::from_millis(500);
+const RESTORE_POLL_INITIAL_INTERVAL: Duration = Duration::from_millis(50);
+const RESTORE_POLL_MAX_INTERVAL: Duration = Duration::from_millis(200);
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(180);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RestorePollDecision {
+    Complete,
+    Poll,
+    Failed,
+}
+
+fn initial_restore_poll_decision(state: Option<&str>) -> RestorePollDecision {
+    match state {
+        Some("SUCCESS") => RestorePollDecision::Complete,
+        Some("FAILURE") => RestorePollDecision::Failed,
+        _ => RestorePollDecision::Poll,
+    }
+}
+
+struct StartedRestore {
+    id: String,
+    initial_state: Option<String>,
+}
 
 pub(crate) const RESTORE_MUTATION: &str = r#"
   mutation EpigraphCoreImportWorks($backup: Upload!, $portableRelations: Boolean!) {
@@ -231,7 +251,12 @@ pub(crate) async fn restore_backup_confirmed(
     categories: &[ImportCategory],
     portable_relations: bool,
 ) -> Result<(), AppError> {
+    let total_started = tokio::time::Instant::now();
+    let work_count = works.len();
+    let chapter_count: usize = works.iter().map(|work| work.chapters.len()).sum();
+    let encode_gzip_started = tokio::time::Instant::now();
     let backup = gzip_fast(&encode_backup(works, categories));
+    let encode_gzip_elapsed = encode_gzip_started.elapsed();
     let maintained = || {
         AppError::service_unavailable(
             "SUWAYOMI_MAINTENANCE",
@@ -247,41 +272,70 @@ pub(crate) async fn restore_backup_confirmed(
         return Err(maintained());
     }
 
-    let id = start_restore(state, session, backup, portable_relations).await?;
+    let start_restore_started = tokio::time::Instant::now();
+    let restore = start_restore(state, session, backup, portable_relations).await?;
+    let start_restore_elapsed = start_restore_started.elapsed();
     let started = tokio::time::Instant::now();
     let mut poll_interval = RESTORE_POLL_INITIAL_INTERVAL;
-    loop {
-        let data = suwayomi_catalog::execute_graphql_document(
-            state,
-            session,
-            RESTORE_STATUS_QUERY,
-            json!({ "id": id }),
-            false,
-        )
-        .await?;
-        // Suwayomi forgets a restore some time after it ends.
-        match data.pointer("/restoreStatus/state").and_then(Value::as_str) {
-            Some("SUCCESS") => break,
-            None if !portable_relations => break,
-            Some("FAILURE") => {
-                return Err(AppError::service_unavailable(
-                    "SUWAYOMI_IMPORT_FAILED",
-                    "The comics runtime could not bring the works in.",
-                    false,
-                ))
-            }
-            None | Some(_) => {}
-        }
-        if started.elapsed() > RESTORE_TIMEOUT {
+    let mut poll_count = 0usize;
+    let mut poll_elapsed = Duration::ZERO;
+    match initial_restore_poll_decision(restore.initial_state.as_deref()) {
+        RestorePollDecision::Complete => {}
+        RestorePollDecision::Failed => {
             return Err(AppError::service_unavailable(
-                "SUWAYOMI_IMPORT_TIMEOUT",
-                "The comics runtime is still bringing the works in.",
-                true,
+                "SUWAYOMI_IMPORT_FAILED",
+                "The comics runtime could not bring the works in.",
+                false,
             ));
         }
-        tokio::time::sleep(poll_interval).await;
-        poll_interval = (poll_interval * 2).min(RESTORE_POLL_MAX_INTERVAL);
+        RestorePollDecision::Poll => loop {
+            let poll_started = tokio::time::Instant::now();
+            let data = suwayomi_catalog::execute_graphql_document(
+                state,
+                session,
+                RESTORE_STATUS_QUERY,
+                json!({ "id": restore.id }),
+                false,
+            )
+            .await?;
+            poll_elapsed += poll_started.elapsed();
+            poll_count += 1;
+            // Suwayomi forgets a restore some time after it ends.
+            let state = data.pointer("/restoreStatus/state").and_then(Value::as_str);
+            match initial_restore_poll_decision(state) {
+                RestorePollDecision::Complete => break,
+                RestorePollDecision::Failed => {
+                    return Err(AppError::service_unavailable(
+                        "SUWAYOMI_IMPORT_FAILED",
+                        "The comics runtime could not bring the works in.",
+                        false,
+                    ))
+                }
+                RestorePollDecision::Poll if state.is_none() && !portable_relations => break,
+                RestorePollDecision::Poll => {}
+            }
+            if started.elapsed() > RESTORE_TIMEOUT {
+                return Err(AppError::service_unavailable(
+                    "SUWAYOMI_IMPORT_TIMEOUT",
+                    "The comics runtime is still bringing the works in.",
+                    true,
+                ));
+            }
+            tokio::time::sleep(poll_interval).await;
+            poll_interval = (poll_interval * 2).min(RESTORE_POLL_MAX_INTERVAL);
+        },
     }
+    tracing::info!(
+        work_count,
+        chapter_count,
+        category_count = categories.len(),
+        encode_gzip_ms = encode_gzip_elapsed.as_millis(),
+        start_restore_ms = start_restore_elapsed.as_millis(),
+        poll_count,
+        poll_ms = poll_elapsed.as_millis(),
+        total_ms = total_started.elapsed().as_millis(),
+        "Suwayomi backup restore completed"
+    );
     Ok(())
 }
 
@@ -290,7 +344,7 @@ async fn start_restore(
     session: &AuthenticatedSession,
     backup: Vec<u8>,
     portable_relations: bool,
-) -> Result<String, AppError> {
+) -> Result<StartedRestore, AppError> {
     let unavailable = || {
         AppError::service_unavailable(
             "SUWAYOMI_CATALOG_UNAVAILABLE",
@@ -352,10 +406,11 @@ async fn start_restore(
     }
     let payload: Value = serde_json::from_slice(&body).map_err(|_| unavailable())?;
     let restore = payload.pointer("/data/restoreBackup");
-    if restore
+    let initial_state = restore
         .and_then(|restore| restore.pointer("/status/state"))
         .and_then(Value::as_str)
-        == Some("FAILURE")
+        .map(str::to_owned);
+    if initial_restore_poll_decision(initial_state.as_deref()) == RestorePollDecision::Failed
         || payload
             .get("errors")
             .and_then(Value::as_array)
@@ -367,11 +422,12 @@ async fn start_restore(
             false,
         ));
     }
-    restore
+    let id = restore
         .and_then(|restore| restore.get("id"))
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(unavailable)
+        .ok_or_else(unavailable)?;
+    Ok(StartedRestore { id, initial_state })
 }
 
 /// A Mihon backup holding works, chapters and any supplied portable relations.
@@ -561,6 +617,28 @@ mod tests {
     fn crc32_matches_the_standard_check_value() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(crc32(b""), 0);
+    }
+
+    #[test]
+    fn initial_restore_status_skips_poll_only_when_already_complete() {
+        assert_eq!(RESTORE_POLL_INITIAL_INTERVAL, Duration::from_millis(50));
+        assert_eq!(RESTORE_POLL_MAX_INTERVAL, Duration::from_millis(200));
+        assert_eq!(
+            initial_restore_poll_decision(Some("SUCCESS")),
+            RestorePollDecision::Complete
+        );
+        assert_eq!(
+            initial_restore_poll_decision(Some("PROCESSING")),
+            RestorePollDecision::Poll
+        );
+        assert_eq!(
+            initial_restore_poll_decision(None),
+            RestorePollDecision::Poll
+        );
+        assert_eq!(
+            initial_restore_poll_decision(Some("FAILURE")),
+            RestorePollDecision::Failed
+        );
     }
 
     #[test]

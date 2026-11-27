@@ -919,7 +919,9 @@ pub async fn load_snapshot_page_with_options(
 ) -> anyhow::Result<V4SnapshotResponse<Box<RawValue>>> {
     let mut tx = pool.begin().await?;
     let watermark = read_watermark(&mut *tx, profile_id).await?;
-    let effective_as_of_seq = as_of_seq.unwrap_or(watermark.current_seq).max(0);
+    let effective_as_of_seq = as_of_seq
+        .unwrap_or(watermark.current_seq)
+        .clamp(0, watermark.current_seq);
 
     let page_limit = page.map(|page| page.limit.clamp(1, V4_MAX_SNAPSHOT_PAGE_ITEMS));
     let mut has_more = false;

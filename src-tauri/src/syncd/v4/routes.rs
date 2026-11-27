@@ -8,7 +8,7 @@
 
 use std::convert::Infallible;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_stream::stream;
 use axum::body::Bytes;
@@ -416,6 +416,8 @@ pub async fn post_sync_bulk(
     Extension(v4_runtime): Extension<Arc<V4Runtime>>,
     Json(request): Json<BulkSyncRequest>,
 ) -> Result<Json<v4_db::V4WriteSummary>, AppError> {
+    let started = Instant::now();
+    let record_count = request.items.len();
     if request.items.len() > V4_MAX_BULK_ITEMS {
         return Err(AppError::BadRequest(format!(
             "Bulk batch exceeds max of {V4_MAX_BULK_ITEMS} items."
@@ -452,6 +454,15 @@ pub async fn post_sync_bulk(
     )
     .await
     .map_err(|err| AppError::Internal(format!("Failed to apply V4 bulk sync: {err}")))?;
+
+    tracing::info!(
+        record_count,
+        accepted_count = summary.accepted_count,
+        merged_count = summary.merged_count,
+        final_batch = request.final_batch,
+        elapsed_ms = started.elapsed().as_millis(),
+        "V4 bulk sync ingest completed"
+    );
 
     if request.final_batch && summary.server_seq > 0 {
         super::suwayomi::wake_projection();

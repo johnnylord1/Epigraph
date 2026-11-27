@@ -780,6 +780,7 @@ pub(super) async fn run_comic_library_baselines(
     state: &SharedAppState,
     runtime: &V4Runtime,
 ) -> anyhow::Result<()> {
+    let started = Instant::now();
     let profiles: Vec<String> = sqlx::query_scalar(
         "SELECT profile_id FROM v4_profile_watermarks WHERE current_seq > 0
          UNION
@@ -792,6 +793,7 @@ pub(super) async fn run_comic_library_baselines(
     )
     .fetch_all(&state.pool)
     .await?;
+    let profile_count = profiles.len();
     for profile in profiles {
         let now = Instant::now();
         let ready = runtime
@@ -816,6 +818,13 @@ pub(super) async fn run_comic_library_baselines(
                 progress.defer(&profile, Instant::now());
             }
         }
+    }
+    if profile_count > 0 {
+        tracing::info!(
+            profile_count,
+            elapsed_ms = started.elapsed().as_millis(),
+            "V4 comic library baseline pass completed"
+        );
     }
     Ok(())
 }

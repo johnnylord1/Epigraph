@@ -323,6 +323,125 @@ async fn final_non_comic_chunk_releases_the_accumulated_comic_restore() {
 }
 
 #[tokio::test]
+async fn an_interleaved_comic_write_does_not_get_lost_after_a_partial_bulk_projection() {
+    let (_temp, state, app, token, _) = build_v4_test_env().await;
+    let send = |method, uri, body| v4_request(&app, method, uri, &token, body);
+    let (status, _, initial) = send(
+        Method::POST,
+        "/v4/sync/bulk",
+        Some(json!({"finalBatch":true,"items":[{
+            "domain":"comics","entityType":"comic.work","entityKey":"1:/initial",
+            "hlc":{"tsMs":1,"deviceId":"phone"},"payload":{"title":"Initial"}
+        }]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let applied_seq = initial["serverSeq"].as_i64().unwrap();
+    sqlx::query("UPDATE v4_comics_projection SET applied_seq = target_seq WHERE profile_id = 'profile-alpha'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+
+    let (status, _, first_chunk) = send(
+        Method::POST,
+        "/v4/sync/bulk",
+        Some(json!({"finalBatch":false,"items":[{
+            "domain":"comics","entityType":"comic.work","entityKey":"2:/bulk-first",
+            "hlc":{"tsMs":2,"deviceId":"phone"},"payload":{"title":"Bulk first"}
+        }]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(first_chunk["serverSeq"].as_i64().unwrap() > applied_seq);
+    let delayed_until = sqlx::query_scalar::<_, i64>(
+        "SELECT next_attempt_ms FROM v4_comics_projection WHERE profile_id = 'profile-alpha'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert!(delayed_until > db::now_ms());
+
+    let (status, _, interleaved) = send(
+        Method::POST,
+        "/v4/deltas",
+        Some(json!({"items":[{
+            "domain":"comics","entityType":"comic.work","entityKey":"3:/interleaved",
+            "hlc":{"tsMs":3,"deviceId":"desktop"},"payload":{"title":"Interleaved"}
+        }]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let interleaved_seq = interleaved["serverSeq"].as_i64().unwrap();
+    let ready_at = sqlx::query_scalar::<_, i64>(
+        "SELECT next_attempt_ms FROM v4_comics_projection WHERE profile_id = 'profile-alpha'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert!(ready_at <= db::now_ms());
+
+    // Model the projection worker finishing the currently visible prefix before the last chunk.
+    sqlx::query(
+        "UPDATE v4_comics_projection SET applied_seq = ? WHERE profile_id = 'profile-alpha'",
+    )
+    .bind(interleaved_seq)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+
+    let (status, _, final_chunk) = send(
+        Method::POST,
+        "/v4/sync/bulk",
+        Some(json!({"finalBatch":true,"items":[{
+            "domain":"comics","entityType":"comic.work","entityKey":"4:/bulk-final",
+            "hlc":{"tsMs":4,"deviceId":"phone"},"payload":{"title":"Bulk final"}
+        }]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let final_seq = final_chunk["serverSeq"].as_i64().unwrap();
+    let final_target = sqlx::query_scalar::<_, i64>(
+        "SELECT target_seq FROM v4_comics_projection WHERE profile_id = 'profile-alpha'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(final_target, final_seq);
+    let final_due = sqlx::query_scalar::<_, i64>(
+        "SELECT next_attempt_ms FROM v4_comics_projection WHERE profile_id = 'profile-alpha'",
+    )
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert!(final_due <= db::now_ms());
+
+    let pending = crate::syncd::v4::db::load_changed_comics(
+        &state.pool,
+        "profile-alpha",
+        interleaved_seq,
+        final_target,
+    )
+    .await
+    .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].entity_key, "4:/bulk-final");
+
+    let (status, _, snapshot) = send(Method::GET, "/v4/snapshot?domain=comics", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let keys = snapshot["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|record| record["entityKey"].as_str())
+        .collect::<std::collections::HashSet<_>>();
+    assert!(keys.contains("1:/initial"));
+    assert!(keys.contains("2:/bulk-first"));
+    assert!(keys.contains("3:/interleaved"));
+    assert!(keys.contains("4:/bulk-final"));
+    assert!(applied_seq < final_target);
+}
+
+#[tokio::test]
 async fn conditional_bulk_refuses_to_seed_over_an_intervening_commit() {
     let (_temp, _state, app, token, _) = build_v4_test_env().await;
     let item = json!({
@@ -3052,4 +3171,69 @@ async fn v4_snapshot_domains_as_of_seq_and_dependency_order() {
     assert_eq!(bounded["serverSeq"], json!(ceiling));
     assert_eq!(bounded["recordCount"], json!(1));
     assert_eq!(bounded["records"][0]["entityKey"], json!("b:1"));
+}
+
+#[tokio::test]
+async fn future_as_of_seq_is_clamped_for_a_consistent_paged_snapshot() {
+    let (_temp, _state, app, token, _) = build_v4_test_env().await;
+    let (status, _, seeded) = v4_request(
+        &app,
+        Method::POST,
+        "/v4/sync/bulk",
+        &token,
+        Some(json!({"items":[
+            {"domain":"novels","entityType":"novel.work","entityKey":"novel:first",
+             "hlc":{"tsMs":1,"deviceId":"phone"},"payload":{"title":"First"}},
+            {"domain":"novels","entityType":"novel.work","entityKey":"novel:second",
+             "hlc":{"tsMs":2,"deviceId":"phone"},"payload":{"title":"Second"}}
+        ]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let current_seq = seeded["serverSeq"].as_i64().unwrap();
+
+    let (status, _, first_page) = v4_request(
+        &app,
+        Method::GET,
+        "/v4/snapshot?order=dependency&limit=1&asOfSeq=999999999",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first_page["serverSeq"], json!(current_seq));
+    assert_eq!(first_page["hasMore"], json!(true));
+    let cursor = first_page["nextCursor"].as_str().unwrap();
+
+    let (status, _, newer) = v4_request(
+        &app,
+        Method::POST,
+        "/v4/sync/bulk",
+        &token,
+        Some(json!({"items":[{
+            "domain":"novels","entityType":"novel.work","entityKey":"novel:newer",
+            "hlc":{"tsMs":3,"deviceId":"phone"},"payload":{"title":"Newer"}
+        }]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(newer["serverSeq"].as_i64().unwrap() > current_seq);
+
+    let (status, _, second_page) = v4_request(
+        &app,
+        Method::GET,
+        &format!("/v4/snapshot?order=dependency&limit=10&cursor={cursor}&asOfSeq={current_seq}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(second_page["serverSeq"], json!(current_seq));
+    let keys = second_page["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|record| record["entityKey"].as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(keys, vec!["novel:second"]);
 }
