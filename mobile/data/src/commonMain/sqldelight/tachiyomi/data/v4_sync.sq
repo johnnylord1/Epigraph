@@ -227,6 +227,15 @@ selectV4FavoriteChaptersForManga:
 SELECT c.* FROM chapters AS c JOIN mangas AS m ON m._id = c.manga_id
 WHERE m.favorite = 1 AND m.source != 0 AND c.manga_id = :mangaId;
 
+-- Used by streamed comic chapter inserts to map a just-inserted batch back to SQLite row IDs.
+selectV4MaxChapterId:
+SELECT COALESCE(MAX(_id), 0) FROM chapters;
+
+selectV4ChaptersAfterId:
+SELECT _id, manga_id, url FROM chapters
+WHERE _id > :afterId
+ORDER BY _id ASC;
+
 selectV4FavoriteCategoryAssignmentsForManga:
 SELECT a.* FROM mangas_categories AS a JOIN mangas AS m ON m._id = a.manga_id
 WHERE m.favorite = 1 AND m.source != 0 AND a.manga_id = :mangaId;

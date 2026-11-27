@@ -64,7 +64,7 @@ class V4FirstSyncBenchmarkTest {
         )
 
         val phone = openDatabase()
-        val store = SqlDelightV4SyncStore(phone.database)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
         val timings = PhaseTimings()
         val engine = benchmarkEngine(store, core, V4ComicDomainBridge(phone.handler).timed(timings))
 
@@ -116,7 +116,7 @@ class V4FirstSyncBenchmarkTest {
         val core = FakeCore(export.mapIndexed { index, item -> item.toWire(index + 1L, "desktop") })
 
         val phone = openDatabase()
-        val store = SqlDelightV4SyncStore(phone.database)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
         val bridge = V4ComicDomainBridge(phone.handler)
         val engine = benchmarkEngine(store, core, bridge)
         val initial = engine.syncOnce("tok") as V4SyncRunResult.Synced
@@ -149,7 +149,7 @@ class V4FirstSyncBenchmarkTest {
         val extraItems = V4ComicDomainBridge(extra.handler).exportLocalSnapshot("core", "main", V4HlcClock("desktop"))
         val core = FakeCore(initial = extraItems.mapIndexed { index, item -> item.toWire(index + 1L, "desktop") })
 
-        val store = SqlDelightV4SyncStore(phone.database)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
         val timings = PhaseTimings()
         val engine = benchmarkEngine(store, core, phoneBridge.timed(timings))
 
@@ -176,7 +176,7 @@ class V4FirstSyncBenchmarkTest {
         populateLibrary(phone.driver, works, chaptersPerWork, prefix = "https://mirror.example/manga/")
         val phoneBridge = V4ComicDomainBridge(phone.handler)
         val core = FakeCore(initial = emptyList())
-        val store = SqlDelightV4SyncStore(phone.database)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
         var generation = 0L
         val engine = benchmarkEngine(store, core, phoneBridge, localEditGeneration = { generation })
         assertTrue(engine.syncOnce("tok") is V4SyncRunResult.Synced)

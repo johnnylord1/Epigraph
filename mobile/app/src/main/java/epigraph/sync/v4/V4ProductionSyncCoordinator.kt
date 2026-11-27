@@ -196,7 +196,7 @@ class V4ProductionSyncCoordinator(
                 serverId = session.serverId,
                 profileId = session.profileId,
                 deviceId = deviceId,
-                store = SqlDelightV4SyncStore(database),
+                store = SqlDelightV4SyncStore(database, driver = handler.driver),
                 http = http,
                 sse = sse,
                 bridge = compositeBridge,

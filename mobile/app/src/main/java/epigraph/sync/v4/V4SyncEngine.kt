@@ -201,6 +201,7 @@ internal class V4SyncEngine(
         var appliedCount = 0
         var cursor = state.serverSeq
         var minReplayable = state.minReplayableSeq
+        val changeApplySession = bridge.remoteApplySession(serverId, profileId)
 
         while (true) {
             when (val res = http.changes(accessToken, sinceSeq = cursor, limit = CHANGES_PAGE_SIZE)) {
@@ -211,7 +212,7 @@ internal class V4SyncEngine(
                         page.changes.forEach { clock.observe(it.hlc) }
                         // The Core can merge other devices' state into a record attributed to us.
                         val applicable = enabled(page.changes)
-                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable)
+                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable, changeApplySession)
                         appliedCount += applicable.size
                     }
                     cursor = maxOf(cursor, page.nextSeq)
@@ -417,6 +418,7 @@ internal class V4SyncEngine(
         var appliedCount = 0
         var cursor = state.serverSeq
         var minReplayable = state.minReplayableSeq
+        val changeApplySession = bridge.remoteApplySession(serverId, profileId)
         while (true) {
             when (val res = http.changes(accessToken, sinceSeq = cursor, limit = CHANGES_PAGE_SIZE)) {
                 is CoreHttpResult.Success -> {
@@ -425,7 +427,7 @@ internal class V4SyncEngine(
                     if (page.changes.isNotEmpty()) {
                         page.changes.forEach { clock.observe(it.hlc) }
                         val applicable = enabled(page.changes)
-                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable)
+                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable, changeApplySession)
                         appliedCount += applicable.size
                     }
                     cursor = maxOf(cursor, page.nextSeq)
@@ -1014,6 +1016,7 @@ internal class V4SyncEngine(
         var cursor = 0L
         var minReplayable = 0L
         var applied = 0
+        val applySession = bridge.remoteApplySession(serverId, profileId)
         while (cursor < preHead) {
             when (val res = http.changes(accessToken, sinceSeq = cursor, limit = CHANGES_PAGE_SIZE)) {
                 is CoreHttpResult.Success -> {
@@ -1024,7 +1027,7 @@ internal class V4SyncEngine(
                     val records = enabled(existing).filter {
                         V4DigestKey(it.domain, it.entityType, it.entityKey) !in uploadedKeys
                     }
-                    if (records.isNotEmpty()) applyRemoteRecordsWithBaseline(records)
+                    if (records.isNotEmpty()) applyRemoteRecordsWithBaseline(records, applySession)
                     applied += records.size
                     cursor = maxOf(cursor, page.nextSeq)
                     // The feed ended before the pre-upload head: the Core rewound, so the snapshot decides.
