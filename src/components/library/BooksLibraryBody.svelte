@@ -587,10 +587,10 @@
           url: novel.path,
           realUrl: webUrl,
           source: {
-            id: novel.source.pluginId,
-            name: novel.source.sourceName ?? novel.source.pluginName,
+            id: novel.source.pluginId ?? "",
+            name: novel.source.sourceName ?? novel.source.pluginName ?? "",
             lang: novel.source.lang ?? "",
-            displayName: novel.source.sourceName ?? novel.source.pluginName,
+            displayName: novel.source.sourceName ?? novel.source.pluginName ?? "",
           },
         });
       }

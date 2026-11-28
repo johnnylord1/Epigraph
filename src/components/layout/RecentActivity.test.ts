@@ -10,11 +10,12 @@ function makeBook(overrides: Partial<BookEntry> = {}): BookEntry {
     subtype: "epub",
     title: "Dune",
     author: "Frank Herbert",
-    filePath: "C:/books/dune.epub",
-    fileName: "dune.epub",
-    fileSize: 1024,
+    description: null,
     coverPath: null,
-    addedAt: 1_000,
+    createdAt: 1_000,
+    updatedAt: 1_000,
+    importPath: "C:/books/dune.epub",
+    assetPath: "C:/books/dune.epub",
     ...overrides,
   };
 }
@@ -22,6 +23,8 @@ function makeBook(overrides: Partial<BookEntry> = {}): BookEntry {
 function makeProgress(overrides: Partial<BookProgress> = {}): BookProgress {
   return {
     bookId: "book-epub-1",
+    location: null,
+    href: null,
     progressPercent: 0.42,
     lastReadAt: Date.now() - 60_000,
     ...overrides,

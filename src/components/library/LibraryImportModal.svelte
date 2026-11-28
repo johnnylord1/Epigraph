@@ -113,7 +113,7 @@
   function coverUrlFor(mangaId?: number | null, thumbnailUrl?: string | null): string | null {
     if (!thumbnailUrl && !mangaId) return null;
     const resolved = resolveMangaCoverUrl(
-      { id: mangaId ?? 0, thumbnailUrl: thumbnailUrl ?? "" },
+      { thumbnailUrl: thumbnailUrl ?? "" },
       { context: "migration", persistence: "memory" },
     );
     return resolved || null;

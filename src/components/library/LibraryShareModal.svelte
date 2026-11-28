@@ -185,7 +185,7 @@
         const rawBuffer = await imageBlob.arrayBuffer();
         if (controller.signal.aborted) return;
         const uploadBody = inlineShareToken
-          ? embedShareTokenInPng(new Uint8Array(rawBuffer), inlineShareToken).buffer
+          ? embedShareTokenInPng(new Uint8Array(rawBuffer), inlineShareToken)
           : rawBuffer;
         const url = await invoke<string>("plugin:library-share|upload_card", uploadBody);
         if (controller.signal.aborted) return;

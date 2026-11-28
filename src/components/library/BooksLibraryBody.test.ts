@@ -179,7 +179,7 @@ describe("BooksLibraryBody", () => {
     expect(store.activeBookId).toBe("book-0");
   });
 
-  test("keeps a broken source novel cover on the placeholder", async () => {
+  test("keeps a broken source novel cover on the placeholder and allows sharing without plugin metadata", async () => {
     const { default: BooksLibraryBody } = await import("./BooksLibraryBody.svelte");
 
     const novel: PersistedNovelLibraryEntry = {
@@ -197,12 +197,12 @@ describe("BooksLibraryBody", () => {
       source: {
         repositoryUrl: "https://example.test/plugins.json",
         repositoryName: "Test",
-        pluginId: "plugin-1",
-        pluginName: "Plugin One",
+        pluginId: null,
+        pluginName: null,
         pluginVersion: "1.0.0",
-        sourceId: "source-1",
-        sourceName: "Source One",
-        lang: "en",
+        sourceId: null,
+        sourceName: null,
+        lang: null,
       },
     };
 
@@ -253,6 +253,19 @@ describe("BooksLibraryBody", () => {
 
     expect(container.querySelector("img.cover")).toBeNull();
     expect(container.querySelector(".cover-fallback")).toBeTruthy();
+
+    const cardBtn = await screen.findByRole("button", { name: /Source Novel/i });
+    await fireEvent.contextMenu(cardBtn);
+    expect(screen.getByText("Select this work")).toBeTruthy();
+    await fireEvent.keyDown(cardBtn, { key: "Escape" });
+    await fireEvent.pointerDown(cardBtn, { button: 0 });
+    await screen.findByText("1 selected");
+    await fireEvent.pointerUp(cardBtn, { button: 0 });
+    await fireEvent.click(cardBtn);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    const shareDialog = await screen.findByRole("dialog");
+    expect(shareDialog.querySelector(".share-list")?.textContent).toBe("- Source Novel");
   });
 
   test("renders large source novel shelves through the virtual grid lazy resolver", async () => {

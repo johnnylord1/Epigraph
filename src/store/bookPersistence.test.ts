@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { BookEntry } from "../lib/books/types";
 const { saved, loadBookLibraryStateMock } = vi.hoisted(() => ({
   saved: [] as unknown[],
   loadBookLibraryStateMock: vi.fn(),
@@ -143,7 +144,7 @@ it("keeps backend-owned cover and metadata fields when adopting books from disk"
   // cover fields and reload, and the cycle repeat several times per second.
   const queuePersist = () => (store as unknown as { queuePersistBooksLibraryState(): void }).queuePersistBooksLibraryState();
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-  const book = {
+  const book: BookEntry = {
     id: "epub-cover",
     assetFingerprint: "sha256:abc",
     mimeType: "application/epub+zip",

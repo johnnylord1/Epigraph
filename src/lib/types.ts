@@ -13,6 +13,7 @@ export interface Category {
 export interface Manga {
   id: number;
   sourceId?: string | null;
+  url?: string | null;
   title: string;
   thumbnailUrl: string;
   inLibrary: boolean;

@@ -650,7 +650,7 @@ describe("ComicsLibraryBody", () => {
   });
 
   test("copies a folder's list and hosted image in one clipboard write, with local copy available on failure", async () => {
-    const writeText = vi.fn(async () => undefined);
+    const writeText = vi.fn(async (_text: string) => undefined);
     const originalClipboard = navigator.clipboard;
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -741,7 +741,7 @@ describe("ComicsLibraryBody", () => {
           /^\[Add all in Epigraph\]\(<https:\/\/johnnylord1\.github\.io\/Epigraph\/share\/#d\.[A-Za-z0-9_-]+&img=l\.abc123>\) · \[View list\]\(<https:\/\/johnnylord1\.github\.io\/Epigraph\/share\/#d\.[A-Za-z0-9_-]+&img=l\.abc123&view=1>\)\n\n\[Previews\]\(https:\/\/litter\.catbox\.moe\/abc123\.png\)$/,
         );
       });
-      expect(invoke).toHaveBeenLastCalledWith("plugin:library-share|upload_card", png);
+      expect(invoke).toHaveBeenLastCalledWith("plugin:library-share|upload_card", new Uint8Array(png));
 
       await fireEvent.keyDown(window, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("dialog", { name: /Share 3 works/i })).toBeNull());

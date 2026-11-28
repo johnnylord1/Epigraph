@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
+import pako from "pako";
 import {
   buildShareManifest,
   buildShareWebUrl,
@@ -177,6 +178,13 @@ describe("shareLink manifest codec", () => {
     const token = encodeShareManifest(manifest);
     const decoded = decodeShareManifest(token);
     expect(decoded).toEqual(manifest);
+  });
+
+  test("rejects compressed share manifests larger than the decompression limit", () => {
+    const oversizedJson = `${JSON.stringify({ v: 1, s: [], w: [] })}${" ".repeat(1024 * 1024)}`;
+    const token = `d.${Buffer.from(pako.gzip(new TextEncoder().encode(oversizedJson))).toString("base64url")}`;
+
+    expect(decodeShareManifest(token)).toBeNull();
   });
 
   test("prefers inline for small lists and hosted pointer for large lists", () => {

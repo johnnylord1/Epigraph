@@ -638,6 +638,6 @@ describe("SyncdConnectionPanel", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(store.openSearchSources).toHaveBeenCalledWith("browse");
-    expect(store.openSearchPalette).toHaveBeenCalledWith("browse", "Missing Manga", { browseContentType: "comics" });
+    expect(store.openSearchPalette).toHaveBeenCalledWith("browse", "Missing Manga", { browseContentType: "manga" });
   });
 });

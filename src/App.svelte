@@ -77,6 +77,7 @@
   import type { AniListLibraryLookupProgress } from "./lib/recommendations/anilistLibraryLookup";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "./lib/cache";
   import { normalizeCategories } from "./lib/library/categories";
+  import { createShareImportCompletion } from "./lib/library/shareImportCompletion";
   import type { PersistedLibrarySnapshot } from "./lib/library/snapshot";
   import { hasLibrarySnapshot } from "./lib/library/snapshotPresence";
   import { setLibraryMotionEnvironment } from "./lib/library/motionGate";
@@ -111,6 +112,13 @@
   import { resumeFirstRunBackgroundSync } from "./lib/setup/firstRunBackgroundSync.svelte";
   import { createLibraryArrivalTracker, libraryLookupGate, libraryLookupsWaitForSync, setLibraryWorksArriving } from "./lib/recommendations/libraryLookupGate.svelte";
   import { patchLibraryWorks } from "./lib/library/landedWorks";
+
+  const onShareImportCompleted = createShareImportCompletion({
+    addToast,
+    translate,
+    clearLibraryCache: () => cache.clearGroup(CACHE_GROUPS.LIBRARY),
+    announceServerReady: () => window.dispatchEvent(new CustomEvent(SERVER_READY_EVENT)),
+  });
 
   type DiscordRuntime = typeof import("./lib/discord");
   let discordRuntimePromise: Promise<DiscordRuntime> | null = null;
@@ -3749,18 +3757,7 @@
         <LibraryImportView
           rawLink={pendingShareImportLink}
           onClose={() => pendingShareImportLink = null}
-          onImported={(added: number) => {
-            if (added > 0) {
-              addToast(
-                added === 1
-                  ? translate("library.import.toastAddedOne")
-                  : translate("library.import.toastAddedMany", { count: added }),
-                "success",
-              );
-              cache.invalidateGroup(CACHE_GROUPS.LIBRARY);
-              window.dispatchEvent(new CustomEvent(SERVER_READY_EVENT));
-            }
-          }}
+          onImported={onShareImportCompleted}
         />
       {/if}
       {#if ToasterComponent}

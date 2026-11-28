@@ -190,14 +190,16 @@ describe("shareImport analysis, extension auto-repo install, installed search, a
   ])("imports original and alternative works $label", async ({ selected, expected }) => {
     const updateManga = vi.fn(async () => undefined);
     const restoreBackup = vi.fn(async () => undefined);
-    const request = vi.fn(async (query: string, _variables?: Record<string, unknown>) => {
-      if (query.includes("EpigraphRestoreParityCategoryOrder")) return { categories: { nodes: [] } };
-      if (query.includes("EpigraphRestoreParityTitles")) return { mangas: { pageInfo: { hasNextPage: false }, nodes: [] } };
+    const requestMock = vi.fn(async (query: string, _variables?: Record<string, unknown>): Promise<unknown> => {
+      let result: unknown = {};
+      if (query.includes("EpigraphRestoreParityCategoryOrder")) result = { categories: { nodes: [] } };
+      else if (query.includes("EpigraphRestoreParityTitles")) result = { mangas: { pageInfo: { hasNextPage: false }, nodes: [] } };
       if (query.includes("ShareImportFindMangas")) {
-        return { mangas: { pageInfo: { hasNextPage: false }, nodes: [{ id: 55, sourceId: "100", url: "/manga/orig" }] } };
+        result = { mangas: { pageInfo: { hasNextPage: false }, nodes: [{ id: 55, sourceId: "100", url: "/manga/orig" }] } };
       }
-      return {};
+      return result;
     });
+    const request = requestMock as unknown as <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
 
     const result = await applyShareImport(
       [
@@ -248,7 +250,7 @@ describe("shareImport analysis, extension auto-repo install, installed search, a
     expect(result).toEqual({ added: 2 });
     expect(updateManga).toHaveBeenCalledWith(77, true);
     expect(restoreBackup).toHaveBeenCalledTimes(1);
-    const categoryUpdates = request.mock.calls
+    const categoryUpdates = requestMock.mock.calls
       .filter(([query]) => query.includes("mutation UpdateMangaCategories"))
       .map(([, variables]) => variables);
     expect(categoryUpdates).toEqual(expected.length === 0 ? [] : [

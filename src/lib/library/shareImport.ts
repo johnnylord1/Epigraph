@@ -724,7 +724,10 @@ export async function applyShareImport(
       sourceId: work.sourceId,
       url: work.url,
       title: work.title,
+      author: null,
+      artist: null,
       genre: [],
+      status: null,
       dateAdded: now,
       chapters: [],
     }));

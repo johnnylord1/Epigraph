@@ -347,7 +347,7 @@
       closeModal();
     }
     store.openSearchSources("browse");
-    store.openSearchPalette("browse", work.title, { browseContentType: "comics" });
+    store.openSearchPalette("browse", work.title, { browseContentType: "manga" });
   }
 
   function closeModal() {
