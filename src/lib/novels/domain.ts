@@ -3,7 +3,7 @@ import type {
   EpigraphNovelHistoryEntry,
   EpigraphNovelProgressEntry,
   EpigraphNovelSourceIdentity,
-} from "../backup/novelsBackup";
+} from "./snapshotNormalization";
 import type { NovelTrustState } from "./contracts";
 
 export interface InstalledNovelSourceDescriptor {

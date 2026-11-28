@@ -5,7 +5,7 @@ import type {
   PersistedNovelChapterEntry,
   PersistedNovelLibraryEntry,
 } from "./domain";
-import type { EpigraphNovelProgressEntry } from "../backup/novelsBackup";
+import type { EpigraphNovelProgressEntry } from "./snapshotNormalization";
 import type { HardcoverNovelTrackRecord } from "./hardcover";
 
 export interface NovelShelfCard extends LibraryCardVM {

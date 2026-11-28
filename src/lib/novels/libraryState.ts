@@ -5,7 +5,7 @@ import {
   type EpigraphNovelHistoryEntry,
   type EpigraphNovelProgressEntry,
   type EpigraphNovelSourceIdentity,
-} from "../backup/novelsBackup";
+} from "./snapshotNormalization";
 import { resolveNovelsProfileScope } from "../backup/novelsProfileState";
 import { DEFAULT_LOCAL_PROFILE_ID, normalizeLocalProfileId, normalizeServerUrl } from "../localProfiles";
 import type { NovelRepositoryScopeInput } from "./repositoryState";

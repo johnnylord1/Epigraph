@@ -71,7 +71,7 @@
     type BackupLaunchIntent,
     type RestoreTargetMode,
   } from "../../lib/backup/backupRollout";
-  import type { EpigraphNovelRuntimeState } from "../../lib/backup/novelsBackup";
+  import type { EpigraphNovelRuntimeState } from "../../lib/novels/snapshotNormalization";
   import { buildBackupDependencyPreview, type BackupDependencyPreview } from "../../lib/backup/dependencyPreview";
   import { getManagedSourceRuntime } from "../../lib/manga/runtime";
   import { normalizeCategories } from "../../lib/library/categories";

@@ -12,6 +12,16 @@ import { renderBuiltinThemesCss } from "./builtinCss";
 const ROOT = process.cwd();
 const GENERATED_PATH = resolve(ROOT, "src/styles/builtin-themes.generated.css");
 
+function rootDeclarations(source: string): Map<string, string> {
+  const declarations = new Map<string, string>();
+  for (const [, block] of source.matchAll(/:root\s*\{([^}]*)\}/g)) {
+    for (const [, property, value] of block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+      declarations.set(property, value.trim());
+    }
+  }
+  return declarations;
+}
+
 describe("generated builtin theme CSS", () => {
   test("matches the canonical TypeScript contracts exactly", () => {
     expect(readFileSync(GENERATED_PATH, "utf8")).toBe(renderBuiltinThemesCss());
@@ -42,5 +52,14 @@ describe("generated builtin theme CSS", () => {
       nocturne.indexOf('[data-theme="nocturne"] {') + 600,
     );
     for (const key of THEME_TOKEN_KEYS) expect(nocturneRoot).not.toContain(`--${key}:`);
+  });
+
+  test("keeps identical fallback declarations out of the Nocturne root layer", () => {
+    const fallback = rootDeclarations(readFileSync(resolve(ROOT, "src/styles/tokens.css"), "utf8"));
+    const nocturne = rootDeclarations(readFileSync(resolve(ROOT, "src/styles/nocturne-theme.css"), "utf8"));
+    const duplicates = [...nocturne].filter(([property, value]) => fallback.get(property) === value);
+
+    expect(duplicates).toEqual([]);
+    expect(nocturne.get("--hud-scale")).toBe("1");
   });
 });

@@ -228,8 +228,9 @@ describe("exhaustive component theme inventory", () => {
         .map(([family, entries]) => [family, entries.length]),
     );
     expect(families).toEqual(EXPECTED_FAMILY_COUNTS);
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(2351);
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(263);
+    // Identical :root values live once in the fallback layer; Nocturne only defines differences.
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1980);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(634);
     expect(scoped.filter(({ layers }) => layers.join("+") === "nocturne")).toHaveLength(0);
   });
 

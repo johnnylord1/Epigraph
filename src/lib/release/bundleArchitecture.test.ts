@@ -60,6 +60,20 @@ describe("release bundle architecture", () => {
     expect(libraryState).toContain('from "./persisted"');
   });
 
+  test("keeps novel library normalization out of the backup ZIP dependency graph", () => {
+    const novelProfileState = read("src/lib/backup/novelsProfileState.ts");
+    const novelNormalization = read("src/lib/novels/snapshotNormalization.ts");
+    const novelLibraryState = read("src/lib/novels/libraryState.ts");
+    const app = read("src/App.svelte");
+
+    expect(novelProfileState).not.toMatch(/import\s+(?!type\b)[^;]+from\s+["']\.\/novelsBackup["']/);
+    expect(novelProfileState).toContain('from "../novels/snapshotNormalization"');
+    expect(novelNormalization).not.toMatch(/^\s*import\b/m);
+    expect(novelNormalization).not.toContain("backup/novelsBackup");
+    expect(novelLibraryState).not.toContain("backup/novelsBackup");
+    expect(app).not.toMatch(/import\s+(?!\(|type\b)[^;]*from\s+["'][^"']*backup\/novelsBackup["']/);
+  });
+
   test("loads the managed source runtime only when lifecycle state changes", () => {
     const lifecycle = read("src/lib/serverLifecycle.ts");
 

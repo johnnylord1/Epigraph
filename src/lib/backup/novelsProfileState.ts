@@ -4,11 +4,11 @@ import {
   normalizeServerUrl,
   type LocalProfileId,
 } from "../localProfiles";
-import {
-  normalizeEpigraphNovelsSnapshot,
-  type EpigraphNovelsSnapshot,
-  type RestoredEpigraphNovelsSnapshot,
-} from "./novelsBackup";
+import type {
+  EpigraphNovelsSnapshot,
+  RestoredEpigraphNovelsSnapshot,
+} from "../novels/snapshotNormalization";
+import { normalizeEpigraphNovelsSnapshot } from "../novels/snapshotNormalization";
 
 const NOVELS_PROFILE_STATE_KEY = "epigraph-novels-profile-state";
 

@@ -3,7 +3,7 @@ import type {
   EpigraphNovelBookmarkEntry,
   EpigraphNovelHistoryEntry,
   EpigraphNovelProgressEntry,
-} from "../backup/novelsBackup";
+} from "../novels/snapshotNormalization";
 import type { NovelDetailRecord, PersistedNovelChapterEntry, PersistedNovelLibraryState } from "../novels/domain";
 import {
   getNovelLibraryChapters,

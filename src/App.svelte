@@ -72,7 +72,7 @@
   import { applyCustomTheme, clearCustomThemeProperties } from "./lib/theme/provider";
   import type { EpigraphRestorePlan, EpigraphRestorePlannerRuntime } from "./lib/backup/epigraphRestorePlanner";
   import type { BackupLaunchIntent } from "./lib/backup/backupRollout";
-  import type { EpigraphNovelRuntimeState } from "./lib/backup/novelsBackup";
+  import type { EpigraphNovelRuntimeState } from "./lib/novels/snapshotNormalization";
   import type { RestoreReadinessSummary } from "./lib/reconciliation/types";
   import type { AniListLibraryLookupProgress } from "./lib/recommendations/anilistLibraryLookup";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "./lib/cache";
