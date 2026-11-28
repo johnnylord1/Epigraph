@@ -1,6 +1,7 @@
 package epigraph.library
 
 import epigraph.sync.core.extensions.ExtensionParityResolver
+import epigraph.sync.v4.V4LocalEditNotifier
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.MangaImpl
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
@@ -242,6 +243,7 @@ class LibraryShareImportCoordinator(
     private val getCategories: GetCategories,
     private val setMangaCategories: SetMangaCategories,
     private val databaseHandler: DatabaseHandler,
+    private val localEditNotifier: V4LocalEditNotifier,
 ) {
     suspend fun analyze(manifest: ShareManifest): ShareImportPlan = withContext(Dispatchers.IO) {
         extensionManager.isInitialized.first { it }
@@ -299,7 +301,8 @@ class LibraryShareImportCoordinator(
             extensionManager.isInitialized.first { it }
             if (ext.status == ShareImportExtensionStatus.NEEDS_REPO && ext.repoUrl != null) {
                 val indexUrl = ExtensionParityResolver.repositoryIndexUrl(ext.repoUrl)
-                runCatching { createExtensionRepo.await(indexUrl) }
+                val repoResult = runCatching { createExtensionRepo.await(indexUrl) }.getOrNull()
+                if (repoResult == CreateExtensionRepo.Result.Success) localEditNotifier.notifyLocalEdit()
                 runCatching { extensionManager.findAvailableExtensions() }
             } else if (extensionManager.availableExtensionsFlow.value.isEmpty()) {
                 runCatching { extensionManager.findAvailableExtensions() }

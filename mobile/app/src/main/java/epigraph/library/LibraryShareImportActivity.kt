@@ -128,6 +128,7 @@ class LibraryShareImportActivity : AppCompatActivity() {
     private val getCategories: GetCategories by injectLazy()
     private val setMangaCategories: SetMangaCategories by injectLazy()
     private val databaseHandler: DatabaseHandler by injectLazy()
+    private val localEditNotifier: epigraph.sync.v4.V4LocalEditNotifier by injectLazy()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,6 +144,7 @@ class LibraryShareImportActivity : AppCompatActivity() {
             getCategories = getCategories,
             setMangaCategories = setMangaCategories,
             databaseHandler = databaseHandler,
+            localEditNotifier = localEditNotifier,
         )
 
         setContent {

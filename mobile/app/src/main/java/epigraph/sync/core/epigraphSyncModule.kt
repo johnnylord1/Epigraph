@@ -35,10 +35,13 @@ import epigraph.sync.core.extensions.CoreSourceRegistry
 import epigraph.sync.core.extensions.CoreSourceRelinker
 import epigraph.sync.core.extensions.InstalledCoreSourceRegistry
 import epigraph.sync.core.extensions.InstalledExtensionRelinkObserver
+import epigraph.sync.core.extensions.InstalledNovelPluginSyncObserver
 import epigraph.sync.core.extensions.SqlDelightCoreSourceRelinkStore
 import epigraph.sync.core.extensions.CoreSourceRelinkStore
 import epigraph.sync.core.extensions.ExtensionReconciliationNotifier
 import epigraph.sync.core.extensions.ExtensionReconciliationStore
+import epigraph.sync.v4.V4LocalEditNotifier
+import epigraph.sync.v4.V4ComicRepoMetadataHydrator
 import epigraph.sync.core.suwayomi.EpigraphCoreBridgeLabeler
 import epigraph.sync.core.suwayomi.DisplacedComicRowRepair
 import epigraph.sync.core.suwayomi.LocalComicLibraryOutboxRepair
@@ -302,13 +305,37 @@ fun epigraphSyncModule(app: Application) = module {
     single<CoreSourceRelinkStore> { SqlDelightCoreSourceRelinkStore(get()) }
     single<CoreSourceRegistry> { InstalledCoreSourceRegistry(get(), get()) }
     single { CoreSourceRelinker(get(), get()) }
-    single { ExtensionReconciliationCoordinator(get(), get(), get(), get(), get(), get(), get()) }
+    single {
+        ExtensionReconciliationCoordinator(
+            get(), get(), get(), get(), get(), get(), get(),
+            notifyLocalRepositoryEdit = { get<V4LocalEditNotifier>().notifyLocalEdit() },
+        )
+    }
+    single {
+        V4LocalEditNotifier(
+            get<epigraph.sync.v4.V4ProductionSyncCoordinator>(),
+            get<CoreBackgroundSyncScheduler>(),
+        )
+    }
+    single {
+        InstalledNovelPluginSyncObserver(
+            get<epigraph.novel.plugin.NovelPluginManager>(),
+            get<V4LocalEditNotifier>(),
+            { get<epigraph.sync.v4.V4ProductionSyncCoordinator>().hasPendingExtensionPreferences() },
+        )
+    }
     single {
         InstalledExtensionRelinkObserver(
             extensions = get(),
             sources = get(),
             reconciliation = get(),
             scheduler = get(),
+            markLocalEdit = { get<epigraph.sync.v4.V4ProductionSyncCoordinator>().markLocalEditPending() },
+            wakeForPendingWork = { get<V4LocalEditNotifier>().schedulePendingSync() },
+            hasPendingPreferenceDrain = { get<epigraph.sync.v4.V4ProductionSyncCoordinator>().hasPendingExtensionPreferences() },
+            consumeDeferredExtensionConvergence = {
+                get<epigraph.sync.v4.V4ProductionSyncCoordinator>().consumeDeferredExtensionConvergence()
+            },
         )
     }
     single<CoreReplicaSyncPort>(named(EXTENSION_INVENTORY_REPLICA)) {
@@ -406,6 +433,7 @@ fun epigraphSyncModule(app: Application) = module {
     }
     single { AndroidSourcePreferenceStore(app, get<eu.kanade.tachiyomi.extension.ExtensionManager>()) }
     single { AndroidNovelPluginSettingStore(get<epigraph.novel.plugin.NovelPluginManager>()) }
+    single { V4ComicRepoMetadataHydrator(get(), get()) }
     single {
         EpigraphSourcePreferenceSync(
             coordinator = get(),
@@ -496,6 +524,7 @@ fun epigraphSyncModule(app: Application) = module {
             scheduleLocalEditFullPass = {
                 get<CoreBackgroundSyncScheduler>().enqueue(CoreBackgroundSyncReason.LOCAL_EDIT_FULL_PASS)
             },
+            scheduleComicRepoHydration = { get<V4ComicRepoMetadataHydrator>().schedule() },
         )
     }
     single {

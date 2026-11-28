@@ -173,11 +173,75 @@ class InstalledExtensionRelinkObserverTest {
         assertEquals(2, wakes.get())
     }
 
+    @Test
+    fun `startup consumes deferred convergence after an early V4 pass`() = runTest {
+        val installed = MutableStateFlow(emptyList<Extension.Installed>())
+        val registered = MutableStateFlow(emptyList<CatalogueSource>())
+        val loaded = MutableStateFlow(false)
+        val calls = Channel<Unit>(Channel.UNLIMITED)
+        val marks = AtomicInteger()
+        val wakes = AtomicInteger()
+        val observer = observer(
+            installed,
+            registered,
+            StandardTestDispatcher(testScheduler),
+            wake = { wakes.incrementAndGet() },
+            mark = { marks.incrementAndGet() },
+            deferredConvergence = { true },
+            loaded = loaded,
+        ) {
+            calls.send(Unit)
+            EMPTY_RESULT
+        }
+
+        observer.start(backgroundScope)
+        runCurrent()
+        loaded.value = true
+        runCurrent()
+        awaitCall(calls)
+        runCurrent()
+
+        assertEquals(1, marks.get())
+        assertEquals(1, wakes.get())
+    }
+
+    @Test
+    fun `catalogue registration alone does not trigger a V4 local edit`() = runTest {
+        val installed = MutableStateFlow(emptyList<Extension.Installed>())
+        val registered = MutableStateFlow(emptyList<CatalogueSource>())
+        val calls = Channel<Unit>(Channel.UNLIMITED)
+        val marks = AtomicInteger()
+        val wakes = AtomicInteger()
+        val observer = observer(
+            installed,
+            registered,
+            StandardTestDispatcher(testScheduler),
+            wake = { wakes.incrementAndGet() },
+            mark = { marks.incrementAndGet() },
+        ) {
+            calls.send(Unit)
+            EMPTY_RESULT
+        }
+
+        observer.start(backgroundScope)
+        runCurrent()
+        awaitCall(calls)
+        registered.value = listOf(source(SOURCE_ID))
+        runCurrent()
+        awaitCall(calls)
+        runCurrent()
+
+        assertEquals(0, marks.get())
+        assertEquals(0, wakes.get())
+    }
+
     private fun observer(
         installed: MutableStateFlow<List<Extension.Installed>>,
         registered: MutableStateFlow<List<CatalogueSource>>,
         dispatcher: CoroutineDispatcher,
         wake: () -> Unit = {},
+        mark: () -> Unit = {},
+        deferredConvergence: () -> Boolean = { false },
         loaded: MutableStateFlow<Boolean> = MutableStateFlow(true),
         relink: suspend () -> CoreSourceRelinkResult,
     ) = InstalledExtensionRelinkObserver(
@@ -186,6 +250,9 @@ class InstalledExtensionRelinkObserverTest {
         relink = relink,
         dispatcher = dispatcher,
         wakePortableSync = wake,
+        markLocalEdit = mark,
+        wakeForPendingWork = wake,
+        consumeDeferredExtensionConvergence = deferredConvergence,
         registryLoaded = loaded.asStateFlow(),
     )
 

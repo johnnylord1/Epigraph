@@ -77,6 +77,7 @@ class ExtensionReconciliationCoordinator(
     private val getExtensionRepo: GetExtensionRepo,
     private val portableTrust: PortableDependencyTrustCoordinator? = null,
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val notifyLocalRepositoryEdit: () -> Unit = {},
 ) {
     private val installationMutex = Mutex()
     private val repositoryMutex = Mutex()
@@ -252,7 +253,11 @@ class ExtensionReconciliationCoordinator(
 
     private suspend fun addRepository(indexUrl: String): RepositoryApprovalOutcome {
         val installableIndexUrl = ExtensionParityResolver.repositoryIndexUrl(indexUrl)
-        val outcome = when (val result = createExtensionRepo.await(installableIndexUrl)) {
+        val installableBaseUrl = ExtensionParityResolver.repositoryBaseUrl(installableIndexUrl)
+        val alreadyConfigured = getExtensionRepo.getAll().any {
+            ExtensionParityResolver.repositoryBaseUrl(it.baseUrl) == installableBaseUrl
+        }
+        val outcome = if (alreadyConfigured) RepositoryApprovalOutcome.ALREADY_CONFIGURED else when (val result = createExtensionRepo.await(installableIndexUrl)) {
             CreateExtensionRepo.Result.Success -> RepositoryApprovalOutcome.ADDED
             CreateExtensionRepo.Result.RepoAlreadyExists ->
                 RepositoryApprovalOutcome.ALREADY_CONFIGURED
@@ -262,6 +267,7 @@ class ExtensionReconciliationCoordinator(
                 RepositoryApprovalOutcome.ALREADY_CONFIGURED
             CreateExtensionRepo.Result.Error -> RepositoryApprovalOutcome.FAILED
         }
+        if (outcome == RepositoryApprovalOutcome.ADDED) notifyLocalRepositoryEdit()
         if (
             outcome == RepositoryApprovalOutcome.ADDED ||
             outcome == RepositoryApprovalOutcome.ALREADY_CONFIGURED
@@ -586,7 +592,7 @@ class ExtensionReconciliationCoordinator(
         includeRepositoryCatalog: Boolean,
     ): ExtensionParityReport {
         val configuredRepositories = getExtensionRepo.getAll()
-            .mapTo(mutableSetOf()) { it.baseUrl }
+            .mapTo(mutableSetOf()) { ExtensionParityResolver.repositoryBaseUrl(it.baseUrl) }
         return ExtensionParityResolver.resolve(
             inventory = inventory,
             installed = extensionManager.installedExtensionsFlow.value.map { extension ->
@@ -626,7 +632,7 @@ class ExtensionReconciliationCoordinator(
             it.pkgName
         }
         val configuredRepositories = getExtensionRepo.getAll()
-            .mapTo(mutableSetOf()) { it.baseUrl }
+            .mapTo(mutableSetOf()) { ExtensionParityResolver.repositoryBaseUrl(it.baseUrl) }
         val refreshed = current.copy(
             items = current.items.map { item ->
                 val local = installed[item.packageName]

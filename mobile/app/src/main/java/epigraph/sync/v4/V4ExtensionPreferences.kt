@@ -1,10 +1,12 @@
 package epigraph.sync.v4
 
+import co.touchlab.kermit.Logger
 import epigraph.contract.NovelPluginSettingRules
 import epigraph.contract.SourcePreferenceRules
 import epigraph.contract.SourcePreferenceValue
 import epigraph.sync.SourcePreferenceStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -83,11 +85,19 @@ internal class V4ExtensionPreferences(
                 }
             }
         }
+        // Realtime SSE uses this same bridge. Apply ready settings immediately; unavailable targets
+        // remain durable in v4_pending_extension_prefs and are retried after the registry loads.
+        runCatching { drain(serverId, profileId, syncComics = true, syncNovels = true) }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                Logger.w(error) { "V4 realtime extension preference drain deferred" }
+            }
     }
 
     /** Drained on the active pairing only, including when an APK or JS plugin is installed. */
     suspend fun drain(serverId: String, profileId: String, syncComics: Boolean, syncNovels: Boolean) = lock.withLock {
         withContext(Dispatchers.IO) {
+            val appliedKeys = mutableSetOf<V4DigestKey>()
             for ((kind, preferences) in stores) {
                 if ((kind == "comic" && !syncComics) || (kind == "novel" && !syncNovels)) continue
                 val pending = database.await { SqlDelightV4SyncStore(this).loadPendingExtensionPrefs(serverId, profileId, kind) }
@@ -107,10 +117,27 @@ internal class V4ExtensionPreferences(
                         preferences.write(owner, key, target)
                     }
                     if (applied) {
+                        appliedKeys += V4DigestKey("preferences", "extension.pref", "$kind:$owner:$key")
                         database.await {
                             SqlDelightV4SyncStore(this).deletePendingExtensionPref(serverId, profileId, kind, owner, key)
                         }
                     }
+                }
+            }
+            if (appliedKeys.isNotEmpty()) {
+                // A later install/load can apply a queued remote value after the normal V4
+                // apply-baseline pass has finished. Move that baseline with the applied value so
+                // the next local-edit pass doesn't echo the remote setting back to Core.
+                val drafts = buildPreferenceDrafts().associateBy(V4ItemDraft::key)
+                val rows = appliedKeys.associateWith { key ->
+                    val draft = drafts[key]
+                    V4StoredDigest(
+                        digest = draft?.let(V4LocalDigest::of).orEmpty(),
+                        deleted = draft == null,
+                    )
+                }
+                database.await(inTransaction = true) {
+                    SqlDelightV4SyncStore(this).saveDigests(serverId, profileId, rows)
                 }
             }
         }

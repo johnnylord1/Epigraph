@@ -26,6 +26,7 @@ import yokai.domain.extension.repo.interactor.ReplaceExtensionRepo
 import yokai.domain.extension.repo.interactor.UpdateExtensionRepo
 import yokai.domain.extension.repo.model.ExtensionRepo
 import yokai.i18n.MR
+import epigraph.sync.v4.V4LocalEditNotifier
 
 class ExtensionRepoScreenModel : StateScreenModel<ExtensionRepoScreenModel.State>(State.Loading), KoinComponent {
 
@@ -36,6 +37,7 @@ class ExtensionRepoScreenModel : StateScreenModel<ExtensionRepoScreenModel.State
     private val deleteExtensionRepo: DeleteExtensionRepo by inject()
     private val replaceExtensionRepo: ReplaceExtensionRepo by inject()
     private val updateExtensionRepo: UpdateExtensionRepo by inject()
+    private val localEditNotifier: V4LocalEditNotifier by inject()
 
     private val internalEvent = MutableSharedFlow<ExtensionRepoEvent>()
     val event: SharedFlow<ExtensionRepoEvent> = internalEvent.asSharedFlow()
@@ -59,6 +61,7 @@ class ExtensionRepoScreenModel : StateScreenModel<ExtensionRepoScreenModel.State
             try {
                 when (val result = createExtensionRepo.await(url.trim())) {
                     is CreateExtensionRepo.Result.Success -> {
+                        localEditNotifier.notifyLocalEdit()
                         internalEvent.emit(ExtensionRepoEvent.Success)
                         extensionManager.findAvailableExtensions()
                     }
@@ -81,6 +84,7 @@ class ExtensionRepoScreenModel : StateScreenModel<ExtensionRepoScreenModel.State
     fun replaceRepo(newRepo: ExtensionRepo) {
         screenModelScope.launchIO {
             replaceExtensionRepo.await(newRepo)
+            localEditNotifier.notifyLocalEdit()
         }
     }
 
@@ -91,6 +95,7 @@ class ExtensionRepoScreenModel : StateScreenModel<ExtensionRepoScreenModel.State
             screenModelScope.launchIO {
                 try {
                     updateExtensionRepo.awaitAll()
+                    localEditNotifier.notifyLocalEdit()
                 } catch (error: Exception) {
                     Logger.e(error) { "Failed to refresh extension repositories" }
                     internalEvent.emit(ExtensionRepoEvent.RefreshFailed)
@@ -104,6 +109,7 @@ class ExtensionRepoScreenModel : StateScreenModel<ExtensionRepoScreenModel.State
     fun deleteRepo(url: String) {
         screenModelScope.launchIO {
             deleteExtensionRepo.await(url)
+            localEditNotifier.notifyLocalEdit()
             extensionManager.findAvailableExtensions()
         }
     }

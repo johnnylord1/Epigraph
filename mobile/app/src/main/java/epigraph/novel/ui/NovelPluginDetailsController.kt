@@ -2,7 +2,6 @@ package epigraph.novel.ui
 
 import android.os.Bundle
 import android.view.View
-import co.touchlab.kermit.Logger
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,8 +51,7 @@ import coil3.compose.AsyncImage
 import dev.icerock.moko.resources.compose.stringResource
 import epigraph.novel.plugin.NovelPluginManager
 import epigraph.novel.plugin.model.NovelPlugin
-import epigraph.sync.core.events.CoreBackgroundSyncReason
-import epigraph.sync.core.events.CoreBackgroundSyncScheduler
+import epigraph.sync.v4.V4LocalEditNotifier
 import eu.kanade.tachiyomi.ui.base.controller.BaseComposeController
 import eu.kanade.tachiyomi.util.compose.LocalBackPress
 import eu.kanade.tachiyomi.util.compose.currentOrThrow
@@ -105,9 +103,8 @@ class NovelPluginDetailsController(bundle: Bundle? = null) : BaseComposeControll
     override fun onDestroyView(view: View) {
         if (settingsChanged) {
             settingsChanged = false
-            // A changed setting (such as a preferred translation) is compared and sent on the next sync.
-            runCatching { get<CoreBackgroundSyncScheduler>().enqueue(CoreBackgroundSyncReason.OUTBOX_PENDING) }
-                .onFailure { Logger.w { "Could not schedule a sync for changed novel plugin settings" } }
+            // A changed setting (such as a preferred translation) is uploaded on the next V4 pass.
+            get<V4LocalEditNotifier>().notifyLocalEdit()
         }
         super.onDestroyView(view)
     }

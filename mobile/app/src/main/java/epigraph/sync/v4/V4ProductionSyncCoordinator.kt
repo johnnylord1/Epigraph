@@ -49,12 +49,14 @@ class V4ProductionSyncCoordinator(
     private val localEditPendingStore: V4LocalEditPendingStore = SharedPreferencesV4LocalEditPendingStore(context.applicationContext),
     /** Schedules the debounced full pass; the scheduler replaces any pending one, so only one timer exists. */
     private val scheduleLocalEditFullPass: () -> Unit = {},
+    private val scheduleComicRepoHydration: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val logger = Logger.withTag("EpigraphSyncV4")
     private val engines = ConcurrentHashMap<EngineKey, V4SyncEngine>()
     private val engineInitMutex = Mutex()
     private val queueOwnerPrefs = appContext.getSharedPreferences("epigraph_v4_queue_owner_v1", Context.MODE_PRIVATE)
+    private val deferredExtensionPrefs = appContext.getSharedPreferences("epigraph_v4_deferred_extension_sync_v1", Context.MODE_PRIVATE)
 
     /** Signals that a local edit occurred (online or offline) and must be merged on next V4 pass. */
     fun markLocalEditPending() {
@@ -64,6 +66,17 @@ class V4ProductionSyncCoordinator(
     /** Signals a local edit to one work, so the next pass may cover only that work. */
     fun markLocalEditWorkPending(workKey: String) {
         localEditPendingStore.markWorkPending(workKey)
+    }
+
+    suspend fun hasPendingExtensionPreferences(): Boolean =
+        handler.await { v4_syncQueries.hasV4PendingExtensionPrefs().executeAsOne() }
+
+    /** Consumes the startup marker for a V4 pass completed before comic extensions loaded. */
+    @Synchronized
+    fun consumeDeferredExtensionConvergence(): Boolean {
+        if (!deferredExtensionPrefs.getBoolean(DEFERRED_EXTENSION_SYNC_KEY, false)) return false
+        deferredExtensionPrefs.edit().remove(DEFERRED_EXTENSION_SYNC_KEY).apply()
+        return true
     }
 
     /** What one local-edit pass read: the pending snapshot it was planned from, and whether it was scoped. */
@@ -162,6 +175,7 @@ class V4ProductionSyncCoordinator(
                 }
             }
         },
+        onComicRepoNeedsHydration = scheduleComicRepoHydration,
     )
 
     private val compositeBridge: V4DomainBridge = CompositeV4DomainBridge(
@@ -249,6 +263,13 @@ class V4ProductionSyncCoordinator(
         }
         return when (result) {
             is V4SyncRunResult.Synced -> {
+                if (
+                    !extensions.isInitialized.value &&
+                    !result.wasNoOpReconnect &&
+                    (policy.syncComics || policy.reconcileComicRepositories || policy.reconcileComicExtensions)
+                ) {
+                    deferredExtensionPrefs.edit().putBoolean(DEFERRED_EXTENSION_SYNC_KEY, true).apply()
+                }
                 planned?.let { pass ->
                     // Clears only marks the pass read. A mark recorded during the pass stays pending.
                     localEditPendingStore.clearUpTo(pass.snapshot.generation)
@@ -375,6 +396,7 @@ class V4ProductionSyncCoordinator(
     companion object {
         private const val QUEUE_OWNER_SERVER_KEY = "server_id"
         private const val QUEUE_OWNER_PROFILE_KEY = "profile_id"
+        private const val DEFERRED_EXTENSION_SYNC_KEY = "pending"
 
         /**
          * Enqueues a durable `book.work` tombstone into `v4_outbox` inside the caller's active

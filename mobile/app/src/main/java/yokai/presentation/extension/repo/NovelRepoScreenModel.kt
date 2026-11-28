@@ -22,12 +22,14 @@ import kotlinx.coroutines.flow.update
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import yokai.i18n.MR
+import epigraph.sync.v4.V4LocalEditNotifier
 
 class NovelRepoScreenModel : StateScreenModel<NovelRepoScreenModel.State>(State.Loading), KoinComponent {
 
     private val getNovelRepo: GetNovelRepo by inject()
     private val createNovelRepo: CreateNovelRepo by inject()
     private val deleteNovelRepo: DeleteNovelRepo by inject()
+    private val localEditNotifier: V4LocalEditNotifier by inject()
 
     private val internalEvent = MutableSharedFlow<ExtensionRepoEvent>()
     val event: SharedFlow<ExtensionRepoEvent> = internalEvent.asSharedFlow()
@@ -48,6 +50,7 @@ class NovelRepoScreenModel : StateScreenModel<NovelRepoScreenModel.State>(State.
             try {
                 when (createNovelRepo.await(url.trim())) {
                     is CreateNovelRepo.Result.Success -> {
+                        localEditNotifier.notifyLocalEdit()
                         internalEvent.emit(ExtensionRepoEvent.Success)
                     }
                     is CreateNovelRepo.Result.InvalidUrl -> {
@@ -75,6 +78,7 @@ class NovelRepoScreenModel : StateScreenModel<NovelRepoScreenModel.State>(State.
     fun deleteRepo(url: String) {
         screenModelScope.launchIO {
             deleteNovelRepo.await(url)
+            localEditNotifier.notifyLocalEdit()
         }
     }
 

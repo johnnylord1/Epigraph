@@ -19,6 +19,8 @@ internal object ExtensionParityResolver {
         val availableByPackage = available
             .groupBy { it.packageName }
             .mapValues { (_, values) -> values.maxBy { it.versionCode } }
+        val configuredRepositories = configuredRepositoryBaseUrls
+            .mapTo(mutableSetOf(), ::repositoryBaseUrl)
         val descriptors = inventory.extensions
             .groupBy { it.packageName }
             .map { (_, values) -> mergeDescriptors(values) }
@@ -61,7 +63,7 @@ internal object ExtensionParityResolver {
                     desktop.packageName in untrustedPackages -> ExtensionParityStatus.UNTRUSTED_OR_BLOCKED
                     mobileAvailable != null -> ExtensionParityStatus.MISSING_AVAILABLE
                     repositoryHintUrl != null &&
-                        repositoryBaseUrl(repositoryHintUrl) !in configuredRepositoryBaseUrls ->
+                        repositoryBaseUrl(repositoryHintUrl) !in configuredRepositories ->
                         ExtensionParityStatus.REPOSITORY_APPROVAL_REQUIRED
                     else -> ExtensionParityStatus.MISSING_UNAVAILABLE
                 }
@@ -117,14 +119,9 @@ internal object ExtensionParityResolver {
     }
 
     internal fun repositoryBaseUrl(indexUrl: String): String {
-        val base = indexUrl
-            .trimEnd('/')
-            .removeSuffix("/index.min.json")
-            .removeSuffix("/index.json")
-            .removeSuffix("/index.pb")
-            // Suwayomi stores some repositories by their repo.json metadata URL.
-            .removeSuffix("/repo.json")
-        return runCatching {
+        val base = indexUrl.trim().trimEnd('/')
+            .replace(Regex("(?i)/(?:index\\.min\\.json|index\\.json|index\\.pb|repo\\.json)$"), "")
+        val publicBase = runCatching {
             val uri = URI(base)
             val segments = uri.path.trim('/').split('/').filter(String::isNotEmpty)
             if (
@@ -136,10 +133,11 @@ internal object ExtensionParityResolver {
                     segments.drop(3).joinToString("/")
             } else base
         }.getOrDefault(base)
+        return if (publicBase.isEmpty()) "" else "${publicBase.trimEnd('/')}/"
     }
 
     internal fun repositoryIndexUrl(indexUrl: String): String {
-        val fileName = if (indexUrl.endsWith("/index.json")) "index.json" else "index.min.json"
-        return "${repositoryBaseUrl(indexUrl)}/$fileName"
+        val fileName = if (indexUrl.endsWith("/index.json", ignoreCase = true)) "index.json" else "index.min.json"
+        return "${repositoryBaseUrl(indexUrl).trimEnd('/')}/$fileName"
     }
 }

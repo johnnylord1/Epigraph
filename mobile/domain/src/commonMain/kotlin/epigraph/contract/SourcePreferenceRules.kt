@@ -181,7 +181,7 @@ sealed interface SourcePreferenceValue {
 
     companion object {
         /** The value of a record or command, when it has the declared type. */
-        fun fromTyped(valueType: String, value: JsonElement): SourcePreferenceValue? = when (valueType) {
+        fun fromTyped(valueType: String, value: JsonElement): SourcePreferenceValue? = when (valueType.lowercase()) {
             SourcePreferenceRules.VALUE_TYPE_BOOLEAN ->
                 (value as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull?.let(::Flag)
             SourcePreferenceRules.VALUE_TYPE_STRING ->

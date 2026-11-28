@@ -54,7 +54,7 @@ class AndroidSourcePreferenceStore(
 
     override suspend fun installedSources(): Map<String, List<OfferedSourcePreference>> {
         // Before the extensions load, an empty map would read as "nothing installed".
-        if (!extensions.isInitialized.value) error("extensions are not loaded yet")
+        if (!extensions.isInitialized.value) return emptyMap()
         val sources = versionedConfigurableSources()
         val uncached = sources.filter { !schemaCache.containsKey(it.source.id to it.versionCode) }
         if (uncached.isNotEmpty()) {

@@ -1,6 +1,10 @@
 package epigraph.sync.v4
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -149,6 +153,114 @@ class V4ExtensionInventoryBridgeTest {
                 dstBridge.applyRemoteRecords("srv", "main", deleteWire)
                 assertTrue(dstDb.novel_reposQueries.findAll().executeAsList().isEmpty())
             }
+        }
+    }
+
+    @Test
+    fun `exports comic repository URLs using the canonical base URL`() = runTest {
+        val (driver, db) = createDb()
+        driver.use {
+            db.extension_reposQueries.upsert(
+                base_url = "https://example.com/store/index.MIN.JSON/",
+                name = "Store",
+                short_name = "Ex",
+                website = "https://example.com",
+                fingerprint = "abcdef1234",
+            )
+            val bridge = V4ExtensionInventoryBridge(AndroidDatabaseHandler(db, driver))
+
+            val item = bridge.exportLocalSnapshot("srv", "main", V4HlcClock("phone-1"))
+                .single { it.entityType == V4ExtensionInventoryBridge.REPO }
+
+            assertEquals("comic:https://example.com/store/", item.entityKey)
+            assertEquals("https://example.com/store/", ((item.payload as JsonObject)["baseUrl"] as JsonPrimitive).content)
+        }
+    }
+
+    @Test
+    fun `incoming comic index url preserves richer local repository metadata`() = runTest {
+        val (driver, db) = createDb()
+        driver.use {
+            db.extension_reposQueries.upsert(
+                base_url = "https://example.com/store",
+                name = "Trusted Store",
+                short_name = "Trusted",
+                website = "https://example.com/about",
+                fingerprint = "abcdef1234",
+            )
+            val bridge = V4ExtensionInventoryBridge(AndroidDatabaseHandler(db, driver))
+            bridge.applyRemoteRecords(
+                "srv",
+                "main",
+                listOf(
+                    V4WireRecord(
+                        serverSeq = 1,
+                        domain = V4ExtensionInventoryBridge.DOMAIN,
+                        entityType = V4ExtensionInventoryBridge.REPO,
+                        entityKey = "comic:https://example.com/store/index.pb",
+                        deleted = false,
+                        hlc = V4Hlc(10_000, 0, "desktop"),
+                        originDeviceId = "desktop",
+                        payload = buildJsonObject {
+                            put("kind", "comic")
+                            put("baseUrl", "https://example.com/store/index.pb")
+                            put("name", "https://example.com/store/index.pb")
+                        },
+                        updatedAtMs = 10_000,
+                    ),
+                ),
+            )
+
+            val repo = db.extension_reposQueries.findAll().executeAsList().single()
+            assertEquals("https://example.com/store", repo.base_url)
+            assertEquals("Trusted Store", repo.name)
+            assertEquals("Trusted", repo.short_name)
+            assertEquals("https://example.com/about", repo.website)
+            assertEquals("abcdef1234", repo.signing_key_fingerprint)
+        }
+    }
+
+    @Test
+    fun `comic repository without a signer is retained and queued for hydration with no installed extensions`() = runTest {
+        val (driver, db) = createDb()
+        driver.use {
+            var hydrationScheduled = 0
+            val bridge = V4ExtensionInventoryBridge(
+                handler = AndroidDatabaseHandler(db, driver),
+                installedExtensionsProvider = { emptyList() },
+                onComicRepoNeedsHydration = { hydrationScheduled++ },
+            )
+            bridge.applyRemoteRecords(
+                "srv",
+                "main",
+                listOf(
+                    V4WireRecord(
+                        serverSeq = 1,
+                        domain = V4ExtensionInventoryBridge.DOMAIN,
+                        entityType = V4ExtensionInventoryBridge.REPO,
+                        entityKey = "comic:https://example.com/store",
+                        deleted = false,
+                        hlc = V4Hlc(10_000, 0, "desktop"),
+                        originDeviceId = "desktop",
+                        payload = buildJsonObject {
+                            put("kind", "comic")
+                            put("baseUrl", "https://example.com/store/index.pb")
+                            put("name", "https://example.com/store")
+                            put("shortName", "Desktop")
+                            put("website", "https://example.com/store/index.pb")
+                        },
+                        updatedAtMs = 10_000,
+                    ),
+                ),
+            )
+
+            val repo = db.extension_reposQueries.findAll().executeAsList().single()
+            assertEquals("https://example.com/store", repo.base_url)
+            assertEquals("NOFINGERPRINT-V4", repo.signing_key_fingerprint)
+            assertEquals(1, hydrationScheduled)
+            assertTrue(bridge.exportLocalSnapshot("srv", "main", V4HlcClock("phone-1")).any {
+                it.entityType == V4ExtensionInventoryBridge.REPO && it.entityKey == "comic:https://example.com/store/"
+            })
         }
     }
 }

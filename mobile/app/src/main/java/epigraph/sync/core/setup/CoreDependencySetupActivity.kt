@@ -1458,7 +1458,7 @@ private fun ExtensionParityItem.repositoryIndexUrl(): String? =
     (repositoryHintUrl ?: storeIndexUrl)?.let(ExtensionParityResolver::repositoryIndexUrl)
 
 private fun ExtensionParityItem.iconUrl(): String? =
-    repositoryIndexUrl()?.let { "${ExtensionParityResolver.repositoryBaseUrl(it)}/icon/$packageName.png" }
+    repositoryIndexUrl()?.let { "${ExtensionParityResolver.repositoryBaseUrl(it).trimEnd('/')}/icon/$packageName.png" }
 
 private fun ExtensionParityItem.works(worksBySource: Map<Long, Int>): Int =
     sourceIds.distinct().sumOf { worksBySource[it] ?: 0 }

@@ -119,7 +119,10 @@ class DiscoverScreenshotTest {
         root.addView(compose, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         activity.setContentView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        repeat(4) { shadowOf(Looper.getMainLooper()).idle() }
+        // Loading states can contain indeterminate Compose animations that keep the paused
+        // Choreographer queue non-empty forever. Advance a bounded number of callbacks so the
+        // initial composition settles without asking Robolectric to drain an infinite frame loop.
+        repeat(8) { shadowOf(Looper.getMainLooper()).runOneTask() }
         root.captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
