@@ -265,7 +265,9 @@ impl IncomingPayload for Box<RawValue> {
     }
 
     fn as_value_for_pref(&self) -> Option<std::borrow::Cow<'_, Value>> {
-        serde_json::from_str(self.get()).ok().map(std::borrow::Cow::Owned)
+        serde_json::from_str(self.get())
+            .ok()
+            .map(std::borrow::Cow::Owned)
     }
 }
 
@@ -298,19 +300,25 @@ fn syncable_v4_preference<P: IncomingPayload>(item: &V4IncomingItem<P>) -> bool 
                 .as_deref()
                 .and_then(Value::as_object)
                 .is_some_and(|fields| {
-                if fields.len() != 2 {
-                    return false;
-                }
-                let value = fields
-                    .get("valueType")
-                    .and_then(Value::as_str)
-                    .zip(fields.get("value"));
-                value
-                    .and_then(|(kind, value)| {
-                        source_preferences::PreferenceValue::from_typed(kind, value)
-                    })
-                    .is_some_and(|value| value.is_syncable())
-            }))
+                    if fields.len() != 2 {
+                        return false;
+                    }
+                    let value = fields
+                        .get("valueType")
+                        .and_then(Value::as_str)
+                        .zip(fields.get("value"));
+                    value
+                        .and_then(|(kind, value)| {
+                            let legacy_kind = match kind {
+                                "BOOLEAN" => "boolean",
+                                "STRING" => "string",
+                                "STRING_SET" => "string_set",
+                                legacy => legacy,
+                            };
+                            source_preferences::PreferenceValue::from_typed(legacy_kind, value)
+                        })
+                        .is_some_and(|value| value.is_syncable())
+                }))
 }
 
 const V4_SQL_BATCH_SIZE: usize = 2000;
@@ -637,6 +645,7 @@ async fn apply_v4_batch_inner<P: IncomingPayload>(
     let mut changes = Vec::with_capacity(V4_SQL_BATCH_SIZE);
     let mut receipts = Vec::with_capacity(V4_SQL_BATCH_SIZE);
     let mut comics_target = None;
+    let mut comic_extensions_target = None;
 
     for (index, item) in items.into_iter().enumerate() {
         if let Err((code, message)) = validate_incoming_item(&item) {
@@ -665,55 +674,104 @@ async fn apply_v4_batch_inner<P: IncomingPayload>(
         let is_repeated = repeated.contains(&cache_key);
         let existing = existing_cache.get(&cache_key);
 
-        let receipt_seq = if existing.is_none()
-            && !item.deleted
-            && !collect_committed_records
-            && !is_repeated
-        {
-            match item.payload.into_raw_json_if_clean() {
-                Ok(payload_json) => {
-                    global_seq = global_seq
-                        .checked_add(1)
-                        .context("V4 change sequence exhausted")?;
-                    current_seq = global_seq;
-                    let state = StoredRecordState {
-                        domain: item.domain,
-                        entity_type: item.entity_type,
-                        entity_key: item.entity_key,
-                        payload: Value::Null,
-                        deleted: false,
-                        hlc: clamped_hlc,
-                        origin_device_id: origin_device_id.to_string(),
-                    };
-                    if state.domain == "comics" {
-                        comics_target = Some(current_seq);
+        let receipt_seq =
+            if existing.is_none() && !item.deleted && !collect_committed_records && !is_repeated {
+                match item.payload.into_raw_json_if_clean() {
+                    Ok(payload_json) => {
+                        global_seq = global_seq
+                            .checked_add(1)
+                            .context("V4 change sequence exhausted")?;
+                        current_seq = global_seq;
+                        let state = StoredRecordState {
+                            domain: item.domain,
+                            entity_type: item.entity_type,
+                            entity_key: item.entity_key,
+                            payload: Value::Null,
+                            deleted: false,
+                            hlc: clamped_hlc,
+                            origin_device_id: origin_device_id.to_string(),
+                        };
+                        if state.domain == "comics" {
+                            comics_target = Some(current_seq);
+                        }
+                        if is_comic_extension_record(&state.domain, &state.entity_key) {
+                            comic_extensions_target = Some(current_seq);
+                        }
+                        accepted_count += 1;
+                        changes.push(V4PendingChange {
+                            server_seq: current_seq,
+                            client_mutation_id: item.client_mutation_id.clone(),
+                            payload_json,
+                            state,
+                        });
+                        current_seq
                     }
-                    accepted_count += 1;
-                    changes.push(V4PendingChange {
-                        server_seq: current_seq,
-                        client_mutation_id: item.client_mutation_id.clone(),
-                        payload_json,
-                        state,
-                    });
-                    current_seq
+                    Err(raw_payload) => {
+                        let mut payload = raw_payload.into_value()?;
+                        if let Some(object) = payload.as_object_mut() {
+                            object.remove(FIELD_CLOCKS);
+                            object.remove(CHAPTER_CLOCKS);
+                            object.remove(BOOK_POSITION_CLOCK);
+                        }
+                        let incoming_state = StoredRecordState {
+                            domain: item.domain,
+                            entity_type: item.entity_type,
+                            entity_key: item.entity_key,
+                            payload,
+                            deleted: false,
+                            hlc: clamped_hlc,
+                            origin_device_id: origin_device_id.to_string(),
+                        };
+                        let outcome = merge_record(None, incoming_state);
+                        global_seq = global_seq
+                            .checked_add(1)
+                            .context("V4 change sequence exhausted")?;
+                        current_seq = global_seq;
+                        let change = V4PendingChange {
+                            server_seq: current_seq,
+                            client_mutation_id: item.client_mutation_id.clone(),
+                            payload_json: serde_json::to_string(&outcome.state.payload)
+                                .context("serialize v4 record payload")?,
+                            state: outcome.state,
+                        };
+                        if change.state.domain == "comics" {
+                            comics_target = Some(current_seq);
+                        }
+                        if is_comic_extension_record(&change.state.domain, &change.state.entity_key)
+                        {
+                            comic_extensions_target = Some(current_seq);
+                        }
+                        accepted_count += 1;
+                        changes.push(change);
+                        current_seq
+                    }
                 }
-                Err(raw_payload) => {
-                    let mut payload = raw_payload.into_value()?;
-                    if let Some(object) = payload.as_object_mut() {
-                        object.remove(FIELD_CLOCKS);
-                        object.remove(CHAPTER_CLOCKS);
-                        object.remove(BOOK_POSITION_CLOCK);
-                    }
-                    let incoming_state = StoredRecordState {
-                        domain: item.domain,
-                        entity_type: item.entity_type,
-                        entity_key: item.entity_key,
-                        payload,
-                        deleted: false,
-                        hlc: clamped_hlc,
-                        origin_device_id: origin_device_id.to_string(),
-                    };
-                    let outcome = merge_record(None, incoming_state);
+            } else {
+                let mut payload = if item.deleted {
+                    Value::Null
+                } else {
+                    item.payload.into_value()?
+                };
+                if let Some(object) = payload.as_object_mut() {
+                    object.remove(FIELD_CLOCKS);
+                    object.remove(CHAPTER_CLOCKS);
+                    object.remove(BOOK_POSITION_CLOCK);
+                }
+                let incoming_state = StoredRecordState {
+                    domain: item.domain,
+                    entity_type: item.entity_type,
+                    entity_key: item.entity_key,
+                    payload,
+                    deleted: item.deleted,
+                    hlc: clamped_hlc,
+                    origin_device_id: origin_device_id.to_string(),
+                };
+
+                let outcome = merge_record(existing, incoming_state);
+                if !outcome.changed {
+                    noop_count += 1;
+                    current_seq
+                } else {
                     global_seq = global_seq
                         .checked_add(1)
                         .context("V4 change sequence exhausted")?;
@@ -728,66 +786,24 @@ async fn apply_v4_batch_inner<P: IncomingPayload>(
                     if change.state.domain == "comics" {
                         comics_target = Some(current_seq);
                     }
-                    accepted_count += 1;
+                    if is_comic_extension_record(&change.state.domain, &change.state.entity_key) {
+                        comic_extensions_target = Some(current_seq);
+                    }
+                    if outcome.merged {
+                        merged_count += 1;
+                    } else {
+                        accepted_count += 1;
+                    }
+                    if collect_committed_records {
+                        committed_records.push(change.wire_record(server_now));
+                    }
+                    if is_repeated {
+                        existing_cache.insert(cache_key, change.state.clone());
+                    }
                     changes.push(change);
                     current_seq
                 }
-            }
-        } else {
-            let mut payload = if item.deleted {
-                Value::Null
-            } else {
-                item.payload.into_value()?
             };
-            if let Some(object) = payload.as_object_mut() {
-                object.remove(FIELD_CLOCKS);
-                object.remove(CHAPTER_CLOCKS);
-                object.remove(BOOK_POSITION_CLOCK);
-            }
-            let incoming_state = StoredRecordState {
-                domain: item.domain,
-                entity_type: item.entity_type,
-                entity_key: item.entity_key,
-                payload,
-                deleted: item.deleted,
-                hlc: clamped_hlc,
-                origin_device_id: origin_device_id.to_string(),
-            };
-
-            let outcome = merge_record(existing, incoming_state);
-            if !outcome.changed {
-                noop_count += 1;
-                current_seq
-            } else {
-                global_seq = global_seq
-                    .checked_add(1)
-                    .context("V4 change sequence exhausted")?;
-                current_seq = global_seq;
-                let change = V4PendingChange {
-                    server_seq: current_seq,
-                    client_mutation_id: item.client_mutation_id.clone(),
-                    payload_json: serde_json::to_string(&outcome.state.payload)
-                        .context("serialize v4 record payload")?,
-                    state: outcome.state,
-                };
-                if change.state.domain == "comics" {
-                    comics_target = Some(current_seq);
-                }
-                if outcome.merged {
-                    merged_count += 1;
-                } else {
-                    accepted_count += 1;
-                }
-                if collect_committed_records {
-                    committed_records.push(change.wire_record(server_now));
-                }
-                if is_repeated {
-                    existing_cache.insert(cache_key, change.state.clone());
-                }
-                changes.push(change);
-                current_seq
-            }
-        };
         if let Some(mutation_id) = item.client_mutation_id {
             receipts.push((mutation_id, receipt_seq));
         }
@@ -822,6 +838,21 @@ async fn apply_v4_batch_inner<P: IncomingPayload>(
         })
         .bind(collect_committed_records)
         .bind(server_now)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(target) = comic_extensions_target {
+        sqlx::query(
+            "INSERT INTO v4_comic_extensions_projection (profile_id, target_seq, next_attempt_ms)
+             VALUES (?, ?, ?)
+             ON CONFLICT(profile_id) DO UPDATE SET
+               target_seq = excluded.target_seq,
+               next_attempt_ms = CASE WHEN ? THEN excluded.next_attempt_ms ELSE v4_comic_extensions_projection.next_attempt_ms END",
+        )
+        .bind(profile_id)
+        .bind(target)
+        .bind(if final_bulk_batch { server_now } else { server_now + 30_000 })
+        .bind(final_bulk_batch)
         .execute(&mut *tx)
         .await?;
     }
@@ -864,6 +895,72 @@ async fn apply_v4_batch_inner<P: IncomingPayload>(
         rejected,
         committed_records,
     })
+}
+
+fn is_comic_extension_record(domain: &str, key: &str) -> bool {
+    matches!(domain, "extensions" | "preferences") && key.starts_with("comic:")
+}
+
+pub(super) async fn load_changed_comic_extensions(
+    pool: &SqlitePool,
+    profile_id: &str,
+    after_seq: i64,
+    through_seq: i64,
+) -> anyhow::Result<Vec<V4WireRecord>> {
+    let rows: Vec<(
+        i64,
+        String,
+        String,
+        String,
+        bool,
+        i64,
+        i64,
+        String,
+        String,
+        String,
+        i64,
+    )> = sqlx::query_as(
+        "SELECT server_seq, domain, entity_type, entity_key, deleted, hlc_ts_ms, hlc_counter,
+                    hlc_device_id, origin_device_id, payload_json, updated_at_ms
+             FROM v4_records
+             WHERE profile_id = ? AND server_seq > ? AND server_seq <= ?
+               AND domain IN ('extensions', 'preferences') AND entity_key LIKE 'comic:%'
+             ORDER BY server_seq, entity_type, entity_key",
+    )
+    .bind(profile_id)
+    .bind(after_seq)
+    .bind(through_seq)
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter()
+        .map(
+            |(
+                server_seq,
+                domain,
+                entity_type,
+                entity_key,
+                deleted,
+                ts_ms,
+                counter,
+                device_id,
+                origin_device_id,
+                payload,
+                updated_at_ms,
+            )| {
+                Ok(V4WireRecord {
+                    server_seq,
+                    domain,
+                    entity_type,
+                    entity_key,
+                    deleted,
+                    hlc: Hlc::new(ts_ms, counter, device_id),
+                    origin_device_id,
+                    payload: serde_json::from_str(&payload)?,
+                    updated_at_ms,
+                })
+            },
+        )
+        .collect()
 }
 
 /// One page of a snapshot: rows with `server_seq > after_seq`, at most `limit` of them.
@@ -964,11 +1061,7 @@ pub async fn load_snapshot_page_with_options(
                     if !include_tombstones {
                         probe_sql.push_str(" AND deleted = 0");
                     }
-                    probe_sql.push_str(if tier == 0 {
-                        " AND NOT "
-                    } else {
-                        " AND "
-                    });
+                    probe_sql.push_str(if tier == 0 { " AND NOT " } else { " AND " });
                     probe_sql.push_str(TIER1_PRED);
                     probe_sql.push_str(" ORDER BY server_seq ASC LIMIT 1");
                     let mut probe = sqlx::query(&probe_sql)
@@ -1008,9 +1101,7 @@ pub async fn load_snapshot_page_with_options(
                 sql.push_str(" ORDER BY server_seq ASC");
             }
 
-            let mut query = sqlx::query(&sql)
-                .bind(profile_id)
-                .bind(effective_as_of_seq);
+            let mut query = sqlx::query(&sql).bind(profile_id).bind(effective_as_of_seq);
             if page_limit.is_some() {
                 query = query.bind(after_seq);
             }
@@ -1052,9 +1143,7 @@ pub async fn load_snapshot_page_with_options(
             None => sql.push_str(" ORDER BY server_seq ASC"),
         }
 
-        let mut query = sqlx::query(&sql)
-            .bind(profile_id)
-            .bind(effective_as_of_seq);
+        let mut query = sqlx::query(&sql).bind(profile_id).bind(effective_as_of_seq);
         if let Some(domains) = domains_filter {
             for domain in domains {
                 query = query.bind(domain.as_str());

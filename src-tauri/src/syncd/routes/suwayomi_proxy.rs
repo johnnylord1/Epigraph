@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path as FilePath, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -491,18 +492,19 @@ async fn proxy_websocket(
         websocket
     };
     let profile_id = session.profile_id;
+    let failure_profile_id = profile_id.clone();
     let device_id = session.device_id;
     websocket
         .on_failed_upgrade(move |error| {
             tracing::debug!(
-                profile = profile_id,
+                profile = failure_profile_id,
                 device = device_id,
                 error = %error,
                 "Suwayomi downstream WebSocket upgrade failed"
             );
         })
         .on_upgrade(move |downstream_socket| async move {
-            bridge_websockets(downstream_socket, upstream_socket).await;
+            bridge_websockets(downstream_socket, upstream_socket, profile_id).await;
         })
 }
 
@@ -576,15 +578,26 @@ async fn bridge_websockets(
     mut upstream: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
+    profile_id: String,
 ) {
+    let mut pending_extension_mutations = HashSet::new();
     loop {
         tokio::select! {
             downstream_message = downstream.next() => {
                 match downstream_message {
                     Some(Ok(message)) => {
+                        let pending_id = match &message {
+                            AxumMessage::Text(text) => serde_json::from_str::<serde_json::Value>(text.as_str())
+                                .ok()
+                                .and_then(|value| graphql_ws_extension_mutation_id(&value)),
+                            _ => None,
+                        };
                         let is_close = matches!(message, AxumMessage::Close(_));
                         if upstream.send(axum_to_upstream(message)).await.is_err() || is_close {
                             break;
+                        }
+                        if let Some(id) = pending_id {
+                            pending_extension_mutations.insert(id);
                         }
                     }
                     Some(Err(_)) | None => {
@@ -596,10 +609,21 @@ async fn bridge_websockets(
             upstream_message = upstream.next() => {
                 match upstream_message {
                     Some(Ok(message)) => {
+                        let mutation_response = match &message {
+                            UpstreamMessage::Text(text) => serde_json::from_str::<serde_json::Value>(text.as_ref())
+                                .ok()
+                                .and_then(|value| graphql_ws_mutation_response(&value)),
+                            _ => None,
+                        };
                         let is_close = matches!(message, UpstreamMessage::Close(_));
                         if let Some(message) = upstream_to_axum(message) {
                             if downstream.send(message).await.is_err() || is_close {
                                 break;
+                            }
+                        }
+                        if let Some((id, succeeded)) = mutation_response {
+                            if pending_extension_mutations.remove(&id) && succeeded {
+                                crate::syncd::v4::wake_comic_extension_capture(&profile_id);
                             }
                         }
                     }
@@ -611,6 +635,78 @@ async fn bridge_websockets(
             }
         }
     }
+}
+
+fn graphql_ws_extension_mutation_id(message: &serde_json::Value) -> Option<String> {
+    if !matches!(message.get("type")?.as_str()?, "subscribe" | "start") {
+        return None;
+    }
+    let id = message.get("id")?.as_str()?.to_string();
+    let query = message
+        .pointer("/payload/query")
+        .and_then(serde_json::Value::as_str)?;
+    if !graphql_document_is_mutation(query)
+        || ![
+            "updateSourcePreference",
+            "addExtensionStore",
+            "removeExtensionStore",
+            "updateExtension",
+        ]
+        .iter()
+        .any(|field| graphql_document_has_name(query, field))
+    {
+        return None;
+    }
+    Some(id)
+}
+
+fn graphql_ws_mutation_response(message: &serde_json::Value) -> Option<(String, bool)> {
+    let id = message.get("id")?.as_str()?.to_string();
+    match message.get("type")?.as_str()? {
+        "next" => {
+            let payload = message.get("payload")?;
+            let succeeded = payload.get("data").is_some_and(serde_json::Value::is_object)
+                && payload
+                    .get("errors")
+                    .and_then(serde_json::Value::as_array)
+                    .is_none_or(Vec::is_empty);
+            Some((id, succeeded))
+        }
+        "error" | "complete" => Some((id, false)),
+        _ => None,
+    }
+}
+
+fn graphql_document_is_mutation(document: &str) -> bool {
+    let mut index = 0;
+    while index < document.len() {
+        let remaining = &document[index..];
+        let Some(character) = remaining.chars().next() else {
+            break;
+        };
+        if character == '#' {
+            index += remaining.find('\n').unwrap_or(remaining.len());
+            continue;
+        }
+        if character == ',' || character.is_whitespace() {
+            index += character.len_utf8();
+            continue;
+        }
+        break;
+    }
+    document[index..]
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("mutation"))
+        && document[index + 8..]
+            .chars()
+            .next()
+            .is_none_or(|character| !character.is_ascii_alphanumeric() && character != '_')
+}
+
+fn graphql_document_has_name(document: &str, expected: &str) -> bool {
+    document
+        .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+        .any(|name| name == expected)
 }
 
 fn axum_to_upstream(message: AxumMessage) -> UpstreamMessage {
@@ -921,6 +1017,40 @@ mod tests {
             br#"{"query":"query Library { mangas { nodes { id } } }"}"#,
         ));
         assert!(!graphql_body_is_mutation(b"not-json"));
+    }
+
+    #[test]
+    fn websocket_extension_mutations_wake_capture_only_after_success() {
+        let preference = json!({
+            "id": "pref-1",
+            "type": "subscribe",
+            "payload": {"query":"# desktop setting\nmutation Update { updateSourcePreference(input: {}) { preferences { key } } }"}
+        });
+        assert_eq!(graphql_ws_extension_mutation_id(&preference).as_deref(), Some("pref-1"));
+
+        let ordinary_mutation = json!({
+            "id": "chapter-1",
+            "type": "subscribe",
+            "payload": {"query":"mutation Read { updateChapter(input: {}) { id } }"}
+        });
+        assert!(graphql_ws_extension_mutation_id(&ordinary_mutation).is_none());
+
+        assert_eq!(
+            graphql_ws_mutation_response(&json!({
+                "id":"pref-1","type":"next","payload":{"data":{"updateSourcePreference":{}}}
+            })),
+            Some(("pref-1".to_string(), true))
+        );
+        assert_eq!(
+            graphql_ws_mutation_response(&json!({
+                "id":"pref-1","type":"next","payload":{"data":{},"errors":[{"message":"no"}]}
+            })),
+            Some(("pref-1".to_string(), false))
+        );
+        assert_eq!(
+            graphql_ws_mutation_response(&json!({"id":"pref-1","type":"error","payload":[]})),
+            Some(("pref-1".to_string(), false))
+        );
     }
 
     #[test]

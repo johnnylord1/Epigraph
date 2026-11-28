@@ -25,6 +25,19 @@ pub const ENTITY_EXTENSION_REPO: &str = "extension.repo";
 pub const ENTITY_EXTENSION_INSTALLED: &str = "extension.installed";
 pub const ENTITY_EXTENSION_PREF: &str = "extension.pref";
 
+fn v4_value_type(value: &PreferenceValue) -> &'static str {
+    value.value_type()
+}
+
+fn value_type_from_v4(value_type: &str) -> Option<&'static str> {
+    match value_type {
+        "BOOLEAN" | "boolean" => Some("boolean"),
+        "STRING" | "string" => Some("string"),
+        "STRING_SET" | "string_set" => Some("string_set"),
+        _ => None,
+    }
+}
+
 /// `normalizeNovelRepositoryUrl` on the desktop and `trim().trimEnd('/')` on the phone.
 pub fn normalize_repo_url(raw: &str) -> String {
     raw.trim().trim_end_matches('/').to_string()
@@ -50,19 +63,25 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|text| !text.is_empty())
 }
 
-fn stamp(items: BTreeMap<(String, String), (String, Value)>, device_id: &str, base_ts_ms: i64) -> Vec<V4IncomingItem> {
+fn stamp(
+    items: BTreeMap<(String, String), (String, Value)>,
+    device_id: &str,
+    base_ts_ms: i64,
+) -> Vec<V4IncomingItem> {
     items
         .into_iter()
         .enumerate()
-        .map(|(counter, ((entity_type, entity_key), (domain, payload)))| V4IncomingItem {
-            domain,
-            entity_type,
-            entity_key,
-            hlc: Hlc::new(base_ts_ms.max(1), counter as i64, device_id),
-            deleted: false,
-            payload,
-            client_mutation_id: None,
-        })
+        .map(
+            |(counter, ((entity_type, entity_key), (domain, payload)))| V4IncomingItem {
+                domain,
+                entity_type,
+                entity_key,
+                hlc: Hlc::new(base_ts_ms.max(1), counter as i64, device_id),
+                deleted: false,
+                payload,
+                client_mutation_id: None,
+            },
+        )
         .collect()
 }
 
@@ -92,7 +111,10 @@ pub fn export_desktop_novel_extensions_to_v4(
             payload["enabled"] = Value::Bool(enabled);
         }
         items.insert(
-            (ENTITY_EXTENSION_REPO.to_string(), format!("novel:{base_url}")),
+            (
+                ENTITY_EXTENSION_REPO.to_string(),
+                format!("novel:{base_url}"),
+            ),
             (DOMAIN_EXTENSIONS.to_string(), payload),
         );
     }
@@ -119,9 +141,14 @@ pub fn export_desktop_novel_extensions_to_v4(
         payload.insert("packageId".into(), json!(plugin_id));
         payload.insert(
             "name".into(),
-            json!(entry.and_then(|entry| text(entry, "name")).unwrap_or(plugin_id)),
+            json!(entry
+                .and_then(|entry| text(entry, "name"))
+                .unwrap_or(plugin_id)),
         );
-        payload.insert("versionName".into(), json!(text(plugin, "version").unwrap_or("")));
+        payload.insert(
+            "versionName".into(),
+            json!(text(plugin, "version").unwrap_or("")),
+        );
         payload.insert(
             "lang".into(),
             json!(entry.and_then(|entry| text(entry, "lang")).unwrap_or("")),
@@ -133,7 +160,10 @@ pub fn export_desktop_novel_extensions_to_v4(
             payload.insert("enabled".into(), Value::Bool(enabled));
         }
         items.insert(
-            (ENTITY_EXTENSION_INSTALLED.to_string(), format!("novel:{plugin_id}")),
+            (
+                ENTITY_EXTENSION_INSTALLED.to_string(),
+                format!("novel:{plugin_id}"),
+            ),
             (DOMAIN_EXTENSIONS.to_string(), Value::Object(payload)),
         );
     }
@@ -163,10 +193,13 @@ pub fn export_desktop_novel_plugin_settings_to_v4(
                 continue;
             };
             items.insert(
-                (ENTITY_EXTENSION_PREF.to_string(), format!("novel:{plugin_id}:{key}")),
+                (
+                    ENTITY_EXTENSION_PREF.to_string(),
+                    format!("novel:{plugin_id}:{key}"),
+                ),
                 (
                     DOMAIN_PREFERENCES.to_string(),
-                    json!({ "valueType": value.value_type(), "value": value.to_json() }),
+                    json!({ "valueType": v4_value_type(&value), "value": value.to_json() }),
                 ),
             );
         }
@@ -198,7 +231,8 @@ pub fn apply_v4_records_to_desktop_novel_plugin_settings(
             continue;
         }
         let mut parts = record.entity_key.splitn(3, ':');
-        let (Some("novel"), Some(plugin_id), Some(key)) = (parts.next(), parts.next(), parts.next())
+        let (Some("novel"), Some(plugin_id), Some(key)) =
+            (parts.next(), parts.next(), parts.next())
         else {
             continue;
         };
@@ -216,7 +250,10 @@ pub fn apply_v4_records_to_desktop_novel_plugin_settings(
             .get("valueType")
             .and_then(Value::as_str)
             .zip(record.payload.get("value"))
-            .and_then(|(value_type, value)| PreferenceValue::from_typed(value_type, value))
+            .and_then(|(value_type, value)| {
+                value_type_from_v4(value_type)
+                    .and_then(|normalized| PreferenceValue::from_typed(normalized, value))
+            })
         else {
             continue;
         };
@@ -339,7 +376,11 @@ mod tests {
         let settings = json!({ "version": 1, "plugins": { "wtrlab": { "preferredMode": "web", "tags": ["b", "a"] } } });
         let items = export_desktop_novel_extensions_to_v4(&repository_doc(), "desktop-a", 1_000)
             .into_iter()
-            .chain(export_desktop_novel_plugin_settings_to_v4(&settings, "desktop-a", 1_000));
+            .chain(export_desktop_novel_plugin_settings_to_v4(
+                &settings,
+                "desktop-a",
+                1_000,
+            ));
         let mut count = 0;
         for item in items {
             count += 1;
@@ -362,28 +403,57 @@ mod tests {
         let exported = export_desktop_novel_plugin_settings_to_v4(&settings, "desktop-a", 1_000);
         assert_eq!(exported.len(), 1);
         assert_eq!(exported[0].entity_key, "novel:wtrlab:preferredMode");
-        assert_eq!(exported[0].payload, json!({ "valueType": "string", "value": "web" }));
+        assert_eq!(
+            exported[0].payload,
+            json!({ "valueType": "string", "value": "web" })
+        );
 
         let mut doc = json!({});
-        let secret = record(ENTITY_EXTENSION_PREF, "novel:wtrlab:apiToken", false, json!({ "valueType": "string", "value": "stolen" }));
-        assert!(!apply_v4_records_to_desktop_novel_plugin_settings(&mut doc, &[secret]));
+        let secret = record(
+            ENTITY_EXTENSION_PREF,
+            "novel:wtrlab:apiToken",
+            false,
+            json!({ "valueType": "string", "value": "stolen" }),
+        );
+        assert!(!apply_v4_records_to_desktop_novel_plugin_settings(
+            &mut doc,
+            &[secret]
+        ));
         assert_eq!(doc, json!({ "version": 1, "plugins": {} }));
     }
 
     #[test]
     fn settings_round_trip_is_idempotent_and_a_tombstone_removes_one_key() {
         let source = json!({ "version": 1, "plugins": { "wtrlab": { "preferredMode": "web", "showImages": true, "tags": ["b", "a"] } } });
-        let records = wire(export_desktop_novel_plugin_settings_to_v4(&source, "desktop-a", 1_000));
+        let records = wire(export_desktop_novel_plugin_settings_to_v4(
+            &source,
+            "desktop-a",
+            1_000,
+        ));
         let mut target = json!({ "version": 1, "plugins": { "wtrlab": { "localOnly": "keep" } } });
-        assert!(apply_v4_records_to_desktop_novel_plugin_settings(&mut target, &records));
-        assert!(!apply_v4_records_to_desktop_novel_plugin_settings(&mut target, &records));
+        assert!(apply_v4_records_to_desktop_novel_plugin_settings(
+            &mut target,
+            &records
+        ));
+        assert!(!apply_v4_records_to_desktop_novel_plugin_settings(
+            &mut target,
+            &records
+        ));
         assert_eq!(target["plugins"]["wtrlab"]["preferredMode"], "web");
         assert_eq!(target["plugins"]["wtrlab"]["showImages"], true);
         assert_eq!(target["plugins"]["wtrlab"]["tags"], json!(["a", "b"]));
         assert_eq!(target["plugins"]["wtrlab"]["localOnly"], "keep");
 
-        let tombstone = record(ENTITY_EXTENSION_PREF, "novel:wtrlab:showImages", true, json!({}));
-        assert!(apply_v4_records_to_desktop_novel_plugin_settings(&mut target, &[tombstone]));
+        let tombstone = record(
+            ENTITY_EXTENSION_PREF,
+            "novel:wtrlab:showImages",
+            true,
+            json!({}),
+        );
+        assert!(apply_v4_records_to_desktop_novel_plugin_settings(
+            &mut target,
+            &[tombstone]
+        ));
         assert!(target["plugins"]["wtrlab"].get("showImages").is_none());
         assert_eq!(target["plugins"]["wtrlab"]["preferredMode"], "web");
     }
@@ -391,9 +461,22 @@ mod tests {
     #[test]
     fn settings_of_other_kinds_and_bad_values_are_ignored() {
         let mut settings = json!({});
-        let wrong_type = record(ENTITY_EXTENSION_PREF, "novel:wtrlab:showImages", false, json!({ "valueType": "boolean", "value": "yes" }));
-        let comic_pref = record(ENTITY_EXTENSION_PREF, "comic:123:showImages", false, json!({ "valueType": "boolean", "value": true }));
-        assert!(!apply_v4_records_to_desktop_novel_plugin_settings(&mut settings, &[wrong_type, comic_pref]));
+        let wrong_type = record(
+            ENTITY_EXTENSION_PREF,
+            "novel:wtrlab:showImages",
+            false,
+            json!({ "valueType": "boolean", "value": "yes" }),
+        );
+        let comic_pref = record(
+            ENTITY_EXTENSION_PREF,
+            "comic:123:showImages",
+            false,
+            json!({ "valueType": "boolean", "value": true }),
+        );
+        assert!(!apply_v4_records_to_desktop_novel_plugin_settings(
+            &mut settings,
+            &[wrong_type, comic_pref]
+        ));
         assert_eq!(settings, json!({ "version": 1, "plugins": {} }));
     }
 }

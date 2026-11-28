@@ -22,7 +22,8 @@ use crate::syncd::middleware::{
 use crate::syncd::v4::db::{V4IncomingItem, V4WireRecord};
 use crate::syncd::models::{
     canonical_novel_identity_key, canonical_novel_plugin_id, canonical_novel_repository_id,
-    canonical_portable_chapter_id, canonical_portable_work_id, canonicalize_novel_repository_url,
+    canonical_portable_chapter_id, canonical_portable_work_id,
+    canonicalize_novel_repository_url, canonicalize_public_novel_repository_url,
     BookEntryPatch, ChangeEnvelope, ErrorBody, MutationOperation, NovelEntryPatch,
     NovelRepositoryPatch, PortableChapterRefV3, PortableWorkRefV3, SyncdEffectiveDiscoverySource,
 };
@@ -1944,7 +1945,7 @@ fn local_repository_url(repository: &LocalNovelRepository) -> &str {
 
 /// `(entity id, canonical URL)` of a novel repository.
 fn novel_repository_entity(raw_url: &str) -> Option<(String, String)> {
-    let canonical_url = canonicalize_novel_repository_url(raw_url)?;
+    let canonical_url = canonicalize_public_novel_repository_url(raw_url)?;
     Some((canonical_novel_repository_id(&canonical_url), canonical_url))
 }
 
@@ -2039,6 +2040,7 @@ fn apply_v4_novel_dependency_records_to_profile(
     );
     // Repositories first, so a plugin in the same batch finds its repository declared.
     for (record, key_url) in v4_novel_records(records, "extension.repo") {
+        let key_entity = novel_repository_entity(key_url).map(|(entity_id, _)| entity_id);
         let raw_url = record
             .payload
             .get("baseUrl")
@@ -2047,6 +2049,9 @@ fn apply_v4_novel_dependency_records_to_profile(
         let Some((entity_id, canonical_url)) = novel_repository_entity(raw_url) else {
             continue;
         };
+        if key_entity.as_deref() != Some(entity_id.as_str()) {
+            continue;
+        }
         if record.deleted {
             profile.novel_dependency_declarations.remove(&entity_id);
             profile
@@ -2076,7 +2081,7 @@ fn apply_v4_novel_dependency_records_to_profile(
             .and_then(Value::as_str)
             .unwrap_or(key_id)
             .trim();
-        if plugin_id.is_empty() {
+        if plugin_id.is_empty() || plugin_id != key_id.trim() {
             continue;
         }
         if record.deleted {
@@ -4071,6 +4076,61 @@ mod tests {
         assert!(split.novel_dependency_declarations.is_empty());
         apply_v4_novel_dependency_records_to_profile(&mut split, &empty, &[phone_repo(false, 11)]);
         assert_eq!(split.novel_dependency_declarations, expected);
+    }
+
+    #[test]
+    fn v4_novel_extension_projection_rejects_private_and_mismatched_identities() {
+        use super::*;
+        let private_url = "https://192.168.1.10/plugins.json";
+        assert!(novel_repository_entity(private_url).is_none());
+
+        let empty = PersistedNovelRepositoryState::default();
+        let mut private_profile = PersistedReplicationProfileState::default();
+        let private = v4_record(
+            "extension.repo",
+            &format!("novel:{private_url}"),
+            false,
+            10,
+            json!({"kind":"novel","baseUrl":private_url}),
+        );
+        assert!(!apply_v4_novel_dependency_records_to_profile(
+            &mut private_profile,
+            &empty,
+            &[private],
+        ));
+        assert!(private_profile.novel_dependency_declarations.is_empty());
+
+        let mismatched_repo = v4_record(
+            "extension.repo",
+            &format!("novel:{PHONE_REPO}"),
+            false,
+            10,
+            json!({"kind":"novel","baseUrl":"https://other.example/plugins.json"}),
+        );
+        let mut mismatch_profile = PersistedReplicationProfileState::default();
+        assert!(!apply_v4_novel_dependency_records_to_profile(
+            &mut mismatch_profile,
+            &empty,
+            &[mismatched_repo],
+        ));
+        assert!(mismatch_profile.novel_dependency_declarations.is_empty());
+
+        let mut wrong_package = phone_plugin(false, 11);
+        wrong_package.payload["packageId"] = json!("attacker.plugin");
+        mismatch_profile.novel_dependency_declarations.insert(
+            novel_repository_entity(PHONE_REPO).unwrap().0.clone(),
+            SyncdNovelDependencyDeclaration::Repository(SyncdNovelRepositoryDeclaration {
+                repository_id: novel_repository_entity(PHONE_REPO).unwrap().0,
+                canonical_url: canonicalize_public_novel_repository_url(PHONE_REPO).unwrap(),
+                enabled: true,
+            }),
+        );
+        assert!(!apply_v4_novel_dependency_records_to_profile(
+            &mut mismatch_profile,
+            &empty,
+            &[wrong_package],
+        ));
+        assert!(declared_plugin_entities(&mismatch_profile, "someone.source").is_empty());
     }
 
     #[test]

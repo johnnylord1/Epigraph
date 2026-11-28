@@ -25,6 +25,14 @@ const EXTENSIONS_V23_QUERY: &str = r#"
   }
 "#;
 
+const EXTENSION_STORES_QUERY: &str = r#"
+  query EpigraphCoreExtensionStores { extensionStores { nodes { indexUrl } } }
+"#;
+
+const LEGACY_EXTENSION_REPOS_QUERY: &str = r#"
+  query EpigraphCoreLegacyExtensionRepos { settings { extensionRepos } }
+"#;
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CoreExtensionSource {
@@ -56,6 +64,16 @@ pub struct CoreExtensionInventory {
     pub runtime_fingerprint: String,
     pub generated_at_ms: i64,
     pub extensions: Vec<CoreExtensionDescriptor>,
+    /// Configured public stores, including stores with no installed extensions.
+    pub repositories: Vec<CoreExtensionRepository>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreExtensionRepository {
+    pub base_url: String,
+    pub index_url: String,
+    pub name: String,
 }
 
 pub async fn get_extensions(
@@ -90,6 +108,7 @@ pub(crate) async fn load_inventory(
     };
 
     let mut extensions = normalize_inventory(&data.0, data.1, data.2)?;
+    let repositories = load_public_extension_repositories(state, session).await;
     let dependency_hints = load_portable_dependency_hints(state, &session.profile_id).await?;
     merge_portable_dependencies(
         &mut extensions,
@@ -107,7 +126,84 @@ pub(crate) async fn load_inventory(
         runtime_fingerprint: runtime_fingerprint(&data.0),
         generated_at_ms: db::now_ms(),
         extensions,
+        repositories,
     })
+}
+
+async fn load_public_extension_repositories(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+) -> Vec<CoreExtensionRepository> {
+    let urls = match suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        EXTENSION_STORES_QUERY,
+        json!({}),
+        false,
+    )
+    .await
+    {
+        Ok(data) => data
+            .pointer("/extensionStores/nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|store| store.get("indexUrl").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect::<Vec<_>>(),
+        Err(_) => match suwayomi_catalog::execute_graphql_document(
+            state,
+            session,
+            LEGACY_EXTENSION_REPOS_QUERY,
+            json!({}),
+            false,
+        )
+        .await
+        {
+            Ok(data) => data
+                .pointer("/settings/extensionRepos")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+            Err(_) => Vec::new(),
+        },
+    };
+    normalize_public_extension_repositories(urls)
+}
+
+fn normalize_public_extension_repositories(urls: Vec<String>) -> Vec<CoreExtensionRepository> {
+    let mut repositories = BTreeMap::new();
+    for raw in urls {
+        let Some(base_url) = crate::syncd::v4::comic_extensions::normalize_comic_repository_base(&raw)
+        else {
+            continue;
+        };
+        let trimmed = raw.trim().trim_end_matches('/');
+        let index_url = if trimmed
+            .rsplit('/')
+            .next()
+            .is_some_and(|filename| {
+                ["index.min.json", "index.json", "index.pb", "repo.json"]
+                    .iter()
+                    .any(|suffix| filename.eq_ignore_ascii_case(suffix))
+            })
+        {
+            trimmed.to_string()
+        } else {
+            format!("{base_url}index.min.json")
+        };
+        repositories
+            .entry(base_url.clone())
+            .or_insert_with(|| CoreExtensionRepository {
+                name: base_url.clone(),
+                base_url,
+                index_url,
+            });
+    }
+    repositories.into_values().collect()
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -428,16 +524,8 @@ pub(crate) fn runtime_fingerprint(data: &Value) -> String {
 
 fn sanitize_extension_store_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let parsed = reqwest::Url::parse(trimmed).ok()?;
-    (matches!(parsed.scheme(), "http" | "https")
-        && parsed.username().is_empty()
-        && parsed.password().is_none()
-        && parsed.query().is_none()
-        && parsed.fragment().is_none())
-    .then(|| trimmed.to_string())
+    crate::syncd::models::canonicalize_public_novel_repository_url(trimmed)?;
+    Some(trimmed.to_string())
 }
 
 #[cfg(test)]
@@ -515,6 +603,19 @@ mod tests {
         );
         assert_eq!(inventory[0].sources[0].id, "2528986671771677900");
         assert_eq!(inventory[0].version_code, "22");
+    }
+
+    #[test]
+    fn legacy_inventory_includes_public_repositories_without_installed_extensions() {
+        let repositories = normalize_public_extension_repositories(vec![
+            "https://example.org/repo/index.pb".to_string(),
+            "https://example.org/repo/index.min.json".to_string(),
+            "https://private.local/repo/index.min.json".to_string(),
+        ]);
+        assert_eq!(repositories.len(), 1);
+        assert_eq!(repositories[0].base_url, "https://example.org/repo/");
+        assert_eq!(repositories[0].index_url, "https://example.org/repo/index.pb");
+        assert_eq!(repositories[0].name, repositories[0].base_url);
     }
 
     #[test]
@@ -639,11 +740,20 @@ mod tests {
                     "versionCodeLong": "1",
                     "isInstalled": true,
                     "storeIndexUrl": "https://user:secret@127.0.0.1/index.json?token=secret"
+                },
+                {
+                    "pkgName": "ext.lan",
+                    "name": "LAN",
+                    "versionName": "1.0",
+                    "versionCodeLong": "1",
+                    "isInstalled": true,
+                    "storeIndexUrl": "https://192.168.1.10/index.json"
                 }
             ] },
             "sources": { "nodes": [
                 { "id": "1", "name": "Safe", "lang": "en", "extension": { "pkgName": "ext.safe" } },
-                { "id": "2", "name": "Private", "lang": "en", "extension": { "pkgName": "ext.private" } }
+                { "id": "2", "name": "Private", "lang": "en", "extension": { "pkgName": "ext.private" } },
+                { "id": "3", "name": "LAN", "lang": "en", "extension": { "pkgName": "ext.lan" } }
             ] }
         });
 
@@ -662,6 +772,8 @@ mod tests {
         );
         assert_eq!(safe.legacy_repository_index_url, None);
         assert_eq!(private.store_index_url, None);
+        let lan = inventory.iter().find(|item| item.package_name == "ext.lan").unwrap();
+        assert_eq!(lan.store_index_url, None);
         assert_eq!(private.legacy_repository_index_url, None);
     }
 

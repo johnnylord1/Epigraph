@@ -4,6 +4,7 @@
 //! HLC + domain-aware offline merge, compressed bulk sync + realtime SSE deltas, LAN extension
 //! package cache, and profile-scoped tracker credentials.
 
+pub mod comic_extensions;
 pub mod db;
 pub mod desktop_extensions;
 pub mod desktop_library;
@@ -11,6 +12,10 @@ pub mod hlc;
 pub mod merge;
 pub mod routes;
 pub(super) mod suwayomi;
+
+pub fn wake_comic_extension_capture(profile_id: &str) {
+    suwayomi::wake_comic_extension_capture(profile_id);
+}
 
 #[cfg(test)]
 mod tests;

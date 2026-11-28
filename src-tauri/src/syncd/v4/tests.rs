@@ -112,6 +112,95 @@ async fn v4_request(
     (status, headers, json_val)
 }
 
+#[tokio::test]
+async fn comic_extension_records_schedule_projection_and_reject_stale_local_values() {
+    let (_temp, state, _router, _token, _) = build_v4_test_env().await;
+    let repo = super::db::V4IncomingItem {
+        client_mutation_id: None,
+        domain: "extensions".to_string(),
+        entity_type: "extension.repo".to_string(),
+        entity_key: "comic:https://example.org/repo/".to_string(),
+        deleted: false,
+        hlc: Hlc::new(5_000, 0, "phone"),
+        payload: json!({
+            "kind":"comic",
+            "baseUrl":"https://example.org/repo/",
+            "indexUrl":"https://example.org/repo/index.pb",
+            "name":"Example"
+        }),
+    };
+    let preference = super::db::V4IncomingItem {
+        client_mutation_id: None,
+        domain: "preferences".to_string(),
+        entity_type: "extension.pref".to_string(),
+        entity_key: "comic:42:tryCover_en".to_string(),
+        deleted: false,
+        hlc: Hlc::new(5_001, 0, "phone"),
+        payload: json!({"valueType":"BOOLEAN","value":true}),
+    };
+    let summary = super::db::apply_v4_batch(
+        &state.pool,
+        "profile-alpha",
+        "phone",
+        vec![repo, preference],
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(summary.rejected.is_empty());
+
+    let (applied, target): (i64, i64) = sqlx::query_as(
+        "SELECT applied_seq, target_seq FROM v4_comic_extensions_projection WHERE profile_id = ?",
+    )
+    .bind("profile-alpha")
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    assert_eq!(applied, 0);
+    assert_eq!(target, summary.server_seq);
+
+    let records = super::db::load_changed_comic_extensions(
+        &state.pool,
+        "profile-alpha",
+        0,
+        summary.server_seq,
+    )
+        .await
+        .unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[1].payload["valueType"], "BOOLEAN");
+
+    let stale = super::db::V4IncomingItem {
+        client_mutation_id: None,
+        domain: "preferences".to_string(),
+        entity_type: "extension.pref".to_string(),
+        entity_key: "comic:42:tryCover_en".to_string(),
+        deleted: false,
+        hlc: Hlc::new(4_000, 0, "desktop"),
+        payload: json!({"valueType":"BOOLEAN","value":false}),
+    };
+    let stale_summary = super::db::apply_v4_batch(
+        &state.pool,
+        "profile-alpha",
+        "epigraph-desktop",
+        vec![stale],
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale_summary.noop_count, 1);
+    let current: (String,) = sqlx::query_as(
+        "SELECT payload_json FROM v4_records WHERE profile_id = ? AND entity_key = ?",
+    )
+    .bind("profile-alpha")
+    .bind("comic:42:tryCover_en")
+    .fetch_one(&state.pool)
+    .await
+    .unwrap();
+    let current: Value = serde_json::from_str(&current.0).unwrap();
+    assert_eq!(current, json!({"valueType":"BOOLEAN","value":true}));
+}
+
 #[test]
 fn portable_url_normalization_strips_host_and_style_list_query() {
     let with_style =

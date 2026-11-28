@@ -123,6 +123,14 @@ const ADD_EXTENSION_STORE_QUERY: &str = r#"
   }
 "#;
 
+const REMOVE_EXTENSION_STORE_QUERY: &str = r#"
+  mutation EpigraphRemoveExtensionStore($indexUrl: String!) {
+    removeExtensionStore(input: { indexUrl: $indexUrl }) {
+      extensionStore { indexUrl }
+    }
+  }
+"#;
+
 const LIST_EXTENSIONS_QUERY: &str = r#"
   query EpigraphListExtensions {
     extensions {
@@ -142,6 +150,14 @@ const FETCH_EXTENSIONS_QUERY: &str = r#"
 const INSTALL_EXTENSION_QUERY: &str = r#"
   mutation EpigraphInstallExtension($id: String!) {
     updateExtension(input: { id: $id, patch: { install: true } }) {
+      extension { pkgName isInstalled }
+    }
+  }
+"#;
+
+const UNINSTALL_EXTENSION_QUERY: &str = r#"
+  mutation EpigraphUninstallExtension($id: String!) {
+    updateExtension(input: { id: $id, patch: { install: false } }) {
       extension { pkgName isInstalled }
     }
   }
@@ -191,8 +207,12 @@ pub enum CommandOperation {
     CreateCategory,
     #[serde(rename = "AddExtensionRepos")]
     AddExtensionRepos,
+    #[serde(rename = "RemoveExtensionRepos")]
+    RemoveExtensionRepos,
     #[serde(rename = "InstallExtension")]
     InstallExtension,
+    #[serde(rename = "UninstallExtension")]
+    UninstallExtension,
     #[serde(rename = "ResolveManga")]
     ResolveManga,
     #[serde(rename = "FetchChapters")]
@@ -323,8 +343,12 @@ pub async fn post_command(
         create_category_confirmed(&state, &session, document, variables).await?
     } else if request.operation == CommandOperation::AddExtensionRepos {
         add_extension_repos_confirmed(&state, &session, variables).await?
+    } else if request.operation == CommandOperation::RemoveExtensionRepos {
+        remove_extension_repos_confirmed(&state, &session, variables).await?
     } else if request.operation == CommandOperation::InstallExtension {
         install_extension_confirmed(&state, &session, document, variables).await?
+    } else if request.operation == CommandOperation::UninstallExtension {
+        uninstall_extension_confirmed(&state, &session, document, variables).await?
     } else if request.operation == CommandOperation::ResolveManga {
         resolve_manga_confirmed(&state, &session, document, variables).await?
     } else if request.operation == CommandOperation::ImportWorks {
@@ -334,6 +358,16 @@ pub async fn post_command(
             .await?
     };
 
+    if matches!(
+        request.operation,
+        CommandOperation::AddExtensionRepos
+            | CommandOperation::RemoveExtensionRepos
+            | CommandOperation::InstallExtension
+            | CommandOperation::UninstallExtension
+    ) {
+        crate::syncd::v4::wake_comic_extension_capture(&session.profile_id);
+    }
+
     Ok(Json(CommandResponse {
         schema_version: COMMAND_SCHEMA_VERSION,
         scope_id: query.scope_id,
@@ -341,6 +375,134 @@ pub async fn post_command(
         applied_at_ms: db::now_ms(),
         data,
     }))
+}
+
+async fn remove_extension_repos_confirmed(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    variables: Value,
+) -> Result<Value, AppError> {
+    let requested: Vec<String> = string_array(variables.get("repos"));
+    if requested.is_empty() || requested.len() > MAX_EXTENSION_REPOS {
+        return Err(AppError::BadRequest(format!(
+            "repos must contain between 1 and {MAX_EXTENSION_REPOS} URLs."
+        )));
+    }
+    for repo in &requested {
+        // Older Suwayomi versions expose plain repository roots in settings.extensionRepos;
+        // the confirmed removal path can match those roots directly.
+        ensure_repo_reference(repo)?;
+    }
+    if let Ok(data) = suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        EXTENSION_STORES_QUERY,
+        json!({}),
+        false,
+    )
+    .await
+    {
+        let stores: Vec<String> = data
+            .pointer("/extensionStores/nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|node| node.get("indexUrl").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect();
+        let mut changed = false;
+        for requested_url in &requested {
+            let Some(found) = stores
+                .iter()
+                .find(|known| same_repo_root(known, requested_url))
+            else {
+                continue;
+            };
+            let found = found.clone();
+            suwayomi_catalog::execute_graphql_document(
+                state,
+                session,
+                REMOVE_EXTENSION_STORE_QUERY,
+                json!({"indexUrl":found}),
+                true,
+            )
+            .await?;
+            changed = true;
+        }
+        let confirmed = suwayomi_catalog::execute_graphql_document(
+            state,
+            session,
+            EXTENSION_STORES_QUERY,
+            json!({}),
+            false,
+        )
+        .await?;
+        let remaining: Vec<String> = confirmed
+            .pointer("/extensionStores/nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|node| node.get("indexUrl").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect();
+        if requested.iter().any(|url| {
+            remaining
+                .iter()
+                .any(|known| same_repo_root(known, url))
+        }) {
+            return Err(AppError::service_unavailable(
+                "SUWAYOMI_EXTENSION_STORE_NOT_REMOVED",
+                "The comics runtime did not confirm the repository removal.",
+                true,
+            ));
+        }
+        return Ok(json!({"extensionRepos":remaining,"changed":changed}));
+    }
+    let data = suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        EXTENSION_REPOS_QUERY,
+        json!({}),
+        false,
+    )
+    .await?;
+    let current = string_array(data.pointer("/settings/extensionRepos"));
+    let original_len = current.len();
+    let remaining = current
+        .into_iter()
+        .filter(|known| {
+            !requested
+                .iter()
+                .any(|url| same_repo_root(known, url))
+        })
+        .collect::<Vec<_>>();
+    if remaining.len() == original_len {
+        return Ok(json!({"extensionRepos":remaining,"changed":false}));
+    }
+    let confirmed = suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        SET_EXTENSION_REPOS_QUERY,
+        json!({"repos":remaining}),
+        true,
+    )
+    .await?;
+    let configured = string_array(
+        confirmed
+            .pointer("/setSettings/settings/extensionRepos"),
+    );
+    if requested.iter().any(|requested| {
+        !configured
+            .iter()
+            .any(|known| same_repo_root(known, requested))
+    }) {
+        return Err(AppError::service_unavailable(
+            "SUWAYOMI_EXTENSION_STORE_NOT_REMOVED",
+            "The comics runtime did not confirm the repository removal.",
+            true,
+        ));
+    }
+    Ok(json!({"extensionRepos":configured,"changed":true}))
 }
 
 pub(crate) async fn execute_internal_command(
@@ -362,7 +524,24 @@ pub(crate) async fn execute_internal_command(
         scopes: BTreeSet::from([format!("comics:profile:{profile_id}")]),
         mutation_receipt: None,
     };
-    suwayomi_catalog::execute_graphql_document(state, &session, document, variables, true).await
+    match operation {
+        CommandOperation::AddExtensionRepos => {
+            add_extension_repos_confirmed(state, &session, variables).await
+        }
+        CommandOperation::RemoveExtensionRepos => {
+            remove_extension_repos_confirmed(state, &session, variables).await
+        }
+        CommandOperation::InstallExtension => {
+            install_extension_confirmed(state, &session, document, variables).await
+        }
+        CommandOperation::UninstallExtension => {
+            uninstall_extension_confirmed(state, &session, document, variables).await
+        }
+        _ => {
+            suwayomi_catalog::execute_graphql_document(state, &session, document, variables, true)
+                .await
+        }
+    }
 }
 
 /// Creates a category and answers only with a confirmed `{ id, name, order }`. A retried
@@ -458,7 +637,7 @@ async fn add_extension_repos_confirmed(
         let repo = legacy_repo_url(&repo);
         if !repos
             .iter()
-            .any(|known| repo_root(known).eq_ignore_ascii_case(repo_root(&repo)))
+            .any(|known| same_repo_root(known, &repo))
         {
             repos.push(repo);
         }
@@ -490,6 +669,7 @@ async fn add_extension_stores_confirmed(
     requested: Vec<String>,
     data: &Value,
 ) -> Result<Value, AppError> {
+    let requested_repos = requested.clone();
     let mut stores: Vec<String> = data
         .get("extensionStores")
         .and_then(|value| value.get("nodes"))
@@ -503,7 +683,7 @@ async fn add_extension_stores_confirmed(
     for repo in requested {
         if stores
             .iter()
-            .any(|known| repo_root(known).eq_ignore_ascii_case(repo_root(&repo)))
+            .any(|known| same_repo_root(known, &repo))
         {
             continue;
         }
@@ -528,6 +708,33 @@ async fn add_extension_stores_confirmed(
             }
         }
     }
+    let confirmed = suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        EXTENSION_STORES_QUERY,
+        json!({}),
+        false,
+    )
+    .await?;
+    let stores: Vec<String> = confirmed
+        .pointer("/extensionStores/nodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|node| node.get("indexUrl").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect();
+    if requested_repos.iter().any(|requested| {
+        !stores
+            .iter()
+            .any(|known| same_repo_root(known, requested))
+    }) {
+        return Err(AppError::service_unavailable(
+            "SUWAYOMI_EXTENSION_STORE_NOT_ADDED",
+            "The comics runtime did not confirm the repository addition.",
+            true,
+        ));
+    }
     Ok(json!({ "extensionRepos": stores, "changed": changed }))
 }
 
@@ -546,7 +753,12 @@ fn store_index_candidates(repo: &str) -> Vec<String> {
 
 /// Runtimes before extension stores read only JSON indexes.
 fn legacy_repo_url(repo: &str) -> String {
-    if repo.ends_with(".pb") {
+    if repo
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .is_some_and(|filename| filename.eq_ignore_ascii_case("index.pb"))
+    {
         format!("{}/index.min.json", repo_root(repo))
     } else {
         repo.to_string()
@@ -558,9 +770,22 @@ fn legacy_repo_url(repo: &str) -> String {
 fn repo_root(url: &str) -> &str {
     let url = url.trim_end_matches('/');
     match url.rsplit_once('/') {
-        Some((root, file)) if file.ends_with(".json") || file.ends_with(".pb") => root,
+        Some((root, file))
+            if ["index.min.json", "index.json", "index.pb", "repo.json"]
+                .iter()
+                .any(|suffix| file.eq_ignore_ascii_case(suffix)) =>
+        {
+            root
+        }
         _ => url,
     }
+}
+
+fn same_repo_root(left: &str, right: &str) -> bool {
+    let normalize = |url: &str| {
+        url::Url::parse(&format!("{}/", repo_root(url).trim_end_matches('/'))).ok()
+    };
+    normalize(left) == normalize(right)
 }
 
 fn string_array(value: Option<&Value>) -> Vec<String> {
@@ -739,11 +964,7 @@ async fn install_extension_confirmed(
             let fallback_name = extracted.as_deref().or(apk_name);
             if remove_stale_extension_jar_if_uninstalled(&suwayomi_root, false, fallback_name) {
                 suwayomi_catalog::execute_graphql_document(
-                    state,
-                    session,
-                    document,
-                    variables,
-                    true,
+                    state, session, document, variables, true,
                 )
                 .await?
             } else {
@@ -766,6 +987,48 @@ async fn install_extension_confirmed(
         ));
     }
     Ok(json!({ "pkgName": pkg_name, "available": true, "isInstalled": true }))
+}
+
+async fn uninstall_extension_confirmed(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    document: &'static str,
+    variables: Value,
+) -> Result<Value, AppError> {
+    let pkg_name = variables
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let current = suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        LIST_EXTENSIONS_QUERY,
+        json!({}),
+        false,
+    )
+    .await?;
+    let Some(extension) = listed_extension(current.pointer("/extensions/nodes"), &pkg_name) else {
+        return Ok(json!({"pkgName":pkg_name,"available":false,"isInstalled":false}));
+    };
+    if extension.get("isInstalled").and_then(Value::as_bool) != Some(true) {
+        return Ok(json!({"pkgName":pkg_name,"available":true,"isInstalled":false}));
+    }
+    let result =
+        suwayomi_catalog::execute_graphql_document(state, session, document, variables, true)
+            .await?;
+    if result
+        .pointer("/updateExtension/extension/isInstalled")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err(AppError::service_unavailable(
+            "SUWAYOMI_EXTENSION_NOT_UNINSTALLED",
+            "The comics runtime did not confirm the extension removal.",
+            true,
+        ));
+    }
+    Ok(json!({"pkgName":pkg_name,"available":true,"isInstalled":false}))
 }
 
 /// Finds a work by its source and key. Suwayomi only knows works it has already fetched, so when
@@ -970,6 +1233,21 @@ fn normalized_command(
             }
             Ok((EXTENSION_REPOS_QUERY, json!({ "repos": variables.repos })))
         }
+        CommandOperation::RemoveExtensionRepos => {
+            let variables: AddExtensionReposVariables =
+                serde_json::from_value(variables).map_err(|_| {
+                    AppError::BadRequest("RemoveExtensionRepos requires repos.".to_string())
+                })?;
+            if variables.repos.is_empty() || variables.repos.len() > MAX_EXTENSION_REPOS {
+                return Err(AppError::BadRequest(format!(
+                    "repos must contain between 1 and {MAX_EXTENSION_REPOS} URLs."
+                )));
+            }
+            for repo in &variables.repos {
+                ensure_repo_reference(repo)?;
+            }
+            Ok((EXTENSION_REPOS_QUERY, json!({"repos":variables.repos})))
+        }
         CommandOperation::InstallExtension => {
             let variables: InstallExtensionVariables =
                 serde_json::from_value(variables).map_err(|_| {
@@ -977,6 +1255,14 @@ fn normalized_command(
                 })?;
             ensure_package_name(&variables.pkg_name)?;
             Ok((INSTALL_EXTENSION_QUERY, json!({ "id": variables.pkg_name })))
+        }
+        CommandOperation::UninstallExtension => {
+            let variables: InstallExtensionVariables =
+                serde_json::from_value(variables).map_err(|_| {
+                    AppError::BadRequest("UninstallExtension requires pkgName.".to_string())
+                })?;
+            ensure_package_name(&variables.pkg_name)?;
+            Ok((UNINSTALL_EXTENSION_QUERY, json!({"id":variables.pkg_name})))
         }
         CommandOperation::ResolveManga => {
             let variables: ResolveMangaVariables =
@@ -1035,15 +1321,43 @@ fn normalized_command(
 }
 
 fn ensure_repo_url(value: &str) -> Result<(), AppError> {
-    let valid = value.len() <= 2048
-        && value.starts_with("https://")
-        && (value.ends_with(".json") || value.ends_with(".pb"))
-        && !value.chars().any(|c| c.is_whitespace() || c.is_control());
+    ensure_repo_reference(value)?;
+    let parsed = url::Url::parse(value.trim()).ok();
+    let valid = parsed.as_ref().is_some_and(|url| {
+        url.path_segments()
+            .and_then(|segments| segments.filter(|segment| !segment.is_empty()).last())
+            .is_some_and(|filename| {
+                ["index.min.json", "index.json", "index.pb", "repo.json"]
+                    .iter()
+                    .any(|suffix| filename.eq_ignore_ascii_case(suffix))
+            })
+    });
     if valid {
         Ok(())
     } else {
         Err(AppError::BadRequest(
             "Extension repositories must be https URLs to a .json or .pb index.".to_string(),
+        ))
+    }
+}
+
+fn ensure_repo_reference(value: &str) -> Result<(), AppError> {
+    let parsed = url::Url::parse(value.trim()).ok();
+    let valid = value.len() <= 2048
+        && !value.chars().any(|c| c.is_whitespace() || c.is_control())
+        && parsed.as_ref().is_some_and(|url| {
+            url.scheme() == "https"
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(
+            "Extension repositories must use a credential-free https URL without a query or fragment.".to_string(),
         ))
     }
 }
@@ -1270,6 +1584,30 @@ mod tests {
             repo_root("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"),
             repo_root("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json"),
         );
+        assert_eq!(
+            repo_root("https://example.org/repos/INDEX.PB"),
+            "https://example.org/repos"
+        );
+        assert_eq!(
+            repo_root("https://example.org/releases.json"),
+            "https://example.org/releases.json"
+        );
+        assert!(same_repo_root(
+            "https://EXAMPLE.org/repos/INDEX.PB",
+            "https://example.org/repos/index.min.json/",
+        ));
+        assert!(!same_repo_root(
+            "https://example.org/Repo/index.pb",
+            "https://example.org/repo/index.pb",
+        ));
+        assert!(ensure_repo_url("https://example.org/repos/INDEX.MIN.JSON").is_ok());
+        assert!(ensure_repo_url("https://example.org/repos/INDEX.PB/").is_ok());
+        assert!(ensure_repo_url("https://example.org/repos/index.pb?token=secret").is_err());
+        assert!(normalized_command(
+            &CommandOperation::RemoveExtensionRepos,
+            json!({"repos":["https://example.org/repos"]}),
+        )
+        .is_ok());
 
         let repo = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json";
         let (_, variables) = normalized_command(
@@ -1303,6 +1641,10 @@ mod tests {
         assert_eq!(store_index_candidates(repo)[1], store);
         assert_eq!(legacy_repo_url(store), repo);
         assert_eq!(legacy_repo_url(repo), repo);
+        assert_eq!(
+            legacy_repo_url("https://example.org/repo/INDEX.PB/"),
+            "https://example.org/repo/index.min.json"
+        );
 
         let cached = json!([
             { "pkgName": "eu.kanade.tachiyomi.extension.en.mangadex", "isInstalled": true },

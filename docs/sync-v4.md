@@ -4,13 +4,15 @@ Sync V4 is the profile-scoped replication protocol and client layer shared betwe
 
 ## Persistence and Migrations
 
-Sync V4 state is stored in Syncd SQLite via migrations `0031`–`0035`:
+Sync V4 state is stored in Syncd SQLite via migrations `0031`–`0036`:
 
 - `v4_records`: current replicated state per `(profile_id, domain, entity_type, entity_key)` with Hybrid Logical Clock (`hlc`), `origin_device_id`, `deleted` tombstone flag, and JSON payload.
 - `v4_change_log`: ordered sequence (`server_seq`) for paginated catch-up and SSE replay.
 - `v4_mutation_receipts`: client mutation idempotency receipts (retained 30 days).
 - `v4_profile_watermarks`: per-profile sync watermarks.
 - `v4_extension_packages`: LAN cache metadata for uploaded extension packages (64 MiB max per package).
+- `v4_comic_extensions_projection`: retry cursor for remote comic repository, installed-extension, and preference projection into Suwayomi.
+- `v4_comic_installed_presence`: local presence markers, so an unavailable extension another device declared is not mistaken for a local uninstall.
 
 Tombstones are retained for 90 days before compaction.
 
@@ -39,7 +41,11 @@ All `/v4/*` routes require `require_v4_session`, which validates `X-Epigraph-Cli
 - **HLC conflict resolution**: incoming mutations carry an `Hlc` timestamp and are merged deterministically against stored record state (`FIELD_CLOCKS`, `CHAPTER_CLOCKS`, `BOOK_POSITION_CLOCK`).
 - **Desktop client (`src-tauri/src/v4_desktop_sync.rs`)**:
   - **Novels & Books**: connects each hosted profile to `/v4/*`, performs startup catch-up, subscribes to `GET /v4/events` SSE to apply remote deltas directly into `library_sqlite`, uploads book files and covers to `/v1/assets/:sha256`, and pushes local Desktop UI saves (including delete tombstones) via `POST /v4/deltas`.
-  - **Extensions & Preferences**: syncs desktop novel repositories, plugins, and settings over Sync V4.
+  - **Extensions & Preferences**: syncs novel repositories, plugins, and plugin settings, plus comic repositories, installed extensions, and source preferences over Sync V4.
+    - Comic repository identity is `comic:<baseUrl>` with a public HTTPS base URL ending in `/`; `index.min.json`, `index.json`, `index.pb`, and `repo.json` suffixes are removed case-insensitively. Desktop exports every configured public Suwayomi store, including empty stores. Private and local URLs stay on the device. The legacy `/v1/suwayomi/extensions` inventory also returns configured public repositories separately from installed packages.
+    - Comic installed-extension records use `comic:<packageId>`. On Desktop, repositories are added or removed before package changes. An install is attempted only when the record names a public repository already configured in Suwayomi. A package tombstone uninstalls only a package currently installed here. Desktop keeps a local presence marker before it emits an uninstall tombstone, so an extension it could not install does not become a false removal.
+    - Comic source preferences use `comic:<sourceId>:<key>` and payloads with exactly `valueType` (`BOOLEAN`, `STRING`, or `STRING_SET`) and `value`. Secret and non-syncable keys are filtered. Untouched defaults are omitted on first sync; a default value is still exported after that key has entered V4, so resetting a value on one device also resets it on the other. Preferences for sources not installed yet remain pending and apply after the source appears.
+    - Desktop captures typed extension commands and successful extension mutations sent through the scoped Suwayomi GraphQL WebSocket proxy immediately. A lightweight reconciliation also scans once at startup and at most every 15 seconds per profile for direct Suwayomi edits; the 2-second comic projection tick does not run these inventory queries.
   - **Comics**: projected through the Suwayomi integration; local Desktop edits—including comic category creation, reordering, assignment changes, and deletions (`catalog: true` on `/v1/local/progress-mirror`)—are captured into Sync V4 records.
     - Desktop category edits are captured right away, even while remote comic changes are still being projected into Suwayomi. Under the V4 write lock the capture reads Desktop categories, confirms the projection did not advance during the read, and leaves out only the keys (and assignment removals for works) that still have a remote change waiting to be projected, so a phone edit that has not reached Suwayomi yet is never overwritten. Anything left out stays owed: the projection loop captures it again as soon as Suwayomi shows every stored comic record (every 2 s, backing off 10 s after a Suwayomi error). Chapter progress written to Suwayomi is clamped to the chapter's known page range (page 0 when the page count is unknown).
     - Desktop library baseline: once per profile per Core process, after its projection settles, Core publishes Desktop library works that Sync V4 has never recorded (including Default-only and Completed-only works, with their titles), real categories and memberships, and chapter progress (read, bookmarked, partly read) as records. It only fills gaps: works, categories, and chapters already in Sync V4, live or tombstoned, are never re-emitted, chapter progress only moves forward, and Default and Completed are never shared as categories. A second run commits nothing. If Suwayomi is unavailable or projection is still settling, it retries on later ticks.

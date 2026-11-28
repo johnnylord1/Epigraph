@@ -1,7 +1,7 @@
 //! Converts portable comic state to the same Mihon backup format supported by Suwayomi.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context};
@@ -9,18 +9,18 @@ use serde_json::{json, Value};
 use tokio::sync::{watch, Notify};
 
 use super::{
-    db,
+    comic_extensions, db,
     db::V4WireRecord,
     hlc::{canonical_chapter_key, canonical_work_key},
     V4LiveEvent, V4LiveEventKind, V4Runtime,
 };
+use crate::syncd::landed_works;
 use crate::syncd::lifecycle::{wait_for_shutdown_request, ShutdownRequest};
 use crate::syncd::models::{AuthenticatedSession, SharedAppState};
 use crate::syncd::routes::suwayomi_commands::{self, CommandOperation};
 use crate::syncd::routes::suwayomi_import::{
     restore_backup_confirmed, ImportCategory, ImportChapter, ImportTracking, ImportWork,
 };
-use crate::syncd::landed_works;
 use crate::syncd::routes::{suwayomi_catalog, suwayomi_proxy};
 
 /// Comic batches Suwayomi confirmed since Core started; the desktop window watches it move.
@@ -661,6 +661,14 @@ pub(in crate::syncd) fn spawn_projection(
             }
             tokio::select! {
                 _ = wait_for_shutdown_request(&mut shutdown) => break,
+                result = drain_comic_extension_projection_once(&state) => {
+                    if let Err(error) = result {
+                        tracing::warn!(error = %error, "V4 comic extension projection queue unavailable");
+                    }
+                }
+            }
+            tokio::select! {
+                _ = wait_for_shutdown_request(&mut shutdown) => break,
                 result = run_comic_library_baselines(&state, &runtime) => {
                     if let Err(error) = result {
                         tracing::warn!(error = %error, "V4 desktop comic baseline check failed");
@@ -672,6 +680,14 @@ pub(in crate::syncd) fn spawn_projection(
                 result = retry_deferred_catalog_captures(&state, &runtime) => {
                     if let Err(error) = result {
                         tracing::warn!(error = %error, "V4 desktop category capture retry failed");
+                    }
+                }
+            }
+            tokio::select! {
+                _ = wait_for_shutdown_request(&mut shutdown) => break,
+                result = capture_comic_extensions(&state, &runtime) => {
+                    if let Err(error) = result {
+                        tracing::debug!(error = %error, "V4 desktop comic extension capture deferred");
                     }
                 }
             }
@@ -713,6 +729,658 @@ pub(super) async fn retry_deferred_catalog_captures(
 const BASELINE_RETRY: Duration = Duration::from_secs(10);
 /// Chapter reads cover this many library works per request instead of one request per work.
 const BASELINE_WORKS_PER_CHAPTER_REQUEST: usize = 100;
+const COMIC_EXTENSION_CAPTURE_INTERVAL: Duration = Duration::from_secs(15);
+
+const COMIC_EXTENSION_STORES_QUERY: &str = r#"
+  query EpigraphV4ComicExtensionStores {
+    extensionStores { nodes { indexUrl } }
+  }
+"#;
+const COMIC_LEGACY_EXTENSION_STORES_QUERY: &str = r#"
+  query EpigraphV4ComicLegacyExtensionStores { settings { extensionRepos } }
+"#;
+const COMIC_EXTENSION_SOURCES_QUERY: &str = r#"
+  query EpigraphV4ComicExtensionSources {
+    sources {
+      nodes {
+        id name displayName lang isNsfw
+        extension { pkgName name versionName versionCodeLong isInstalled storeIndexUrl }
+        preferences {
+          __typename
+          ... on CheckBoxPreference { key enabled checkBoxDefault: default checkBoxCurrent: currentValue }
+          ... on SwitchPreference { key enabled switchDefault: default switchCurrent: currentValue }
+          ... on ListPreference { key enabled entryValues listDefault: default listCurrent: currentValue }
+          ... on EditTextPreference { key enabled editTextDefault: default editTextCurrent: currentValue }
+          ... on MultiSelectListPreference { key enabled entryValues multiSelectDefault: default multiSelectCurrent: currentValue }
+        }
+      }
+      pageInfo { hasNextPage }
+    }
+  }
+"#;
+const COMIC_EXTENSION_UPDATE_SOURCE_PREFERENCE: &str = r#"
+  mutation EpigraphV4UpdateSourcePreference($input: UpdateSourcePreferenceInput!) {
+    updateSourcePreference(input: $input) {
+      preferences {
+        __typename
+        ... on CheckBoxPreference { key enabled checkBoxDefault: default checkBoxCurrent: currentValue }
+        ... on SwitchPreference { key enabled switchDefault: default switchCurrent: currentValue }
+        ... on ListPreference { key enabled entryValues listDefault: default listCurrent: currentValue }
+        ... on EditTextPreference { key enabled editTextDefault: default editTextCurrent: currentValue }
+        ... on MultiSelectListPreference { key enabled entryValues multiSelectDefault: default multiSelectCurrent: currentValue }
+      }
+    }
+  }
+"#;
+const COMIC_EXTENSION_LIST_QUERY: &str = r#"
+  query EpigraphV4ComicExtensionList { extensions { nodes { pkgName isInstalled } } }
+"#;
+fn comic_extension_capture_times() -> &'static Mutex<HashMap<String, Instant>> {
+    static TIMES: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    TIMES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(super) fn wake_comic_extension_capture(profile: &str) {
+    comic_extension_capture_times()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(profile);
+    wake_projection();
+}
+
+/// Captures repositories, installed packages and source preferences. GraphQL is read at startup,
+/// on relevant typed commands, and at most once per profile per 15 seconds for direct Suwayomi
+/// edits; the 2-second projection tick itself does no extension inventory work.
+async fn capture_comic_extensions(
+    state: &SharedAppState,
+    runtime: &V4Runtime,
+) -> anyhow::Result<()> {
+    let profiles: Vec<String> = sqlx::query_scalar(
+        "SELECT profile_id FROM v4_profile_watermarks WHERE current_seq > 0
+         UNION
+         SELECT DISTINCT t.profile_id
+         FROM paired_device_tokens AS t
+         JOIN paired_device_scopes AS s ON s.token_id = t.token_id
+         WHERE t.revoked_at_ms IS NULL
+           AND t.granted_via != 'local-authority'
+           AND s.scope_id = ('comics:profile:' || t.profile_id)",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    for profile in profiles {
+        let now = Instant::now();
+        let due = comic_extension_capture_times()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&profile)
+            .is_none_or(|last| now.duration_since(*last) >= COMIC_EXTENSION_CAPTURE_INTERVAL);
+        if !due {
+            continue;
+        }
+        if let Err(error) = capture_comic_extensions_for_profile(state, runtime, &profile).await {
+            tracing::debug!(%profile, error = %error, "V4 desktop comic extension capture deferred");
+        }
+        // Failed attempts are throttled too, so an offline runtime is not queried every 2 seconds.
+        comic_extension_capture_times()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(profile, Instant::now());
+    }
+    Ok(())
+}
+
+async fn capture_comic_extensions_for_profile(
+    state: &SharedAppState,
+    runtime: &V4Runtime,
+    profile: &str,
+) -> anyhow::Result<()> {
+    let projection: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT applied_seq, target_seq FROM v4_comic_extensions_projection WHERE profile_id = ?",
+    )
+    .bind(profile)
+    .fetch_optional(&state.pool)
+    .await?;
+    // Capture independent local changes while a remote source/install is pending. The diff below
+    // preserves remote-only preferences and packages until Suwayomi can project them.
+    let applied_seq = projection.map_or(0, |(applied, _)| applied);
+    let session = AuthenticatedSession {
+        profile_id: profile.to_owned(),
+        token_id: COMIC_PROJECTION_TOKEN.to_owned(),
+        device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
+        scopes: BTreeSet::from([format!("comics:profile:{profile}")]),
+        mutation_receipt: None,
+    };
+    let sources = read_nodes(
+        state,
+        &session,
+        COMIC_EXTENSION_SOURCES_QUERY,
+        "sources",
+        500,
+        json!({}),
+    )
+    .await?;
+    let (stores, legacy_repos) = match suwayomi_catalog::execute_graphql_document(
+        state,
+        &session,
+        COMIC_EXTENSION_STORES_QUERY,
+        json!({}),
+        false,
+    )
+    .await
+    {
+        Ok(data) => (
+            data.pointer("/extensionStores/nodes")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            Vec::<Value>::new(),
+        ),
+        Err(_) => {
+            let data = suwayomi_catalog::execute_graphql_document(
+                state,
+                &session,
+                COMIC_LEGACY_EXTENSION_STORES_QUERY,
+                json!({}),
+                false,
+            )
+            .await
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            (
+                Vec::new(),
+                data.pointer("/settings/extensionRepos")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        }
+    };
+    let installed = sources
+        .iter()
+        .filter_map(|source| {
+            let extension = source.get("extension")?;
+            (extension.get("isInstalled").and_then(Value::as_bool) == Some(true)).then(|| {
+                let mut value = extension.clone();
+                value["lang"] = source.get("lang").cloned().unwrap_or(Value::Null);
+                value["isNsfw"] = source.get("isNsfw").cloned().unwrap_or(Value::Null);
+                if value.get("storeIndexUrl").is_some() {
+                    value["repoUrl"] = value["storeIndexUrl"].clone();
+                }
+                if value.get("versionCodeLong").is_some() {
+                    value["versionCode"] = value["versionCodeLong"].clone();
+                }
+                value
+            })
+        })
+        .collect::<Vec<_>>();
+    let inventory = json!({
+        "extensionStores": { "nodes": stores },
+        "settings": { "extensionRepos": legacy_repos },
+        "extensions": { "nodes": installed },
+    });
+    let stored: Vec<V4WireRecord> = sqlx::query_as::<
+        _,
+        (
+            i64,
+            String,
+            String,
+            String,
+            bool,
+            i64,
+            i64,
+            String,
+            String,
+            String,
+            i64,
+        ),
+    >(
+        "SELECT server_seq, domain, entity_type, entity_key, deleted, hlc_ts_ms, hlc_counter,
+                hlc_device_id, origin_device_id, payload_json, updated_at_ms
+         FROM v4_records WHERE profile_id = ? AND entity_key LIKE 'comic:%'
+           AND domain IN ('extensions', 'preferences')",
+    )
+    .bind(profile)
+    .fetch_all(&state.pool)
+    .await?
+    .into_iter()
+    .map(
+        |(
+            server_seq,
+            domain,
+            entity_type,
+            entity_key,
+            deleted,
+            ts_ms,
+            counter,
+            device_id,
+            origin_device_id,
+            payload,
+            updated_at_ms,
+        )| {
+            Ok::<_, anyhow::Error>(V4WireRecord {
+                server_seq,
+                domain,
+                entity_type,
+                entity_key,
+                deleted,
+                hlc: super::hlc::Hlc::new(ts_ms, counter, device_id),
+                origin_device_id,
+                payload: serde_json::from_str(&payload)?,
+                updated_at_ms,
+            })
+        },
+    )
+    .collect::<anyhow::Result<_>>()?;
+    let tracked = stored
+        .iter()
+        .filter(|record| record.entity_type == "extension.pref")
+        .filter_map(|record| record.entity_key.strip_prefix("comic:").map(str::to_string))
+        .collect::<BTreeSet<_>>();
+    let locally_installed_packages: BTreeSet<String> = sqlx::query_scalar(
+        "SELECT package_id FROM v4_comic_installed_presence WHERE profile_id = ?",
+    )
+    .bind(profile)
+    .fetch_all(&state.pool)
+    .await?
+    .into_iter()
+    .collect();
+    let unapplied_remote_records = stored
+        .iter()
+        .filter(|record| record.server_seq > applied_seq)
+        .filter(|record| record.origin_device_id != LOCAL_DESKTOP_ORIGIN)
+        .cloned()
+        .collect::<Vec<_>>();
+    if apply_comic_preferences(state, &session, &sources, &unapplied_remote_records).await? {
+        return Ok(());
+    }
+    let current = comic_extensions::export_comic_extension_records(
+        &inventory,
+        &sources,
+        LOCAL_DESKTOP_ORIGIN,
+        crate::syncd::db::now_ms(),
+    )
+    .into_iter()
+    .chain(comic_extensions::export_comic_preferences(
+        &json!({"sources": sources}),
+        &tracked,
+        LOCAL_DESKTOP_ORIGIN,
+        crate::syncd::db::now_ms(),
+    ))
+    .collect();
+    let _guard = runtime.write_gate.lock().await;
+    let current = comic_extensions::diff_comic_extension_records_with_local_state(
+        &stored,
+        current,
+        &locally_installed_packages,
+        LOCAL_DESKTOP_ORIGIN,
+        crate::syncd::db::now_ms(),
+    );
+    let summary = if current.is_empty() {
+        None
+    } else {
+        Some(db::apply_v4_batch(&state.pool, profile, LOCAL_DESKTOP_ORIGIN, current, true).await?)
+    };
+    sqlx::query("DELETE FROM v4_comic_installed_presence WHERE profile_id = ?")
+        .bind(profile)
+        .execute(&state.pool)
+        .await?;
+    let installed_packages = sources.iter().filter_map(|source| {
+        let extension = source.get("extension")?;
+        (extension.get("isInstalled").and_then(Value::as_bool) == Some(true))
+            .then(|| extension.get("pkgName").and_then(Value::as_str))
+            .flatten()
+            .map(str::trim)
+            .filter(|package| !package.is_empty())
+    }).collect::<BTreeSet<_>>();
+    for package in installed_packages {
+        sqlx::query(
+            "INSERT INTO v4_comic_installed_presence (profile_id, package_id) VALUES (?, ?)",
+        )
+        .bind(profile)
+        .bind(package)
+        .execute(&state.pool)
+        .await?;
+    }
+    let Some(summary) = summary else {
+        return Ok(());
+    };
+    for record in summary.committed_records {
+        let _ = runtime.live_sender.send(V4LiveEvent {
+            profile_id: profile.to_owned(),
+            origin_device_id: LOCAL_DESKTOP_ORIGIN.to_owned(),
+            server_seq: record.server_seq,
+            kind: V4LiveEventKind::Delta(record),
+        });
+    }
+    Ok(())
+}
+
+pub(super) async fn drain_comic_extension_projection_once(
+    state: &SharedAppState,
+) -> anyhow::Result<()> {
+    let now = crate::syncd::db::now_ms();
+    let ready: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT profile_id, applied_seq, target_seq FROM v4_comic_extensions_projection
+         WHERE applied_seq < target_seq AND next_attempt_ms <= ? ORDER BY next_attempt_ms LIMIT 8",
+    )
+    .bind(now)
+    .fetch_all(&state.pool)
+    .await?;
+    for (profile, applied, target) in ready {
+        let result = project_comic_extension_changes(state, &profile, applied, target).await;
+        match result {
+            Ok(true) => {
+                sqlx::query("UPDATE v4_comic_extensions_projection SET applied_seq = ? WHERE profile_id = ?")
+                    .bind(target).bind(&profile).execute(&state.pool).await?;
+            }
+            Ok(false) => {
+                sqlx::query("UPDATE v4_comic_extensions_projection SET next_attempt_ms = ? WHERE profile_id = ? AND target_seq = ?")
+                    .bind(crate::syncd::db::now_ms() + 30_000).bind(&profile).bind(target).execute(&state.pool).await?;
+            }
+            Err(error) => {
+                sqlx::query("UPDATE v4_comic_extensions_projection SET next_attempt_ms = ? WHERE profile_id = ? AND target_seq = ?")
+                    .bind(crate::syncd::db::now_ms() + 5_000).bind(&profile).bind(target).execute(&state.pool).await?;
+                tracing::debug!(%profile, error = %error, "V4 comic extension projection deferred");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn project_comic_extension_changes(
+    state: &SharedAppState,
+    profile: &str,
+    applied: i64,
+    target: i64,
+) -> anyhow::Result<bool> {
+    let records = db::load_changed_comic_extensions(&state.pool, profile, applied, target)
+        .await?
+        .into_iter()
+        .filter(|record| record.origin_device_id != LOCAL_DESKTOP_ORIGIN)
+        .collect::<Vec<_>>();
+    if records.is_empty() {
+        return Ok(true);
+    }
+    let session = AuthenticatedSession {
+        profile_id: profile.to_owned(),
+        token_id: COMIC_PROJECTION_TOKEN.to_owned(),
+        device_id: "epigraph-core".to_owned(),
+        scopes: BTreeSet::from([format!("comics:profile:{profile}")]),
+        mutation_receipt: None,
+    };
+    let stores = read_extension_store_urls(state, &session).await?;
+    let repo_plan = comic_extensions::comic_repo_projection_plan(&records, &stores);
+    // Apply repositories first; packages may be fetched from a newly declared store in this batch.
+    for (base, deleted) in repo_plan {
+        if deleted {
+            if let Some(existing) = stores.iter().find(|url| {
+                comic_extensions::normalize_comic_repository_base(url).as_deref()
+                    == Some(base.as_str())
+            }) {
+                suwayomi_commands::execute_internal_command(
+                    state,
+                    profile,
+                    CommandOperation::RemoveExtensionRepos,
+                    json!({"repos":[existing]}),
+                )
+                .await
+                .map_err(|error| {
+                    anyhow::anyhow!("Suwayomi repository removal failed: {error:?}")
+                })?;
+            }
+        } else {
+            let index = records
+                .iter()
+                .find(|record| {
+                    record.entity_type == "extension.repo"
+                        && !record.deleted
+                        && record
+                            .payload
+                            .get("baseUrl")
+                            .and_then(Value::as_str)
+                            .and_then(comic_extensions::normalize_comic_repository_base)
+                            .as_deref()
+                            == Some(base.as_str())
+                })
+                .and_then(|record| record.payload.get("indexUrl").and_then(Value::as_str))
+                .and_then(|index| {
+                    comic_extensions::normalize_comic_repository_base(index)
+                        .filter(|index_base| index_base == &base)
+                        .map(|_| index.to_string())
+                })
+                .unwrap_or_else(|| format!("{base}index.min.json"));
+            suwayomi_commands::execute_internal_command(
+                state,
+                profile,
+                CommandOperation::AddExtensionRepos,
+                json!({"repos":[index]}),
+            )
+            .await
+            .map_err(|error| anyhow::anyhow!("Suwayomi repository add failed: {error:?}"))?;
+        }
+    }
+
+    let configured = read_extension_store_urls(state, &session).await?;
+    let installed_data = suwayomi_catalog::execute_graphql_document(
+        state,
+        &session,
+        COMIC_EXTENSION_LIST_QUERY,
+        json!({}),
+        false,
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    let installed = installed_data
+        .pointer("/extensions/nodes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    // Installed extensions follow repositories in the same sequence. A tombstone is honored only
+    // when the package is actually installed here, avoiding spurious uninstalls.
+    let mut deferred = false;
+    for record in records.iter().filter(|record| {
+        record.domain == "extensions" && record.entity_type == "extension.installed"
+    }) {
+        if record
+            .payload
+            .get("kind")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind != "comic")
+        {
+            continue;
+        }
+        let package_key = record.entity_key.strip_prefix("comic:").unwrap_or_default();
+        let package = record
+            .payload
+            .get("packageId")
+            .and_then(Value::as_str)
+            .unwrap_or(package_key);
+        if package.is_empty() || package != package_key {
+            continue;
+        }
+        if record.deleted {
+            if installed.iter().any(|extension| {
+                extension.get("pkgName").and_then(Value::as_str) == Some(package)
+                    && extension.get("isInstalled").and_then(Value::as_bool) == Some(true)
+            }) {
+                suwayomi_commands::execute_internal_command(
+                    state,
+                    profile,
+                    CommandOperation::UninstallExtension,
+                    json!({"pkgName":package}),
+                )
+                .await
+                .map_err(|error| {
+                    anyhow::anyhow!("Suwayomi extension uninstall failed: {error:?}")
+                })?;
+            }
+            sqlx::query(
+                "DELETE FROM v4_comic_installed_presence WHERE profile_id = ? AND package_id = ?",
+            )
+            .bind(profile)
+            .bind(package)
+            .execute(&state.pool)
+            .await?;
+            continue;
+        }
+        let repo_url = record
+            .payload
+            .get("repoUrl")
+            .and_then(Value::as_str)
+            .and_then(comic_extensions::normalize_comic_repository_base);
+        let Some(repo_url) = repo_url else { continue };
+        if !configured.iter().any(|url| {
+            comic_extensions::normalize_comic_repository_base(url).as_deref()
+                == Some(repo_url.as_str())
+        }) {
+            deferred = true;
+            continue;
+        }
+        let result = suwayomi_commands::execute_internal_command(
+            state,
+            profile,
+            CommandOperation::InstallExtension,
+            json!({"pkgName":package}),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("Suwayomi extension install failed: {error:?}"))?;
+        if result.get("available").and_then(Value::as_bool) == Some(false) {
+            deferred = true;
+            continue;
+        }
+        if result.get("isInstalled").and_then(Value::as_bool) == Some(true) {
+            sqlx::query(
+                "INSERT INTO v4_comic_installed_presence (profile_id, package_id) VALUES (?, ?)
+                 ON CONFLICT(profile_id, package_id) DO NOTHING",
+            )
+            .bind(profile)
+            .bind(package)
+            .execute(&state.pool)
+            .await?;
+        }
+    }
+
+    let sources = read_nodes(
+        state,
+        &session,
+        COMIC_EXTENSION_SOURCES_QUERY,
+        "sources",
+        500,
+        json!({}),
+    )
+    .await?;
+    apply_comic_preferences(state, &session, &sources, &records).await?;
+    for record in records.iter().filter(|record| {
+        record.domain == "preferences" && record.entity_type == "extension.pref"
+    }) {
+        if let Some((source_id, _)) = comic_extensions::comic_preference_identity(record) {
+            if !sources
+                .iter()
+                .any(|source| source.get("id").and_then(Value::as_str) == Some(&source_id))
+            {
+                deferred = true;
+            }
+        }
+    }
+    Ok(!deferred)
+}
+
+async fn read_extension_store_urls(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+) -> anyhow::Result<Vec<String>> {
+    if let Ok(data) = suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        COMIC_EXTENSION_STORES_QUERY,
+        json!({}),
+        false,
+    )
+    .await
+    {
+        return Ok(data
+            .pointer("/extensionStores/nodes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|node| node.get("indexUrl").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect());
+    }
+    let data = suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        COMIC_LEGACY_EXTENSION_STORES_QUERY,
+        json!({}),
+        false,
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    Ok(data
+        .pointer("/settings/extensionRepos")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect())
+}
+
+async fn apply_comic_preferences(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    sources: &[Value],
+    records: &[V4WireRecord],
+) -> anyhow::Result<bool> {
+    let mut changed = false;
+    for record in records
+        .iter()
+        .filter(|record| record.domain == "preferences" && record.entity_type == "extension.pref")
+    {
+        let Some((source_id, key)) = comic_extensions::comic_preference_identity(record) else {
+            continue;
+        };
+        let Some(source) = sources
+            .iter()
+            .find(|source| source.get("id").and_then(Value::as_str) == Some(source_id.as_str()))
+        else {
+            continue;
+        };
+        let offered =
+            crate::syncd::source_preferences::parse_offered_preferences(source.get("preferences"));
+        let target = if record.deleted {
+            offered
+                .iter()
+                .find(|preference| preference.key == key)
+                .and_then(|preference| preference.default.clone())
+        } else {
+            comic_extensions::comic_preference_projection(record).map(|(_, _, value)| value)
+        };
+        let Some(target) = target else { continue };
+        let change = match crate::syncd::source_preferences::plan_change(&offered, &key, &target) {
+            crate::syncd::source_preferences::ChangePlan::AlreadySet => continue,
+            crate::syncd::source_preferences::ChangePlan::NotOffered => continue,
+            crate::syncd::source_preferences::ChangePlan::Change(change) => change,
+        };
+        let response = suwayomi_catalog::execute_graphql_document(
+            state,
+            session,
+            COMIC_EXTENSION_UPDATE_SOURCE_PREFERENCE,
+            json!({"input":{"source":source_id,"change":change}}),
+            true,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        let actual = crate::syncd::source_preferences::parse_offered_preferences(
+            response.pointer("/updateSourcePreference/preferences"),
+        );
+        anyhow::ensure!(
+            crate::syncd::source_preferences::confirms(&actual, &key, &target),
+            "Suwayomi did not confirm the source preference update",
+        );
+        changed = true;
+    }
+    Ok(changed)
+}
 
 /// Per-profile state of the desktop comic library baseline, kept in memory.
 #[derive(Debug, Default)]
@@ -865,7 +1533,10 @@ pub(super) async fn capture_comic_library_baseline(
         json!({}),
     )
     .await?;
-    let work_ids: Vec<i64> = library.iter().filter_map(|work| work["id"].as_i64()).collect();
+    let work_ids: Vec<i64> = library
+        .iter()
+        .filter_map(|work| work["id"].as_i64())
+        .collect();
     let mut chapters = Vec::new();
     for ids in work_ids.chunks(BASELINE_WORKS_PER_CHAPTER_REQUEST) {
         chapters.extend(
@@ -898,19 +1569,21 @@ pub(super) async fn capture_comic_library_baseline(
     let items: Vec<_> = planned
         .into_iter()
         .enumerate()
-        .map(|(index, (entity_type, entity_key, payload))| db::V4IncomingItem {
-            client_mutation_id: None,
-            domain: "comics".to_owned(),
-            entity_type: entity_type.to_owned(),
-            entity_key,
-            deleted: false,
-            hlc: super::hlc::Hlc::new(
-                now,
-                watermark.current_seq.saturating_add(index as i64),
-                LOCAL_DESKTOP_ORIGIN,
-            ),
-            payload,
-        })
+        .map(
+            |(index, (entity_type, entity_key, payload))| db::V4IncomingItem {
+                client_mutation_id: None,
+                domain: "comics".to_owned(),
+                entity_type: entity_type.to_owned(),
+                entity_key,
+                deleted: false,
+                hlc: super::hlc::Hlc::new(
+                    now,
+                    watermark.current_seq.saturating_add(index as i64),
+                    LOCAL_DESKTOP_ORIGIN,
+                ),
+                payload,
+            },
+        )
         .collect();
     let inline_deltas = items.len() <= 64;
     let summary = db::apply_v4_batch(
@@ -1050,9 +1723,8 @@ fn plan_comic_library_baseline(
     categories: &[Value],
     stored: &BTreeMap<(String, String), StoredComicRecord>,
 ) -> Vec<(&'static str, String, Value)> {
-    let stored_record = |entity_type: &str, key: &str| {
-        stored.get(&(entity_type.to_owned(), key.to_owned()))
-    };
+    let stored_record =
+        |entity_type: &str, key: &str| stored.get(&(entity_type.to_owned(), key.to_owned()));
     let mut out = Vec::new();
     let mut live_works = BTreeSet::new();
     let mut work_keys_by_id = BTreeMap::new();
@@ -1071,7 +1743,11 @@ fn plan_comic_library_baseline(
             }
             None => {
                 if live_works.insert(key.clone()) {
-                    out.push(("comic.work", key, missing_work_payload(&source, url, &work["title"])));
+                    out.push((
+                        "comic.work",
+                        key,
+                        missing_work_payload(&source, url, &work["title"]),
+                    ));
                 }
             }
         }
@@ -1331,9 +2007,7 @@ async fn restore_scoped_changes(
         .into_iter()
         .filter(|record| match record.entity_type.as_str() {
             "comic.work" => affected_works.contains(&record.entity_key),
-            "comic.category_assignment" => {
-                affected_works.contains(work_of(&record.entity_key))
-            }
+            "comic.category_assignment" => affected_works.contains(work_of(&record.entity_key)),
             "comic.category" => include_categories || !affected_works.is_empty(),
             "comic.chapter" | "comic.history" | "comic.tracking" => {
                 affected_works.contains(work_of(&record.entity_key))
@@ -1362,9 +2036,7 @@ async fn restore_scoped_changes(
     Ok(())
 }
 
-fn collect_scoped_targets(
-    changes: &[&V4WireRecord],
-) -> anyhow::Result<(BTreeSet<String>, bool)> {
+fn collect_scoped_targets(changes: &[&V4WireRecord]) -> anyhow::Result<(BTreeSet<String>, bool)> {
     let mut affected_works = BTreeSet::<String>::new();
     let mut include_categories = false;
     for record in changes {
@@ -1403,9 +2075,7 @@ fn scoped_restore_records(
             "comic.chapter" | "comic.history" | "comic.tracking" => {
                 parent_key(record).is_ok_and(|key| affected_works.contains(key))
             }
-            "comic.category_assignment" => {
-                affected_works.contains(work_of(&record.entity_key))
-            }
+            "comic.category_assignment" => affected_works.contains(work_of(&record.entity_key)),
             "comic.category" => include_categories || !affected_works.is_empty(),
             _ => false,
         })
@@ -1958,8 +2628,7 @@ pub(super) fn prepare_restore(records: &[V4WireRecord]) -> anyhow::Result<ComicR
         .filter(|record| {
             record.entity_type == "comic.category"
                 && !record.deleted
-                && !text(&record.payload, "name")
-                    .is_some_and(is_reserved_category_name)
+                && !text(&record.payload, "name").is_some_and(is_reserved_category_name)
         })
         .collect::<Vec<_>>();
     categories.sort_by_key(|record| {
@@ -2357,8 +3026,16 @@ mod tests {
             updated_at_ms: 1,
         };
         let plan = prepare_restore(&[
-            record("comic.category", "default", json!({"name":"Default","order":0})),
-            record("comic.category", "reading", json!({"name":"Reading","order":1})),
+            record(
+                "comic.category",
+                "default",
+                json!({"name":"Default","order":0}),
+            ),
+            record(
+                "comic.category",
+                "reading",
+                json!({"name":"Reading","order":1}),
+            ),
             record(
                 "comic.work",
                 "1:/book",
@@ -2473,13 +3150,21 @@ mod tests {
 
     #[test]
     fn catalog_snapshot_is_used_only_while_the_projection_stays_settled() {
-        let settled = |seq| Some(ProjectionProgress { applied: seq, target: seq });
+        let settled = |seq| {
+            Some(ProjectionProgress {
+                applied: seq,
+                target: seq,
+            })
+        };
         assert!(catalog_snapshot_is_current(None, None));
         assert!(catalog_snapshot_is_current(settled(5), settled(5)));
         // A phone commit between the snapshot and the write gate moves the target.
         assert!(!catalog_snapshot_is_current(
             settled(5),
-            Some(ProjectionProgress { applied: 5, target: 6 })
+            Some(ProjectionProgress {
+                applied: 5,
+                target: 6
+            })
         ));
         // A first remote record for a profile that never projected.
         assert!(!catalog_snapshot_is_current(None, settled(1)));
@@ -2564,7 +3249,14 @@ mod baseline_plan_tests {
         json!({ "id": id, "name": name, "order": order, "mangas": { "nodes": members } })
     }
 
-    fn chapter(id: i64, manga_id: i64, url: &str, read: bool, bookmarked: bool, page: i64) -> Value {
+    fn chapter(
+        id: i64,
+        manga_id: i64,
+        url: &str,
+        read: bool,
+        bookmarked: bool,
+        page: i64,
+    ) -> Value {
         json!({
             "id": id, "mangaId": manga_id, "url": url, "name": format!("Chapter {id}"),
             "chapterNumber": id, "scanlator": null,
@@ -2572,13 +3264,18 @@ mod baseline_plan_tests {
         })
     }
 
-    fn store(planned: &[(&'static str, String, Value)]) -> BTreeMap<(String, String), StoredComicRecord> {
+    fn store(
+        planned: &[(&'static str, String, Value)],
+    ) -> BTreeMap<(String, String), StoredComicRecord> {
         planned
             .iter()
             .map(|(entity_type, key, payload)| {
                 (
                     ((*entity_type).to_owned(), key.clone()),
-                    StoredComicRecord { deleted: false, payload: payload.clone() },
+                    StoredComicRecord {
+                        deleted: false,
+                        payload: payload.clone(),
+                    },
                 )
             })
             .collect()
@@ -2588,7 +3285,10 @@ mod baseline_plan_tests {
         planned: &'a [(&'static str, String, Value)],
         entity_type: &str,
     ) -> Vec<&'a (&'static str, String, Value)> {
-        planned.iter().filter(|(kind, _, _)| *kind == entity_type).collect()
+        planned
+            .iter()
+            .filter(|(kind, _, _)| *kind == entity_type)
+            .collect()
     }
 
     fn key_of(url: &str) -> String {
@@ -2608,12 +3308,18 @@ mod baseline_plan_tests {
         let planned = plan_comic_library_baseline(&library, &[], &categories, &BTreeMap::new());
         let works = of_type(&planned, "comic.work");
         assert_eq!(works.len(), 2);
-        let default_only = works.iter().find(|(_, key, _)| *key == key_of("https://s/default-only")).unwrap();
+        let default_only = works
+            .iter()
+            .find(|(_, key, _)| *key == key_of("https://s/default-only"))
+            .unwrap();
         assert_eq!(default_only.2["title"], "Default Only");
         assert_eq!(default_only.2["favorite"], true);
         assert_eq!(default_only.2["sourceId"], SOURCE);
         assert_eq!(default_only.2["url"], "https://s/default-only");
-        let completed_only = works.iter().find(|(_, key, _)| *key == key_of("https://s/completed-only")).unwrap();
+        let completed_only = works
+            .iter()
+            .find(|(_, key, _)| *key == key_of("https://s/completed-only"))
+            .unwrap();
         assert_eq!(completed_only.2["title"], "Completed Only");
         // Reserved folders are never shared as categories, and Default is not an assignment.
         assert!(of_type(&planned, "comic.category").is_empty());
@@ -2635,7 +3341,10 @@ mod baseline_plan_tests {
         assert_eq!(real[0].2["order"], 2);
         let assignments = of_type(&planned, "comic.category_assignment");
         assert_eq!(assignments.len(), 1);
-        assert_eq!(assignments[0].1, format!("{}|reading", key_of("https://s/a")));
+        assert_eq!(
+            assignments[0].1,
+            format!("{}|reading", key_of("https://s/a"))
+        );
         assert_eq!(assignments[0].2["workKey"], key_of("https://s/a"));
         assert_eq!(assignments[0].2["categoryKey"], "reading");
     }
@@ -2654,7 +3363,10 @@ mod baseline_plan_tests {
         let first = plan_comic_library_baseline(&library, &chapters, &categories, &BTreeMap::new());
         assert!(!first.is_empty());
         let second = plan_comic_library_baseline(&library, &chapters, &categories, &store(&first));
-        assert!(second.is_empty(), "stored records must not be emitted again: {second:?}");
+        assert!(
+            second.is_empty(),
+            "stored records must not be emitted again: {second:?}"
+        );
     }
 
     #[test]
@@ -2665,13 +3377,19 @@ mod baseline_plan_tests {
         let mut stored = BTreeMap::new();
         stored.insert(
             ("comic.work".to_owned(), key_of("https://s/gone")),
-            StoredComicRecord { deleted: true, payload: Value::Null },
+            StoredComicRecord {
+                deleted: true,
+                payload: Value::Null,
+            },
         );
         let planned = plan_comic_library_baseline(&library, &chapters, &categories, &stored);
         // The real category is still shared, but the tombstoned work, its membership and its
         // chapter progress never come back.
         assert!(of_type(&planned, "comic.work").is_empty(), "{planned:?}");
-        assert!(of_type(&planned, "comic.category_assignment").is_empty(), "{planned:?}");
+        assert!(
+            of_type(&planned, "comic.category_assignment").is_empty(),
+            "{planned:?}"
+        );
         assert!(of_type(&planned, "comic.chapter").is_empty(), "{planned:?}");
     }
 
@@ -2682,7 +3400,10 @@ mod baseline_plan_tests {
         let mut stored = BTreeMap::new();
         stored.insert(
             ("comic.work".to_owned(), key_of("https://s/a")),
-            StoredComicRecord { deleted: false, payload: json!({ "title": "Core title" }) },
+            StoredComicRecord {
+                deleted: false,
+                payload: json!({ "title": "Core title" }),
+            },
         );
         let planned = plan_comic_library_baseline(&library, &[], &categories, &stored);
         assert!(of_type(&planned, "comic.work").is_empty());
@@ -2706,7 +3427,10 @@ mod baseline_plan_tests {
         let mut stored = BTreeMap::new();
         stored.insert(
             ("comic.work".to_owned(), work_key.clone()),
-            StoredComicRecord { deleted: false, payload: Value::Null },
+            StoredComicRecord {
+                deleted: false,
+                payload: Value::Null,
+            },
         );
         stored.insert(
             ("comic.chapter".to_owned(), ahead_key.clone()),
@@ -2721,7 +3445,9 @@ mod baseline_plan_tests {
         assert_eq!(published[0].1, read_key);
         assert_eq!(published[0].2["isRead"], true);
         assert_eq!(published[0].2["workKey"], work_key);
-        assert!(published.iter().all(|(_, key, _)| *key != ahead_key && *key != untouched_key));
+        assert!(published
+            .iter()
+            .all(|(_, key, _)| *key != ahead_key && *key != untouched_key));
         assert!(published[0].2.get("explicitResetHlc").is_none());
     }
 
@@ -2738,7 +3464,10 @@ mod baseline_plan_tests {
         let mut stored = BTreeMap::new();
         stored.insert(
             ("comic.work".to_owned(), work_key),
-            StoredComicRecord { deleted: false, payload: Value::Null },
+            StoredComicRecord {
+                deleted: false,
+                payload: Value::Null,
+            },
         );
         stored.insert(
             ("comic.chapter".to_owned(), reset_key),
@@ -2749,7 +3478,10 @@ mod baseline_plan_tests {
         );
         stored.insert(
             ("comic.chapter".to_owned(), tomb_key),
-            StoredComicRecord { deleted: true, payload: Value::Null },
+            StoredComicRecord {
+                deleted: true,
+                payload: Value::Null,
+            },
         );
         let planned = plan_comic_library_baseline(&library, &chapters, &[], &stored);
         assert!(of_type(&planned, "comic.chapter").is_empty(), "{planned:?}");
@@ -2771,12 +3503,36 @@ mod baseline_plan_tests {
             updated_at_ms: 1,
         };
         let snapshot = vec![
-            rec("comic.work", work_a.clone(), json!({ "sourceId": "1", "url": "https://s/a" })),
-            rec("comic.chapter", canonical_chapter_key(&work_a, "https://s/a/1"), json!({ "workKey": work_a })),
-            rec("comic.work", work_b.clone(), json!({ "sourceId": "1", "url": "https://s/b" })),
-            rec("comic.chapter", canonical_chapter_key(&work_b, "https://s/b/1"), json!({ "workKey": work_b })),
-            rec("comic.category_assignment", format!("{work_a}|cat:1"), json!({ "workKey": work_a, "categoryKey": "cat:1" })),
-            rec("comic.category", "cat:1".to_owned(), json!({ "name": "Reading", "order": 0 })),
+            rec(
+                "comic.work",
+                work_a.clone(),
+                json!({ "sourceId": "1", "url": "https://s/a" }),
+            ),
+            rec(
+                "comic.chapter",
+                canonical_chapter_key(&work_a, "https://s/a/1"),
+                json!({ "workKey": work_a }),
+            ),
+            rec(
+                "comic.work",
+                work_b.clone(),
+                json!({ "sourceId": "1", "url": "https://s/b" }),
+            ),
+            rec(
+                "comic.chapter",
+                canonical_chapter_key(&work_b, "https://s/b/1"),
+                json!({ "workKey": work_b }),
+            ),
+            rec(
+                "comic.category_assignment",
+                format!("{work_a}|cat:1"),
+                json!({ "workKey": work_a, "categoryKey": "cat:1" }),
+            ),
+            rec(
+                "comic.category",
+                "cat:1".to_owned(),
+                json!({ "name": "Reading", "order": 0 }),
+            ),
         ];
         let change_a = rec(
             "comic.work",
