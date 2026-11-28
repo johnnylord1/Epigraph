@@ -12,6 +12,7 @@ All notable user-facing changes to Epigraph are documented here.
 ### Fixed
 
 - The missing-comics panel opens comic search, and importing a shared list confirms the import and refreshes the library.
+- The extra-folders picker stays anchored to its button when importing a shared list.
 
 ## [0.0.27] - 2026-11-20
 

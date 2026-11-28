@@ -4,7 +4,7 @@
 // than drifting from its button.
 export function floatMenu(menu: HTMLElement, onClose: () => void) {
   let close = onClose;
-  const trigger = menu.parentElement?.querySelector<HTMLElement>(".mg-icon-btn");
+  const trigger = menu.parentElement?.querySelector<HTMLButtonElement>(":scope > button[aria-expanded]");
   const body = menu.closest<HTMLElement>(".mg-body");
   if (!trigger) return;
   const anchor = trigger.getBoundingClientRect();
