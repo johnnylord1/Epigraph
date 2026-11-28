@@ -52,6 +52,7 @@ export default defineWorkspace([
         "src/components/library/ComicsLibraryBody.test.ts",
         "src/components/layout/layoutThemeComponents.test.ts",
         "src/components/layout/ActivityCenterThemeTokens.test.ts",
+        "src/components/layout/RecentActivity.test.ts",
         "src/components/layout/ActiveShellCompatibilityThemeTokens.test.ts",
         "src/AppThemeCompatibilityTokens.test.ts",
         "src/AppSyncdReplicationCatchUp.test.ts",
