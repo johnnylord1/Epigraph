@@ -488,6 +488,17 @@ fn desktop_payload_already_matches(entity_type: &str, stored: &Value, next: &Val
                 continue;
             }
         }
+        if entity_type == ENTITY_INSTALLED && key == "repoUrl" {
+            let stored_base = stored_val
+                .and_then(Value::as_str)
+                .and_then(normalize_comic_repository_base);
+            let next_base = next_val
+                .as_str()
+                .and_then(normalize_comic_repository_base);
+            if stored_base.is_some() && stored_base == next_base {
+                continue;
+            }
+        }
         if stored_val != Some(next_val) {
             return false;
         }
