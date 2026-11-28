@@ -42,6 +42,8 @@ import epigraph.sync.core.events.CoreBackgroundSyncReason
 import epigraph.sync.core.events.CoreLiveEventSupervisor
 import epigraph.sync.core.work.EpigraphCoreSyncWorker
 import epigraph.sync.core.extensions.InstalledExtensionRelinkObserver
+import epigraph.sync.core.extensions.InstalledNovelPluginSyncObserver
+import epigraph.sync.v4.V4ComicRepoMetadataHydrator
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.appwidget.TachiyomiWidgetManager
 import eu.kanade.tachiyomi.core.preference.Preference
@@ -167,6 +169,8 @@ open class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.F
         scope.launchIO {
             GlobalContext.get().get<CoreLiveEventSupervisor>().start(scope)
             GlobalContext.get().get<InstalledExtensionRelinkObserver>().start(scope)
+            GlobalContext.get().get<InstalledNovelPluginSyncObserver>().start(scope)
+            GlobalContext.get().get<V4ComicRepoMetadataHydrator>().schedule()
         }
 
         // Source icons otherwise perform PackageManager.loadIcon() Binder calls from the first

@@ -1,12 +1,15 @@
 package epigraph.sync.v4
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import epigraph.sync.core.extensions.ExtensionParityResolver
+import epigraph.library.LibraryShareLink
 import yokai.data.DatabaseHandler
 
 data class V4InstalledExtensionDescriptor(
@@ -19,6 +22,7 @@ data class V4InstalledExtensionDescriptor(
     val signatureHash: String = "",
     val isNsfw: Boolean = false,
     val repoUrl: String? = null,
+    val sourceIds: List<Long> = emptyList(),
 )
 
 /**
@@ -27,11 +31,12 @@ data class V4InstalledExtensionDescriptor(
  *
  * Remote `extension.repo` entries are applied directly into `extension_repos` / `novel_repos`
  * in one SQLite transaction. Remote `extension.installed` entries are recorded in `v4_entity_map`
- * so the async installer lane can install missing APKs/JS plugins from the Core LAN cache or repos.
+ * so local reconciliation can resolve missing APKs/JS plugins from public repositories.
  */
 internal class V4ExtensionInventoryBridge(
     private val handler: DatabaseHandler,
     private val installedExtensionsProvider: suspend () -> List<V4InstalledExtensionDescriptor> = { emptyList() },
+    private val onComicRepoNeedsHydration: () -> Unit = {},
 ) : V4DomainBridge {
     override suspend fun exportLocalSnapshot(
         serverId: String,
@@ -59,7 +64,7 @@ internal class V4ExtensionInventoryBridge(
         val novelRepos = novel_reposQueries.findAll().executeAsList()
         return buildList<V4ItemDraft> {
                 for (repo in comicRepos) {
-                    val baseUrl = repo.base_url.trim().trimEnd('/')
+                    val baseUrl = ExtensionParityResolver.repositoryBaseUrl(repo.base_url)
                     if (baseUrl.isEmpty()) continue
                     add(
                         V4ItemDraft(
@@ -110,7 +115,8 @@ internal class V4ExtensionInventoryBridge(
                                 put("lang", ext.lang)
                                 put("signatureHash", ext.signatureHash)
                                 put("isNsfw", ext.isNsfw)
-                                ext.repoUrl?.let { put("repoUrl", it) }
+                                put("sourceIds", JsonArray(ext.sourceIds.map(::JsonPrimitive)))
+                                normalizeInstalledRepoUrl(ext.kind, ext.repoUrl)?.let { put("repoUrl", it) }
                             },
                         ),
                     )
@@ -126,6 +132,7 @@ internal class V4ExtensionInventoryBridge(
         val extRecords = records.filter { it.domain == DOMAIN }
         if (extRecords.isEmpty()) return
 
+        var shouldHydrateComicRepo = false
         handler.await(inTransaction = true) {
             val store = SqlDelightV4SyncStore(this)
             for (record in extRecords.sortedBy(V4WireRecord::serverSeq)) {
@@ -137,7 +144,7 @@ internal class V4ExtensionInventoryBridge(
                 }
                 val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
                 when (record.entityType) {
-                    REPO -> applyRepo(record, payload)
+                    REPO -> shouldHydrateComicRepo = applyRepo(record, payload) || shouldHydrateComicRepo
                     INSTALLED -> Unit // Persisted in v4_entity_map for the async installer lane.
                 }
                 val payloadJson = if (record.entityType == INSTALLED && !record.deleted) {
@@ -158,22 +165,64 @@ internal class V4ExtensionInventoryBridge(
                 )
             }
         }
+        if (shouldHydrateComicRepo) onComicRepoNeedsHydration()
     }
 
-    private fun yokai.data.Database.applyRepo(record: V4WireRecord, payload: JsonObject) {
+    private fun yokai.data.Database.applyRepo(record: V4WireRecord, payload: JsonObject): Boolean {
         val kind = payload.str("kind") ?: record.entityKey.substringBefore(':', "")
-        val baseUrl = (payload.str("baseUrl") ?: record.entityKey.substringAfter(':', "")).trim().trimEnd('/')
-        if (baseUrl.isEmpty()) return
+        val receivedUrl = (payload.str("baseUrl") ?: record.entityKey.substringAfter(':', "")).trim().trimEnd('/')
+        val canonicalComicBaseUrl = if (kind == "comic") ExtensionParityResolver.repositoryBaseUrl(receivedUrl) else receivedUrl
+        // Yokai stores repository bases without a trailing slash; V4 carries the canonical slash.
+        val baseUrl = canonicalComicBaseUrl.trimEnd('/')
+        if (baseUrl.isEmpty()) return false
 
         when (kind) {
             "comic" -> {
                 if (record.deleted) {
                     extension_reposQueries.delete(baseUrl)
+                    return false
                 } else {
-                    val name = payload.str("name").orEmpty().ifBlank { baseUrl }
-                    val shortName = payload.str("shortName")
-                    val website = payload.str("website").orEmpty().ifBlank { baseUrl }
-                    val fingerprint = payload.str("signingKeyFingerprint").orEmpty()
+                    val existing = extension_reposQueries.findOne(baseUrl).executeAsOneOrNull()
+                    val incomingName = payload.str("name").orEmpty().trim()
+                    val incomingFingerprint = payload.str("signingKeyFingerprint")?.trim().orEmpty()
+                    val hasValidIncomingFingerprint = incomingFingerprint.isNotEmpty() &&
+                        !incomingFingerprint.startsWith("NOFINGERPRINT")
+                    val incomingNameIsUrl = incomingName.isEmpty() || incomingName == receivedUrl ||
+                        incomingName.trimEnd('/') == baseUrl || incomingName == canonicalComicBaseUrl
+                    val preserveExistingMetadata = !hasValidIncomingFingerprint || incomingNameIsUrl
+                    val existingName = existing?.name?.takeIf {
+                        it.isNotBlank() && it.trimEnd('/') != baseUrl
+                    }
+                    val name = if (preserveExistingMetadata) {
+                        existingName ?: incomingName.takeUnless { incomingNameIsUrl } ?: baseUrl
+                    } else {
+                        incomingName.takeUnless { incomingNameIsUrl } ?: existingName ?: baseUrl
+                    }
+                    val incomingShortName = payload.str("shortName")?.takeIf(String::isNotBlank)
+                    val shortName = if (preserveExistingMetadata) {
+                        existing?.short_name?.takeIf(String::isNotBlank) ?: incomingShortName
+                    } else {
+                        incomingShortName ?: existing?.short_name
+                    }
+                    val incomingWebsite = payload.str("website").orEmpty().trim()
+                    val incomingWebsiteIsUrl = incomingWebsite.isEmpty() || incomingWebsite == receivedUrl ||
+                        incomingWebsite.trimEnd('/') == baseUrl || incomingWebsite == canonicalComicBaseUrl
+                    val existingWebsite = existing?.website?.takeIf {
+                        it.isNotBlank() && it.trimEnd('/') != baseUrl
+                    }
+                    val website = if (preserveExistingMetadata) {
+                        existingWebsite ?: incomingWebsite.takeUnless { incomingWebsiteIsUrl } ?: baseUrl
+                    } else {
+                        incomingWebsite.takeUnless { incomingWebsiteIsUrl } ?: existingWebsite ?: baseUrl
+                    }
+                    val existingFingerprint = existing?.signing_key_fingerprint?.takeIf {
+                        it.isNotBlank() && !it.startsWith("NOFINGERPRINT")
+                    }
+                    val fingerprint = if (preserveExistingMetadata) {
+                        existingFingerprint ?: incomingFingerprint.takeIf { hasValidIncomingFingerprint } ?: "NOFINGERPRINT-V4"
+                    } else {
+                        incomingFingerprint.takeIf { hasValidIncomingFingerprint } ?: existingFingerprint ?: "NOFINGERPRINT-V4"
+                    }
                     extension_reposQueries.upsert(
                         base_url = baseUrl,
                         name = name,
@@ -181,6 +230,7 @@ internal class V4ExtensionInventoryBridge(
                         website = website,
                         fingerprint = fingerprint,
                     )
+                    return fingerprint.startsWith("NOFINGERPRINT")
                 }
             }
             "novel" -> {
@@ -192,6 +242,7 @@ internal class V4ExtensionInventoryBridge(
                 }
             }
         }
+        return false
     }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -200,5 +251,14 @@ internal class V4ExtensionInventoryBridge(
         const val DOMAIN = "extensions"
         const val REPO = "extension.repo"
         const val INSTALLED = "extension.installed"
+    }
+}
+
+internal fun normalizeInstalledRepoUrl(kind: String, repoUrl: String?): String? {
+    val value = repoUrl?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    return when (kind) {
+        "novel" -> value.trimEnd('/').takeIf(String::isNotEmpty)
+        "comic" -> LibraryShareLink.sanitizePublicRepoUrl(ExtensionParityResolver.repositoryBaseUrl(value))
+        else -> null
     }
 }

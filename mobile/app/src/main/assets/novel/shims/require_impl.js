@@ -26,6 +26,7 @@ var __packages = {
     '@libs/filterInputs': { FilterTypes: FilterTypes },
     '@libs/defaultCover': { defaultCover: defaultCover },
     '@libs/isAbsoluteUrl': { isUrlAbsolute: isUrlAbsolute },
+    '@libs/pluginError': null, // Plugins can supply their compatible error class when this optional module is absent.
 
     // Some plugins (e.g. novelfire) import from `@/types/constants` directly instead of the
     // `@libs/*` aliases. tsc preserves these path-alias requires verbatim in the compiled JS,

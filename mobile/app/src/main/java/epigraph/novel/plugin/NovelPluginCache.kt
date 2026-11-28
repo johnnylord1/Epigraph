@@ -24,6 +24,18 @@ internal class NovelPluginCache(
         }.getOrDefault(emptyList())
     }
 
+    fun readAllRepoPlugins(): List<Pair<String, List<NovelPluginIndex>>> =
+        repoDir.listFiles()?.asSequence()
+            ?.filter { it.isFile && it.extension == "json" }
+            ?.mapNotNull { file ->
+                runCatching {
+                    val cached = json.decodeFromString<CachedNovelRepoIndex>(file.readText())
+                    cached.baseUrl to cached.plugins
+                }.getOrNull()
+            }
+            ?.toList()
+            .orEmpty()
+
     fun writeRepoPlugins(repoUrl: String, plugins: List<NovelPluginIndex>) {
         val payload = CachedNovelRepoIndex(
             baseUrl = repoUrl,
@@ -46,6 +58,7 @@ internal class NovelPluginCache(
         pluginIndex: NovelPluginIndex?,
         metadata: JsPluginLoader.PluginMetadata,
         iconFile: String? = readInstalledSource(pluginDir)?.iconFile,
+        repoUrl: String? = pluginIndex?.repoUrl ?: readInstalledSource(pluginDir)?.repoUrl,
     ) {
         val payload = InstalledNovelSourceCache(
             id = metadata.id,
@@ -53,6 +66,7 @@ internal class NovelPluginCache(
             lang = pluginIndex?.lang?.let(NovelPluginManager::langFromLnReaderLang).orEmpty(),
             version = metadata.version,
             siteUrl = metadata.site,
+            repoUrl = repoUrl,
             iconUrl = pluginIndex?.iconUrl,
             iconFile = iconFile,
             filters = metadata.filters,
@@ -71,6 +85,12 @@ internal class NovelPluginCache(
         val payload = existing.copy(iconFile = iconFile)
         File(pluginDir, INSTALLED_SOURCE_FILE)
             .writeAtomically(json.encodeToString(InstalledNovelSourceCache.serializer(), payload))
+    }
+
+    fun updateRepoUrl(pluginDir: File, repoUrl: String?) {
+        val existing = readInstalledSource(pluginDir) ?: return
+        File(pluginDir, INSTALLED_SOURCE_FILE)
+            .writeAtomically(json.encodeToString(InstalledNovelSourceCache.serializer(), existing.copy(repoUrl = repoUrl)))
     }
 
     private fun repoCacheFile(repoUrl: String): File {
@@ -127,6 +147,7 @@ internal data class InstalledNovelSourceCache(
     val lang: String,
     val version: String,
     val siteUrl: String,
+    val repoUrl: String? = null,
     val iconUrl: String? = null,
     /**
      * Filename (relative to the plugin directory) of the on-disk icon, if it has been

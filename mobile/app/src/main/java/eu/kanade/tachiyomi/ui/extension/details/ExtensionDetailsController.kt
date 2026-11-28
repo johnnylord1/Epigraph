@@ -22,8 +22,7 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import androidx.recyclerview.widget.ConcatAdapter
 import co.touchlab.kermit.Logger
-import epigraph.sync.core.events.CoreBackgroundSyncReason
-import epigraph.sync.core.events.CoreBackgroundSyncScheduler
+import epigraph.sync.v4.V4LocalEditNotifier
 import androidx.preference.R as preferenceR
 import com.google.android.material.snackbar.Snackbar
 import eu.kanade.tachiyomi.R
@@ -146,8 +145,7 @@ class ExtensionDetailsController(bundle: Bundle? = null) :
         openedSourcePreferences = null
         if (opened != null && opened != sourcePreferenceSnapshot()) {
             // A changed setting (such as a preferred mirror) is compared and sent on the next sync.
-            runCatching { get<CoreBackgroundSyncScheduler>().enqueue(CoreBackgroundSyncReason.OUTBOX_PENDING) }
-                .onFailure { Logger.w { "Could not schedule a sync for changed source settings" } }
+            get<V4LocalEditNotifier>().notifyLocalEdit()
         }
         super.onDestroyView(view)
     }

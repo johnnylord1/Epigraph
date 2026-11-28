@@ -401,6 +401,7 @@ internal object ExtensionLoader {
             pkgFactory = metaData?.getString("$metaNs.factory") ?: metaData?.getString(METADATA_SOURCE_FACTORY),
             icon = appInfo.loadIcon(pkgManager),
             isShared = extensionInfo.isShared,
+            signatureHash = signatures.last(),
         )
         return LoadResult.Success(extension)
     }

@@ -67,6 +67,7 @@ import coil3.compose.AsyncImage
 import dev.icerock.moko.resources.compose.pluralStringResource
 import dev.icerock.moko.resources.compose.stringResource
 import epigraph.novel.plugin.NovelPluginManager
+import epigraph.content.RepoPresentation
 import epigraph.novel.source.NovelSource
 import epigraph.sync.core.extensions.ComicRepositoryRow
 import epigraph.sync.core.extensions.ExtensionParityItem
@@ -227,7 +228,10 @@ private fun CoreDependencySetupContent(
     val lastSyncAtMs = (syncStatus as? CoreSyncStatus.Synced)?.lastSyncAtMs
     LaunchedEffect(effectiveServerId, effectiveProfileId, lastSyncAtMs) {
         if (effectiveServerId != null && effectiveProfileId != null) {
-            novelInventory = novelCoordinator.inventory(effectiveServerId, effectiveProfileId)
+            coordinator.refreshFromV4(effectiveServerId, effectiveProfileId)
+                ?: coordinator.refreshFromStore()
+            novelInventory = novelCoordinator.refreshFromV4(effectiveServerId, effectiveProfileId)
+                ?: novelCoordinator.inventory(effectiveServerId, effectiveProfileId)
         }
     }
 
@@ -342,12 +346,16 @@ private fun CoreDependencySetupContent(
         if (awaitingSync) {
             awaitingSync = false
             launchAction {
-                coordinator.refreshFromStore()
+                val localReport = if (effectiveServerId != null && effectiveProfileId != null) {
+                    coordinator.refreshFromV4(effectiveServerId, effectiveProfileId)
+                } else null
+                if (localReport == null) coordinator.refreshFromStore()
                 val refreshed = coordinator.state.value.report
                 val rows = refreshed?.let { coordinator.desktopRepositories(it) }.orEmpty()
                 comicRows = rows
                 val inventory = if (effectiveServerId != null && effectiveProfileId != null) {
-                    novelCoordinator.inventory(effectiveServerId, effectiveProfileId)
+                    novelCoordinator.refreshFromV4(effectiveServerId, effectiveProfileId)
+                        ?: novelCoordinator.inventory(effectiveServerId, effectiveProfileId)
                 } else {
                     novelInventory
                 }
@@ -830,14 +838,13 @@ private fun ComicRepositoryList(
                 leadingContent = { DependencyIcon(label = row.name, model = repositoryIconUrl(row.indexUrl)) },
                 headlineContent = { Text(row.name) },
                 supportingContent = {
-                    Text(
-                        withWorks(
-                            runCatching { java.net.URI(row.indexUrl).host }.getOrNull().orEmpty(),
-                            works[row.indexUrl] ?: 0,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column {
+                        Text(
+                            withWorks(row.indexUrl, works[row.indexUrl] ?: 0),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 },
                 trailingContent = {
                     if (row.added) {
@@ -889,16 +896,17 @@ private fun NovelRepositoryList(
                         model = repositoryIconUrl(item.requirement.canonicalUrl),
                     )
                 },
-                headlineContent = { Text(item.requirement.displayName) },
+                headlineContent = {
+                    Text(RepoPresentation.displayName(item.requirement.canonicalUrl, item.requirement.displayName))
+                },
                 supportingContent = {
-                    Text(
-                        withWorks(
-                            runCatching { java.net.URI(item.requirement.canonicalUrl).host }.getOrNull().orEmpty(),
-                            worksFor(item.requirement.repositoryId),
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column {
+                        Text(
+                            withWorks(item.requirement.canonicalUrl, worksFor(item.requirement.repositoryId)),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 },
                 trailingContent = {
                     if (item.status == LnReaderRepositoryParityStatus.INSTALLED) {
@@ -1435,18 +1443,7 @@ private fun DependencyIcon(
 }
 
 /** The avatar of the GitHub owner serving a repository, when it is served from GitHub. */
-private fun repositoryIconUrl(url: String): String? = runCatching {
-    val uri = java.net.URI(url)
-    val host = uri.host?.lowercase() ?: return@runCatching null
-    val segments = uri.path.orEmpty().split('/').filter(String::isNotEmpty)
-    val owner = when {
-        host == "raw.githubusercontent.com" || host == "github.com" -> segments.firstOrNull()
-        host.endsWith(".github.io") -> host.removeSuffix(".github.io")
-        host == "cdn.jsdelivr.net" && segments.firstOrNull() == "gh" -> segments.getOrNull(1)
-        else -> null
-    }
-    owner?.let { "https://github.com/$it.png?size=96" }
-}.getOrNull()
+private fun repositoryIconUrl(url: String): String? = RepoPresentation.githubAvatarUrl(url)
 
 @Composable
 private fun withWorks(text: String, works: Int): String {
@@ -1458,7 +1455,7 @@ private fun ExtensionParityItem.repositoryIndexUrl(): String? =
     (repositoryHintUrl ?: storeIndexUrl)?.let(ExtensionParityResolver::repositoryIndexUrl)
 
 private fun ExtensionParityItem.iconUrl(): String? =
-    repositoryIndexUrl()?.let { "${ExtensionParityResolver.repositoryBaseUrl(it)}/icon/$packageName.png" }
+    repositoryIndexUrl()?.let { "${ExtensionParityResolver.repositoryBaseUrl(it).trimEnd('/')}/icon/$packageName.png" }
 
 private fun ExtensionParityItem.works(worksBySource: Map<Long, Int>): Int =
     sourceIds.distinct().sumOf { worksBySource[it] ?: 0 }

@@ -40,21 +40,35 @@ internal fun List<V4ItemDraft>.stamp(clock: V4HlcClock): List<V4OutgoingItem> = 
 
 /** Canonical JSON digest shared by every bridge: SHA-256 over sorted keys, HLC excluded. */
 internal object V4LocalDigest {
+    private val digest = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+    private val builder = ThreadLocal.withInitial { StringBuilder(256) }
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
     fun of(draft: V4ItemDraft): String {
-        val canonical = canonicalJson(
-            JsonObject(
-                mapOf(
-                    "domain" to JsonPrimitive(draft.domain),
-                    "entityType" to JsonPrimitive(draft.entityType),
-                    "entityKey" to JsonPrimitive(draft.entityKey),
-                    "deleted" to JsonPrimitive(draft.deleted),
-                    "payload" to draft.payload,
-                ),
-            ),
-        )
-        return MessageDigest.getInstance("SHA-256")
-            .digest(canonical.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        val canonical = checkNotNull(builder.get())
+        canonical.setLength(0)
+        canonical.append("{\"deleted\":")
+        canonical.append(JsonPrimitive(draft.deleted))
+        canonical.append(",\"domain\":")
+        canonical.append(JsonPrimitive(draft.domain))
+        canonical.append(",\"entityKey\":")
+        canonical.append(JsonPrimitive(draft.entityKey))
+        canonical.append(",\"entityType\":")
+        canonical.append(JsonPrimitive(draft.entityType))
+        canonical.append(",\"payload\":")
+        canonical.appendCanonical(draft.payload)
+        canonical.append('}')
+        val bytes = canonical.toString().toByteArray(Charsets.UTF_8)
+        val sha256 = checkNotNull(digest.get())
+        sha256.reset()
+        val hash = sha256.digest(bytes)
+        val hex = CharArray(hash.size * 2)
+        for (index in hash.indices) {
+            val value = hash[index].toInt() and 0xff
+            hex[index * 2] = HEX_CHARS[value ushr 4]
+            hex[index * 2 + 1] = HEX_CHARS[value and 0x0f]
+        }
+        return String(hex)
     }
 
     fun canonicalJson(element: JsonElement): String = buildString { appendCanonical(element) }
@@ -63,11 +77,29 @@ internal object V4LocalDigest {
         when (element) {
             is JsonObject -> {
                 append('{')
-                element.keys.sorted().forEachIndexed { index, key ->
-                    if (index > 0) append(',')
-                    append(JsonPrimitive(key).toString())
-                    append(':')
-                    appendCanonical(element.getValue(key))
+                var previous: String? = null
+                var alreadySorted = true
+                for (key in element.keys) {
+                    if (previous != null && previous > key) {
+                        alreadySorted = false
+                        break
+                    }
+                    previous = key
+                }
+                if (alreadySorted) {
+                    element.entries.forEachIndexed { index, entry ->
+                        if (index > 0) append(',')
+                        append(JsonPrimitive(entry.key).toString())
+                        append(':')
+                        appendCanonical(entry.value)
+                    }
+                } else {
+                    element.keys.sorted().forEachIndexed { index, key ->
+                        if (index > 0) append(',')
+                        append(JsonPrimitive(key).toString())
+                        append(':')
+                        appendCanonical(element.getValue(key))
+                    }
                 }
                 append('}')
             }

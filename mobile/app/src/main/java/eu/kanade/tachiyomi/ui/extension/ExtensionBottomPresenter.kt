@@ -32,6 +32,8 @@ import epigraph.novel.plugin.pluginsNeededByLibrary
 import epigraph.novel.plugin.model.NovelPluginIndex
 import epigraph.novel.ui.NovelPluginGroupItem
 import epigraph.novel.ui.NovelPluginItem
+import epigraph.sync.v4.V4ComicDependencyReader
+import epigraph.sync.v4.neededSyncedComicPackages
 // NOVEL <--
 
 typealias ExtensionTuple =
@@ -50,6 +52,8 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
     private var currentDownloads = hashMapOf<String, ExtensionIntallInfo>()
 
     private var firstLoad = true
+    private var neededComicPackageNames = emptySet<String>()
+    private val v4ComicDependencies: V4ComicDependencyReader = get()
 
     override fun onCreate() {
         super.onCreate()
@@ -72,6 +76,7 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                 ::Triple,
             ).collectLatest { tuple ->
                 if (view == null) return@collectLatest
+                neededComicPackageNames = readNeededComicPackages(tuple.first, tuple.second, tuple.third)
                 val items = toItems(tuple)
                 // Install progress looks extensions up here, so keep it in step with the list.
                 extensions = items
@@ -140,6 +145,11 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
 
     fun refreshExtensions() {
         presenterScope.launch {
+            neededComicPackageNames = readNeededComicPackages(
+                extensionManager.installedExtensionsFlow.value,
+                extensionManager.untrustedExtensionsFlow.value,
+                extensionManager.availableExtensionsFlow.value,
+            )
             extensions = toItems(
                 Triple(
                     extensionManager.installedExtensionsFlow.value,
@@ -198,6 +208,14 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                     (showNsfwSources || !avail.isNsfw)
             }
             .sortedBy { it.name }
+        val neededSorted = available
+            .filter { it.pkgName in neededComicPackageNames }
+            .filter { avail ->
+                installed.none { it.pkgName == avail.pkgName } &&
+                    untrusted.none { it.pkgName == avail.pkgName } &&
+                    (showNsfwSources || !avail.isNsfw)
+            }
+            .sortedBy { it.name }
 
         if (updatesSorted.isNotEmpty()) {
             val header = ExtensionGroupItem(
@@ -222,8 +240,20 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                 ExtensionItem(extension, header)
             }
         }
-        if (availableSorted.isNotEmpty()) {
-            val availableGroupedByLang = availableSorted
+        if (neededSorted.isNotEmpty()) {
+            val header = ExtensionGroupItem(
+                context.getString(MR.strings.novel_plugins_needed_by_library),
+                neededSorted.size,
+                canUpdate = true,
+                installAll = true,
+            )
+            items += neededSorted.map { extension ->
+                ExtensionItem(extension, header, currentDownloads[extension.pkgName])
+            }
+        }
+        val ordinaryAvailable = availableSorted.filterNot { it.pkgName in neededComicPackageNames }
+        if (ordinaryAvailable.isNotEmpty()) {
+            val availableGroupedByLang = ordinaryAvailable
                 .groupBy { LocaleHelper.getSourceDisplayName(it.lang, context) }
                 .toSortedMap()
 
@@ -239,6 +269,21 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
         this.extensions = items
         return items
     }
+
+    private suspend fun readNeededComicPackages(
+        installed: List<Extension.Installed>,
+        untrusted: List<Extension.Untrusted>,
+        available: List<Extension.Available>,
+    ): Set<String> = runCatching {
+        val inventory = v4ComicDependencies.readLatest() ?: return@runCatching emptySet()
+        val librarySourceIds = getManga.awaitFavorites().mapTo(mutableSetOf()) { it.source }
+        neededSyncedComicPackages(
+            inventory = inventory,
+            librarySourceIds = librarySourceIds,
+            installedPackages = (installed.map { it.pkgName } + untrusted.map { it.pkgName }).toSet(),
+            availableExtensions = available,
+        )
+    }.getOrDefault(emptySet())
 
     fun getExtensionUpdateCount(): Int = preferences.extensionUpdatesCount().get()
 
@@ -314,6 +359,18 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                 extensionManager.availableExtensionsFlow.value.find { it.pkgName == extension.pkgName }
             },
         )
+    }
+
+    fun installExtensions(extensions: List<Extension.Available>) {
+        if (extensions.isEmpty()) return
+        val context = view?.context ?: return
+        extensions.forEach {
+            val pkgName = it.pkgName
+            currentDownloads[pkgName] = InstallStep.Pending to null
+            val item = updateInstallStep(it, InstallStep.Pending, null) ?: return@forEach
+            view?.downloadUpdate(item)
+        }
+        ExtensionInstallerJob.start(context, extensions)
     }
 
     fun uninstallExtension(pkgName: String) {
@@ -401,6 +458,7 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                 isInstalled = true,
                 installedVersion = installed.version,
                 isObsolete = availablePlugin == null,
+                iconFile = installed.iconFile,
             )
         }
         val installedWithUpdates = installedItems

@@ -23,6 +23,11 @@ findAll:
 SELECT *
 FROM extension_repos;
 
+findAllNeedingMetadataHydration:
+SELECT *
+FROM extension_repos
+WHERE signing_key_fingerprint LIKE 'NOFINGERPRINT%';
+
 count:
 SELECT COUNT(*)
 FROM extension_repos;

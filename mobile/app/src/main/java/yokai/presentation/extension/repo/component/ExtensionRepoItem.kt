@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,7 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import epigraph.content.RepoPresentation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -67,11 +76,26 @@ fun ExtensionRepoItem(
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Link,
-                        contentDescription = null,
-                        modifier = Modifier.size(21.dp),
-                    )
+                    val avatarUrl = remember(extensionRepo.baseUrl) {
+                        RepoPresentation.githubAvatarUrl(extensionRepo.baseUrl)
+                    }
+                    var avatarLoaded by remember(avatarUrl) { mutableStateOf(false) }
+                    if (!avatarLoaded) {
+                        Icon(
+                            imageVector = Icons.Filled.Link,
+                            contentDescription = null,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                    avatarUrl?.let { url ->
+                        AsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+                            onSuccess = { avatarLoaded = true },
+                        )
+                    }
                 }
             }
             Column(
@@ -82,7 +106,7 @@ fun ExtensionRepoItem(
                     modifier = Modifier
                         .fillMaxWidth()
                         .basicMarquee(),
-                    text = extensionRepo.name,
+                    text = RepoPresentation.displayName(extensionRepo.baseUrl, extensionRepo.name),
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,

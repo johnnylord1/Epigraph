@@ -96,6 +96,7 @@ object V4PortableUrl {
     )
 
     fun normalizePortableUrl(raw: String): String {
+        if (isAlreadyNormalizedRelativePath(raw)) return raw
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
 
@@ -135,6 +136,16 @@ object V4PortableUrl {
             "${encodeQueryComponent(k)}=${encodeQueryComponent(v)}"
         }
         return "$path?$encoded"
+    }
+
+    private fun isAlreadyNormalizedRelativePath(raw: String): Boolean {
+        if (raw.length == 0 || raw[0] != '/' || raw.contains("//")) return false
+        if (raw.length > 1 && raw[raw.length - 1] == '/') return false
+        if (raw.contains("://") || raw.contains('?') || raw.contains('#') || raw.contains('%')) return false
+        for (character in raw) {
+            if (character.isWhitespace() || character.isISOControl()) return false
+        }
+        return true
     }
 
     fun canonicalWorkKey(sourceOrPluginId: String, rawUrl: String): String =

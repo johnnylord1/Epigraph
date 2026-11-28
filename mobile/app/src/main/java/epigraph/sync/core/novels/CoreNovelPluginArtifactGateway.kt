@@ -65,11 +65,21 @@ class ManagedCoreNovelPluginArtifactGateway(
                         destination = destination,
                     )
                 }
+                val publicCatalogEntry = plugins.availablePluginsFlow.value
+                    .firstOrNull { it.id == requirement.pluginId }
+                    ?: runCatching {
+                        plugins.refreshRepositoryPlugins(requirement.repositoryId)
+                            .singleOrNull { it.id == requirement.pluginId }
+                    }.getOrNull()
                 val index = NovelPluginIndex(
                     id = requirement.pluginId,
-                    name = requirement.name.ifBlank { requirement.pluginId },
-                    lang = requirement.lang,
+                    name = requirement.name.ifBlank { publicCatalogEntry?.name ?: requirement.pluginId },
+                    site = publicCatalogEntry?.site.orEmpty(),
+                    lang = requirement.lang.ifBlank { publicCatalogEntry?.lang.orEmpty() },
                     version = requirement.version,
+                    iconUrl = publicCatalogEntry?.iconUrl,
+                    repoUrl = publicCatalogEntry?.repoUrl
+                        ?: requirement.repositoryId.trim().trimEnd('/').takeIf(String::isNotEmpty),
                 )
                 val installed = plugins.installPluginArtifact(
                     plugin = index,

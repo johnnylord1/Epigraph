@@ -1,5 +1,7 @@
 package epigraph.sync.v4
 
+import co.touchlab.kermit.Logger
+import app.cash.sqldelight.db.SqlDriver
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -12,9 +14,39 @@ import tachiyomi.data.Chapters
 import tachiyomi.data.V4_entity_map
 import yokai.data.Database
 import yokai.data.DatabaseHandler
+import yokai.data.memoColumnAdapter
+
+private const val COMICS = "comics"
+private const val WORK = "comic.work"
+private const val CHAPTER = "comic.chapter"
+private const val CATEGORY = "comic.category"
+private const val ASSIGNMENT = "comic.category_assignment"
+private const val HISTORY = "comic.history"
+private const val TRACKING = "comic.tracking"
+private const val CHAPTER_INSERT_ROWS = 70
+private const val CHAPTER_INSERT_COLUMNS = 13
+private val EMPTY_CHAPTER_MEMO = memoColumnAdapter.encode(JsonObject(emptyMap()))
+
+private fun workDraft(key: String, payload: JsonObject) = V4ItemDraft(COMICS, WORK, key, payload)
+private fun categoryDraft(key: String, payload: JsonObject) = V4ItemDraft(COMICS, CATEGORY, key, payload)
+private fun chapterDraft(key: String, payload: JsonObject) = V4ItemDraft(COMICS, CHAPTER, key, payload)
+private fun assignmentDraft(key: String, payload: JsonObject) = V4ItemDraft(COMICS, ASSIGNMENT, key, payload)
+private fun historyDraft(key: String, payload: JsonObject) = V4ItemDraft(COMICS, HISTORY, key, payload)
+private fun trackingDraft(key: String, payload: JsonObject) = V4ItemDraft(COMICS, TRACKING, key, payload)
+
+private fun comicDraft(type: String, key: String, payload: JsonObject): V4ItemDraft = when (type) {
+    WORK -> workDraft(key, payload)
+    CATEGORY -> categoryDraft(key, payload)
+    CHAPTER -> chapterDraft(key, payload)
+    ASSIGNMENT -> assignmentDraft(key, payload)
+    HISTORY -> historyDraft(key, payload)
+    TRACKING -> trackingDraft(key, payload)
+    else -> error("Unsupported comic draft type $type")
+}
 
 /** Projects portable comics into the library tables used by the reader and backup restore. */
 internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4DomainBridge {
+    private val logger = Logger.withTag("EpigraphSyncV4")
     override suspend fun exportLocalSnapshot(
         serverId: String,
         profileId: String,
@@ -26,9 +58,20 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
     /** One build feeds both the stamped export and the digests, so a pass reads the library once. */
     override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock): V4ExportPass =
         handler.await(inTransaction = true) {
+            val buildStart = System.nanoTime()
             val build = buildComicDrafts(scope = null)
+            val buildMs = (System.nanoTime() - buildStart) / 1_000_000
+            val exportStart = System.nanoTime()
             val outgoing = exportAndRetract(serverId, profileId, clock, build)
-            V4ExportPass(outgoing, build.drafts.map { V4DigestedItem(it.key, V4LocalDigest.of(it), deleted = it.deleted) })
+            val exportMs = (System.nanoTime() - exportStart) / 1_000_000
+            val digestStart = System.nanoTime()
+            val digests = build.drafts.map { V4DigestedItem(it.key, V4LocalDigest.of(it), deleted = it.deleted) }
+            val digestMs = (System.nanoTime() - digestStart) / 1_000_000
+            logger.i {
+                "v4 comic export: build ${buildMs} ms, stamp+retract ${exportMs} ms, digest ${digestMs} ms, " +
+                    "outgoing=${outgoing.size}, digests=${digests.size}"
+            }
+            V4ExportPass(outgoing, digests)
         }
 
     /**
@@ -109,7 +152,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
     ): List<V4OutgoingItem> {
         val exported = build.drafts.stamp(clock)
         retractVanishedRelations(
-            store = SqlDelightV4SyncStore(this),
+            store = SqlDelightV4SyncStore(this, driver = handler.driver),
             serverId = serverId,
             profileId = profileId,
             clock = clock,
@@ -142,9 +185,43 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         if (comics.isEmpty()) return emptyList()
         return handler.await(inTransaction = true) {
             val scope = affectedScope(serverId, profileId, comics)
+            val workCascades = comics.asSequence()
+                .filter { it.entityType == WORK }
+                .filter { it.deleted || (it.payload as? JsonObject)?.bool("favorite") == false }
+                .mapTo(mutableSetOf()) { it.entityKey }
+            val categoryKeys = comics.filter { it.entityType == CATEGORY }.mapTo(mutableSetOf()) { it.entityKey }
+            val exactKeys = comics.mapTo(mutableSetOf()) {
+                V4DigestKey(it.domain, it.entityType, it.entityKey)
+            }
+            fun isAffected(key: V4DigestKey): Boolean = when {
+                key in exactKeys -> true
+                categoryKeys.isNotEmpty() && key.entityType == ASSIGNMENT &&
+                    scope.workKeys.any { key.entityKey.startsWith("$it|") } -> true
+                workCascades.any { key.entityKey == it || key.entityKey.startsWith("$it|") } -> true
+                categoryKeys.isNotEmpty() && key.entityType == ASSIGNMENT ->
+                    key.entityKey.substringAfterLast('|') in categoryKeys
+                else -> false
+            }
             val live = buildComicDrafts(scope).drafts
+                .filter { isAffected(it.key) }
                 .associate { it.key to V4DigestedItem(it.key, V4LocalDigest.of(it), deleted = it.deleted) }
-            val absent = storedLiveKeys(serverId, profileId, scope)
+            val storedKeys = if (workCascades.isNotEmpty() || categoryKeys.isNotEmpty()) {
+                storedLiveKeys(serverId, profileId, scope).toMutableSet().apply {
+                    for (key in exactKeys) {
+                        val row = v4_syncQueries.selectV4LocalDigestExact(
+                            serverId, profileId, key.domain, key.entityType, key.entityKey,
+                        ).executeAsOneOrNull()
+                        if (row != null && row.deleted == 0L) add(key)
+                    }
+                }
+            } else {
+                exactKeys.mapNotNullTo(mutableSetOf()) { key ->
+                    v4_syncQueries.selectV4LocalDigestExact(
+                        serverId, profileId, key.domain, key.entityType, key.entityKey,
+                    ).executeAsOneOrNull()?.takeIf { it.deleted == 0L }?.let { key }
+                }
+            }
+            val absent = storedKeys
                 .filter { it !in live }
                 .map { V4DigestedItem(it, digest = "", deleted = true) }
             live.values.toList() + absent
@@ -178,16 +255,25 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
     /** Live stored digest keys inside [scope], so the caller can tombstone the ones that no longer build. */
     private fun Database.storedLiveKeys(serverId: String, profileId: String, scope: ComicScope): Set<V4DigestKey> {
         val keys = HashSet<V4DigestKey>()
+        fun exact(type: String, key: String) {
+            val digest = v4_syncQueries.selectV4LocalDigestExact(serverId, profileId, COMICS, type, key)
+                .executeAsOneOrNull()
+            if (digest != null && digest.deleted == 0L) keys += V4DigestKey(COMICS, type, key)
+        }
         for (workKey in scope.workKeys) {
-            val prefix = "$workKey|"
-            for (row in v4_syncQueries.selectV4LocalDigestsForWork(
-                serverId = serverId,
-                profileId = profileId,
-                domain = COMICS,
-                workKey = workKey,
-                prefix = prefix,
-            ).executeAsList()) {
-                keys += V4DigestKey(COMICS, row.entity_type, row.entity_key)
+            exact(WORK, workKey)
+            exact(HISTORY, workKey)
+            for (type in listOf(CHAPTER, ASSIGNMENT, TRACKING)) {
+                for (row in v4_syncQueries.selectV4LocalDigestsInKeyRange(
+                    serverId = serverId,
+                    profileId = profileId,
+                    domain = COMICS,
+                    entityType = type,
+                    fromKey = "$workKey|",
+                    toKey = "$workKey}",
+                ).executeAsList()) {
+                    if (row.deleted == 0L) keys += V4DigestKey(COMICS, row.entity_type, row.entity_key)
+                }
             }
         }
         if (scope.categoryKeys.isNotEmpty()) {
@@ -216,6 +302,19 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         val categoryKeys: Set<String>,
     )
 
+    private fun Database.loadFavoriteChaptersPaged(pageSize: Long = 2_000L): List<Chapters> {
+        val result = ArrayList<Chapters>()
+        var afterId = Long.MIN_VALUE
+        while (true) {
+            val page = v4_syncQueries.selectV4FavoriteChaptersPage(afterId = afterId, limit = pageSize).executeAsList()
+            if (page.isEmpty()) break
+            result.addAll(page)
+            if (page.size < pageSize) break
+            afterId = page.last()._id
+        }
+        return result
+    }
+
     /**
      * Pure read of the local comics library, or of the part [scope] names (null = whole library).
      * Stamps no clocks and enqueues nothing.
@@ -227,7 +326,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         val works = if (scope == null) favorites else favorites.filter { workKeys.getValue(it._id) in scope.workKeys }
         val workIds = if (scope == null) null else works.map { it._id }
         val chapterRows = if (workIds == null) {
-            v4_syncQueries.selectV4FavoriteChapters().executeAsList()
+            loadFavoriteChaptersPaged()
         } else {
             workIds.flatMap { v4_syncQueries.selectV4FavoriteChaptersForManga(it).executeAsList() }
         }
@@ -256,32 +355,33 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
 
         val drafts = buildList<V4ItemDraft> {
             fun emit(type: String, key: String, payload: JsonObject) {
-                add(V4ItemDraft(domain = COMICS, entityType = type, entityKey = key, payload = payload))
+                add(comicDraft(type, key, payload))
             }
 
             for (work in works) {
+                val syncedMetadata = work.memo
                 emit(WORK, workKeys.getValue(work._id), buildJsonObject {
-                    put("sourceId", work.source.toString())
-                    put("url", work.url)
-                    put("title", work.title)
-                    put("favorite", work.favorite)
-                    put("artist", work.artist)
-                    put("author", work.author)
-                    put("description", work.description)
-                    put("genre", work.genre)
-                    put("status", work.status)
-                    put("thumbnailUrl", work.thumbnail_url)
-                    put("initialized", work.initialized)
-                    put("dateAdded", work.date_added)
+                    put("artist", syncedMetadata.v4SyncedText("artist", work.artist))
+                    put("author", syncedMetadata.v4SyncedText("author", work.author))
                     put("chapterFlags", work.chapter_flags)
+                    put("dateAdded", work.date_added)
+                    put("description", syncedMetadata.v4SyncedText("description", work.description))
+                    put("favorite", work.favorite)
+                    put("genre", syncedMetadata.v4SyncedText("genre", work.genre))
+                    put("initialized", syncedMetadata.v4SyncedBoolean("initialized", work.initialized))
+                    put("sourceId", work.source.toString())
+                    put("status", syncedMetadata.v4SyncedLong("status", work.status))
+                    put("thumbnailUrl", syncedMetadata.v4SyncedText("thumbnailUrl", work.thumbnail_url))
+                    put("title", work.title)
+                    put("url", work.url)
                     put("viewerFlags", work.viewer)
                 })
             }
             for (category in categories.filter { scope == null || categoryKey(it.name) in scope.categoryKeys }) {
                 emit(CATEGORY, categoryKeys.getValue(category._id), buildJsonObject {
+                    put("flags", category.flags)
                     put("name", category.name)
                     put("order", category.sort)
-                    put("flags", category.flags)
                 })
             }
             val portableChapters = linkedMapOf<String, Chapters>()
@@ -303,17 +403,17 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             }
             for ((key, chapter) in portableChapters) {
                 emit(CHAPTER, key, buildJsonObject {
-                    put("workKey", workKeys.getValue(chapter.manga_id))
-                    put("url", chapter.url)
-                    put("name", chapter.name)
-                    put("scanlator", chapter.scanlator)
-                    put("isRead", chapter.read)
-                    put("isBookmarked", chapter.bookmark)
-                    put("lastPageRead", chapter.last_page_read)
                     put("chapterNumber", chapter.chapter_number)
-                    put("sourceOrder", chapter.source_order)
                     put("dateFetch", chapter.date_fetch)
                     put("dateUpload", chapter.date_upload)
+                    put("isBookmarked", chapter.bookmark)
+                    put("isRead", chapter.read)
+                    put("lastPageRead", chapter.last_page_read)
+                    put("name", chapter.name)
+                    put("scanlator", chapter.scanlator)
+                    put("sourceOrder", chapter.source_order)
+                    put("url", chapter.url)
+                    put("workKey", workKeys.getValue(chapter.manga_id))
                 })
             }
             for (assignment in assignmentRows) {
@@ -321,8 +421,8 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 val categoryKey = categoryKeys[assignment.category_id] ?: continue
                 assignmentWorks["$workKey|$categoryKey"] = assignment.manga_id
                 emit(ASSIGNMENT, "$workKey|$categoryKey", buildJsonObject {
-                    put("workKey", workKey)
                     put("categoryKey", categoryKey)
+                    put("workKey", workKey)
                 })
             }
             val latestByWork = historyRows
@@ -332,26 +432,26 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             for (history in latestByWork) {
                 val workKey = chaptersToWorks.getValue(history.history_chapter_id)
                 emit(HISTORY, workKey, buildJsonObject {
-                    put("workKey", workKey)
                     put("chapterKey", chapterKeys.getValue(history.history_chapter_id))
                     put("lastReadAtMs", history.history_last_read)
+                    put("workKey", workKey)
                 })
             }
             for (track in trackRows) {
                 val workKey = workKeys[track.manga_id] ?: continue
                 emit(TRACKING, "$workKey|${track.sync_id}", buildJsonObject {
-                    put("workKey", workKey)
-                    put("trackerId", track.sync_id)
-                    put("remoteId", track.remote_id)
-                    put("libraryId", track.library_id)
-                    put("title", track.title)
-                    put("lastChapterRead", track.last_chapter_read)
-                    put("totalChapters", track.total_chapters)
-                    put("status", track.status)
-                    put("score", track.score)
-                    put("remoteUrl", track.remote_url)
-                    put("startDate", track.start_date)
                     put("finishDate", track.finish_date)
+                    put("lastChapterRead", track.last_chapter_read)
+                    put("libraryId", track.library_id)
+                    put("remoteId", track.remote_id)
+                    put("remoteUrl", track.remote_url)
+                    put("score", track.score)
+                    put("startDate", track.start_date)
+                    put("status", track.status)
+                    put("title", track.title)
+                    put("totalChapters", track.total_chapters)
+                    put("trackerId", track.sync_id)
+                    put("workKey", workKey)
                 })
             }
         }
@@ -407,6 +507,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         val rows = all.filter { it.deleted == 0L }
         val known = rows.associateBy { it.entity_type to it.entity_key }
         val retracted = all.filter { it.deleted != 0L }.mapTo(mutableSetOf()) { it.entity_type to it.entity_key }
+        val entityMapUpserts = linkedMapOf<Pair<String, String>, V4EntityMapUpsert>()
         // Remember what this device exported. The zero clock never outranks a remote record.
         fun remember(type: String, key: String, localId: Long) {
             val current = known[type to key]
@@ -414,7 +515,14 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             // A work added back after its removal synced must outrank that removal's echo,
             // which would otherwise take it out of the library again.
             val hlc = if (type == WORK && (type to key) in retracted) exportedWorks[key] ?: EXPORTED else EXPORTED
-            store.upsertEntityMap(serverId, profileId, COMICS, type, key, localId.toString(), hlc, deleted = false)
+            entityMapUpserts[type to key] = V4EntityMapUpsert(
+                domain = COMICS,
+                entityType = type,
+                entityKey = key,
+                localId = localId.toString(),
+                hlc = hlc,
+                deleted = false,
+            )
         }
         libraryWorks.forEach { (key, id) -> if (scopeWorks == null || key in scopeWorks) remember(WORK, key, id) }
         if (scopeWorks == null) categoryIds.forEach { (key, id) -> remember(CATEGORY, key, id) }
@@ -448,44 +556,80 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             // The desktop finds the folder to delete by this name.
             val payload = if (row.entity_type == CATEGORY) buildJsonObject { put("name", key) } else JsonObject(emptyMap())
             store.enqueueOutbox(serverId, profileId, COMICS, row.entity_type, key, deleted = true, hlc = hlc, payload = payload)
-            store.upsertEntityMap(serverId, profileId, COMICS, row.entity_type, key, row.local_id, hlc, deleted = true)
+            entityMapUpserts[row.entity_type to key] = V4EntityMapUpsert(
+                domain = COMICS,
+                entityType = row.entity_type,
+                entityKey = key,
+                localId = row.local_id,
+                hlc = hlc,
+                deleted = true,
+            )
         }
+        store.upsertEntityMaps(serverId, profileId, entityMapUpserts.values.toList())
     }
 
     override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) {
-        val comics = records.filter { it.domain == COMICS }
-        if (comics.isEmpty()) return
-        handler.await(inTransaction = true) {
-            val projection = Projection(this, serverId, profileId, preload = comics.size >= 500)
-            // Materialize dependencies before applying their relations. Within a type the
-            // server order matters, including when a merge keeps the same outer HLC.
-            for (record in comics.sortedWith(compareBy({ dependencyOrder(it.entityType) }, { it.serverSeq }))) {
-                projection.apply(record)
+        remoteApplySession(serverId, profileId).apply(records)
+    }
+
+    override fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession =
+        object : V4RemoteApplySession {
+            private var projection: Projection? = null
+
+            override suspend fun directDigestCandidates(records: List<V4WireRecord>): Set<V4DigestKey> {
+                if (records.none { it.domain == COMICS }) return emptySet()
+                return handler.await(inTransaction = true) {
+                    val active = projection ?: Projection(this, serverId, profileId, handler.driver).also { projection = it }
+                    active.directDigestCandidates(records)
+                }
+            }
+
+            override suspend fun apply(records: List<V4WireRecord>): List<V4DigestedItem> {
+                if (records.none { it.domain == COMICS }) return emptyList()
+                return handler.await(inTransaction = true) {
+                    val active = projection ?: Projection(this, serverId, profileId, handler.driver).also { projection = it }
+                    active.applyPage(records)
+                }
             }
         }
-    }
 
     private class Projection(
         private val database: Database,
         private val serverId: String,
         private val profileId: String,
-        private val preload: Boolean,
+        private val driver: SqlDriver,
     ) {
-        private val store = SqlDelightV4SyncStore(database)
+        private val store = SqlDelightV4SyncStore(database, driver = driver)
         private val bindings = mutableMapOf<Pair<String, String>, Binding?>()
-
-        init {
-            if (preload) {
-                database.v4_syncQueries.selectV4DomainEntityMap(serverId, profileId, COMICS).executeAsList()
-                    .associateTo(bindings) { (it.entity_type to it.entity_key) to it.toBinding() }
-            }
-        }
+        private val priorDigestKeys = mutableSetOf<V4DigestKey>()
+        private val workBindings = mutableMapOf<String, Binding?>()
+        private val categoryBindings = mutableMapOf<String, Binding?>()
+        private var preparedRecords: List<V4WireRecord>? = null
+        private var preparedDirectDigestCandidates = emptySet<V4DigestKey>()
 
         private fun binding(type: String, key: String): Binding? {
             val identity = type to key
-            if (preload || identity in bindings) return bindings[identity]
-            return database.v4_syncQueries.selectV4EntityMapByKey(serverId, profileId, type, key)
-                .executeAsOneOrNull()?.toBinding().also { bindings[identity] = it }
+            if (bindings.containsKey(identity)) return bindings[identity]
+            val persistent = persistentBindings(type)
+            if (persistent != null && persistent.containsKey(key)) {
+                return persistent[key].also { bindings[identity] = it }
+            }
+            val loaded = database.v4_syncQueries.selectV4EntityMapByKey(serverId, profileId, type, key)
+                .executeAsOneOrNull()?.toBinding()
+            bindings[identity] = loaded
+            persistent?.set(key, loaded)
+            return loaded
+        }
+
+        private fun persistentBindings(type: String): MutableMap<String, Binding?>? = when (type) {
+            WORK -> workBindings
+            CATEGORY -> categoryBindings
+            else -> null
+        }
+
+        private fun cacheBinding(type: String, key: String, binding: Binding?) {
+            bindings[type to key] = binding
+            persistentBindings(type)?.set(key, binding)
         }
         private val works by lazy {
             database.v4_syncQueries.selectV4ComicWorks(favoritesOnly = 0).executeAsList()
@@ -497,13 +641,170 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 .filterNot { it._id == 0L || isReservedCategory(it.name) }
                 .associateTo(mutableMapOf()) { categoryKey(it.name) to it._id }
         }
-        private val chaptersByWork = mutableMapOf<Long, MutableMap<String, Chapters>>()
+        private val chaptersByWork = mutableMapOf<Long, MutableMap<String, Long>>()
+        private val worksWithoutDbChapters = mutableSetOf<Long>()
+        private val freshlyInsertedFavoriteWorkIds = mutableSetOf<Long>()
+        private val pendingChapterInserts = mutableListOf<PendingChapterInsert>()
+        private val pendingChapterKeys = mutableSetOf<String>()
+        private val pendingChapterUrls = mutableSetOf<Pair<String, String>>()
+        private val pendingEntityMapUpserts = linkedMapOf<Pair<String, String>, V4EntityMapUpsert>()
 
-        fun apply(record: V4WireRecord) {
-            val identity = record.entityType to record.entityKey
+        private data class PendingChapterInsert(
+            val record: V4WireRecord,
+            val payload: JsonObject,
+            val workId: Long,
+            val workKey: String,
+            val url: String,
+        )
+
+        private fun prepareBindings(records: List<V4WireRecord>) {
+            bindings.clear()
+            priorDigestKeys.clear()
+            val comics = records.filter { it.domain == COMICS }
+            for (type in comics.asSequence().map { it.entityType }.distinct()) {
+                val keys = comics.asSequence().filter { it.entityType == type }.map { it.entityKey }.distinct().toList()
+                for (batch in keys.chunked(400)) {
+                    val pendingKeys = ArrayList<String>(batch.size)
+                    val persistent = persistentBindings(type)
+                    for (key in batch) {
+                        if (persistent != null && persistent.containsKey(key)) {
+                            bindings[type to key] = persistent[key]
+                        } else {
+                            // A null entry records a known-absent key for this page.
+                            bindings[type to key] = null
+                            pendingKeys += key
+                        }
+                    }
+                    if (pendingKeys.isNotEmpty()) {
+                        database.v4_syncQueries.selectV4EntityMapByKeys(
+                            serverId = serverId,
+                            profileId = profileId,
+                            entityType = type,
+                            entityKeys = pendingKeys,
+                        ).executeAsList().forEach { row ->
+                            cacheBinding(type, row.entity_key, row.toBinding())
+                        }
+                    }
+                    database.v4_syncQueries.selectV4LocalDigestsForKeys(
+                        serverId = serverId,
+                        profileId = profileId,
+                        domain = COMICS,
+                        entityType = type,
+                        entityKeys = batch,
+                    ).executeAsList().forEach { row ->
+                        priorDigestKeys += V4DigestKey(COMICS, type, row.entity_key)
+                    }
+                }
+            }
+        }
+
+        fun directDigestCandidates(records: List<V4WireRecord>): Set<V4DigestKey> {
+            if (preparedRecords === records) return preparedDirectDigestCandidates
+            prepareBindings(records)
+            val comics = records.filter { it.domain == COMICS }
+            val plannedFreshWorkKeys = comics.asSequence()
+                .filter { it.entityType == WORK && !it.deleted }
+                .filter { record ->
+                    val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
+                    binding(WORK, record.entityKey) == null && hasNoPriorDigest(record) &&
+                        payload.bool("favorite") != false && works[record.entityKey] == null
+                }
+                .mapTo(mutableSetOf()) { it.entityKey }
+            val plannedCategories = comics.asSequence()
+                .filter { it.entityType == CATEGORY && !it.deleted }
+                .filter { record ->
+                    val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
+                    binding(CATEGORY, record.entityKey) == null && hasNoPriorDigest(record) &&
+                        !isReservedCategory(record.entityKey) && categories[record.entityKey] == null &&
+                        payload.text("name")?.let(::isReservedCategory) != true
+                }
+                .mapTo(mutableSetOf()) { it.entityKey }
+            val chapterKeys = comics.asSequence().filter { it.entityType == CHAPTER && !it.deleted }
+                .mapTo(mutableSetOf()) { it.entityKey }
+            val duplicateKeys = comics.asSequence()
+                .groupingBy { V4DigestKey(it.domain, it.entityType, it.entityKey) }
+                .eachCount()
+                .filterValues { it > 1 }
+                .keys
+            val candidates = comics.filter { record ->
+                val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
+                V4DigestKey(record.domain, record.entityType, record.entityKey) !in duplicateKeys &&
+                    binding(record.entityType, record.entityKey) == null && hasNoPriorDigest(record) &&
+                    canDigestDirectly(record, payload, plannedFreshWorkKeys, plannedCategories, chapterKeys)
+            }.mapTo(mutableSetOf()) { V4DigestKey(it.domain, it.entityType, it.entityKey) }
+            preparedRecords = records
+            preparedDirectDigestCandidates = candidates
+            return preparedDirectDigestCandidates
+        }
+
+        fun applyPage(records: List<V4WireRecord>): List<V4DigestedItem> {
+            val comics = records.filter { it.domain == COMICS }
+            if (preparedRecords !== records) {
+                prepareBindings(records)
+                preparedRecords = records
+                preparedDirectDigestCandidates = emptySet()
+            }
+            val directDigests = ArrayList<V4DigestedItem>()
+            try {
+                // Materialize dependencies before applying their relations. Within a type the
+                // server order matters, including when a merge keeps the same outer HLC.
+                for (record in comics.sortedWith(compareBy({ dependencyOrder(it.entityType) }, { it.serverSeq }))) {
+                    val duplicatePendingChapter = if (record.entityType == CHAPTER) {
+                        val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
+                        val workKey = payload.text("workKey") ?: record.entityKey.substringBeforeLast('|')
+                        val url = chapterUrl(record)
+                        record.entityKey in pendingChapterKeys ||
+                            (url != null && (workKey to url) in pendingChapterUrls)
+                    } else {
+                        false
+                    }
+                    if (record.entityType != CHAPTER || duplicatePendingChapter) {
+                        flushPendingChapterInserts()
+                    }
+                    if (record.entityType == CHAPTER) {
+                        val pending = freshChapterInsert(record)
+                        if (pending != null) {
+                            pendingChapterInserts += pending
+                            pendingChapterKeys += pending.record.entityKey
+                            pendingChapterUrls += pending.workKey to pending.url
+                            cacheBinding(CHAPTER, record.entityKey, Binding(null, record.hlc, deleted = false))
+                            queueEntityMap(record, localId = null)
+                            val key = V4DigestKey(record.domain, record.entityType, record.entityKey)
+                            if (key in preparedDirectDigestCandidates) {
+                                directDigest(record, pending.payload)?.let(directDigests::add)
+                            }
+                            continue
+                        }
+                        flushPendingChapterInserts()
+                    }
+                    apply(record)?.let(directDigests::add)
+                }
+                flushPendingChapterInserts()
+                flushEntityMapUpserts()
+            } finally {
+                // A fresh work may span snapshot pages. Once its first chapter is committed,
+                // later lookups must consult SQLite instead of treating it as chapterless.
+                worksWithoutDbChapters.removeAll(chaptersByWork.filterValues { it.isNotEmpty() }.keys)
+                bindings.clear()
+                priorDigestKeys.clear()
+                chaptersByWork.clear()
+                pendingChapterInserts.clear()
+                pendingChapterKeys.clear()
+                pendingChapterUrls.clear()
+                pendingEntityMapUpserts.clear()
+                preparedRecords = null
+                preparedDirectDigestCandidates = emptySet()
+            }
+            return directDigests
+        }
+
+        private fun apply(record: V4WireRecord): V4DigestedItem? {
             val previous = binding(record.entityType, record.entityKey)
-            if (previous != null && record.hlc < previous.hlc) return
+            if (previous != null && record.hlc < previous.hlc) return null
             val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
+            val directKey = V4DigestKey(record.domain, record.entityType, record.entityKey)
+            val direct = previous == null && !record.deleted && hasNoPriorDigest(record) &&
+                if (preparedRecords != null) directKey in preparedDirectDigestCandidates else canDigestDirectly(record, payload)
             val localId = when (record.entityType) {
                 WORK -> applyWork(record, payload, previous?.localId, wasBound = previous != null && !previous.deleted)
                 CATEGORY -> applyCategory(record, payload)
@@ -513,8 +814,202 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 TRACKING -> applyTracking(record, payload)
                 else -> error("Unsupported V4 comics record type ${record.entityType}")
             } ?: previous?.localId
-            store.upsertEntityMap(serverId, profileId, COMICS, record.entityType, record.entityKey, localId?.toString(), record.hlc, record.deleted)
-            bindings[identity] = Binding(localId, record.hlc, record.deleted)
+            queueEntityMap(record, localId)
+            cacheBinding(record.entityType, record.entityKey, Binding(localId, record.hlc, record.deleted))
+            if (direct) return directDigest(record, payload)
+            return null
+        }
+
+        private fun queueEntityMap(record: V4WireRecord, localId: Long?) {
+            pendingEntityMapUpserts[record.entityType to record.entityKey] = V4EntityMapUpsert(
+                domain = record.domain,
+                entityType = record.entityType,
+                entityKey = record.entityKey,
+                localId = localId?.toString(),
+                hlc = record.hlc,
+                deleted = record.deleted,
+            )
+        }
+
+        private fun flushEntityMapUpserts() {
+            if (pendingEntityMapUpserts.isEmpty()) return
+            store.upsertEntityMaps(serverId, profileId, pendingEntityMapUpserts.values.toList())
+            pendingEntityMapUpserts.clear()
+        }
+
+        private fun chapterUrl(record: V4WireRecord): String? {
+            val payload = record.payload as? JsonObject ?: return null
+            return payload.text("url") ?: payload.text("chapterUrl")
+        }
+
+        private fun freshChapterInsert(record: V4WireRecord): PendingChapterInsert? {
+            if (record.deleted || binding(CHAPTER, record.entityKey) != null) return null
+            val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
+            val workKey = payload.text("workKey") ?: record.entityKey.substringBeforeLast('|')
+            val workId = workIdFor(workKey)
+            if (workId == null) return null
+            val url = payload.text("url") ?: payload.text("chapterUrl") ?: return null
+            require(V4PortableUrl.canonicalChapterKey(workKey, url) == record.entityKey)
+            val canonicalKey = V4PortableUrl.canonicalChapterKey(workKey, url)
+            if (chaptersFor(workId, workKey)[canonicalKey] != null) return null
+            return PendingChapterInsert(record, payload, workId, workKey, url)
+        }
+
+        private fun workIdFor(workKey: String): Long? = workId(workKey)
+
+        private fun flushPendingChapterInserts() {
+            if (pendingChapterInserts.isEmpty()) return
+            val maxIdBefore = database.v4_syncQueries.selectV4MaxChapterId().executeAsOne()
+            pendingChapterInserts.asSequence().chunked(CHAPTER_INSERT_ROWS).forEach { chunk ->
+                val sql = buildString {
+                    append("INSERT INTO chapters(")
+                    append("manga_id, url, name, scanlator, read, bookmark, last_page_read, pages_left, ")
+                    append("chapter_number, source_order, date_fetch, date_upload, memo) VALUES ")
+                    appendSqlValues(chunk.size, CHAPTER_INSERT_COLUMNS)
+                }
+                driver.execute(null, sql, chunk.size * CHAPTER_INSERT_COLUMNS) {
+                    chunk.forEachIndexed { index, pending ->
+                        val payload = pending.payload
+                        val at = index * CHAPTER_INSERT_COLUMNS
+                        bindLong(at, pending.workId)
+                        bindString(at + 1, pending.url)
+                        bindString(at + 2, payload.text("name") ?: pending.url)
+                        bindString(at + 3, payload.text("scanlator"))
+                        bindLong(at + 4, if (payload.bool("isRead") == true) 1L else 0L)
+                        bindLong(at + 5, if (payload.bool("isBookmarked") == true) 1L else 0L)
+                        bindLong(at + 6, payload.long("lastPageRead") ?: 0L)
+                        bindLong(at + 7, 0L)
+                        bindDouble(at + 8, payload.number("chapterNumber") ?: -1.0)
+                        bindLong(at + 9, payload.long("sourceOrder") ?: 0L)
+                        bindLong(at + 10, payload.long("dateFetch") ?: 0L)
+                        bindLong(at + 11, payload.long("dateUpload") ?: 0L)
+                        bindBytes(at + 12, EMPTY_CHAPTER_MEMO)
+                    }
+                }
+            }
+            val inserted = database.v4_syncQueries.selectV4ChaptersAfterId(maxIdBefore).executeAsList()
+            check(inserted.size == pendingChapterInserts.size) {
+                "Expected ${pendingChapterInserts.size} inserted comics chapters, found ${inserted.size}"
+            }
+            pendingChapterInserts.zip(inserted).forEach { (pending, row) ->
+                check(row.manga_id == pending.workId && row.url == pending.url) {
+                    "SQLite chapter insert order did not match the streamed batch"
+                }
+                chaptersByWork.getOrPut(pending.workId) { mutableMapOf() }[pending.record.entityKey] = row._id
+                cacheBinding(CHAPTER, pending.record.entityKey, Binding(row._id, pending.record.hlc, deleted = false))
+                queueEntityMap(pending.record, row._id)
+            }
+            driver.notifyListeners("chapters")
+            pendingChapterInserts.clear()
+            pendingChapterKeys.clear()
+            pendingChapterUrls.clear()
+        }
+
+        private fun hasNoPriorDigest(record: V4WireRecord): Boolean =
+            V4DigestKey(record.domain, record.entityType, record.entityKey) !in priorDigestKeys
+
+        private fun canDigestDirectly(
+            record: V4WireRecord,
+            payload: JsonObject,
+            plannedFreshWorkKeys: Set<String> = emptySet(),
+            plannedCategoryKeys: Set<String> = emptySet(),
+            plannedChapterKeys: Set<String> = emptySet(),
+        ): Boolean = when (record.entityType) {
+            WORK -> payload.bool("favorite") != false && works[record.entityKey] == null
+            CATEGORY -> !isReservedCategory(record.entityKey) &&
+                payload.text("name")?.let(::isReservedCategory) != true && categories[record.entityKey] == null
+            CHAPTER -> {
+                val workKey = payload.text("workKey") ?: record.entityKey.substringBeforeLast('|')
+                workKey in plannedFreshWorkKeys || workId(workKey) in freshlyInsertedFavoriteWorkIds
+            }
+            ASSIGNMENT -> {
+                val workKey = payload.text("workKey") ?: record.entityKey.substringBeforeLast('|')
+                val categoryKey = payload.text("categoryKey") ?: record.entityKey.substringAfterLast('|')
+                (workKey in plannedFreshWorkKeys || workId(workKey) in freshlyInsertedFavoriteWorkIds) &&
+                    !isReservedCategory(categoryKey) &&
+                    (categoryKey in plannedCategoryKeys || categories[categoryKey] != null)
+            }
+            HISTORY -> {
+                val chapterKey = payload.text("chapterKey")
+                (record.entityKey in plannedFreshWorkKeys || workId(record.entityKey) in freshlyInsertedFavoriteWorkIds) &&
+                    chapterKey != null && (chapterKey in plannedChapterKeys || binding(CHAPTER, chapterKey)?.deleted == false)
+            }
+            TRACKING -> {
+                val workKey = payload.text("workKey") ?: record.entityKey.substringBeforeLast('|')
+                workKey in plannedFreshWorkKeys || workId(workKey) in freshlyInsertedFavoriteWorkIds
+            }
+            else -> false
+        }
+
+        private fun directDigest(record: V4WireRecord, payload: JsonObject): V4DigestedItem? {
+            val draft = when (record.entityType) {
+                WORK -> {
+                    val url = payload.text("url") ?: payload.text("workUrl") ?: return null
+                    workDraft(record.entityKey, buildJsonObject {
+                        put("artist", payload.text("artist"))
+                        put("author", payload.text("author"))
+                        put("chapterFlags", payload.long("chapterFlags") ?: 0L)
+                        put("dateAdded", payload.long("dateAdded"))
+                        put("description", payload.text("description"))
+                        put("favorite", payload.bool("favorite") ?: true)
+                        put("genre", payload.text("genre"))
+                        put("initialized", payload.bool("initialized") ?: false)
+                        put("sourceId", checkNotNull(payload.long("sourceId")).toString())
+                        put("status", payload.long("status") ?: 0L)
+                        put("thumbnailUrl", payload.text("thumbnailUrl"))
+                        put("title", payload.text("title") ?: url)
+                        put("url", url)
+                        put("viewerFlags", payload.long("viewerFlags") ?: 0L)
+                    })
+                }
+                CATEGORY -> categoryDraft(record.entityKey, buildJsonObject {
+                    put("flags", payload.long("flags") ?: 0L)
+                    put("name", payload.text("name"))
+                    put("order", payload.long("order") ?: 0L)
+                })
+                CHAPTER -> {
+                    val workKey = payload.text("workKey") ?: record.entityKey.substringBeforeLast('|')
+                    val url = payload.text("url") ?: payload.text("chapterUrl") ?: return null
+                    chapterDraft(record.entityKey, buildJsonObject {
+                        put("chapterNumber", payload.number("chapterNumber") ?: -1.0)
+                        put("dateFetch", payload.long("dateFetch") ?: 0L)
+                        put("dateUpload", payload.long("dateUpload") ?: 0L)
+                        put("isBookmarked", payload.bool("isBookmarked") ?: false)
+                        put("isRead", payload.bool("isRead") ?: false)
+                        put("lastPageRead", payload.long("lastPageRead") ?: 0L)
+                        put("name", payload.text("name") ?: url)
+                        put("scanlator", payload.text("scanlator"))
+                        put("sourceOrder", payload.long("sourceOrder") ?: 0L)
+                        put("url", url)
+                        put("workKey", workKey)
+                    })
+                }
+                ASSIGNMENT -> assignmentDraft(record.entityKey, buildJsonObject {
+                    put("categoryKey", payload.text("categoryKey") ?: record.entityKey.substringAfterLast('|'))
+                    put("workKey", payload.text("workKey") ?: record.entityKey.substringBeforeLast('|'))
+                })
+                HISTORY -> historyDraft(record.entityKey, buildJsonObject {
+                    put("chapterKey", payload.text("chapterKey"))
+                    put("lastReadAtMs", payload.long("lastReadAtMs"))
+                    put("workKey", record.entityKey)
+                })
+                TRACKING -> trackingDraft(record.entityKey, buildJsonObject {
+                    put("finishDate", payload.long("finishDate") ?: 0L)
+                    put("lastChapterRead", payload.number("lastChapterRead") ?: 0.0)
+                    put("libraryId", payload.long("libraryId"))
+                    put("remoteId", payload.long("remoteId"))
+                    put("remoteUrl", payload.text("remoteUrl").orEmpty())
+                    put("score", payload.number("score") ?: 0.0)
+                    put("startDate", payload.long("startDate") ?: 0L)
+                    put("status", payload.long("status") ?: 0L)
+                    put("title", payload.text("title").orEmpty())
+                    put("totalChapters", payload.long("totalChapters") ?: 0L)
+                    put("trackerId", payload.long("trackerId") ?: record.entityKey.substringAfterLast('|').toLongOrNull())
+                    put("workKey", payload.text("workKey") ?: record.entityKey.substringBeforeLast('|'))
+                })
+                else -> return null
+            }
+            return V4DigestedItem(draft.key, V4LocalDigest.of(draft), deleted = false)
         }
 
         private fun applyWork(record: V4WireRecord, payload: JsonObject, bound: Long?, wasBound: Boolean): Long? {
@@ -523,6 +1018,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             val query = database.mangasQueries
             if (record.deleted) {
                 if (wasBound) current?.let(query::markNotFavorite)
+                current?.let(freshlyInsertedFavoriteWorkIds::remove)
                 return current
             }
             val url = payload.text("url") ?: payload.text("workUrl")
@@ -542,9 +1038,15 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                     dateAdded = payload.long("dateAdded"), filteredScanlators = null, updateStrategy = 0,
                     coverLastModified = 0, nextUpdate = 0, fetchInterval = 0, memo = JsonObject(emptyMap()),
                 )
-                return query.selectLastInsertedRowId().executeAsOne().also { works[key] = it }
+                return query.selectLastInsertedRowId().executeAsOne().also {
+                    works[key] = it
+                    worksWithoutDbChapters += it
+                    if ((payload.bool("favorite") ?: true)) freshlyInsertedFavoriteWorkIds += it
+                }
             }
+            val priorMemo = query.findById(current).executeAsOneOrNull()?.memo
             query.update(
+                memo = priorMemo?.withoutV4HydrationBaseline()?.takeIf { it != priorMemo }?.let(memoColumnAdapter::encode),
                 mangaId = current, source = null, url = null,
                 artist = payload.text("artist"), author = payload.text("author"), description = payload.text("description"),
                 genre = payload.text("genre"), title = payload.text("title"), status = payload.long("status"),
@@ -552,8 +1054,13 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 lastUpdate = null, initialized = payload.bool("initialized"),
                 viewer = payload.long("viewerFlags"), hideTitle = null, chapterFlags = payload.long("chapterFlags"),
                 dateAdded = payload.long("dateAdded"), filteredScanlators = null, updateStrategy = null,
-                coverLastModified = null, nextUpdate = null, fetchInterval = null, memo = null,
+                coverLastModified = null, nextUpdate = null, fetchInterval = null,
             )
+            when (payload.bool("favorite")) {
+                false -> freshlyInsertedFavoriteWorkIds.remove(current)
+                true -> if (current in worksWithoutDbChapters) freshlyInsertedFavoriteWorkIds += current
+                null -> Unit
+            }
             return current
         }
 
@@ -594,7 +1101,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             val boundChapter = bound?.let {
                 query.getChaptersById(it).executeAsOneOrNull()?.takeIf { it.manga_id == workId }
             }
-            val current = boundChapter?._id ?: chaptersFor(workId, workKey)[key]?._id
+            val current = boundChapter?._id ?: chaptersFor(workId, workKey)[key]
             if (record.deleted) {
                 // Leave the local catalog and download intact. Clear portable reader state.
                 current?.let { updateChapter(it, JsonObject(emptyMap()), reset = true) }
@@ -615,7 +1122,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 sourceOrder = payload.long("sourceOrder") ?: 0L, dateFetch = payload.long("dateFetch") ?: 0L,
                 dateUpload = payload.long("dateUpload") ?: 0L, memo = JsonObject(emptyMap()),
             )
-            return query.selectLastInsertedRowId().executeAsOne()
+            return query.selectLastInsertedRowId().executeAsOne().also { chaptersFor(workId, workKey)[key] = it }
         }
 
         private fun updateChapter(id: Long, payload: JsonObject, reset: Boolean) {
@@ -655,7 +1162,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             val chapterKey = payload.text("chapterKey")
             val chapter = chapterKey?.let { key ->
                 binding(CHAPTER, key)?.localId
-                    ?: workId(record.entityKey)?.let { chaptersFor(it, record.entityKey)[key]?._id }
+                    ?: workId(record.entityKey)?.let { chaptersFor(it, record.entityKey)[key] }
             } ?: bound
             if (chapter == null && workWasDeleted(record.entityKey)) return null
             if (record.deleted) {
@@ -709,24 +1216,17 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
 
         private fun workWasDeleted(key: String): Boolean = binding(WORK, key)?.deleted == true
 
-        private fun chaptersFor(workId: Long, workKey: String) = chaptersByWork.getOrPut(workId) {
+        private fun chaptersFor(workId: Long, workKey: String): MutableMap<String, Long> = chaptersByWork.getOrPut(workId) {
+            if (workId in worksWithoutDbChapters) return@getOrPut mutableMapOf()
             database.chaptersQueries.getBackupChaptersByMangaId(workId).executeAsList()
                 .sortedWith(compareBy({ it.read }, { it.bookmark }, { it.last_page_read }, { it._id }))
-                .associateByTo(mutableMapOf()) { V4PortableUrl.canonicalChapterKey(workKey, it.url) }
+                .associateTo(mutableMapOf()) { V4PortableUrl.canonicalChapterKey(workKey, it.url) to it._id }
         }
     }
 
     private data class Binding(val localId: Long?, val hlc: V4Hlc, val deleted: Boolean)
 
     companion object {
-        private const val COMICS = "comics"
-        private const val WORK = "comic.work"
-        private const val CHAPTER = "comic.chapter"
-        private const val CATEGORY = "comic.category"
-        private const val ASSIGNMENT = "comic.category_assignment"
-        private const val HISTORY = "comic.history"
-        private const val TRACKING = "comic.tracking"
-
         private val EXPORTED = V4Hlc(tsMs = 0L, counter = 0L, deviceId = "")
 
         private fun categoryKey(name: String): String = name.trim().lowercase()
@@ -744,5 +1244,13 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         private fun JsonObject.long(key: String) = primitive(key)?.longOrNull
         private fun JsonObject.number(key: String) = primitive(key)?.doubleOrNull?.takeIf(Double::isFinite)
         private fun JsonObject.bool(key: String) = primitive(key)?.booleanOrNull
+    }
+}
+
+private fun StringBuilder.appendSqlValues(rows: Int, columns: Int) {
+    val tuple = (1..columns).joinToString(",", "(", ")") { "?" }
+    repeat(rows) { index ->
+        if (index > 0) append(',')
+        append(tuple)
     }
 }

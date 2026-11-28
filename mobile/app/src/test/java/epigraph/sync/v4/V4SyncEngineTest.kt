@@ -1,9 +1,13 @@
 package epigraph.sync.v4
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -55,6 +59,7 @@ class V4SyncEngineTest {
         }.build()
         val bridge = object : V4DomainBridge {
             override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock) = V4ExportPass(emptyList(), emptyList())
             override suspend fun digestSnapshot(serverId: String, profileId: String) = emptyList<V4DigestedItem>()
             override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) { applied += records }
         }
@@ -134,6 +139,7 @@ class V4SyncEngineTest {
         }.build()
         val bridge = object : V4DomainBridge {
             override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock) = V4ExportPass(emptyList(), emptyList())
             override suspend fun digestSnapshot(serverId: String, profileId: String) = emptyList<V4DigestedItem>()
             override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) = Unit
         }
@@ -176,6 +182,7 @@ class V4SyncEngineTest {
         }.build()
         val bridge = object : V4DomainBridge {
             override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock) = V4ExportPass(emptyList(), emptyList())
             override suspend fun digestSnapshot(serverId: String, profileId: String) = emptyList<V4DigestedItem>()
             override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) { applied += records }
         }
@@ -338,6 +345,119 @@ class V4SyncEngineTest {
         assertEquals(1, result.appliedCount)
         assertEquals(JsonPrimitive(true), (applied.single().payload as kotlinx.serialization.json.JsonObject)["isBookmarked"])
         assertEquals(7L, store.loadState("srv-1", "main").serverSeq)
+    }
+
+    @Test
+    fun `paged changes reuse one apply session and persist the exact digest baseline`() = runTest {
+        val database = createInMemoryDatabase()
+        val store = SqlDelightV4SyncStore(database)
+        val recordCount = 2_001
+        store.saveState(V4SyncCursorState("srv-1", "main", initialSyncCompleted = true))
+        val localDigests = linkedMapOf<V4DigestKey, String>()
+        val directPages = mutableListOf<Int>()
+        val appliedPages = mutableListOf<Int>()
+        var sessionCount = 0
+        var legacyApplyPages = 0
+        var bulkRequests = 0
+
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            when (request.url.encodedPath) {
+                "/v4/changes" -> {
+                    val since = request.url.queryParameter("sinceSeq")!!.toLong().toInt()
+                    val end = minOf(recordCount, since + 2_000)
+                    val pageRecords = (since until end).map { index ->
+                        val seq = index + 1L
+                        V4WireRecord(
+                            serverSeq = seq,
+                            domain = "comics",
+                            entityType = "comic.work",
+                            entityKey = "123:/manga/$seq",
+                            deleted = false,
+                            hlc = V4Hlc(seq, 0, "desktop"),
+                            originDeviceId = "desktop",
+                            payload = Json.parseToJsonElement("""{"title":"Work $seq"}"""),
+                        )
+                    }
+                    val response = V4ChangesResponse(
+                        profileId = "main",
+                        serverSeq = recordCount.toLong(),
+                        minReplayableSeq = 0,
+                        nextSeq = end.toLong(),
+                        hasMore = end < recordCount,
+                        serverTimeMs = 2_000_000L,
+                        changes = pageRecords,
+                    )
+                    jsonResponse(
+                        request,
+                        200,
+                        V4CoreHttpClient.DEFAULT_JSON.encodeToString(V4ChangesResponse.serializer(), response),
+                    )
+                }
+                "/v4/sync/bulk" -> {
+                    bulkRequests++
+                    jsonResponse(request, 200, """{"serverSeq":$recordCount,"serverTimeMs":2000000,"acceptedCount":0,"mergedCount":0,"deduplicatedCount":0,"noopCount":0,"rejected":[]}""")
+                }
+                else -> error("Unexpected call: ${request.url.encodedPath}")
+            }
+        }.build()
+
+        fun applyAndRecord(records: List<V4WireRecord>): List<V4DigestedItem> = records.map { record ->
+            val key = V4DigestKey(record.domain, record.entityType, record.entityKey)
+            val digest = "digest-${record.entityKey}"
+            localDigests[key] = digest
+            V4DigestedItem(key, digest, deleted = false)
+        }
+        val bridge = object : V4DomainBridge {
+            override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun digestSnapshot(serverId: String, profileId: String) =
+                localDigests.map { (key, digest) -> V4DigestedItem(key, digest, deleted = false) }
+            override suspend fun digestAffected(serverId: String, profileId: String, records: List<V4WireRecord>) =
+                records.mapNotNull { record ->
+                    val key = V4DigestKey(record.domain, record.entityType, record.entityKey)
+                    localDigests[key]?.let { V4DigestedItem(key, it, record.deleted) }
+                }
+            override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) {
+                legacyApplyPages++
+                applyAndRecord(records)
+            }
+            override fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession {
+                sessionCount++
+                return object : V4RemoteApplySession {
+                    override suspend fun directDigestCandidates(records: List<V4WireRecord>): Set<V4DigestKey> {
+                        directPages += records.size
+                        return records.mapTo(mutableSetOf()) { V4DigestKey(it.domain, it.entityType, it.entityKey) }
+                    }
+                    override suspend fun apply(records: List<V4WireRecord>): List<V4DigestedItem> {
+                        appliedPages += records.size
+                        return applyAndRecord(records)
+                    }
+                }
+            }
+        }
+        val endpoint = "https://127.0.0.1:4777/".toHttpUrl()
+        val engine = V4SyncEngine(
+            "srv-1", "main", "android-1", store,
+            V4CoreHttpClient(client, endpoint, "0.1.0"),
+            V4SseClient(client, endpoint, "0.1.0"),
+            bridge,
+        )
+
+        val first = engine.syncOnce("tok") as V4SyncRunResult.Synced
+
+        assertEquals(recordCount, first.appliedCount)
+        assertEquals(1, sessionCount)
+        assertEquals(listOf(2_000, 1), directPages)
+        assertEquals(listOf(2_000, 1), appliedPages)
+        assertEquals(0, legacyApplyPages)
+        val expected = bridge.digestSnapshot("srv-1", "main").associate { it.key to it.digest }
+        val actual = store.loadDigests("srv-1", "main").mapValues { it.value.digest }
+        assertEquals(expected, actual)
+
+        val followUp = engine.syncOnce("tok") as V4SyncRunResult.Synced
+        assertEquals(0, followUp.uploadedCount)
+        assertEquals(0, bulkRequests)
+        assertEquals(2, sessionCount)
     }
 
     @Test
@@ -532,6 +652,7 @@ class V4SyncEngineTest {
         }.build()
         val bridge = object : V4DomainBridge {
             override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock) = V4ExportPass(emptyList(), emptyList())
             override suspend fun digestSnapshot(serverId: String, profileId: String) = emptyList<V4DigestedItem>()
             override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) { applyCalls += records }
         }
@@ -647,6 +768,7 @@ class V4SyncEngineTest {
         }.build()
         val bridge = object : V4DomainBridge {
             override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock) = V4ExportPass(emptyList(), emptyList())
             override suspend fun digestSnapshot(serverId: String, profileId: String) = emptyList<V4DigestedItem>()
             override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) { applied += records }
         }
@@ -715,5 +837,139 @@ class V4SyncEngineTest {
             V4SseClient(client, url, "0.1.0"),
             bridge,
         )
+    }
+
+    @Test
+    fun `streaming dependency-ordered snapshot pins asOfSeq, applies per-page, and produces zero spurious diffs on follow-up`() = runTest {
+        val store = SqlDelightV4SyncStore(createInMemoryDatabase())
+        val seenSnapshotUrls = mutableListOf<HttpUrl>()
+        val appliedBatches = mutableListOf<List<String>>()
+        val localState = linkedMapOf<String, String>()
+        val secondPageRequested = CompletableDeferred<Unit>()
+        var digestSnapshotCalls = 0
+        var uploadedFollowUp = 0
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                when (request.url.encodedPath) {
+                    "/v4/capabilities" -> jsonResponse(
+                        request,
+                        200,
+                        """{"protocolVersion":4,"profileId":"main","deviceId":"android-1","serverSeq":42,"minReplayableSeq":0,"serverTimeMs":2000000,"supportsPagedSnapshot":true,"maxSnapshotPageItems":2}""",
+                    )
+                    "/v4/snapshot" -> {
+                        seenSnapshotUrls += request.url
+                        val cursor = request.url.queryParameter("cursor")
+                        val body = when (cursor) {
+                            null -> """{"profileId":"main","serverSeq":42,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":true,"nextCursor":"tier1:1","records":[{"serverSeq":1,"domain":"comics","entityType":"comic.work","entityKey":"src1:/w1","hlc":{"tsMs":100,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"title":"W1"}}]}"""
+                            "tier1:1" -> """{"profileId":"main","serverSeq":43,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":true,"nextCursor":"tier2:2","records":[{"serverSeq":2,"domain":"comics","entityType":"comic.chapter","entityKey":"src1:/w1::c1","hlc":{"tsMs":101,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"name":"Ch1"}}]}""".also { secondPageRequested.complete(Unit) }
+                            "tier2:2" -> """{"profileId":"main","serverSeq":43,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":false,"records":[{"serverSeq":3,"domain":"comics","entityType":"comic.chapter","entityKey":"src1:/w1::c2","hlc":{"tsMs":102,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"name":"Ch2"}}]}"""
+                            else -> error("Unexpected cursor: $cursor")
+                        }
+                        jsonResponse(request, 200, body)
+                    }
+                    "/v4/changes" -> jsonResponse(
+                        request,
+                        200,
+                        """{"protocolVersion":4,"profileId":"main","serverSeq":42,"minReplayableSeq":0,"nextSeq":42,"hasMore":false,"serverTimeMs":2000000,"changes":[]}""",
+                    )
+                    "/v4/sync/bulk" -> {
+                        uploadedFollowUp++
+                        jsonResponse(request, 200, """{"acceptedCount":0,"mergedCount":0,"noopCount":0,"deduplicatedCount":0,"serverSeq":42,"rejected":[]}""")
+                    }
+                    else -> error("Unexpected call: ${request.url.encodedPath}")
+                }
+            }
+            .build()
+
+        val bridge = object : V4DomainBridge {
+            override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock) = V4ExportPass(emptyList(), emptyList())
+            override suspend fun digestSnapshot(serverId: String, profileId: String): List<V4DigestedItem> {
+                digestSnapshotCalls++
+                return localState.map { (k, d) ->
+                    val type = if (k.contains("::")) "comic.chapter" else "comic.work"
+                    V4DigestedItem(V4DigestKey("comics", type, k), digest = d, deleted = false)
+                }
+            }
+            override suspend fun digestAffected(serverId: String, profileId: String, records: List<V4WireRecord>) =
+                records.mapNotNull { r ->
+                    localState[r.entityKey]?.let { d -> V4DigestedItem(V4DigestKey(r.domain, r.entityType, r.entityKey), digest = d, deleted = r.deleted) }
+                }
+            override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) {
+                if (records.any { it.entityType == "comic.work" }) secondPageRequested.await()
+                appliedBatches += records.map { it.entityKey }
+                for (r in records) {
+                    localState[r.entityKey] = "digest-${r.entityKey}"
+                }
+            }
+        }
+
+        val url = "https://127.0.0.1:4777/".toHttpUrl()
+        val engine = V4SyncEngine("srv-1", "main", "android-1", store, V4CoreHttpClient(client, url, "0.1.0"), V4SseClient(client, url, "0.1.0"), bridge)
+
+        val first = engine.syncOnce("tok") as V4SyncRunResult.Synced
+        assertEquals(3, first.appliedCount)
+        assertEquals(listOf(listOf("src1:/w1"), listOf("src1:/w1::c1"), listOf("src1:/w1::c2")), appliedBatches)
+        assertEquals("dependency", seenSnapshotUrls[0].queryParameter("order"))
+        assertEquals(null, seenSnapshotUrls[0].queryParameter("asOfSeq"))
+        assertEquals("42", seenSnapshotUrls[1].queryParameter("asOfSeq"))
+        assertEquals("tier1:1", seenSnapshotUrls[1].queryParameter("cursor"))
+        assertEquals("42", seenSnapshotUrls[2].queryParameter("asOfSeq"), "all pages stay pinned to the first watermark")
+        assertEquals("tier2:2", seenSnapshotUrls[2].queryParameter("cursor"))
+        assertEquals(0, digestSnapshotCalls, "Streaming first sync should not re-scan full library")
+
+        val followUp = engine.syncOnce("tok") as V4SyncRunResult.Synced
+        assertEquals(0, followUp.uploadedCount)
+        assertEquals(0, uploadedFollowUp)
+    }
+
+    @Test
+    fun `streaming snapshot falls back to afterSeq when older Core omits nextCursor`() = runTest {
+        val store = SqlDelightV4SyncStore(createInMemoryDatabase())
+        val seenAfterSeq = mutableListOf<String?>()
+        val appliedBatches = mutableListOf<List<String>>()
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                when (request.url.encodedPath) {
+                    "/v4/capabilities" -> jsonResponse(
+                        request,
+                        200,
+                        """{"protocolVersion":4,"profileId":"main","deviceId":"android-1","serverSeq":10,"minReplayableSeq":0,"serverTimeMs":2000000,"supportsPagedSnapshot":true,"maxSnapshotPageItems":1}""",
+                    )
+                    "/v4/snapshot" -> {
+                        val after = request.url.queryParameter("afterSeq")
+                        seenAfterSeq += after
+                        val body = if (after == null) {
+                            """{"profileId":"main","serverSeq":10,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":true,"nextAfterSeq":5,"records":[{"serverSeq":1,"domain":"comics","entityType":"comic.work","entityKey":"src1:/w1","hlc":{"tsMs":100,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"title":"W1"}}]}"""
+                        } else {
+                            """{"profileId":"main","serverSeq":10,"minReplayableSeq":0,"serverTimeMs":2000000,"recordCount":1,"hasMore":false,"nextAfterSeq":10,"records":[{"serverSeq":2,"domain":"comics","entityType":"comic.work","entityKey":"src1:/w2","hlc":{"tsMs":101,"counter":0,"deviceId":"desk"},"originDeviceId":"desk","deleted":false,"payload":{"title":"W2"}}]}"""
+                        }
+                        jsonResponse(request, 200, body)
+                    }
+                    else -> error("Unexpected call: ${request.url.encodedPath}")
+                }
+            }
+            .build()
+
+        val bridge = object : V4DomainBridge {
+            override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock) = emptyList<V4OutgoingItem>()
+            override suspend fun exportAndDigest(serverId: String, profileId: String, clock: V4HlcClock) = V4ExportPass(emptyList(), emptyList())
+            override suspend fun digestSnapshot(serverId: String, profileId: String) = emptyList<V4DigestedItem>()
+            override suspend fun applyRemoteRecords(serverId: String, profileId: String, records: List<V4WireRecord>) {
+                appliedBatches += records.map { it.entityKey }
+            }
+        }
+
+        val url = "https://127.0.0.1:4777/".toHttpUrl()
+        val engine = V4SyncEngine("srv-1", "main", "android-1", store, V4CoreHttpClient(client, url, "0.1.0"), V4SseClient(client, url, "0.1.0"), bridge)
+
+        val res = engine.syncOnce("tok") as V4SyncRunResult.Synced
+        assertEquals(2, res.appliedCount)
+        assertEquals(listOf(null, "5"), seenAfterSeq)
+        assertEquals(listOf(listOf("src1:/w1", "src1:/w2")), appliedBatches)
     }
 }

@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -20,6 +21,64 @@ import java.nio.file.Path
 import kotlin.time.measureTimedValue
 
 class V4ComicDomainBridgeTest {
+    @Test
+    fun `new synced comic without local plugin metadata stays eligible for hydration`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val bridge = V4ComicDomainBridge(handler(db, driver))
+            val work = wire(
+                type = "comic.work",
+                key = "123:/manga/synced",
+                seq = 1,
+                payload = """{"sourceId":"123","url":"/manga/synced","title":"Synced comic"}""",
+            )
+
+            bridge.applyRemoteRecords("core", "main", listOf(work))
+
+            val imported = db.mangasQueries.findFavorites().executeAsOne()
+            assertEquals("Synced comic", imported.title)
+            assertFalse(imported.initialized)
+        }
+    }
+
+    @Test
+    fun `local metadata hydration keeps the synced comic metadata in V4 drafts`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val bridge = V4ComicDomainBridge(handler(db, driver))
+            val work = wire(
+                type = "comic.work",
+                key = "123:/manga/hydrated",
+                seq = 1,
+                payload = """{"sourceId":"123","url":"/manga/hydrated","title":"Synced title","author":"Synced author","description":"Synced description","genre":"Synced genre","status":1,"thumbnailUrl":"https://core.test/cover.jpg","initialized":false}""",
+            )
+            bridge.applyRemoteRecords("core", "main", listOf(work))
+            val imported = db.mangasQueries.findFavorites().executeAsOne()
+            val memo = captureV4HydrationBaseline(
+                imported.memo, imported.artist, imported.author, imported.description, imported.genre,
+                imported.status.toInt(), imported.thumbnail_url, imported.initialized,
+            )
+            db.mangasQueries.update(
+                mangaId = imported._id, source = null, url = null, artist = "Local artist",
+                author = "Local author", description = "Local description", genre = "Local genre",
+                title = null, status = 2, thumbnailUrl = "https://plugin.test/cover.jpg", favorite = null,
+                lastUpdate = null, initialized = true, viewer = null, hideTitle = null, chapterFlags = null,
+                dateAdded = null, filteredScanlators = null, updateStrategy = null, coverLastModified = null,
+                nextUpdate = null, fetchInterval = null, memo = memoColumnAdapter.encode(memo),
+            )
+
+            val payload = bridge.exportLocalSnapshot("core", "main", V4HlcClock("phone"))
+                .single { it.entityType == "comic.work" }.payload.jsonObject
+            assertEquals("Synced title", payload["title"]?.toString()?.trim('"'))
+            assertEquals("Synced author", payload["author"]?.toString()?.trim('"'))
+            assertEquals("Synced description", payload["description"]?.toString()?.trim('"'))
+            assertEquals("Synced genre", payload["genre"]?.toString()?.trim('"'))
+            assertEquals(1, payload["status"]?.toString()?.toLong())
+            assertEquals("https://core.test/cover.jpg", payload["thumbnailUrl"]?.toString()?.trim('"'))
+            assertEquals("false", payload["initialized"]?.toString())
+        }
+    }
+
     @Test
     fun `restored comics library projects into a fresh Android database`(@TempDir temp: Path) = runTest {
         val fixture = System.getenv("EPIGRAPH_V4_RESTORED_COMICS_DB")
@@ -149,6 +208,101 @@ class V4ComicDomainBridgeTest {
             assertTrue(separateOutgoing.isNotEmpty())
             assertEquals(separateOutgoing, pass.outgoing)
             assertEquals(separateDigests, pass.digests)
+        }
+    }
+
+    @Test
+    fun `streamed history on the next page resolves a chapter inserted on the prior page`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val bridge = V4ComicDomainBridge(handler(db, driver))
+            val session = bridge.remoteApplySession("core", "main")
+            val workKey = "123:/manga/cross-page"
+            val chapterKey = "$workKey|/ch/1"
+            val pageOne = listOf(
+                wire("comic.work", workKey, 1, payload = """{"sourceId":"123","url":"/manga/cross-page","title":"Cross page"}"""),
+                wire("comic.chapter", chapterKey, 2, payload = """{"workKey":"$workKey","url":"/ch/1","name":"Chapter 1","isRead":true,"lastPageRead":4}"""),
+            )
+            val pageTwo = listOf(
+                wire("comic.chapter", chapterKey, 3, payload = """{"workKey":"$workKey","url":"/ch/1","name":"Chapter 1 revised","isRead":true,"lastPageRead":8}"""),
+                wire("comic.history", workKey, 4, payload = """{"workKey":"$workKey","chapterKey":"$chapterKey","lastReadAtMs":300}"""),
+            )
+
+            val streamedPageOne = applyStreamingPage(session, pageOne)
+            val streamedPageTwo = applyStreamingPage(session, pageTwo)
+            // The duplicate chapter is an existing row, so its updated digest comes from the
+            // normal affected-baseline refresh; direct digests cover only fresh inserts.
+            val pageTwoBaseline = bridge.digestAffected("core", "main", pageTwo)
+            val streamed = streamedPageOne + streamedPageTwo + pageTwoBaseline
+            val expected = bridge.digestSnapshot("core", "main").associate { it.key to it.digest }
+            val actual = streamed.associate { it.key to it.digest }
+
+            assertEquals(3, expected.size)
+            assertEquals(expected, actual, "stream-applied digests must match the canonical local snapshot byte-for-byte")
+            assertEquals(1, db.chaptersQueries.getBackupChaptersByMangaId(1).executeAsList().size, "same chapter URL must not create a duplicate row")
+        }
+    }
+
+    @Test
+    fun `streamed children after work and category tombstones keep their cross-page bindings`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+            val bridge = V4ComicDomainBridge(handler(db, driver))
+            val session = bridge.remoteApplySession("core", "main")
+            val workKey = "123:/manga/tombstoned"
+            val chapterKey = "$workKey|/ch/1"
+            val assignmentKey = "$workKey|reading"
+
+            applyStreamingPage(session, listOf(
+                wire("comic.work", workKey, 1, payload = """{"sourceId":"123","url":"/manga/tombstoned","title":"Tombstoned"}"""),
+                wire("comic.category", "reading", 2, payload = """{"name":"Reading","order":1,"flags":0}"""),
+                wire("comic.chapter", chapterKey, 3, payload = """{"workKey":"$workKey","url":"/ch/1","name":"Chapter 1"}"""),
+                wire("comic.category_assignment", assignmentKey, 4, payload = """{"workKey":"$workKey","categoryKey":"reading"}"""),
+                wire("comic.history", workKey, 5, payload = """{"workKey":"$workKey","chapterKey":"$chapterKey","lastReadAtMs":100}"""),
+                wire("comic.tracking", "$workKey|1", 6, payload = """{"workKey":"$workKey","trackerId":1,"remoteId":99,"title":"Tracker"}"""),
+            ))
+
+            // These tombstones are committed on page 1; bindings must survive for page 2's children.
+            applyStreamingPage(session, listOf(
+                wire("comic.work", workKey, 7, deleted = true),
+                wire("comic.category", "reading", 8, deleted = true),
+            ))
+            applyStreamingPage(session, listOf(
+                wire("comic.chapter", chapterKey, 9, payload = """{"workKey":"$workKey","url":"/ch/1","name":"Chapter 1 updated"}"""),
+                wire("comic.category_assignment", assignmentKey, 10, payload = """{"workKey":"$workKey","categoryKey":"reading"}"""),
+                wire("comic.history", workKey, 11, payload = """{"workKey":"$workKey","chapterKey":"$chapterKey","lastReadAtMs":400}"""),
+                wire("comic.tracking", "$workKey|1", 12, payload = """{"workKey":"$workKey","trackerId":1,"remoteId":100,"title":"Tracker updated"}"""),
+            ))
+
+            assertFalse(db.mangasQueries.findById(1).executeAsOne().favorite)
+            assertTrue(db.categoriesQueries.findAllComics().executeAsList().isEmpty())
+            assertEquals("Chapter 1 updated", db.chaptersQueries.getChaptersById(1).executeAsOne().name)
+            assertEquals(400L, db.historyQueries.getBackupByMangaId(1).executeAsOne().history_last_read)
+            assertEquals(100L, db.manga_syncQueries.getAllByMangaId(1).executeAsOne().remote_id)
+            assertTrue(db.categoriesQueries.findAllByMangaId(1).executeAsList().isEmpty())
+        }
+    }
+
+    @Test
+    fun `streamed chapter for a new nonfavorite work has no phantom digest`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val bridge = V4ComicDomainBridge(handler(db, driver))
+            val session = bridge.remoteApplySession("core", "main")
+            val workKey = "123:/manga/not-favorite"
+            val chapterKey = "$workKey|/ch/1"
+            val streamed = applyStreamingPage(session, listOf(
+                wire("comic.work", workKey, 1, payload = """{"sourceId":"123","url":"/manga/not-favorite","title":"Not favorite","favorite":false}"""),
+            )) + applyStreamingPage(session, listOf(
+                wire("comic.chapter", chapterKey, 2, payload = """{"workKey":"$workKey","url":"/ch/1","name":"Chapter 1"}"""),
+            ))
+
+            val mangaId = db.mangasQueries.findByUrlAndSource("/manga/not-favorite", 123).executeAsOne()._id
+            assertEquals(1, db.chaptersQueries.getBackupChaptersByMangaId(mangaId).executeAsList().size)
+            val expected = bridge.digestSnapshot("core", "main").associate { it.key to it.digest }
+            assertTrue(expected.isEmpty())
+            assertEquals(expected, streamed.associate { it.key to it.digest })
         }
     }
 
@@ -472,6 +626,31 @@ class V4ComicDomainBridgeTest {
         )
     }
 
+    private fun wire(
+        type: String,
+        key: String,
+        seq: Long,
+        deleted: Boolean = false,
+        payload: String? = null,
+    ) = V4WireRecord(
+        serverSeq = seq,
+        domain = "comics",
+        entityType = type,
+        entityKey = key,
+        deleted = deleted,
+        hlc = V4Hlc(seq, 0, "desktop"),
+        originDeviceId = "desktop",
+        payload = Json.parseToJsonElement(payload ?: "null"),
+    )
+
+    private suspend fun applyStreamingPage(
+        session: V4RemoteApplySession,
+        records: List<V4WireRecord>,
+    ): List<V4DigestedItem> {
+        session.directDigestCandidates(records)
+        return session.apply(records)
+    }
+
     private fun folderLibrary(driver: JdbcSqliteDriver): Database {
         val db = database(driver)
         driver.execute(null, "PRAGMA foreign_keys = ON", 0)
@@ -503,4 +682,33 @@ class V4ComicDomainBridgeTest {
 
     private fun handler(database: Database, driver: JdbcSqliteDriver) =
         AndroidDatabaseHandler(database, driver, Dispatchers.IO, Dispatchers.IO)
+
+    @Test
+    fun `exportLocalSnapshot pages favorite chapters via keyset pagination`() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        val db = database(driver)
+        driver.execute(
+            null,
+            """
+            INSERT INTO mangas (_id, source, url, title, status, favorite, initialized, viewer, hide_title, chapter_flags)
+            VALUES (1, 123, '/big-work', 'Big Work', 1, 1, 1, 0, 0, 0)
+            """.trimIndent(),
+            0,
+        )
+        // Exceeds the 2000-row keyset page size so multiple pages are exercised.
+        val totalChapters = 2_500
+        for (i in 1..totalChapters) {
+            driver.execute(
+                null,
+                "INSERT INTO chapters (_id, manga_id, url, name, read, bookmark, last_page_read, pages_left, chapter_number, source_order, date_fetch, date_upload) " +
+                    "VALUES ($i, 1, '/ch/$i', 'Ch $i', 0, 0, 0, 0, $i.0, $i, 0, 0)",
+                0,
+            )
+        }
+        val bridge = V4ComicDomainBridge(handler(db, driver))
+        val clock = V4HlcClock("android-1")
+        val exported = bridge.exportLocalSnapshot("core", "main", clock)
+        val chapterKeys = exported.keys("comic.chapter")
+        assertEquals(totalChapters, chapterKeys.size)
+    }
 }

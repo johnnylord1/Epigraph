@@ -105,6 +105,8 @@ import yokai.domain.category.interactor.GetCategories
 import yokai.domain.chapter.interactor.GetAvailableScanlators
 import yokai.domain.chapter.interactor.GetChapter
 import epigraph.sync.core.SyncedChapterStateWriter
+import epigraph.sync.core.work.LocalWorkHydrationWorker
+import epigraph.sync.core.work.needsLocalHydration
 import epigraph.sync.core.portable.needSourceFetch
 import yokai.domain.chapter.interactor.UpdateChapter
 import yokai.domain.history.interactor.GetHistory
@@ -246,6 +248,9 @@ class MangaDetailsPresenter(
         // Comics and Books & novels have separate folders, so the list depends on the work.
         preloadCategories()
         syncData()
+        if (manga.favorite && needsLocalHydration(manga.initialized, manga.thumbnail_url)) {
+            LocalWorkHydrationWorker.request(get<Application>().applicationContext)
+        }
 
         if (source is EpigraphCoreSource) {
             presenterScope.launchIO {
@@ -305,12 +310,13 @@ class MangaDetailsPresenter(
             withUIContext {
                 controller.updateHeader()
             }
-            val coreSessionAvailable = (source as? EpigraphCoreSource)?.hasActiveSession() != false
+            val coreSessionAvailable = (source as? EpigraphCoreSource)?.hasActiveSession() ?: true
             // A work synced from the desktop keeps the desktop's cover and details until its
             // extension is asked, like a work restored from a backup.
             val desktopDetails = source !is EpigraphCoreSource &&
                 manga.thumbnail_url?.let(SuwayomiCoreThumbnailReference::parse) != null
-            val fetchMangaNeeded = (!manga.initialized || desktopDetails) && coreSessionAvailable
+            val fetchMangaNeeded =
+                (!manga.initialized || manga.thumbnail_url.isNullOrBlank() || desktopDetails) && coreSessionAvailable
             // A synced novel holds only the chapters read on the desktop; list the rest from the plugin.
             // A title back on its own extension can still hold Core chapters that source can't open,
             // and a title a new Core took over can still hold chapters only the previous one served.

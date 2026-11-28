@@ -8,6 +8,47 @@ import org.junit.jupiter.api.Test
 
 class LnReaderDependencyActionCoordinatorTest {
     @Test
+    fun `rebuilds v4 novel dependency inventory from public catalog and installs without core artifacts`() = runTest {
+        val store = InMemoryLnReaderDependencyInventoryStore()
+        val gateway = RecordingActionGateway()
+        val manifest = CoreNovelDependencyManifest(
+            repositories = listOf(CoreNovelRepositoryRequirement(REPOSITORY, REPOSITORY_URL, "LNReader", true)),
+            plugins = listOf(
+                CoreNovelPluginRequirement(
+                    repositoryId = REPOSITORY,
+                    pluginId = PLUGIN,
+                    sourceId = "source.test",
+                    version = "1.0.0",
+                    enabled = true,
+                    artifactSha256 = "",
+                    artifactByteLength = 0,
+                    name = "Example Novel",
+                    lang = "en",
+                ),
+            ),
+        )
+        var coreDownloads = 0
+        val coordinator = LnReaderDependencyActionCoordinator(
+            inventories = store,
+            gateway = gateway,
+            coreArtifacts = { _, _, _ ->
+                coreDownloads++
+                LnReaderPluginInstallResult.Failed("must not be called")
+            },
+            v4Dependencies = CoreNovelDependencyReader { _ -> manifest },
+        )
+
+        val report = coordinator.refreshFromV4(SERVER, PROFILE)
+
+        assertEquals(LnReaderPluginParityStatus.MISSING_AVAILABLE, report?.plugins?.single()?.status)
+        assertEquals("Example Novel", report?.plugins?.single()?.requirement?.name)
+        assertEquals(LnReaderPluginInstallResult.Installed, coordinator.installPlugin(SERVER, PROFILE, PLUGIN))
+        assertEquals(0, coreDownloads)
+        assertEquals(1, gateway.catalogReads)
+        assertEquals(1, gateway.pluginInstalls)
+    }
+
+    @Test
     fun `repository is added only after explicit approval action`() = runTest {
         val store = inventoryStore(repositoryInstalled = false)
         val gateway = RecordingActionGateway()
@@ -213,12 +254,30 @@ class LnReaderDependencyActionCoordinatorTest {
         var pluginInstalls = 0
         var lastRepositoryUrl: String? = null
         var lastPlugin: CoreNovelPluginRequirement? = null
+        var catalogReads = 0
 
         override suspend fun approveRepository(
             requirement: CoreNovelRepositoryRequirement,
         ): LnReaderRepositoryApprovalResult {
             repositoryApprovals += 1
             return LnReaderRepositoryApprovalResult.Approved(requirement.canonicalUrl)
+        }
+
+        override suspend fun configuredRepository(requirement: CoreNovelRepositoryRequirement): String = REPOSITORY_URL
+
+        override suspend fun installCatalog(repositoryIndexUrl: String): List<NovelPluginIndex> {
+            catalogReads++
+            return listOf(
+                NovelPluginIndex(
+                    id = PLUGIN,
+                    name = "Example Novel",
+                    lang = "en",
+                    version = "1.0.0",
+                    url = "https://lnreader.test/plugin.js",
+                    iconUrl = "https://lnreader.test/icon.png",
+                    repoUrl = repositoryIndexUrl,
+                ),
+            )
         }
 
         override suspend fun installPlugin(

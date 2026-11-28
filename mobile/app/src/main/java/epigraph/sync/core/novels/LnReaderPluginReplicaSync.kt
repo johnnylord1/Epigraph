@@ -42,6 +42,9 @@ data class CoreNovelDependencyManifest(
 
 fun interface CoreNovelDependencyReader {
     suspend fun read(scopeId: String): CoreNovelDependencyManifest
+
+    suspend fun read(serverId: String, profileId: String): CoreNovelDependencyManifest =
+        read("novels:profile:$profileId")
 }
 
 interface LnReaderPluginGateway {
@@ -128,7 +131,9 @@ class LnReaderPluginReplicaSync(
                 .distinctBy(CoreNovelPluginRequirement::pluginId)
                 .map { requirement ->
                     if (!requirement.hasArtifactIdentity) {
-                        return@map versionOnlyInventoryItem(requirement, repositoryPlugins)
+                        return@map versionOnlyInventoryItem(requirement, repositoryPlugins) {
+                            gateway.installedVersion(it)
+                        }
                     }
                     val candidates = repositoryPlugins[requirement.repositoryId]
                     val candidate = candidates?.singleMatching(requirement)
@@ -185,43 +190,45 @@ class LnReaderPluginReplicaSync(
      * The stored requirement points at the serving repository and its offered version, so the
      * explicit install action resolves the same index entry.
      */
-    private fun versionOnlyInventoryItem(
-        requirement: CoreNovelPluginRequirement,
-        repositoryPlugins: Map<String, List<NovelPluginIndex>>,
-    ): LnReaderPluginInventoryItem {
-        val installedVersion = gateway.installedVersion(requirement.pluginId)
-        val served = repositoryPlugins.entries
-            .sortedByDescending { it.key == requirement.repositoryId }
-            .firstNotNullOfOrNull { (repositoryId, plugins) ->
-                plugins.singleMatching(requirement)
-                    ?.takeIf { it.url.isNotBlank() }
-                    ?.let { repositoryId to it }
-            }
-        val offered = served?.second?.takeIf {
-            compareNovelPluginVersions(it.version, requirement.version) >= 0
+}
+
+internal fun versionOnlyInventoryItem(
+    requirement: CoreNovelPluginRequirement,
+    repositoryPlugins: Map<String, List<NovelPluginIndex>>,
+    installedVersionFor: (String) -> String?,
+): LnReaderPluginInventoryItem {
+    val installedVersion = installedVersionFor(requirement.pluginId)
+    val served = repositoryPlugins.entries
+        .sortedByDescending { it.key == requirement.repositoryId }
+        .firstNotNullOfOrNull { (repositoryId, plugins) ->
+            plugins.singleMatching(requirement)
+                ?.takeIf { it.url.isNotBlank() }
+                ?.let { repositoryId to it }
         }
-        val installedCurrent = installedVersion != null &&
-            compareNovelPluginVersions(installedVersion, requirement.version) >= 0
-        val status = when {
-            installedCurrent -> LnReaderPluginParityStatus.INSTALLED
-            offered == null -> LnReaderPluginParityStatus.MISSING_UNAVAILABLE
-            installedVersion != null -> LnReaderPluginParityStatus.UPDATE_AVAILABLE
-            else -> LnReaderPluginParityStatus.MISSING_AVAILABLE
-        }
-        val stored = if (served != null && offered != null && !installedCurrent) {
-            requirement.copy(repositoryId = served.first, version = offered.version)
-        } else if (served != null) {
-            requirement.copy(repositoryId = served.first)
-        } else {
-            requirement
-        }
-        return LnReaderPluginInventoryItem(
-            requirement = stored,
-            status = status,
-            installedVersion = installedVersion,
-            availableVersion = served?.second?.version,
-        )
+    val offered = served?.second?.takeIf {
+        compareNovelPluginVersions(it.version, requirement.version) >= 0
     }
+    val installedCurrent = installedVersion != null &&
+        compareNovelPluginVersions(installedVersion, requirement.version) >= 0
+    val status = when {
+        installedCurrent -> LnReaderPluginParityStatus.INSTALLED
+        offered == null -> LnReaderPluginParityStatus.MISSING_UNAVAILABLE
+        installedVersion != null -> LnReaderPluginParityStatus.UPDATE_AVAILABLE
+        else -> LnReaderPluginParityStatus.MISSING_AVAILABLE
+    }
+    val stored = if (served != null && offered != null && !installedCurrent) {
+        requirement.copy(repositoryId = served.first, version = offered.version)
+    } else if (served != null) {
+        requirement.copy(repositoryId = served.first)
+    } else {
+        requirement
+    }
+    return LnReaderPluginInventoryItem(
+        requirement = stored,
+        status = status,
+        installedVersion = installedVersion,
+        availableVersion = served?.second?.version,
+    )
 }
 
 /** A requirement without an artifact hash comes from Sync V4 and is matched by id and version. */

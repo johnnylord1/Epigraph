@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import app.cash.sqldelight.db.SqlDriver
 import tachiyomi.data.V4_outbox
 import tachiyomi.data.V4_pending_extension_prefs
 import tachiyomi.data.V4_sync_state
@@ -26,6 +27,18 @@ data class V4SyncCursorState(
 
 /** Digest rows per keyset page. At typical key lengths a page is well under the 2 MB CursorWindow. */
 internal const val V4_DIGEST_PAGE_ROWS = 1_000L
+private const val V4_DIGEST_UPSERT_ROWS = 140
+private const val V4_ENTITY_MAP_UPSERT_ROWS = 80
+
+internal data class V4EntityMapUpsert(
+    val domain: String,
+    val entityType: String,
+    val entityKey: String,
+    val localId: String?,
+    val hlc: V4Hlc,
+    val deleted: Boolean,
+    val payloadJson: String? = null,
+)
 
 /**
  * Single durable SQLDelight store for Sync V4 state, identity mappings, transactional outbox,
@@ -35,6 +48,7 @@ class SqlDelightV4SyncStore(
     private val database: Database,
     private val json: Json = V4CoreHttpClient.DEFAULT_JSON,
     private val wallClockMs: () -> Long = System::currentTimeMillis,
+    private val driver: SqlDriver? = null,
 ) {
     private val queries get() = database.v4_syncQueries
 
@@ -200,6 +214,62 @@ class SqlDelightV4SyncStore(
         )
     }
 
+    /** Multi-row equivalent of [upsertEntityMap], used inside the caller's transaction. */
+    internal fun upsertEntityMaps(serverId: String, profileId: String, rows: List<V4EntityMapUpsert>) {
+        if (rows.isEmpty()) return
+        val activeDriver = driver
+        if (activeDriver == null || rows.size == 1) {
+            rows.forEach { row ->
+                upsertEntityMap(
+                    serverId = serverId,
+                    profileId = profileId,
+                    domain = row.domain,
+                    entityType = row.entityType,
+                    entityKey = row.entityKey,
+                    localId = row.localId,
+                    hlc = row.hlc,
+                    deleted = row.deleted,
+                    payloadJson = row.payloadJson,
+                )
+            }
+            return
+        }
+
+        rows.asSequence().chunked(V4_ENTITY_MAP_UPSERT_ROWS).forEach { chunk ->
+            val sql = buildString {
+                append("INSERT INTO v4_entity_map(")
+                append("server_id, profile_id, domain, entity_type, entity_key, local_id, ")
+                append("hlc_ts_ms, hlc_counter, hlc_device_id, deleted, updated_at_ms, payload_json")
+                append(") VALUES ")
+                appendValues(chunk.size, columns = 12)
+                append(" ON CONFLICT(server_id, profile_id, entity_type, entity_key) DO UPDATE SET ")
+                append("domain = excluded.domain, ")
+                append("local_id = coalesce(excluded.local_id, v4_entity_map.local_id), ")
+                append("hlc_ts_ms = excluded.hlc_ts_ms, hlc_counter = excluded.hlc_counter, ")
+                append("hlc_device_id = excluded.hlc_device_id, deleted = excluded.deleted, ")
+                append("updated_at_ms = excluded.updated_at_ms, payload_json = excluded.payload_json")
+            }
+            activeDriver.execute(null, sql, chunk.size * 12) {
+                chunk.forEachIndexed { index, row ->
+                    val at = index * 12
+                    bindString(at, serverId)
+                    bindString(at + 1, profileId)
+                    bindString(at + 2, row.domain)
+                    bindString(at + 3, row.entityType)
+                    bindString(at + 4, row.entityKey)
+                    bindString(at + 5, row.localId)
+                    bindLong(at + 6, row.hlc.tsMs)
+                    bindLong(at + 7, row.hlc.counter)
+                    bindString(at + 8, row.hlc.deviceId)
+                    bindLong(at + 9, if (row.deleted) 1L else 0L)
+                    bindLong(at + 10, wallClockMs())
+                    bindString(at + 11, row.payloadJson)
+                }
+            }
+        }
+        activeDriver.notifyListeners("v4_entity_map")
+    }
+
     fun findLocalId(
         serverId: String,
         profileId: String,
@@ -295,6 +365,35 @@ class SqlDelightV4SyncStore(
     /** Writes baseline digests in one transaction. Callers pass only keys the Core has acknowledged. */
     internal fun saveDigests(serverId: String, profileId: String, rows: Map<V4DigestKey, V4StoredDigest>) {
         if (rows.isEmpty()) return
+        val activeDriver = driver
+        if (activeDriver != null && rows.size > 1) {
+            database.transaction {
+                rows.entries.asSequence().chunked(V4_DIGEST_UPSERT_ROWS).forEach { chunk ->
+                    val sql = buildString {
+                        append("INSERT INTO v4_local_digest(")
+                        append("server_id, profile_id, domain, entity_type, entity_key, digest, deleted")
+                        append(") VALUES ")
+                        appendValues(chunk.size, columns = 7)
+                        append(" ON CONFLICT(server_id, profile_id, domain, entity_type, entity_key) DO UPDATE SET ")
+                        append("digest = excluded.digest, deleted = excluded.deleted")
+                    }
+                    activeDriver.execute(null, sql, chunk.size * 7) {
+                        chunk.forEachIndexed { index, (key, stored) ->
+                            val at = index * 7
+                            bindString(at, serverId)
+                            bindString(at + 1, profileId)
+                            bindString(at + 2, key.domain)
+                            bindString(at + 3, key.entityType)
+                            bindString(at + 4, key.entityKey)
+                            bindString(at + 5, stored.digest)
+                            bindLong(at + 6, if (stored.deleted) 1L else 0L)
+                        }
+                    }
+                }
+            }
+            activeDriver.notifyListeners("v4_local_digest")
+            return
+        }
         database.transaction {
             rows.forEach { (key, stored) ->
                 queries.upsertV4LocalDigest(
@@ -353,5 +452,13 @@ class SqlDelightV4SyncStore(
             queries.clearV4PendingExtensionPrefsExceptServer("$serverKey/", "${serverKey}0")
         }
         domainProgress?.clearExcept(newServerId)
+    }
+
+    private fun StringBuilder.appendValues(rows: Int, columns: Int) {
+        val tuple = (1..columns).joinToString(",", "(", ")") { "?" }
+        repeat(rows) { index ->
+            if (index > 0) append(',')
+            append(tuple)
+        }
     }
 }

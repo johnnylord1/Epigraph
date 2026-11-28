@@ -1,5 +1,6 @@
 package epigraph.sync.v4
 
+import co.touchlab.kermit.Logger
 import epigraph.sync.core.http.CoreHttpResult
 import epigraph.sync.core.protocol.CoreErrorEnvelope
 import eu.kanade.tachiyomi.network.await
@@ -17,9 +18,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
+import okio.BufferedSink
 import okio.GzipSink
 import okio.buffer
-import java.io.ByteArrayOutputStream
 import java.util.zip.Deflater
 import java.util.zip.GZIPOutputStream
 
@@ -37,6 +38,7 @@ class V4CoreHttpClient(
     private val hlcClock: V4HlcClock? = null,
     private val json: Json = DEFAULT_JSON,
 ) {
+    private val logger = Logger.withTag("EpigraphSyncV4")
     private val client = baseClient.newBuilder()
         .cache(null)
         .cookieJar(CookieJar.NO_COOKIES)
@@ -68,6 +70,9 @@ class V4CoreHttpClient(
         ifNoneMatch: String? = null,
         afterSeq: Long? = null,
         limit: Long? = null,
+        asOfSeq: Long? = null,
+        order: String? = null,
+        cursor: String? = null,
     ): CoreHttpResult<V4SnapshotResponse?> {
         val url = endpoint("v4/snapshot").newBuilder()
             .apply {
@@ -75,6 +80,9 @@ class V4CoreHttpClient(
                 addQueryParameter("includeTombstones", includeTombstones.toString())
                 if (afterSeq != null) addQueryParameter("afterSeq", afterSeq.toString())
                 if (limit != null) addQueryParameter("limit", limit.toString())
+                if (asOfSeq != null) addQueryParameter("asOfSeq", asOfSeq.toString())
+                if (!order.isNullOrBlank()) addQueryParameter("order", order)
+                if (!cursor.isNullOrBlank()) addQueryParameter("cursor", cursor)
             }
             .build()
         val req = protectedBuilder(url, accessToken)
@@ -102,20 +110,36 @@ class V4CoreHttpClient(
         expectedServerSeq: Long? = null,
         finalBatch: Boolean = true,
     ): CoreHttpResult<V4WriteSummary> {
-        val compressed = ByteArrayOutputStream()
-        object : GZIPOutputStream(compressed) {
+        val encodeStart = System.nanoTime()
+        val compressed = Buffer()
+        object : GZIPOutputStream(compressed.outputStream()) {
             init {
                 def.setLevel(Deflater.BEST_SPEED)
             }
         }.use { gz ->
             json.encodeToStream(V4BatchRequest(items, expectedServerSeq, finalBatch), gz)
         }
-        val body = compressed.toByteArray().toRequestBody(JSON_MEDIA_TYPE)
+        val encodeMs = (System.nanoTime() - encodeStart) / 1_000_000
+        // Buffer owns one compressed copy; clone() shares Okio segments, so a retry can replay
+        // the body without consuming the retained source or duplicating the whole byte array.
+        val body = object : okhttp3.RequestBody() {
+            override fun contentType() = JSON_MEDIA_TYPE
+            override fun contentLength() = compressed.size
+            override fun writeTo(sink: BufferedSink) {
+                val replay = compressed.clone()
+                sink.write(replay, replay.size)
+            }
+        }
         val req = protectedBuilder(endpoint("v4/sync/bulk"), accessToken)
             .header("Content-Encoding", "gzip")
             .post(body)
             .build()
+        val uploadStart = System.nanoTime()
         return executeJson<V4WriteSummary>(req).also { result ->
+            logger.i {
+                "v4 bulk request: encode+gzip ${encodeMs} ms, request+response ${(System.nanoTime() - uploadStart) / 1_000_000} ms, " +
+                    "items=${items.size}, compressedBytes=${compressed.size}"
+            }
             if (result is CoreHttpResult.Success) {
                 hlcClock?.calibrateServerTime(result.value.serverTimeMs)
             }

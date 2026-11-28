@@ -34,6 +34,14 @@ sealed interface LnReaderPluginInstallResult {
 }
 
 interface LnReaderDependencyActionGateway {
+    suspend fun configuredRepository(requirement: CoreNovelRepositoryRequirement): String? = null
+
+    suspend fun installCatalog(repositoryIndexUrl: String): List<NovelPluginIndex> = emptyList()
+
+    fun installedVersion(pluginId: String): String? = null
+
+    fun installedArtifactMatches(requirement: CoreNovelPluginRequirement): Boolean = false
+
     suspend fun approveRepository(
         requirement: CoreNovelRepositoryRequirement,
     ): LnReaderRepositoryApprovalResult
@@ -42,6 +50,7 @@ interface LnReaderDependencyActionGateway {
         repositoryIndexUrl: String,
         requirement: CoreNovelPluginRequirement,
     ): LnReaderPluginInstallResult
+
 }
 
 /** Explicit user actions delegated exclusively to the existing LNReader managers. */
@@ -75,6 +84,21 @@ class ManagedLnReaderDependencyActionGateway(
             else -> LnReaderRepositoryApprovalResult.RepositoryRejected
         }
     }
+
+    override suspend fun configuredRepository(requirement: CoreNovelRepositoryRequirement): String? =
+        repositories.getAll()
+            .firstOrNull { it.baseUrl.matchesDeclaredRepository(requirement.canonicalUrl) }
+            ?.baseUrl
+
+    override fun installedVersion(pluginId: String): String? = plugins.getInstalledVersion(pluginId)
+
+    override fun installedArtifactMatches(requirement: CoreNovelPluginRequirement): Boolean =
+        plugins.installedArtifactMatches(
+            pluginId = requirement.pluginId,
+            expectedVersion = requirement.version,
+            expectedSha256 = requirement.artifactSha256,
+            expectedByteLength = requirement.artifactByteLength,
+        )
 
     override suspend fun installPlugin(
         repositoryIndexUrl: String,
@@ -119,6 +143,9 @@ class ManagedLnReaderDependencyActionGateway(
         }
     }
 
+    override suspend fun installCatalog(repositoryIndexUrl: String): List<NovelPluginIndex> =
+        repositoryPlugins(repositoryIndexUrl)
+
     /** Sync V4 requirement: install the repository's plugin when it is at least the declared version. */
     private suspend fun installVersionOnly(
         repositoryIndexUrl: String,
@@ -158,6 +185,7 @@ class LnReaderDependencyActionCoordinator(
     private val gateway: LnReaderDependencyActionGateway,
     private val portableTrust: PortableDependencyTrustCoordinator? = null,
     private val coreArtifacts: CoreNovelPluginArtifactGateway? = null,
+    private val v4Dependencies: CoreNovelDependencyReader? = null,
 ) {
     // "Install all" installs plugins in parallel: each marks its own plugin on the latest
     // inventory, since writing back the copy read before the install undid the others' marks.
@@ -165,6 +193,60 @@ class LnReaderDependencyActionCoordinator(
 
     suspend fun inventory(serverId: String, profileId: String): LnReaderDependencyInventory? =
         inventories.get(serverId, profileId)
+
+    /** Rebuilds the V4 dependency report from SQLite and public repository catalogs, without Core. */
+    suspend fun refreshFromV4(serverId: String, profileId: String): LnReaderDependencyInventory? {
+        val reader = v4Dependencies ?: return null
+        val manifest = reader.read(serverId, profileId)
+        val repositories = manifest.repositories
+            .filter(CoreNovelRepositoryRequirement::enabled)
+            .distinctBy(CoreNovelRepositoryRequirement::repositoryId)
+            .map { requirement ->
+                val configuredUrl = gateway.configuredRepository(requirement)
+                LnReaderRepositoryInventoryItem(
+                    requirement = requirement,
+                    status = if (configuredUrl == null) LnReaderRepositoryParityStatus.APPROVAL_REQUIRED
+                    else LnReaderRepositoryParityStatus.INSTALLED,
+                    configuredIndexUrl = configuredUrl,
+                )
+            }
+        val repositoryPlugins = repositories.mapNotNull { repository ->
+            repository.configuredIndexUrl?.let { indexUrl ->
+                repository.requirement.repositoryId to gateway.installCatalog(indexUrl)
+            }
+        }.toMap()
+        val plugins = manifest.plugins
+            .filter(CoreNovelPluginRequirement::enabled)
+            .distinctBy(CoreNovelPluginRequirement::pluginId)
+            .map { requirement ->
+                if (!requirement.hasArtifactIdentity) {
+                    versionOnlyInventoryItem(requirement, repositoryPlugins) { gateway.installedVersion(it) }
+                } else {
+                    val candidates = repositoryPlugins[requirement.repositoryId]
+                    val candidate = candidates?.singleMatching(requirement)
+                    val installedVersion = gateway.installedVersion(requirement.pluginId)
+                    val status = when {
+                        gateway.installedArtifactMatches(requirement) -> LnReaderPluginParityStatus.INSTALLED
+                        candidates == null || candidate == null -> LnReaderPluginParityStatus.MISSING_UNAVAILABLE
+                        candidate.version != requirement.version || candidate.url.isBlank() ->
+                            LnReaderPluginParityStatus.IDENTITY_MISMATCH
+                        installedVersion != null -> LnReaderPluginParityStatus.UPDATE_AVAILABLE
+                        else -> LnReaderPluginParityStatus.MISSING_AVAILABLE
+                    }
+                    LnReaderPluginInventoryItem(requirement, status, installedVersion, candidate?.version)
+                }
+            }
+        val inventory = LnReaderDependencyInventory(
+            serverId = serverId,
+            profileId = profileId,
+            generatedAtMs = System.currentTimeMillis(),
+            fingerprint = manifest.fingerprint(),
+            repositories = repositories,
+            plugins = plugins,
+        )
+        inventories.replace(inventory)
+        return inventory
+    }
 
     suspend fun approveRepository(
         serverId: String,

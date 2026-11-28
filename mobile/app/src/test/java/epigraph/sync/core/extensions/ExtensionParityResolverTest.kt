@@ -185,8 +185,16 @@ class ExtensionParityResolverTest {
         val legacy = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/"
 
         assertEquals(
-            "https://raw.githubusercontent.com/keiyoushi/extensions/repo",
+            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/",
             ExtensionParityResolver.repositoryBaseUrl(legacy),
+        )
+        assertEquals(
+            "https://store.example/repo/",
+            ExtensionParityResolver.repositoryBaseUrl("https://store.example/repo/INDEX.MIN.JSON/"),
+        )
+        assertEquals(
+            "https://store.example/repo/",
+            ExtensionParityResolver.repositoryBaseUrl("https://store.example/repo/repo.json"),
         )
         assertEquals(
             "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
@@ -197,7 +205,7 @@ class ExtensionParityResolverTest {
             ExtensionParityResolver.repositoryIndexUrl("https://store.example/index.json"),
         )
         assertEquals(
-            "https://raw.githubusercontent.com/keiyoushi/extensions/repo",
+            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/",
             ExtensionParityResolver.repositoryBaseUrl(
                 "https://github.com/keiyoushi/extensions/raw/repo/index.pb",
             ),

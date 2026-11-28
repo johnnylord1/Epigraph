@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.MangaImpl
 import eu.kanade.tachiyomi.data.library.CustomMangaManager
+import epigraph.sync.v4.V4LocalEditNotifier
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -46,6 +47,7 @@ class LibraryShareImportTest {
         getCategories = getCategories,
         setMangaCategories = setMangaCategories,
         databaseHandler = handler,
+        localEditNotifier = V4LocalEditNotifier({}, {}),
     )
 
     @BeforeEach

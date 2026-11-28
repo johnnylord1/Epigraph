@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import epigraph.sync.core.http.CoreHttpResult
 import epigraph.sync.core.protocol.CoreErrorEnvelope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -48,16 +49,16 @@ private sealed interface LocalPassStep {
     class Done(val result: V4SyncRunResult) : LocalPassStep
 }
 
-/** Outcome of gathering a snapshot, possibly across several pages. */
-private sealed interface SnapshotGather {
+/** Outcome of streaming a snapshot, possibly across several pages. */
+private sealed interface SnapshotStream {
     /** [head] is the first page: its `serverSeq` and `minReplayableSeq` are the watermark. */
-    class Gathered(
+    class Streamed(
         val head: V4SnapshotResponse,
-        val records: List<V4WireRecord>,
         val etag: String?,
-    ) : SnapshotGather
+        val appliedCount: Int,
+    ) : SnapshotStream
 
-    class Failed(val failure: V4SyncRunResult.Failed) : SnapshotGather
+    class Failed(val failure: V4SyncRunResult.Failed) : SnapshotStream
 }
 
 /**
@@ -104,8 +105,10 @@ internal class V4SyncEngine(
         domainPolicy = policy
     }
 
-    private fun enabled(items: List<V4OutgoingItem>) = items.filter {
-        domainPolicy.allows(it.domain, it.entityType, it.entityKey, it.payload)
+    private fun enabled(items: List<V4OutgoingItem>): List<V4OutgoingItem> {
+        val policy = domainPolicy
+        if (items.all { policy.allows(it.domain, it.entityType, it.entityKey, it.payload) }) return items
+        return items.filter { policy.allows(it.domain, it.entityType, it.entityKey, it.payload) }
     }
 
     private fun enabled(records: List<V4WireRecord>, policy: V4SyncDomainPolicy = domainPolicy) = records.filter {
@@ -198,6 +201,7 @@ internal class V4SyncEngine(
         var appliedCount = 0
         var cursor = state.serverSeq
         var minReplayable = state.minReplayableSeq
+        val changeApplySession = bridge.remoteApplySession(serverId, profileId)
 
         while (true) {
             when (val res = http.changes(accessToken, sinceSeq = cursor, limit = CHANGES_PAGE_SIZE)) {
@@ -208,7 +212,7 @@ internal class V4SyncEngine(
                         page.changes.forEach { clock.observe(it.hlc) }
                         // The Core can merge other devices' state into a record attributed to us.
                         val applicable = enabled(page.changes)
-                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable)
+                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable, changeApplySession)
                         appliedCount += applicable.size
                     }
                     cursor = maxOf(cursor, page.nextSeq)
@@ -414,6 +418,7 @@ internal class V4SyncEngine(
         var appliedCount = 0
         var cursor = state.serverSeq
         var minReplayable = state.minReplayableSeq
+        val changeApplySession = bridge.remoteApplySession(serverId, profileId)
         while (true) {
             when (val res = http.changes(accessToken, sinceSeq = cursor, limit = CHANGES_PAGE_SIZE)) {
                 is CoreHttpResult.Success -> {
@@ -422,7 +427,7 @@ internal class V4SyncEngine(
                     if (page.changes.isNotEmpty()) {
                         page.changes.forEach { clock.observe(it.hlc) }
                         val applicable = enabled(page.changes)
-                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable)
+                        if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable, changeApplySession)
                         appliedCount += applicable.size
                     }
                     cursor = maxOf(cursor, page.nextSeq)
@@ -479,6 +484,20 @@ internal class V4SyncEngine(
         locked { refreshBaselineLocked(expectedGeneration) }
     }
 
+    /** Seeds [v4_sync_digest] from an already-computed [V4ExportPass] without re-scanning the DB. */
+    private suspend fun seedExportedBaselineLocked(
+        exportPass: V4ExportPass?,
+        expectedGeneration: Long,
+    ): Boolean {
+        if (invalidated.get() || localEditGeneration() != expectedGeneration) return false
+        if (exportPass == null || exportPass.digests.isEmpty()) return true
+        val rows = exportPass.digests
+            .filter { domainPolicy.allows(it.key.domain, it.key.entityType, it.key.entityKey, null) }
+            .associate { it.key to V4StoredDigest(it.digest, it.deleted) }
+        if (rows.isNotEmpty()) store.saveDigests(serverId, profileId, rows)
+        return true
+    }
+
     /** Returns false when a local edit (or invalidation) refused the refresh, so nothing was written. */
     private suspend fun refreshBaselineLocked(expectedGeneration: Long): Boolean {
         if (invalidated.get() || localEditGeneration() != expectedGeneration) return false
@@ -497,14 +516,28 @@ internal class V4SyncEngine(
      * uploads it, and remote state is never sent back with a fresh clock. A local edit that starts
      * during the apply skips the write, which leaves those keys stale until the next pass.
      */
-    private suspend fun applyRemoteRecordsWithBaseline(records: List<V4WireRecord>) {
+    private suspend fun applyRemoteRecordsWithBaseline(
+        records: List<V4WireRecord>,
+        applySession: V4RemoteApplySession? = null,
+    ) {
         val generation = localEditGeneration()
         val beforeStart = System.nanoTime()
-        val before = affectedDigests(records)
+        val directCandidates = applySession?.directDigestCandidates(records).orEmpty()
+        val before = affectedDigests(records.filterNot {
+            V4DigestKey(it.domain, it.entityType, it.entityKey) in directCandidates
+        })
         val applyStart = System.nanoTime()
-        bridge.applyRemoteRecords(serverId, profileId, records)
+        val directlyDigested = if (applySession == null) {
+            bridge.applyRemoteRecords(serverId, profileId, records)
+            emptyList()
+        } else {
+            applySession.apply(records)
+        }
         val afterStart = System.nanoTime()
-        val after = affectedDigests(records)
+        val directKeys = directlyDigested.mapTo(HashSet(directlyDigested.size)) { it.key }
+        val after = (affectedDigests(records.filterNot {
+            V4DigestKey(it.domain, it.entityType, it.entityKey) in directKeys
+        }).values + directlyDigested).associateBy { it.key }
         var rowCount = 0
         if (!invalidated.get() && localEditGeneration() == generation) {
             val rows = HashMap<V4DigestKey, V4StoredDigest>()
@@ -523,8 +556,8 @@ internal class V4SyncEngine(
         val applyMs = (afterStart - applyStart) / 1_000_000L
         val baselineMs = msSince(beforeStart) - applyMs
         logger.i {
-            "realtime apply: ${records.size} records, apply ${applyMs} ms, " +
-                "baseline-update ${baselineMs} ms, $rowCount digest rows"
+            "remote apply: ${records.size} records, apply ${applyMs} ms, " +
+                "baseline-update ${baselineMs} ms, direct-digests=${directlyDigested.size}, digest-rows=$rowCount"
         }
     }
 
@@ -723,21 +756,29 @@ internal class V4SyncEngine(
                 retryable = capRes.statusCode >= 500 || capRes.statusCode == 429,
             )
         }
-        val gathered = when (val g = gatherSnapshot(
-            accessToken,
-            snapshotPageLimit(capabilities),
-            "Core returned no domain bootstrap snapshot",
+        var appliedCount = 0
+        val streamed = when (val s = streamSnapshotPages(
+            accessToken = accessToken,
+            pageLimit = snapshotPageLimit(capabilities),
+            missingReason = "Core returned no domain bootstrap snapshot",
+            onPage = { pageRecords ->
+                val records = enabled(pageRecords, catchupPolicy)
+                records.forEach { clock.observe(it.hlc) }
+                if (records.isNotEmpty()) {
+                    applyRemoteRecordsWithBaseline(records)
+                    appliedCount += records.size
+                }
+            },
         )) {
-            is SnapshotGather.Failed -> return g.failure
-            is SnapshotGather.Gathered -> g
+            is SnapshotStream.Failed -> return s.failure
+            is SnapshotStream.Streamed -> s
         }
-        val records = enabled(gathered.records, catchupPolicy)
-        records.forEach { clock.observe(it.hlc) }
-        if (records.isNotEmpty()) applyRemoteRecordsWithBaseline(records)
         // Keep the cursor unchanged here. The normal changes pass must still cover mutations in
         // already-enabled domains that occurred while the scoped snapshot was being fetched.
         domainProgress.save(serverId, profileId, completed + domainPolicy.enabledKeys)
-        refreshBaselineLocked(0L)
+        if (!store.hasDigests(serverId, profileId)) {
+            refreshBaselineLocked(0L)
+        }
         return null
     }
 
@@ -764,11 +805,14 @@ internal class V4SyncEngine(
         val mergeGeneration = localEditGeneration()
         // A legacy row has no edit clock. Stage it below V4 edits and tombstones.
         // On recovery the outbox carries the actual local edits made since pairing.
-        val localItems = if (initialState.initialSyncCompleted) {
-            emptyList()
+        val exportStart = System.nanoTime()
+        val exportPass = if (initialState.initialSyncCompleted) {
+            null
         } else {
-            enabled(bridge.exportLocalSnapshot(serverId, profileId, clock))
+            bridge.exportAndDigest(serverId, profileId, clock)
         }
+        val exportMs = (System.nanoTime() - exportStart) / 1_000_000
+        val localItems = if (exportPass == null) emptyList() else enabled(exportPass.outgoing)
         // A conditional upload into an empty profile verifies the only applied
         // records are already in our local database. Avoid sending them back.
         var seededThrough = capabilities.serverSeq.takeIf {
@@ -781,10 +825,15 @@ internal class V4SyncEngine(
         // exactly by the accepted count. Only then can the Core's extra records be fetched alone.
         var cleanUpload = localItems.isNotEmpty()
         var receiptHead = capabilities.serverSeq
-        val chunks = localItems.chunked(BULK_CHUNK_SIZE)
-        for ((index, chunk) in chunks.withIndex()) {
+        val bulkStart = System.nanoTime()
+        val chunkCount = (localItems.size + BULK_CHUNK_SIZE - 1) / BULK_CHUNK_SIZE
+        for (index in 0 until chunkCount) {
+            val start = index * BULK_CHUNK_SIZE
+            val end = minOf(start + BULK_CHUNK_SIZE, localItems.size)
+            // A view avoids chunked() copying references to every record into a second full snapshot.
+            val chunk = localItems.subList(start, end)
             val baseline = chunk.map { it.copy(hlc = it.hlc.copy(tsMs = 1L, counter = 0L)) }
-            val final = index == chunks.lastIndex
+            val final = index == chunkCount - 1
             var reply = http.syncBulk(accessToken, baseline, seededThrough, final)
             if (seededThrough != null && reply is CoreHttpResult.Failure && reply.statusCode == 409) {
                 seededThrough = null
@@ -823,6 +872,11 @@ internal class V4SyncEngine(
                 }
             }
         }
+        val bulkUploadMs = (System.nanoTime() - bulkStart) / 1_000_000
+        logger.i {
+            "v4 full merge upload: export ${exportMs} ms, bulk ${bulkUploadMs} ms, " +
+                "records=${localItems.size}, chunks=$chunkCount"
+        }
 
         // Drain any outbox entries queued while offline before pulling authoritative merged state.
         val outboxRes = drainOutboxLocked(accessToken, initialState)
@@ -835,7 +889,7 @@ internal class V4SyncEngine(
         val pending = store.countPendingOutbox(serverId, profileId, domainPolicy)
         if (seededThrough != null && outboxRes.uploadedCount == 0 && pending == 0L) {
             // The baseline goes first: if it is refused, the flag stays unset and the merge is redone.
-            if (!refreshBaselineLocked(mergeGeneration)) return staleBaselineFailure()
+            if (!seedExportedBaselineLocked(exportPass, mergeGeneration)) return staleBaselineFailure()
             val state = persistClock(
                 initialState.copy(
                     serverSeq = seededThrough,
@@ -858,7 +912,7 @@ internal class V4SyncEngine(
             // Core writes are still pulled by the next changes pass.
             when (val gather = applyChangesExcept(accessToken, uploadedKeys, preHead = capabilities.serverSeq, clock = clock)) {
                 is ChangeGather.Gathered -> {
-                    if (!refreshBaselineLocked(mergeGeneration)) return staleBaselineFailure()
+                    if (!seedExportedBaselineLocked(exportPass, mergeGeneration)) return staleBaselineFailure()
                     val state = persistClock(
                         initialState.copy(
                             serverSeq = receiptHead,
@@ -885,31 +939,44 @@ internal class V4SyncEngine(
             }
         }
 
+        // Seed exported digests before streaming so each page's applyRemoteRecordsWithBaseline
+        // only updates the entities touched by that page, without a full-library re-scan at the end.
+        if (!seedExportedBaselineLocked(exportPass, mergeGeneration)) return staleBaselineFailure()
         // A write receipt gives the Core's latest sequence, but only applying its snapshot
         // advances the local cursor. After a Core rewind, that cursor can also move backwards.
-        val gathered = when (val g = gatherSnapshot(
-            accessToken,
-            snapshotPageLimit(capabilities),
-            "Core returned no recovery snapshot",
+        var appliedSnapshotCount = 0
+        val applySession = bridge.remoteApplySession(serverId, profileId)
+        val snapshotStart = System.nanoTime()
+        val streamed = when (val s = streamSnapshotPages(
+            accessToken = accessToken,
+            pageLimit = snapshotPageLimit(capabilities),
+            missingReason = "Core returned no recovery snapshot",
+            onPage = { pageRecords ->
+                pageRecords.forEach { clock.observe(it.hlc) }
+                val applicable = enabled(pageRecords)
+                if (applicable.isNotEmpty()) {
+                    applyRemoteRecordsWithBaseline(applicable, applySession)
+                    appliedSnapshotCount += applicable.size
+                }
+            },
         )) {
-            is SnapshotGather.Failed -> {
+            is SnapshotStream.Failed -> {
                 persistClock(initialState, clock)
-                return g.failure
+                return s.failure
             }
-            is SnapshotGather.Gathered -> g
+            is SnapshotStream.Streamed -> s
         }
 
-        gathered.records.forEach { clock.observe(it.hlc) }
-        val applicableSnapshotRecords = enabled(gathered.records)
-        if (applicableSnapshotRecords.isNotEmpty()) {
-            applyRemoteRecordsOnly(applicableSnapshotRecords)
+        if (invalidated.get() || localEditGeneration() != mergeGeneration) return staleBaselineFailure()
+        logger.i {
+            "v4 full merge snapshot: fetch+apply ${(System.nanoTime() - snapshotStart) / 1_000_000} ms, " +
+                "records=${streamed.appliedCount}, applied=$appliedSnapshotCount"
         }
-        if (!refreshBaselineLocked(mergeGeneration)) return staleBaselineFailure()
         val state = persistClock(
             initialState.copy(
-                serverSeq = gathered.head.serverSeq,
-                minReplayableSeq = gathered.head.minReplayableSeq,
-                lastSnapshotEtag = gathered.etag,
+                serverSeq = streamed.head.serverSeq,
+                minReplayableSeq = streamed.head.minReplayableSeq,
+                lastSnapshotEtag = streamed.etag,
                 initialSyncCompleted = true,
             ),
             clock,
@@ -918,7 +985,7 @@ internal class V4SyncEngine(
         return V4SyncRunResult.Synced(
             serverSeq = state.serverSeq,
             uploadedCount = uploadedCount,
-            appliedCount = applicableSnapshotRecords.size,
+            appliedCount = appliedSnapshotCount,
             pendingOutboxCount = store.countPendingOutbox(serverId, profileId, domainPolicy),
             wasNoOpReconnect = false,
         )
@@ -949,6 +1016,7 @@ internal class V4SyncEngine(
         var cursor = 0L
         var minReplayable = 0L
         var applied = 0
+        val applySession = bridge.remoteApplySession(serverId, profileId)
         while (cursor < preHead) {
             when (val res = http.changes(accessToken, sinceSeq = cursor, limit = CHANGES_PAGE_SIZE)) {
                 is CoreHttpResult.Success -> {
@@ -959,7 +1027,7 @@ internal class V4SyncEngine(
                     val records = enabled(existing).filter {
                         V4DigestKey(it.domain, it.entityType, it.entityKey) !in uploadedKeys
                     }
-                    if (records.isNotEmpty()) applyRemoteRecordsOnly(records)
+                    if (records.isNotEmpty()) applyRemoteRecordsWithBaseline(records, applySession)
                     applied += records.size
                     cursor = maxOf(cursor, page.nextSeq)
                     // The feed ended before the pre-upload head: the Core rewound, so the snapshot decides.
@@ -987,55 +1055,139 @@ internal class V4SyncEngine(
     }
 
     /**
-     * Gathers every page of the snapshot before anything is applied, so a failed page leaves the
-     * local state and cursor untouched. With [pageLimit] null the classic single request is used.
+     * Streams snapshot pages and applies each page immediately when the Core supports dependency-ordered
+     * cursor pagination (`nextCursor != null`), or when the snapshot fits in a single page (`!hasMore`).
+     * Falls back to `afterSeq` buffering only when `hasMore && nextCursor == null` (older Core).
      */
-    private suspend fun gatherSnapshot(
+    private suspend fun streamSnapshotPages(
         accessToken: String,
         pageLimit: Long?,
         missingReason: String,
-    ): SnapshotGather {
+        onPage: suspend (List<V4WireRecord>) -> Unit,
+    ): SnapshotStream {
         if (pageLimit == null) {
             return when (val res = http.snapshot(accessToken)) {
                 is CoreHttpResult.Success -> {
                     val snap = res.value
-                        ?: return SnapshotGather.Failed(V4SyncRunResult.Failed(missingReason, statusCode = 304))
-                    SnapshotGather.Gathered(snap, snap.records, res.etag)
+                        ?: return SnapshotStream.Failed(V4SyncRunResult.Failed(missingReason, statusCode = 304))
+                    onPage(snap.records)
+                    SnapshotStream.Streamed(snap, res.etag, snap.records.size)
                 }
-                is CoreHttpResult.Failure -> SnapshotGather.Failed(snapshotFailure(res.errorEnvelope, res.statusCode))
+                is CoreHttpResult.Failure -> SnapshotStream.Failed(snapshotFailure(res.errorEnvelope, res.statusCode))
+            }
+        }
+
+        return coroutineScope {
+        data class RequestCursor(val first: Boolean, val cursor: String? = null, val afterSeq: Long? = null)
+        val pages = Channel<CoreHttpResult<V4SnapshotResponse?>>(capacity = 1)
+        val pageAcknowledgements = Channel<Unit>(capacity = Channel.RENDEZVOUS)
+        val producer = launch {
+            var requestCursor = RequestCursor(first = true)
+            var snapshotAsOfSeq: Long? = null
+            try {
+                while (true) {
+                    val fetchStart = System.nanoTime()
+                    val response = when {
+                        requestCursor.first -> http.snapshot(accessToken, limit = pageLimit, order = "dependency")
+                        requestCursor.cursor != null -> http.snapshot(
+                            accessToken, limit = pageLimit, asOfSeq = snapshotAsOfSeq,
+                            order = "dependency", cursor = requestCursor.cursor,
+                        )
+                        else -> http.snapshot(accessToken, afterSeq = requestCursor.afterSeq, limit = pageLimit)
+                    }
+                    val fetchedPageCount = (response as? CoreHttpResult.Success)?.value?.records?.size ?: 0
+                    logger.i {
+                        "v4 snapshot page fetch: ${(System.nanoTime() - fetchStart) / 1_000_000} ms, records=$fetchedPageCount"
+                    }
+                    pages.send(response)
+                    val page = (response as? CoreHttpResult.Success)?.value ?: break
+                    if (snapshotAsOfSeq == null) snapshotAsOfSeq = page.serverSeq
+                    if (!page.hasMore) break
+                    requestCursor = if (page.nextCursor != null) {
+                        RequestCursor(first = false, cursor = page.nextCursor)
+                    } else {
+                        RequestCursor(first = false, afterSeq = page.nextAfterSeq)
+                    }
+                    // Wait until the consumer has taken this page before starting the next fetch.
+                    // That keeps the applying page plus exactly one prefetched page in memory.
+                    pageAcknowledgements.receive()
+                }
+                pages.close()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                pages.close(error)
             }
         }
 
         var head: V4SnapshotResponse? = null
         var etag: String? = null
         var afterSeq: Long? = null
-        val records = ArrayList<V4WireRecord>()
-        while (true) {
-            when (val res = http.snapshot(accessToken, afterSeq = afterSeq, limit = pageLimit)) {
-                is CoreHttpResult.Failure -> return SnapshotGather.Failed(snapshotFailure(res.errorEnvelope, res.statusCode))
-                is CoreHttpResult.Success -> {
-                    // A 304 is only meaningful on the first page; later pages send no If-None-Match.
-                    val page = res.value ?: return SnapshotGather.Failed(
-                        V4SyncRunResult.Failed(
-                            if (head == null) missingReason else "Core returned no snapshot page after seq ${afterSeq ?: 0L}",
-                            statusCode = 304,
-                        ),
-                    )
-                    val first = head ?: page.also {
-                        head = it
-                        etag = res.etag
-                    }
-                    records.addAll(page.records)
-                    if (!page.hasMore) return SnapshotGather.Gathered(first, records, etag)
-                    val previous = afterSeq ?: 0L
-                    if (page.nextAfterSeq <= previous) {
-                        return SnapshotGather.Failed(
-                            V4SyncRunResult.Failed("Core snapshot page did not advance past seq $previous"),
+        var cursor: String? = null
+        var asOfSeq: Long? = null
+        var totalRecords = 0
+        var fallbackBuffer: ArrayList<V4WireRecord>? = null
+        try {
+            for (res in pages) {
+                if ((res as? CoreHttpResult.Success)?.value?.hasMore == true) {
+                    pageAcknowledgements.send(Unit)
+                }
+                when (res) {
+                    is CoreHttpResult.Failure -> return@coroutineScope SnapshotStream.Failed(snapshotFailure(res.errorEnvelope, res.statusCode))
+                    is CoreHttpResult.Success -> {
+                        val page = res.value ?: return@coroutineScope SnapshotStream.Failed(
+                            V4SyncRunResult.Failed(
+                                if (head == null) missingReason else "Core returned no snapshot page after seq ${afterSeq ?: 0L}",
+                                statusCode = 304,
+                            ),
                         )
+                        val first = head ?: page.also {
+                            head = it
+                            etag = res.etag
+                            asOfSeq = it.serverSeq
+                        }
+                        totalRecords += page.records.size
+
+                        if (fallbackBuffer != null) {
+                            fallbackBuffer.addAll(page.records)
+                            if (!page.hasMore) {
+                                onPage(fallbackBuffer)
+                                return@coroutineScope SnapshotStream.Streamed(first, etag, totalRecords)
+                            }
+                        } else if (!page.hasMore || page.nextCursor != null) {
+                            onPage(page.records)
+                            if (!page.hasMore) return@coroutineScope SnapshotStream.Streamed(first, etag, totalRecords)
+                        } else {
+                            // Older Core ignored order=dependency and returned hasMore=true with nextCursor=null.
+                            fallbackBuffer = ArrayList(page.records)
+                        }
+
+                        val nextCursor = page.nextCursor
+                        if (nextCursor != null) {
+                            if (nextCursor == cursor) {
+                                return@coroutineScope SnapshotStream.Failed(V4SyncRunResult.Failed("Core snapshot page did not advance cursor $cursor"))
+                            }
+                            cursor = nextCursor
+                        } else {
+                            val previous = afterSeq ?: 0L
+                            if (page.nextAfterSeq <= previous) {
+                                return@coroutineScope SnapshotStream.Failed(V4SyncRunResult.Failed("Core snapshot page did not advance past seq $previous"))
+                            }
+                            afterSeq = page.nextAfterSeq
+                        }
                     }
-                    afterSeq = page.nextAfterSeq
                 }
             }
+            SnapshotStream.Failed(V4SyncRunResult.Failed("Core snapshot page stream ended unexpectedly"))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            SnapshotStream.Failed(V4SyncRunResult.Failed(error.message ?: "Snapshot page request failed"))
+        } finally {
+            producer.cancel()
+            pages.cancel()
+            pageAcknowledgements.cancel()
+        }
         }
     }
 

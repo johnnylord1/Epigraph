@@ -11,6 +11,27 @@ class V4LocalDigestTest {
         V4ItemDraft(domain = "comics", entityType = "comic.work", entityKey = "src:/work", payload = payload, deleted = deleted)
 
     @Test
+    fun `canonical digest bytes remain stable for sorted comic payload`() {
+        val item = draft(JsonObject(linkedMapOf("title" to JsonPrimitive("A"), "url" to JsonPrimitive("/a"))))
+
+        assertEquals(
+            "{\"deleted\":false,\"domain\":\"comics\",\"entityKey\":\"src:/work\",\"entityType\":\"comic.work\",\"payload\":{\"title\":\"A\",\"url\":\"/a\"}}",
+            V4LocalDigest.canonicalJson(
+                JsonObject(
+                    mapOf(
+                        "domain" to JsonPrimitive(item.domain),
+                        "entityType" to JsonPrimitive(item.entityType),
+                        "entityKey" to JsonPrimitive(item.entityKey),
+                        "deleted" to JsonPrimitive(item.deleted),
+                        "payload" to item.payload,
+                    ),
+                ),
+            ),
+        )
+        assertEquals("c4eb7544a9156defea93ce0d87a6fe72112b3f03d64c5c5cf1a1d23f49cadcef", V4LocalDigest.of(item))
+    }
+
+    @Test
     fun `digest is stable across payload key order`() {
         val ordered = JsonObject(linkedMapOf("title" to JsonPrimitive("A"), "rating" to JsonPrimitive(5)))
         val reversed = JsonObject(linkedMapOf("rating" to JsonPrimitive(5), "title" to JsonPrimitive("A")))

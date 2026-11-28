@@ -86,9 +86,10 @@ data class V4SnapshotResponse(
     val serverTimeMs: Long,
     val recordCount: Int,
     val records: List<V4WireRecord>,
-    /** Paged snapshots only: more records follow after [nextAfterSeq]. Older Cores omit both. */
+    /** Paged snapshots only: more records follow after [nextAfterSeq] or [nextCursor]. Older Cores omit them. */
     val hasMore: Boolean = false,
     val nextAfterSeq: Long = 0L,
+    val nextCursor: String? = null,
 )
 
 @Serializable

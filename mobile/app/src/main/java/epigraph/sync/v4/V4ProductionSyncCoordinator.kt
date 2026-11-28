@@ -3,7 +3,6 @@ package epigraph.sync.v4
 import android.content.Context
 import co.touchlab.kermit.Logger
 import epigraph.novel.plugin.NovelPluginManager
-import epigraph.sync.core.assets.BookAssetDrainReport
 import epigraph.sync.core.credentials.CoreCredentialSession
 import epigraph.sync.core.http.CoreHttpResult
 import epigraph.sync.core.outbox.CoreOutboxDrainReport
@@ -16,6 +15,8 @@ import epigraph.sync.core.work.CoreOutboxRetryReason
 import epigraph.sync.core.work.CoreOutboxSyncOutcome
 import epigraph.sync.core.work.CoreReplicaSyncOutcome
 import epigraph.sync.core.work.CoreSyncReleaseLog
+import epigraph.library.LibraryShareLink
+import epigraph.sync.core.extensions.ExtensionParityResolver
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import kotlinx.coroutines.CancellationException
@@ -49,12 +50,16 @@ class V4ProductionSyncCoordinator(
     private val localEditPendingStore: V4LocalEditPendingStore = SharedPreferencesV4LocalEditPendingStore(context.applicationContext),
     /** Schedules the debounced full pass; the scheduler replaces any pending one, so only one timer exists. */
     private val scheduleLocalEditFullPass: () -> Unit = {},
+    private val scheduleComicRepoHydration: () -> Unit = {},
+    private val scheduleLocalWorkHydration: () -> Unit = {},
+    private val scheduleBookAssetDownloads: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val logger = Logger.withTag("EpigraphSyncV4")
     private val engines = ConcurrentHashMap<EngineKey, V4SyncEngine>()
     private val engineInitMutex = Mutex()
     private val queueOwnerPrefs = appContext.getSharedPreferences("epigraph_v4_queue_owner_v1", Context.MODE_PRIVATE)
+    private val deferredExtensionPrefs = appContext.getSharedPreferences("epigraph_v4_deferred_extension_sync_v1", Context.MODE_PRIVATE)
 
     /** Signals that a local edit occurred (online or offline) and must be merged on next V4 pass. */
     fun markLocalEditPending() {
@@ -64,6 +69,17 @@ class V4ProductionSyncCoordinator(
     /** Signals a local edit to one work, so the next pass may cover only that work. */
     fun markLocalEditWorkPending(workKey: String) {
         localEditPendingStore.markWorkPending(workKey)
+    }
+
+    suspend fun hasPendingExtensionPreferences(): Boolean =
+        handler.await { v4_syncQueries.hasV4PendingExtensionPrefs().executeAsOne() }
+
+    /** Consumes the startup marker for a V4 pass completed before comic extensions loaded. */
+    @Synchronized
+    fun consumeDeferredExtensionConvergence(): Boolean {
+        if (!deferredExtensionPrefs.getBoolean(DEFERRED_EXTENSION_SYNC_KEY, false)) return false
+        deferredExtensionPrefs.edit().remove(DEFERRED_EXTENSION_SYNC_KEY).apply()
+        return true
     }
 
     /** What one local-edit pass read: the pending snapshot it was planned from, and whether it was scoped. */
@@ -130,6 +146,8 @@ class V4ProductionSyncCoordinator(
     private val extensionInventory = V4ExtensionInventoryBridge(
         handler = handler,
         installedExtensionsProvider = {
+            val comicRepos = handler.awaitList { extension_reposQueries.findAll() }
+                .map { V4ComicRepoOrigin(it.base_url, it.signing_key_fingerprint) }
             buildList {
                 if (extensions.isInitialized.value) {
                     for (ext in extensions.installedExtensionsFlow.value.filterNot { it.isNovel }) {
@@ -142,7 +160,9 @@ class V4ProductionSyncCoordinator(
                                 versionCode = ext.versionCode,
                                 lang = ext.lang,
                                 isNsfw = ext.isNsfw,
-                                repoUrl = ext.repoUrl,
+                                signatureHash = ext.signatureHash,
+                                repoUrl = resolveComicRepoUrl(ext.repoUrl, ext.signatureHash, comicRepos),
+                                sourceIds = ext.sources.map { it.id },
                             ),
                         )
                     }
@@ -156,12 +176,13 @@ class V4ProductionSyncCoordinator(
                             name = plugin.name,
                             versionName = plugin.version,
                             lang = plugin.lang,
-                            repoUrl = plugin.siteUrl,
+                            repoUrl = plugin.repoUrl,
                         ),
                     )
                 }
             }
         },
+        onComicRepoNeedsHydration = scheduleComicRepoHydration,
     )
 
     private val compositeBridge: V4DomainBridge = CompositeV4DomainBridge(
@@ -196,7 +217,7 @@ class V4ProductionSyncCoordinator(
                 serverId = session.serverId,
                 profileId = session.profileId,
                 deviceId = deviceId,
-                store = SqlDelightV4SyncStore(database),
+                store = SqlDelightV4SyncStore(database, driver = handler.driver),
                 http = http,
                 sse = sse,
                 bridge = compositeBridge,
@@ -209,15 +230,14 @@ class V4ProductionSyncCoordinator(
     }
 
     /**
-     * Executes one full Sync V4 pass (Fast State Lane + IO extension preference drain + Pista 2
-     * book assets) and maps the result cleanly to [CoreOutboxSyncOutcome].
+     * Executes the fast Sync V4 state pass and IO extension preference drain. Large local source
+     * and book asset work is scheduled only after a successful state pass.
      */
     suspend fun syncOnce(
         session: CoreCredentialSession,
         openedOrigin: String,
         policy: EffectiveSyncPolicy,
         nowEpochMillis: Long,
-        drainBookAssets: suspend (Long) -> BookAssetDrainReport,
     ): CoreOutboxSyncOutcome {
         val startedNs = System.nanoTime()
         handOverIfNeeded(session.serverId, session.profileId)
@@ -249,6 +269,19 @@ class V4ProductionSyncCoordinator(
         }
         return when (result) {
             is V4SyncRunResult.Synced -> {
+                if (result.appliedCount > 0) {
+                    scheduleLocalWorkHydration()
+                }
+                if (policy.transferBookAssets && !result.wasNoOpReconnect) {
+                    scheduleBookAssetDownloads()
+                }
+                if (
+                    !extensions.isInitialized.value &&
+                    !result.wasNoOpReconnect &&
+                    (policy.syncComics || policy.reconcileComicRepositories || policy.reconcileComicExtensions)
+                ) {
+                    deferredExtensionPrefs.edit().putBoolean(DEFERRED_EXTENSION_SYNC_KEY, true).apply()
+                }
                 planned?.let { pass ->
                     // Clears only marks the pass read. A mark recorded during the pass stays pending.
                     localEditPendingStore.clearUpTo(pass.snapshot.generation)
@@ -279,16 +312,6 @@ class V4ProductionSyncCoordinator(
                             logger.w { "V4 preference drain skipped: ${err.javaClass.simpleName}" }
                         }
                 }
-                val assets = if (policy.transferBookAssets) {
-                    runCatching { drainBookAssets(nowEpochMillis) }
-                        .onFailure { err ->
-                            if (err is CancellationException) throw err
-                            logger.w { "V4 book asset lane failed: ${err.javaClass.simpleName}" }
-                        }
-                        .getOrDefault(BookAssetDrainReport(0, 0, 0, 0))
-                } else {
-                    BookAssetDrainReport(0, 0, 0, 0)
-                }
                 val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000
                 val summary = CoreSyncReleaseLog.formatV4Synced(
                     elapsedMs = elapsedMs,
@@ -297,8 +320,8 @@ class V4ProductionSyncCoordinator(
                     applied = result.appliedCount,
                     pending = result.pendingOutboxCount,
                     noop = result.wasNoOpReconnect,
-                    assetsSucceeded = assets.succeeded,
-                    assetsAttempted = assets.attempted,
+                    assetsSucceeded = 0,
+                    assetsAttempted = 0,
                 )
                 logger.i { summary }
                 CoreSyncReleaseLog.info(summary)
@@ -375,6 +398,7 @@ class V4ProductionSyncCoordinator(
     companion object {
         private const val QUEUE_OWNER_SERVER_KEY = "server_id"
         private const val QUEUE_OWNER_PROFILE_KEY = "profile_id"
+        private const val DEFERRED_EXTENSION_SYNC_KEY = "pending"
 
         /**
          * Enqueues a durable `book.work` tombstone into `v4_outbox` inside the caller's active
@@ -425,4 +449,20 @@ class V4ProductionSyncCoordinator(
             }
         }
     }
+}
+
+internal data class V4ComicRepoOrigin(val baseUrl: String, val signingKeyFingerprint: String)
+
+internal fun resolveComicRepoUrl(
+    installedRepoUrl: String?,
+    signatureHash: String,
+    repos: List<V4ComicRepoOrigin>,
+): String? {
+    val repoUrl = installedRepoUrl?.takeIf(String::isNotBlank) ?: run {
+        if (signatureHash.isBlank()) return null
+        repos.filter { it.signingKeyFingerprint == signatureHash }
+            .singleOrNull()?.baseUrl ?: return null
+    }
+    val normalized = ExtensionParityResolver.repositoryBaseUrl(repoUrl)
+    return LibraryShareLink.sanitizePublicRepoUrl(normalized)
 }

@@ -12,6 +12,7 @@ import epigraph.novel.repo.interactor.NovelRepoIndexValidation
 import epigraph.novel.repo.interactor.NovelRepoIndexValidator
 import epigraph.novel.repo.model.NovelRepo
 import epigraph.sync.core.novels.matchesDeclaredRepository
+import epigraph.sync.v4.V4LocalEditNotifier
 import epigraph.ui.moment.MomentEvents
 import eu.kanade.tachiyomi.data.backup.BackupContainer
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
@@ -69,6 +70,7 @@ class BackupRestorer(
     private val network: NetworkHelper = get(),
     private val preferences: PreferencesHelper = get(),
     private val getCategories: GetCategories = get(),
+    private val localEditNotifier: V4LocalEditNotifier = get(),
 ) {
     private var restoreAmount = 0
     private var restoreProgress = 0
@@ -303,6 +305,7 @@ class BackupRestorer(
 
     /** Adds each repository not configured yet, once its index proves to be a plugin repository. */
     private suspend fun restoreNovelRepositories(repositories: List<BackupNovelRepository>) {
+        var added = false
         repositories.forEach { repository ->
             val existing = novelRepos.getAll()
             if (existing.any { it.baseUrl.matchesDeclaredRepository(repository.url) }) return@forEach
@@ -313,8 +316,10 @@ class BackupRestorer(
             }
             if (existing.none { it.baseUrl.matchesDeclaredRepository(validation.indexUrl) }) {
                 novelRepos.insert(NovelRepo(validation.indexUrl, repository.name))
+                added = true
             }
         }
+        if (added) localEditNotifier.notifyLocalEdit()
     }
 
     /**
@@ -350,6 +355,7 @@ class BackupRestorer(
             }
         }
         if (added) {
+            localEditNotifier.notifyLocalEdit()
             // Installed extensions signed by a restored repository become trusted, and the
             // extensions of the restored titles show up as available.
             extensionManager.refreshTrust()

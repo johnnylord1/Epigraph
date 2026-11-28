@@ -8,6 +8,7 @@ import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
 import epigraph.novel.plugin.NovelPluginManager
 import epigraph.novel.plugin.model.NovelPluginIndex
+import java.io.File
 
 /**
  * Item representing a novel plugin in the browse bottom sheet.
@@ -24,6 +25,7 @@ data class NovelPluginItem(
     val installedVersion: String? = null,
     val isObsolete: Boolean = false,
     val isInstalling: Boolean = false,
+    val iconFile: File? = null,
 ) : AbstractSectionableItem<NovelPluginHolder, NovelPluginGroupItem>(header) {
 
     val hasUpdate: Boolean

@@ -1838,6 +1838,24 @@ WHERE aethon_asset_manifest.content_type = 'BOOK_COVER'
 ORDER BY aethon_asset_manifest.updated_at ASC, aethon_asset_manifest.sha256 ASC
 LIMIT :limit;
 
+selectPendingBookPublicationDownloads:
+SELECT aethon_asset_manifest.*, local_books.book_id AS book_id, local_books.private_path AS private_path
+FROM aethon_asset_manifest
+JOIN local_books USING(sha256)
+WHERE aethon_asset_manifest.content_type IN ('EPUB', 'PDF')
+    AND aethon_asset_manifest.state = 'PENDING_DOWNLOAD'
+    AND aethon_asset_manifest.remote_available = 1
+ORDER BY aethon_asset_manifest.updated_at ASC, aethon_asset_manifest.sha256 ASC
+LIMIT :limit;
+
+pendingBookPublicationDownloadCount:
+SELECT COUNT(*)
+FROM aethon_asset_manifest
+JOIN local_books USING(sha256)
+WHERE aethon_asset_manifest.content_type IN ('EPUB', 'PDF')
+    AND aethon_asset_manifest.state = 'PENDING_DOWNLOAD'
+    AND aethon_asset_manifest.remote_available = 1;
+
 pendingBookCoverDownloadCount:
 SELECT COUNT(*)
 FROM aethon_asset_manifest

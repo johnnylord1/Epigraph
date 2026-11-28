@@ -47,20 +47,24 @@ private fun V4OutgoingItem.toWire(seq: Long, origin: String) = V4WireRecord(
 class V4FirstSyncBenchmarkTest {
     private val works = System.getenv("EPIGRAPH_V4_BENCH_WORKS")?.toIntOrNull() ?: 1_000
     private val chaptersPerWork = System.getenv("EPIGRAPH_V4_BENCH_CHAPTERS")?.toIntOrNull() ?: 100
+    private val totalChapters = System.getenv("EPIGRAPH_V4_BENCH_TOTAL_CHAPTERS")?.toIntOrNull()
+        ?: works * chaptersPerWork
     private val extraCoreWorks = 33
 
     @Test
     fun `import from full desktop library into an empty phone`() = runTest {
         val source = openDatabase()
-        populateLibrary(source.driver, works, chaptersPerWork, prefix = "https://mirror.example/manga/")
+        populateLibrary(source.driver, works, chaptersPerWork, prefix = "https://mirror.example/manga/", totalChapters = totalChapters)
         val sourceBridge = V4ComicDomainBridge(source.handler)
         val exported = sourceBridge.exportLocalSnapshot("core", "main", V4HlcClock("desktop"))
+        val expectedExportedRecords = works + totalChapters + if (works > 0) 3 + minOf(840, works * 3) else 0
+        assertEquals(expectedExportedRecords, exported.size, "synthetic first-sync dataset record count")
         val core = FakeCore(
             initial = exported.mapIndexed { index, item -> item.toWire(index + 1L, "desktop") },
         )
 
         val phone = openDatabase()
-        val store = SqlDelightV4SyncStore(phone.database)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
         val timings = PhaseTimings()
         val engine = benchmarkEngine(store, core, V4ComicDomainBridge(phone.handler).timed(timings))
 
@@ -68,7 +72,7 @@ class V4FirstSyncBenchmarkTest {
         val (result, total) = measureTimedValue { engine.syncOnce("tok") }
         val peakMb = sampler.stop()
         assertTrue(result is V4SyncRunResult.Synced, "sync result: $result")
-        report("import", total.inWholeMilliseconds, timings, core, peakMb)
+        report("import", total.inWholeMilliseconds, timings, core, peakMb, result as V4SyncRunResult.Synced)
 
         // Logical equality: the phone holds the same digests as the desktop, keyed by entity key.
         val expected = sourceBridge.digestSnapshot("core", "main").associate { it.key to it.digest }
@@ -86,9 +90,54 @@ class V4FirstSyncBenchmarkTest {
     }
 
     @Test
+    fun `fresh snapshot digests match all comic entity exports and reconnect uploads nothing`() = runTest {
+        val desktop = openDatabase()
+        desktop.driver.execute(null, """
+            INSERT INTO mangas (_id, source, url, title, status, favorite, initialized, viewer, hide_title, chapter_flags)
+            VALUES (42, 123, 'https://mirror.example/manga/a?style=list', 'A', 1, 1, 1, 0, 0, 0)
+        """.trimIndent(), 0)
+        desktop.driver.execute(null, """
+            INSERT INTO chapters (_id, manga_id, url, name, read, bookmark, last_page_read, pages_left,
+                chapter_number, source_order, date_fetch, date_upload)
+            VALUES (7, 42, '/ch/1', 'First title', 0, 0, 1, 0, 1.0, 1, 10, 20),
+                   (8, 42, 'https://mirror.example/ch/1?style=list', 'Duplicate title', 1, 1, 9, 0, 2.0, 2, 30, 40)
+        """.trimIndent(), 0)
+        desktop.database.categoriesQueries.insert("Reading", 2, 1, "")
+        val categoryId = desktop.database.categoriesQueries.selectLastInsertedRowId().executeAsOne()
+        desktop.database.mangas_categoriesQueries.insert(42, categoryId)
+        desktop.database.historyQueries.upsertSyncedLastRead(7, 100)
+        desktop.database.historyQueries.upsertSyncedLastRead(8, 200)
+        desktop.database.manga_syncQueries.insert(42, 1, 99, null, "Tracker", 1.5, 12, 2, 8.5, "https://tracker.example/a", 3, 4)
+
+        val desktopBridge = V4ComicDomainBridge(desktop.handler)
+        val export = desktopBridge.exportLocalSnapshot("core", "main", V4HlcClock("desktop", wallClockMs = { 100L }))
+        assertEquals(setOf("comic.work", "comic.chapter", "comic.category", "comic.category_assignment", "comic.history", "comic.tracking"),
+            export.map { it.entityType }.toSet())
+        val core = FakeCore(export.mapIndexed { index, item -> item.toWire(index + 1L, "desktop") })
+
+        val phone = openDatabase()
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
+        val bridge = V4ComicDomainBridge(phone.handler)
+        val engine = benchmarkEngine(store, core, bridge)
+        val initial = engine.syncOnce("tok") as V4SyncRunResult.Synced
+        assertEquals(0, initial.uploadedCount)
+
+        val expected = desktopBridge.digestSnapshot("core", "main").associate { it.key to it.digest }
+        val actual = bridge.digestSnapshot("srv-1", "main").associate { it.key to it.digest }
+        assertEquals(expected, actual)
+
+        val reconnect = engine.syncOnce("tok") as V4SyncRunResult.Synced
+        assertEquals(0, reconnect.uploadedCount)
+        val localEditPass = engine.syncWithLocalEdits("tok") as V4SyncRunResult.Synced
+        assertEquals(0, localEditPass.uploadedCount)
+        phone.close()
+        desktop.close()
+    }
+
+    @Test
     fun `send full phone library to a Core that already holds records`() = runTest {
         val phone = openDatabase()
-        populateLibrary(phone.driver, works, chaptersPerWork, prefix = "https://mirror.example/manga/")
+        populateLibrary(phone.driver, works, chaptersPerWork, prefix = "https://mirror.example/manga/", totalChapters = totalChapters)
         val phoneBridge = V4ComicDomainBridge(phone.handler)
         val phoneKeys = phoneBridge.exportLocalSnapshot("srv-1", "main", V4HlcClock("phone"))
             .map { it.entityType to it.entityKey }.toSet()
@@ -100,7 +149,7 @@ class V4FirstSyncBenchmarkTest {
         val extraItems = V4ComicDomainBridge(extra.handler).exportLocalSnapshot("core", "main", V4HlcClock("desktop"))
         val core = FakeCore(initial = extraItems.mapIndexed { index, item -> item.toWire(index + 1L, "desktop") })
 
-        val store = SqlDelightV4SyncStore(phone.database)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
         val timings = PhaseTimings()
         val engine = benchmarkEngine(store, core, phoneBridge.timed(timings))
 
@@ -108,7 +157,7 @@ class V4FirstSyncBenchmarkTest {
         val (result, total) = measureTimedValue { engine.syncOnce("tok") }
         val peakMb = sampler.stop()
         assertTrue(result is V4SyncRunResult.Synced, "sync result: $result")
-        report("send", total.inWholeMilliseconds, timings, core, peakMb)
+        report("send", total.inWholeMilliseconds, timings, core, peakMb, result as V4SyncRunResult.Synced)
 
         // Logical equality: the Core holds the phone's library plus the extra works, and the phone
         // imported the extra works. Digests are compared with the phone's own export.
@@ -127,7 +176,7 @@ class V4FirstSyncBenchmarkTest {
         populateLibrary(phone.driver, works, chaptersPerWork, prefix = "https://mirror.example/manga/")
         val phoneBridge = V4ComicDomainBridge(phone.handler)
         val core = FakeCore(initial = emptyList())
-        val store = SqlDelightV4SyncStore(phone.database)
+        val store = SqlDelightV4SyncStore(phone.database, driver = phone.handler.driver)
         var generation = 0L
         val engine = benchmarkEngine(store, core, phoneBridge, localEditGeneration = { generation })
         assertTrue(engine.syncOnce("tok") is V4SyncRunResult.Synced)
@@ -150,10 +199,18 @@ class V4FirstSyncBenchmarkTest {
         phone.close()
     }
 
-    private fun report(direction: String, totalMs: Long, timings: PhaseTimings, core: FakeCore, peakMb: Long) {
+    private fun report(
+        direction: String,
+        totalMs: Long,
+        timings: PhaseTimings,
+        core: FakeCore,
+        peakMb: Long,
+        result: V4SyncRunResult.Synced,
+    ) {
         println(
-            "V4 first-sync benchmark [$direction] works=$works chapters/work=$chaptersPerWork " +
-                "total=${totalMs} ms peakHeapMb=$peakMb " + timings.render() +
+            "V4 first-sync benchmark [$direction] works=$works chapters=$totalChapters " +
+                "categories=${if (works > 0) 3 else 0} assignments=${if (works > 0) minOf(840, works * 3) else 0} " +
+                "total=${totalMs} ms uploaded=${result.uploadedCount} applied=${result.appliedCount} peakHeapMb=$peakMb " + timings.render() +
                 " requests=${core.requestCounts()} coreRecords=${core.records.size}",
         )
     }
@@ -206,7 +263,13 @@ class V4FirstSyncBenchmarkTest {
         return engine
     }
 
-    private fun populateLibrary(driver: JdbcSqliteDriver, workCount: Int, chapters: Int, prefix: String) {
+    private fun populateLibrary(
+        driver: JdbcSqliteDriver,
+        workCount: Int,
+        chapters: Int,
+        prefix: String,
+        totalChapters: Int = workCount * chapters,
+    ) {
         val mangaRows = (1..workCount).map { id ->
             "($id, 123, '$prefix$id', 'Title $id', 1, 1, 1, 0, 0, 0)"
         }
@@ -218,10 +281,27 @@ class V4FirstSyncBenchmarkTest {
                 0,
             )
         }
-        if (chapters == 0) return
+        if (workCount > 0) {
+            val categories = (0..2).map { index ->
+                val id = 1001L + index
+                "($id, 'Benchmark Category ${index + 1}', ${index + 1}, 0, '')"
+            }
+            driver.execute(null, "INSERT INTO categories (_id, name, sort, flags, manga_order) VALUES ${categories.joinToString(",")}", 0)
+            val assignments = (0 until minOf(840, workCount * 3)).map { index ->
+                val mangaId = index % workCount + 1
+                val categoryId = 1001 + index / workCount
+                "($mangaId, $categoryId)"
+            }
+            assignments.chunked(500).forEach { chunk ->
+                driver.execute(null, "INSERT INTO mangas_categories (manga_id, category_id) VALUES ${chunk.joinToString(",")}", 0)
+            }
+        }
+        if (chapters == 0 || totalChapters == 0) return
+        require(totalChapters <= workCount * chapters) { "totalChapters exceeds the configured per-work maximum" }
         val chapterRows = sequence {
-            for (work in 1..workCount) for (index in 1..chapters) {
-                val id = (work.toLong() - 1) * chapters + index
+            for (id in 1..totalChapters) {
+                val work = (id - 1) / chapters + 1
+                val index = (id - 1) % chapters + 1
                 yield("($id, $work, '$prefix$work/ch/$index', 'Chapter $index', ${index % 2}, 0, 0, 0, $index, $index, 0, 0)")
             }
         }
@@ -301,6 +381,20 @@ class V4FirstSyncBenchmarkTest {
                 timings.appliedRecords += records.size
                 timings.appliedWorks += records.count { it.entityType == "comic.work" }
                 phase("apply") { delegate.applyRemoteRecords(serverId, profileId, records) }
+            }
+
+            override fun remoteApplySession(serverId: String, profileId: String): V4RemoteApplySession {
+                val session = delegate.remoteApplySession(serverId, profileId)
+                return object : V4RemoteApplySession {
+                    override suspend fun directDigestCandidates(records: List<V4WireRecord>) =
+                        phase("directDigestCandidates") { session.directDigestCandidates(records) }
+
+                    override suspend fun apply(records: List<V4WireRecord>): List<V4DigestedItem> {
+                        timings.appliedRecords += records.size
+                        timings.appliedWorks += records.count { it.entityType == "comic.work" }
+                        return phase("apply") { session.apply(records) }
+                    }
+                }
             }
 
             override suspend fun digestSnapshot(serverId: String, profileId: String) =
