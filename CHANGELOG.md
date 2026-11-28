@@ -4,6 +4,11 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop and Android use Sync V4 to share libraries, reading progress, extension repositories, and supported source preferences. Update both apps to continue syncing an existing pair.
+- Synced comics and novels fill in missing details from installed sources in the background. EPUB and PDF files available on the Core download in the background for offline reading.
+
 ## [0.0.27] - 2026-11-20
 
 ### Changed

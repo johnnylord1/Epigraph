@@ -71,3 +71,8 @@ version or with another protocol version (`upgrade_required`). Within one protoc
 version, both sides must ignore fields they do not know, so a newer app keeps syncing
 with an older one: add fields, never rename or remove them. Changes that break that
 need a protocol version bump and a release of both apps.
+
+The first Sync V4 release replaces the earlier record-sync routes. Prepare both
+apps for the same rollout. Verify an in-place upgrade from `stable` with a
+paired library and existing reading progress, then confirm syncing resumes
+after both updates. Tell users to update both apps to continue syncing.
