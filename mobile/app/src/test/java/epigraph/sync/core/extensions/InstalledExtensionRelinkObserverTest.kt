@@ -212,12 +212,14 @@ class InstalledExtensionRelinkObserverTest {
         val calls = Channel<Unit>(Channel.UNLIMITED)
         val marks = AtomicInteger()
         val wakes = AtomicInteger()
+        val hydrationRequests = AtomicInteger()
         val observer = observer(
             installed,
             registered,
             StandardTestDispatcher(testScheduler),
             wake = { wakes.incrementAndGet() },
             mark = { marks.incrementAndGet() },
+            hydrate = { hydrationRequests.incrementAndGet() },
         ) {
             calls.send(Unit)
             EMPTY_RESULT
@@ -233,6 +235,7 @@ class InstalledExtensionRelinkObserverTest {
 
         assertEquals(0, marks.get())
         assertEquals(0, wakes.get())
+        assertEquals(2, hydrationRequests.get())
     }
 
     private fun observer(
@@ -241,6 +244,7 @@ class InstalledExtensionRelinkObserverTest {
         dispatcher: CoroutineDispatcher,
         wake: () -> Unit = {},
         mark: () -> Unit = {},
+        hydrate: () -> Unit = {},
         deferredConvergence: () -> Boolean = { false },
         loaded: MutableStateFlow<Boolean> = MutableStateFlow(true),
         relink: suspend () -> CoreSourceRelinkResult,
@@ -254,6 +258,7 @@ class InstalledExtensionRelinkObserverTest {
         wakeForPendingWork = wake,
         consumeDeferredExtensionConvergence = deferredConvergence,
         registryLoaded = loaded.asStateFlow(),
+        wakeLocalWorkHydration = hydrate,
     )
 
     private fun source(id: Long): CatalogueSource = mockk {

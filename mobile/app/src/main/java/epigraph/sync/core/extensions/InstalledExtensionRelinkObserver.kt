@@ -35,6 +35,7 @@ class InstalledExtensionRelinkObserver internal constructor(
     private val hasPendingPreferenceDrain: suspend () -> Boolean = { false },
     private val consumeDeferredExtensionConvergence: () -> Boolean = { false },
     private val registryLoaded: Flow<Boolean> = flowOf(true),
+    private val wakeLocalWorkHydration: () -> Unit = {},
 ) {
     constructor(
         extensions: ExtensionManager,
@@ -45,6 +46,7 @@ class InstalledExtensionRelinkObserver internal constructor(
         wakeForPendingWork: () -> Unit = { scheduler.enqueue(CoreBackgroundSyncReason.OUTBOX_PENDING) },
         hasPendingPreferenceDrain: suspend () -> Boolean = { false },
         consumeDeferredExtensionConvergence: () -> Boolean = { false },
+        wakeLocalWorkHydration: () -> Unit = {},
     ) : this(
         installedExtensions = extensions.installedExtensionsFlow,
         catalogueSources = sources.catalogueSources,
@@ -56,6 +58,7 @@ class InstalledExtensionRelinkObserver internal constructor(
         hasPendingPreferenceDrain = hasPendingPreferenceDrain,
         consumeDeferredExtensionConvergence = consumeDeferredExtensionConvergence,
         registryLoaded = extensions.isInitialized,
+        wakeLocalWorkHydration = wakeLocalWorkHydration,
     )
 
     @OptIn(FlowPreview::class)
@@ -93,6 +96,7 @@ class InstalledExtensionRelinkObserver internal constructor(
                     val result = withContext(dispatcher) {
                         relink()
                     }
+                    wakeLocalWorkHydration()
                     if (startup) {
                         // Preserve the cheap cold-start path unless settings are actually waiting
                         // for a registry that finished loading after their first apply.

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.icerock.moko.resources.compose.stringResource
 import epigraph.novel.plugin.NovelPluginManager
+import epigraph.novel.plugin.NovelPluginIconModel
 import epigraph.novel.plugin.model.NovelPlugin
 import epigraph.sync.v4.V4LocalEditNotifier
 import eu.kanade.tachiyomi.ui.base.controller.BaseComposeController
@@ -251,7 +252,7 @@ private fun PluginHeader(
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
-                model = plugin.iconUrl,
+                model = NovelPluginIconModel.preferred(plugin.iconFile, plugin.iconUrl),
                 contentDescription = null,
                 modifier = Modifier
                     .size(56.dp)

@@ -27,6 +27,23 @@ import java.security.Security
 @RunWith(AndroidJUnit4::class)
 class NovelJsRuntimeAndroidTest {
 
+    @Test
+    fun pluginErrorFallbackIsAcceptedByMetadataLoader() = runBlocking {
+        val loader = JsPluginLoader(InstrumentationRegistry.getTargetContext())
+        val metadata = loader.extractMetadata("""
+            const { PluginError } = require('@libs/pluginError') || {
+                PluginError: class extends Error {}
+            };
+            const error = new PluginError('fallback loaded');
+            exports.default = {
+                id: 'plugin-error-fallback', name: error.message, version: '1.0.0', site: 'https://example.org'
+            };
+        """.trimIndent())
+
+        assertEquals("plugin-error-fallback", metadata?.id)
+        assertEquals("fallback loaded", metadata?.name)
+    }
+
     /**
      * Executes the pinned Royal Road plugin from the official LNReader v3.0.0 index.
      * This intentionally uses the production bridge (OkHttp + NovelNetworkPolicy), not

@@ -26,13 +26,20 @@ class BookAssetCoordinator(
     private val coverStorageDirectory: File,
     private val maxAssetBytes: Long = DEFAULT_MAX_ASSET_BYTES,
 ) {
+    suspend fun hasPendingTransfers(): Boolean = database.await {
+        aethon_syncQueries.pendingAssetUploadCount().executeAsOne() > 0 ||
+            aethon_syncQueries.pendingBookCoverDownloadCount().executeAsOne() > 0 ||
+            aethon_syncQueries.pendingBookPublicationDownloadCount().executeAsOne() > 0
+    }
+
     suspend fun drainPendingTransfers(
         client: CoreAssetHttpClient,
         session: epigraph.sync.core.credentials.CoreCredentialSession,
         nowEpochMillis: Long,
     ): BookAssetDrainReport {
         val uploads = drainPendingUploads(client, session, nowEpochMillis)
-        return uploads + drainPendingCoverDownloads(client, session, nowEpochMillis)
+        return uploads + drainPendingCoverDownloads(client, session, nowEpochMillis) +
+            drainPendingPublicationDownloads(client, session, nowEpochMillis)
     }
 
     suspend fun drainPendingUploads(
@@ -185,6 +192,64 @@ class BookAssetCoordinator(
         return BookAssetDrainReport(pending.size, succeeded, retry, blocked)
     }
 
+    suspend fun drainPendingPublicationDownloads(
+        client: CoreAssetHttpClient,
+        session: epigraph.sync.core.credentials.CoreCredentialSession,
+        nowEpochMillis: Long,
+        limit: Long = 2,
+    ): BookAssetDrainReport {
+        require(nowEpochMillis >= 0 && limit > 0)
+        val pending = database.await {
+            aethon_syncQueries.selectPendingBookPublicationDownloads(limit).executeAsList()
+        }
+        if (pending.isEmpty()) return BookAssetDrainReport(0, 0, 0, 0)
+
+        var succeeded = 0
+        var retry = 0
+        var blocked = 0
+        val materializer = CoreAssetFileMaterializer(client, maxAssetBytes)
+        session.withAccessTokenString { token ->
+            val assetSession = CoreAssetSession(
+                bearerToken = token,
+                clientVersion = BuildConfig.VERSION_NAME,
+                protocolVersion = assetProtocolVersion(session),
+            )
+            for (row in pending) {
+                try {
+                    val result = materializer.download(
+                        assetId = CoreAssetId.parse(row.sha256),
+                        expectedSize = row.byte_size,
+                        scopeId = BOOK_SCOPE,
+                        session = assetSession,
+                        destination = File(row.private_path),
+                    )
+                    database.await {
+                        aethon_syncQueries.updateAssetDownloadState(
+                            localUri = result.file.absolutePath,
+                            state = "AVAILABLE",
+                            updatedAt = nowEpochMillis,
+                            sha256 = row.sha256,
+                            contentType = row.content_type,
+                            byteSize = row.byte_size,
+                            mimeType = row.mime_type,
+                        )
+                    }
+                    succeeded += 1
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: CoreAssetTransferException) {
+                    if (failure.failure.isTransient()) {
+                        retry += 1
+                        break
+                    }
+                    markPublicationFailure(row, nowEpochMillis)
+                    blocked += 1
+                }
+            }
+        }
+        return BookAssetDrainReport(pending.size, succeeded, retry, blocked)
+    }
+
     suspend fun ensurePublicationAvailable(bookId: String): File {
         require(bookId.isNotBlank())
         val book = database.await { local_booksQueries.findById(bookId).executeAsOneOrNull() }
@@ -260,6 +325,23 @@ class BookAssetCoordinator(
 
     private suspend fun markCoverFailure(
         row: tachiyomi.data.SelectPendingBookCoverDownloads,
+        nowEpochMillis: Long,
+    ) {
+        database.await {
+            aethon_syncQueries.updateAssetDownloadState(
+                localUri = null,
+                state = "ERROR",
+                updatedAt = nowEpochMillis,
+                sha256 = row.sha256,
+                contentType = row.content_type,
+                byteSize = row.byte_size,
+                mimeType = row.mime_type,
+            )
+        }
+    }
+
+    private suspend fun markPublicationFailure(
+        row: tachiyomi.data.SelectPendingBookPublicationDownloads,
         nowEpochMillis: Long,
     ) {
         database.await {

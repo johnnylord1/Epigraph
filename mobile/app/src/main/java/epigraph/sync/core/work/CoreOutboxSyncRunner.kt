@@ -1,8 +1,6 @@
 package epigraph.sync.core.work
 
 import epigraph.sync.core.credentials.CoreCredentialException
-import epigraph.sync.core.assets.BookAssetCoordinator
-import epigraph.sync.core.assets.BookAssetDrainReport
 import epigraph.sync.core.credentials.CoreCredentialFailure
 import epigraph.sync.core.credentials.CoreCredentialSession
 import epigraph.sync.core.credentials.CoreCredentialStore
@@ -178,9 +176,6 @@ interface CoreOutboxSyncConnection {
         pendingLibraryUploads: Long? = null,
     ): CoreHttpResult<epigraph.sync.core.protocol.CoreSyncStatus>? = null
 
-    suspend fun drainBookAssets(nowEpochMillis: Long): BookAssetDrainReport =
-        BookAssetDrainReport(0, 0, 0, 0)
-
     /** Tracker credential endpoints on this paired session; null when the connection has none. */
     fun trackerCredentials(): TrackerCredentialChannel? = null
 
@@ -239,7 +234,6 @@ fun interface CoreOutboxSyncConnectionFactory {
 class PinnedCoreOutboxSyncConnectionFactory(
     private val transports: CoreSessionTransportFactory,
     private val endpointResolver: epigraph.sync.core.session.CoreEndpointResolver,
-    private val bookAssets: BookAssetCoordinator,
 ) : CoreOutboxSyncConnectionFactory {
     override suspend fun open(credentials: CoreCredentialSession): CoreOutboxSyncConnection {
         val endpoint = endpointResolver.resolve(credentials)
@@ -263,9 +257,6 @@ class PinnedCoreOutboxSyncConnectionFactory(
                 credentials.withAccessTokenString { token ->
                     http.syncStatus(token, scopeId, pendingUploads, pendingLibraryUploads)
                 }
-
-            override suspend fun drainBookAssets(nowEpochMillis: Long): BookAssetDrainReport =
-                bookAssets.drainPendingTransfers(transport.assets, credentials, nowEpochMillis)
 
             override fun trackerCredentials(): TrackerCredentialChannel = object : TrackerCredentialChannel {
                 override suspend fun list() = credentials.withAccessTokenString(http::trackerCredentials)
@@ -653,7 +644,6 @@ class CoreOutboxSyncRunner(
                     openedOrigin = connection.openedOrigin,
                     policy = policy,
                     nowEpochMillis = stageTime,
-                    drainBookAssets = connection::drainBookAssets,
                 )
                 Log.i("EpigraphSyncV4", "exchange: v4 syncOnce ${(System.nanoTime() - v4StartNs) / 1_000_000} ms")
                 if (

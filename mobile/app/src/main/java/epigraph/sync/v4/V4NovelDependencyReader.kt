@@ -26,7 +26,7 @@ class V4NovelDependencyReader(
         return read(serverId, profileId)
     }
 
-    suspend fun read(serverId: String, profileId: String): CoreNovelDependencyManifest {
+    override suspend fun read(serverId: String, profileId: String): CoreNovelDependencyManifest {
         val rows = handler.awaitList {
             v4_syncQueries.selectV4ActiveDomainEntityMap(
                 serverId = serverId,

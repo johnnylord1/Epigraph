@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -30,6 +31,81 @@ import java.util.zip.ZipFile
 import kotlin.time.measureTime
 
 class V4NovelDomainBridgeTest {
+    @Test
+    fun `newly synced novel without local cover metadata is marked uninitialized`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val plugin = "novel-plugin"
+            val url = "/novel/needs-local-hydration"
+            val key = "$plugin:$url"
+            val bridge = V4NovelDomainBridge(AndroidDatabaseHandler(db, driver)) { mapOf(plugin to "en") }
+            val record = V4WireRecord(
+                1, "novels", "novel.work", key, false, V4Hlc(1, 0, "desktop"), "desktop",
+                buildJsonObject {
+                    put("pluginId", plugin)
+                    put("sourceLang", "en")
+                    put("url", url)
+                    put("title", "Synced title")
+                    put("favorite", true)
+                },
+            )
+
+            bridge.applyRemoteRecords("core", "main", listOf(record))
+
+            val imported = db.mangasQueries.findFavorites().executeAsList().single()
+            assertEquals("Synced title", imported.title)
+            assertFalse(imported.initialized)
+        }
+    }
+
+    @Test
+    fun `local metadata hydration keeps the synced novel metadata in V4 drafts`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val plugin = "novel-plugin"
+            val url = "/novel/hydrated-metadata"
+            val key = "$plugin:$url"
+            val bridge = V4NovelDomainBridge(AndroidDatabaseHandler(db, driver)) { mapOf(plugin to "en") }
+            val record = V4WireRecord(
+                1, "novels", "novel.work", key, false, V4Hlc(1, 0, "desktop"), "desktop",
+                buildJsonObject {
+                    put("pluginId", plugin)
+                    put("sourceLang", "en")
+                    put("url", url)
+                    put("title", "Synced title")
+                    put("author", "Synced author")
+                    put("description", "Synced description")
+                    put("genre", "Synced genre")
+                    put("coverUrl", "https://core.test/cover.jpg")
+                    put("favorite", true)
+                },
+            )
+            bridge.applyRemoteRecords("core", "main", listOf(record))
+            val imported = db.mangasQueries.findFavorites().executeAsOne()
+            val memo = captureV4HydrationBaseline(
+                imported.memo, imported.artist, imported.author, imported.description,
+                imported.genre, imported.status.toInt(), imported.thumbnail_url, imported.initialized,
+            )
+            db.mangasQueries.update(
+                mangaId = imported._id, source = null, url = null, artist = null,
+                author = "Local author", description = "Local description", genre = "Local genre",
+                title = null, status = null, thumbnailUrl = "https://plugin.test/cover.jpg", favorite = null,
+                lastUpdate = null, initialized = true, viewer = null, hideTitle = null, chapterFlags = null,
+                dateAdded = null, filteredScanlators = null, updateStrategy = null, coverLastModified = null,
+                nextUpdate = null, fetchInterval = null, memo = memoColumnAdapter.encode(memo),
+            )
+
+            val draft = bridge.exportLocalSnapshot("core", "main", V4HlcClock("phone"))
+                .single { it.entityType == "novel.work" }
+            val payload = draft.payload.jsonObject
+            assertEquals("Synced title", payload["title"]?.toString()?.trim('"'))
+            assertEquals("Synced author", payload["author"]?.toString()?.trim('"'))
+            assertEquals("Synced description", payload["description"]?.toString()?.trim('"'))
+            assertEquals("Synced genre", payload["genre"]?.toString()?.trim('"'))
+            assertEquals("https://core.test/cover.jpg", payload["coverUrl"]?.toString()?.trim('"'))
+        }
+    }
+
     @Test
     fun `novel category tombstone keeps a folder with a book assignment and deletes it when empty`(@TempDir root: File) = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->

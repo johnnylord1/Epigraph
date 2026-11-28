@@ -356,10 +356,25 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
 
     private fun updateAllExtensions(position: Int) {
         val header = (extAdapter?.getSectionHeader(position)) as? ExtensionGroupItem ?: return
-        val items = extAdapter?.getSectionItemPositions(header)
-        val extensions = items?.mapNotNull {
-            val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return
-            val extension = (extAdapter?.getItem(it) as? ExtensionItem)?.extension ?: return
+        val items = extAdapter?.getSectionItemPositions(header).orEmpty()
+        if (header.installAll) {
+            val toInstall = items.mapNotNull {
+                val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return@mapNotNull null
+                val extension = extItem.extension
+                if ((extItem.installStep == null || extItem.installStep == InstallStep.Error || extItem.installStep == InstallStep.Cancelled) &&
+                    extension is Extension.Available
+                ) {
+                    extension
+                } else {
+                    null
+                }
+            }
+            presenter.installExtensions(toInstall)
+            return
+        }
+        val extensions = items.mapNotNull {
+            val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return@mapNotNull null
+            val extension = extItem.extension
             if ((extItem.installStep == null || extItem.installStep == InstallStep.Error || extItem.installStep == InstallStep.Cancelled) &&
                 extension is Extension.Installed && extension.hasUpdate
             ) {
@@ -367,7 +382,7 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
             } else {
                 null
             }
-        }.orEmpty()
+        }
         presenter.updateExtensions(extensions)
     }
 
@@ -539,17 +554,21 @@ class ExtensionBottomSheet @JvmOverloads constructor(context: Context, attrs: At
     }
 
     private fun updateExtUpdateAllButton() {
-        val updateHeader =
-            extAdapter?.headerItems?.find { it is ExtensionGroupItem && it.canUpdate != null } as? ExtensionGroupItem
-                ?: return
-        val items = extAdapter?.getSectionItemPositions(updateHeader) ?: return
-        val canUpdate = items.any {
-            val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return
-            extItem.installStep == null || extItem.installStep == InstallStep.Error || extItem.installStep == InstallStep.Cancelled
+        val headers = extAdapter?.headerItems
+            ?.filterIsInstance<ExtensionGroupItem>()
+            ?.filter { it.canUpdate != null }
+            .orEmpty()
+        headers.forEach { header ->
+            val items = extAdapter?.getSectionItemPositions(header) ?: return@forEach
+            val canUpdate = items.any {
+                val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return@any false
+                extItem.installStep == null || extItem.installStep == InstallStep.Error || extItem.installStep == InstallStep.Cancelled
+            }
+            if (header.canUpdate != canUpdate) {
+                header.canUpdate = canUpdate
+                extAdapter?.updateItem(header)
+            }
         }
-        if (updateHeader.canUpdate == canUpdate) return
-        updateHeader.canUpdate = canUpdate
-        extAdapter?.updateItem(updateHeader)
     }
 
     private fun trustExtension(pkgName: String, versionCode: Long, signatureHash: String) {

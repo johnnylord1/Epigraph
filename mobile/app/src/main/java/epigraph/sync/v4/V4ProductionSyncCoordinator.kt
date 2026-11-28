@@ -3,7 +3,6 @@ package epigraph.sync.v4
 import android.content.Context
 import co.touchlab.kermit.Logger
 import epigraph.novel.plugin.NovelPluginManager
-import epigraph.sync.core.assets.BookAssetDrainReport
 import epigraph.sync.core.credentials.CoreCredentialSession
 import epigraph.sync.core.http.CoreHttpResult
 import epigraph.sync.core.outbox.CoreOutboxDrainReport
@@ -52,6 +51,8 @@ class V4ProductionSyncCoordinator(
     /** Schedules the debounced full pass; the scheduler replaces any pending one, so only one timer exists. */
     private val scheduleLocalEditFullPass: () -> Unit = {},
     private val scheduleComicRepoHydration: () -> Unit = {},
+    private val scheduleLocalWorkHydration: () -> Unit = {},
+    private val scheduleBookAssetDownloads: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val logger = Logger.withTag("EpigraphSyncV4")
@@ -161,6 +162,7 @@ class V4ProductionSyncCoordinator(
                                 isNsfw = ext.isNsfw,
                                 signatureHash = ext.signatureHash,
                                 repoUrl = resolveComicRepoUrl(ext.repoUrl, ext.signatureHash, comicRepos),
+                                sourceIds = ext.sources.map { it.id },
                             ),
                         )
                     }
@@ -228,15 +230,14 @@ class V4ProductionSyncCoordinator(
     }
 
     /**
-     * Executes one full Sync V4 pass (Fast State Lane + IO extension preference drain + Pista 2
-     * book assets) and maps the result cleanly to [CoreOutboxSyncOutcome].
+     * Executes the fast Sync V4 state pass and IO extension preference drain. Large local source
+     * and book asset work is scheduled only after a successful state pass.
      */
     suspend fun syncOnce(
         session: CoreCredentialSession,
         openedOrigin: String,
         policy: EffectiveSyncPolicy,
         nowEpochMillis: Long,
-        drainBookAssets: suspend (Long) -> BookAssetDrainReport,
     ): CoreOutboxSyncOutcome {
         val startedNs = System.nanoTime()
         handOverIfNeeded(session.serverId, session.profileId)
@@ -268,6 +269,12 @@ class V4ProductionSyncCoordinator(
         }
         return when (result) {
             is V4SyncRunResult.Synced -> {
+                if (result.appliedCount > 0) {
+                    scheduleLocalWorkHydration()
+                }
+                if (policy.transferBookAssets && !result.wasNoOpReconnect) {
+                    scheduleBookAssetDownloads()
+                }
                 if (
                     !extensions.isInitialized.value &&
                     !result.wasNoOpReconnect &&
@@ -305,16 +312,6 @@ class V4ProductionSyncCoordinator(
                             logger.w { "V4 preference drain skipped: ${err.javaClass.simpleName}" }
                         }
                 }
-                val assets = if (policy.transferBookAssets) {
-                    runCatching { drainBookAssets(nowEpochMillis) }
-                        .onFailure { err ->
-                            if (err is CancellationException) throw err
-                            logger.w { "V4 book asset lane failed: ${err.javaClass.simpleName}" }
-                        }
-                        .getOrDefault(BookAssetDrainReport(0, 0, 0, 0))
-                } else {
-                    BookAssetDrainReport(0, 0, 0, 0)
-                }
                 val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000
                 val summary = CoreSyncReleaseLog.formatV4Synced(
                     elapsedMs = elapsedMs,
@@ -323,8 +320,8 @@ class V4ProductionSyncCoordinator(
                     applied = result.appliedCount,
                     pending = result.pendingOutboxCount,
                     noop = result.wasNoOpReconnect,
-                    assetsSucceeded = assets.succeeded,
-                    assetsAttempted = assets.attempted,
+                    assetsSucceeded = 0,
+                    assetsAttempted = 0,
                 )
                 logger.i { summary }
                 CoreSyncReleaseLog.info(summary)

@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -20,6 +21,64 @@ import java.nio.file.Path
 import kotlin.time.measureTimedValue
 
 class V4ComicDomainBridgeTest {
+    @Test
+    fun `new synced comic without local plugin metadata stays eligible for hydration`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val bridge = V4ComicDomainBridge(handler(db, driver))
+            val work = wire(
+                type = "comic.work",
+                key = "123:/manga/synced",
+                seq = 1,
+                payload = """{"sourceId":"123","url":"/manga/synced","title":"Synced comic"}""",
+            )
+
+            bridge.applyRemoteRecords("core", "main", listOf(work))
+
+            val imported = db.mangasQueries.findFavorites().executeAsOne()
+            assertEquals("Synced comic", imported.title)
+            assertFalse(imported.initialized)
+        }
+    }
+
+    @Test
+    fun `local metadata hydration keeps the synced comic metadata in V4 drafts`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val bridge = V4ComicDomainBridge(handler(db, driver))
+            val work = wire(
+                type = "comic.work",
+                key = "123:/manga/hydrated",
+                seq = 1,
+                payload = """{"sourceId":"123","url":"/manga/hydrated","title":"Synced title","author":"Synced author","description":"Synced description","genre":"Synced genre","status":1,"thumbnailUrl":"https://core.test/cover.jpg","initialized":false}""",
+            )
+            bridge.applyRemoteRecords("core", "main", listOf(work))
+            val imported = db.mangasQueries.findFavorites().executeAsOne()
+            val memo = captureV4HydrationBaseline(
+                imported.memo, imported.artist, imported.author, imported.description, imported.genre,
+                imported.status.toInt(), imported.thumbnail_url, imported.initialized,
+            )
+            db.mangasQueries.update(
+                mangaId = imported._id, source = null, url = null, artist = "Local artist",
+                author = "Local author", description = "Local description", genre = "Local genre",
+                title = null, status = 2, thumbnailUrl = "https://plugin.test/cover.jpg", favorite = null,
+                lastUpdate = null, initialized = true, viewer = null, hideTitle = null, chapterFlags = null,
+                dateAdded = null, filteredScanlators = null, updateStrategy = null, coverLastModified = null,
+                nextUpdate = null, fetchInterval = null, memo = memoColumnAdapter.encode(memo),
+            )
+
+            val payload = bridge.exportLocalSnapshot("core", "main", V4HlcClock("phone"))
+                .single { it.entityType == "comic.work" }.payload.jsonObject
+            assertEquals("Synced title", payload["title"]?.toString()?.trim('"'))
+            assertEquals("Synced author", payload["author"]?.toString()?.trim('"'))
+            assertEquals("Synced description", payload["description"]?.toString()?.trim('"'))
+            assertEquals("Synced genre", payload["genre"]?.toString()?.trim('"'))
+            assertEquals(1, payload["status"]?.toString()?.toLong())
+            assertEquals("https://core.test/cover.jpg", payload["thumbnailUrl"]?.toString()?.trim('"'))
+            assertEquals("false", payload["initialized"]?.toString())
+        }
+    }
+
     @Test
     fun `restored comics library projects into a fresh Android database`(@TempDir temp: Path) = runTest {
         val fixture = System.getenv("EPIGRAPH_V4_RESTORED_COMICS_DB")

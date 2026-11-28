@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.resetStrokeColor
 import eu.kanade.tachiyomi.util.view.setText
+import epigraph.novel.plugin.NovelPluginIconModel
 import yokai.i18n.MR
 import yokai.util.lang.getString
 import java.util.Locale
@@ -59,9 +60,10 @@ class NovelPluginHolder(view: View, val adapter: NovelPluginAdapter) :
         // Prefer the on-disk icon when present (#10). The book placeholder keeps the row
         // populated for the first paint frame while Coil resolves either the File or URL.
         val placeholderImage = ContextCompat.getDrawable(itemView.context, R.drawable.ic_book_24dp)?.asImage()
+        val iconModel = NovelPluginIconModel.preferred(item.iconFile, plugin.iconUrl)
         when {
-            !plugin.iconUrl.isNullOrBlank() -> {
-                binding.sourceImage.load(plugin.iconUrl) {
+            iconModel != null -> {
+                binding.sourceImage.load(iconModel) {
                     target(CoverViewTarget(binding.sourceImage))
                     placeholderImage?.let {
                         placeholder(it)

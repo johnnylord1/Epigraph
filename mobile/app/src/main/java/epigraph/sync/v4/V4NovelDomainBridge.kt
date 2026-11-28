@@ -16,6 +16,7 @@ import kotlinx.serialization.json.put
 import tachiyomi.data.Mangas
 import yokai.data.Database
 import yokai.data.DatabaseHandler
+import yokai.data.memoColumnAdapter
 import kotlin.math.roundToLong
 
 /** Projects LNReader catalog and reader state directly into Android's novel tables. */
@@ -60,15 +61,16 @@ internal class V4NovelDomainBridge(
                 for (entry in works) {
                     val work = entry.work
                     val key = entry.key
+                    val syncedMetadata = work.memo
                     emit(WORK, key, buildJsonObject {
                         put("pluginId", entry.plugin)
                         put("sourceLang", languages[entry.plugin] ?: "en")
                         put("url", work.url)
                         put("title", work.title)
-                        put("author", work.author)
-                        put("description", work.description)
-                        put("genre", work.genre)
-                        put("coverUrl", work.thumbnail_url)
+                        put("author", syncedMetadata.v4SyncedText("author", work.author))
+                        put("description", syncedMetadata.v4SyncedText("description", work.description))
+                        put("genre", syncedMetadata.v4SyncedText("genre", work.genre))
+                        put("coverUrl", syncedMetadata.v4SyncedText("thumbnailUrl", work.thumbnail_url))
                         put("favorite", true)
                         put("dateAdded", work.date_added)
                     })
@@ -240,17 +242,20 @@ internal class V4NovelDomainBridge(
             mangasQueries.insert(
                 sourceId, url, null, fields.text("author"), fields.text("description"), fields.text("genre"),
                 fields.text("title") ?: url, 0, fields.text("coverUrl"), favorite, null,
-                true, 0, false, 0, fields.long("dateAdded") ?: timestamp, null, 0, 0, 0, 0, JsonObject(emptyMap()),
+                fields.text("coverUrl")?.isNotBlank() == true && fields.text("description")?.isNotBlank() == true,
+                0, false, 0, fields.long("dateAdded") ?: timestamp, null, 0, 0, 0, 0, JsonObject(emptyMap()),
             )
             mangasQueries.selectLastInsertedRowId().executeAsOne()
         } else {
+            val priorMemo = mangasQueries.findById(prior).executeAsOneOrNull()?.memo
             mangasQueries.update(
                 mangaId = prior, source = null, url = null, artist = null, author = fields.text("author"),
                 description = fields.text("description"), genre = fields.text("genre"), title = fields.text("title"),
                 status = null, thumbnailUrl = fields.text("coverUrl"), favorite = fields.flag("favorite"),
                 lastUpdate = null, initialized = null, viewer = null, hideTitle = null, chapterFlags = null,
                 dateAdded = fields.long("dateAdded"), filteredScanlators = null, updateStrategy = null,
-                coverLastModified = null, nextUpdate = null, fetchInterval = null, memo = null,
+                coverLastModified = null, nextUpdate = null, fetchInterval = null,
+                memo = priorMemo?.withoutV4HydrationBaseline()?.takeIf { it != priorMemo }?.let(memoColumnAdapter::encode),
             )
             prior
         }

@@ -42,6 +42,7 @@ import epigraph.sync.core.extensions.ExtensionReconciliationNotifier
 import epigraph.sync.core.extensions.ExtensionReconciliationStore
 import epigraph.sync.v4.V4LocalEditNotifier
 import epigraph.sync.v4.V4ComicRepoMetadataHydrator
+import epigraph.sync.v4.V4ComicDependencyReader
 import epigraph.sync.core.suwayomi.EpigraphCoreBridgeLabeler
 import epigraph.sync.core.suwayomi.DisplacedComicRowRepair
 import epigraph.sync.core.suwayomi.LocalComicLibraryOutboxRepair
@@ -299,6 +300,7 @@ fun epigraphSyncModule(app: Application) = module {
         )
     }
     single { SqlDelightCoreIdentityInventoryStore(get()) }
+    single { V4ComicDependencyReader(get()) }
     single { ExtensionReconciliationStore(get()) }
     single { EpigraphCoreBridgeLabeler(get(), get()) }
     single { ExtensionReconciliationNotifier(app) }
@@ -309,6 +311,7 @@ fun epigraphSyncModule(app: Application) = module {
         ExtensionReconciliationCoordinator(
             get(), get(), get(), get(), get(), get(), get(),
             notifyLocalRepositoryEdit = { get<V4LocalEditNotifier>().notifyLocalEdit() },
+            v4ComicDependencies = get(),
         )
     }
     single {
@@ -322,6 +325,7 @@ fun epigraphSyncModule(app: Application) = module {
             get<epigraph.novel.plugin.NovelPluginManager>(),
             get<V4LocalEditNotifier>(),
             { get<epigraph.sync.v4.V4ProductionSyncCoordinator>().hasPendingExtensionPreferences() },
+            { epigraph.sync.core.work.LocalWorkHydrationWorker.request(app) },
         )
     }
     single {
@@ -336,6 +340,7 @@ fun epigraphSyncModule(app: Application) = module {
             consumeDeferredExtensionConvergence = {
                 get<epigraph.sync.v4.V4ProductionSyncCoordinator>().consumeDeferredExtensionConvergence()
             },
+            wakeLocalWorkHydration = { epigraph.sync.core.work.LocalWorkHydrationWorker.request(app) },
         )
     }
     single<CoreReplicaSyncPort>(named(EXTENSION_INVENTORY_REPLICA)) {
@@ -350,7 +355,7 @@ fun epigraphSyncModule(app: Application) = module {
     single<CoreNovelPluginArtifactGateway> {
         ManagedCoreNovelPluginArtifactGateway(app, get(), get(), get(), get(), BuildConfig.VERSION_NAME)
     }
-    single { LnReaderDependencyActionCoordinator(get(), get(), get(), get()) }
+    single { LnReaderDependencyActionCoordinator(get(), get(), get(), get(), get()) }
     single<CoreReplicaSyncPort>(named(NOVEL_PLUGIN_REPLICA)) {
         LnReaderPluginReplicaSync(get(), get(), get(), get())
     }
@@ -479,7 +484,7 @@ fun epigraphSyncModule(app: Application) = module {
     single<CoreRequestIdSource> { UuidCoreRequestIdSource() }
     single<CoreOutboxRetryPlanner> { ExponentialCoreOutboxRetryPlanner() }
     single<CoreOutboxSyncConnectionFactory> {
-        PinnedCoreOutboxSyncConnectionFactory(get(), get(), get())
+        PinnedCoreOutboxSyncConnectionFactory(get(), get())
     }
     single<CoreDeviceIdentityProvider> { AndroidCoreDeviceIdentityProvider(get()) }
     single<CorePendingOutbox> { CoordinatorPendingOutbox(get(), get(), get()) }
@@ -525,6 +530,8 @@ fun epigraphSyncModule(app: Application) = module {
                 get<CoreBackgroundSyncScheduler>().enqueue(CoreBackgroundSyncReason.LOCAL_EDIT_FULL_PASS)
             },
             scheduleComicRepoHydration = { get<V4ComicRepoMetadataHydrator>().schedule() },
+            scheduleLocalWorkHydration = { epigraph.sync.core.work.LocalWorkHydrationWorker.request(app) },
+            scheduleBookAssetDownloads = { epigraph.sync.core.work.BookAssetDownloadWorker.request(app) },
         )
     }
     single {

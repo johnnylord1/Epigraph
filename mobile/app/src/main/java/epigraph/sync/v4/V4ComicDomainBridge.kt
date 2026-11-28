@@ -359,18 +359,19 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             }
 
             for (work in works) {
+                val syncedMetadata = work.memo
                 emit(WORK, workKeys.getValue(work._id), buildJsonObject {
-                    put("artist", work.artist)
-                    put("author", work.author)
+                    put("artist", syncedMetadata.v4SyncedText("artist", work.artist))
+                    put("author", syncedMetadata.v4SyncedText("author", work.author))
                     put("chapterFlags", work.chapter_flags)
                     put("dateAdded", work.date_added)
-                    put("description", work.description)
+                    put("description", syncedMetadata.v4SyncedText("description", work.description))
                     put("favorite", work.favorite)
-                    put("genre", work.genre)
-                    put("initialized", work.initialized)
+                    put("genre", syncedMetadata.v4SyncedText("genre", work.genre))
+                    put("initialized", syncedMetadata.v4SyncedBoolean("initialized", work.initialized))
                     put("sourceId", work.source.toString())
-                    put("status", work.status)
-                    put("thumbnailUrl", work.thumbnail_url)
+                    put("status", syncedMetadata.v4SyncedLong("status", work.status))
+                    put("thumbnailUrl", syncedMetadata.v4SyncedText("thumbnailUrl", work.thumbnail_url))
                     put("title", work.title)
                     put("url", work.url)
                     put("viewerFlags", work.viewer)
@@ -1043,7 +1044,9 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                     if ((payload.bool("favorite") ?: true)) freshlyInsertedFavoriteWorkIds += it
                 }
             }
+            val priorMemo = query.findById(current).executeAsOneOrNull()?.memo
             query.update(
+                memo = priorMemo?.withoutV4HydrationBaseline()?.takeIf { it != priorMemo }?.let(memoColumnAdapter::encode),
                 mangaId = current, source = null, url = null,
                 artist = payload.text("artist"), author = payload.text("author"), description = payload.text("description"),
                 genre = payload.text("genre"), title = payload.text("title"), status = payload.long("status"),
@@ -1051,7 +1054,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 lastUpdate = null, initialized = payload.bool("initialized"),
                 viewer = payload.long("viewerFlags"), hideTitle = null, chapterFlags = payload.long("chapterFlags"),
                 dateAdded = payload.long("dateAdded"), filteredScanlators = null, updateStrategy = null,
-                coverLastModified = null, nextUpdate = null, fetchInterval = null, memo = null,
+                coverLastModified = null, nextUpdate = null, fetchInterval = null,
             )
             when (payload.bool("favorite")) {
                 false -> freshlyInsertedFavoriteWorkIds.remove(current)

@@ -11,6 +11,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.mockk.mockk
 import java.io.File
 import java.io.IOException
+import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -98,6 +99,48 @@ class BookAssetCoordinatorTest {
         assertEquals(0, database.aethon_syncQueries.pendingAssetUploadCount().executeAsOne())
     }
 
+    @Test
+    fun `pending publication downloads atomically and updates its local path`() = runTest {
+        val bytes = "synced epub bytes".toByteArray()
+        val sha256 = sha256(bytes)
+        val bookId = "epub:sha256:$sha256"
+        val path = File(directory, "books/$sha256.epub")
+        database.local_booksQueries.insert(
+            bookId = bookId, contentType = "EPUB", sha256 = sha256,
+            displayName = "Synced book", author = null, description = null, coverPath = null,
+            coverAssetSha256 = null, coverAssetByteSize = null, coverAssetMimeType = null,
+            privatePath = path.absolutePath, mimeType = "application/epub+zip", byteSize = bytes.size.toLong(),
+            chapterCount = null, pageCount = null, importedAt = 1, updatedAt = 1,
+        )
+        database.aethon_syncQueries.insertAssetManifest(
+            sha256 = sha256, contentType = "EPUB", byteSize = bytes.size.toLong(),
+            mimeType = "application/epub+zip", localUri = null, remoteAvailable = true,
+            state = "PENDING_DOWNLOAD", updatedAt = 1,
+        )
+        val client = PublicationDownloadClient(sha256, bytes)
+
+        val report = session().use { credentials ->
+            coordinator.drainPendingPublicationDownloads(client, credentials, nowEpochMillis = 2_000)
+        }
+
+        assertEquals(BookAssetDrainReport(1, 1, 0, 0), report)
+        assertArrayEquals(bytes, path.readBytes())
+        val manifest = database.aethon_syncQueries.selectAssetManifest(sha256).executeAsOne()
+        assertEquals("AVAILABLE", manifest.state)
+        assertEquals(path.absolutePath, manifest.local_uri)
+
+        // Disconnecting / forgetting Core removes credentials; the downloaded book must still open offline.
+        val offlineCoordinator = BookAssetCoordinator(
+            database = handler,
+            credentials = mockk<CoreCredentialStore>().also { io.mockk.every { it.load() } returns null },
+            endpoints = mockk<CoreEndpointResolver>(),
+            transports = mockk<CoreSessionTransportFactory>(),
+            coverStorageDirectory = File(directory, "covers"),
+            maxAssetBytes = 1024,
+        )
+        assertEquals(path.absolutePath, offlineCoordinator.ensurePublicationAvailable(bookId).absolutePath)
+    }
+
     private fun insertPending(sha256: String, size: Long, localUri: String) {
         database.aethon_syncQueries.insertAssetManifest(
             sha256 = sha256,
@@ -146,6 +189,32 @@ class BookAssetCoordinatorTest {
             }
             CoreAssetMethod.GET -> error("Upload test must not issue GET")
         }
+    }
+
+    private class PublicationDownloadClient(private val sha256: String, private val bytes: ByteArray) : CoreAssetHttpClient {
+        override suspend fun execute(
+            request: CoreAssetHttpRequest,
+            uploadBody: CoreAssetUploadBody?,
+        ): CoreAssetHttpResponse = when (request.method) {
+            CoreAssetMethod.HEAD -> response(200, bytes.size.toLong())
+            CoreAssetMethod.GET -> response(
+                200,
+                bytes.size.toLong(),
+                InputStreamAssetResponseBody(ByteArrayInputStream(bytes)),
+            )
+            CoreAssetMethod.PUT -> error("Download test must not issue PUT")
+        }
+
+        private fun response(status: Int, size: Long, body: CoreAssetResponseBody? = null) = CoreAssetHttpResponse(
+            status,
+            mapOf(
+                "Content-Length" to size.toString(),
+                "ETag" to "\"$sha256\"",
+                "X-Aethon-Asset-Sha256" to sha256,
+                "Accept-Ranges" to "bytes",
+            ),
+            body,
+        )
     }
 
     private object FailingClient : CoreAssetHttpClient {

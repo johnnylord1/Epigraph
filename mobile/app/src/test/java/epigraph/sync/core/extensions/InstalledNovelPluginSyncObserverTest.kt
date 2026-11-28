@@ -13,6 +13,7 @@ class InstalledNovelPluginSyncObserverTest {
         val loaded = MutableStateFlow(false)
         val plugins = MutableStateFlow(emptyList<String>())
         val events = mutableListOf<String>()
+        var hydrationRequests = 0
         val observer = InstalledNovelPluginSyncObserver(
             loaded = loaded,
             pluginIdentity = plugins,
@@ -21,6 +22,7 @@ class InstalledNovelPluginSyncObserverTest {
                 enqueueSync = { events += "scheduled" },
             ),
             hasPendingPreferenceDrain = { false },
+            requestLocalHydration = { hydrationRequests++ },
         )
 
         observer.start(backgroundScope)
@@ -30,10 +32,12 @@ class InstalledNovelPluginSyncObserverTest {
         runCurrent()
 
         assertEquals(emptyList<String>(), events)
+        assertEquals(1, hydrationRequests)
 
         plugins.value = listOf("plugin-a:2.0")
         runCurrent()
 
         assertEquals(listOf("marked", "scheduled"), events)
+        assertEquals(2, hydrationRequests)
     }
 }

@@ -3,6 +3,7 @@ package epigraph.sync.v4
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.test.runTest
@@ -96,6 +97,7 @@ class V4ExtensionInventoryBridgeTest {
                                 versionCode = 42,
                                 lang = "en",
                                 signatureHash = "sig1",
+                                sourceIds = listOf(101L, 102L),
                             ),
                             V4InstalledExtensionDescriptor(
                                 kind = "novel",
@@ -111,6 +113,13 @@ class V4ExtensionInventoryBridgeTest {
                 val clock = V4HlcClock("phone-1", wallClockMs = { 10_000L })
                 val exported = srcBridge.exportLocalSnapshot("srv", "main", clock)
                 assertEquals(4, exported.size)
+                val comicInstalled = exported.single { it.entityKey == "comic:eu.kanade.tachiyomi.extension.en.toonily" }
+                assertEquals(
+                    listOf(101L, 102L),
+                    ((comicInstalled.payload as JsonObject)["sourceIds"] as JsonArray).map {
+                        (it as JsonPrimitive).content.toLong()
+                    },
+                )
 
                 val wire = exported.mapIndexed { idx, item ->
                     V4WireRecord(

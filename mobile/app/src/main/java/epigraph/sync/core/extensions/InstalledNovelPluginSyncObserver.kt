@@ -17,11 +17,13 @@ class InstalledNovelPluginSyncObserver internal constructor(
     private val pluginIdentity: Flow<List<String>>,
     private val notifier: V4LocalEditNotifier,
     private val hasPendingPreferenceDrain: suspend () -> Boolean = { false },
+    private val requestLocalHydration: () -> Unit = {},
 ) {
     constructor(
         manager: NovelPluginManager,
         notifier: V4LocalEditNotifier,
         hasPendingPreferenceDrain: suspend () -> Boolean = { false },
+        requestLocalHydration: () -> Unit = {},
     ) : this(
         loaded = manager.loadedFlow,
         pluginIdentity = manager.installedPluginsFlow.map { plugins ->
@@ -29,6 +31,7 @@ class InstalledNovelPluginSyncObserver internal constructor(
         },
         notifier = notifier,
         hasPendingPreferenceDrain = hasPendingPreferenceDrain,
+        requestLocalHydration = requestLocalHydration,
     )
 
     fun start(scope: CoroutineScope): Job {
@@ -39,6 +42,7 @@ class InstalledNovelPluginSyncObserver internal constructor(
             .distinctUntilChanged()
             .onEach { identity ->
                 if (identity == null) return@onEach
+                requestLocalHydration()
                 if (startup) {
                     startup = false
                     if (hasPendingPreferenceDrain()) notifier.schedulePendingSync()

@@ -1,6 +1,7 @@
 package epigraph.sync.v4
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -21,6 +22,7 @@ data class V4InstalledExtensionDescriptor(
     val signatureHash: String = "",
     val isNsfw: Boolean = false,
     val repoUrl: String? = null,
+    val sourceIds: List<Long> = emptyList(),
 )
 
 /**
@@ -29,7 +31,7 @@ data class V4InstalledExtensionDescriptor(
  *
  * Remote `extension.repo` entries are applied directly into `extension_repos` / `novel_repos`
  * in one SQLite transaction. Remote `extension.installed` entries are recorded in `v4_entity_map`
- * so the async installer lane can install missing APKs/JS plugins from the Core LAN cache or repos.
+ * so local reconciliation can resolve missing APKs/JS plugins from public repositories.
  */
 internal class V4ExtensionInventoryBridge(
     private val handler: DatabaseHandler,
@@ -113,6 +115,7 @@ internal class V4ExtensionInventoryBridge(
                                 put("lang", ext.lang)
                                 put("signatureHash", ext.signatureHash)
                                 put("isNsfw", ext.isNsfw)
+                                put("sourceIds", JsonArray(ext.sourceIds.map(::JsonPrimitive)))
                                 normalizeInstalledRepoUrl(ext.kind, ext.repoUrl)?.let { put("repoUrl", it) }
                             },
                         ),

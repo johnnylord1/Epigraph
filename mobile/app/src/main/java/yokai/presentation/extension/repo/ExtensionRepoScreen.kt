@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import yokai.domain.DialogHostState
 import yokai.domain.extension.repo.model.ExtensionRepo
+import epigraph.content.RepoPresentation
 import yokai.i18n.MR
 import yokai.presentation.AppBarType
 import yokai.presentation.YokaiScaffold
@@ -277,7 +278,7 @@ class ExtensionRepoScreen(
         val repos = (state as NovelRepoScreenModel.State.Success).repos.map { repo ->
             ExtensionRepo(
                 baseUrl = repo.baseUrl,
-                name = repo.displayName,
+                name = RepoPresentation.displayName(repo.baseUrl, repo.displayName),
                 shortName = null,
                 website = "",
                 signingKeyFingerprint = "",

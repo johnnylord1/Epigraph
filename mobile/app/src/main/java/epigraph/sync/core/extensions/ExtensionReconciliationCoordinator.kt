@@ -1,6 +1,8 @@
 package epigraph.sync.core.extensions
 
 import epigraph.sync.core.protocol.CoreExtensionInventory
+import epigraph.sync.v4.V4ComicDependencyReader
+import epigraph.content.RepoPresentation
 import epigraph.sync.core.credentials.CoreCredentialSession
 import epigraph.sync.core.http.CoreHttpResult
 import epigraph.sync.core.protocol.CoreCapabilities
@@ -78,6 +80,7 @@ class ExtensionReconciliationCoordinator(
     private val portableTrust: PortableDependencyTrustCoordinator? = null,
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
     private val notifyLocalRepositoryEdit: () -> Unit = {},
+    private val v4ComicDependencies: V4ComicDependencyReader? = null,
 ) {
     private val installationMutex = Mutex()
     private val repositoryMutex = Mutex()
@@ -161,6 +164,18 @@ class ExtensionReconciliationCoordinator(
         _state.value = _state.value.copy(report = report)
     }
 
+    /** Rebuilds extension parity from local V4 SQLite state and public catalogs, without Core. */
+    suspend fun refreshFromV4(
+        serverId: String,
+        profileId: String,
+        compareRepositories: Boolean = true,
+    ): ExtensionParityReport? {
+        val reader = v4ComicDependencies ?: return null
+        val inventory = reader.read(serverId, profileId)
+        reconcile(inventory, compareRepositories = compareRepositories)
+        return _state.value.report
+    }
+
     /**
      * Returns a compatible mobile catalog only as an explicit user-review action. The desktop
      * inventory remains authoritative for package/source identity; this catalog is merely an
@@ -219,16 +234,7 @@ class ExtensionReconciliationCoordinator(
             .sortedBy { it.added }
     }
 
-    private fun repositoryLabel(indexUrl: String): String = try {
-        val uri = java.net.URI(indexUrl)
-        when (uri.host) {
-            "raw.githubusercontent.com", "github.com" ->
-                uri.path.orEmpty().split('/').firstOrNull(String::isNotBlank) ?: indexUrl
-            else -> uri.host?.removePrefix("www.") ?: indexUrl
-        }
-    } catch (_: Exception) {
-        indexUrl
-    }
+    private fun repositoryLabel(indexUrl: String): String = RepoPresentation.displayName(indexUrl)
 
     suspend fun refreshRepositories(): Boolean {
         extensionManager.isInitialized.first { it }
@@ -753,13 +759,26 @@ class ExtensionInventoryReplicaSync(
                             CoreReplicaSyncOutcome.APPLIED
                         }
                     }
-                    is CoreHttpResult.Failure -> CoreReplicaSyncOutcome.DEFERRED
+                    is CoreHttpResult.Failure -> {
+                        if (coordinator.refreshFromV4(credentials.serverId, credentials.profileId, compareRepositories = false) != null) {
+                            CoreReplicaSyncOutcome.APPLIED
+                        } else {
+                            CoreReplicaSyncOutcome.DEFERRED
+                        }
+                    }
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
-            CoreReplicaSyncOutcome.DEFERRED
+            if (runCatching {
+                    coordinator.refreshFromV4(credentials.serverId, credentials.profileId, compareRepositories = false)
+                }.getOrNull() != null
+            ) {
+                CoreReplicaSyncOutcome.APPLIED
+            } else {
+                CoreReplicaSyncOutcome.DEFERRED
+            }
         }
     }
 }
