@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changes
+- Sync V4 replaces the previous sync protocol. Update Epigraph Desktop and Mobile to continue syncing an existing pair.
+- Synced comics and novels fill in missing details from installed sources in the background. EPUB and PDF files available on the Core download for offline reading and remain available after disconnecting.
 - Sync V4 now uploads comic/novel repository, installed-extension and extension-preference edits from Mobile. Comic repository index URLs normalize to Yokai base URLs, incomplete repo metadata hydrates in the background, and remote preferences wait safely for extension/plugin initialization.
 - Sync V4 client integration (`V4ProductionSyncCoordinator`, `V4SyncEngine`, domain bridges, `V4SyncDomainPolicy`, and SQLDelight migration `66.sqm` -> `67.db`) for `/v4/*` snapshot, delta, and SSE synchronization with Epigraph Core.
 - Sync V4 pages large snapshots (`afterSeq`/`limit`) when the Core advertises `supportsPagedSnapshot`, so libraries too big for one response can finish syncing. Older Cores keep the single full request.
