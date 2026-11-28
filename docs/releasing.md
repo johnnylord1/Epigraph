@@ -56,6 +56,11 @@ accept `--dry-run` to print the plan first.
    This creates the pre-release `mobile-v<version>`, replaces the APKs in `stable`, rewrites its
    `## Android` section and marks `stable` Latest.
 
+For the upgrade smoke, check `adb devices -l` and use one isolated AVD. Run
+the signed build with one Gradle worker and the emulator off. After packaging,
+the AVD can run headlessly with `-no-window -no-audio -memory 2048 -cores 2
+-gpu swiftshader_indirect`. Stop the test AVD after checking the upgrade.
+
 ## Other commands
 
 - `status` shows which desktop and mobile versions `stable` serves.
