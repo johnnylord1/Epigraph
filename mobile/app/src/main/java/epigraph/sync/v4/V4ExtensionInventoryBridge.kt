@@ -8,6 +8,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import epigraph.sync.core.extensions.ExtensionParityResolver
+import epigraph.library.LibraryShareLink
 import yokai.data.DatabaseHandler
 
 data class V4InstalledExtensionDescriptor(
@@ -112,7 +113,7 @@ internal class V4ExtensionInventoryBridge(
                                 put("lang", ext.lang)
                                 put("signatureHash", ext.signatureHash)
                                 put("isNsfw", ext.isNsfw)
-                                ext.repoUrl?.let { put("repoUrl", it) }
+                                normalizeInstalledRepoUrl(ext.kind, ext.repoUrl)?.let { put("repoUrl", it) }
                             },
                         ),
                     )
@@ -247,5 +248,14 @@ internal class V4ExtensionInventoryBridge(
         const val DOMAIN = "extensions"
         const val REPO = "extension.repo"
         const val INSTALLED = "extension.installed"
+    }
+}
+
+internal fun normalizeInstalledRepoUrl(kind: String, repoUrl: String?): String? {
+    val value = repoUrl?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    return when (kind) {
+        "novel" -> value.trimEnd('/').takeIf(String::isNotEmpty)
+        "comic" -> LibraryShareLink.sanitizePublicRepoUrl(ExtensionParityResolver.repositoryBaseUrl(value))
+        else -> null
     }
 }

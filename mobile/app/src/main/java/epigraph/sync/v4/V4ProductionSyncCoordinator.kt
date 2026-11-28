@@ -16,6 +16,8 @@ import epigraph.sync.core.work.CoreOutboxRetryReason
 import epigraph.sync.core.work.CoreOutboxSyncOutcome
 import epigraph.sync.core.work.CoreReplicaSyncOutcome
 import epigraph.sync.core.work.CoreSyncReleaseLog
+import epigraph.library.LibraryShareLink
+import epigraph.sync.core.extensions.ExtensionParityResolver
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import kotlinx.coroutines.CancellationException
@@ -143,6 +145,8 @@ class V4ProductionSyncCoordinator(
     private val extensionInventory = V4ExtensionInventoryBridge(
         handler = handler,
         installedExtensionsProvider = {
+            val comicRepos = handler.awaitList { extension_reposQueries.findAll() }
+                .map { V4ComicRepoOrigin(it.base_url, it.signing_key_fingerprint) }
             buildList {
                 if (extensions.isInitialized.value) {
                     for (ext in extensions.installedExtensionsFlow.value.filterNot { it.isNovel }) {
@@ -155,7 +159,8 @@ class V4ProductionSyncCoordinator(
                                 versionCode = ext.versionCode,
                                 lang = ext.lang,
                                 isNsfw = ext.isNsfw,
-                                repoUrl = ext.repoUrl,
+                                signatureHash = ext.signatureHash,
+                                repoUrl = resolveComicRepoUrl(ext.repoUrl, ext.signatureHash, comicRepos),
                             ),
                         )
                     }
@@ -169,7 +174,7 @@ class V4ProductionSyncCoordinator(
                             name = plugin.name,
                             versionName = plugin.version,
                             lang = plugin.lang,
-                            repoUrl = plugin.siteUrl,
+                            repoUrl = plugin.repoUrl,
                         ),
                     )
                 }
@@ -447,4 +452,20 @@ class V4ProductionSyncCoordinator(
             }
         }
     }
+}
+
+internal data class V4ComicRepoOrigin(val baseUrl: String, val signingKeyFingerprint: String)
+
+internal fun resolveComicRepoUrl(
+    installedRepoUrl: String?,
+    signatureHash: String,
+    repos: List<V4ComicRepoOrigin>,
+): String? {
+    val repoUrl = installedRepoUrl?.takeIf(String::isNotBlank) ?: run {
+        if (signatureHash.isBlank()) return null
+        repos.filter { it.signingKeyFingerprint == signatureHash }
+            .singleOrNull()?.baseUrl ?: return null
+    }
+    val normalized = ExtensionParityResolver.repositoryBaseUrl(repoUrl)
+    return LibraryShareLink.sanitizePublicRepoUrl(normalized)
 }

@@ -34,6 +34,8 @@ import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import yokai.domain.base.BasePreferences
 import yokai.domain.extension.interactor.TrustExtension
+import yokai.domain.extension.repo.ExtensionRepoRepository
+import epigraph.sync.core.extensions.ExtensionParityResolver
 
 /**
  * The manager of extensions installed as another apk which extend the available sources. It handles
@@ -49,6 +51,7 @@ class ExtensionManager(
     private val context: Context,
     private val preferences: PreferencesHelper = get(),
     private val trustExtension: TrustExtension = get(),
+    private val extensionRepoRepository: ExtensionRepoRepository = get(),
 ) {
     /**
      * API where all the available extensions can be found.
@@ -200,7 +203,10 @@ class ExtensionManager(
         enableAdditionalSubLanguages(extensions)
 
         _availableExtensionsFlow.value = extensions
-        updatedInstalledExtensionsStatuses(extensions)
+        val repoFingerprints = extensionRepoRepository.getAll().associate {
+            ExtensionParityResolver.repositoryBaseUrl(it.baseUrl) to it.signingKeyFingerprint
+        }
+        updatedInstalledExtensionsStatuses(extensions, repoFingerprints)
         setupAvailableSourcesMap()
         emitToInstaller("Finished/Available/${extensions.size}", (InstallStep.Done to null))
         return true
@@ -250,7 +256,10 @@ class ExtensionManager(
      *
      * @param availableExtensions The list of extensions given by the [api].
      */
-    private fun updatedInstalledExtensionsStatuses(availableExtensions: List<Extension.Available>) {
+    private fun updatedInstalledExtensionsStatuses(
+        availableExtensions: List<Extension.Available>,
+        repoFingerprints: Map<String, String>,
+    ) {
         if (availableExtensions.isEmpty()) {
             preferences.extensionUpdatesCount().set(0)
             return
@@ -260,7 +269,7 @@ class ExtensionManager(
         var hasUpdateCount = 0
         for ((index, installedExt) in mutInstalledExtensions.withIndex()) {
             val pkgName = installedExt.pkgName
-            val availableExt = availableExtensions.find { it.pkgName == pkgName }
+            val availableExt = findAvailableExtensionForInstalled(installedExt, availableExtensions, repoFingerprints)
 
             // Recompute obsolescence both ways. The previous form `availableExt == null != isObsolete`
             // hardcoded `isObsolete = true` in the body, so an extension that came back to the
@@ -569,4 +578,24 @@ class ExtensionManager(
             return get<BasePreferences>().extensionInstaller().get() == BasePreferences.ExtensionInstaller.PRIVATE
         }
     }
+}
+
+internal fun findAvailableExtensionForInstalled(
+    installed: Extension.Installed,
+    available: List<Extension.Available>,
+    repoFingerprints: Map<String, String>,
+): Extension.Available? {
+    val candidates = available.filter { it.pkgName == installed.pkgName }
+    if (installed.signatureHash.isBlank()) return candidates.singleOrNull()
+    val signerMatched = candidates.filter { candidate ->
+        val repoUrl = candidate.repoUrl?.let(ExtensionParityResolver::repositoryBaseUrl) ?: return@filter false
+        repoFingerprints[repoUrl] == installed.signatureHash
+    }
+    if (signerMatched.size <= 1) return signerMatched.singleOrNull()
+    val installedBase = installed.repoUrl?.let(ExtensionParityResolver::repositoryBaseUrl)
+    val highestVersion = signerMatched.maxOf { it.versionCode }
+    val newest = signerMatched.filter { it.versionCode == highestVersion }
+    return newest.firstOrNull { candidate ->
+        installedBase != null && candidate.repoUrl?.let(ExtensionParityResolver::repositoryBaseUrl) == installedBase
+    } ?: newest.firstOrNull()
 }

@@ -40,7 +40,7 @@ class V4NovelDependencyReader(
         // Also include locally configured novel_repos so V4-synced repos are always available.
         val localNovelRepos = handler.awaitList { novel_reposQueries.findAll() }
         for (repo in localNovelRepos) {
-            val baseUrl = repo.base_url.trim().trimEnd('/')
+            val baseUrl = normalizeInstalledRepoUrl("novel", repo.base_url).orEmpty()
             if (baseUrl.isEmpty()) continue
             repositories += CoreNovelRepositoryRequirement(
                 repositoryId = baseUrl,
@@ -61,7 +61,7 @@ class V4NovelDependencyReader(
                     if (pluginId.isEmpty()) continue
                     val version = obj.str("versionName").orEmpty()
                     plugins += CoreNovelPluginRequirement(
-                        repositoryId = obj.str("repoUrl").orEmpty(),
+                        repositoryId = normalizeInstalledRepoUrl("novel", obj.str("repoUrl")).orEmpty(),
                         pluginId = pluginId,
                         sourceId = pluginId,
                         version = version,

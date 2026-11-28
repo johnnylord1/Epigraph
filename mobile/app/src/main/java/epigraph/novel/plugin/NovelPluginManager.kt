@@ -166,6 +166,8 @@ class NovelPluginManager(
                 ?: cachedSource?.lang?.takeIf { it.isNotBlank() }
                 ?: getLangCode(sourceId)
             val iconUrl = savedMeta?.iconUrl ?: cachedSource?.iconUrl
+            val repoUrl = normalizeRepoUrl(savedMeta?.repoUrl ?: cachedSource?.repoUrl)
+                ?: resolveLegacyRepoUrl(sourceId)
 
             // Prefer the on-disk icon (issue #10): when present, UI binders skip the network
             // entirely. iconFile in the cache stores a relative filename so we don't have to
@@ -190,7 +192,23 @@ class NovelPluginManager(
             )
 
             if (metadata != null) {
-                cache.writeInstalledSource(dir, savedMeta, metadata, cachedSource?.iconFile)
+                cache.writeInstalledSource(dir, savedMeta, metadata, cachedSource?.iconFile, repoUrl)
+            } else if (cachedSource != null && cachedSource.repoUrl != repoUrl) {
+                cache.updateRepoUrl(dir, repoUrl)
+            }
+            if (repoUrl != null && savedMeta?.repoUrl != repoUrl) {
+                val persistedMeta = savedMeta?.copy(repoUrl = repoUrl) ?: NovelPluginIndex(
+                    id = sourceId,
+                    name = sourceName,
+                    site = sourceSiteUrl,
+                    lang = lang,
+                    version = sourceVersion,
+                    iconUrl = iconUrl,
+                    repoUrl = repoUrl,
+                )
+                File(dir, "meta.json").writeText(
+                    json.encodeToString(NovelPluginIndex.serializer(), persistedMeta),
+                )
             }
 
             Logger.d { "NovelPluginManager: Loaded plugin '$sourceName' ($sourceId)" }
@@ -200,6 +218,7 @@ class NovelPluginManager(
                 lang = lang,
                 version = sourceVersion,
                 siteUrl = sourceSiteUrl,
+                repoUrl = repoUrl,
                 iconUrl = iconUrl,
                 source = source,
                 iconFile = iconFile,
@@ -250,7 +269,9 @@ class NovelPluginManager(
             return
         }
 
-        val cachedPlugins = repos.flatMap { cache.readRepoPlugins(it.baseUrl) }
+        val cachedPlugins = repos.flatMap { repo ->
+            cache.readRepoPlugins(repo.baseUrl).map { it.copy(repoUrl = normalizeRepoUrl(repo.baseUrl)) }
+        }
         if (cachedPlugins.isNotEmpty()) {
             _availablePluginsFlow.value = dedupePlugins(cachedPlugins)
         }
@@ -285,9 +306,12 @@ class NovelPluginManager(
                     it.body.string()
                 }
             }
-            if (body.isNullOrBlank()) return cache.readRepoPlugins(repoUrl)
+            if (body.isNullOrBlank()) {
+                return cache.readRepoPlugins(repoUrl).map { it.copy(repoUrl = normalizeRepoUrl(repoUrl)) }
+            }
 
             val plugins = json.decodeFromString<List<NovelPluginIndex>>(body)
+                .map { it.copy(repoUrl = normalizeRepoUrl(repoUrl)) }
             cache.writeRepoPlugins(repoUrl, plugins)
             Logger.d { "NovelPluginManager: Fetched ${plugins.size} plugins from $repoUrl" }
             plugins
@@ -295,7 +319,7 @@ class NovelPluginManager(
             throw cancelled
         } catch (e: Exception) {
             Logger.e(e) { "NovelPluginManager: Failed to fetch plugins from $repoUrl" }
-            cache.readRepoPlugins(repoUrl)
+            cache.readRepoPlugins(repoUrl).map { it.copy(repoUrl = normalizeRepoUrl(repoUrl)) }
         }
     }
 
@@ -358,6 +382,7 @@ class NovelPluginManager(
 
             // Validate plugin loads correctly
             val metadata = pluginLoader.extractMetadata(code) ?: return false
+            val installedIndex = plugin.copy(repoUrl = normalizeRepoUrl(plugin.repoUrl))
 
             val pluginDir: File
             installMutex.withLock {
@@ -367,9 +392,9 @@ class NovelPluginManager(
 
                 // Save metadata for lang resolution
                 File(pluginDir, "meta.json").writeText(
-                    json.encodeToString(NovelPluginIndex.serializer(), plugin),
+                    json.encodeToString(NovelPluginIndex.serializer(), installedIndex),
                 )
-                cache.writeInstalledSource(pluginDir, plugin, metadata, iconFile = null)
+                cache.writeInstalledSource(pluginDir, installedIndex, metadata, iconFile = null)
 
                 // Replace any prior in-memory source for this plugin id and dispose its runtime
                 // before swapping it out, so the previous QuickJS context isn't leaked.
@@ -405,6 +430,7 @@ class NovelPluginManager(
                         lang = langFromLnReaderLang(plugin.lang),
                         version = metadata.version,
                         siteUrl = metadata.site,
+                        repoUrl = installedIndex.repoUrl,
                         iconUrl = plugin.iconUrl,
                         source = source,
                         iconFile = null,
@@ -656,21 +682,25 @@ class NovelPluginManager(
     }
 
     private fun dedupePlugins(plugins: List<NovelPluginIndex>): List<NovelPluginIndex> {
-        return plugins
-            .groupBy { it.id }
-            .values
-            .map { candidates ->
-                candidates.reduce { preferred, candidate ->
-                    when {
-                        comparePluginVersions(candidate.version, preferred.version) > 0 -> candidate
-                        comparePluginVersions(candidate.version, preferred.version) == 0 &&
-                            preferred.url.isBlank() && candidate.url.isNotBlank() -> candidate
-                        else -> preferred
-                    }
-                }
-            }
+        return dedupeNovelPlugins(plugins)
             .sortedWith(compareBy({ langFromLnReaderLang(it.lang) }, { it.name }))
     }
+
+    private suspend fun resolveLegacyRepoUrl(pluginId: String): String? {
+        val repositories = repoRepository.getAll().map { it.baseUrl } +
+            cache.readAllRepoPlugins().map { it.first }
+        val matchingRepos = repositories
+            .mapNotNull { repoUrl -> normalizeRepoUrl(repoUrl)?.let { it to repoUrl } }
+            .groupBy({ it.first }, { it.second })
+            .filterValues { sourceUrls ->
+                sourceUrls.any { repoUrl -> cache.readRepoPlugins(repoUrl).any { it.id == pluginId } }
+            }
+            .keys
+        return matchingRepos.singleOrNull()
+    }
+
+    private fun normalizeRepoUrl(repoUrl: String?): String? =
+        repoUrl?.trim()?.trimEnd('/')?.takeIf(String::isNotEmpty)
 
     companion object {
         /**
@@ -735,6 +765,20 @@ class NovelPluginManager(
         }
     }
 }
+
+internal fun dedupeNovelPlugins(plugins: List<NovelPluginIndex>): List<NovelPluginIndex> =
+    plugins.groupBy { it.id }
+        .values
+        .map { candidates ->
+            candidates.reduce { preferred, candidate ->
+                when {
+                    NovelPluginManager.isVersionNewer(candidate.version, preferred.version) -> candidate
+                    !NovelPluginManager.isVersionNewer(preferred.version, candidate.version) &&
+                        preferred.url.isBlank() && candidate.url.isNotBlank() -> candidate
+                    else -> preferred
+                }
+            }
+        }
 
 internal object NovelPluginArtifactVerifier {
     fun matches(bytes: ByteArray, expectedSha256: String?, expectedByteLength: Long?): Boolean {

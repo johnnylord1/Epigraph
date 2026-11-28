@@ -70,6 +70,7 @@ class ManagedCoreNovelPluginArtifactGateway(
                     name = requirement.name.ifBlank { requirement.pluginId },
                     lang = requirement.lang,
                     version = requirement.version,
+                    repoUrl = requirement.repositoryId.trim().trimEnd('/').takeIf(String::isNotEmpty),
                 )
                 val installed = plugins.installPluginArtifact(
                     plugin = index,

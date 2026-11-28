@@ -178,6 +178,46 @@ class V4ExtensionInventoryBridgeTest {
     }
 
     @Test
+    fun `exports installed extension origins normalized with signer and novel repo`() = runTest {
+        val (driver, db) = createDb()
+        driver.use {
+            val bridge = V4ExtensionInventoryBridge(
+                handler = AndroidDatabaseHandler(db, driver),
+                installedExtensionsProvider = {
+                    listOf(
+                        V4InstalledExtensionDescriptor(
+                            kind = "comic",
+                            packageId = "comic.pkg",
+                            name = "Comic",
+                            versionName = "1.0",
+                            signatureHash = "signer-sha256",
+                            repoUrl = " https://example.com/store/index.MIN.JSON/ ",
+                        ),
+                        V4InstalledExtensionDescriptor(
+                            kind = "novel",
+                            packageId = "novel-plugin",
+                            name = "Novel",
+                            versionName = "1.0",
+                            repoUrl = " https://plugins.example/repo/ ",
+                        ),
+                    )
+                },
+            )
+
+            val installed = bridge.exportLocalSnapshot("srv", "main", V4HlcClock("phone"))
+                .filter { it.entityType == V4ExtensionInventoryBridge.INSTALLED }
+                .associateBy { it.entityKey }
+
+            val comic = installed.getValue("comic:comic.pkg").payload as JsonObject
+            assertEquals("signer-sha256", (comic["signatureHash"] as JsonPrimitive).content)
+            assertEquals("https://example.com/store/", (comic["repoUrl"] as JsonPrimitive).content)
+
+            val novel = installed.getValue("novel:novel-plugin").payload as JsonObject
+            assertEquals("https://plugins.example/repo", (novel["repoUrl"] as JsonPrimitive).content)
+        }
+    }
+
+    @Test
     fun `incoming comic index url preserves richer local repository metadata`() = runTest {
         val (driver, db) = createDb()
         driver.use {

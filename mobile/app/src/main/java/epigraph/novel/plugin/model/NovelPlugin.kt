@@ -18,6 +18,7 @@ sealed class NovelPlugin {
         override val lang: String,
         override val version: String,
         override val siteUrl: String,
+        val repoUrl: String? = null,
         override val iconUrl: String?,
         val source: NovelSource,
         /**
@@ -34,6 +35,7 @@ sealed class NovelPlugin {
         override val lang: String,
         override val version: String,
         override val siteUrl: String,
+        val repoUrl: String? = null,
         override val iconUrl: String?,
         val jsUrl: String,
     ) : NovelPlugin()
@@ -51,4 +53,5 @@ data class NovelPluginIndex(
     val version: String = "",
     val url: String = "",
     val iconUrl: String? = null,
+    val repoUrl: String? = null,
 )
