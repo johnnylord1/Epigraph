@@ -165,22 +165,22 @@ describe("App theme compatibility contract", () => {
       "vite.config.ts",
       "package.json",
     ].map(readProjectFile).join("\n");
-    const tauriEntrypoints = [
-      "src-tauri/Cargo.toml",
-      "src-tauri/tauri.conf.json",
-      "src-tauri/tauri.dev.conf.json",
-      "src-tauri/tauri.automation.conf.json",
-      "src-tauri/tauri.macos.conf.json",
-      "src-tauri/tauri.windows.conf.json",
-    ].map(readProjectFile).join("\n");
     const frontend = sourceCorpus("src");
     const tauriRuntime = rustCorpus("src-tauri/src");
 
     expect(webEntrypoints).not.toContain("src/routes.ts");
     expect(webEntrypoints).not.toMatch(/(?:from|import\()\s*["'][^"']*\/routes["']/);
-    expect(tauriEntrypoints).not.toMatch(/deep[-_]link|single[-_]instance/i);
     expect(frontend).not.toMatch(/onOpenUrl|open-url|deep[-_]link/i);
-    expect(tauriRuntime).not.toMatch(/RunEvent::Opened|deep[-_]link/i);
+    expect(tauriRuntime).not.toContain("RunEvent::Opened");
+  });
+
+  it("registers only the Epigraph desktop link scheme", () => {
+    const base = JSON.parse(readProjectFile("src-tauri/tauri.conf.json"));
+    expect(base.plugins["deep-link"].desktop.schemes).toEqual(["epigraph"]);
+    for (const profile of ["dev", "automation", "macos", "windows"]) {
+      const overlay = JSON.parse(readProjectFile(`src-tauri/tauri.${profile}.conf.json`));
+      expect(overlay.plugins?.["deep-link"]).toBeUndefined();
+    }
   });
 
   it("keeps startup audit targets on active surfaces only", () => {
