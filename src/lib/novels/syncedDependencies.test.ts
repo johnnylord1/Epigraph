@@ -148,8 +148,18 @@ describe("applySyncedNovelDependencyRemovals", () => {
 
 describe("novelsAwaitingChapterList", () => {
   it("picks synced novels not yet listed from their plugin, skipping recent tries", () => {
-    const entry = (id: string, chaptersPending?: boolean) => ({ id, chaptersPending }) as PersistedNovelLibraryEntry;
+    const entry = (id: string, chaptersPending?: boolean) => ({ id, chaptersPending, coverUrl: "cover", description: "details", source: { pluginId: "plugin" } }) as PersistedNovelLibraryEntry;
     const entries = [entry("synced", true), entry("listed"), entry("tried", true)];
-    expect(novelsAwaitingChapterList(entries, new Set(["tried"]))).toEqual(["synced"]);
+    expect(novelsAwaitingChapterList(entries, new Set(["tried"]), new Set(["plugin"]), new Map([ ["listed", 3] ]))).toEqual(["synced"]);
+  });
+
+  it("hydrates installed synced novels missing cover, metadata, or local chapters", () => {
+    const entries = [
+      { id: "cover", source: { pluginId: "installed" }, coverUrl: null, description: "details" },
+      { id: "chapters", source: { pluginId: "installed" }, coverUrl: "cover", description: "details" },
+      { id: "remote", source: { pluginId: "missing" }, coverUrl: null, description: null },
+    ] as PersistedNovelLibraryEntry[];
+    expect(novelsAwaitingChapterList(entries, new Set(), new Set(["installed"]), new Map([["chapters", 0]])))
+      .toEqual(["cover", "chapters"]);
   });
 });

@@ -119,31 +119,47 @@ export async function applySyncedNovelDependencyRemovals(
   return { state, removed };
 }
 
-/** Synced novels whose chapter list is still only what the other device sent, minus recent tries. */
+/** Synced novels missing local source metadata, covers, or chapters, minus recent tries. */
 export function novelsAwaitingChapterList(
   entries: readonly PersistedNovelLibraryEntry[],
   recentlyAttempted: ReadonlySet<string>,
+  installedPluginIds: ReadonlySet<string> = new Set(entries.map((entry) => entry.source?.pluginId ?? entry.source?.sourceId ?? "")),
+  chapterCounts: ReadonlyMap<string, number> = new Map(),
 ): string[] {
-  return entries.filter((entry) => entry.chaptersPending && !recentlyAttempted.has(entry.id)).map((entry) => entry.id);
+  return entries.filter((entry) => {
+    const pluginId = entry.source?.pluginId ?? entry.source?.sourceId ?? "";
+    const needsHydration = entry.chaptersPending
+      || !entry.coverUrl
+      || !entry.description
+      || (chapterCounts.get(entry.id) ?? 0) === 0;
+    return installedPluginIds.has(pluginId) && needsHydration && !recentlyAttempted.has(entry.id);
+  }).map((entry) => entry.id);
 }
 
 const chapterListAttempts = new Map<string, number>();
 
 /**
- * Lists the full chapters of synced novels from their plugin here, as the phone does; a novel whose
- * plugin is still missing is tried again after the retry interval.
+ * Refreshes synced novels from their installed plugin, filling local metadata, covers, and chapter
+ * lists; failures wait before they are tried again.
  */
 export async function hydrateSyncedNovelChapters(scope: NovelRepositoryScopeInput): Promise<void> {
-  const [{ loadNovelLibraryState }, { refreshNovelLibraryFromSources }] = await Promise.all([
+  const [{ loadNovelLibraryState }, { refreshNovelLibraryFromSources }, { loadNovelRepositoryState }] = await Promise.all([
     import("./libraryState"),
     import("./libraryRefresh"),
+    import("./repositoryState"),
   ]);
   const state = await loadNovelLibraryState(scope);
+  const repositories = await loadNovelRepositoryState(scope);
   const now = Date.now();
-  const ids = novelsAwaitingChapterList(state.entries, recentSyncedDependencyAttempts(chapterListAttempts, now));
+  const ids = novelsAwaitingChapterList(
+    state.entries,
+    recentSyncedDependencyAttempts(chapterListAttempts, now),
+    new Set(repositories.installedPlugins.map((plugin) => plugin.pluginId)),
+    new Map(state.entries.map((entry) => [entry.id, state.chapters.filter((chapter) => chapter.novelId === entry.id).length])),
+  );
   if (ids.length === 0) return;
   for (const id of ids) chapterListAttempts.set(id, now);
-  await refreshNovelLibraryFromSources(scope, { categoryNovelIds: ids });
+  await refreshNovelLibraryFromSources(scope, { categoryNovelIds: ids, publishToV4: false });
 }
 
 const attemptedDependencies = new Map<string, number>();

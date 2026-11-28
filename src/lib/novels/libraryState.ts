@@ -290,6 +290,7 @@ export function resetNovelLibraryStateCacheForTests() {
 async function persistNovelLibraryStateToDesktop(
   state: PersistedNovelLibraryState,
   scopeInput: NovelRepositoryScopeInput = {},
+  publishToV4 = true,
 ): Promise<PersistedNovelLibraryState> {
   const normalized = normalizeNovelLibraryState({
     ...state,
@@ -301,6 +302,7 @@ async function persistNovelLibraryStateToDesktop(
     contents: JSON.stringify(normalized, null, 2),
     profileId: scope.profileId,
     serverUrl: scope.serverUrl,
+    publishToV4,
   });
 
   deleteLegacyStateScope(normalized.scopeKey);
@@ -392,6 +394,7 @@ export async function loadNovelLibraryStateForRestore(scopeInput: NovelRepositor
 export async function saveNovelLibraryState(
   state: PersistedNovelLibraryState,
   scopeInput: NovelRepositoryScopeInput = {},
+  options: { publishToV4?: boolean } = {},
 ): Promise<PersistedNovelLibraryState> {
   const normalized = normalizeNovelLibraryState({
     ...state,
@@ -405,7 +408,7 @@ export async function saveNovelLibraryState(
     return persistNovelLibraryStateCache(normalized);
   }
 
-  return persistNovelLibraryStateToDesktop(normalized, scopeInput);
+  return persistNovelLibraryStateToDesktop(normalized, scopeInput, options.publishToV4 !== false);
 }
 
 export function upsertNovelInLibrary(

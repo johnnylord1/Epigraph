@@ -3529,7 +3529,7 @@ mod restore_library_persistence_tests {
     }
 }
 
-fn write_book_bytes_atomic(dest_path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_book_bytes_atomic(dest_path: &Path, bytes: &[u8]) -> Result<(), String> {
     let temp_path = dest_path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| -> Result<(), String> {
         let mut file = std::fs::File::create(&temp_path).map_err(|e| e.to_string())?;
@@ -5402,6 +5402,7 @@ fn write_novel_library_state(
     contents: String,
     profile_id: Option<String>,
     server_url: Option<String>,
+    publish_to_v4: Option<bool>,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
     let launch_target = app.state::<LaunchTarget>().0.clone();
@@ -5426,12 +5427,19 @@ fn write_novel_library_state(
                 &contents,
             )?;
             library_sqlite::save(&path, &contents)?;
-            crate::v4_desktop_sync::note_library_saved(profile_id.as_deref(), "novels", true);
-            crate::v4_desktop_sync::enqueue_novels_diff(
+            let publish_to_v4 = publish_to_v4.unwrap_or(true);
+            crate::v4_desktop_sync::note_library_saved(
                 profile_id.as_deref(),
-                previous_contents.as_deref(),
-                &contents,
-            )?;
+                "novels",
+                publish_to_v4,
+            );
+            if publish_to_v4 {
+                crate::v4_desktop_sync::enqueue_novels_diff(
+                    profile_id.as_deref(),
+                    previous_contents.as_deref(),
+                    &contents,
+                )?;
+            }
             Ok(location.clone())
         })?;
     Ok(location)

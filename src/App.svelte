@@ -889,6 +889,95 @@
     return libraryBootstrapInFlight;
   }
 
+  let syncedComicHydrationRunning = false;
+  let syncedComicHydrationPending = false;
+  async function hydrateSyncedComicsFromLocalSources() {
+    const profileId = store.runtimeResolvedLocalProfileId;
+    const serverUrl = store.runtimeServerUrl;
+    if (!profileId || !serverUrl) return;
+    const scope = { profileId, serverUrl };
+    const scopeKey = `${profileId}::${serverUrl}`;
+    const isCurrent = () => store.runtimeResolvedLocalProfileId === profileId
+      && store.runtimeServerUrl === serverUrl
+      && store.libraryBootstrapScopeKey === scopeKey;
+    if (!isCurrent()) return;
+    if (syncedComicHydrationRunning) {
+      syncedComicHydrationPending = true;
+      return;
+    }
+    if (store.libraryBootstrapStatus !== "ready" || store.libraryMangaSnapshot.length === 0) return;
+    const needsHydration = store.libraryMangaSnapshot.some((manga) => {
+      const initialized = (manga as typeof manga & { initialized?: boolean }).initialized;
+      return !(initialized && Boolean(manga.thumbnailUrl));
+    });
+    if (!needsHydration) return;
+    syncedComicHydrationRunning = true;
+    try {
+      const [
+        { hydrateSyncedWorks },
+        { getManagedSourceRuntime },
+        { fetchSourceMangaDetails, fetchSourceMangaChapters },
+        { loadLibrarySnapshot, saveLibrarySnapshot },
+      ] = await Promise.all([
+        import("./lib/manga/syncedWorkHydration"),
+        import("./lib/manga/runtime/managed"),
+        import("./lib/manga/runtime/sourceOperations"),
+        import("./lib/library/snapshot"),
+      ]);
+      if (!isCurrent()) return;
+      const runtime = await getManagedSourceRuntime();
+      const sources = await runtime.listSources();
+      if (!isCurrent()) return;
+      const sourceIds = new Set(sources.map((source) => source.id));
+      const { hydrated } = await hydrateSyncedWorks([...store.libraryMangaSnapshot], sourceIds, {
+        scopeKey,
+        isCurrent,
+        fetchManga: async (id, sourceId) => (await fetchSourceMangaDetails({ id, sourceId })).fetchManga.manga,
+        fetchChapters: async (id, sourceId) => { await fetchSourceMangaChapters({ mangaId: id, sourceId }); },
+        onManga: (details) => {
+          const next = store.libraryMangaSnapshot.map((manga) => manga.id === details.id
+            ? { ...manga, ...details, source: details.source ?? manga.source, inLibrary: manga.inLibrary }
+            : manga);
+          setLibraryMangaSnapshot(next);
+          cache.set(CACHE_KEYS.LIBRARY, next, CACHE_GROUPS.LIBRARY);
+          const saved = loadLibrarySnapshot(scope);
+          if (saved) saveLibrarySnapshot(scope, { ...saved, mangas: next, updatedAt: undefined });
+        },
+      });
+      // Chapter hydration is performed through Suwayomi's local mutation; refresh its counts only
+      // when at least one work hydrated, avoiding a reload loop on already-hydrated snapshots.
+      if (hydrated > 0 && isCurrent()) {
+        await preloadLibrarySnapshot(true);
+      }
+    } catch (error) {
+      console.warn("Synced comics could not be hydrated from installed sources:", error);
+    } finally {
+      syncedComicHydrationRunning = false;
+      if (syncedComicHydrationPending) {
+        syncedComicHydrationPending = false;
+        queueMicrotask(() => void hydrateSyncedComicsFromLocalSources());
+      }
+    }
+  }
+
+  $effect(() => {
+    store.libraryMangaSnapshot;
+    store.contentSetupVersion;
+    if (store.libraryBootstrapStatus === "ready" && store.libraryMangaSnapshot.length > 0) {
+      void hydrateSyncedComicsFromLocalSources();
+    }
+  });
+
+  $effect(() => {
+    store.contentSetupVersion;
+    const profileId = store.runtimeResolvedLocalProfileId;
+    const serverUrl = store.runtimeServerUrl;
+    if (!shellReady || !profileId || !serverUrl || isNovelRuntimeHostWindow) return;
+    void import("./lib/novels/syncedDependencies")
+      .then(({ hydrateSyncedNovelChapters }) => hydrateSyncedNovelChapters({ profileId, serverUrl }))
+      .catch((error) => console.warn("Synced novels could not be hydrated from installed plugins:", error));
+  });
+
   function shouldKeepServerAwake() {
     return (
       store.navPage === "search"

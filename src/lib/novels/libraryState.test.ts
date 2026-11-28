@@ -253,6 +253,15 @@ describe("novel library state storage", () => {
     }));
   });
 
+  it("can persist source hydration locally without publishing a V4 delta", async () => {
+    invokeMock.mockResolvedValueOnce("C:/Profiles/test/novels/library-state.json");
+    await saveNovelLibraryState(createState(), SCOPE, { publishToV4: false });
+    expect(invokeMock).toHaveBeenCalledWith("write_novel_library_state", expect.objectContaining({
+      profileId: "test",
+      publishToV4: false,
+    }));
+  });
+
   it("derives resume, read stats, and bookmark state from persisted novel entries", () => {
     const novelId = createNovelLibraryId("archiveofourown", "/works/1");
     const enriched = {

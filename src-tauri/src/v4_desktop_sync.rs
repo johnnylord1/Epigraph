@@ -11,13 +11,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, Mutex, Semaphore};
 
 use crate::library_sqlite;
 use crate::syncd::db::now_ms;
@@ -25,18 +25,19 @@ use crate::syncd::middleware::{
     CLIENT_PROTOCOL_HEADER, CLIENT_VERSION_HEADER, CURRENT_CLIENT_VERSION,
 };
 use crate::syncd::v4::db::{V4ChangesResponse, V4IncomingItem, V4SnapshotResponse, V4WireRecord};
-use crate::syncd::v4::desktop_library::{
-    apply_v4_records_to_desktop_books, apply_v4_records_to_desktop_novels,
-    export_desktop_books_to_v4, export_desktop_novels_to_v4,
-};
 use crate::syncd::v4::desktop_extensions::{
     apply_v4_records_to_desktop_novel_plugin_settings, export_desktop_novel_extensions_to_v4,
     export_desktop_novel_plugin_settings_to_v4,
 };
+use crate::syncd::v4::desktop_library::{
+    apply_v4_records_to_desktop_books, apply_v4_records_to_desktop_novels,
+    export_desktop_books_to_v4, export_desktop_novels_to_v4,
+};
 use crate::syncd::v4::hlc::{canonical_work_key, Hlc};
 use crate::syncd_desktop::desktop_state_dir;
 use crate::syncd_replication::{
-    apply_v4_novel_dependency_records, note_v4_novel_dependency_deletes,
+    apply_v4_novel_dependency_records, download_book_entry_assets_to_desktop,
+    note_v4_novel_dependency_deletes,
 };
 use crate::{
     book_library_state_path_for_profile, novel_library_state_path_for_target,
@@ -74,6 +75,10 @@ static PROFILE_DEVICES: OnceLock<StdMutex<HashMap<String, String>>> = OnceLock::
 static PROFILE_HLCS: OnceLock<StdMutex<HashMap<String, (i64, i64)>>> = OnceLock::new();
 static PUBLISH_QUEUES: OnceLock<StdMutex<HashMap<String, mpsc::UnboundedSender<PublishBatch>>>> =
     OnceLock::new();
+static BOOK_ASSET_DOWNLOADS_RUNNING: OnceLock<StdMutex<HashSet<String>>> = OnceLock::new();
+static BOOK_ASSET_DOWNLOAD_ATTEMPTS: OnceLock<StdMutex<HashMap<String, (u32, Instant)>>> =
+    OnceLock::new();
+static BOOK_ASSET_DOWNLOAD_LANE: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 struct PublishBatch {
     profile_id: String,
@@ -83,6 +88,198 @@ struct PublishBatch {
 
 fn registry() -> &'static Arc<Mutex<V4DesktopRegistry>> {
     REGISTRY.get_or_init(|| Arc::new(Mutex::new(V4DesktopRegistry::default())))
+}
+
+fn schedule_book_asset_downloads(app: AppHandle, profile_id: String) {
+    let running = BOOK_ASSET_DOWNLOADS_RUNNING.get_or_init(|| StdMutex::new(HashSet::new()));
+    if !running
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(profile_id.clone())
+    {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        while let Some(delay) = download_missing_book_assets(app.clone(), profile_id.clone()).await
+        {
+            tokio::time::sleep(delay).await;
+        }
+        if let Some(running) = BOOK_ASSET_DOWNLOADS_RUNNING.get() {
+            running
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .remove(&profile_id);
+        }
+    });
+}
+
+async fn download_missing_book_assets(app: AppHandle, profile_id: String) -> Option<Duration> {
+    let conn = registry()
+        .lock()
+        .await
+        .connections
+        .get(&profile_id)
+        .cloned();
+    let Some(conn) = conn else { return None };
+    let client = match build_local_v4_client() {
+        Ok(client) => client,
+        Err(error) => {
+            tracing::warn!(profile = %profile_id, error = %error, "V4 book asset download lane unavailable");
+            return None;
+        }
+    };
+    let path = match book_library_state_path_for_profile(Some(&profile_id)) {
+        Ok(path) => path,
+        Err(error) => {
+            tracing::warn!(profile = %profile_id, error = %error, "V4 book asset download library unavailable");
+            return None;
+        }
+    };
+    let doc = match library_sqlite::load(&path) {
+        Ok(Some(raw)) => serde_json::from_str::<Value>(&raw).unwrap_or_else(|_| json!({})),
+        Ok(None) => return None,
+        Err(error) => {
+            tracing::warn!(profile = %profile_id, error = %error, "V4 book asset download library unreadable");
+            return None;
+        }
+    };
+    let mut retry_delay: Option<Duration> = None;
+    for book in doc
+        .get("books")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(sha) = book_sha(book) else { continue };
+        let file_missing = book
+            .get("assetPath")
+            .and_then(Value::as_str)
+            .is_none_or(|path| !std::path::Path::new(path).is_file());
+        let cover_missing = book
+            .get("coverPath")
+            .and_then(Value::as_str)
+            .is_none_or(|path| !std::path::Path::new(path).is_file());
+        let cover_expected = book
+            .get("hasCover")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || book
+                .get("coverAssetSha256")
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.trim().is_empty());
+        if !file_missing && (!cover_missing || !cover_expected) {
+            continue;
+        }
+        let retry_key = format!("{profile_id}:{sha}");
+        let attempts = BOOK_ASSET_DOWNLOAD_ATTEMPTS.get_or_init(|| StdMutex::new(HashMap::new()));
+        {
+            let attempts = attempts.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some((count, at)) = attempts.get(&retry_key) {
+                let wait = Duration::from_secs(
+                    (60_u64.saturating_mul(2_u64.saturating_pow(count.saturating_sub(1))))
+                        .min(1800),
+                );
+                if at.elapsed() < wait {
+                    continue;
+                }
+            }
+        }
+        let lane = BOOK_ASSET_DOWNLOAD_LANE
+            .get_or_init(|| Arc::new(Semaphore::new(2)))
+            .clone();
+        let Ok(_permit) = lane.acquire_owned().await else {
+            return retry_delay;
+        };
+        match download_book_entry_assets_to_desktop(
+            &client,
+            &conn.base_url,
+            &conn.access_token,
+            &sha,
+            book,
+        )
+        .await
+        {
+            Ok(patch) if patch.as_object().is_some_and(|object| !object.is_empty()) => {
+                let result = with_library_state_lock(Some(&profile_id), "books", || {
+                    let Some(raw) = library_sqlite::load(&path)? else {
+                        return Ok(false);
+                    };
+                    let mut latest: Value =
+                        serde_json::from_str(&raw).unwrap_or_else(|_| json!({}));
+                    let Some(entries) = latest.get_mut("books").and_then(Value::as_array_mut)
+                    else {
+                        return Ok(false);
+                    };
+                    let Some(target) = entries
+                        .iter_mut()
+                        .find(|entry| book_sha(entry).as_deref() == Some(sha.as_str()))
+                    else {
+                        return Ok(false);
+                    };
+                    let Some(target) = target.as_object_mut() else {
+                        return Ok(false);
+                    };
+                    let mut changed = false;
+                    for (key, value) in patch.as_object().into_iter().flatten() {
+                        if target
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .is_none_or(|old| !std::path::Path::new(old).is_file())
+                        {
+                            target.insert(key.clone(), value.clone());
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        library_sqlite::save(
+                            &path,
+                            &serde_json::to_string(&latest).map_err(|error| error.to_string())?,
+                        )?;
+                        note_library_saved(Some(&profile_id), "books", false);
+                    }
+                    Ok(changed)
+                });
+                match result {
+                    Ok(true) => {
+                        attempts
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .remove(&retry_key);
+                        let _ = app.emit(
+                            V4_EVENT_LIBRARY_UPDATED,
+                            json!({ "profileId": profile_id, "domain": "books" }),
+                        );
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!(profile = %profile_id, book = %sha, error = %error, "V4 book asset path update failed");
+                        retry_delay = Some(Duration::from_secs(60));
+                    }
+                }
+            }
+            Ok(_) => {
+                attempts
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .remove(&retry_key);
+            }
+            Err(error) => {
+                let mut attempts = attempts.lock().unwrap_or_else(|error| error.into_inner());
+                let count = attempts
+                    .get(&retry_key)
+                    .map(|(count, _)| count.saturating_add(1))
+                    .unwrap_or(1);
+                attempts.insert(retry_key, (count, Instant::now()));
+                let seconds = (60_u64
+                    .saturating_mul(2_u64.saturating_pow(count.saturating_sub(1))))
+                .min(1800);
+                let delay = Duration::from_secs(seconds);
+                retry_delay = Some(retry_delay.map_or(delay, |current| current.min(delay)));
+                tracing::warn!(profile = %profile_id, book = %sha, error = %error, "V4 book asset download failed");
+            }
+        }
+    }
+    retry_delay
 }
 
 fn cursor_lock() -> &'static Mutex<()> {
@@ -332,7 +529,8 @@ pub fn frontend_write_is_stale_for_revision(
     let entry = revisions.get(&library_state_key(profile_id, domain));
     match expected_revision {
         Some(expected) => entry.is_some_and(|(disk_revision, _)| *disk_revision > expected),
-        None => entry.is_some_and(|(disk_revision, frontend_revision)| disk_revision > frontend_revision),
+        None => entry
+            .is_some_and(|(disk_revision, frontend_revision)| disk_revision > frontend_revision),
     }
 }
 
@@ -814,7 +1012,10 @@ fn carry_sync_only_novel_chapter_fields(next: &mut Value, previous: &Value) {
             let is_saved = next_bookmarks.contains(&id);
             if was_saved != is_saved {
                 chapter.insert("isBookmarked".to_owned(), Value::Bool(is_saved));
-            } else if let Some(value) = stored.get("isBookmarked").filter(|value| value.is_boolean()) {
+            } else if let Some(value) = stored
+                .get("isBookmarked")
+                .filter(|value| value.is_boolean())
+            {
                 chapter.insert("isBookmarked".to_owned(), value.clone());
             }
         }
@@ -1039,10 +1240,7 @@ const SSE_CURSOR_FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 const SSE_CURSOR_FLUSH_RELEVANT_BATCH: usize = 25;
 
 fn is_desktop_handled_domain(domain: &str) -> bool {
-    matches!(
-        domain,
-        "novels" | "books" | "extensions" | "preferences"
-    )
+    matches!(domain, "novels" | "books" | "extensions" | "preferences")
 }
 
 fn build_snapshot_url(base_url: &str, after_seq: Option<i64>, as_of_seq: Option<i64>) -> String {
@@ -1479,7 +1677,10 @@ fn stamp_novel_library_scope(doc: &mut Value, profile_id: &str) {
         if root.get("scopeKey").is_none_or(Value::is_null) {
             root.insert(
                 "scopeKey".into(),
-                json!(format!("profile:{}", profile_id.trim().to_ascii_lowercase())),
+                json!(format!(
+                    "profile:{}",
+                    profile_id.trim().to_ascii_lowercase()
+                )),
             );
         }
     }
@@ -1619,6 +1820,9 @@ fn apply_remote_records_to_sqlite(
             }
             Ok(())
         })?;
+        // Asset transfer is deliberately detached from state apply so large EPUB/PDF files do not
+        // extend V4's fast record-sync path.
+        schedule_book_asset_downloads(app.clone(), profile_id.to_string());
     }
 
     Ok(())
@@ -1639,7 +1843,8 @@ fn initial_snapshot_records(
             if record.domain != domain || !record.deleted {
                 return true;
             }
-            let Some(parent_key) = parent_work_key_for_gate(&record.entity_type, &record.entity_key)
+            let Some(parent_key) =
+                parent_work_key_for_gate(&record.entity_type, &record.entity_key)
             else {
                 return true;
             };
@@ -1685,7 +1890,12 @@ async fn upload_book_assets(conn: &ActiveV4Connection, only: Option<&HashSet<Str
             return;
         }
     };
-    for book in doc.get("books").and_then(Value::as_array).into_iter().flatten() {
+    for book in doc
+        .get("books")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let Some(sha) = book_sha(book) else { continue };
         if only.is_some_and(|keys| !keys.contains(&sha)) {
             continue;
@@ -1708,7 +1918,12 @@ async fn upload_book_assets(conn: &ActiveV4Connection, only: Option<&HashSet<Str
 /// Keyed by book SHA-256; each value keeps the cover path it was computed from.
 async fn books_missing_cover_metadata(doc: &Value) -> HashMap<String, (String, Value)> {
     let mut filled = HashMap::new();
-    for book in doc.get("books").and_then(Value::as_array).into_iter().flatten() {
+    for book in doc
+        .get("books")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if book
             .get("coverAssetSha256")
             .and_then(Value::as_str)
@@ -2274,10 +2489,12 @@ mod tests {
     fn a_novel_screen_save_after_a_sync_apply_republishes_only_real_edits() {
         let profile = "test-novel-screen-save-after-apply";
         let entry = json!({"id":"novel-1","path":"/novel/1","title":"Novel","source":{"pluginId":"plugin.test","lang":"en"},"addedAt":1,"updatedAt":1});
-        let chapter = |index: u32| json!({
+        let chapter = |index: u32| {
+            json!({
             "id":format!("chapter-{index}"),"novelId":"novel-1","path":format!("/novel/1/{index}"),
             "title":format!("Chapter {index}"),"order":index,"releaseTime":null,"unread":true,"updatedAt":5
-        });
+            })
+        };
         // What a sync apply stores: sync-only fields, a phone bookmark and a known upload date.
         let applied = |index: u32| {
             let mut value = chapter(index);
@@ -2285,7 +2502,10 @@ mod tests {
             row.insert("chapterNumber".into(), json!(f64::from(index) + 0.5));
             row.insert("isBookmarked".into(), json!(index == 1 || index == 4));
             row.insert("progress".into(), json!(if index == 2 { 0.7 } else { 0.0 }));
-            row.insert("releaseTime".into(), json!(if index == 3 { 1_700_000_000_000_i64 } else { 0 }));
+            row.insert(
+                "releaseTime".into(),
+                json!(if index == 3 { 1_700_000_000_000_i64 } else { 0 }),
+            );
             value
         };
         let previous = json!({
@@ -2294,12 +2514,19 @@ mod tests {
             "progress":[],"bookmarks":[{"novelId":"novel-1","chapterId":"chapter-4","syncId":"bookmark-4","savedAt":4}],"history":[]
         });
         note_novels_loaded_by_frontend(Some(profile), &previous.to_string());
-        let screen = |chapters: Vec<Value>, bookmarks: Value| json!({
+        let screen = |chapters: Vec<Value>, bookmarks: Value| {
+            json!({
             "version":1,"scopeKey":"profile","entries":[entry.clone()],
             "chapters":chapters,"progress":[],"bookmarks":bookmarks,"history":[]
-        });
+            })
+        };
         let delta_for = |next: Value| {
-            let reconciled = reconcile_frontend_novel_write(Some(profile), Some(&previous.to_string()), &next.to_string()).unwrap();
+            let reconciled = reconcile_frontend_novel_write(
+                Some(profile),
+                Some(&previous.to_string()),
+                &next.to_string(),
+            )
+            .unwrap();
             let reconciled: Value = serde_json::from_str(&reconciled).unwrap();
             diff_v4_items(
                 export_desktop_novels_to_v4(&previous, "desktop", 100),
@@ -2313,11 +2540,17 @@ mod tests {
             (1..=4).map(chapter).collect(),
             json!([{"novelId":"novel-1","chapterId":"chapter-4","syncId":"bookmark-4","savedAt":4}]),
         );
-        assert!(delta_for(unchanged).is_empty(), "a save without edits must not republish chapters");
+        assert!(
+            delta_for(unchanged).is_empty(),
+            "a save without edits must not republish chapters"
+        );
 
         let mut read = (1..=4).map(chapter).collect::<Vec<_>>();
         read[1]["unread"] = json!(false);
-        let delta = delta_for(screen(read, json!([{"novelId":"novel-1","chapterId":"chapter-4","syncId":"bookmark-4","savedAt":4}])));
+        let delta = delta_for(screen(
+            read,
+            json!([{"novelId":"novel-1","chapterId":"chapter-4","syncId":"bookmark-4","savedAt":4}]),
+        ));
         assert_eq!(delta.len(), 1);
         assert_eq!(delta[0].payload["isRead"], json!(true));
         assert_eq!(delta[0].payload["progressPercent"], json!(0.7));
@@ -2527,7 +2760,8 @@ mod tests {
             "booksCategoryAssignments": {}
         })
         .to_string();
-        let reconciled = reconcile_frontend_book_write(Some(profile), Some(&previous), &next).unwrap();
+        let reconciled =
+            reconcile_frontend_book_write(Some(profile), Some(&previous), &next).unwrap();
         let parsed: Value = serde_json::from_str(&reconciled).unwrap();
         let categories = parsed["booksCategories"].as_array().unwrap();
         assert_eq!(categories.len(), 1);
@@ -2562,7 +2796,8 @@ mod tests {
             "booksCategoryAssignments": {}
         })
         .to_string();
-        let reconciled = reconcile_frontend_book_write(Some(profile), Some(&previous), &next).unwrap();
+        let reconciled =
+            reconcile_frontend_book_write(Some(profile), Some(&previous), &next).unwrap();
         let parsed: Value = serde_json::from_str(&reconciled).unwrap();
         let categories = parsed["booksCategories"].as_array().unwrap();
         assert_eq!(categories.len(), 1);

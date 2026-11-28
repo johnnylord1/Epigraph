@@ -1076,6 +1076,9 @@
           },
         });
         await saveNovelState(nextState);
+        // App's background sync hydration watches this version so synced novels begin resolving
+        // from the plugin as soon as it finishes installing.
+        bumpContentSetupVersion();
         selectedPkgName = extension.pkgName;
         addToast({
           kind: "success",

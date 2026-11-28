@@ -82,6 +82,8 @@ export interface RefreshNovelLibraryOptions {
   excludedNovelIds?: readonly string[] | null;
   onlyOngoing?: boolean;
   pauseMs?: number;
+  /** Background source hydration updates this device's cache without publishing a V4 delta. */
+  publishToV4?: boolean;
   sourceIds?: readonly string[] | null;
   onProgress?: (progress: RefreshNovelLibraryProgress) => void;
   /** Stops the run before the next novel; what was already refreshed is kept and saved. */
@@ -369,7 +371,7 @@ async function runNovelUpdate(
   }
 
   if (updated > 0) {
-    state = await saveNovelLibraryState(state, scopeInput);
+    state = await saveNovelLibraryState(state, scopeInput, { publishToV4: options.publishToV4 });
   }
 
   return {

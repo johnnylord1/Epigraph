@@ -19,23 +19,21 @@ use crate::syncd::middleware::{
     ASSET_SHA256_HEADER, CLIENT_PROTOCOL_HEADER, CLIENT_VERSION_HEADER, CURRENT_CLIENT_VERSION,
     LEGACY_ASSET_SHA256_HEADER, LEGACY_CLIENT_PROTOCOL_HEADER, LEGACY_CLIENT_VERSION_HEADER,
 };
-use crate::syncd::v4::db::{V4IncomingItem, V4WireRecord};
 use crate::syncd::models::{
     canonical_novel_identity_key, canonical_novel_plugin_id, canonical_novel_repository_id,
-    canonical_portable_chapter_id, canonical_portable_work_id,
-    canonicalize_novel_repository_url, canonicalize_public_novel_repository_url,
-    BookEntryPatch, ChangeEnvelope, ErrorBody, MutationOperation, NovelEntryPatch,
-    NovelRepositoryPatch, PortableChapterRefV3, PortableWorkRefV3, SyncdEffectiveDiscoverySource,
+    canonical_portable_chapter_id, canonical_portable_work_id, canonicalize_novel_repository_url,
+    canonicalize_public_novel_repository_url, BookEntryPatch, ChangeEnvelope, ErrorBody,
+    MutationOperation, NovelEntryPatch, NovelRepositoryPatch, PortableChapterRefV3,
+    PortableWorkRefV3, SyncdEffectiveDiscoverySource,
 };
+use crate::syncd::v4::db::{V4IncomingItem, V4WireRecord};
 use crate::syncd_desktop::{
-    build_pinned_http_client, desktop_state_dir, is_connection_error, load_persisted_state,
-    now_ms, revalidate_session, save_persisted_state, transport_error_message,
-    PersistedSyncSession, SyncdDesktopConnectionStatus, SyncdDesktopPersistedState,
-    SyncdReconnectStatus,
+    build_pinned_http_client, desktop_state_dir, is_connection_error, load_persisted_state, now_ms,
+    revalidate_session, save_persisted_state, transport_error_message, PersistedSyncSession,
+    SyncdDesktopConnectionStatus, SyncdDesktopPersistedState, SyncdReconnectStatus,
 };
 use crate::{
-    book_library_state_path,
-    novel_repository_state_path_for_target, LaunchTarget, LaunchTargetInfo,
+    book_library_state_path, novel_repository_state_path_for_target, LaunchTarget, LaunchTargetInfo,
 };
 
 const EVENT_REPLICATION_STATE: &str = "syncd-replication-state";
@@ -685,8 +683,6 @@ fn enrich_book_asset_metadata(
     Ok(changed)
 }
 
-
-
 fn response_error_message(status: reqwest::StatusCode, body: &str, action: &str) -> String {
     if let Ok(error_body) = serde_json::from_str::<ErrorBody>(body) {
         if error_body.error.code == "UNAUTHORIZED" {
@@ -800,11 +796,138 @@ pub(crate) async fn upload_book_entry_assets_to_core(
     Ok(())
 }
 
+/// Downloads missing book files and covers into the Desktop managed library. The caller applies
+/// returned paths under the per-library lock, so asset I/O never delays V4 record application.
+pub(crate) async fn download_book_entry_assets_to_desktop(
+    client: &reqwest::Client,
+    origin: &str,
+    access_token: &str,
+    sha256: &str,
+    entry: &Value,
+) -> Result<Value, String> {
+    let endpoint = BookAssetEndpoint {
+        client: client.clone(),
+        origin: origin.trim_end_matches('/').to_string(),
+        access_token: access_token.to_string(),
+        scope_id: BOOKS_ASSET_SCOPE_ID.to_string(),
+    };
+    let sha256 = validate_asset_sha256(sha256)?;
+    let mut patch = serde_json::Map::new();
+    let subtype = value_string_field(entry, "subtype")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let (folder, ext) = match subtype.as_str() {
+        "epub" => ("epubs", "epub"),
+        "pdf" => ("pdfs", "pdf"),
+        _ => return Err("Unsupported synced book format.".to_string()),
+    };
+    if value_string_field(entry, "assetPath").is_none_or(|path| !Path::new(&path).is_file()) {
+        let expected_size = value_i64_field(entry, "byteSize")
+            .and_then(|size| u64::try_from(size).ok())
+            .ok_or_else(|| "Synced book omitted its byte size.".to_string())?;
+        let path = crate::books_data_dir()
+            .join(folder)
+            .join(format!("{sha256}.{ext}"));
+        let bytes = download_verified_book_asset(&endpoint, &sha256, expected_size).await?;
+        fs::create_dir_all(path.parent().expect("managed book path has parent"))
+            .map_err(|error| error.to_string())?;
+        crate::write_book_bytes_atomic(&path, &bytes)?;
+        patch.insert(
+            "assetPath".into(),
+            Value::String(path.to_string_lossy().into_owned()),
+        );
+    }
+    if value_string_field(entry, "coverPath").is_none_or(|path| !Path::new(&path).is_file()) {
+        if let Some(cover) = cover_asset_metadata(entry) {
+            let ext = match cover.mime_type {
+                "image/jpeg" => "jpg",
+                "image/png" => "png",
+                "image/webp" => "webp",
+                _ => unreachable!(),
+            };
+            let path = crate::books_data_dir()
+                .join("covers")
+                .join(format!("{}.{}", cover.sha256, ext));
+            let bytes =
+                download_verified_book_asset(&endpoint, &cover.sha256, cover.byte_size as u64)
+                    .await?;
+            fs::create_dir_all(path.parent().expect("managed cover path has parent"))
+                .map_err(|error| error.to_string())?;
+            crate::write_book_bytes_atomic(&path, &bytes)?;
+            patch.insert(
+                "coverPath".into(),
+                Value::String(path.to_string_lossy().into_owned()),
+            );
+        }
+    }
+    Ok(Value::Object(patch))
+}
+
+async fn download_verified_book_asset(
+    endpoint: &BookAssetEndpoint,
+    sha256: &str,
+    expected_size: u64,
+) -> Result<Vec<u8>, String> {
+    match remote_asset_size(endpoint, sha256).await? {
+        Some(size) if size == expected_size => {}
+        Some(size) => {
+            return Err(format!(
+                "Core book asset size mismatch: expected {expected_size}, found {size}."
+            ))
+        }
+        None => return Err(format!("Core does not have book asset {sha256}.")),
+    }
+    let response =
+        authenticated_asset_request(endpoint.client.get(endpoint.asset_url(sha256)), endpoint)
+            .send()
+            .await
+            .map_err(transport_error_message)?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(response_error_message(status, &body, "Book asset download"));
+    }
+    let declared_sha = response
+        .headers()
+        .get(ASSET_SHA256_HEADER)
+        .or_else(|| response.headers().get(LEGACY_ASSET_SHA256_HEADER))
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let declared_size = response
+        .headers()
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if !declared_sha.eq_ignore_ascii_case(sha256) || declared_size != Some(expected_size) {
+        return Err("Core returned mismatched book asset metadata.".to_string());
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(transport_error_message)?
+        .to_vec();
+    validate_downloaded_asset_bytes(&bytes, sha256, expected_size)?;
+    Ok(bytes)
+}
+
+fn validate_downloaded_asset_bytes(
+    bytes: &[u8],
+    sha256: &str,
+    expected_size: u64,
+) -> Result<(), String> {
+    if bytes.len() as u64 != expected_size || format!("{:x}", sha2::Sha256::digest(bytes)) != sha256
+    {
+        return Err("Downloaded book asset failed size or SHA-256 validation.".to_string());
+    }
+    Ok(())
+}
+
 /// Records the fingerprint of the book's local cover file in `entry`, so the cover can be
 /// published and other devices can fetch it. Returns true when the recorded cover changed.
 /// A book without a local cover file keeps whatever cover the Core gave it.
 pub(crate) async fn refresh_local_book_cover_metadata(entry: &mut Value) -> Result<bool, String> {
-    let Some(cover_path) = value_string_field(entry, "coverPath").filter(|path| !path.trim().is_empty())
+    let Some(cover_path) =
+        value_string_field(entry, "coverPath").filter(|path| !path.trim().is_empty())
     else {
         return Ok(false);
     };
@@ -964,7 +1087,6 @@ async fn emit_replication_state_for_profile(
     app.emit(EVENT_REPLICATION_STATE, snapshot)
         .map_err(|error| error.to_string())
 }
-
 
 fn update_profile_state(
     profile_id: &str,
@@ -1330,11 +1452,9 @@ pub struct SyncdNovelPluginDeclaration {
     pub enabled: bool,
 }
 
-
 fn comics_scope_id(profile_id: &str) -> String {
     format!("comics:profile:{profile_id}")
 }
-
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1356,10 +1476,6 @@ fn hash_digest(input: &str) -> String {
     let digest = sha2::Sha256::digest(input.as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
-
-
-
 
 fn read_novel_repository_state(
     launch_target: &LaunchTargetInfo,
@@ -1528,7 +1644,13 @@ async fn ensure_worker_for_profile(
     state: &SyncdReplicationState,
     profile_id: &str,
 ) -> Result<(), String> {
-    let authority = state.runtime.lock().await.local_authority.get(profile_id).cloned();
+    let authority = state
+        .runtime
+        .lock()
+        .await
+        .local_authority
+        .get(profile_id)
+        .cloned();
     match authority {
         Some(session) => {
             let device_id = load_persisted_state()?.device_id;
@@ -1923,7 +2045,6 @@ fn plan_novel_dependency_sync(
     }
 }
 
-
 /// A novel plugin another device reported through Sync V4. Phones send the plugin's site as
 /// `repoUrl`, not its repository, so the repository is worked out when the plan is made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2222,7 +2343,10 @@ fn note_novel_dependency_deletes(
             _ => Vec::new(),
         };
         for entity_id in entities {
-            if profile.novel_dependency_declarations.contains_key(&entity_id) {
+            if profile
+                .novel_dependency_declarations
+                .contains_key(&entity_id)
+            {
                 profile
                     .novel_dependency_pending_deletes
                     .insert(entity_id, now);
@@ -2311,7 +2435,10 @@ pub async fn syncd_publish_comic_reader_mutation(
     }
     // Comic reader state reaches the Core through the V4 path, which has no publish command for it
     // yet. The legacy JSON submit was removed, so nothing is written here.
-    Err("Comic reader changes cannot be published yet: the V4 sync path has no command for them.".to_string())
+    Err(
+        "Comic reader changes cannot be published yet: the V4 sync path has no command for them."
+            .to_string(),
+    )
 }
 
 /// The paired session a joined profile reaches the other desktop's comics through. A profile
@@ -2636,7 +2763,6 @@ pub fn syncd_ack_comic_reader_changes(
 static UNLOADED_REMOTE_BOOKS: std::sync::Mutex<BTreeMap<String, Value>> =
     std::sync::Mutex::new(BTreeMap::new());
 
-
 /// The frontend read the books state: the books in it are now its own to keep or remove.
 pub fn note_book_state_loaded_by_frontend(contents: &str) {
     let Ok(state) = serde_json::from_str::<Value>(contents) else {
@@ -2753,7 +2879,6 @@ static CORE_BOOK_ENTRIES: std::sync::Mutex<BTreeMap<String, Value>> =
 
 static REMOTE_BOOK_APPLIES: std::sync::Mutex<BTreeMap<String, RemoteBookApply>> =
     std::sync::Mutex::new(BTreeMap::new());
-
 
 /// Keeps what a remote apply wrote when the frontend writes a book back with the fields that apply
 /// replaced. A book the frontend changed in any other way is its own edit and goes through.
@@ -3392,6 +3517,22 @@ fn value_string_array_field(value: &Value, field: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use sha2::Digest;
+
+    #[test]
+    fn downloaded_book_asset_must_match_sha256_and_declared_size() {
+        let bytes = b"offline book";
+        let sha = format!("{:x}", sha2::Sha256::digest(bytes));
+        assert!(super::validate_downloaded_asset_bytes(bytes, &sha, bytes.len() as u64).is_ok());
+        assert!(
+            super::validate_downloaded_asset_bytes(bytes, &sha, (bytes.len() + 1) as u64).is_err()
+        );
+        assert!(
+            super::validate_downloaded_asset_bytes(bytes, &"0".repeat(64), bytes.len() as u64)
+                .is_err()
+        );
+    }
+
     /// A Core asset store that answers HEAD/PUT `/v1/assets/{sha}` for one scope.
     async fn spawn_asset_store() -> (
         String,
@@ -3414,7 +3555,10 @@ mod tests {
             headers.insert(reqwest::header::CONTENT_LENGTH, len.into());
             (StatusCode::OK, headers).into_response()
         }
-        fn authorized(headers: &HeaderMap, query: &std::collections::HashMap<String, String>) -> bool {
+        fn authorized(
+            headers: &HeaderMap,
+            query: &std::collections::HashMap<String, String>,
+        ) -> bool {
             headers.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer token-1")
                 && query.get("scopeId").map(String::as_str) == Some("books:global")
         }
@@ -3501,7 +3645,11 @@ mod tests {
         upload_book_entry_assets_to_core(&client, &origin, "token-1", &book_sha, &entry)
             .await
             .unwrap();
-        assert!(log.lock().unwrap().iter().all(|line| line.starts_with("HEAD ")));
+        assert!(log
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|line| line.starts_with("HEAD ")));
 
         // A book file that changed since it was fingerprinted is refused, not published.
         let changed_sha = "e".repeat(64);
@@ -3538,26 +3686,8 @@ mod tests {
         );
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
     use super::*;
     use crate::syncd::models::SyncdEffectiveDiscoverySource;
-
-
-
-
-
-
 
     fn fixture_session(
         session_key: &str,
@@ -3582,8 +3712,6 @@ mod tests {
         }
     }
 
-
-
     #[test]
     fn desktop_cover_signature_allowlist_is_jpeg_png_and_webp_only() {
         assert_eq!(
@@ -3601,38 +3729,6 @@ mod tests {
         assert_eq!(detected_cover_mime_type(b"GIF89a"), None);
         assert_eq!(detected_cover_mime_type(b"<svg"), None);
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     #[test]
     fn choose_default_session_picks_most_recent_for_profile() {
@@ -3758,8 +3854,6 @@ mod tests {
         assert!(secondary.actions.can_forget);
     }
 
-
-
     #[test]
     fn comic_server_fingerprint_matches_mobile_golden_and_separates_profiles() {
         let tls = "a".repeat(64);
@@ -3772,29 +3866,6 @@ mod tests {
             derive_comic_server_fingerprint(&tls, "secondary")
         );
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     #[test]
     fn replication_state_roundtrip_uses_override_directory() {
@@ -4072,7 +4143,11 @@ mod tests {
 
         // A plugin that arrives before its repository waits for it.
         let mut split = PersistedReplicationProfileState::default();
-        apply_v4_novel_dependency_records_to_profile(&mut split, &empty, &[phone_plugin(false, 10)]);
+        apply_v4_novel_dependency_records_to_profile(
+            &mut split,
+            &empty,
+            &[phone_plugin(false, 10)],
+        );
         assert!(split.novel_dependency_declarations.is_empty());
         apply_v4_novel_dependency_records_to_profile(&mut split, &empty, &[phone_repo(false, 11)]);
         assert_eq!(split.novel_dependency_declarations, expected);
@@ -4157,7 +4232,10 @@ mod tests {
         let records = [phone_repo(false, 10), other_repo, phone_plugin(false, 10)];
         // Two declared repositories and no catalog: the plugin stays undeclared.
         apply_v4_novel_dependency_records_to_profile(&mut profile, &state, &records);
-        assert_eq!(declared_plugin_entities(&profile, "someone.source").len(), 0);
+        assert_eq!(
+            declared_plugin_entities(&profile, "someone.source").len(),
+            0
+        );
 
         state.catalog_entries.push(LocalNovelCatalogEntry {
             repository_id: "local-b".to_string(),
@@ -4168,7 +4246,11 @@ mod tests {
         let (other_entity, _) = novel_repository_entity(other).unwrap();
         assert_eq!(
             declared_plugin_entities(&profile, "someone.source"),
-            vec![canonical_novel_plugin_id(&other_entity, "someone.source", "someone.source")]
+            vec![canonical_novel_plugin_id(
+                &other_entity,
+                "someone.source",
+                "someone.source"
+            )]
         );
     }
 
@@ -4190,7 +4272,11 @@ mod tests {
         let mut comic = phone_plugin(true, 60);
         comic.payload = json!({"kind": "comic"});
         comic.entity_key = "comic:someone.source".to_string();
-        assert!(!apply_v4_novel_dependency_records_to_profile(&mut profile, &state, &[comic]));
+        assert!(!apply_v4_novel_dependency_records_to_profile(
+            &mut profile,
+            &state,
+            &[comic]
+        ));
 
         apply_v4_novel_dependency_records_to_profile(
             &mut profile,
@@ -4199,8 +4285,14 @@ mod tests {
         );
         assert!(profile.novel_dependency_declarations.is_empty());
         assert!(profile.v4_novel_plugins.is_empty());
-        assert_eq!(profile.novel_dependency_tombstones.get(&plugin_entity_id), Some(&50));
-        assert_eq!(profile.novel_dependency_tombstones.get(&repository_id), Some(&51));
+        assert_eq!(
+            profile.novel_dependency_tombstones.get(&plugin_entity_id),
+            Some(&50)
+        );
+        assert_eq!(
+            profile.novel_dependency_tombstones.get(&repository_id),
+            Some(&51)
+        );
         assert_eq!(
             plan_novel_dependency_sync(&mut profile, &state, 1_000).removals,
             vec![
