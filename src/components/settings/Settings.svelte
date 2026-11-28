@@ -75,6 +75,7 @@
   import { buildBackupDependencyPreview, type BackupDependencyPreview } from "../../lib/backup/dependencyPreview";
   import { getManagedSourceRuntime } from "../../lib/manga/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
+  import { repositoryLabel } from "../../lib/repositoryIdentity";
   import { GET_CATEGORIES, CREATE_CATEGORY, UPDATE_CATEGORY, UPDATE_CATEGORY_UPDATE_RULE, DELETE_CATEGORY, UPDATE_CATEGORY_ORDER, GET_LIBRARY, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES } from "../../lib/queries";
   import { GET_DOWNLOADS_PATH, SET_DOWNLOADS_PATH, SET_LOCAL_SOURCE_PATH, GET_TRACKERS, LOGIN_TRACKER_OAUTH, LOGIN_TRACKER_CREDENTIALS, LOGOUT_TRACKER, GET_TRACKER_RECORDS, GET_SERVER_SECURITY, SET_SERVER_AUTH, SET_SOCKS_PROXY, SET_FLARESOLVERR, CREATE_BACKUP, RESTORE_BACKUP, GET_RESTORE_STATUS } from "../../lib/queries";
   import { buildRestoreReadiness } from "../../lib/reconciliation/readiness";
@@ -1375,20 +1376,6 @@
         return translate("settings_backup_repositoriesFound");
       default:
         return kind;
-    }
-  }
-
-  // "https://raw.githubusercontent.com/owner/repo/branch" -> "owner/repo"; other hosts -> host + path.
-  function backupRepositoryShortName(url: string): string {
-    try {
-      const parsed = new URL(url);
-      const parts = parsed.pathname.split("/").filter(Boolean);
-      if (parsed.hostname === "raw.githubusercontent.com" || parsed.hostname === "github.com") {
-        return parts.slice(0, 2).join("/") || parsed.hostname;
-      }
-      return `${parsed.hostname}${parsed.pathname.replace(/\/+$/, "")}`;
-    } catch {
-      return url;
     }
   }
 
@@ -6683,7 +6670,7 @@
                               <small>{result.summary}</small>
                               <ul class="backup-names backup-skipped-repos">
                                 {#each result.warnings as url}
-                                  <li title={url}><span>{backupRepositoryShortName(url)}</span></li>
+                                  <li title={url}><span>{repositoryLabel(url)}</span></li>
                                 {/each}
                               </ul>
                             {:else}

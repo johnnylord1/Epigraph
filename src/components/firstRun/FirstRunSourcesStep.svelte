@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { operationError, restoreNote } from "../../lib/i18n/operationPresentation";
-  import { ArrowLeft, ArrowRight, ArrowClockwise, Check, DownloadSimple, Info, Link, MagnifyingGlass, Plus, WarningCircle } from "phosphor-svelte";
+  import { ArrowLeft, ArrowRight, ArrowClockwise, Check, DownloadSimple, GitBranch, Info, Link, MagnifyingGlass, Plus, WarningCircle } from "phosphor-svelte";
   import { arrive, findByData, flash, pulse } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
@@ -16,6 +16,7 @@
     type FirstRunSourcesWorkflow,
   } from "../../lib/setup/firstRunSourcesWorkflow";
   import { store, updateSettings } from "../../store/state.svelte";
+  import { repositoryAvatar } from "../../lib/repositoryIdentity";
 
   interface Props {
     workflow: FirstRunSourcesWorkflow;
@@ -46,6 +47,7 @@
   let loading = $state(true);
   let error = $state<{ cause: unknown; fallback: string } | null>(null);
   let warnings = $state<readonly string[]>([]);
+  let missingRepositoryAvatars = $state<string[]>([]);
   let ready = $derived.by(() => {
     workflowVersion;
     return requiredKinds.length === 0
@@ -262,8 +264,16 @@
   {#each visibleRepositories as repository (`${repository.kind}:${repository.id}`)}
     {@const filtered = filteredExtensions(repository)}
     {@const visibleCount = visibleCounts[repository.id] ?? 12}
+    {@const avatar = repositoryAvatar(repository.url)}
     <section class="repository" in:arrive>
       <header>
+        <span class="fr-repo-avatar" aria-hidden="true">
+          {#if avatar && !missingRepositoryAvatars.includes(avatar)}
+            <img src={avatar} alt="" loading="lazy" decoding="async" onerror={() => (missingRepositoryAvatars = [...missingRepositoryAvatars, avatar])} />
+          {:else}
+            <GitBranch size={15} weight="bold" />
+          {/if}
+        </span>
         <strong>{repository.name}</strong>
         {#if repository.builtin}<span class="builtin-chip">{$_("firstRun.sources.builtinChip")}</span>{/if}
         <small>{$_("firstRun.sources.extensionCount", { kind: repository.kind === "manga" ? $_("firstRun.sources.comics") : $_("firstRun.sources.novels"), count: visibleFirstRunExtensions(repository.extensions, showNsfw).length })}</small>
@@ -322,6 +332,8 @@
   .nsfw-badge { margin-left: 6px; padding: 2px 6px; border-radius: 6px; color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 12%, transparent); font-size: 10px; font-style: normal; font-weight: 800; }
   .repository-list { display: grid; gap: 10px; margin-top: 12px; }
   .repository header { display: flex; align-items: center; gap: 10px; padding: 12px 8px 6px; }
+  .fr-repo-avatar { display: inline-flex; flex: 0 0 28px; width: 28px; height: 28px; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--text-muted); }
+  .fr-repo-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .repository header strong { color: var(--text-primary); font-size: 14px; font-weight: 750; }
   .repository header small { color: var(--text-muted); font-size: 12px; }
   .builtin-chip { padding: 3px 8px; border-radius: 7px; color: var(--accent-fg); background: var(--accent-muted); font-size: 11px; font-weight: 700; }

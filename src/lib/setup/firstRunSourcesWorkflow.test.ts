@@ -96,6 +96,18 @@ describe("first-run sources workflow", () => {
     expect(buildFirstRunNovelRepositories(state)[0].extensions[0].installed).toBe(false);
   });
 
+  it("uses the repository URL identity in the first-run Novel setup list", () => {
+    const state = createEmptyNovelRepositoryState();
+    state.repositories = [{
+      id: "community",
+      normalizedUrl: "https://cdn.jsdelivr.net/gh/owner/novel-sources@main/plugins.min.json",
+      enabled: true,
+      trustState: "trusted",
+    } as any];
+
+    expect(buildFirstRunNovelRepositories(state)[0].name).toBe("owner/novel-sources");
+  });
+
   it("keeps independent source catalogs usable and exposes partial loading errors", async () => {
     const workflow = createFirstRunSourcesWorkflow({
       addRepository: vi.fn(), installExtension: vi.fn(),

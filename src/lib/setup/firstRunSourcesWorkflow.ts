@@ -14,6 +14,7 @@ import { resolveNovelRepositoryInputUrl } from "../novels/repositories";
 import { bumpContentSetupVersion, store } from "../../store/state.svelte";
 import { translate } from "../i18n/runtime";
 import { waitForSuwayomiGraphqlReady } from "../suwayomiReadiness";
+import { repositoryDisplayName, repositoryLabel } from "../repositoryIdentity";
 
 export type FirstRunSourceKind = "manga" | "novels";
 export type FirstRunExtensionStatus = "idle" | "installing" | "installed" | "error";
@@ -230,7 +231,9 @@ export function buildFirstRunNovelRepositories(state: PersistedNovelRepositorySt
     id: repository.id,
     kind: "novels",
     url: repository.normalizedUrl,
-    name: translate(isBuiltinNovelRepository(repository) ? "firstRun.sources.builtinNovelRepository" : "firstRun.sources.novelRepository"),
+    name: isBuiltinNovelRepository(repository)
+      ? translate("firstRun.sources.builtinNovelRepository")
+      : repositoryLabel(repository.normalizedUrl),
     builtin: isBuiltinNovelRepository(repository),
     extensions: state.catalogEntries.filter((entry) => entry.repositoryId === repository.id).map((entry) => {
       const existing = state.installedPlugins.find((plugin) => plugin.repositoryId === repository.id && plugin.pluginId === entry.pluginId);
@@ -270,7 +273,7 @@ export function createProductionFirstRunSourcesWorkflow(): FirstRunSourcesWorkfl
         id: store.id,
         kind: "manga",
         url: store.indexUrl,
-        name: store.name || translate("firstRun.sources.extensionRepository"),
+        name: repositoryDisplayName(store.indexUrl, store.name),
         extensions: buildFirstRunMangaExtensions(mangaExtensions, store.id),
           }));
         })(),
@@ -296,7 +299,7 @@ export function createProductionFirstRunSourcesWorkflow(): FirstRunSourcesWorkfl
           id: added.id,
           kind,
           url: added.indexUrl,
-          name: added.name || translate("firstRun.sources.extensionRepository"),
+          name: repositoryDisplayName(added.indexUrl, added.name),
           extensions: buildFirstRunMangaExtensions(extensions, added.id),
         };
       }

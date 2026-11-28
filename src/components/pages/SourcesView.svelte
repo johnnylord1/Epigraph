@@ -79,7 +79,12 @@
   import ExtensionSettingsPanel from "./ExtensionSettingsPanel.svelte";
   import MassMigrateModal from "./MassMigrateModal.svelte";
   import { isFirstRunSourceSetupReady } from "../../lib/firstRun";
-  import { repositoryAvatar, repositoryLabel } from "../../lib/repositoryIdentity";
+  import {
+    comicRepositoryBaseUrl,
+    loadComicRepositoryName,
+    repositoryAvatar,
+    repositoryLabel,
+  } from "../../lib/repositoryIdentity";
 
   type Filter = "installed" | "available" | "updates" | "all";
   type UtilityPanel = null | "apk" | "repos" | "novelRepos";
@@ -134,6 +139,7 @@
   let savingRepos = $state(false);
   // Avatars GitHub no longer serves (deleted accounts) fall back to the branch glyph.
   let missingRepoAvatars: string[] = $state([]);
+  let comicRepositoryNames: Record<string, string> = $state({});
   let setupState: SetupState | null = $state(null);
   let renderVisible = $state(0);
   let novelRepositoryState: PersistedNovelRepositoryState | null = $state(null);
@@ -266,6 +272,26 @@
     && !mangaExtensionCatalogLoaded
     && extensions.length === 0,
   );
+
+  // Repository metadata is display-only: the URL-derived label is shown immediately and remains
+  // available offline while repo.json is fetched once per base URL by the shared session cache.
+  $effect(() => {
+    if (isNovelMode) return;
+    let active = true;
+    for (const url of repos) {
+      const base = comicRepositoryBaseUrl(url);
+      if (!base || comicRepositoryNames[base]) continue;
+      void loadComicRepositoryName(url).then((name) => {
+        if (active && name) comicRepositoryNames = { ...comicRepositoryNames, [base]: name };
+      });
+    }
+    return () => { active = false; };
+  });
+
+  function comicRepositoryLabel(url: string): string {
+    const base = comicRepositoryBaseUrl(url);
+    return (base && comicRepositoryNames[base]) || repositoryLabel(url);
+  }
 
   async function refreshSetupState() {
     const nextState = await detectSetupState(store.settings);
@@ -1832,7 +1858,7 @@
                 <div class="repoRow novelRepoRow" title={repo}>
                   {@render repoIcon(repo)}
                   <div class="novelRepoCopy">
-                    <strong>{repositoryLabel(repo)}</strong>
+                    <strong>{comicRepositoryLabel(repo)}</strong>
                     <span>{repo}</span>
                   </div>
                   <div class="novelRepoActions">

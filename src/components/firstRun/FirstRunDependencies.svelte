@@ -9,7 +9,12 @@
   import { fetchRepoEntries } from "../../lib/extensionSourceMap";
   import { extensionStoreBaseUrl, extensionStoreKey } from "../../lib/manga/runtime/storeUrl";
   import { parseNovelCatalogEntries } from "../../lib/novels/repositories";
-  import { repositoryAvatar, repositoryLabel } from "../../lib/repositoryIdentity";
+  import {
+    loadComicRepositoryName,
+    repositoryAvatar,
+    repositoryDisplayName,
+    repositoryLabel,
+  } from "../../lib/repositoryIdentity";
 
   // First Run informs instead of asking: everything listed here is installed by "Restore all".
   type ItemState = "pending" | "working" | "done" | "failed";
@@ -84,6 +89,10 @@
     item.state = state;
     item.reason = state === "failed" ? reason : undefined;
   }
+  function rename(list: Item[], key: string, name: string) {
+    const item = list.find(entry => entry.key === key);
+    if (item) item.name = name;
+  }
 
   async function prepare() {
     preparing ??= (async () => {
@@ -97,7 +106,7 @@
             mangaSessions.set(entry.key, session);
             mangaPlans[entry.key] = plan;
             for (const url of missingRepositories(plan)) {
-              upsert(repositories, { key: extensionStoreKey(url), name: plan.repositoryNames?.[url] ?? repositoryLabel(url), detail: repositoryLabel(url), icons: icons(repositoryAvatar(url)) });
+              upsert(repositories, { key: extensionStoreKey(url), name: repositoryDisplayName(url, plan.repositoryNames?.[url]), detail: repositoryLabel(url), icons: icons(repositoryAvatar(url)) });
             }
             for (const extension of installableExtensions(plan)) {
               upsert(extensions, { key: extension.packageName, name: extensionName(extension.name ?? extension.packageName), detail: languageLabel(extension.language), icons: icons(extension.iconUrl) });
@@ -133,8 +142,13 @@
     const novelRepos = [...new Set([...novelSessions.values()].flatMap(({ plan }) => pendingPlugins(plan).map(novelRepository)))];
     await Promise.all([
       ...mangaRepos.map(async url => {
-        const { entries: catalog } = await fetchRepoEntries([url]);
+        const [repoName, { entries: catalog }] = await Promise.all([
+          loadComicRepositoryName(url),
+          fetchRepoEntries([url]),
+        ]);
         if (detached) return;
+        const repositoryKey = extensionStoreKey(url);
+        if (repoName) rename(repositories, repositoryKey, repositoryDisplayName(url, repoName));
         for (const extension of catalog) {
           if (installed.has(extension.pkg) || !extension.sources?.some(source => backupSources.has(String(source.id)))) continue;
           upsert(extensions, { key: extension.pkg, name: extensionName(extension.name), detail: languageLabel(catalogLanguage(extension)),

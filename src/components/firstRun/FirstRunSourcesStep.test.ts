@@ -27,6 +27,21 @@ it("only shows the empty state after repository loading finishes", async () => {
   expect(await screen.findByText("Add a repository to see its extensions.")).toBeTruthy();
 });
 
+it("shows the GitHub owner avatar beside a readable repository name", async () => {
+  const workflow = createFirstRunSourcesWorkflow({
+    addRepository: vi.fn(), installExtension: vi.fn(),
+    loadRepositories: async () => [{
+      id: "community", kind: "novels", name: "owner/novel-sources",
+      url: "https://owner.github.io/novel-sources/plugins.min.json", extensions: [],
+    }],
+  });
+  const { container } = render(FirstRunSourcesStep, { props: { workflow, requiredKinds: ["novels"] } });
+
+  expect(await screen.findByText("owner/novel-sources")).toBeTruthy();
+  expect(container.querySelector<HTMLImageElement>(".fr-repo-avatar img")?.src)
+    .toBe("https://github.com/owner.png?size=64");
+});
+
 it("uses the compact repository and extension workflow without nested Browse chrome", async () => {
   const workflow = createFirstRunSourcesWorkflow({
     addRepository: vi.fn(async (kind, url): Promise<FirstRunRepository> => ({

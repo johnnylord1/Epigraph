@@ -19,6 +19,7 @@
     type NovelPluginSettingValues,
   } from "../../lib/novels/pluginSettings";
   import NocturneState from "../shared/NocturneState.svelte";
+  import { repositoryLabel as repositoryIdentityLabel } from "../../lib/repositoryIdentity";
 
   let {
     extension,
@@ -83,7 +84,7 @@
   );
   const repositoryLabel = $derived(
     extension.kind === "novels"
-      ? extension.repositoryUrl || $_("sources_repositories_novelRepository")
+      ? (extension.repositoryUrl ? repositoryIdentityLabel(extension.repositoryUrl) : $_("sources_repositories_novelRepository"))
       : extension.apkName || $_("sources_repositories_extensionRepository"),
   );
   const artifactLabel = $derived(

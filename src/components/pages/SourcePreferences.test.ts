@@ -32,6 +32,22 @@ describe("official source preferences surface", () => {
     expect(settingsPanel).toContain('preference.type === "UnsupportedPreference"');
     expect(settingsPanel).toContain('preferenceAccess === "read-write"');
   });
+
+  test("shows a readable repository identity in Novel extension details", () => {
+    const { unmount } = render(ExtensionSettingsPanel, {
+      extension: {
+        apkName: "https://raw.githubusercontent.com/owner/plugins/main/source.js",
+        pkgName: "novel:reader", name: "Reader", lang: "en", versionName: "1.0",
+        isInstalled: true, isObsolete: false, hasUpdate: false, iconUrl: null, kind: "novels",
+        repositoryUrl: "https://raw.githubusercontent.com/owner/plugins/plugins.min.json",
+      },
+      onClose: () => {}, onInstall: () => {}, onRemove: () => {},
+      onSelectPreferenceSource: () => {}, onUpdatePreference: () => {},
+    });
+
+    expect(screen.getByText("owner/plugins")).toBeTruthy();
+    unmount();
+  });
 });
 
 describe("observed compatibility stages", () => {
