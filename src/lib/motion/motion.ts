@@ -179,7 +179,17 @@ export function countUp(node: HTMLElement, value: number) {
  * the motion is already on the compositor when the render blocks the main thread.
  */
 export function afterPaint(commit: () => void) {
-  requestAnimationFrame(() => setTimeout(commit, 0));
+  let committed = false;
+  const finish = () => {
+    if (committed) return;
+    committed = true;
+    clearTimeout(deadline);
+    cancelAnimationFrame(frame);
+    commit();
+  };
+  const frame = requestAnimationFrame(() => setTimeout(finish, 0));
+  // A deferred compositor frame must not hold up the navigation it decorates.
+  const deadline = setTimeout(finish, 24);
 }
 
 const LEAVE_MS = 220;

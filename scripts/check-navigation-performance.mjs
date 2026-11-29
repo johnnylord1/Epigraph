@@ -387,6 +387,8 @@ async function installLibraryResourceAudit(driver) {
 }
 
 async function readLibraryResourceAudit(driver) {
+  // Drop detached listener records before collecting so they cannot keep views alive for this sample.
+  await driver.executeScript("window.__epigraphLibraryResourceAudit.snapshot()");
   const garbageCollected = await collectJavaScriptGarbage(driver);
   return driver.executeScript(function readResourceAudit() {
     const resources = window.__epigraphLibraryResourceAudit?.snapshot?.() ?? null;
@@ -409,11 +411,11 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
       hasFocus: document.hasFocus(),
       visibilityState: document.visibilityState,
     };
-    const tabs = document.querySelector(".section-tabs");
     const buttons = [...document.querySelectorAll(".section-tabs .section-tab")];
     const target = buttons[targetIndex];
-    if (!(target instanceof HTMLButtonElement) || !tabs) {
-      done({ error: `Missing ${section} library section button.` });
+    const originalPanel = document.querySelector(".library-section-panel.is-active");
+    if (!(target instanceof HTMLButtonElement) || !originalPanel) {
+      done({ error: `Missing ${section} library section button or active panel.` });
       return;
     }
 
@@ -425,8 +427,18 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
     const layoutShifts = [];
     const observers = [];
     let commitAt = null;
+    let stateUpdatedAt = null;
     let firstStableFrameAt = null;
     let settled = false;
+
+    const targetPanelIsReady = () => {
+      if (window.__epigraphAudit?.getState?.().librarySection !== section) return false;
+      stateUpdatedAt ??= performance.now();
+      const activePanel = document.querySelector(".library-section-panel.is-active");
+      return activePanel !== originalPanel
+        && Boolean(activePanel?.querySelector(".content"))
+        && !activePanel?.querySelector(".grid-skeleton");
+    };
 
     if (typeof PerformanceObserver !== "undefined") {
       for (const [entryType, sink] of [["longtask", longTasks], ["layout-shift", layoutShifts]]) {
@@ -444,12 +456,7 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
     }
 
     const mutationObserver = new MutationObserver(() => {
-      const activePanel = document.querySelector(".library-section-panel.is-active");
-      if (tabs.getAttribute("data-active") === section
-        && activePanel?.querySelector(".content")
-        && !activePanel.querySelector(".grid-skeleton")) {
-        commitAt ??= performance.now();
-      }
+      if (targetPanelIsReady()) commitAt ??= performance.now();
     });
     mutationObserver.observe(document.body, {
       attributes: true,
@@ -461,6 +468,7 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
     const finish = () => {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       mutationObserver.disconnect();
       for (const observer of observers) observer.disconnect();
       const stableFrameAt = performance.now();
@@ -509,20 +517,15 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
       });
     };
 
-    let handlerReturnedAt = startedAt;
-    let stateUpdatedAt = null;
     target.click();
-    handlerReturnedAt = performance.now();
+    const handlerReturnedAt = performance.now();
     if (window.__epigraphAudit?.getState?.().librarySection === section) {
       stateUpdatedAt = performance.now();
     }
 
     const waitForStablePanel = () => {
-      const activePanel = document.querySelector(".library-section-panel.is-active");
-      const ready = tabs.getAttribute("data-active") === section
-        && Boolean(activePanel?.querySelector(".content"))
-        && !activePanel?.querySelector(".grid-skeleton");
-      if (!ready) {
+      if (settled) return;
+      if (!targetPanelIsReady()) {
         requestAnimationFrame(waitForStablePanel);
         return;
       }
@@ -533,7 +536,7 @@ async function switchLibrarySection(driver, index, expected, options = {}) {
       });
     };
     requestAnimationFrame(waitForStablePanel);
-    setTimeout(() => {
+    const deadline = setTimeout(() => {
       if (!settled) {
         mutationObserver.disconnect();
         for (const observer of observers) observer.disconnect();
