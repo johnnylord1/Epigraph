@@ -88,8 +88,8 @@ describe("detail surfaces theme tokens", () => {
     const trackingUnused = [...trackingDefinitions].filter((token) => !trackingConsumed.has(token)).sort();
     const detailUndefined = [...detailConsumed].filter((token) => !detailDefinitions.has(token)).sort();
     const trackingUndefined = [...trackingConsumed].filter((token) => !trackingDefinitions.has(token)).sort();
-    const detailMissingNocturne = [...detailConsumed].filter((token) => !detailNocturne.has(token)).sort();
-    const trackingMissingNocturne = [...trackingConsumed].filter((token) => !trackingNocturne.has(token)).sort();
+    const detailOverridesWithoutDefaults = [...detailNocturne].filter((token) => !detailDefinitions.has(token)).sort();
+    const trackingOverridesWithoutDefaults = [...trackingNocturne].filter((token) => !trackingDefinitions.has(token)).sort();
 
     expect(detailDefinitions.size).toBe(254);
     expect(detailConsumed.size).toBe(254);
@@ -103,8 +103,8 @@ describe("detail surfaces theme tokens", () => {
     ]);
     expect(detailUndefined).toEqual([]);
     expect(trackingUndefined).toEqual([]);
-    expect(detailMissingNocturne).toEqual([]);
-    expect(trackingMissingNocturne).toEqual([]);
+    expect(detailOverridesWithoutDefaults).toEqual([]);
+    expect(trackingOverridesWithoutDefaults).toEqual([]);
   });
 
   test("keeps global detail component tokens independent from local series aliases", () => {

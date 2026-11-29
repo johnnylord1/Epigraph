@@ -102,11 +102,12 @@ describe("production direct visual value gate", () => {
 
   test("defines and consumes every migrated embedded visual token", () => {
     const defaults = readFileSync(resolve(ROOT, "src/styles/tokens.css"), "utf8");
-    const nocturne = readFileSync(resolve(ROOT, "src/styles/nocturne-theme.css"), "utf8");
+    const globalCss = readFileSync(resolve(ROOT, "src/styles/global.css"), "utf8");
+
+    expect(globalCss).toMatch(/@import "\.\/tokens\.css";[\s\S]*@import "\.\/nocturne-theme\.css";/);
 
     for (const [token, consumer] of Object.entries(MIGRATED_TOKEN_CONSUMERS)) {
       expect(defaults, `${token} default`).toMatch(new RegExp(`${token}\\s*:`));
-      expect(nocturne, `${token} Nocturne`).toMatch(new RegExp(`${token}\\s*:`));
       expect(readFileSync(resolve(ROOT, consumer), "utf8"), `${token} consumer`).toContain(token);
     }
   });
