@@ -171,7 +171,9 @@ async function main(evidence) {
   } finally {
     await cleanupAttempt(evidence, "WebDriver session", async () => { await driver?.quit(); });
     await cleanupAttempt(evidence, "mock Core", () => fakeCore.close());
-    await cleanupAttempt(evidence, "disposable profile", () => fs.rm(profileRoot, { recursive: true, force: true }));
+    await cleanupAttempt(evidence, "disposable profile", () => fs.rm(profileRoot, {
+      recursive: true, force: true, maxRetries: 20, retryDelay: 100,
+    }));
   }
 }
 

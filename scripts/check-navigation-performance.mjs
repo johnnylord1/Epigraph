@@ -662,9 +662,10 @@ function transformScaleX(transform) {
 }
 
 async function verifyToastAnimation(driver) {
+  const lifeSelector = ".toast:not(.toast-persistent) .toast-life";
   await callAudit(driver, "showPerformanceToast");
   await waitUntil(
-    () => driver.executeScript("return Boolean(document.querySelector('.toast-life'))"),
+    () => driver.executeScript((selector) => Boolean(document.querySelector(selector)), lifeSelector),
     "Performance toast did not render.",
   );
   await new Promise((resolve) => setTimeout(resolve, 250));
@@ -693,17 +694,14 @@ async function verifyToastAnimation(driver) {
     });
     throw new Error(`${error instanceof Error ? error.message : String(error)} Evidence: ${JSON.stringify(evidence)}`);
   }
-  const first = await driver.executeScript(function toastEvidence() {
-    const bar = document.querySelector(".toast-life");
+  const readToast = () => driver.executeScript(function toastEvidence(selector) {
+    const bar = document.querySelector(selector);
     const style = bar ? getComputedStyle(bar) : null;
     return { transform: style?.transform ?? null, animationName: style?.animationName ?? null, playState: style?.animationPlayState ?? null };
-  });
+  }, lifeSelector);
+  const first = await readToast();
   await new Promise((resolve) => setTimeout(resolve, 650));
-  const second = await driver.executeScript(function toastEvidence() {
-    const bar = document.querySelector(".toast-life");
-    const style = bar ? getComputedStyle(bar) : null;
-    return { transform: style?.transform ?? null, animationName: style?.animationName ?? null, playState: style?.animationPlayState ?? null };
-  });
+  const second = await readToast();
   assert(first.animationName?.endsWith("toastLife"), "Toast lifetime animation was not applied.");
   assert.equal(first.playState, "running", "Toast lifetime animation was paused.");
   assert.equal(second.playState, "running", "Toast lifetime animation stopped early.");
