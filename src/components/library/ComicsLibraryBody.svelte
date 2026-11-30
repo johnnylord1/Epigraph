@@ -20,6 +20,7 @@
     libraryCoverCacheKey,
     setSessionLibraryCoverUrl,
   } from "../../lib/library/coverCache";
+  import { comicCoverHintIdentity, getSyncedComicCoverHints } from "../../lib/library/comicCoverHints";
   import {
     clearLibraryCoverFailed,
     createLibraryCoverStateKey,
@@ -121,6 +122,7 @@
   let coverRetryCounts = $state(new Map<string, number>());
   let coverWakeAttemptedKeys = $state(new Set<string>());
   let cachedCoverUrls = $state(new Map<string, string>());
+  let syncedCoverUrls = $state(new Map<number, string>());
   let coverCacheCheckedKeys = $state(new Set<string>());
   let prewarmStartIndex = $state(0);
   let prewarmEndIndex = $state(0);
@@ -184,7 +186,7 @@
 
   function getComicsCardVm(manga: Manga) {
     const coverSrc = hasUsableCover(manga) ? getCoverSrc(manga) : null;
-    return comicsCardVmCache.get(manga, {
+    const card = comicsCardVmCache.get(manga, {
       cropCovers: store.settings.libraryCropCovers,
       selectedIds,
       trackedCompletedIds,
@@ -192,6 +194,9 @@
       sourcesById,
       coverSrcOverride: coverSrc,
     });
+    return !manga.thumbnailUrl && coverSrc
+      ? { ...card, coverFetchPolicy: "anonymous" as const }
+      : card;
   }
 
   function getComicsCardAt(index: number) {
@@ -391,7 +396,7 @@
   }
 
   function hasUsableCover(manga: Manga): boolean {
-    return !!manga.thumbnailUrl && !isCoverFailed(manga);
+    return (!!manga.thumbnailUrl || syncedCoverUrls.has(manga.id)) && !isCoverFailed(manga);
   }
 
   function getCoverStateKey(manga: Manga): string {
@@ -404,7 +409,7 @@
   }
 
   function getCoverSrc(manga: Manga): string {
-    if (!manga.thumbnailUrl) return "";
+    if (!manga.thumbnailUrl) return syncedCoverUrls.get(manga.id) ?? "";
     const coverKey = getCoverStateKey(manga);
     const retry = coverRetryCounts.get(coverKey) ?? 0;
     if (retry === 0) {
@@ -710,6 +715,7 @@
     if (lastCoverCacheScopeKey && lastCoverCacheScopeKey !== scopeKey) {
       comicsCardVmCache.clear();
       cachedCoverUrls = new Map();
+      syncedCoverUrls = new Map();
       coverCacheCheckedKeys = new Set();
       failedCoverKeys = new Set();
       coverRetryCounts = new Map();
@@ -727,6 +733,29 @@
     lastCoverCacheScopeKey = scopeKey;
     const visibleEnd = Math.max(prewarmEndIndex, Math.min(mangas.length, prewarmLimit));
     const visiblePrewarmMangas = mangas.slice(prewarmStartIndex, visibleEnd);
+    const missingVisibleCovers = visiblePrewarmMangas.filter((manga) => (
+      !manga.thumbnailUrl && comicCoverHintIdentity(manga)
+    ));
+    if (missingVisibleCovers.length) {
+      const requestedProfileId = profileId;
+      const requestedScopeKey = scopeKey;
+      void getSyncedComicCoverHints(requestedProfileId, missingVisibleCovers, serverUrl).then((hints) => {
+        if (requestedScopeKey !== `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`) return;
+        let changed = false;
+        const next = new Map(syncedCoverUrls);
+        for (const manga of missingVisibleCovers) {
+          const url = hints.get(comicCoverHintIdentity(manga) ?? "");
+          if (url && next.get(manga.id) !== url) {
+            next.set(manga.id, url);
+            changed = true;
+          }
+        }
+        if (changed) {
+          syncedCoverUrls = next;
+          comicsCardVmCache.clear();
+        }
+      });
+    }
     const queuedForCache: Manga[] = [];
     for (const manga of visiblePrewarmMangas) {
       const coverKey = getCoverStateKey(manga);

@@ -2589,6 +2589,85 @@ pub async fn syncd_remote_comic_query(
     Ok(body.get("data").cloned().unwrap_or(Value::Null))
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncdComicCoverHintIdentity {
+    pub source_id: String,
+    pub work_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncdComicCoverHint {
+    pub source_id: String,
+    pub work_url: String,
+    pub thumbnail_url: String,
+}
+
+/// Reads the profile's canonical V4 cover hints from its authenticated Core. For a joined profile
+/// this uses the paired Core bridge; for a hosted profile it uses the local authority session.
+#[tauri::command]
+pub async fn syncd_get_comic_cover_hints(
+    app: AppHandle,
+    profile_id: String,
+    works: Vec<SyncdComicCoverHintIdentity>,
+) -> Result<Vec<SyncdComicCoverHint>, String> {
+    let profile_id = profile_id.trim();
+    if profile_id.is_empty() || profile_id.contains('\0') {
+        return Err("profileId is invalid.".to_string());
+    }
+    if works.len() > 200 {
+        return Err("At most 200 comic cover identities may be requested at once.".to_string());
+    }
+    let body = json!({ "works": works });
+    let authority = {
+        let state = app.state::<SyncdReplicationState>();
+        let runtime = state.runtime.lock().await;
+        runtime.local_authority.get(profile_id).cloned()
+    };
+    if let Some(authority) = authority {
+        let client = insecure_local_syncd_client()?;
+        let response = client
+            .post(format!(
+                "{}/v1/comics/cover-hints",
+                authority.local_base_url
+            ))
+            .header(
+                "Authorization",
+                format!("Bearer {}", authority.access_token),
+            )
+            .header(CLIENT_VERSION_HEADER.as_str(), CURRENT_CLIENT_VERSION)
+            .header(
+                CLIENT_PROTOCOL_HEADER.as_str(),
+                CLIENT_PROTOCOL_VERSION.to_string(),
+            )
+            .header(
+                LEGACY_CLIENT_VERSION_HEADER.as_str(),
+                CURRENT_CLIENT_VERSION,
+            )
+            .header(
+                LEGACY_CLIENT_PROTOCOL_HEADER.as_str(),
+                CLIENT_PROTOCOL_VERSION.to_string(),
+            )
+            .json(&body)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+            .map_err(transport_error_message)?;
+        if !response.status().is_success() {
+            return Err(response.text().await.unwrap_or_default());
+        }
+        return response
+            .json::<Vec<SyncdComicCoverHint>>()
+            .await
+            .map_err(|error| error.to_string());
+    }
+
+    let session = required_joined_comic_session(&app, profile_id).await?;
+    let response = post_remote_comic_bridge(&session, "/v1/comics/cover-hints", &body).await?;
+    serde_json::from_value(response).map_err(|error| error.to_string())
+}
+
 /// Runs one of the Core's typed Suwayomi commands on the other desktop.
 #[tauri::command]
 pub async fn syncd_remote_comic_command(

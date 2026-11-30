@@ -91,6 +91,8 @@ export interface LibraryCardVM {
   title: string;
   subtitle?: string;
   coverSrc: string | null;
+  /** Synced third-party cover hints must never enter the authenticated media fetch path. */
+  coverFetchPolicy?: "default" | "anonymous";
   coverFit: "cover" | "contain";
   badges: LibraryCardBadgeVM[];
   sourceMetricBanner?: LibrarySourceMetricBannerVM | null;

@@ -8302,6 +8302,7 @@ pub fn run() {
             syncd_replication::syncd_get_comic_server_fingerprint,
             syncd_replication::syncd_comic_bridge_available,
             syncd_replication::syncd_remote_comic_query,
+            syncd_replication::syncd_get_comic_cover_hints,
             syncd_replication::syncd_remote_comic_command,
             syncd_replication::syncd_read_comic_sync_baseline,
             syncd_replication::syncd_write_comic_sync_baseline,

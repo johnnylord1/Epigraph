@@ -53,7 +53,9 @@
   let cardActuallyVisible = $state(false);
   let suppressNextClick = false;
   let flagImageFailed = $state(false);
-  const coverNeedsResolvedImage = $derived(requiresAuthenticatedMediaFetch(vm.coverSrc));
+  const coverNeedsResolvedImage = $derived(
+    vm.coverFetchPolicy !== "anonymous" && requiresAuthenticatedMediaFetch(vm.coverSrc),
+  );
   const liquidMotionAllowed = $derived(canRunLibraryMotion({
     ...motionEnvironment,
     motionEnabled: motionEnvironment.motionEnabled && panelMotionEnabled,
@@ -303,6 +305,7 @@
             class="cover"
             use:resolvedImage={vm.coverSrc}
             alt={vm.title}
+            referrerpolicy="no-referrer"
             width="420"
             height="630"
             style={`object-fit:${vm.coverFit};`}
@@ -317,6 +320,7 @@
             class="cover"
             src={vm.coverSrc}
             alt={vm.title}
+            referrerpolicy="no-referrer"
             width="420"
             height="630"
             style={`object-fit:${vm.coverFit};`}

@@ -12,6 +12,7 @@ import {
   setSessionLibraryCoverUrl,
 } from "../../lib/library/coverCache";
 import { store } from "../../store/state.svelte";
+import { getSyncedComicCoverHints } from "../../lib/library/comicCoverHints";
 import { renderShareImage } from "../../lib/library/shareImage";
 import ComicsLibraryBody from "./ComicsLibraryBody.svelte";
 
@@ -37,6 +38,13 @@ vi.mock("../../lib/library/coverCache", () => ({
   getSessionLibraryCoverUrl: vi.fn(() => null),
   libraryCoverCacheKey: vi.fn((_scope, manga: Manga) => `test-cover:${manga.id}`),
   setSessionLibraryCoverUrl: vi.fn(),
+}));
+
+vi.mock("../../lib/library/comicCoverHints", () => ({
+  comicCoverHintIdentity: (manga: Manga) => manga.sourceId || manga.source?.id
+    ? `${manga.sourceId || manga.source?.id}:${manga.url ?? ""}`
+    : null,
+  getSyncedComicCoverHints: vi.fn(async () => new Map()),
 }));
 
 const originalImageDecode = HTMLImageElement.prototype.decode;
@@ -98,6 +106,53 @@ describe("ComicsLibraryBody", () => {
     vi.mocked(libraryCoverCacheKey).mockReset();
     vi.mocked(libraryCoverCacheKey).mockImplementation((_scope, manga: Manga) => `test-cover:${manga.id}`);
     vi.mocked(setSessionLibraryCoverUrl).mockReset();
+    vi.mocked(getSyncedComicCoverHints).mockReset();
+    vi.mocked(getSyncedComicCoverHints).mockResolvedValue(new Map());
+  });
+
+  test("shows a profile cover hint for a visible comic whose server has no thumbnail URL", async () => {
+    store.runtimeResolvedLocalProfileId = "main";
+    const targetManga = manga({
+      id: 88,
+      title: "Synced cover",
+      sourceId: "source-1",
+      url: "/series/synced-cover",
+    });
+    vi.mocked(getSyncedComicCoverHints).mockResolvedValue(new Map([
+      ["source-1:/series/synced-cover", "https://covers.example.com/synced-cover.jpg"],
+    ]));
+    const vm: ComicsSectionVM = {
+      kind: "comics",
+      sectionTabs: [],
+      collections: [],
+      toolbar: {
+        searchValue: "", searchPlaceholder: "Search", sortMode: "az", sortDir: "asc",
+        sortOptions: [], filterValue: "ALL", filterOptions: [],
+      },
+      loading: false,
+      error: null,
+      emptyMessage: "Empty",
+      cards: [],
+      selectionEnabled: true,
+      selectedIds: new Set(),
+      showBulkBar: false,
+    };
+
+    const { container } = render(ComicsLibraryBody, {
+      props: {
+        vm,
+        mangas: [targetManga],
+        categories: [],
+        categoryMangaMap: new Map(),
+        renderLimit: 48,
+        viewKey: "library",
+      },
+    });
+
+    await waitFor(() => expect(container.querySelector("img.cover")?.getAttribute("src"))
+      .toBe("https://covers.example.com/synced-cover.jpg"));
+    expect(getSyncedComicCoverHints).toHaveBeenCalledWith("main", [targetManga], null);
+    expect(cacheLibraryCoverFromServer).not.toHaveBeenCalled();
   });
 
   test("uses the shared centered state design when the comics view is empty", () => {

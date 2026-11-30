@@ -2,6 +2,7 @@ pub mod assets;
 pub mod audit;
 pub mod bootstrap;
 pub mod capabilities;
+pub mod comic_cover_hints;
 pub mod discovery;
 pub mod health;
 pub mod local;

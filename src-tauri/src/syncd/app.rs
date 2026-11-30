@@ -211,6 +211,10 @@ fn build_router(
         )
         .route("/v1/suwayomi/content", post(suwayomi_content::post_content))
         .route(
+            "/v1/comics/cover-hints",
+            post(super::routes::comic_cover_hints::post_comic_cover_hints),
+        )
+        .route(
             "/v1/tracker-credentials",
             get(tracker_credentials::get_tracker_credentials),
         )
