@@ -158,10 +158,17 @@ class V4ScopedPassBenchmarkTest {
         store.saveState(V4SyncCursorState(serverId = "srv-1", profileId = "main", initialSyncCompleted = true))
         val engine = benchmarkEngine(store, core, bridge)
 
-        engine.runRealtimeStream("tok")
+        val book = V4WireRecord(
+            151L, "books", "book.work", "a".repeat(64), false,
+            V4Hlc(151L, 0, "desktop"), "desktop", Json.parseToJsonElement("""{"title":"Book"}"""),
+        )
+        core.eventsBody += "event: delta\ndata: ${V4CoreHttpClient.DEFAULT_JSON.encodeToString(V4WireRecord.serializer(), book)}\n\n"
+        var bookAssetWakes = 0
+        engine.runRealtimeStream("tok", policy = V4SyncDomainPolicy(syncNovels = false), onBookWorkApplied = { bookAssetWakes += 1 })
 
-        assertEquals(150L, store.loadState("srv-1", "main").serverSeq, "cursor must end at the last delta")
+        assertEquals(151L, store.loadState("srv-1", "main").serverSeq, "cursor must end at the last delta")
         assertTrue(applyCalls in 1..3, "150 queued deltas applied in $applyCalls batches")
+        assertEquals(1, bookAssetWakes)
         phone.close()
     }
 

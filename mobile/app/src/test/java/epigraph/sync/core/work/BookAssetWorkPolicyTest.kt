@@ -6,12 +6,6 @@ import org.junit.Test
 
 class BookAssetWorkPolicyTest {
     @Test
-    fun `book asset work is scheduled whenever book asset transfer is enabled`() {
-        assertTrue(BookAssetWorkPolicy.shouldSchedule(transferBookAssets = true))
-        assertFalse(BookAssetWorkPolicy.shouldSchedule(transferBookAssets = false))
-    }
-
-    @Test
     fun `asset work only runs for the server and profile that scheduled it`() {
         assertTrue(BookAssetWorkPolicy.matchesPairing("server-a", "profile-a", "server-a", "profile-a"))
         assertFalse(BookAssetWorkPolicy.matchesPairing("server-a", "profile-a", "server-b", "profile-a"))

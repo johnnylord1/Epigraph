@@ -6,6 +6,7 @@ import epigraph.sync.core.credentials.CoreCredentialStore
 import epigraph.sync.core.protocol.EpigraphCoreWireProtocol
 import epigraph.sync.core.session.CoreEndpointResolver
 import epigraph.sync.core.session.CoreSessionTransportFactory
+import epigraph.sync.v4.parseV4BookCoverMetadata
 import eu.kanade.tachiyomi.BuildConfig
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
@@ -42,9 +43,91 @@ class BookAssetCoordinator(
         session: epigraph.sync.core.credentials.CoreCredentialSession,
         nowEpochMillis: Long,
     ): BookAssetDrainReport {
+        reconcileV4Manifests(session.serverId, session.profileId, nowEpochMillis)
+        val covers = drainPendingCoverDownloads(client, session, nowEpochMillis)
         val uploads = drainPendingUploads(client, session, nowEpochMillis)
-        return uploads + drainPendingCoverDownloads(client, session, nowEpochMillis) +
-            drainPendingPublicationDownloads(client, session, nowEpochMillis)
+        return covers + uploads + drainPendingPublicationDownloads(client, session, nowEpochMillis)
+    }
+
+    /** Repairs asset queues for books that already passed through the V4 metadata lane. */
+    private suspend fun reconcileV4Manifests(serverId: String, profileId: String, now: Long) {
+        database.await(inTransaction = true) {
+            val state = v4_syncQueries.selectV4SyncState(serverId, profileId).executeAsOneOrNull()
+            if (state?.initial_sync_completed != 1L) return@await
+            val assets = aethon_syncQueries
+            for (book in local_booksQueries.findAll().executeAsList()) {
+                val existingPublication = assets.selectAssetManifest(book.sha256).executeAsOneOrNull()
+                if (existingPublication == null && File(book.private_path).isFile) {
+                    assets.insertAssetManifest(
+                        sha256 = book.sha256,
+                        contentType = book.content_type,
+                        byteSize = book.byte_size,
+                        mimeType = book.mime_type,
+                        localUri = book.private_path,
+                        remoteAvailable = false,
+                        state = "PENDING_UPLOAD",
+                        updatedAt = now,
+                    )
+                }
+                val cover = parseV4BookCoverMetadata(
+                    book.cover_asset_sha256, book.cover_asset_byte_size, book.cover_asset_mime_type,
+                ) ?: continue
+                val localCover = book.cover_path?.takeIf { File(it).isFile }
+                val existingCover = assets.selectAssetManifest(cover.sha256).executeAsOneOrNull()
+                if (localCover != null) {
+                    if (existingCover == null) {
+                        assets.insertAssetManifest(
+                            sha256 = cover.sha256,
+                            contentType = "BOOK_COVER",
+                            byteSize = cover.byteSize,
+                            mimeType = cover.mimeType,
+                            localUri = localCover,
+                            remoteAvailable = false,
+                            state = "PENDING_UPLOAD",
+                            updatedAt = now,
+                        )
+                    }
+                    continue
+                }
+                if (existingCover?.state == "PENDING_UPLOAD") continue
+                val sharedCover = existingCover?.takeIf { it.state == "AVAILABLE" }
+                    ?.local_uri?.takeIf { File(it).isFile }
+                if (sharedCover != null) {
+                    local_booksQueries.publishCoverPath(
+                        coverPath = sharedCover,
+                        bookId = book.book_id,
+                        coverAssetSha256 = cover.sha256,
+                        coverAssetByteSize = cover.byteSize,
+                        coverAssetMimeType = cover.mimeType,
+                    )
+                    continue
+                }
+                if (existingCover == null || existingCover.state == "AVAILABLE") {
+                    assets.insertAssetManifest(
+                        sha256 = cover.sha256,
+                        contentType = "BOOK_COVER",
+                        byteSize = cover.byteSize,
+                        mimeType = cover.mimeType,
+                        localUri = null,
+                        remoteAvailable = true,
+                        state = "PENDING_DOWNLOAD",
+                        updatedAt = now,
+                    )
+                }
+                val links = assets.selectEntityAssets(book.book_id).executeAsList()
+                if (links.none { it.role == "COVER" && it.sha256 == cover.sha256 }) {
+                    assets.upsertIdentity(
+                        entityId = book.book_id,
+                        contentType = book.content_type,
+                        localReference = book.book_id,
+                        createdAt = book.imported_at,
+                        updatedAt = book.updated_at,
+                    )
+                    assets.deleteEntityAssetsByRole(book.book_id, "COVER")
+                    assets.linkEntityAsset(book.book_id, cover.sha256, "COVER", "", 0)
+                }
+            }
+        }
     }
 
     suspend fun drainPendingUploads(
@@ -149,7 +232,7 @@ class BookAssetCoordinator(
             for (row in pending) {
                 val extension = row.mime_type.coverFileExtensionOrNull()
                 if (extension == null || row.byte_size !in 1..BookCoverAssetInspector.MAX_COVER_ASSET_BYTES) {
-                    markCoverFailure(row, nowEpochMillis)
+                    updateCoverDownloadState(row, nowEpochMillis, "ERROR")
                     blocked += 1
                     continue
                 }
@@ -185,11 +268,16 @@ class BookAssetCoordinator(
                     }
                     succeeded += 1
                 } catch (failure: CoreAssetTransferException) {
+                    if (failure.failure == CoreAssetFailure.REMOTE_NOT_FOUND) {
+                        updateCoverDownloadState(row, nowEpochMillis, "PENDING_DOWNLOAD")
+                        retry += 1
+                        continue
+                    }
                     if (failure.failure.isTransient()) {
                         retry += 1
                         break
                     }
-                    markCoverFailure(row, nowEpochMillis)
+                    updateCoverDownloadState(row, nowEpochMillis, "ERROR")
                     blocked += 1
                 }
             }
@@ -223,18 +311,13 @@ class BookAssetCoordinator(
                 try {
                     publicationDownloadMutex.withLock {
                         val destination = File(row.private_path)
-                        val publishedFile = if (destination.isFile) {
-                            // An on-demand reader may have completed while this row waited in the queue.
-                            destination
-                        } else {
-                            materializer.download(
-                                assetId = CoreAssetId.parse(row.sha256),
-                                expectedSize = row.byte_size,
-                                scopeId = BOOK_SCOPE,
-                                session = assetSession,
-                                destination = destination,
-                            ).file
-                        }
+                        val publishedFile = materializer.download(
+                            assetId = CoreAssetId.parse(row.sha256),
+                            expectedSize = row.byte_size,
+                            scopeId = BOOK_SCOPE,
+                            session = assetSession,
+                            destination = destination,
+                        ).file
                         database.await {
                             aethon_syncQueries.updateAssetDownloadState(
                                 localUri = publishedFile.absolutePath,
@@ -251,11 +334,16 @@ class BookAssetCoordinator(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: CoreAssetTransferException) {
+                    if (failure.failure == CoreAssetFailure.REMOTE_NOT_FOUND) {
+                        updatePublicationDownloadState(row, nowEpochMillis, "PENDING_DOWNLOAD")
+                        retry += 1
+                        continue
+                    }
                     if (failure.failure.isTransient()) {
                         retry += 1
                         break
                     }
-                    markPublicationFailure(row, nowEpochMillis)
+                    updatePublicationDownloadState(row, nowEpochMillis, "ERROR")
                     blocked += 1
                 }
             }
@@ -338,14 +426,15 @@ class BookAssetCoordinator(
             if (v4?.initial_sync_completed == 1L) 4 else EpigraphCoreWireProtocol.CURRENT_VERSION
         }
 
-    private suspend fun markCoverFailure(
+    private suspend fun updateCoverDownloadState(
         row: tachiyomi.data.SelectPendingBookCoverDownloads,
         nowEpochMillis: Long,
+        state: String,
     ) {
         database.await {
             aethon_syncQueries.updateAssetDownloadState(
                 localUri = null,
-                state = "ERROR",
+                state = state,
                 updatedAt = nowEpochMillis,
                 sha256 = row.sha256,
                 contentType = row.content_type,
@@ -355,14 +444,15 @@ class BookAssetCoordinator(
         }
     }
 
-    private suspend fun markPublicationFailure(
+    private suspend fun updatePublicationDownloadState(
         row: tachiyomi.data.SelectPendingBookPublicationDownloads,
         nowEpochMillis: Long,
+        state: String,
     ) {
         database.await {
             aethon_syncQueries.updateAssetDownloadState(
                 localUri = null,
-                state = "ERROR",
+                state = state,
                 updatedAt = nowEpochMillis,
                 sha256 = row.sha256,
                 contentType = row.content_type,

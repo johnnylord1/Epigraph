@@ -1,10 +1,8 @@
 package epigraph.sync.core.work
 
-/** Small policy shared by the V4 scheduler and the durable asset worker. */
+/** Limits retries and prevents queued work from crossing pairing boundaries. */
 internal object BookAssetWorkPolicy {
     const val MAX_RETRIES = 5
-
-    fun shouldSchedule(transferBookAssets: Boolean): Boolean = transferBookAssets
 
     fun matchesPairing(
         requestedServerId: String?,

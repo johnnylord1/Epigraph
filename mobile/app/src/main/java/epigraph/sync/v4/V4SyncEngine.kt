@@ -608,18 +608,23 @@ internal class V4SyncEngine(
     /**
      * Runs the persistent realtime SSE stream until cancelled or disconnected.
      */
-    suspend fun runRealtimeStream(accessToken: String, policy: V4SyncDomainPolicy = domainPolicy) {
+    suspend fun runRealtimeStream(
+        accessToken: String,
+        policy: V4SyncDomainPolicy = domainPolicy,
+        onBookWorkApplied: (() -> Unit)? = null,
+    ) {
         useDomainPolicy(policy)
         val state = store.loadState(serverId, profileId)
         if (!state.initialSyncCompleted) {
             syncOnce(accessToken).requireSuccess()
+            onBookWorkApplied?.invoke()
         }
         val currentSeq = store.loadState(serverId, profileId).serverSeq
         coroutineScope {
             // The SSE reader only queues messages, in arrival order. One consumer applies them, so deltas
             // that arrived together become one locked batch instead of one lock and one digest pass each.
             val inbox = Channel<V4SseMessage>(Channel.UNLIMITED)
-            val consumer = launch { consumeRealtime(accessToken, inbox) }
+            val consumer = launch { consumeRealtime(accessToken, inbox, onBookWorkApplied) }
             try {
                 sse.stream(accessToken, sinceSeq = currentSeq) { msg ->
                     if (invalidated.get()) throw IOException("Engine invalidated")
@@ -636,7 +641,11 @@ internal class V4SyncEngine(
      * Applies queued realtime messages in order. Consecutive deltas are gathered by [collectDeltaBatch]
      * and applied by [applyRealtimeDeltas]; any other message flushes the batch first.
      */
-    private suspend fun consumeRealtime(accessToken: String, inbox: Channel<V4SseMessage>) {
+    private suspend fun consumeRealtime(
+        accessToken: String,
+        inbox: Channel<V4SseMessage>,
+        onBookWorkApplied: (() -> Unit)?,
+    ) {
         var pending: V4SseMessage? = null
         while (true) {
             val msg = pending ?: inbox.receiveCatching().getOrNull() ?: return
@@ -645,12 +654,13 @@ internal class V4SyncEngine(
                 is V4SseMessage.Delta -> {
                     val batch = collectDeltaBatch(inbox, msg)
                     pending = batch.next
-                    applyRealtimeDeltas(batch.records)
+                    if (applyRealtimeDeltas(batch.records)) onBookWorkApplied?.invoke()
                 }
                 is V4SseMessage.BulkCommitted,
                 is V4SseMessage.CatchupRequired,
                 -> {
                     syncOnce(accessToken).requireSuccess()
+                    onBookWorkApplied?.invoke()
                 }
                 is V4SseMessage.ReplayExpired -> {
                     locked {
@@ -658,6 +668,7 @@ internal class V4SyncEngine(
                         val cur = store.loadState(serverId, profileId)
                         runFullMergeLocked(accessToken, cur, buildClock(cur)).requireSuccess()
                     }
+                    onBookWorkApplied?.invoke()
                 }
                 is V4SseMessage.Hello,
                 is V4SseMessage.Clock,
@@ -705,11 +716,12 @@ internal class V4SyncEngine(
             accepted += record
             seq = record.serverSeq
         }
-        if (accepted.isEmpty()) return@locked
+        if (accepted.isEmpty()) return@locked false
         val applicable = enabled(accepted)
         if (applicable.isNotEmpty()) applyRemoteRecordsWithBaseline(applicable)
         persistClock(cur.copy(serverSeq = seq), clock)
         pruneDisabledDomains()
+        applicable.any { it.domain == "books" && it.entityType == "book.work" && !it.deleted }
     }
 
     private fun V4SyncRunResult.requireSuccess() {
