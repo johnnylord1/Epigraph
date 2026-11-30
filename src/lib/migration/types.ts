@@ -75,6 +75,7 @@ export interface NovelMigrationChapterSnapshot {
   path: string;
   title: string;
   order: number;
+  chapterNumber?: number | null;
   releaseTime: number | null;
   unread: boolean;
   updatedAt?: number | null;

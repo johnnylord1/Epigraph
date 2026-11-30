@@ -144,7 +144,7 @@ pub fn export_desktop_novels_to_v4(
                     "workKey": work_key,
                     "url": ch_url,
                 "name": ch.get("title").or_else(|| ch.get("name")).and_then(Value::as_str).unwrap_or(""),
-                    "chapterNumber": ch.get("chapterNumber").or_else(|| ch.get("order").or_else(|| ch.get("position"))),
+                    "chapterNumber": ch.get("chapterNumber"),
                     "sourceOrder": ch.get("order").or_else(|| ch.get("position")).or_else(|| ch.get("sourceOrder")),
                 "isRead": ch.get("unread").and_then(Value::as_bool).map(|unread| !unread)
                     .or_else(|| ch.get("isRead").or_else(|| ch.get("read")).and_then(Value::as_bool)).unwrap_or(false),
@@ -709,6 +709,87 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
                 }
             }
             _ => {}
+        }
+    }
+
+    let mut latest_history_by_novel: BTreeMap<String, Value> = BTreeMap::new();
+    for visit in history_map.values() {
+        let Some(novel_id) = visit.get("novelId").and_then(Value::as_str) else {
+            continue;
+        };
+        let read_at = visit.get("readAt").and_then(Value::as_i64).unwrap_or(0);
+        let is_newer = latest_history_by_novel
+            .get(novel_id)
+            .and_then(|previous| previous.get("readAt"))
+            .and_then(Value::as_i64)
+            .is_none_or(|previous_read_at| read_at > previous_read_at);
+        if is_newer {
+            latest_history_by_novel.insert(novel_id.to_owned(), visit.clone());
+        }
+    }
+    for (novel_id, visit) in latest_history_by_novel {
+        let Some(chapter_id) = visit.get("chapterId").and_then(Value::as_str) else {
+            continue;
+        };
+        let read_at = visit.get("readAt").and_then(Value::as_i64).unwrap_or(0);
+        let previous = progress_map.get(&novel_id);
+        let previous_updated_at = previous
+            .and_then(|value| value.get("updatedAt"))
+            .and_then(Value::as_i64)
+            .unwrap_or(i64::MIN);
+        let has_previous_locator = previous
+            .and_then(|value| value.get("locator"))
+            .and_then(Value::as_str)
+            .is_some_and(|locator| !locator.trim().is_empty());
+        if previous_updated_at > read_at || (has_previous_locator && previous_updated_at >= read_at)
+        {
+            continue;
+        }
+        if let Some(progress_percent) =
+            novel_overall_progress(&novel_id, chapter_id, &works_map, &chapters_map)
+        {
+            let locator = visit
+                .get("locator")
+                .cloned()
+                .or_else(|| {
+                    previous
+                        .filter(|value| {
+                            value.get("chapterId").and_then(Value::as_str) == Some(chapter_id)
+                        })
+                        .and_then(|value| value.get("locator"))
+                        .cloned()
+                })
+                .unwrap_or(Value::Null);
+            progress_map.insert(
+                novel_id.clone(),
+                json!({
+                    "novelId": novel_id,
+                    "chapterId": chapter_id,
+                    "chapterTitle": visit.get("chapterTitle"),
+                    "progressPercent": progress_percent,
+                    "locator": locator,
+                    "updatedAt": read_at,
+                }),
+            );
+        }
+    }
+    for (novel_id, progress) in progress_map.iter_mut() {
+        let has_locator = progress
+            .get("locator")
+            .and_then(Value::as_str)
+            .is_some_and(|locator| !locator.trim().is_empty());
+        if has_locator {
+            continue;
+        }
+        let Some(chapter_id) = progress.get("chapterId").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(progress_percent) =
+            novel_overall_progress(novel_id, chapter_id, &works_map, &chapters_map)
+        {
+            if let Some(fields) = progress.as_object_mut() {
+                fields.insert("progressPercent".into(), json!(progress_percent));
+            }
         }
     }
 
@@ -1614,6 +1695,51 @@ fn ensure_object(val: &mut Value) -> &mut Map<String, Value> {
     val.as_object_mut().expect("just ensured object")
 }
 
+fn novel_overall_progress(
+    novel_id: &str,
+    chapter_id: &str,
+    entries: &BTreeMap<String, Value>,
+    chapters: &BTreeMap<String, Value>,
+) -> Option<f64> {
+    let total = entries
+        .values()
+        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(novel_id))?
+        .get("chapterCount")?
+        .as_u64()? as usize;
+    if total == 0 {
+        return None;
+    }
+    let novel_chapters = chapters
+        .values()
+        .filter(|chapter| chapter.get("novelId").and_then(Value::as_str) == Some(novel_id))
+        .collect::<Vec<_>>();
+    if novel_chapters.len() != total {
+        return None;
+    }
+    let mut numbers = std::collections::HashSet::with_capacity(total);
+    for chapter in &novel_chapters {
+        let number = chapter.get("chapterNumber")?.as_f64()?;
+        if !number.is_finite()
+            || number < 1.0
+            || number > total as f64
+            || !numbers.insert(number.to_bits())
+        {
+            return None;
+        }
+    }
+    let chapter = novel_chapters
+        .into_iter()
+        .find(|chapter| chapter.get("id").and_then(Value::as_str) == Some(chapter_id))?;
+    let number = chapter.get("chapterNumber")?.as_f64()?;
+    let fraction = chapter
+        .get("progress")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite())
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    Some((((number - 1.0) + fraction) / total as f64).clamp(0.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1757,7 +1883,7 @@ mod tests {
             .unwrap();
         assert_eq!(chapter.payload["isRead"], json!(false));
         assert_eq!(chapter.payload["sourceOrder"], json!(0));
-        assert_eq!(chapter.payload["chapterNumber"], json!(0));
+        assert_eq!(chapter.payload["chapterNumber"], Value::Null);
         assert_eq!(chapter.payload["progressPercent"], json!(0.4));
         assert!(exported
             .iter()
@@ -1814,6 +1940,109 @@ mod tests {
         assert_eq!(target["history"][0]["historyId"], json!("history-id"));
         assert_eq!(target["version"], json!(1));
         assert_eq!(target["scopeKey"], json!("profile-a"));
+    }
+
+    #[test]
+    fn novel_projection_uses_chapter_number_and_latest_history_for_resume_progress() {
+        let work_key = canonical_work_key("plugin.a", "/novel/1");
+        let chapter_100_key = canonical_chapter_key(&work_key, "/chapter/100");
+        let chapter_992_key = canonical_chapter_key(&work_key, "/chapter/992");
+        let chapters = (1..=992)
+            .map(|number| {
+                json!({
+                    "id":format!("chapter-{number}"),
+                    "novelId":"local-novel",
+                    "path":format!("/chapter/{number}"),
+                    "title":format!("Chapter {number}"),
+                    "order":992-number,
+                    "chapterNumber":number,
+                    "unread":number > 99
+                })
+            })
+            .collect::<Vec<_>>();
+        let doc = json!({
+            "version":1,"scopeKey":"profile-a",
+            "entries":[{"id":"local-novel","title":"Novel","path":"/novel/1","source":{"pluginId":"plugin.a"},"chapterCount":992}],
+            "chapters":chapters,
+            "progress":[],"history":[],"bookmarks":[]
+        });
+        let records = vec![
+            V4WireRecord {
+                server_seq: 1,
+                domain: "novels".into(),
+                entity_type: "novel.work".into(),
+                entity_key: work_key.clone(),
+                deleted: false,
+                hlc: Hlc::new(1000, 0, "phone"),
+                origin_device_id: "phone".into(),
+                payload: json!({"pluginId":"plugin.a","url":"/novel/1","chapterCount":992}),
+                updated_at_ms: 1000,
+            },
+            V4WireRecord {
+                server_seq: 2,
+                domain: "novels".into(),
+                entity_type: "novel.chapter".into(),
+                entity_key: chapter_100_key.clone(),
+                deleted: false,
+                hlc: Hlc::new(1000, 1, "phone"),
+                origin_device_id: "phone".into(),
+                payload: json!({"workKey":work_key,"url":"/chapter/100","name":"Chapter 100","chapterNumber":100,"sourceOrder":892,"progressPercent":0.94}),
+                updated_at_ms: 1000,
+            },
+            V4WireRecord {
+                server_seq: 3,
+                domain: "novels".into(),
+                entity_type: "novel.chapter".into(),
+                entity_key: chapter_992_key.clone(),
+                deleted: false,
+                hlc: Hlc::new(1000, 2, "phone"),
+                origin_device_id: "phone".into(),
+                payload: json!({"workKey":work_key,"url":"/chapter/992","name":"Chapter 992","chapterNumber":992,"sourceOrder":0,"isRead":false,"progressPercent":1.0}),
+                updated_at_ms: 1000,
+            },
+            V4WireRecord {
+                server_seq: 4,
+                domain: "novels".into(),
+                entity_type: "novel.history".into(),
+                entity_key: work_key.clone(),
+                deleted: false,
+                hlc: Hlc::new(1010, 0, "phone"),
+                origin_device_id: "phone".into(),
+                payload: json!({"historyEntries":[{"chapterKey":chapter_100_key,"historyId":"visit-100","lastReadAtMs":1010,"locator":"scroll:chapter-100:0.940000"}]}),
+                updated_at_ms: 1010,
+            },
+        ];
+
+        let mut projected = doc.clone();
+        apply_v4_records_to_desktop_novels(&mut projected, &records);
+        assert_eq!(projected["progress"][0]["chapterId"], json!("chapter-100"));
+        assert_eq!(
+            projected["progress"][0]["locator"],
+            json!("scroll:chapter-100:0.940000")
+        );
+        assert!(
+            (projected["progress"][0]["progressPercent"]
+                .as_f64()
+                .unwrap()
+                - 0.10074596774193548)
+                .abs()
+                < 1e-9
+        );
+
+        let mut with_newer_desktop_progress = doc;
+        with_newer_desktop_progress["progress"] = json!([{
+            "novelId":"local-novel","chapterId":"chapter-992","chapterTitle":"Chapter 992",
+            "progressPercent":0.999,"locator":"scroll:chapter-992:0.500000","updatedAt":1020
+        }]);
+        apply_v4_records_to_desktop_novels(&mut with_newer_desktop_progress, &records);
+        assert_eq!(
+            with_newer_desktop_progress["progress"][0]["chapterId"],
+            json!("chapter-992")
+        );
+        assert_eq!(
+            with_newer_desktop_progress["progress"][0]["locator"],
+            json!("scroll:chapter-992:0.500000")
+        );
     }
 
     #[test]

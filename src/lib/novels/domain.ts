@@ -37,6 +37,7 @@ export interface NovelDetailChapter {
   path: string;
   title: string;
   order: number;
+  chapterNumber?: number | null;
   releaseTime: number | null;
   unread: boolean;
 }
@@ -79,6 +80,7 @@ export interface PersistedNovelChapterEntry {
   path: string;
   title: string;
   order: number;
+  chapterNumber?: number | null;
   releaseTime: number | null;
   unread: boolean;
   updatedAt?: number | null;

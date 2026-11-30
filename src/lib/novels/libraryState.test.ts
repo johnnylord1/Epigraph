@@ -14,6 +14,7 @@ import {
 } from "./domain";
 import {
   getNovelBookmarkEntries,
+  getNovelLibraryChapters,
   getNovelReadStats,
   getNovelResumeChapter,
   loadNovelLibraryState,
@@ -319,6 +320,88 @@ describe("novel library state storage", () => {
       progressPercent: 0.5,
     });
     expect(getNovelBookmarkEntries(enriched, novelId)).toHaveLength(1);
+  });
+
+  it("preserves source chapter numbers separately and orders known chapters by number", () => {
+    const novelId = createNovelLibraryId("archiveofourown", "/works/1");
+    const normalized = normalizeNovelLibraryState({
+      ...createState(),
+      chapters: [
+        { id: "chapter-76", novelId, path: "/76", title: "Chapter 76", order: 916, chapterNumber: 76 },
+        { id: "chapter-1", novelId, path: "/1", title: "Chapter 1", order: 991, chapterNumber: 1 },
+      ],
+    }, SCOPE);
+
+    expect(normalized.chapters.find((chapter) => chapter.id === "chapter-76")).toMatchObject({
+      order: 916,
+      chapterNumber: 76,
+    });
+    expect(getNovelLibraryChapters(normalized, novelId).map((chapter) => chapter.id)).toEqual([
+      "chapter-1",
+      "chapter-76",
+    ]);
+  });
+
+  it("resumes the latest history visit when imported per-chapter progress has no locator", () => {
+    const novelId = createNovelLibraryId("archiveofourown", "/works/1");
+    const state = normalizeNovelLibraryState({
+      ...createState(),
+      chapters: [
+        { ...createState().chapters[0]!, id: "chapter-100", title: "Chapter 100", order: 892, chapterNumber: 100 },
+        { ...createState().chapters[0]!, id: "chapter-992", title: "Chapter 992", order: 0, chapterNumber: 992 },
+      ],
+      progress: [{ novelId, chapterId: "chapter-992", chapterTitle: "Chapter 992", progressPercent: 1, locator: null, updatedAt: 50 }],
+      history: [{ novelId, chapterId: "chapter-100", chapterTitle: "Chapter 100", locator: null, readAt: 60 }],
+    }, SCOPE);
+
+    expect(getNovelResumeChapter(state, novelId)?.id).toBe("chapter-100");
+  });
+
+  it("repairs legacy per-chapter percent and resume state from persisted chapter numbers and latest history", () => {
+    const novelId = createNovelLibraryId("archiveofourown", "/works/1");
+    const chapters = Array.from({ length: 992 }, (_, index) => {
+      const chapterNumber = index + 1;
+      return {
+        id: `chapter:${chapterNumber}`,
+        novelId,
+        path: `/works/1/chapters/${chapterNumber}`,
+        title: `Chapter ${chapterNumber}`,
+        order: 992 - chapterNumber,
+        chapterNumber,
+        releaseTime: null,
+        unread: chapterNumber > 99,
+      };
+    });
+    const normalized = normalizeNovelLibraryState({
+      ...createState(),
+      chapters,
+      progress: [{ novelId, chapterId: "chapter:992", chapterTitle: "Chapter 992", progressPercent: 1, locator: null, updatedAt: 50 }],
+      history: [{ novelId, chapterId: "chapter:100", chapterTitle: "Chapter 100", locator: "scroll:chapter%3A100:0.940000", readAt: 60 }],
+    }, SCOPE);
+
+    expect(normalized.progress[0]).toMatchObject({
+      chapterId: "chapter:100",
+      progressPercent: (99 + 0.94) / 992,
+      locator: "scroll:chapter%3A100:0.940000",
+      updatedAt: 60,
+    });
+    expect(getNovelReadStats(normalized, novelId)).toMatchObject({ read: 99, unread: 893 });
+  });
+
+  it("keeps a newer explicit desktop locator ahead of older imported history", () => {
+    const novelId = createNovelLibraryId("archiveofourown", "/works/1");
+    const state = normalizeNovelLibraryState({
+      ...createState(),
+      chapters: [
+        { ...createState().chapters[0]!, id: "chapter-100", title: "Chapter 100", order: 892, chapterNumber: 100 },
+        { ...createState().chapters[0]!, id: "chapter-992", title: "Chapter 992", order: 0, chapterNumber: 992 },
+      ],
+      progress: [{ novelId, chapterId: "chapter-992", chapterTitle: "Chapter 992", progressPercent: 1, locator: "scroll:chapter-992:0.250000", updatedAt: 70 }],
+      history: [{ novelId, chapterId: "chapter-100", chapterTitle: "Chapter 100", locator: null, readAt: 60 }],
+    }, SCOPE);
+
+    expect(getNovelResumeChapter(state, novelId)?.id).toBe("chapter-992");
+    expect(state.progress[0]?.locator).toBe("scroll:chapter-992:0.250000");
   });
 
   it("keeps the ids synced bookmarks and history have on the Core when normalized", () => {

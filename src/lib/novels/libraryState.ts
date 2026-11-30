@@ -75,6 +75,9 @@ function normalizeChapterEntry(value: unknown): PersistedNovelChapterEntry | nul
     path,
     title,
     order: typeof record.order === "number" ? record.order : 0,
+    ...(typeof record.chapterNumber === "number" && Number.isFinite(record.chapterNumber)
+      ? { chapterNumber: record.chapterNumber }
+      : {}),
     releaseTime: typeof record.releaseTime === "number" ? record.releaseTime : null,
     unread: record.unread !== false,
     updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : null,
@@ -243,7 +246,7 @@ export function normalizeNovelLibraryState(
   }
 
   const record = value as Record<string, unknown>;
-  return {
+  const normalized: PersistedNovelLibraryState = {
     version: NOVEL_LIBRARY_STATE_VERSION,
     scopeKey: normalizeText(record.scopeKey) ?? fallbackScopeKey,
     entries: Array.isArray(record.entries)
@@ -263,6 +266,37 @@ export function normalizeNovelLibraryState(
       : [],
     updatedAtMs: typeof record.updatedAtMs === "number" ? record.updatedAtMs : null,
   };
+  return repairNovelProgressFromHistory(normalized);
+}
+
+function repairNovelProgressFromHistory(state: PersistedNovelLibraryState): PersistedNovelLibraryState {
+  let progressEntries = state.progress;
+  let changed = false;
+  for (const entry of state.entries) {
+    const progress = progressEntries.find((candidate) => candidate.novelId === entry.id) ?? null;
+    const latestHistory = getNovelHistoryEntries(state, entry.id)[0];
+    if (!latestHistory?.chapterId) continue;
+    if (progress?.locator?.trim() && progress.updatedAt >= latestHistory.readAt) continue;
+
+    const chapters = getNovelLibraryChapters(state, entry.id);
+    const chapterIndex = chapters.findIndex((chapter) => chapter.id === latestHistory.chapterId);
+    if (chapterIndex < 0 || chapters.length === 0) continue;
+    const fraction = parseNovelScrollLocator(latestHistory.locator, latestHistory.chapterId) ?? 0;
+    const nextProgress: EpigraphNovelProgressEntry = {
+      novelId: entry.id,
+      chapterId: latestHistory.chapterId,
+      chapterTitle: latestHistory.chapterTitle,
+      progressPercent: (chapterIndex + fraction) / chapters.length,
+      locator: latestHistory.locator,
+      updatedAt: latestHistory.readAt,
+    };
+    progressEntries = [
+      ...progressEntries.filter((candidate) => candidate.novelId !== entry.id),
+      nextProgress,
+    ];
+    changed = true;
+  }
+  return changed ? { ...state, progress: progressEntries } : state;
 }
 
 export function peekNovelLibraryState(
@@ -444,6 +478,9 @@ export function upsertNovelInLibrary(
       path: chapter.path,
       title: chapter.title,
       order: chapter.order,
+      ...((chapter.chapterNumber ?? existingChapter?.chapterNumber) == null
+        ? {}
+        : { chapterNumber: chapter.chapterNumber ?? existingChapter?.chapterNumber }),
       releaseTime: chapter.releaseTime,
       unread: existingChapter?.unread ?? chapter.unread,
       updatedAt: existingChapter?.updatedAt ?? null,
@@ -490,9 +527,15 @@ export function getNovelLibraryChapters(
   state: PersistedNovelLibraryState,
   novelId: string,
 ): PersistedNovelChapterEntry[] {
-  return state.chapters
+  const chapters = state.chapters
     .filter((entry) => entry.novelId === novelId)
     .sort((left, right) => left.order - right.order);
+  const chapterNumbers = chapters.map((chapter) => chapter.chapterNumber);
+  const hasUnambiguousChapterNumbers = chapterNumbers.every((number) => typeof number === "number" && Number.isFinite(number))
+    && new Set(chapterNumbers).size === chapters.length;
+  return hasUnambiguousChapterNumbers
+    ? chapters.sort((left, right) => left.chapterNumber! - right.chapterNumber!)
+    : chapters;
 }
 
 export function isNovelInLibrary(
@@ -567,9 +610,12 @@ export function getNovelLastReadChapterId(
   state: PersistedNovelLibraryState,
   novelId: string,
 ): string | null {
-  return getNovelProgressEntry(state, novelId)?.chapterId
-    ?? getNovelHistoryEntries(state, novelId)[0]?.chapterId
-    ?? null;
+  const progress = getNovelProgressEntry(state, novelId);
+  const latestHistory = getNovelHistoryEntries(state, novelId)[0];
+  if (latestHistory?.chapterId && (!progress?.locator || latestHistory.readAt > progress.updatedAt)) {
+    return latestHistory.chapterId;
+  }
+  return progress?.chapterId ?? latestHistory?.chapterId ?? null;
 }
 
 export function getNovelResumeChapter(
@@ -806,6 +852,7 @@ export function buildNovelDetailRecordFromLibrary(
       path: chapter.path,
       title: chapter.title,
       order: chapter.order,
+      ...(chapter.chapterNumber == null ? {} : { chapterNumber: chapter.chapterNumber }),
       releaseTime: chapter.releaseTime,
       unread: chapter.unread,
     })),
@@ -855,6 +902,7 @@ export function snapshotNovelLibraryStateSlice(
     path: chapter.path,
     title: chapter.title,
     order: chapter.order,
+    ...(chapter.chapterNumber == null ? {} : { chapterNumber: chapter.chapterNumber }),
     releaseTime: chapter.releaseTime,
     unread: chapter.unread,
     updatedAt: chapter.updatedAt ?? null,

@@ -81,6 +81,7 @@ export interface EpigraphNovelChapterEntry {
   path: string;
   title: string;
   order: number;
+  chapterNumber?: number | null;
   releaseTime: number | null;
   unread: boolean;
   updatedAt?: number | null;
@@ -278,6 +279,9 @@ function normalizeChapterEntry(entry: EpigraphNovelChapterEntry): EpigraphNovelC
     path: normalizeText(entry?.path) ?? "",
     title: normalizeText(entry?.title) ?? "",
     order: typeof entry?.order === "number" ? entry.order : 0,
+    ...(typeof entry?.chapterNumber === "number" && Number.isFinite(entry.chapterNumber)
+      ? { chapterNumber: entry.chapterNumber }
+      : {}),
     releaseTime: typeof entry?.releaseTime === "number" ? entry.releaseTime : null,
     unread: entry?.unread !== false,
     updatedAt: typeof entry?.updatedAt === "number" ? entry.updatedAt : null,

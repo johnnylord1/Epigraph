@@ -131,6 +131,28 @@ describe("novel reader progress lifecycle", () => {
     finishLoad({ content });
   });
 
+  test("restores a chapter position from the latest history when aggregate progress has no locator", async () => {
+    disk.state.progress = [{
+      novelId: "novel",
+      chapterId: "chapter-1",
+      chapterTitle: "Chapter 2",
+      progressPercent: 0.75,
+      locator: "scroll:chapter-1:0.500000",
+      updatedAt: 4,
+    }];
+    disk.state.history = [{
+      novelId: "novel",
+      chapterId: "chapter-0",
+      chapterTitle: "Chapter 1",
+      locator: "scroll:chapter-0:0.400000",
+      readAt: 3,
+    }];
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    await waitFor(() => expect(viewer.scrollTop).toBeGreaterThan(0));
+  });
+
   test("recovers a failed save and persists subsequent reading", async () => {
     const { container } = render(NovelReader);
     await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));

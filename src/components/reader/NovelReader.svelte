@@ -9,6 +9,7 @@
   import {
     buildNovelDetailRecordFromLibrary,
     getNovelBookmarkEntries,
+    getNovelHistoryEntries,
     getNovelLibraryChapters,
     getNovelLibraryEntry,
     getNovelProgressEntry,
@@ -369,7 +370,7 @@
   }
 
   function novelDiscordState(chapter: NonNullable<typeof currentNovel>["chapters"][number] | null): string | undefined {
-    return chapter ? translate("detail_chapterNumber", { value: chapter.order }) : undefined;
+    return chapter ? translate("detail_chapterNumber", { value: chapter.chapterNumber ?? chapter.order + 1 }) : undefined;
   }
 
   function novelDiscordProgressPercent(): number | undefined {
@@ -600,9 +601,12 @@
     await tick();
     if (!viewerEl || activeReader?.chapterId !== reader.chapterId) return;
     const progress = getNovelProgressEntry(libraryState, reader.novelId);
-    const fraction = progress?.chapterId === reader.chapterId
+    const progressFraction = progress?.chapterId === reader.chapterId
       ? parseNovelScrollLocator(progress.locator, reader.chapterId)
       : null;
+    const history = getNovelHistoryEntries(libraryState, reader.novelId)
+      .find((entry) => entry.chapterId === reader.chapterId);
+    const fraction = progressFraction ?? parseNovelScrollLocator(history?.locator, reader.chapterId);
     restoringScrollPosition = true;
     if (fraction && fraction > 0) {
       const scrollable = Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight);

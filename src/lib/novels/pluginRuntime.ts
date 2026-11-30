@@ -293,6 +293,7 @@ function normalizeResultList(payload: unknown): NovelPluginSearchResultSummary[]
 function normalizeChapterList(payload: unknown): Array<{
   path: string | null;
   title: string | null;
+  chapterNumber?: number;
   releaseTime: number | null;
 }> {
   if (!Array.isArray(payload)) {
@@ -309,10 +310,13 @@ function normalizeChapterList(payload: unknown): Array<{
       return {
         path: normalizeText(record.path),
         title: normalizeText(record.name) ?? normalizeText(record.chapterName) ?? normalizeText(record.title),
+        ...(typeof record.chapterNumber === "number" && Number.isFinite(record.chapterNumber)
+          ? { chapterNumber: record.chapterNumber }
+          : {}),
         releaseTime: typeof record.releaseTime === "number" ? record.releaseTime : null,
       };
     })
-    .filter((entry): entry is { path: string | null; title: string | null; releaseTime: number | null } => Boolean(entry));
+    .filter((entry): entry is { path: string | null; title: string | null; chapterNumber?: number; releaseTime: number | null } => Boolean(entry));
 }
 
 function normalizeTagList(payload: unknown): string[] {

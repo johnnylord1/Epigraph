@@ -334,6 +334,7 @@ export async function readInstalledNovelDetails(
     chapters: Array<{
       path: string | null;
       title: string | null;
+      chapterNumber?: number | null;
       releaseTime: number | null;
     }>;
   }>("source.details", {
@@ -360,6 +361,9 @@ export async function readInstalledNovelDetails(
         path,
         title: chapterTitle,
         order: index,
+        ...(typeof chapter.chapterNumber === "number" && Number.isFinite(chapter.chapterNumber)
+          ? { chapterNumber: chapter.chapterNumber }
+          : {}),
         releaseTime: typeof chapter.releaseTime === "number" ? chapter.releaseTime : null,
         unread: true,
       };

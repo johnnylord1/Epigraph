@@ -278,23 +278,36 @@
     return formatWorkStatus(status);
   }
 
-  function chapterNumberLabel(order: number): string {
-    return $_("detail.chapterNumber", { value: order + 1 });
+  function chapterNumberFor(chapter: { order: number; chapterNumber?: number | null }): number | null {
+    if (typeof chapter.chapterNumber === "number" && Number.isFinite(chapter.chapterNumber)) {
+      return chapter.chapterNumber;
+    }
+    const hasSourceNumbers = displayedNovel?.chapters.some((entry) => (
+      typeof entry.chapterNumber === "number" && Number.isFinite(entry.chapterNumber)
+    )) ?? false;
+    return hasSourceNumbers ? null : chapter.order + 1;
   }
 
-  function chapterTitle(chapter: { title: string; order: number }): string {
-    return chapter.title?.trim() || chapterNumberLabel(chapter.order);
+  function chapterNumberLabel(number: number): string {
+    return $_("detail.chapterNumber", { value: number });
   }
 
-  function shouldShowChapterNumber(chapter: { title: string; order: number }): boolean {
-    return chapterTitle(chapter).trim().toLowerCase() !== chapterNumberLabel(chapter.order).toLowerCase();
+  function chapterTitle(chapter: { title: string; order: number; chapterNumber?: number | null }): string {
+    const number = chapterNumberFor(chapter);
+    return chapter.title?.trim() || (number === null ? $_("ui_chapter") : chapterNumberLabel(number));
   }
 
-  function chapterPrimaryLabel(chapter: { title: string; order: number }): string {
-    return shouldShowChapterNumber(chapter) ? chapterNumberLabel(chapter.order) : chapterTitle(chapter);
+  function shouldShowChapterNumber(chapter: { title: string; order: number; chapterNumber?: number | null }): boolean {
+    const number = chapterNumberFor(chapter);
+    return number !== null && chapterTitle(chapter).trim().toLowerCase() !== chapterNumberLabel(number).toLowerCase();
   }
 
-  function chapterSecondaryLabel(chapter: { title: string; order: number }): string {
+  function chapterPrimaryLabel(chapter: { title: string; order: number; chapterNumber?: number | null }): string {
+    const number = chapterNumberFor(chapter);
+    return number !== null && shouldShowChapterNumber(chapter) ? chapterNumberLabel(number) : chapterTitle(chapter);
+  }
+
+  function chapterSecondaryLabel(chapter: { title: string; order: number; chapterNumber?: number | null }): string {
     return shouldShowChapterNumber(chapter) ? chapterTitle(chapter) : "";
   }
 
@@ -619,8 +632,8 @@
     const lo = Math.min(from, to);
     const hi = Math.max(from, to);
     const selected = sortedNovelChapters.filter((chapter) => {
-      const number = chapter.order + 1;
-      return number >= lo && number <= hi;
+      const number = chapterNumberFor(chapter);
+      return number !== null && number >= lo && number <= hi;
     });
     void downloadChapters(selected);
   }
@@ -731,7 +744,7 @@
     {#snippet primaryAction()}
       <button class="series-primary" disabled={!resumeChapter} onclick={() => resumeChapter && openChapter(resumeChapter.id, resumeChapter.path, resumeChapter.title)}>
         <Play size={13} weight="fill" />
-        {resumeChapter ? (lastReadChapterId ? $_("detail.continueNovelChapter", { number: resumeChapter.order + 1 }) : $_("detail_actions_startReading")) : $_("detail_empty_noChapters")}
+        {resumeChapter ? (lastReadChapterId && chapterNumberFor(resumeChapter) !== null ? $_("detail.continueNovelChapter", { number: chapterNumberFor(resumeChapter)! }) : $_("detail_actions_startReading")) : $_("detail_empty_noChapters")}
       </button>
     {/snippet}
 
@@ -796,7 +809,7 @@
             downloaded={downloadedCount}
             total={novelCounts.total}
             status={downloadProgress ? $_("novelDetail_download_progress", { done: downloadProgress.done, total: downloadProgress.total }) : null}
-            nextFrom={resumeChapter ? resumeChapter.order + 1 : null}
+            nextFrom={resumeChapter ? chapterNumberFor(resumeChapter) : null}
             nextOptions={downloadNextOptions}
             unreadCount={sortedNovelChapters.filter((chapter) => chapter.unread && !isChapterDownloaded(chapter)).length}
             notDownloadedCount={Math.max(0, novelCounts.total - downloadedCount)}
