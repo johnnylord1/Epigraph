@@ -370,13 +370,14 @@ describe("novel library state storage", () => {
         chapterNumber,
         releaseTime: null,
         unread: chapterNumber > 99,
+        progress: chapterNumber === 100 ? 0.94 : chapterNumber < 100 ? 1 : 0,
       };
     });
     const normalized = normalizeNovelLibraryState({
       ...createState(),
       chapters,
-      progress: [{ novelId, chapterId: "chapter:992", chapterTitle: "Chapter 992", progressPercent: 1, locator: null, updatedAt: 50 }],
-      history: [{ novelId, chapterId: "chapter:100", chapterTitle: "Chapter 100", locator: "scroll:chapter%3A100:0.940000", readAt: 60 }],
+      progress: [{ novelId, chapterId: "chapter:1", chapterTitle: "Chapter 1", progressPercent: 1, locator: null, updatedAt: 70 }],
+      history: [{ novelId, chapterId: "chapter:100", chapterTitle: "Chapter 100", locator: null, readAt: 60 }],
     }, SCOPE);
 
     expect(normalized.progress[0]).toMatchObject({

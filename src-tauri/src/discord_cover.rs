@@ -300,7 +300,14 @@ async fn download_allowed_cover(
     auth_header: Option<&str>,
     require_image_content_type: bool,
 ) -> Result<Vec<u8>, String> {
-    let (mut url, trust) = validate_source_url(raw_url, trusted_local_base_url)?;
+    let (mut url, trust) = if require_image_content_type {
+        (
+            Url::parse(raw_url).map_err(|error| error.to_string())?,
+            UrlTrust::PublicHttps,
+        )
+    } else {
+        validate_source_url(raw_url, trusted_local_base_url)?
+    };
     for _ in 0..=3 {
         if require_image_content_type
             && (url.scheme() != "https"
@@ -310,9 +317,11 @@ async fn download_allowed_cover(
         {
             return Err("Synced comic cover URL is not allowed.".to_string());
         }
-        validate_before_public_request(&url, trust)?;
         let client = if trust == UrlTrust::PublicHttps {
-            build_public_cover_client(&url)?
+            let public_url = url.clone();
+            tokio::task::spawn_blocking(move || build_public_cover_client(&public_url))
+                .await
+                .map_err(|error| error.to_string())??
         } else {
             build_cover_client(Duration::from_secs(COVER_DOWNLOAD_TIMEOUT_SECONDS))?
         };
@@ -331,7 +340,11 @@ async fn download_allowed_cover(
                 .and_then(|value| value.to_str().ok())
                 .ok_or_else(|| "Cover redirect is missing Location.".to_string())?;
             let next_url = url.join(location).map_err(|err| err.to_string())?;
-            url = validate_redirect_url(next_url.as_str(), trust, trusted_local_base_url)?;
+            url = if require_image_content_type {
+                next_url
+            } else {
+                validate_redirect_url(next_url.as_str(), trust, trusted_local_base_url)?
+            };
             continue;
         }
 
@@ -363,8 +376,7 @@ async fn download_allowed_cover(
                 .split(';')
                 .next()
                 .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
+                .trim();
             if !media_type.is_empty() && !media_type.starts_with("image/") {
                 return Err("Cover source is not an image.".to_string());
             }

@@ -187,7 +187,7 @@
 
   function getComicsCardVm(manga: Manga) {
     const coverSrc = hasUsableCover(manga) ? getCoverSrc(manga) : null;
-    const card = comicsCardVmCache.get(manga, {
+    return comicsCardVmCache.get(manga, {
       cropCovers: store.settings.libraryCropCovers,
       selectedIds,
       trackedCompletedIds,
@@ -195,7 +195,6 @@
       sourcesById,
       coverSrcOverride: coverSrc,
     });
-    return card;
   }
 
   function getComicsCardAt(index: number) {
@@ -740,8 +739,6 @@
       const requestedScopeKey = scopeKey;
       void getSyncedComicCoverHints(requestedProfileId, missingVisibleCovers, serverUrl).then(async (hints) => {
         if (requestedScopeKey !== `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`) return;
-        let changed = false;
-        const next = new Map(syncedCoverUrls);
         const candidates = missingVisibleCovers.flatMap((manga) => {
           const identity = comicCoverHintIdentity(manga);
           const url = identity ? hints.get(identity) : null;
@@ -755,6 +752,8 @@
             coverCacheGeneration,
           }, manga, identity, url)));
           if (requestedScopeKey !== `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`) return;
+          const next = new Map(syncedCoverUrls);
+          let changed = false;
           batch.forEach(({ manga }, index) => {
             const cachedUrl = cached[index];
             if (cachedUrl && next.get(manga.id) !== cachedUrl) {
@@ -763,9 +762,8 @@
             }
           });
           if (changed) {
-            syncedCoverUrls = new Map(next);
+            syncedCoverUrls = next;
             comicsCardVmCache.clear();
-            changed = false;
           }
         }
       });

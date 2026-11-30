@@ -78,6 +78,9 @@ function normalizeChapterEntry(value: unknown): PersistedNovelChapterEntry | nul
     ...(typeof record.chapterNumber === "number" && Number.isFinite(record.chapterNumber)
       ? { chapterNumber: record.chapterNumber }
       : {}),
+    ...(typeof record.progress === "number" && Number.isFinite(record.progress)
+      ? { progress: Math.max(0, Math.min(1, record.progress)) }
+      : {}),
     releaseTime: typeof record.releaseTime === "number" ? record.releaseTime : null,
     unread: record.unread !== false,
     updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : null,
@@ -281,13 +284,15 @@ function repairNovelProgressFromHistory(state: PersistedNovelLibraryState): Pers
     const chapters = getNovelLibraryChapters(state, entry.id);
     const chapterIndex = chapters.findIndex((chapter) => chapter.id === latestHistory.chapterId);
     if (chapterIndex < 0 || chapters.length === 0) continue;
-    const fraction = parseNovelScrollLocator(latestHistory.locator, latestHistory.chapterId) ?? 0;
+    const chapterFraction = chapters[chapterIndex].progress;
+    const fraction = parseNovelScrollLocator(latestHistory.locator, latestHistory.chapterId) ?? chapterFraction ?? 0;
     const nextProgress: EpigraphNovelProgressEntry = {
       novelId: entry.id,
       chapterId: latestHistory.chapterId,
       chapterTitle: latestHistory.chapterTitle,
       progressPercent: (chapterIndex + fraction) / chapters.length,
-      locator: latestHistory.locator,
+      locator: latestHistory.locator
+        ?? (chapterFraction == null ? null : createNovelScrollLocator(latestHistory.chapterId, fraction)),
       updatedAt: latestHistory.readAt,
     };
     progressEntries = [
@@ -481,6 +486,7 @@ export function upsertNovelInLibrary(
       ...((chapter.chapterNumber ?? existingChapter?.chapterNumber) == null
         ? {}
         : { chapterNumber: chapter.chapterNumber ?? existingChapter?.chapterNumber }),
+      ...(existingChapter?.progress == null ? {} : { progress: existingChapter.progress }),
       releaseTime: chapter.releaseTime,
       unread: existingChapter?.unread ?? chapter.unread,
       updatedAt: existingChapter?.updatedAt ?? null,
@@ -527,15 +533,18 @@ export function getNovelLibraryChapters(
   state: PersistedNovelLibraryState,
   novelId: string,
 ): PersistedNovelChapterEntry[] {
-  const chapters = state.chapters
-    .filter((entry) => entry.novelId === novelId)
-    .sort((left, right) => left.order - right.order);
+  return sortNovelChaptersInReadingOrder(state.chapters.filter((entry) => entry.novelId === novelId));
+}
+
+export function sortNovelChaptersInReadingOrder<T extends { order: number; chapterNumber?: number | null }>(
+  chapters: readonly T[],
+): T[] {
   const chapterNumbers = chapters.map((chapter) => chapter.chapterNumber);
-  const hasUnambiguousChapterNumbers = chapterNumbers.every((number) => typeof number === "number" && Number.isFinite(number))
+  const hasUnambiguousChapterNumbers = chapterNumbers.every((number) => typeof number === "number" && Number.isFinite(number) && number >= 0)
     && new Set(chapterNumbers).size === chapters.length;
-  return hasUnambiguousChapterNumbers
-    ? chapters.sort((left, right) => left.chapterNumber! - right.chapterNumber!)
-    : chapters;
+  return [...chapters].sort(hasUnambiguousChapterNumbers
+    ? (left, right) => left.chapterNumber! - right.chapterNumber!
+    : (left, right) => left.order - right.order);
 }
 
 export function isNovelInLibrary(

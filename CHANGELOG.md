@@ -11,6 +11,8 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Synced comics use the cover already received from the paired device while source metadata loads.
+- Series details preserve chapter zero. Novel details use source chapter numbers and restore the last reading position.
 - The missing-comics panel opens comic search, and importing a shared list confirms the import and refreshes the library.
 - The extra-folders picker stays anchored to its button when importing a shared list.
 - Page and library section switches stay responsive when the window delays an animation frame.

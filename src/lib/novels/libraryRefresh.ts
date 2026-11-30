@@ -192,6 +192,7 @@ export function mergeNovelDetailIntoLibraryState(
       ...((chapter.chapterNumber ?? existing?.chapterNumber) == null
         ? {}
         : { chapterNumber: chapter.chapterNumber ?? existing?.chapterNumber }),
+      ...(existing?.progress == null ? {} : { progress: existing.progress }),
       releaseTime: chapter.releaseTime,
       unread: existing?.unread ?? chapter.unread,
       updatedAt: existing ? (existing.updatedAt ?? null) : createdAt,

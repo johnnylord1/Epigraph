@@ -17,6 +17,7 @@
   import type { NovelDownloadProgress } from "../../store/state.svelte";
   import {
     buildNovelDetailRecordFromLibrary,
+    sortNovelChaptersInReadingOrder,
     getNovelBookmarkEntries,
     getNovelLastReadChapterId,
     getNovelLibraryChapters,
@@ -143,10 +144,8 @@
       return null;
     }
   });
-  const sortedNovelChapters = $derived.by(() => {
-    const chapters = displayedNovel?.chapters ?? [];
-    return [...chapters].sort((left, right) => chapterSortDir === "asc" ? left.order - right.order : right.order - left.order);
-  });
+  const novelReadingOrder = $derived(sortNovelChaptersInReadingOrder(displayedNovel?.chapters ?? []));
+  const sortedNovelChapters = $derived(chapterSortDir === "asc" ? novelReadingOrder : [...novelReadingOrder].reverse());
   const totalPages = $derived(Math.max(1, Math.ceil(sortedNovelChapters.length / CHAPTERS_PER_PAGE)));
   const pageChapters = $derived(sortedNovelChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
   const novelCounts = $derived.by(() => {
@@ -279,11 +278,11 @@
   }
 
   function chapterNumberFor(chapter: { order: number; chapterNumber?: number | null }): number | null {
-    if (typeof chapter.chapterNumber === "number" && Number.isFinite(chapter.chapterNumber)) {
+    if (typeof chapter.chapterNumber === "number" && Number.isFinite(chapter.chapterNumber) && chapter.chapterNumber >= 0) {
       return chapter.chapterNumber;
     }
     const hasSourceNumbers = displayedNovel?.chapters.some((entry) => (
-      typeof entry.chapterNumber === "number" && Number.isFinite(entry.chapterNumber)
+      typeof entry.chapterNumber === "number" && Number.isFinite(entry.chapterNumber) && entry.chapterNumber >= 0
     )) ?? false;
     return hasSourceNumbers ? null : chapter.order + 1;
   }
@@ -526,9 +525,7 @@
   async function exportDownloadedAsHtml() {
     if (!activeDetail || !displayedNovel || downloadingNovel) return;
     dlOpen = false;
-    const chaptersToExport = [...sortedNovelChapters]
-      .sort((left, right) => left.order - right.order)
-      .filter(isChapterDownloaded);
+    const chaptersToExport = novelReadingOrder.filter(isChapterDownloaded);
     if (chaptersToExport.length === 0) {
       addToast({ kind: "info", title: translate("ui_noChaptersToDownload"), body: translate("novelDetail_download_nothingToExport") });
       return;
@@ -596,9 +593,8 @@
   }
 
   function chaptersFromResume(count: number) {
-    const readingOrder = [...(displayedNovel?.chapters ?? [])].sort((left, right) => left.order - right.order);
-    const start = readingOrder.find((chapter) => chapter.id === resumeChapter?.id) ?? readingOrder[0];
-    return nextChaptersInReadingOrder(readingOrder, start, count);
+    const start = novelReadingOrder.find((chapter) => chapter.id === resumeChapter?.id) ?? novelReadingOrder[0];
+    return nextChaptersInReadingOrder(novelReadingOrder, start, count);
   }
 
   function downloadNext(count: number) {

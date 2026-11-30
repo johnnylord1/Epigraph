@@ -1995,7 +1995,17 @@ async fn cache_synced_comic_cover(
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
 
-    let bytes = crate::discord_cover::download_public_comic_cover(parsed.as_str()).await?;
+    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let _permit = DOWNLOADS.acquire().await.map_err(|error| error.to_string())?;
+    if let Some(path) = find_cached_library_cover_path(&key) {
+        return Ok(Some(path.to_string_lossy().into_owned()));
+    }
+    let bytes = tokio::time::timeout(
+        Duration::from_secs(12),
+        crate::discord_cover::download_public_comic_cover(parsed.as_str()),
+    )
+    .await
+    .map_err(|_| "Synced cover download timed out.".to_string())??;
     if bytes.is_empty() || bytes.len() as u64 > LIBRARY_COVER_MAX_DOWNLOAD_BYTES {
         return Ok(None);
     }

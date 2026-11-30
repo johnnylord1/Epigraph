@@ -81,6 +81,7 @@ export interface PersistedNovelChapterEntry {
   title: string;
   order: number;
   chapterNumber?: number | null;
+  progress?: number;
   releaseTime: number | null;
   unread: boolean;
   updatedAt?: number | null;

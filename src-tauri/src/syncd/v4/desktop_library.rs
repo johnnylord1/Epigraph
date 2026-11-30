@@ -133,6 +133,13 @@ pub fn export_desktop_novels_to_v4(
                 .get("id")
                 .and_then(Value::as_str)
                 .and_then(|id| progress_by_chapter_id.get(id).copied());
+            let locator_fraction = progress_entry
+                .and_then(|entry| entry.get("locator"))
+                .and_then(Value::as_str)
+                .filter(|locator| locator.starts_with("scroll:"))
+                .and_then(|locator| locator.rsplit_once(':'))
+                .and_then(|(_, fraction)| fraction.parse::<f64>().ok())
+                .filter(|fraction| (0.0..=1.0).contains(fraction));
             items.push(V4IncomingItem {
                 client_mutation_id: None,
                 domain: "novels".to_string(),
@@ -150,9 +157,11 @@ pub fn export_desktop_novels_to_v4(
                     .or_else(|| ch.get("isRead").or_else(|| ch.get("read")).and_then(Value::as_bool)).unwrap_or(false),
                     "isBookmarked": ch.get("isBookmarked").or_else(|| ch.get("bookmark")).and_then(Value::as_bool)
                         .or_else(|| ch.get("id").and_then(Value::as_str).map(|id| bookmarked_chapter_ids.contains(id))).unwrap_or(false),
-                    "progressPercent": progress_entry.and_then(|entry| entry.get("progressPercent"))
-                        .or_else(|| ch.get("progress").or_else(|| ch.get("progressPercent")))
-                        .and_then(Value::as_f64),
+                    "progressPercent": locator_fraction.or_else(|| {
+                        ch.get("progress").or_else(|| ch.get("progressPercent"))
+                            .or_else(|| progress_entry.and_then(|entry| entry.get("progressPercent")))
+                            .and_then(Value::as_f64)
+                    }),
                     "progressChapterTitle": progress_entry.and_then(|entry| entry.get("chapterTitle")),
                     "progressLocator": progress_entry.and_then(|entry| entry.get("locator")),
                     "progressUpdatedAtMs": progress_entry.and_then(|entry| entry.get("updatedAt")),
@@ -741,8 +750,7 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
             .and_then(|value| value.get("locator"))
             .and_then(Value::as_str)
             .is_some_and(|locator| !locator.trim().is_empty());
-        if previous_updated_at > read_at || (has_previous_locator && previous_updated_at >= read_at)
-        {
+        if has_previous_locator && previous_updated_at >= read_at {
             continue;
         }
         if let Some(progress_percent) =
@@ -1701,19 +1709,18 @@ fn novel_overall_progress(
     entries: &BTreeMap<String, Value>,
     chapters: &BTreeMap<String, Value>,
 ) -> Option<f64> {
-    let total = entries
+    let declared_total = entries
         .values()
         .find(|entry| entry.get("id").and_then(Value::as_str) == Some(novel_id))?
-        .get("chapterCount")?
-        .as_u64()? as usize;
-    if total == 0 {
-        return None;
-    }
+        .get("chapterCount")
+        .and_then(Value::as_u64)
+        .filter(|count| *count > 0);
     let novel_chapters = chapters
         .values()
         .filter(|chapter| chapter.get("novelId").and_then(Value::as_str) == Some(novel_id))
         .collect::<Vec<_>>();
-    if novel_chapters.len() != total {
+    let total = novel_chapters.len();
+    if total == 0 || declared_total.is_some_and(|declared| declared != total as u64) {
         return None;
     }
     let mut numbers = std::collections::HashSet::with_capacity(total);
@@ -1962,7 +1969,7 @@ mod tests {
             .collect::<Vec<_>>();
         let doc = json!({
             "version":1,"scopeKey":"profile-a",
-            "entries":[{"id":"local-novel","title":"Novel","path":"/novel/1","source":{"pluginId":"plugin.a"},"chapterCount":992}],
+            "entries":[{"id":"local-novel","title":"Novel","path":"/novel/1","source":{"pluginId":"plugin.a"},"chapterCount":0}],
             "chapters":chapters,
             "progress":[],"history":[],"bookmarks":[]
         });
@@ -1975,7 +1982,7 @@ mod tests {
                 deleted: false,
                 hlc: Hlc::new(1000, 0, "phone"),
                 origin_device_id: "phone".into(),
-                payload: json!({"pluginId":"plugin.a","url":"/novel/1","chapterCount":992}),
+                payload: json!({"pluginId":"plugin.a","url":"/novel/1"}),
                 updated_at_ms: 1000,
             },
             V4WireRecord {
@@ -2008,7 +2015,7 @@ mod tests {
                 deleted: false,
                 hlc: Hlc::new(1010, 0, "phone"),
                 origin_device_id: "phone".into(),
-                payload: json!({"historyEntries":[{"chapterKey":chapter_100_key,"historyId":"visit-100","lastReadAtMs":1010,"locator":"scroll:chapter-100:0.940000"}]}),
+                payload: json!({"historyEntries":[{"chapterKey":chapter_100_key,"historyId":"visit-100","lastReadAtMs":990}]}),
                 updated_at_ms: 1010,
             },
         ];
@@ -2016,10 +2023,7 @@ mod tests {
         let mut projected = doc.clone();
         apply_v4_records_to_desktop_novels(&mut projected, &records);
         assert_eq!(projected["progress"][0]["chapterId"], json!("chapter-100"));
-        assert_eq!(
-            projected["progress"][0]["locator"],
-            json!("scroll:chapter-100:0.940000")
-        );
+        assert_eq!(projected["progress"][0]["locator"], Value::Null);
         assert!(
             (projected["progress"][0]["progressPercent"]
                 .as_f64()
