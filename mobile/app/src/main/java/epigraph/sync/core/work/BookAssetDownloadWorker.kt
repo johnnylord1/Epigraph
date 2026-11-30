@@ -9,10 +9,12 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import epigraph.sync.core.assets.BookAssetCoordinator
 import epigraph.sync.core.credentials.CoreCredentialStore
 import epigraph.sync.core.session.CoreEndpointResolver
 import epigraph.sync.core.session.CoreSessionTransportFactory
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import yokai.util.koin.get
@@ -24,6 +26,13 @@ class BookAssetDownloadWorker(context: Context, parameters: WorkerParameters) : 
         val credential = get<CoreCredentialStore>().load() ?: return Result.success()
         return credential.use { session ->
             if (BOOKS_SCOPE !in session.scopes) return@use Result.success()
+            if (!BookAssetWorkPolicy.matchesPairing(
+                    requestedServerId = inputData.getString(INPUT_SERVER_ID),
+                    requestedProfileId = inputData.getString(INPUT_PROFILE_ID),
+                    activeServerId = session.serverId,
+                    activeProfileId = session.profileId,
+                )
+            ) return@use Result.success()
             try {
                 val endpoint = get<CoreEndpointResolver>().resolve(session)
                 val transport = get<CoreSessionTransportFactory>().create(session, endpoint.origin)
@@ -32,14 +41,18 @@ class BookAssetDownloadWorker(context: Context, parameters: WorkerParameters) : 
                     session,
                     System.currentTimeMillis(),
                 )
-                if (report.retryScheduled > 0) return@use Result.retry()
-                if (get<BookAssetCoordinator>().hasPendingTransfers()) enqueueFollowUp(applicationContext)
+                if (report.retryScheduled > 0) {
+                    return@use if (BookAssetWorkPolicy.shouldRetry(runAttemptCount)) Result.retry() else Result.success()
+                }
+                if (get<BookAssetCoordinator>().hasPendingTransfers()) {
+                    enqueueFollowUp(applicationContext, session.serverId, session.profileId)
+                }
                 Result.success()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 Log.w(TAG, "Book asset download deferred", failure)
-                Result.retry()
+                if (BookAssetWorkPolicy.shouldRetry(runAttemptCount)) Result.retry() else Result.success()
             }
         }
     }
@@ -47,25 +60,40 @@ class BookAssetDownloadWorker(context: Context, parameters: WorkerParameters) : 
     companion object {
         private const val TAG = "EpigraphBookAssets"
         private const val BOOKS_SCOPE = "books:global"
-        private const val UNIQUE_WORK = "epigraph-book-asset-download-v1"
-        private const val FOLLOW_UP_WORK = "epigraph-book-asset-download-follow-up-v1"
+        private const val UNIQUE_WORK_PREFIX = "epigraph-book-asset-download-v1-"
+        private const val INPUT_SERVER_ID = "server_id"
+        private const val INPUT_PROFILE_ID = "profile_id"
         private val CONSTRAINTS = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true)
             .build()
 
-        fun request(context: Context) = enqueue(context, UNIQUE_WORK, 0, ExistingWorkPolicy.KEEP)
-
-        private fun enqueueFollowUp(context: Context) =
-            enqueue(context, FOLLOW_UP_WORK, FOLLOW_UP_DELAY_SECONDS, ExistingWorkPolicy.REPLACE)
-
-        private fun enqueue(context: Context, name: String, delaySeconds: Long, policy: ExistingWorkPolicy) {
+        fun request(context: Context, serverId: String, profileId: String) {
+            require(serverId.isNotBlank() && profileId.isNotBlank())
+            val identity = "$serverId\u0000$profileId".toByteArray()
+            val suffix = MessageDigest.getInstance("SHA-256").digest(identity)
+                .joinToString("") { "%02x".format(it) }
             val request = OneTimeWorkRequestBuilder<BookAssetDownloadWorker>()
                 .setConstraints(CONSTRAINTS)
-                .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+                .setInputData(workDataOf(INPUT_SERVER_ID to serverId, INPUT_PROFILE_ID to profileId))
                 .addTag(TAG)
                 .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(name, policy, request)
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork(UNIQUE_WORK_PREFIX + suffix, ExistingWorkPolicy.KEEP, request)
+        }
+
+        private fun enqueueFollowUp(context: Context, serverId: String, profileId: String) {
+            val identity = "$serverId\u0000$profileId".toByteArray()
+            val suffix = MessageDigest.getInstance("SHA-256").digest(identity)
+                .joinToString("") { "%02x".format(it) }
+            val request = OneTimeWorkRequestBuilder<BookAssetDownloadWorker>()
+                .setConstraints(CONSTRAINTS)
+                .setInitialDelay(FOLLOW_UP_DELAY_SECONDS, TimeUnit.SECONDS)
+                .setInputData(workDataOf(INPUT_SERVER_ID to serverId, INPUT_PROFILE_ID to profileId))
+                .addTag(TAG)
+                .build()
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork(UNIQUE_WORK_PREFIX + suffix, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
 
         private const val FOLLOW_UP_DELAY_SECONDS = 15L

@@ -8,6 +8,8 @@ import epigraph.sync.core.session.CoreEndpointResolver
 import epigraph.sync.core.session.CoreSessionTransportFactory
 import eu.kanade.tachiyomi.BuildConfig
 import java.io.File
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import yokai.data.DatabaseHandler
 
 data class BookAssetDrainReport(
@@ -26,6 +28,9 @@ class BookAssetCoordinator(
     private val coverStorageDirectory: File,
     private val maxAssetBytes: Long = DEFAULT_MAX_ASSET_BYTES,
 ) {
+    /** Prevents the reader and background lane from downloading the same publication concurrently. */
+    private val publicationDownloadMutex = Mutex()
+
     suspend fun hasPendingTransfers(): Boolean = database.await {
         aethon_syncQueries.pendingAssetUploadCount().executeAsOne() > 0 ||
             aethon_syncQueries.pendingBookCoverDownloadCount().executeAsOne() > 0 ||
@@ -216,23 +221,31 @@ class BookAssetCoordinator(
             )
             for (row in pending) {
                 try {
-                    val result = materializer.download(
-                        assetId = CoreAssetId.parse(row.sha256),
-                        expectedSize = row.byte_size,
-                        scopeId = BOOK_SCOPE,
-                        session = assetSession,
-                        destination = File(row.private_path),
-                    )
-                    database.await {
-                        aethon_syncQueries.updateAssetDownloadState(
-                            localUri = result.file.absolutePath,
-                            state = "AVAILABLE",
-                            updatedAt = nowEpochMillis,
-                            sha256 = row.sha256,
-                            contentType = row.content_type,
-                            byteSize = row.byte_size,
-                            mimeType = row.mime_type,
-                        )
+                    publicationDownloadMutex.withLock {
+                        val destination = File(row.private_path)
+                        val publishedFile = if (destination.isFile) {
+                            // An on-demand reader may have completed while this row waited in the queue.
+                            destination
+                        } else {
+                            materializer.download(
+                                assetId = CoreAssetId.parse(row.sha256),
+                                expectedSize = row.byte_size,
+                                scopeId = BOOK_SCOPE,
+                                session = assetSession,
+                                destination = destination,
+                            ).file
+                        }
+                        database.await {
+                            aethon_syncQueries.updateAssetDownloadState(
+                                localUri = publishedFile.absolutePath,
+                                state = "AVAILABLE",
+                                updatedAt = nowEpochMillis,
+                                sha256 = row.sha256,
+                                contentType = row.content_type,
+                                byteSize = row.byte_size,
+                                mimeType = row.mime_type,
+                            )
+                        }
                     }
                     succeeded += 1
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -252,44 +265,46 @@ class BookAssetCoordinator(
 
     suspend fun ensurePublicationAvailable(bookId: String): File {
         require(bookId.isNotBlank())
-        val book = database.await { local_booksQueries.findById(bookId).executeAsOneOrNull() }
-            ?: error("Unknown local book")
-        val destination = File(book.private_path)
-        if (destination.isFile) return destination
+        return publicationDownloadMutex.withLock {
+            val book = database.await { local_booksQueries.findById(bookId).executeAsOneOrNull() }
+                ?: error("Unknown local book")
+            val destination = File(book.private_path)
+            if (destination.isFile) return@withLock destination
 
-        val manifest = database.await { aethon_syncQueries.selectAssetManifest(book.sha256).executeAsOneOrNull() }
-            ?: error("The synchronized book has no asset manifest")
-        check(manifest.remote_available) { "The book file has not reached Epigraph Core yet" }
-        val credential = credentials.load() ?: error("Pair this device before downloading the book")
-        credential.use { session ->
-            check(BOOK_SCOPE in session.scopes) { "The paired session cannot access Books" }
-            val endpoint = endpoints.resolve(session)
-            val transport = transports.create(session, endpoint.origin)
-            val materializer = CoreAssetFileMaterializer(transport.assets, maxAssetBytes)
-            val result = session.withAccessTokenString { token ->
-                materializer.download(
-                    assetId = CoreAssetId.parse(manifest.sha256),
-                    expectedSize = manifest.byte_size,
-                    scopeId = BOOK_SCOPE,
-                    session = CoreAssetSession(
-                        bearerToken = token,
-                        clientVersion = BuildConfig.VERSION_NAME,
-                        protocolVersion = assetProtocolVersion(session),
-                    ),
-                    destination = destination,
+            val manifest = database.await { aethon_syncQueries.selectAssetManifest(book.sha256).executeAsOneOrNull() }
+                ?: error("The synchronized book has no asset manifest")
+            check(manifest.remote_available) { "The book file has not reached Epigraph Core yet" }
+            val credential = credentials.load() ?: error("Pair this device before downloading the book")
+            credential.use { session ->
+                check(BOOK_SCOPE in session.scopes) { "The paired session cannot access Books" }
+                val endpoint = endpoints.resolve(session)
+                val transport = transports.create(session, endpoint.origin)
+                val materializer = CoreAssetFileMaterializer(transport.assets, maxAssetBytes)
+                val result = session.withAccessTokenString { token ->
+                    materializer.download(
+                        assetId = CoreAssetId.parse(manifest.sha256),
+                        expectedSize = manifest.byte_size,
+                        scopeId = BOOK_SCOPE,
+                        session = CoreAssetSession(
+                            bearerToken = token,
+                            clientVersion = BuildConfig.VERSION_NAME,
+                            protocolVersion = assetProtocolVersion(session),
+                        ),
+                        destination = destination,
+                    )
+                }
+                updateState(
+                    sha256 = manifest.sha256,
+                    contentType = manifest.content_type,
+                    byteSize = manifest.byte_size,
+                    mimeType = manifest.mime_type,
+                    localUri = result.file.absolutePath,
+                    remoteAvailable = true,
+                    state = "AVAILABLE",
+                    nowEpochMillis = System.currentTimeMillis(),
                 )
+                result.file
             }
-            updateState(
-                sha256 = manifest.sha256,
-                contentType = manifest.content_type,
-                byteSize = manifest.byte_size,
-                mimeType = manifest.mime_type,
-                localUri = result.file.absolutePath,
-                remoteAvailable = true,
-                state = "AVAILABLE",
-                nowEpochMillis = System.currentTimeMillis(),
-            )
-            return result.file
         }
     }
 

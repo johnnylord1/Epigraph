@@ -39,7 +39,8 @@ data class DeviceSyncSelectionV1(
 
     /**
      * Removes dependent inventory work for disabled domains without changing persisted content.
-     * Book assets currently have one safe policy: explicit, on-demand transfer.
+     * Book assets transfer automatically in background after Sync V4; the reader can still fetch
+     * an individual publication on demand while that work is pending.
      */
     fun normalized(): DeviceSyncSelectionV1 = copy(
         enabledDomains = enabledDomains.toSet(),

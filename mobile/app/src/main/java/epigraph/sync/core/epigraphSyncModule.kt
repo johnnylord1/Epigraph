@@ -531,7 +531,9 @@ fun epigraphSyncModule(app: Application) = module {
             },
             scheduleComicRepoHydration = { get<V4ComicRepoMetadataHydrator>().schedule() },
             scheduleLocalWorkHydration = { epigraph.sync.core.work.LocalWorkHydrationWorker.request(app) },
-            scheduleBookAssetDownloads = { epigraph.sync.core.work.BookAssetDownloadWorker.request(app) },
+            scheduleBookAssetDownloads = { serverId, profileId ->
+                epigraph.sync.core.work.BookAssetDownloadWorker.request(app, serverId, profileId)
+            },
         )
     }
     single {
