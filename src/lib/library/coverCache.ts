@@ -15,6 +15,7 @@ const COVER_LOOKUP_BATCH = 200;
 
 const stableCoverUrls = new Map<string, string>();
 const sessionCoverUrls = new Map<string, string>();
+const syncedCoverRequests = new Map<string, Promise<string | null>>();
 
 function scopeProfileId(scope: CoverCacheScope) {
   return scope.profileId?.trim() || "default";
@@ -120,6 +121,38 @@ export async function cacheLibraryCoverFromServer(
   const url = coverPathAsUrl(path);
   sessionCoverUrls.set(lookupKey, url);
   return url;
+}
+
+export async function cacheSyncedComicCover(
+  scope: CoverCacheScope,
+  manga: Manga,
+  identity: string,
+  coverUrl: string,
+): Promise<string | null> {
+  let safeUrl: URL;
+  try {
+    safeUrl = new URL(coverUrl);
+  } catch {
+    return null;
+  }
+  if (safeUrl.protocol !== "https:" || safeUrl.username || safeUrl.password || (safeUrl.port && safeUrl.port !== "443")) return null;
+  const requestKey = `${cacheLookupKey(scope, manga)}::${identity}::${safeUrl.href}`;
+  const existing = syncedCoverRequests.get(requestKey);
+  if (existing) return existing;
+  const request = invoke<string | null>("cache_synced_comic_cover", {
+    profileId: scopeProfileId(scope),
+    serverUrl: scopeServerUrl(scope),
+    mangaId: manga.id,
+    identity,
+    coverUrl: safeUrl.href,
+  }).then((path) => {
+    if (!path) return null;
+    const url = coverPathAsUrl(path);
+    sessionCoverUrls.set(cacheLookupKey(scope, manga), url);
+    return url;
+  }).catch(() => null).finally(() => syncedCoverRequests.delete(requestKey));
+  syncedCoverRequests.set(requestKey, request);
+  return request;
 }
 
 export function libraryCoverCacheKey(scope: CoverCacheScope, manga: Manga) {

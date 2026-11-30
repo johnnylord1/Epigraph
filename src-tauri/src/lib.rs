@@ -1727,7 +1727,15 @@ fn find_cached_library_cover_path(key: &str) -> Option<PathBuf> {
 }
 
 fn downscale_library_cover_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
-    let image = image::load_from_memory(bytes).ok()?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(12_000);
+    limits.max_alloc = Some(80_000_000_u64.saturating_mul(4));
+    reader.limits(limits);
+    let image = reader.decode().ok()?;
     let width = image.width();
     let height = image.height();
     if width == 0 || height == 0 {
@@ -1955,6 +1963,56 @@ async fn cache_library_cover(
         fs::rename(&tmp, &target).map_err(|err| err.to_string())?;
         trim_library_cover_cache_when_due();
 
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn cache_synced_comic_cover(
+    profile_id: String,
+    server_url: String,
+    manga_id: i64,
+    identity: String,
+    cover_url: String,
+) -> Result<Option<String>, String> {
+    let identity = identity.trim();
+    if identity.is_empty() || identity.len() > 4_500 || identity.contains('\0') {
+        return Ok(None);
+    }
+    let parsed = Url::parse(cover_url.trim()).map_err(|_| "Cover URL is invalid.".to_string())?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some_and(|port| port != 443)
+    {
+        return Ok(None);
+    }
+    let thumbnail_key = format!("synced-comic:{identity}:{}", parsed.as_str());
+    let key = library_cover_cache_key(&profile_id, &server_url, manga_id, &thumbnail_key);
+    if let Some(path) = find_cached_library_cover_path(&key) {
+        return Ok(Some(path.to_string_lossy().into_owned()));
+    }
+
+    let bytes = crate::discord_cover::download_public_comic_cover(parsed.as_str()).await?;
+    if bytes.is_empty() || bytes.len() as u64 > LIBRARY_COVER_MAX_DOWNLOAD_BYTES {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(cache_bytes) = downscale_library_cover_bytes(&bytes) else {
+            return Ok(None);
+        };
+        let root = library_cover_cache_dir();
+        fs::create_dir_all(&root).map_err(|err| err.to_string())?;
+        for candidate in library_cover_cache_candidates(&key) {
+            let _ = fs::remove_file(candidate);
+        }
+        let target = root.join(format!("{key}.jpg"));
+        let tmp = root.join(format!("{key}.jpg.tmp"));
+        fs::write(&tmp, cache_bytes).map_err(|err| err.to_string())?;
+        fs::rename(&tmp, &target).map_err(|err| err.to_string())?;
+        trim_library_cover_cache_when_due();
         Ok(Some(target.to_string_lossy().into_owned()))
     })
     .await
@@ -8353,6 +8411,7 @@ pub fn run() {
             get_cached_library_cover,
             get_cached_library_covers,
             cache_library_cover,
+            cache_synced_comic_cover,
             copy_book_import,
             write_book_asset,
             write_book_cover,

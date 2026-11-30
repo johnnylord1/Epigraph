@@ -2,7 +2,8 @@ import { invoke } from "../tauri/invoke";
 import type { Manga } from "../types";
 
 const HINT_BATCH_SIZE = 200;
-const cachedHintsByProfile = new Map<string, Map<string, string | null>>();
+const NEGATIVE_HINT_TTL_MS = 30_000;
+const cachedHintsByProfile = new Map<string, Map<string, { url: string | null; checkedAt: number }>>();
 const hintRequestsByProfile = new Map<string, Map<string, Promise<void>>>();
 
 type ComicCoverHint = {
@@ -62,22 +63,27 @@ async function requestHints(profileId: string, scopeKey: string, mangas: readonl
     if (!identity || !sourceId || !workUrl) return [];
     return [{ identity, sourceId, workUrl }];
   });
-  const cache = cachedHintsByProfile.get(scopeKey) ?? new Map<string, string | null>();
+  const cache = cachedHintsByProfile.get(scopeKey) ?? new Map<string, { url: string | null; checkedAt: number }>();
   cachedHintsByProfile.set(scopeKey, cache);
   const inflight = hintRequestsByProfile.get(scopeKey) ?? new Map<string, Promise<void>>();
   hintRequestsByProfile.set(scopeKey, inflight);
-  const missing = identities.filter(({ identity }) => !cache.has(identity) && !inflight.has(identity));
+  const now = Date.now();
+  const missing = identities.filter(({ identity }) => {
+    const cached = cache.get(identity);
+    return (!cached || (!cached.url && now - cached.checkedAt >= NEGATIVE_HINT_TTL_MS)) && !inflight.has(identity);
+  });
   for (let start = 0; start < missing.length; start += HINT_BATCH_SIZE) {
     const batch = missing.slice(start, start + HINT_BATCH_SIZE);
     const task = invoke<ComicCoverHint[]>("syncd_get_comic_cover_hints", {
       profileId,
       works: batch.map(({ sourceId, workUrl }) => ({ sourceId, workUrl })),
     }).then((hints) => {
-      for (const item of batch) cache.set(item.identity, null);
+      const checkedAt = Date.now();
+      for (const item of batch) cache.set(item.identity, { url: null, checkedAt });
       for (const hint of hints) {
         const identity = `${hint.sourceId}:${hint.workUrl}`;
         if (cache.has(identity)) {
-          cache.set(identity, safeSyncedComicCoverUrl(hint.thumbnailUrl));
+          cache.set(identity, { url: safeSyncedComicCoverUrl(hint.thumbnailUrl), checkedAt });
         }
       }
     }).catch(() => undefined).finally(() => {
@@ -88,10 +94,11 @@ async function requestHints(profileId: string, scopeKey: string, mangas: readonl
   const pending = identities.map(({ identity }) => inflight.get(identity)).filter((task): task is Promise<void> => !!task);
   if (pending.length) await Promise.all(pending);
   return new Map(identities.flatMap(({ identity }) => {
-    const url = cache.get(identity);
+    const url = cache.get(identity)?.url;
     return url ? [[identity, url] as const] : [];
   }));
 }
+
 
 export async function getSyncedComicCoverHints(
   profileId: string | null | undefined,

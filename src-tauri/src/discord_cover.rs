@@ -9,7 +9,7 @@ use reqwest::{multipart, redirect, Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Cursor;
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
@@ -102,6 +102,7 @@ pub async fn optimize_discord_cover(
             url,
             input.trusted_local_base_url.as_deref(),
             input.auth_header.as_deref(),
+            false,
         )
         .await?
     } else {
@@ -122,19 +123,36 @@ fn current_time_ms() -> u64 {
 fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(value) => {
+            let octets = value.octets();
             value.is_private()
                 || value.is_loopback()
                 || value.is_link_local()
                 || value.is_broadcast()
                 || value.is_multicast()
                 || value.is_unspecified()
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 2)
+                || (octets[0] == 192 && octets[1] == 88 && octets[2] == 99)
+                || (octets[0] == 198 && (octets[1] == 18 || octets[1] == 19))
+                || (octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
+                || (octets[0] == 203 && octets[1] == 0 && octets[2] == 113)
+                || octets[0] >= 240
         }
         IpAddr::V6(value) => {
+            let segments = value.segments();
             value.is_loopback()
                 || value.is_unspecified()
                 || value.is_multicast()
-                || (value.segments()[0] & 0xfe00) == 0xfc00
-                || (value.segments()[0] & 0xffc0) == 0xfe80
+                || (segments[0] & 0xfe00) == 0xfc00
+                || (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] & 0xffc0) == 0xfec0
+                || (segments[0] & 0xe000) != 0x2000
+                || (segments[0] == 0x2001 && segments[1] == 0x0db8)
+                || (segments[0] == 0x2001 && segments[1] == 0x0002)
+                || (segments[0] == 0x2001 && (segments[1] & 0xfff0) == 0x0010)
+                || (segments[0] == 0x2001 && (segments[1] & 0xfff0) == 0x0020)
+                || (segments[0] == 0x0100 && segments[1] == 0)
         }
     }
 }
@@ -148,6 +166,10 @@ fn host_looks_private(host: &str) -> bool {
 }
 
 fn resolve_public_host(url: &Url) -> Result<(), String> {
+    resolve_public_host_addresses(url).map(|_| ())
+}
+
+fn resolve_public_host_addresses(url: &Url) -> Result<Vec<SocketAddr>, String> {
     let host = url
         .host_str()
         .ok_or_else(|| "URL is missing a host.".to_string())?;
@@ -156,20 +178,20 @@ fn resolve_public_host(url: &Url) -> Result<(), String> {
     }
 
     let port = url.port_or_known_default().unwrap_or(443);
-    let addresses = (host, port)
+    let resolved = (host, port)
         .to_socket_addrs()
         .map_err(|_| "Could not resolve cover host.".to_string())?;
-    let mut saw_address = false;
-    for address in addresses {
-        saw_address = true;
+    let mut addresses = Vec::new();
+    for address in resolved {
         if is_blocked_ip(address.ip()) {
             return Err("Cover host resolved to a private address.".to_string());
         }
+        addresses.push(address);
     }
-    if !saw_address {
+    if addresses.is_empty() {
         return Err("Cover host did not resolve.".to_string());
     }
-    Ok(())
+    Ok(addresses)
 }
 
 fn same_origin(left: &Url, right: &Url) -> bool {
@@ -249,22 +271,51 @@ fn read_allowed_local_cover(raw_path: &str) -> Result<Vec<u8>, String> {
 fn build_cover_client(timeout: Duration) -> Result<Client, String> {
     Client::builder()
         .user_agent(COVER_HTTP_USER_AGENT)
+        .no_proxy()
         .timeout(timeout)
         .redirect(redirect::Policy::none())
         .build()
         .map_err(|err| err.to_string())
 }
 
+fn build_public_cover_client(url: &Url) -> Result<Client, String> {
+    let addresses = resolve_public_host_addresses(url)?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| "URL is missing a host.".to_string())?;
+    let mut builder = Client::builder()
+        .user_agent(COVER_HTTP_USER_AGENT)
+        .no_proxy()
+        .timeout(Duration::from_secs(COVER_DOWNLOAD_TIMEOUT_SECONDS))
+        .redirect(redirect::Policy::none());
+    if host.parse::<IpAddr>().is_err() {
+        builder = builder.resolve_to_addrs(host, &addresses);
+    }
+    builder.build().map_err(|err| err.to_string())
+}
+
 async fn download_allowed_cover(
     raw_url: &str,
     trusted_local_base_url: Option<&str>,
     auth_header: Option<&str>,
+    require_image_content_type: bool,
 ) -> Result<Vec<u8>, String> {
     let (mut url, trust) = validate_source_url(raw_url, trusted_local_base_url)?;
-    let client = build_cover_client(Duration::from_secs(COVER_DOWNLOAD_TIMEOUT_SECONDS))?;
-
     for _ in 0..=3 {
+        if require_image_content_type
+            && (url.scheme() != "https"
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.port().is_some_and(|port| port != 443))
+        {
+            return Err("Synced comic cover URL is not allowed.".to_string());
+        }
         validate_before_public_request(&url, trust)?;
+        let client = if trust == UrlTrust::PublicHttps {
+            build_public_cover_client(&url)?
+        } else {
+            build_cover_client(Duration::from_secs(COVER_DOWNLOAD_TIMEOUT_SECONDS))?
+        };
         let mut request = client.get(url.clone()).header("Accept", "image/*");
         if trust == UrlTrust::TrustedLocal {
             if let Some(header) = auth_header.map(str::trim).filter(|value| !value.is_empty()) {
@@ -299,11 +350,15 @@ async fn download_allowed_cover(
             }
         }
 
-        if let Some(content_type) = response
+        let content_type = response
             .headers()
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
-        {
+            .map(|value| value.to_ascii_lowercase());
+        if require_image_content_type && content_type.is_none() {
+            return Err("Cover source did not identify an image.".to_string());
+        }
+        if let Some(content_type) = content_type.as_deref() {
             let media_type = content_type
                 .split(';')
                 .next()
@@ -312,6 +367,14 @@ async fn download_allowed_cover(
                 .to_ascii_lowercase();
             if !media_type.is_empty() && !media_type.starts_with("image/") {
                 return Err("Cover source is not an image.".to_string());
+            }
+            if require_image_content_type
+                && !matches!(
+                    media_type,
+                    "image/jpeg" | "image/jpg" | "image/png" | "image/webp" | "image/gif"
+                )
+            {
+                return Err("Cover source is not a supported raster image.".to_string());
             }
         }
 
@@ -331,6 +394,18 @@ async fn download_allowed_cover(
     }
 
     Err("Cover source redirected too many times.".to_string())
+}
+
+pub(crate) async fn download_public_comic_cover(raw_url: &str) -> Result<Vec<u8>, String> {
+    let parsed = Url::parse(raw_url).map_err(|_| "Cover URL is invalid.".to_string())?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some_and(|port| port != 443)
+    {
+        return Err("Synced comic cover URL is not allowed.".to_string());
+    }
+    download_allowed_cover(parsed.as_str(), None, None, true).await
 }
 
 fn exif_orientation(bytes: &[u8]) -> Option<u32> {
@@ -685,6 +760,28 @@ mod tests {
         assert!(validate_source_url("https://127.0.0.1/cover.jpg", None).is_err());
         assert!(validate_source_url("https://192.168.1.2/cover.jpg", None).is_err());
         assert!(validate_source_url("data:image/png;base64,abc", None).is_err());
+    }
+
+    #[test]
+    fn rejects_non_public_dns_answers() {
+        for address in [
+            "100.64.0.1",
+            "192.0.2.1",
+            "198.18.0.1",
+            "203.0.113.1",
+            "240.0.0.1",
+            "fc00::1",
+            "fe80::1",
+            "2001:db8::1",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(
+                is_blocked_ip(address.parse::<IpAddr>().unwrap()),
+                "{address}"
+            );
+        }
+        assert!(!is_blocked_ip("1.1.1.1".parse().unwrap()));
+        assert!(!is_blocked_ip("2606:4700:4700::1111".parse().unwrap()));
     }
 
     #[test]

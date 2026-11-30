@@ -14,6 +14,7 @@ export interface Manga {
   id: number;
   sourceId?: string | null;
   url?: string | null;
+  initialized?: boolean;
   title: string;
   thumbnailUrl: string;
   inLibrary: boolean;

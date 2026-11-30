@@ -14,6 +14,7 @@
   import { createComicLibraryCardId } from "../../lib/library/cardIdentity";
   import {
     cacheLibraryCoverFromServer,
+    cacheSyncedComicCover,
     clearSessionLibraryCoverUrl,
     getCachedLibraryCoverUrl,
     getSessionLibraryCoverUrl,
@@ -194,9 +195,7 @@
       sourcesById,
       coverSrcOverride: coverSrc,
     });
-    return !manga.thumbnailUrl && coverSrc
-      ? { ...card, coverFetchPolicy: "anonymous" as const }
-      : card;
+    return card;
   }
 
   function getComicsCardAt(index: number) {
@@ -739,20 +738,35 @@
     if (missingVisibleCovers.length) {
       const requestedProfileId = profileId;
       const requestedScopeKey = scopeKey;
-      void getSyncedComicCoverHints(requestedProfileId, missingVisibleCovers, serverUrl).then((hints) => {
+      void getSyncedComicCoverHints(requestedProfileId, missingVisibleCovers, serverUrl).then(async (hints) => {
         if (requestedScopeKey !== `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`) return;
         let changed = false;
         const next = new Map(syncedCoverUrls);
-        for (const manga of missingVisibleCovers) {
-          const url = hints.get(comicCoverHintIdentity(manga) ?? "");
-          if (url && next.get(manga.id) !== url) {
-            next.set(manga.id, url);
-            changed = true;
+        const candidates = missingVisibleCovers.flatMap((manga) => {
+          const identity = comicCoverHintIdentity(manga);
+          const url = identity ? hints.get(identity) : null;
+          return identity && url ? [{ manga, identity, url }] : [];
+        });
+        for (let start = 0; start < candidates.length; start += 6) {
+          const batch = candidates.slice(start, start + 6);
+          const cached = await Promise.all(batch.map(({ manga, identity, url }) => cacheSyncedComicCover({
+            profileId: requestedProfileId,
+            serverUrl,
+            coverCacheGeneration,
+          }, manga, identity, url)));
+          if (requestedScopeKey !== `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`) return;
+          batch.forEach(({ manga }, index) => {
+            const cachedUrl = cached[index];
+            if (cachedUrl && next.get(manga.id) !== cachedUrl) {
+              next.set(manga.id, cachedUrl);
+              changed = true;
+            }
+          });
+          if (changed) {
+            syncedCoverUrls = new Map(next);
+            comicsCardVmCache.clear();
+            changed = false;
           }
-        }
-        if (changed) {
-          syncedCoverUrls = next;
-          comicsCardVmCache.clear();
         }
       });
     }

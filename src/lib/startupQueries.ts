@@ -2,7 +2,9 @@ const LIBRARY_WORK_FIELDS = `
   id
   title
   thumbnailUrl
+  url
   realUrl
+  initialized
   inLibrary
   downloadCount
   unreadCount

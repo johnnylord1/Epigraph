@@ -5,6 +5,7 @@ import type { Category, Manga } from "../../lib/types";
 import type { ComicsSectionVM } from "../../lib/library/contracts";
 import {
   cacheLibraryCoverFromServer,
+  cacheSyncedComicCover,
   clearSessionLibraryCoverUrl,
   getCachedLibraryCoverUrl,
   getSessionLibraryCoverUrl,
@@ -33,6 +34,7 @@ vi.mock("../../lib/library/shareImage", () => ({
 
 vi.mock("../../lib/library/coverCache", () => ({
   cacheLibraryCoverFromServer: vi.fn(async () => null),
+  cacheSyncedComicCover: vi.fn(async () => "app-cover://synced-cover.jpg"),
   clearSessionLibraryCoverUrl: vi.fn(),
   getCachedLibraryCoverUrl: vi.fn(async () => null),
   getSessionLibraryCoverUrl: vi.fn(() => null),
@@ -98,6 +100,8 @@ describe("ComicsLibraryBody", () => {
     store.runtimeResolvedLocalProfileId = null;
     vi.mocked(cacheLibraryCoverFromServer).mockReset();
     vi.mocked(cacheLibraryCoverFromServer).mockResolvedValue(null);
+    vi.mocked(cacheSyncedComicCover).mockReset();
+    vi.mocked(cacheSyncedComicCover).mockResolvedValue("app-cover://synced-cover.jpg");
     vi.mocked(clearSessionLibraryCoverUrl).mockReset();
     vi.mocked(getCachedLibraryCoverUrl).mockReset();
     vi.mocked(getCachedLibraryCoverUrl).mockResolvedValue(null);
@@ -115,11 +119,11 @@ describe("ComicsLibraryBody", () => {
     const targetManga = manga({
       id: 88,
       title: "Synced cover",
-      sourceId: "source-1",
-      url: "/series/synced-cover",
+      sourceId: "2499283573021220255",
+      url: "/manga/series/synced-cover",
     });
     vi.mocked(getSyncedComicCoverHints).mockResolvedValue(new Map([
-      ["source-1:/series/synced-cover", "https://covers.example.com/synced-cover.jpg"],
+      ["2499283573021220255:/manga/series/synced-cover", "https://covers.example.com/synced-cover.jpg"],
     ]));
     const vm: ComicsSectionVM = {
       kind: "comics",
@@ -150,8 +154,10 @@ describe("ComicsLibraryBody", () => {
     });
 
     await waitFor(() => expect(container.querySelector("img.cover")?.getAttribute("src"))
-      .toBe("https://covers.example.com/synced-cover.jpg"));
+      .toBe("app-cover://synced-cover.jpg"));
     expect(getSyncedComicCoverHints).toHaveBeenCalledWith("main", [targetManga], null);
+    expect(cacheSyncedComicCover).toHaveBeenCalledWith(expect.objectContaining({ profileId: "main" }), targetManga,
+      "2499283573021220255:/manga/series/synced-cover", "https://covers.example.com/synced-cover.jpg");
     expect(cacheLibraryCoverFromServer).not.toHaveBeenCalled();
   });
 

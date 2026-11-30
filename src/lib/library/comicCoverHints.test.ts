@@ -1,5 +1,8 @@
-import { describe, expect, test } from "vitest";
-import { comicCoverHintIdentity, safeSyncedComicCoverUrl } from "./comicCoverHints";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { invoke } from "../tauri/invoke";
+import { comicCoverHintIdentity, getSyncedComicCoverHints, safeSyncedComicCoverUrl } from "./comicCoverHints";
+
+vi.mock("../tauri/invoke", () => ({ invoke: vi.fn() }));
 
 describe("synced comic cover hints", () => {
   test("uses the source and work URL as the hint identity", () => {
@@ -11,6 +14,38 @@ describe("synced comic cover hints", () => {
       sourceId: "source-1",
       url: "/series/example/",
     } as never)).toBe("source-1:/series/example/");
+  });
+
+  test("matches the numeric source ID and work URL emitted by Android", () => {
+    expect(comicCoverHintIdentity({
+      id: 17,
+      title: "Synced series",
+      thumbnailUrl: "",
+      inLibrary: true,
+      sourceId: "2499283573021220255",
+      url: "/manga/synced-series",
+    } as never)).toBe("2499283573021220255:/manga/synced-series");
+  });
+
+  test("rechecks cached misses after a short TTL", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    vi.mocked(invoke).mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      sourceId: "123",
+      workUrl: "/manga/series",
+      thumbnailUrl: "https://covers.example.com/cover.jpg",
+    }]);
+    const manga = { id: 8, sourceId: "123", url: "/manga/series", thumbnailUrl: "", title: "Series", inLibrary: true } as never;
+    try {
+      expect(await getSyncedComicCoverHints("ttl-profile", [manga])).toEqual(new Map());
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(await getSyncedComicCoverHints("ttl-profile", [manga])).toEqual(new Map([
+        ["123:/manga/series", "https://covers.example.com/cover.jpg"],
+      ]));
+      expect(invoke).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test.each([
@@ -28,3 +63,5 @@ describe("synced comic cover hints", () => {
     expect(safeSyncedComicCoverUrl(url)).toBe(expected);
   });
 });
+
+afterEach(() => vi.mocked(invoke).mockReset());
