@@ -143,7 +143,7 @@
   }
 
   function mangaChapterNumberLabel(chapter: Chapter): string {
-    const value = Number.isFinite(chapter.chapterNumber) && chapter.chapterNumber > 0
+    const value = Number.isFinite(chapter.chapterNumber) && chapter.chapterNumber >= 0
       ? chapter.chapterNumber
       : chapter.sourceOrder;
     return $_("detail.chapterNumber", { value });

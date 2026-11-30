@@ -215,6 +215,14 @@ describe("SeriesDetail reading progress", () => {
     store.activeManga = null;
   });
 
+  test("keeps a prologue numbered zero even when its source position is one", async () => {
+    chapterList = [{ ...chapter(1, "Prologue"), chapterNumber: 0 }];
+    render(SeriesDetail);
+
+    const row = (await screen.findByText("Prologue")).closest<HTMLElement>(".ch-row")!;
+    expect(within(row).getByText("Chapter 0")).toBeTruthy();
+  });
+
   test("counts the page a chapter stopped at from one, like the reader does", async () => {
     render(SeriesDetail);
 
