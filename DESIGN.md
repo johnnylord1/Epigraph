@@ -7,10 +7,10 @@ This file is the visual authority for the desktop frontend redesign. `AGENTS.md`
 - **Product:** Epigraph is a desktop reading library: manga and comics through a managed Suwayomi server, web novels through plugin sources, and local EPUB/PDF books, with downloads, a reader, and sync to the Android app.
 - **Who uses it:** one person and their own collection, often for hours, often at night.
 - **Primary job of the chrome:** get out of the way of covers and text. The collection is the only loud thing on screen.
-- **Platform:** Tauri v2 on Windows (WebView2) first, Linux second. Frameless window, default 1280×800, minimum 800×600.
-- **Themes:** dark is the default and the reference; light is a first-class sibling. The other built-in themes (`amoled`, `midnight`, `warm`, `nocturne`, `high-contrast`, `light-contrast`) and user themes map onto the same role tokens below.
+- **Platform:** Tauri v2 on Windows (WebView2) first, macOS (WKWebView) second. Frameless window, default 1280×800, minimum 800×600.
+- **Themes:** `nocturne` is the default and the reference: lunar graphite with a faint violet cast and a lavender accent. The dark tables below *are* Nocturne. `light` is a first-class sibling with the same violet family. The other built-in themes (`dark`, `amoled`, `midnight`, `warm`, `high-contrast`, `light-contrast`) and user themes map onto the same role tokens.
 - **Visual references:** Things 3 (calm hierarchy, whitespace as structure), Linear (density, tonal regions, quiet hover controls), Bear (typography-led reading comfort), Apple Books on macOS (covers as the only imagery).
-- **Character in one line:** a quiet graphite reading room where covers supply all the color.
+- **Character in one line:** a quiet, moonlit graphite reading room: violet-tinted neutrals, one lavender accent, and covers supplying everything else.
 
 ## Principles
 
@@ -19,58 +19,58 @@ This file is the visual authority for the desktop frontend redesign. `AGENTS.md`
 3. **Proximity carries grouping.** 6–8px inside a group, 32–40px between groups. If two things need a line between them, first try more space.
 4. **Controls appear when wanted.** Secondary actions are invisible at rest and fade in on hover or keyboard focus.
 5. **Native, not web.** System type, default cursor, no hover lift, no page-load choreography, no marketing voice.
-6. **Covers are the color.** UI chroma stays near zero; the single accent marks focus, selection and progress.
+6. **Covers are the color.** UI neutrals carry only the faint Nocturne violet cast (chroma ≤ 0.012, hue 290); the single lavender accent marks focus, selection and progress.
 
 ## Color tokens (oklch)
 
 Defined once as role tokens on `:root` (dark) and `[data-theme="light"]`. Components use only role tokens, never raw values, never hex. Region steps are ~0.02 L (≈2–4% perceived lightness) apart.
 
-### Dark (default)
+### Dark — Nocturne (default)
 
 | Token | Value | Use |
 |---|---|---|
-| `--ep-bg-sidebar` | `oklch(0.185 0.004 85)` | Sidebar and title bar (one continuous tone) |
-| `--ep-bg-canvas` | `oklch(0.205 0.004 85)` | Main content canvas |
-| `--ep-bg-panel` | `oklch(0.225 0.004 85)` | Inspector / detail side panel |
-| `--ep-bg-overlay` | `oklch(0.255 0.005 85)` | Menus, popovers, dialogs, toasts (transient only) |
-| `--ep-ink` | `oklch(0.93 0.006 85)` | Base ink; the three levels derive from it |
-| `--ep-ink-1` | `oklch(0.93 0.006 85 / 1)` | Data: titles, values, body |
-| `--ep-ink-2` | `oklch(0.93 0.006 85 / 0.55)` | Metadata: author, counts, dates, icons at rest |
-| `--ep-ink-3` | `oklch(0.93 0.006 85 / 0.35)` | Section labels, placeholders, disabled |
-| `--ep-line` | `oklch(0.93 0.006 85 / 0.07)` | Hairline divider (5–8% band) |
-| `--ep-hover` | `oklch(0.93 0.006 85 / 0.04)` | Row / control hover fill |
-| `--ep-pressed` | `oklch(0.93 0.006 85 / 0.07)` | Pressed / active fill |
-| `--ep-accent` | `oklch(0.74 0.075 150)` | Muted sage: focus ring, progress, primary action text |
-| `--ep-selected` | `oklch(0.74 0.075 150 / 0.16)` | Selected row / item fill |
-| `--ep-ok` | `oklch(0.74 0.11 150)` | Status dot: complete, online |
-| `--ep-warn` | `oklch(0.80 0.12 80)` | Status dot: paused, pending, update available |
-| `--ep-danger` | `oklch(0.68 0.14 25)` | Status dot and text: failed, offline, destructive |
-| `--ep-info` | `oklch(0.72 0.08 240)` | Status dot: in progress, syncing |
+| `--ep-bg-sidebar` | `oklch(0.175 0.009 290)` | Sidebar and title bar (one continuous tone) |
+| `--ep-bg-canvas` | `oklch(0.195 0.009 290)` | Main content canvas |
+| `--ep-bg-panel` | `oklch(0.215 0.010 290)` | Inspector / detail side panel |
+| `--ep-bg-overlay` | `oklch(0.250 0.012 290)` | Menus, popovers, dialogs, toasts (transient only) |
+| `--ep-ink` | `oklch(0.93 0.010 300)` | Base ink; the three levels derive from it |
+| `--ep-ink-1` | `oklch(0.93 0.010 300 / 1)` | Data: titles, values, body |
+| `--ep-ink-2` | `oklch(0.93 0.010 300 / 0.55)` | Metadata: author, counts, dates, icons at rest |
+| `--ep-ink-3` | `oklch(0.93 0.010 300 / 0.35)` | Section labels, placeholders, disabled |
+| `--ep-line` | `oklch(0.93 0.010 300 / 0.07)` | Hairline divider (5–8% band) |
+| `--ep-hover` | `oklch(0.93 0.010 300 / 0.04)` | Row / control hover fill |
+| `--ep-pressed` | `oklch(0.93 0.010 300 / 0.07)` | Pressed / active fill |
+| `--ep-accent` | `oklch(0.78 0.095 293)` | Nocturne lavender: focus ring, progress, primary action text |
+| `--ep-selected` | `oklch(0.78 0.095 293 / 0.16)` | Selected row / item fill |
+| `--ep-ok` | `oklch(0.79 0.09 157)` | Status dot: complete, online |
+| `--ep-warn` | `oklch(0.82 0.07 81)` | Status dot: paused, pending, update available |
+| `--ep-danger` | `oklch(0.71 0.10 359)` | Status dot and text: failed, offline, destructive |
+| `--ep-info` | `oklch(0.74 0.10 270)` | Status dot: in progress, syncing |
 
 ### Light
 
 | Token | Value |
 |---|---|
-| `--ep-bg-sidebar` | `oklch(0.955 0.003 85)` |
-| `--ep-bg-canvas` | `oklch(0.985 0.002 85)` |
-| `--ep-bg-panel` | `oklch(0.968 0.003 85)` |
-| `--ep-bg-overlay` | `oklch(0.995 0.001 85)` |
-| `--ep-ink` / `--ep-ink-1` | `oklch(0.22 0.006 85)` |
-| `--ep-ink-2` | `oklch(0.22 0.006 85 / 0.55)` |
-| `--ep-ink-3` | `oklch(0.22 0.006 85 / 0.35)` |
-| `--ep-line` | `oklch(0.22 0.006 85 / 0.07)` |
-| `--ep-hover` | `oklch(0.22 0.006 85 / 0.04)` |
-| `--ep-pressed` | `oklch(0.22 0.006 85 / 0.07)` |
-| `--ep-accent` | `oklch(0.52 0.085 150)` |
-| `--ep-selected` | `oklch(0.52 0.085 150 / 0.12)` |
-| `--ep-ok` / `--ep-warn` / `--ep-danger` / `--ep-info` | `oklch(0.56 0.12 150)` / `oklch(0.66 0.14 70)` / `oklch(0.55 0.17 25)` / `oklch(0.55 0.11 240)` |
+| `--ep-bg-sidebar` | `oklch(0.955 0.006 295)` |
+| `--ep-bg-canvas` | `oklch(0.985 0.003 295)` |
+| `--ep-bg-panel` | `oklch(0.968 0.005 295)` |
+| `--ep-bg-overlay` | `oklch(0.995 0.002 295)` |
+| `--ep-ink` / `--ep-ink-1` | `oklch(0.22 0.012 295)` |
+| `--ep-ink-2` | `oklch(0.22 0.012 295 / 0.55)` |
+| `--ep-ink-3` | `oklch(0.22 0.012 295 / 0.35)` |
+| `--ep-line` | `oklch(0.22 0.012 295 / 0.07)` |
+| `--ep-hover` | `oklch(0.22 0.012 295 / 0.04)` |
+| `--ep-pressed` | `oklch(0.22 0.012 295 / 0.07)` |
+| `--ep-accent` | `oklch(0.50 0.13 294)` |
+| `--ep-selected` | `oklch(0.50 0.13 294 / 0.12)` |
+| `--ep-ok` / `--ep-warn` / `--ep-danger` / `--ep-info` | `oklch(0.56 0.11 157)` / `oklch(0.64 0.12 75)` / `oklch(0.55 0.15 5)` / `oklch(0.54 0.12 270)` |
 
-In light, the canvas is the brightest region and the sidebar the darkest; in dark, the panel is the brightest. Either way the step is ~0.02 L. Light is a neutral near-white, not cream.
+In light, the canvas is the brightest region and the sidebar the darkest; in dark, the panel is the brightest. Either way the step is ~0.02 L. Light is a cool near-white with the same faint violet cast, not cream and not pure gray.
 
 ### Theme mapping
 
 - The existing theme engine (`src/styles/tokens.css`, `builtin-themes.generated.css`, `scripts/generate-builtin-themes.mjs`, the Theme Editor and user themes) stays. The `--ep-*` roles are added as a semantic layer each theme fills; legacy tokens are re-pointed at them screen by screen, then removed when no consumer remains.
-- `high-contrast` and `light-contrast` raise the ink levels to 100% / 75% / 60% and the line to 16%. `amoled` sets sidebar/canvas to pure black and keeps the panel step. `warm` may raise chroma to 0.012 at hue 70; nothing else changes.
+- `high-contrast` and `light-contrast` raise the ink levels to 100% / 75% / 60% and the line to 16%. `amoled` sets sidebar/canvas to pure black and keeps the panel step. `dark` drops the neutrals' chroma to 0.003. `midnight` moves the neutral hue to 265 with chroma 0.02. `warm` moves neutrals to hue 70 and the accent to amber `oklch(0.75 0.09 80)`. Nothing else changes.
 - Reader surfaces (`--font-family-reader`, page background, TTS highlight) keep their own reader-theme tokens and are outside this table.
 
 ## Typography
@@ -103,7 +103,7 @@ No other sizes in the chrome. Weight, not color, separates a title from its body
 │ title bar (drag region, same tone as sidebar)    ─  ▢  ✕ │                │
 ├──────────────┼───────────────────────────────────────────┤                │
 │ sidebar      │ canvas                                    │ panel          │
-│ L 0.185      │ L 0.205                                   │ L 0.225        │
+│ L 0.175      │ L 0.195                                   │ L 0.215        │
 │ 220px        │ scrolls on its own                        │ 320px,optional │
 │              │ Page title                                │                │
 │ Library      │                                           │                │
