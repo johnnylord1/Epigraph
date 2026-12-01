@@ -1293,6 +1293,8 @@ fn forget_published_novels(profile_id: Option<&str>, keys: &HashSet<String>) {
 #[serde(rename_all = "camelCase")]
 struct V4DesktopCursorFile {
     cursors: HashMap<String, i64>,
+    #[serde(default)]
+    novel_category_repairs: HashSet<String>,
 }
 
 fn cursor_file_path() -> Result<PathBuf, String> {
@@ -1331,6 +1333,31 @@ async fn save_cursor(key: &str, seq: i64) {
             let _ = tokio::fs::rename(&tmp, &path).await;
         }
     }
+}
+
+async fn novel_category_repair_done(key: &str) -> bool {
+    let _guard = cursor_lock().lock().await;
+    let Ok(path) = cursor_file_path() else {
+        return false;
+    };
+    tokio::fs::read_to_string(path)
+        .await
+        .ok()
+        .and_then(|raw| serde_json::from_str::<V4DesktopCursorFile>(&raw).ok())
+        .is_some_and(|file| file.novel_category_repairs.contains(key))
+}
+
+async fn mark_novel_category_repair_done(key: &str) -> Result<(), String> {
+    let _guard = cursor_lock().lock().await;
+    let path = cursor_file_path()?;
+    let raw = tokio::fs::read_to_string(&path)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut file: V4DesktopCursorFile =
+        serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+    file.novel_category_repairs.insert(key.to_owned());
+    let encoded = serde_json::to_string_pretty(&file).map_err(|error| error.to_string())?;
+    crate::write_text_file_atomic(&path, &encoded)
 }
 
 fn build_local_v4_client() -> Result<reqwest::Client, String> {
@@ -1573,6 +1600,7 @@ async fn sync_and_stream_once(
 ) -> Result<(), String> {
     let cursor_key = format!("{}::{}", conn.base_url, conn.profile_id);
     let mut cursor = load_cursor(&cursor_key).await;
+    let mut full_snapshot_applied = cursor == 0;
 
     // 1. Initial sync or incremental catch-up.
     if cursor == 0 {
@@ -1587,6 +1615,7 @@ async fn sync_and_stream_once(
             Err(err) if err == "REPLAY_EXPIRED" => {
                 cursor = run_initial_desktop_merge(app, client, conn, false).await?;
                 save_cursor(&cursor_key, cursor).await;
+                full_snapshot_applied = true;
             }
             Err(err) => return Err(err),
         }
@@ -1595,6 +1624,26 @@ async fn sync_and_stream_once(
     schedule_all_book_asset_uploads(conn);
     schedule_synced_book_asset_downloads(app, client, conn);
     seed_existing_novel_category_assignments(app, conn).await;
+
+    // A persisted cursor can predate the novel folder projection. An ordinary full snapshot
+    // already projects those records, so only incremental upgrades need the additional read.
+    if !novel_category_repair_done(&cursor_key).await {
+        let repair = if full_snapshot_applied {
+            Ok(())
+        } else {
+            repair_novel_categories_from_snapshot(app, client, conn, cursor).await
+        };
+        match repair {
+            Ok(()) => {
+                if let Err(error) = mark_novel_category_repair_done(&cursor_key).await {
+                    tracing::warn!(profile = %conn.profile_id, error = %error, "V4 novel category repair marker could not be persisted");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(profile = %conn.profile_id, error = %error, "V4 novel category repair failed; regular replication will continue");
+            }
+        }
+    }
 
     // 2. Persistent SSE stream (`/v4/events?sinceSeq=...`).
     let url = format!("{}/v4/events?sinceSeq={cursor}", conn.base_url);
@@ -1800,6 +1849,88 @@ async fn seed_existing_novel_category_assignments(app: &AppHandle, conn: &Active
     if let Err(error) = push_v4_items(conn, items).await {
         tracing::debug!(profile = %conn.profile_id, error = %error, "V4 existing novel category assignments could not be seeded");
     }
+}
+
+async fn fetch_novel_category_repair_records(
+    client: &reqwest::Client,
+    conn: &ActiveV4Connection,
+    as_of_seq: i64,
+) -> Result<Vec<V4WireRecord>, String> {
+    let url = format!("{}/v4/snapshot", conn.base_url);
+    let mut after_seq = 0;
+    let mut records = Vec::new();
+    loop {
+        let response = apply_v4_headers(client.get(&url), &conn.access_token)
+            .query(&[("domain", "novels"), ("includeTombstones", "false")])
+            .query(&[("limit", V4_PAGE_LIMIT)])
+            .query(&[("afterSeq", after_seq), ("asOfSeq", as_of_seq)])
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "V4 novel category repair snapshot failed: HTTP {}",
+                response.status()
+            ));
+        }
+        let snapshot: V4SnapshotResponse =
+            response.json().await.map_err(|error| error.to_string())?;
+        if snapshot.server_seq != as_of_seq || snapshot.profile_id != conn.profile_id {
+            return Err(
+                "V4 novel category repair snapshot does not match this profile and cursor".into(),
+            );
+        }
+        records.extend(snapshot.records.into_iter().filter(|record| {
+            record.domain == "novels"
+                && !record.deleted
+                && matches!(
+                    record.entity_type.as_str(),
+                    "novel.category" | "novel.category_assignment"
+                )
+        }));
+        if !snapshot.has_more {
+            return Ok(records);
+        }
+        if snapshot.next_after_seq <= after_seq || snapshot.next_after_seq > as_of_seq {
+            return Err("V4 novel category repair snapshot pagination did not advance".into());
+        }
+        after_seq = snapshot.next_after_seq;
+    }
+}
+
+async fn repair_novel_categories_from_snapshot(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    conn: &ActiveV4Connection,
+    cursor: i64,
+) -> Result<(), String> {
+    let records = fetch_novel_category_repair_records(client, conn, cursor).await?;
+    if records.is_empty() {
+        return Ok(());
+    }
+    with_library_state_lock(Some(&conn.profile_id), DOC_BOOKS, || {
+        let novels_path = resolve_novels_path(app, &conn.profile_id)?;
+        let novels_doc = library_sqlite::load(&novels_path)?
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .ok_or_else(|| "Novel library state is not available for category repair".to_owned())?;
+        let books_path = book_library_state_path_for_profile(Some(&conn.profile_id))?;
+        let mut books_doc = library_sqlite::load(&books_path)?
+            .map(|raw| serde_json::from_str::<Value>(&raw))
+            .transpose()
+            .map_err(|error| error.to_string())?
+            .unwrap_or_else(|| json!({}));
+        if apply_v4_novel_categories_to_desktop_books(&mut books_doc, &novels_doc, &records) {
+            let encoded = serde_json::to_string(&books_doc).map_err(|error| error.to_string())?;
+            library_sqlite::save(&books_path, &encoded)?;
+            note_library_saved(Some(&conn.profile_id), DOC_BOOKS, false);
+            let _ = app.emit(
+                V4_EVENT_LIBRARY_UPDATED,
+                json!({ "profileId": conn.profile_id.as_str(), "domain": DOC_BOOKS }),
+            );
+        }
+        Ok(())
+    })
 }
 
 async fn pull_changes_paged(
@@ -2966,6 +3097,148 @@ mod tests {
         assert_eq!(paired_library_domain(DOC_BOOKS), Some(DOC_NOVELS));
         assert_eq!(paired_library_domain(DOC_NOVELS), Some(DOC_BOOKS));
         assert_eq!(paired_library_domain(DOC_NOVEL_EXTENSIONS), None);
+    }
+
+    #[tokio::test]
+    async fn novel_category_repair_retries_pages_and_preserves_book_memberships() {
+        use axum::{
+            extract::Query, http::StatusCode, response::IntoResponse, routing::get, Json, Router,
+        };
+        use std::sync::atomic::AtomicBool;
+
+        let work_key = canonical_work_key("plugin", "/novel/1");
+        let category = V4WireRecord {
+            server_seq: 11,
+            domain: "novels".into(),
+            entity_type: "novel.category".into(),
+            entity_key: "reading".into(),
+            hlc: Hlc::new(11, 0, "phone"),
+            origin_device_id: "phone".into(),
+            deleted: false,
+            payload: json!({"name":"Reading", "order":0}),
+            updated_at_ms: 11,
+        };
+        let assignment = V4WireRecord {
+            server_seq: 22,
+            domain: "novels".into(),
+            entity_type: "novel.category_assignment".into(),
+            entity_key: format!("{work_key}|reading"),
+            hlc: Hlc::new(22, 0, "phone"),
+            origin_device_id: "phone".into(),
+            deleted: false,
+            payload: json!({"categoryKey":"reading"}),
+            updated_at_ms: 22,
+        };
+        let deleted_assignment = V4WireRecord {
+            deleted: true,
+            server_seq: 23,
+            ..assignment.clone()
+        };
+        let unrelated_chapter = V4WireRecord {
+            entity_type: "novel.chapter".into(),
+            server_seq: 24,
+            ..assignment.clone()
+        };
+        let fail_second_page = Arc::new(AtomicBool::new(true));
+        let router = Router::new().route(
+            "/v4/snapshot",
+            get(move |Query(query): Query<HashMap<String, String>>| {
+                let category = category.clone();
+                let assignment = assignment.clone();
+                let deleted_assignment = deleted_assignment.clone();
+                let unrelated_chapter = unrelated_chapter.clone();
+                let fail_second_page = Arc::clone(&fail_second_page);
+                async move {
+                    assert_eq!(query["domain"], "novels");
+                    assert_eq!(query["includeTombstones"], "false");
+                    assert_eq!(query["asOfSeq"], "42");
+                    let (records, has_more, next_after_seq) = match query["afterSeq"].as_str() {
+                        "0" => (vec![category], true, 11),
+                        "11" => {
+                            if fail_second_page.swap(false, Ordering::Relaxed) {
+                                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                            }
+                            (
+                                vec![assignment, deleted_assignment, unrelated_chapter],
+                                false,
+                                24,
+                            )
+                        }
+                        other => panic!("Unexpected page cursor: {other}"),
+                    };
+                    Json(V4SnapshotResponse {
+                        protocol_version: 4,
+                        profile_id: "main".into(),
+                        server_seq: 42,
+                        min_replayable_seq: 0,
+                        server_time_ms: 0,
+                        record_count: records.len(),
+                        records,
+                        has_more,
+                        next_after_seq,
+                        next_cursor: None,
+                    })
+                    .into_response()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let conn = ActiveV4Connection {
+            profile_id: "main".into(),
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            access_token: "test-token".into(),
+            device_id: "desktop-test".into(),
+        };
+        let test_server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = reqwest::Client::new();
+        let error = fetch_novel_category_repair_records(&client, &conn, 42)
+            .await
+            .unwrap_err();
+        assert!(error.contains("HTTP 503"));
+
+        // Read the same cursor shape a pre-upgrade Desktop already saved.
+        let cursor_file: V4DesktopCursorFile = serde_json::from_value(json!({
+            "cursors": {"https://core::main": 42}
+        }))
+        .unwrap();
+        assert_eq!(cursor_file.cursors.get("https://core::main"), Some(&42));
+        assert!(!cursor_file
+            .novel_category_repairs
+            .contains("https://core::main"));
+
+        let records = fetch_novel_category_repair_records(&client, &conn, 42)
+            .await
+            .unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().all(|record| record.server_seq < 42));
+        let mut books = json!({
+            "books": [],
+            "booksCategories": [{"id":"shared-reading-id", "name":"Reading", "order":0}],
+            "booksCategoryAssignments": {
+                "book-local-id": ["shared-reading-id"],
+                "novel-local-id": []
+            }
+        });
+        let novels = json!({"entries":[{
+            "id":"novel-local-id", "path":"/novel/1", "source":{"pluginId":"plugin"}
+        }]});
+
+        assert!(apply_v4_novel_categories_to_desktop_books(
+            &mut books, &novels, &records
+        ));
+        assert_eq!(
+            books["booksCategoryAssignments"]["novel-local-id"],
+            json!(["shared-reading-id"])
+        );
+        assert_eq!(
+            books["booksCategoryAssignments"]["book-local-id"],
+            json!(["shared-reading-id"])
+        );
+        assert_eq!(books["booksCategories"].as_array().unwrap().len(), 1);
+        assert!(!apply_v4_novel_categories_to_desktop_books(
+            &mut books, &novels, &records
+        ));
+        test_server.abort();
     }
 
     #[test]

@@ -4,6 +4,10 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Desktop restores synced novel folder memberships that an earlier version skipped, including in libraries that were already synced before updating.
+
 ## [1.0.1] - 2026-12-01
 
 ### Added
