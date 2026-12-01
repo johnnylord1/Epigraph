@@ -4,6 +4,13 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-01
+
+### Fixed
+
+- Settings → About now detects, displays, and installs Desktop updates under the `desktop-v*` / `stable` split release format (including falling back directly to the signed updater endpoint if GitHub release history is unavailable), and filters out unrelated mobile tags from Desktop release history.
+- An already-open Desktop window now detects newly published updates automatically when regaining focus (5-minute cooldown) and on a 3-hour background check, updating an open About pane in real time without duplicating update toasts.
+
 ## [1.0.2] - 2026-12-01
 
 ### Fixed
