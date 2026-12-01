@@ -71,11 +71,46 @@
 
 ## UI And Performance
 
-- Preserve the current Nocturne visual language, spacing density, and desktop-first behavior unless the task is explicitly visual.
+- Preserve the current Nocturne visual language, spacing density, and desktop-first behavior unless the task is explicitly visual. Visual work follows `DESIGN.md` and the Frontend Redesign Contract below; screens already migrated to `DESIGN.md` must stay on it.
 - Use existing components, stores, icons, Paraglide messages, and CSS patterns before adding new abstractions.
 - Do not show destructive empty states for transient Suwayomi errors. Keep the last valid Library/Sources data when GraphQL readiness, reachability, or startup is uncertain.
 - Avoid broad GraphQL queries, nested chapter loads, or eager full-library work on initial render. Prefer cached/local data first and refresh in the background where the current architecture supports it.
 - Covers, thumbnails, and backdrops must fail to stable placeholders and retry when source/cache generation changes; do not leave broken images or alt text visible.
+
+## Frontend Redesign Contract
+
+The frontend is being rebuilt screen by screen to the native desktop design in `DESIGN.md`. These rules apply to every new or refactored screen and component.
+
+### Locked stack
+
+- Svelte 5 (5.54 installed; `@sveltejs/vite-plugin-svelte` 4), TypeScript, Vite 5, pnpm 10. No SvelteKit: there are no routes; navigation is `store.navPage` in `src/store/state.svelte.ts`.
+- Styling is plain CSS with custom properties (`src/styles/*.css` plus component `<style>` blocks). There is no Tailwind; do not add it or any CSS framework or UI kit. Where `DESIGN.md` or older notes use utility names such as `h-screen` or `opacity-0`, write the equivalent CSS.
+- Runes only: `$state`, `$derived`, `$effect`, `$props`, `$bindable`. Events as attributes (`onclick`, `onkeydown`), children and slots as snippets (`{#snippet}`, `{@render children()}`), callback props instead of dispatched events.
+- Forbidden Svelte 4 syntax: `export let`, `$:`, `on:click` and other `on:` directives, `<slot>`, `$$props`/`$$restProps`, `createEventDispatcher`, and `svelte/store` stores for component state.
+
+### Tauri bridge
+
+- `.svelte` files never import `@tauri-apps/*` or `tauri-plugin-drpc`, statically or with `import()`. They call typed functions from `src/lib/bridge/`.
+- `src/lib/bridge/` is the only module that imports Tauri packages. It owns `invoke` (including the detached-reader relay now in `src/lib/tauri/invoke.ts`), events (`listen`/`emit`), window control and drag (now `src/lib/tauri/windowDrag.ts`), app info, dialogs, shell open, HTTP fetch and paths. Domain modules in `src/lib/` call the bridge too; new code never imports Tauri anywhere else.
+- Runtime detection lives in one function, `isTauri()` = `typeof window !== "undefined" && "__TAURI_INTERNALS__" in window`. Do not repeat the check in other modules.
+- Outside Tauri (`pnpm dev` in a browser, Playwright, browser component tests) the bridge answers from realistic mocks in `src/lib/bridge/mocks/`: a library with a few dozen comics, novels and books, varied title lengths, partial read progress, a running and a failed download, sync paired and unpaired, and the Suwayomi GraphQL responses those screens query. Fixtures use invented titles and generated placeholder covers, never copyrighted art or real user data.
+- Mocks load by dynamic import only when `isTauri()` is false and the build is a dev or test build, so they never ship in the production bundle. Mock behavior must not leak into the real product (see "Keep production behavior separate from test harness concerns").
+- Bridge functions are typed end to end: argument and result types mirror the Rust command signatures, and errors come back as the existing structured, redacted error shape.
+
+### Native desktop behavior
+
+- The app root fills the window and never scrolls: `height: 100vh; width: 100vw; overflow: hidden; user-select: none`. Only inner panes scroll (`overflow: auto; overscroll-behavior: contain`). Text a person may want to copy (descriptions, reader text, error details) opts back in with `user-select: text`.
+- `cursor: default` on buttons, rows, tabs and menu items; `text` in inputs; `pointer` only on links that open the web.
+- Mark title-bar and other drag areas with `data-tauri-drag-region`, and start the drag through the bridge's DOM drag handler (today `handleWindowDragMouseDown`). Never use `-webkit-app-region`: WebView2 keeps stale drag regions over kept-alive pages.
+- The window is frameless at 1280×800 by default with an 800×600 minimum (`src-tauri/tauri.conf.json`). Every screen must work at both sizes.
+- Keyboard first: visible `:focus-visible` rings, every hover-revealed action reachable by Tab, existing shortcuts in `src/lib/keybinds.ts` preserved.
+
+### Subagents and model roles
+
+- The strong model is the model selected in the main chat session. Weak or fast subagents are any delegated agent or worker on a fast/small model or a low reasoning effort (for example Explore agents, Haiku, or other quick read-only helpers).
+- Weak or fast subagents may only: explore and map code; build the Tauri bridge and its mocks; write TypeScript types and contracts; and run mechanical checks (`npx svelte-check`, `pnpm build`, focused Vitest runs, the forbidden-pattern searches in `DESIGN.md`), reporting hits without choosing visual fixes.
+- Weak or fast subagents are strictly forbidden from designing screens, choosing spacing, sizes, colors or motion, writing free-form CSS, or editing the markup structure of `.svelte` components beyond mechanical bridge rewiring.
+- Every UI creation and edit, the `--ep-*` tokens, layout primitives, the Golden Reference screen, and every screenshot review belong exclusively to the strong model.
 
 ## Domain Rules
 
