@@ -113,10 +113,6 @@ export async function gql<T>(
   signal?: AbortSignal,
   timeoutMs?: number,
 ): Promise<T> {
-  if (shouldUseMocks()) {
-    const { mockGraphql } = await import("./bridge/mocks/graphql");
-    return mockGraphql<T>(query, variables);
-  }
   const context = captureRequestContext();
   const mutation = isGraphqlMutation(query);
   const releaseMutationLease = mutation
