@@ -49,6 +49,18 @@ export async function mockGraphql<T>(
     };
   }
 
+  if (opName.includes("Extensions") || query.includes("extensions(") || query.includes("extensions {")) {
+    result.extensions = {
+      nodes: [],
+    };
+  }
+
+  if (opName.includes("Settings") || query.includes("settings {") || query.includes("downloadsPath")) {
+    result.settings = {
+      downloadsPath: "C:/EpigraphMock/Downloads",
+    };
+  }
+
   if (opName.includes("Chapters") || query.includes("chapters(") || query.includes("chapters {")) {
     const mangaId = typeof variables?.mangaId === "number" ? variables.mangaId : 101;
     result.chapters = {
