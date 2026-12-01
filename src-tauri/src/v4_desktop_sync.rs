@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -83,7 +83,7 @@ static PROFILE_HLCS: OnceLock<StdMutex<HashMap<String, (i64, i64)>>> = OnceLock:
 static PUBLISH_QUEUES: OnceLock<StdMutex<HashMap<String, mpsc::UnboundedSender<PublishBatch>>>> =
     OnceLock::new();
 static BOOK_ASSET_RETRIES: OnceLock<StdMutex<HashMap<String, (u32, Instant)>>> = OnceLock::new();
-static BOOK_ASSET_VERIFIED: OnceLock<StdMutex<HashMap<String, String>>> = OnceLock::new();
+static BOOK_ASSET_VERIFIED: OnceLock<StdMutex<HashMap<String, VerifiedBookAsset>>> = OnceLock::new();
 static BOOK_ASSET_DOWNLOADS: OnceLock<StdMutex<HashMap<String, BookAssetDownloadTask>>> =
     OnceLock::new();
 static BOOK_ASSET_UPLOAD_QUEUE: OnceLock<StdMutex<BookAssetUploadQueue>> = OnceLock::new();
@@ -2112,14 +2112,32 @@ fn record_book_asset_result(key: &str, success: bool) {
     }
 }
 
+struct VerifiedBookAsset {
+    path: String,
+    length: u64,
+    modified: SystemTime,
+}
+
+fn book_asset_file_stamp(path: &str) -> Option<(u64, SystemTime)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    Some((metadata.len(), metadata.modified().ok()?))
+}
+
 fn verified_book_asset_path(key: &str) -> Option<String> {
-    BOOK_ASSET_VERIFIED
+    let mut assets = BOOK_ASSET_VERIFIED
         .get_or_init(|| StdMutex::new(HashMap::new()))
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(key)
-        .filter(|path| Path::new(path.as_str()).is_file())
-        .cloned()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let asset = assets.get(key)?;
+    // Recheck changed files without hashing every cached publication on every heartbeat.
+    if book_asset_file_stamp(&asset.path) == Some((asset.length, asset.modified)) {
+        return Some(asset.path.clone());
+    }
+    assets.remove(key);
+    None
 }
 
 fn record_book_asset_verified(key: &str, local_path: Option<&str>) {
@@ -2127,8 +2145,17 @@ fn record_book_asset_verified(key: &str, local_path: Option<&str>) {
         .get_or_init(|| StdMutex::new(HashMap::new()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(local_path) = local_path {
-        assets.insert(key.to_owned(), local_path.to_owned());
+    if let Some((path, (length, modified))) =
+        local_path.and_then(|path| book_asset_file_stamp(path).map(|stamp| (path, stamp)))
+    {
+        assets.insert(
+            key.to_owned(),
+            VerifiedBookAsset {
+                path: path.to_owned(),
+                length,
+                modified,
+            },
+        );
     } else {
         assets.remove(key);
     }
@@ -2987,6 +3014,26 @@ mod tests {
         assert!(candidates.iter().any(|(_, book, lane)| {
             book.get("coverPath").is_none() && lane.kind == BookAssetKind::Cover
         }));
+    }
+
+    #[test]
+    fn verified_asset_cache_expires_when_the_local_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cached.epub");
+        std::fs::write(&path, b"original").unwrap();
+        let key = "cache-invalidation-profile:publication";
+        let local_path = path.to_str().unwrap();
+        record_book_asset_verified(key, Some(local_path));
+        assert_eq!(verified_book_asset_path(key).as_deref(), Some(local_path));
+
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(946_684_800))
+            .unwrap();
+        assert!(verified_book_asset_path(key).is_none());
+        record_book_asset_verified(key, Some(local_path));
+        drop(file);
+        std::fs::remove_file(&path).unwrap();
+        assert!(verified_book_asset_path(key).is_none());
     }
 
     #[test]
