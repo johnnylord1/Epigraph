@@ -7,6 +7,7 @@
     getVersion,
     invoke,
     listen,
+    tauriFetch,
     type TauriWindow,
   } from "./lib/bridge";
   import { enableBuiltinCloudflareSolver } from "./lib/flaresolverr";
@@ -2704,7 +2705,7 @@
     const timeout = window.setTimeout(() => controller.abort(), 2500);
     try {
       const authHeader = getServerAuthHeader();
-      const response = await fetch(`${base.replace(/\/$/, "")}/api/graphql`, {
+      const response = await tauriFetch(`${base.replace(/\/$/, "")}/api/graphql`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

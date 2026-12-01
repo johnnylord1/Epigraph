@@ -56,7 +56,8 @@ const MIGRATED_TOKEN_CONSUMERS: Record<string, string> = {
 function productionFiles(path: string): string[] {
   return readdirSync(resolve(ROOT, path), { withFileTypes: true }).flatMap((entry) => {
     const child = `${path}/${entry.name}`;
-    if (entry.isDirectory()) return child === "src/test" ? [] : productionFiles(child);
+    // Dev-only mock fixtures never ship in production (dist grep proves it).
+    if (entry.isDirectory()) return child === "src/test" || child === "src/lib/bridge/mocks" ? [] : productionFiles(child);
     if (!/\.(?:css|svelte|svg|ts)$/.test(entry.name) || entry.name.endsWith(".test.ts")) return [];
     return EXCLUDED_THEME_FILES.has(child) ? [] : [child];
   });

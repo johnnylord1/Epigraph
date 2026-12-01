@@ -18,6 +18,8 @@ export async function mockInvoke<T>(cmd: string, _args?: InvokeArgs): Promise<T>
     case "ensure_server_ready":
     case "start_server":
       return { running: true, ready: true, port: 4577, corePort: 4787 } as unknown as T;
+    case "probe_server_health":
+      return true as unknown as T;
     case "get_books_library_state":
     case "load_books_library":
       return { books: MOCK_BOOKS, collections: [] } as unknown as T;

@@ -622,7 +622,8 @@ export async function fetchLibraryUpdateStatusDirect(timeoutMs = 3500) {
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const auth = getServerAuthHeader();
   try {
-    const response = await fetch(`${getServerUrl()}/api/graphql`, {
+    const { tauriFetch } = await import("../bridge");
+    const response = await tauriFetch(`${getServerUrl()}/api/graphql`, {
       method: "POST",
       cache: "no-store",
       headers: {
