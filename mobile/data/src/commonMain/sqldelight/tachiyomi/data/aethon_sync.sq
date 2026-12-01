@@ -1817,7 +1817,7 @@ SELECT * FROM aethon_asset_manifest
 WHERE state = 'PENDING_UPLOAD'
     AND local_uri IS NOT NULL
     AND remote_available = 0
-ORDER BY updated_at ASC, sha256 ASC
+ORDER BY CASE WHEN content_type = 'BOOK_COVER' THEN 0 ELSE 1 END, updated_at ASC, sha256 ASC
 LIMIT :limit;
 
 pendingAssetUploadCount:

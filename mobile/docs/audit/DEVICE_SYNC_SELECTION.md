@@ -16,9 +16,11 @@ AND scopes currently granted by the paired Core
 AND capabilities currently advertised by that Core
 ```
 
-Supported domains are Comics, Novels and Books. EPUB/PDF assets remain
-on-demand. Dependency reconciliation is inventory-only until the user chooses
-an explicit action.
+Supported domains are Comics, Novels and Books. When Books are effective,
+missing EPUB/PDF publications and covers transfer in bounded background work
+after Sync V4; the reader can also fetch an individual publication on demand.
+Dependency reconciliation is inventory-only until the user chooses an explicit
+action.
 
 ## Pairing flow
 

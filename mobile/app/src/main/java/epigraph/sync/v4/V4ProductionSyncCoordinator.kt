@@ -52,7 +52,7 @@ class V4ProductionSyncCoordinator(
     private val scheduleLocalEditFullPass: () -> Unit = {},
     private val scheduleComicRepoHydration: () -> Unit = {},
     private val scheduleLocalWorkHydration: () -> Unit = {},
-    private val scheduleBookAssetDownloads: () -> Unit = {},
+    private val scheduleBookAssetDownloads: (serverId: String, profileId: String) -> Unit = { _, _ -> },
 ) {
     private val appContext = context.applicationContext
     private val logger = Logger.withTag("EpigraphSyncV4")
@@ -272,8 +272,10 @@ class V4ProductionSyncCoordinator(
                 if (result.appliedCount > 0) {
                     scheduleLocalWorkHydration()
                 }
-                if (policy.transferBookAssets && !result.wasNoOpReconnect) {
-                    scheduleBookAssetDownloads()
+                if (policy.transferBookAssets) {
+                    // Reconcile asset manifests on every successful pass, including no-op reconnects.
+                    // The separate worker does bounded transfers without slowing the V4 state lane.
+                    scheduleBookAssetDownloads(session.serverId, session.profileId)
                 }
                 if (
                     !extensions.isInitialized.value &&
@@ -390,8 +392,11 @@ class V4ProductionSyncCoordinator(
         handOverIfNeeded(session.serverId, session.profileId)
         val engine = getOrCreateEngine(session, openedOrigin)
         engine.useDomainPolicy(V4SyncDomainPolicy.from(policy))
+        val onBookWorkApplied: (() -> Unit)? = if (policy.transferBookAssets) {
+            { scheduleBookAssetDownloads(session.serverId, session.profileId) }
+        } else null
         session.withAccessTokenString { token ->
-            engine.runRealtimeStream(token, V4SyncDomainPolicy.from(policy))
+            engine.runRealtimeStream(token, V4SyncDomainPolicy.from(policy), onBookWorkApplied)
         }
     }
 

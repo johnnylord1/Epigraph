@@ -6,8 +6,11 @@ import epigraph.sync.core.credentials.CoreCredentialStore
 import epigraph.sync.core.protocol.EpigraphCoreWireProtocol
 import epigraph.sync.core.session.CoreEndpointResolver
 import epigraph.sync.core.session.CoreSessionTransportFactory
+import epigraph.sync.v4.parseV4BookCoverMetadata
 import eu.kanade.tachiyomi.BuildConfig
 import java.io.File
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import yokai.data.DatabaseHandler
 
 data class BookAssetDrainReport(
@@ -26,6 +29,9 @@ class BookAssetCoordinator(
     private val coverStorageDirectory: File,
     private val maxAssetBytes: Long = DEFAULT_MAX_ASSET_BYTES,
 ) {
+    /** Prevents the reader and background lane from downloading the same publication concurrently. */
+    private val publicationDownloadMutex = Mutex()
+
     suspend fun hasPendingTransfers(): Boolean = database.await {
         aethon_syncQueries.pendingAssetUploadCount().executeAsOne() > 0 ||
             aethon_syncQueries.pendingBookCoverDownloadCount().executeAsOne() > 0 ||
@@ -37,9 +43,105 @@ class BookAssetCoordinator(
         session: epigraph.sync.core.credentials.CoreCredentialSession,
         nowEpochMillis: Long,
     ): BookAssetDrainReport {
+        reconcileV4Manifests(session.serverId, session.profileId, nowEpochMillis)
+        val covers = drainPendingCoverDownloads(client, session, nowEpochMillis)
         val uploads = drainPendingUploads(client, session, nowEpochMillis)
-        return uploads + drainPendingCoverDownloads(client, session, nowEpochMillis) +
-            drainPendingPublicationDownloads(client, session, nowEpochMillis)
+        return covers + uploads + drainPendingPublicationDownloads(client, session, nowEpochMillis)
+    }
+
+    /** Repairs asset queues for books that already passed through the V4 metadata lane. */
+    private suspend fun reconcileV4Manifests(serverId: String, profileId: String, now: Long) {
+        database.await(inTransaction = true) {
+            val state = v4_syncQueries.selectV4SyncState(serverId, profileId).executeAsOneOrNull()
+            if (state?.initial_sync_completed != 1L) return@await
+            val assets = aethon_syncQueries
+            for (book in local_booksQueries.findAll().executeAsList()) {
+                val existingPublication = assets.selectAssetManifest(book.sha256).executeAsOneOrNull()
+                val localPublication = File(book.private_path).takeIf { it.isFile }
+                if (book.byte_size > 0 && existingPublication == null) {
+                    assets.insertAssetManifest(
+                        sha256 = book.sha256,
+                        contentType = book.content_type,
+                        byteSize = book.byte_size,
+                        mimeType = book.mime_type,
+                        localUri = localPublication?.absolutePath,
+                        remoteAvailable = localPublication == null,
+                        state = if (localPublication == null) "PENDING_DOWNLOAD" else "PENDING_UPLOAD",
+                        updatedAt = now,
+                    )
+                } else if (localPublication == null && existingPublication?.state == "AVAILABLE" &&
+                    existingPublication.remote_available && existingPublication.byte_size > 0
+                ) {
+                    assets.updateAssetMaterialization(
+                        localUri = null,
+                        remoteAvailable = true,
+                        state = "PENDING_DOWNLOAD",
+                        updatedAt = now,
+                        sha256 = existingPublication.sha256,
+                        contentType = existingPublication.content_type,
+                        byteSize = existingPublication.byte_size,
+                        mimeType = existingPublication.mime_type,
+                    )
+                }
+                val cover = parseV4BookCoverMetadata(
+                    book.cover_asset_sha256, book.cover_asset_byte_size, book.cover_asset_mime_type,
+                ) ?: continue
+                val localCover = book.cover_path?.takeIf { File(it).isFile }
+                val existingCover = assets.selectAssetManifest(cover.sha256).executeAsOneOrNull()
+                if (localCover != null) {
+                    if (existingCover == null) {
+                        assets.insertAssetManifest(
+                            sha256 = cover.sha256,
+                            contentType = "BOOK_COVER",
+                            byteSize = cover.byteSize,
+                            mimeType = cover.mimeType,
+                            localUri = localCover,
+                            remoteAvailable = false,
+                            state = "PENDING_UPLOAD",
+                            updatedAt = now,
+                        )
+                    }
+                    continue
+                }
+                if (existingCover?.state == "PENDING_UPLOAD") continue
+                val sharedCover = existingCover?.takeIf { it.state == "AVAILABLE" }
+                    ?.local_uri?.takeIf { File(it).isFile }
+                if (sharedCover != null) {
+                    local_booksQueries.publishCoverPath(
+                        coverPath = sharedCover,
+                        bookId = book.book_id,
+                        coverAssetSha256 = cover.sha256,
+                        coverAssetByteSize = cover.byteSize,
+                        coverAssetMimeType = cover.mimeType,
+                    )
+                    continue
+                }
+                if (existingCover == null || existingCover.state == "AVAILABLE") {
+                    assets.insertAssetManifest(
+                        sha256 = cover.sha256,
+                        contentType = "BOOK_COVER",
+                        byteSize = cover.byteSize,
+                        mimeType = cover.mimeType,
+                        localUri = null,
+                        remoteAvailable = true,
+                        state = "PENDING_DOWNLOAD",
+                        updatedAt = now,
+                    )
+                }
+                val links = assets.selectEntityAssets(book.book_id).executeAsList()
+                if (links.none { it.role == "COVER" && it.sha256 == cover.sha256 }) {
+                    assets.upsertIdentity(
+                        entityId = book.book_id,
+                        contentType = book.content_type,
+                        localReference = book.book_id,
+                        createdAt = book.imported_at,
+                        updatedAt = book.updated_at,
+                    )
+                    assets.deleteEntityAssetsByRole(book.book_id, "COVER")
+                    assets.linkEntityAsset(book.book_id, cover.sha256, "COVER", "", 0)
+                }
+            }
+        }
     }
 
     suspend fun drainPendingUploads(
@@ -144,7 +246,7 @@ class BookAssetCoordinator(
             for (row in pending) {
                 val extension = row.mime_type.coverFileExtensionOrNull()
                 if (extension == null || row.byte_size !in 1..BookCoverAssetInspector.MAX_COVER_ASSET_BYTES) {
-                    markCoverFailure(row, nowEpochMillis)
+                    updateCoverDownloadState(row, nowEpochMillis, "ERROR")
                     blocked += 1
                     continue
                 }
@@ -180,11 +282,16 @@ class BookAssetCoordinator(
                     }
                     succeeded += 1
                 } catch (failure: CoreAssetTransferException) {
+                    if (failure.failure == CoreAssetFailure.REMOTE_NOT_FOUND) {
+                        updateCoverDownloadState(row, nowEpochMillis, "PENDING_DOWNLOAD")
+                        retry += 1
+                        continue
+                    }
                     if (failure.failure.isTransient()) {
                         retry += 1
                         break
                     }
-                    markCoverFailure(row, nowEpochMillis)
+                    updateCoverDownloadState(row, nowEpochMillis, "ERROR")
                     blocked += 1
                 }
             }
@@ -216,33 +323,41 @@ class BookAssetCoordinator(
             )
             for (row in pending) {
                 try {
-                    val result = materializer.download(
-                        assetId = CoreAssetId.parse(row.sha256),
-                        expectedSize = row.byte_size,
-                        scopeId = BOOK_SCOPE,
-                        session = assetSession,
-                        destination = File(row.private_path),
-                    )
-                    database.await {
-                        aethon_syncQueries.updateAssetDownloadState(
-                            localUri = result.file.absolutePath,
-                            state = "AVAILABLE",
-                            updatedAt = nowEpochMillis,
-                            sha256 = row.sha256,
-                            contentType = row.content_type,
-                            byteSize = row.byte_size,
-                            mimeType = row.mime_type,
-                        )
+                    publicationDownloadMutex.withLock {
+                        val destination = File(row.private_path)
+                        val publishedFile = materializer.download(
+                            assetId = CoreAssetId.parse(row.sha256),
+                            expectedSize = row.byte_size,
+                            scopeId = BOOK_SCOPE,
+                            session = assetSession,
+                            destination = destination,
+                        ).file
+                        database.await {
+                            aethon_syncQueries.updateAssetDownloadState(
+                                localUri = publishedFile.absolutePath,
+                                state = "AVAILABLE",
+                                updatedAt = nowEpochMillis,
+                                sha256 = row.sha256,
+                                contentType = row.content_type,
+                                byteSize = row.byte_size,
+                                mimeType = row.mime_type,
+                            )
+                        }
                     }
                     succeeded += 1
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: CoreAssetTransferException) {
+                    if (failure.failure == CoreAssetFailure.REMOTE_NOT_FOUND) {
+                        updatePublicationDownloadState(row, nowEpochMillis, "PENDING_DOWNLOAD")
+                        retry += 1
+                        continue
+                    }
                     if (failure.failure.isTransient()) {
                         retry += 1
                         break
                     }
-                    markPublicationFailure(row, nowEpochMillis)
+                    updatePublicationDownloadState(row, nowEpochMillis, "ERROR")
                     blocked += 1
                 }
             }
@@ -252,44 +367,46 @@ class BookAssetCoordinator(
 
     suspend fun ensurePublicationAvailable(bookId: String): File {
         require(bookId.isNotBlank())
-        val book = database.await { local_booksQueries.findById(bookId).executeAsOneOrNull() }
-            ?: error("Unknown local book")
-        val destination = File(book.private_path)
-        if (destination.isFile) return destination
+        return publicationDownloadMutex.withLock {
+            val book = database.await { local_booksQueries.findById(bookId).executeAsOneOrNull() }
+                ?: error("Unknown local book")
+            val destination = File(book.private_path)
+            if (destination.isFile) return@withLock destination
 
-        val manifest = database.await { aethon_syncQueries.selectAssetManifest(book.sha256).executeAsOneOrNull() }
-            ?: error("The synchronized book has no asset manifest")
-        check(manifest.remote_available) { "The book file has not reached Epigraph Core yet" }
-        val credential = credentials.load() ?: error("Pair this device before downloading the book")
-        credential.use { session ->
-            check(BOOK_SCOPE in session.scopes) { "The paired session cannot access Books" }
-            val endpoint = endpoints.resolve(session)
-            val transport = transports.create(session, endpoint.origin)
-            val materializer = CoreAssetFileMaterializer(transport.assets, maxAssetBytes)
-            val result = session.withAccessTokenString { token ->
-                materializer.download(
-                    assetId = CoreAssetId.parse(manifest.sha256),
-                    expectedSize = manifest.byte_size,
-                    scopeId = BOOK_SCOPE,
-                    session = CoreAssetSession(
-                        bearerToken = token,
-                        clientVersion = BuildConfig.VERSION_NAME,
-                        protocolVersion = assetProtocolVersion(session),
-                    ),
-                    destination = destination,
+            val manifest = database.await { aethon_syncQueries.selectAssetManifest(book.sha256).executeAsOneOrNull() }
+                ?: error("The synchronized book has no asset manifest")
+            check(manifest.remote_available) { "The book file has not reached Epigraph Core yet" }
+            val credential = credentials.load() ?: error("Pair this device before downloading the book")
+            credential.use { session ->
+                check(BOOK_SCOPE in session.scopes) { "The paired session cannot access Books" }
+                val endpoint = endpoints.resolve(session)
+                val transport = transports.create(session, endpoint.origin)
+                val materializer = CoreAssetFileMaterializer(transport.assets, maxAssetBytes)
+                val result = session.withAccessTokenString { token ->
+                    materializer.download(
+                        assetId = CoreAssetId.parse(manifest.sha256),
+                        expectedSize = manifest.byte_size,
+                        scopeId = BOOK_SCOPE,
+                        session = CoreAssetSession(
+                            bearerToken = token,
+                            clientVersion = BuildConfig.VERSION_NAME,
+                            protocolVersion = assetProtocolVersion(session),
+                        ),
+                        destination = destination,
+                    )
+                }
+                updateState(
+                    sha256 = manifest.sha256,
+                    contentType = manifest.content_type,
+                    byteSize = manifest.byte_size,
+                    mimeType = manifest.mime_type,
+                    localUri = result.file.absolutePath,
+                    remoteAvailable = true,
+                    state = "AVAILABLE",
+                    nowEpochMillis = System.currentTimeMillis(),
                 )
+                result.file
             }
-            updateState(
-                sha256 = manifest.sha256,
-                contentType = manifest.content_type,
-                byteSize = manifest.byte_size,
-                mimeType = manifest.mime_type,
-                localUri = result.file.absolutePath,
-                remoteAvailable = true,
-                state = "AVAILABLE",
-                nowEpochMillis = System.currentTimeMillis(),
-            )
-            return result.file
         }
     }
 
@@ -323,14 +440,15 @@ class BookAssetCoordinator(
             if (v4?.initial_sync_completed == 1L) 4 else EpigraphCoreWireProtocol.CURRENT_VERSION
         }
 
-    private suspend fun markCoverFailure(
+    private suspend fun updateCoverDownloadState(
         row: tachiyomi.data.SelectPendingBookCoverDownloads,
         nowEpochMillis: Long,
+        state: String,
     ) {
         database.await {
             aethon_syncQueries.updateAssetDownloadState(
                 localUri = null,
-                state = "ERROR",
+                state = state,
                 updatedAt = nowEpochMillis,
                 sha256 = row.sha256,
                 contentType = row.content_type,
@@ -340,14 +458,15 @@ class BookAssetCoordinator(
         }
     }
 
-    private suspend fun markPublicationFailure(
+    private suspend fun updatePublicationDownloadState(
         row: tachiyomi.data.SelectPendingBookPublicationDownloads,
         nowEpochMillis: Long,
+        state: String,
     ) {
         database.await {
             aethon_syncQueries.updateAssetDownloadState(
                 localUri = null,
-                state = "ERROR",
+                state = state,
                 updatedAt = nowEpochMillis,
                 sha256 = row.sha256,
                 contentType = row.content_type,
