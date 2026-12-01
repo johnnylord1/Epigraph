@@ -418,7 +418,7 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-async fn sha256_file_async(path: PathBuf) -> Result<String, String> {
+pub(crate) async fn sha256_file_async(path: PathBuf) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || sha256_file(&path))
         .await
         .map_err(|error| error.to_string())?
@@ -779,147 +779,43 @@ pub(crate) async fn upload_book_entry_assets_to_core(
         scope_id: BOOKS_ASSET_SCOPE_ID.to_string(),
     };
     let sha256 = validate_asset_sha256(sha256)?;
-    if remote_asset_size(&endpoint, &sha256).await?.is_none() {
-        let path = value_string_field(entry, "assetPath")
-            .filter(|path| !path.trim().is_empty())
-            .ok_or_else(|| format!("Book {sha256} has no local file to upload."))?;
-        upload_book_asset(&endpoint, Path::new(&path), &sha256).await?;
+    let mut errors = Vec::new();
+    match remote_asset_size(&endpoint, &sha256).await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            let result = match value_string_field(entry, "assetPath")
+                .filter(|path| !path.trim().is_empty())
+            {
+                Some(path) => upload_book_asset(&endpoint, Path::new(&path), &sha256).await,
+                None => Err(format!("Book {sha256} has no local file to upload.")),
+            };
+            if let Err(error) = result {
+                errors.push(format!("Book file upload failed: {error}"));
+            }
+        }
+        Err(error) => errors.push(format!("Book file availability check failed: {error}")),
     }
     let cover_path = value_string_field(entry, "coverPath").filter(|path| !path.trim().is_empty());
     if let (Some(cover), Some(cover_path)) = (cover_asset_metadata(entry), cover_path) {
-        if remote_asset_size(&endpoint, &cover.sha256).await?.is_none() {
-            // `upload_book_asset` re-hashes the file, so a cover that changed since its metadata
-            // was recorded is refused rather than published under the wrong fingerprint.
-            upload_book_asset(&endpoint, Path::new(&cover_path), &cover.sha256).await?;
+        match remote_asset_size(&endpoint, &cover.sha256).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                // `upload_book_asset` re-hashes the file, so a cover that changed since its metadata
+                // was recorded is refused rather than published under the wrong fingerprint.
+                if let Err(error) =
+                    upload_book_asset(&endpoint, Path::new(&cover_path), &cover.sha256).await
+                {
+                    errors.push(format!("Book cover upload failed: {error}"));
+                }
+            }
+            Err(error) => errors.push(format!("Book cover availability check failed: {error}")),
         }
     }
-    Ok(())
-}
-
-/// Downloads missing book files and covers into the Desktop managed library. The caller applies
-/// returned paths under the per-library lock, so asset I/O never delays V4 record application.
-pub(crate) async fn download_book_entry_assets_to_desktop(
-    client: &reqwest::Client,
-    origin: &str,
-    access_token: &str,
-    sha256: &str,
-    entry: &Value,
-) -> Result<Value, String> {
-    let endpoint = BookAssetEndpoint {
-        client: client.clone(),
-        origin: origin.trim_end_matches('/').to_string(),
-        access_token: access_token.to_string(),
-        scope_id: BOOKS_ASSET_SCOPE_ID.to_string(),
-    };
-    let sha256 = validate_asset_sha256(sha256)?;
-    let mut patch = serde_json::Map::new();
-    let subtype = value_string_field(entry, "subtype")
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let (folder, ext) = match subtype.as_str() {
-        "epub" => ("epubs", "epub"),
-        "pdf" => ("pdfs", "pdf"),
-        _ => return Err("Unsupported synced book format.".to_string()),
-    };
-    if value_string_field(entry, "assetPath").is_none_or(|path| !Path::new(&path).is_file()) {
-        let expected_size = value_i64_field(entry, "byteSize")
-            .and_then(|size| u64::try_from(size).ok())
-            .ok_or_else(|| "Synced book omitted its byte size.".to_string())?;
-        let path = crate::books_data_dir()
-            .join(folder)
-            .join(format!("{sha256}.{ext}"));
-        let bytes = download_verified_book_asset(&endpoint, &sha256, expected_size).await?;
-        fs::create_dir_all(path.parent().expect("managed book path has parent"))
-            .map_err(|error| error.to_string())?;
-        crate::write_book_bytes_atomic(&path, &bytes)?;
-        patch.insert(
-            "assetPath".into(),
-            Value::String(path.to_string_lossy().into_owned()),
-        );
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join(" "))
     }
-    if value_string_field(entry, "coverPath").is_none_or(|path| !Path::new(&path).is_file()) {
-        if let Some(cover) = cover_asset_metadata(entry) {
-            let ext = match cover.mime_type {
-                "image/jpeg" => "jpg",
-                "image/png" => "png",
-                "image/webp" => "webp",
-                _ => unreachable!(),
-            };
-            let path = crate::books_data_dir()
-                .join("covers")
-                .join(format!("{}.{}", cover.sha256, ext));
-            let bytes =
-                download_verified_book_asset(&endpoint, &cover.sha256, cover.byte_size as u64)
-                    .await?;
-            fs::create_dir_all(path.parent().expect("managed cover path has parent"))
-                .map_err(|error| error.to_string())?;
-            crate::write_book_bytes_atomic(&path, &bytes)?;
-            patch.insert(
-                "coverPath".into(),
-                Value::String(path.to_string_lossy().into_owned()),
-            );
-        }
-    }
-    Ok(Value::Object(patch))
-}
-
-async fn download_verified_book_asset(
-    endpoint: &BookAssetEndpoint,
-    sha256: &str,
-    expected_size: u64,
-) -> Result<Vec<u8>, String> {
-    match remote_asset_size(endpoint, sha256).await? {
-        Some(size) if size == expected_size => {}
-        Some(size) => {
-            return Err(format!(
-                "Core book asset size mismatch: expected {expected_size}, found {size}."
-            ))
-        }
-        None => return Err(format!("Core does not have book asset {sha256}.")),
-    }
-    let response =
-        authenticated_asset_request(endpoint.client.get(endpoint.asset_url(sha256)), endpoint)
-            .send()
-            .await
-            .map_err(transport_error_message)?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(response_error_message(status, &body, "Book asset download"));
-    }
-    let declared_sha = response
-        .headers()
-        .get(ASSET_SHA256_HEADER)
-        .or_else(|| response.headers().get(LEGACY_ASSET_SHA256_HEADER))
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-    let declared_size = response
-        .headers()
-        .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok());
-    if !declared_sha.eq_ignore_ascii_case(sha256) || declared_size != Some(expected_size) {
-        return Err("Core returned mismatched book asset metadata.".to_string());
-    }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(transport_error_message)?
-        .to_vec();
-    validate_downloaded_asset_bytes(&bytes, sha256, expected_size)?;
-    Ok(bytes)
-}
-
-fn validate_downloaded_asset_bytes(
-    bytes: &[u8],
-    sha256: &str,
-    expected_size: u64,
-) -> Result<(), String> {
-    if bytes.len() as u64 != expected_size || format!("{:x}", sha2::Sha256::digest(bytes)) != sha256
-    {
-        return Err("Downloaded book asset failed size or SHA-256 validation.".to_string());
-    }
-    Ok(())
 }
 
 /// Records the fingerprint of the book's local cover file in `entry`, so the cover can be
@@ -3596,21 +3492,6 @@ fn value_string_array_field(value: &Value, field: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use sha2::Digest;
-
-    #[test]
-    fn downloaded_book_asset_must_match_sha256_and_declared_size() {
-        let bytes = b"offline book";
-        let sha = format!("{:x}", sha2::Sha256::digest(bytes));
-        assert!(super::validate_downloaded_asset_bytes(bytes, &sha, bytes.len() as u64).is_ok());
-        assert!(
-            super::validate_downloaded_asset_bytes(bytes, &sha, (bytes.len() + 1) as u64).is_err()
-        );
-        assert!(
-            super::validate_downloaded_asset_bytes(bytes, &"0".repeat(64), bytes.len() as u64)
-                .is_err()
-        );
-    }
 
     /// A Core asset store that answers HEAD/PUT `/v1/assets/{sha}` for one scope.
     async fn spawn_asset_store() -> (
@@ -3740,6 +3621,48 @@ mod tests {
                 .unwrap_err();
         assert!(error.contains("changed before upload"), "{error}");
         assert!(!store.lock().unwrap().contains_key(&changed_sha));
+    }
+
+    #[tokio::test]
+    async fn v4_book_upload_attempts_cover_when_local_book_file_is_missing() {
+        use super::*;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cover_path = dir.path().join("cover.png");
+        let cover_bytes = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
+        std::fs::write(&cover_path, cover_bytes).unwrap();
+        let missing_book_sha = "e".repeat(64);
+        let mut entry = json!({
+            "id": "b1", "assetFingerprint": missing_book_sha, "subtype": "epub",
+            "assetPath": dir.path().join("missing.epub").to_string_lossy(),
+            "coverPath": cover_path.to_string_lossy(),
+        });
+        assert!(refresh_local_book_cover_metadata(&mut entry).await.unwrap());
+        let cover_sha = entry["coverAssetSha256"].as_str().unwrap().to_string();
+        let (origin, store, log) = spawn_asset_store().await;
+
+        let error = upload_book_entry_assets_to_core(
+            &reqwest::Client::new(),
+            &origin,
+            "token-1",
+            &missing_book_sha,
+            &entry,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            error.contains("unavailable") || error.contains("no local file"),
+            "{error}"
+        );
+        assert_eq!(store.lock().unwrap().get(&cover_sha).unwrap(), &cover_bytes);
+        let requests = log.lock().unwrap();
+        assert!(requests
+            .iter()
+            .any(|line| line == &format!("HEAD {missing_book_sha}")));
+        assert!(requests
+            .iter()
+            .any(|line| line == &format!("PUT {cover_sha}")));
     }
 
     #[test]

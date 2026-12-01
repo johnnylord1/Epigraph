@@ -5082,6 +5082,15 @@ pub(crate) fn novel_library_state_path_for_target(
     Ok(novels_dir.join("library-state.json"))
 }
 
+pub(crate) fn novel_library_state_path_for_profile(profile_id: Option<&str>) -> Result<PathBuf, String> {
+    let profile_key = local_server_profile_key_from_id(profile_id)
+        .unwrap_or_else(|| "main".to_string());
+    let root_dir = local_server_root_for_profile_key(&profile_key);
+    let novels_dir = root_dir.join("novels");
+    std::fs::create_dir_all(&novels_dir).map_err(|error| error.to_string())?;
+    Ok(novels_dir.join("library-state.json"))
+}
+
 fn novels_storage_root_path_for_target(
     launch_target: &LaunchTargetInfo,
     profile_id: Option<&str>,
@@ -5483,6 +5492,11 @@ fn write_novel_library_state(
     let location = library_sqlite::database_path(&path)
         .to_string_lossy()
         .into_owned();
+    let shared_book_scope_is_local = !is_remote_novel_scope(
+        &launch_target,
+        profile_id.as_deref(),
+        server_url.as_deref(),
+    );
     let location =
         crate::v4_desktop_sync::with_library_state_lock(profile_id.as_deref(), "novels", || {
             let previous_contents = library_sqlite::load(&path)?;
@@ -5503,6 +5517,8 @@ fn write_novel_library_state(
             );
             if publish_to_v4 {
                 crate::v4_desktop_sync::enqueue_novels_diff(
+                    &app,
+                    shared_book_scope_is_local,
                     profile_id.as_deref(),
                     previous_contents.as_deref(),
                     &contents,

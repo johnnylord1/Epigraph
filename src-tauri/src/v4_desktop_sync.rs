@@ -9,15 +9,18 @@
 //!    (including real delete tombstones when an item is removed on Desktop).
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::{mpsc, Mutex, Semaphore};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::{mpsc, Mutex};
 
 use crate::library_sqlite;
 use crate::syncd::db::now_ms;
@@ -30,21 +33,25 @@ use crate::syncd::v4::desktop_extensions::{
     export_desktop_novel_plugin_settings_to_v4,
 };
 use crate::syncd::v4::desktop_library::{
-    apply_v4_records_to_desktop_books, apply_v4_records_to_desktop_novels,
-    export_desktop_books_to_v4, export_desktop_novels_to_v4,
+    apply_v4_novel_categories_to_desktop_books, apply_v4_records_to_desktop_books,
+    apply_v4_records_to_desktop_novels, export_desktop_books_to_v4,
+    export_desktop_novel_category_items, export_desktop_novels_to_v4,
+    remove_deleted_v4_novel_category_assignments,
+    remove_desktop_deleted_novel_category_assignments,
 };
 use crate::syncd::v4::hlc::{canonical_work_key, Hlc};
 use crate::syncd_desktop::desktop_state_dir;
 use crate::syncd_replication::{
-    apply_v4_novel_dependency_records, download_book_entry_assets_to_desktop,
-    note_v4_novel_dependency_deletes,
+    apply_v4_novel_dependency_records, note_v4_novel_dependency_deletes,
 };
 use crate::{
-    book_library_state_path_for_profile, novel_library_state_path_for_target,
-    novel_plugin_settings_path_for_target, novel_repository_state_path_for_target, LaunchTarget,
+    book_library_state_path_for_profile, novel_library_state_path_for_profile,
+    novel_library_state_path_for_target, novel_plugin_settings_path_for_target,
+    novel_repository_state_path_for_target, LaunchTarget,
 };
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(3);
+const MAX_SYNCED_BOOK_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const V4_EVENT_LIBRARY_UPDATED: &str = "epigraph:v4-library-updated";
 
 #[derive(Clone)]
@@ -75,10 +82,202 @@ static PROFILE_DEVICES: OnceLock<StdMutex<HashMap<String, String>>> = OnceLock::
 static PROFILE_HLCS: OnceLock<StdMutex<HashMap<String, (i64, i64)>>> = OnceLock::new();
 static PUBLISH_QUEUES: OnceLock<StdMutex<HashMap<String, mpsc::UnboundedSender<PublishBatch>>>> =
     OnceLock::new();
-static BOOK_ASSET_DOWNLOADS_RUNNING: OnceLock<StdMutex<HashSet<String>>> = OnceLock::new();
-static BOOK_ASSET_DOWNLOAD_ATTEMPTS: OnceLock<StdMutex<HashMap<String, (u32, Instant)>>> =
+static BOOK_ASSET_RETRIES: OnceLock<StdMutex<HashMap<String, (u32, Instant)>>> = OnceLock::new();
+static BOOK_ASSET_VERIFIED: OnceLock<StdMutex<HashMap<String, String>>> = OnceLock::new();
+static BOOK_ASSET_DOWNLOADS: OnceLock<StdMutex<HashMap<String, BookAssetDownloadTask>>> =
     OnceLock::new();
-static BOOK_ASSET_DOWNLOAD_LANE: OnceLock<Arc<Semaphore>> = OnceLock::new();
+static BOOK_ASSET_UPLOAD_QUEUE: OnceLock<StdMutex<BookAssetUploadQueue>> = OnceLock::new();
+static BOOK_ASSET_TRANSFER_CANCELLATIONS: OnceLock<
+    StdMutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+> = OnceLock::new();
+static BOOK_ASSET_DOWNLOAD_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Copy)]
+struct BookAssetDownloadTask {
+    generation: u64,
+    pending: bool,
+}
+
+#[derive(Default)]
+struct BookAssetUploadQueue {
+    pending_by_profile: HashMap<String, HashSet<String>>,
+    running_profiles: HashSet<String>,
+}
+
+impl BookAssetUploadQueue {
+    fn enqueue(&mut self, profile_id: &str, asset_shas: HashSet<String>) -> bool {
+        self.pending_by_profile
+            .entry(profile_id.to_owned())
+            .or_default()
+            .extend(asset_shas);
+        self.running_profiles.insert(profile_id.to_owned())
+    }
+
+    fn take_pending(&mut self, profile_id: &str) -> Option<HashSet<String>> {
+        match self.pending_by_profile.remove(profile_id) {
+            Some(pending) if !pending.is_empty() => Some(pending),
+            _ => {
+                self.running_profiles.remove(profile_id);
+                None
+            }
+        }
+    }
+
+    fn cancel(&mut self, profile_id: &str) {
+        self.pending_by_profile.remove(profile_id);
+        self.running_profiles.remove(profile_id);
+    }
+}
+
+fn reset_profile_asset_transfers(profile_id: &str) {
+    let (sender, _) = tokio::sync::watch::channel(false);
+    BOOK_ASSET_TRANSFER_CANCELLATIONS
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(profile_id.to_owned(), sender);
+}
+
+fn profile_asset_transfer_cancellation_receiver(
+    profile_id: &str,
+) -> tokio::sync::watch::Receiver<bool> {
+    let mut cancellations = BOOK_ASSET_TRANSFER_CANCELLATIONS
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    cancellations
+        .entry(profile_id.to_owned())
+        .or_insert_with(|| tokio::sync::watch::channel(false).0)
+        .subscribe()
+}
+
+fn cancel_profile_asset_transfers(profile_id: &str) {
+    if let Some(cancellation) = BOOK_ASSET_TRANSFER_CANCELLATIONS
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(profile_id)
+    {
+        cancellation.send_replace(true);
+    }
+    if let Some(queue) = BOOK_ASSET_UPLOAD_QUEUE.get() {
+        queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .cancel(profile_id);
+    }
+    if let Some(downloads) = BOOK_ASSET_DOWNLOADS.get() {
+        downloads
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(profile_id);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BookAssetKind {
+    File,
+    Cover,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RemoteBookAssetLane {
+    kind: BookAssetKind,
+    sha256: String,
+    byte_size: u64,
+    mime_type: String,
+    extension: &'static str,
+    local_path_field: &'static str,
+}
+
+fn remote_book_asset_lanes(book: &Value) -> Vec<RemoteBookAssetLane> {
+    let mut lanes = Vec::new();
+    if let (Some(sha256), Some(subtype), Some(byte_size)) = (
+        book_sha(book),
+        book.get("subtype").and_then(Value::as_str),
+        book.get("byteSize")
+            .and_then(Value::as_i64)
+            .and_then(|size| u64::try_from(size).ok()),
+    ) {
+        let (mime_type, extension) = match subtype.to_ascii_lowercase().as_str() {
+            "epub" => ("application/epub+zip", "epub"),
+            "pdf" => ("application/pdf", "pdf"),
+            _ => ("", ""),
+        };
+        if !mime_type.is_empty() && byte_size > 0 && byte_size <= MAX_SYNCED_BOOK_ASSET_BYTES {
+            lanes.push(RemoteBookAssetLane {
+                kind: BookAssetKind::File,
+                sha256,
+                byte_size,
+                mime_type: mime_type.to_owned(),
+                extension,
+                local_path_field: "assetPath",
+            });
+        }
+    }
+    if let (Some(sha256), Some(byte_size), Some(mime_type)) = (
+        book.get("coverAssetSha256")
+            .and_then(Value::as_str)
+            .filter(|sha| is_valid_sha256(sha)),
+        book.get("coverAssetByteSize")
+            .and_then(Value::as_i64)
+            .and_then(|size| u64::try_from(size).ok()),
+        book.get("coverAssetMimeType").and_then(Value::as_str),
+    ) {
+        let extension = match mime_type {
+            "image/png" => "png",
+            "image/webp" => "webp",
+            "image/jpeg" => "jpg",
+            _ => "",
+        };
+        if !extension.is_empty() && byte_size > 0 && byte_size <= 8 * 1024 * 1024 {
+            lanes.push(RemoteBookAssetLane {
+                kind: BookAssetKind::Cover,
+                sha256: sha256.to_ascii_lowercase(),
+                byte_size,
+                mime_type: mime_type.to_owned(),
+                extension,
+                local_path_field: "coverPath",
+            });
+        }
+    }
+    lanes
+}
+
+fn is_valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn remote_asset_content_type_matches(expected: &str, received: Option<&str>) -> bool {
+    received
+        .map(|value| value.split(';').next().unwrap_or_default().trim())
+        .is_none_or(|value| value == expected || value == "application/octet-stream")
+}
+
+fn book_asset_retry_delay(failures: u32) -> Duration {
+    let exponent = failures.min(6);
+    Duration::from_secs((5_u64 << exponent).min(300))
+}
+
+fn synced_book_asset_candidates(doc: &Value) -> Vec<(String, Value, RemoteBookAssetLane)> {
+    let mut candidates = Vec::new();
+    for book in doc
+        .get("books")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(book_sha) = book_sha(book) else {
+            continue;
+        };
+        candidates.extend(
+            remote_book_asset_lanes(book)
+                .into_iter()
+                .map(|lane| (book_sha.clone(), book.clone(), lane)),
+        );
+    }
+    candidates
+}
 
 struct PublishBatch {
     profile_id: String,
@@ -88,198 +287,6 @@ struct PublishBatch {
 
 fn registry() -> &'static Arc<Mutex<V4DesktopRegistry>> {
     REGISTRY.get_or_init(|| Arc::new(Mutex::new(V4DesktopRegistry::default())))
-}
-
-fn schedule_book_asset_downloads(app: AppHandle, profile_id: String) {
-    let running = BOOK_ASSET_DOWNLOADS_RUNNING.get_or_init(|| StdMutex::new(HashSet::new()));
-    if !running
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(profile_id.clone())
-    {
-        return;
-    }
-    tauri::async_runtime::spawn(async move {
-        while let Some(delay) = download_missing_book_assets(app.clone(), profile_id.clone()).await
-        {
-            tokio::time::sleep(delay).await;
-        }
-        if let Some(running) = BOOK_ASSET_DOWNLOADS_RUNNING.get() {
-            running
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(&profile_id);
-        }
-    });
-}
-
-async fn download_missing_book_assets(app: AppHandle, profile_id: String) -> Option<Duration> {
-    let conn = registry()
-        .lock()
-        .await
-        .connections
-        .get(&profile_id)
-        .cloned();
-    let Some(conn) = conn else { return None };
-    let client = match build_local_v4_client() {
-        Ok(client) => client,
-        Err(error) => {
-            tracing::warn!(profile = %profile_id, error = %error, "V4 book asset download lane unavailable");
-            return None;
-        }
-    };
-    let path = match book_library_state_path_for_profile(Some(&profile_id)) {
-        Ok(path) => path,
-        Err(error) => {
-            tracing::warn!(profile = %profile_id, error = %error, "V4 book asset download library unavailable");
-            return None;
-        }
-    };
-    let doc = match library_sqlite::load(&path) {
-        Ok(Some(raw)) => serde_json::from_str::<Value>(&raw).unwrap_or_else(|_| json!({})),
-        Ok(None) => return None,
-        Err(error) => {
-            tracing::warn!(profile = %profile_id, error = %error, "V4 book asset download library unreadable");
-            return None;
-        }
-    };
-    let mut retry_delay: Option<Duration> = None;
-    for book in doc
-        .get("books")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let Some(sha) = book_sha(book) else { continue };
-        let file_missing = book
-            .get("assetPath")
-            .and_then(Value::as_str)
-            .is_none_or(|path| !std::path::Path::new(path).is_file());
-        let cover_missing = book
-            .get("coverPath")
-            .and_then(Value::as_str)
-            .is_none_or(|path| !std::path::Path::new(path).is_file());
-        let cover_expected = book
-            .get("hasCover")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-            || book
-                .get("coverAssetSha256")
-                .and_then(Value::as_str)
-                .is_some_and(|value| !value.trim().is_empty());
-        if !file_missing && (!cover_missing || !cover_expected) {
-            continue;
-        }
-        let retry_key = format!("{profile_id}:{sha}");
-        let attempts = BOOK_ASSET_DOWNLOAD_ATTEMPTS.get_or_init(|| StdMutex::new(HashMap::new()));
-        {
-            let attempts = attempts.lock().unwrap_or_else(|error| error.into_inner());
-            if let Some((count, at)) = attempts.get(&retry_key) {
-                let wait = Duration::from_secs(
-                    (60_u64.saturating_mul(2_u64.saturating_pow(count.saturating_sub(1))))
-                        .min(1800),
-                );
-                if at.elapsed() < wait {
-                    continue;
-                }
-            }
-        }
-        let lane = BOOK_ASSET_DOWNLOAD_LANE
-            .get_or_init(|| Arc::new(Semaphore::new(2)))
-            .clone();
-        let Ok(_permit) = lane.acquire_owned().await else {
-            return retry_delay;
-        };
-        match download_book_entry_assets_to_desktop(
-            &client,
-            &conn.base_url,
-            &conn.access_token,
-            &sha,
-            book,
-        )
-        .await
-        {
-            Ok(patch) if patch.as_object().is_some_and(|object| !object.is_empty()) => {
-                let result = with_library_state_lock(Some(&profile_id), "books", || {
-                    let Some(raw) = library_sqlite::load(&path)? else {
-                        return Ok(false);
-                    };
-                    let mut latest: Value =
-                        serde_json::from_str(&raw).unwrap_or_else(|_| json!({}));
-                    let Some(entries) = latest.get_mut("books").and_then(Value::as_array_mut)
-                    else {
-                        return Ok(false);
-                    };
-                    let Some(target) = entries
-                        .iter_mut()
-                        .find(|entry| book_sha(entry).as_deref() == Some(sha.as_str()))
-                    else {
-                        return Ok(false);
-                    };
-                    let Some(target) = target.as_object_mut() else {
-                        return Ok(false);
-                    };
-                    let mut changed = false;
-                    for (key, value) in patch.as_object().into_iter().flatten() {
-                        if target
-                            .get(key)
-                            .and_then(Value::as_str)
-                            .is_none_or(|old| !std::path::Path::new(old).is_file())
-                        {
-                            target.insert(key.clone(), value.clone());
-                            changed = true;
-                        }
-                    }
-                    if changed {
-                        library_sqlite::save(
-                            &path,
-                            &serde_json::to_string(&latest).map_err(|error| error.to_string())?,
-                        )?;
-                        note_library_saved(Some(&profile_id), "books", false);
-                    }
-                    Ok(changed)
-                });
-                match result {
-                    Ok(true) => {
-                        attempts
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .remove(&retry_key);
-                        let _ = app.emit(
-                            V4_EVENT_LIBRARY_UPDATED,
-                            json!({ "profileId": profile_id, "domain": "books" }),
-                        );
-                    }
-                    Ok(false) => {}
-                    Err(error) => {
-                        tracing::warn!(profile = %profile_id, book = %sha, error = %error, "V4 book asset path update failed");
-                        retry_delay = Some(Duration::from_secs(60));
-                    }
-                }
-            }
-            Ok(_) => {
-                attempts
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .remove(&retry_key);
-            }
-            Err(error) => {
-                let mut attempts = attempts.lock().unwrap_or_else(|error| error.into_inner());
-                let count = attempts
-                    .get(&retry_key)
-                    .map(|(count, _)| count.saturating_add(1))
-                    .unwrap_or(1);
-                attempts.insert(retry_key, (count, Instant::now()));
-                let seconds = (60_u64
-                    .saturating_mul(2_u64.saturating_pow(count.saturating_sub(1))))
-                .min(1800);
-                let delay = Duration::from_secs(seconds);
-                retry_delay = Some(retry_delay.map_or(delay, |current| current.min(delay)));
-                tracing::warn!(profile = %profile_id, book = %sha, error = %error, "V4 book asset download failed");
-            }
-        }
-    }
-    retry_delay
 }
 
 fn cursor_lock() -> &'static Mutex<()> {
@@ -347,6 +354,14 @@ const DOC_NOVELS: &str = "novels";
 const DOC_NOVEL_EXTENSIONS: &str = "novel_extensions";
 const DOC_NOVEL_PLUGIN_SETTINGS: &str = "novel_plugin_settings";
 
+fn paired_library_domain(domain: &str) -> Option<&'static str> {
+    match domain {
+        DOC_BOOKS => Some(DOC_NOVELS),
+        DOC_NOVELS => Some(DOC_BOOKS),
+        _ => None,
+    }
+}
+
 fn export_document_to_v4(
     document: &str,
     doc: &Value,
@@ -364,12 +379,81 @@ fn export_document_to_v4(
     }
 }
 
+fn prune_local_novel_category_assignments(
+    books_doc: &mut Value,
+    previous_novels: &Value,
+    next_novels: &Value,
+    shared_book_scope_is_local: bool,
+) -> bool {
+    shared_book_scope_is_local
+        && remove_desktop_deleted_novel_category_assignments(
+            books_doc,
+            previous_novels,
+            next_novels,
+        )
+}
+
 fn enqueue_stamped_diff(
+    app: Option<&AppHandle>,
+    shared_book_scope_is_local: bool,
     profile_id: &str,
     domain: &'static str,
     previous_contents: Option<&str>,
     next_contents: &str,
 ) -> Result<(), String> {
+    let previous_doc = previous_contents.and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+    let next_doc: Value = serde_json::from_str(next_contents).map_err(|error| error.to_string())?;
+    let paired_doc = paired_library_domain(domain)
+        .and_then(|paired_domain| match paired_domain {
+            DOC_BOOKS if domain != DOC_NOVELS || shared_book_scope_is_local => {
+                book_library_state_path_for_profile(Some(profile_id)).ok()
+            }
+            DOC_BOOKS => None,
+            DOC_NOVELS => novel_library_state_path_for_profile(Some(profile_id)).ok(),
+            _ => None,
+        })
+        .and_then(|path| library_sqlite::load(&path).ok().flatten())
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    // Local category cleanup must also run when no V4 device is currently registered.
+    if domain == DOC_NOVELS && shared_book_scope_is_local {
+        if let Some(previous_novels) = previous_doc.as_ref() {
+            if let Some(books_doc) = paired_doc.as_ref() {
+                let mut preview = books_doc.clone();
+                if prune_local_novel_category_assignments(
+                    &mut preview,
+                    previous_novels,
+                    &next_doc,
+                    shared_book_scope_is_local,
+                ) {
+                    with_library_state_lock(Some(profile_id), DOC_BOOKS, || {
+                        let path = book_library_state_path_for_profile(Some(profile_id))?;
+                        let mut books_doc = library_sqlite::load(&path)?
+                            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                            .unwrap_or_else(|| json!({}));
+                        if prune_local_novel_category_assignments(
+                            &mut books_doc,
+                            previous_novels,
+                            &next_doc,
+                            shared_book_scope_is_local,
+                        ) {
+                            let encoded = serde_json::to_string(&books_doc)
+                                .map_err(|error| error.to_string())?;
+                            library_sqlite::save(&path, &encoded)?;
+                            note_library_saved(Some(profile_id), DOC_BOOKS, false);
+                            if let Some(app) = app {
+                                let _ = app.emit(
+                                    V4_EVENT_LIBRARY_UPDATED,
+                                    json!({ "profileId": profile_id, "domain": DOC_BOOKS }),
+                                );
+                            }
+                        }
+                        Ok(())
+                    })?;
+                }
+            }
+        }
+    }
+
     let device_id = profile_devices()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -392,12 +476,40 @@ fn enqueue_stamped_diff(
             .unwrap_or_default()
     });
     let now = now_ms();
-    let previous = previous_contents
-        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-        .map(|doc| export_document_to_v4(domain, &doc, &device_id, now))
+    let mut previous = previous_doc
+        .as_ref()
+        .map(|doc| export_document_to_v4(domain, doc, &device_id, now))
         .unwrap_or_default();
-    let next_doc: Value = serde_json::from_str(next_contents).map_err(|error| error.to_string())?;
-    let next = export_document_to_v4(domain, &next_doc, &device_id, now);
+    let mut next = export_document_to_v4(domain, &next_doc, &device_id, now);
+    if domain == DOC_BOOKS {
+        if let Some(novels_doc) = paired_doc.as_ref() {
+            if let Some(previous_books) = previous_doc.as_ref() {
+                previous.extend(export_desktop_novel_category_items(
+                    previous_books,
+                    novels_doc,
+                    &device_id,
+                    now,
+                ));
+            }
+            next.extend(export_desktop_novel_category_items(
+                &next_doc, novels_doc, &device_id, now,
+            ));
+        }
+    } else if domain == DOC_NOVELS {
+        if let Some(books_doc) = paired_doc.as_ref() {
+            if let Some(previous_novels) = previous_doc.as_ref() {
+                previous.extend(export_desktop_novel_category_items(
+                    books_doc,
+                    previous_novels,
+                    &device_id,
+                    now,
+                ));
+            }
+            next.extend(export_desktop_novel_category_items(
+                books_doc, &next_doc, &device_id, now,
+            ));
+        }
+    }
     let gate = loaded.as_ref().map(|loaded| {
         let work_type = if domain == DOC_BOOKS {
             "book.work"
@@ -445,21 +557,25 @@ fn enqueue_stamped_diff(
                         .filter(|item| item.deleted && Some(item.entity_type.as_str()) == work_type)
                         .map(|item| item.entity_key.clone())
                         .collect();
-                    if batch.domain == DOC_BOOKS {
-                        let published: HashSet<String> = batch
+                    let domain = batch.domain;
+                    let profile_id = batch.profile_id.clone();
+                    let published: HashSet<String> = if domain == DOC_BOOKS {
+                        batch
                             .items
                             .iter()
                             .filter(|item| !item.deleted && item.entity_type == "book.work")
                             .filter_map(|item| canonical_book_sha(&item.entity_key))
-                            .collect();
-                        upload_book_assets(&conn, Some(&published)).await;
-                    }
+                            .collect()
+                    } else {
+                        HashSet::new()
+                    };
                     if let Err(error) = push_v4_items(&conn, batch.items).await {
                         tracing::debug!(profile = %queue_profile, error = %error, "V4 desktop queued publish failed");
-                    } else if batch.domain == DOC_BOOKS {
-                        forget_published_books(Some(&batch.profile_id), &deleted);
-                    } else if batch.domain == DOC_NOVELS {
-                        forget_published_novels(Some(&batch.profile_id), &deleted);
+                    } else if domain == DOC_BOOKS {
+                        forget_published_books(Some(&profile_id), &deleted);
+                        schedule_book_asset_uploads(&conn, published);
+                    } else if domain == DOC_NOVELS {
+                        forget_published_novels(Some(&profile_id), &deleted);
                     }
                 }
             });
@@ -1144,11 +1260,9 @@ pub async fn is_profile_active(profile_id: Option<&str>) -> bool {
 
 /// Stops the V4 worker for a profile. Its loop exits once the connection is gone.
 pub async fn stop_local_worker(profile_id: &str) {
-    registry()
-        .lock()
-        .await
-        .connections
-        .remove(&profile_key(Some(profile_id)));
+    let profile_id = profile_key(Some(profile_id));
+    registry().lock().await.connections.remove(&profile_id);
+    cancel_profile_asset_transfers(&profile_id);
 }
 
 fn forget_published_books(profile_id: Option<&str>, hashes: &HashSet<String>) {
@@ -1390,6 +1504,9 @@ pub async fn start_local_worker(
 
     let should_spawn = {
         let mut reg = registry().lock().await;
+        if !reg.connections.contains_key(&profile_id) {
+            reset_profile_asset_transfers(&profile_id);
+        }
         reg.connections.insert(profile_id.clone(), conn);
         reg.running_workers.insert(profile_id.clone())
     };
@@ -1415,7 +1532,7 @@ pub async fn start_local_worker(
             .get(&catch_up_profile)
             .cloned();
         if let Some(conn) = conn {
-            upload_book_assets(&conn, None).await;
+            schedule_all_book_asset_uploads(&conn);
         }
     });
 
@@ -1474,6 +1591,10 @@ async fn sync_and_stream_once(
             Err(err) => return Err(err),
         }
     }
+
+    schedule_all_book_asset_uploads(conn);
+    schedule_synced_book_asset_downloads(app, client, conn);
+    seed_existing_novel_category_assignments(app, conn).await;
 
     // 2. Persistent SSE stream (`/v4/events?sinceSeq=...`).
     let url = format!("{}/v4/events?sinceSeq={cursor}", conn.base_url);
@@ -1563,6 +1684,8 @@ async fn sync_and_stream_once(
                     data_buf.push_str(data.trim_start());
                 }
             }
+            // Heartbeats also wake the asset lane so files can appear without a record change.
+            schedule_synced_book_asset_downloads(app, client, conn);
         }
         Ok(())
     }
@@ -1595,6 +1718,24 @@ async fn run_initial_desktop_merge(
                     local_items.extend(export_desktop_books_to_v4(&doc, &conn.device_id, 1));
                 }
             }
+        }
+        let local_books_doc = book_library_state_path_for_profile(Some(&conn.profile_id))
+            .ok()
+            .and_then(|path| library_sqlite::load(&path).ok().flatten())
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+        let local_novels_doc = resolve_novels_path(app, &conn.profile_id)
+            .ok()
+            .and_then(|path| library_sqlite::load(&path).ok().flatten())
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+        if let (Some(books_doc), Some(novels_doc)) =
+            (local_books_doc.as_ref(), local_novels_doc.as_ref())
+        {
+            local_items.extend(export_desktop_novel_category_items(
+                books_doc,
+                novels_doc,
+                &conn.device_id,
+                1,
+            ));
         }
         for document in [DOC_NOVEL_EXTENSIONS, DOC_NOVEL_PLUGIN_SETTINGS] {
             if let Some(doc) = resolve_novel_json_path(app, &conn.profile_id, document)
@@ -1637,6 +1778,27 @@ async fn run_initial_desktop_merge(
         }
         apply_remote_records_to_sqlite(app, &conn.profile_id, &all_records, true_initial_sync)?;
         return Ok(pinned_seq);
+    }
+}
+
+async fn seed_existing_novel_category_assignments(app: &AppHandle, conn: &ActiveV4Connection) {
+    let books_doc = book_library_state_path_for_profile(Some(&conn.profile_id))
+        .ok()
+        .and_then(|path| library_sqlite::load(&path).ok().flatten())
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    let novels_doc = resolve_novels_path(app, &conn.profile_id)
+        .ok()
+        .and_then(|path| library_sqlite::load(&path).ok().flatten())
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    let (Some(books_doc), Some(novels_doc)) = (books_doc, novels_doc) else {
+        return;
+    };
+    let items = export_desktop_novel_category_items(&books_doc, &novels_doc, &conn.device_id, 1);
+    if items.is_empty() {
+        return;
+    }
+    if let Err(error) = push_v4_items(conn, items).await {
+        tracing::debug!(profile = %conn.profile_id, error = %error, "V4 existing novel category assignments could not be seeded");
     }
 }
 
@@ -1713,6 +1875,7 @@ fn apply_remote_records_to_sqlite(
 ) -> Result<(), String> {
     let has_novels = records.iter().any(|r| r.domain == "novels");
     let has_books = records.iter().any(|r| r.domain == "books");
+    let mut safe_novel_records = records.to_vec();
 
     for record in records
         .iter()
@@ -1740,6 +1903,56 @@ fn apply_remote_records_to_sqlite(
         })?;
     }
 
+    if records.iter().any(|record| {
+        record.domain == "novels" && record.entity_type == "novel.work" && record.deleted
+    }) {
+        if let Ok(novels_path) = resolve_novels_path(app, profile_id) {
+            let novels_doc = library_sqlite::load(&novels_path)?
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .unwrap_or_else(|| json!({}));
+            let local_work_keys = novels_doc
+                .get("entries")
+                .and_then(Value::as_array)
+                .or_else(|| novels_doc.get("novels").and_then(Value::as_array))
+                .into_iter()
+                .flatten()
+                .filter_map(novel_key)
+                .collect::<HashSet<_>>();
+            let safe_records = initial_snapshot_records(
+                records,
+                "novels",
+                &local_work_keys,
+                preserve_local_work_tombstones,
+            );
+            if safe_records
+                .iter()
+                .any(|record| record.entity_type == "novel.work" && record.deleted)
+            {
+                with_library_state_lock(Some(profile_id), DOC_BOOKS, || {
+                    let books_path = book_library_state_path_for_profile(Some(profile_id))?;
+                    let mut books_doc = library_sqlite::load(&books_path)?
+                        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                        .unwrap_or_else(|| json!({}));
+                    if remove_deleted_v4_novel_category_assignments(
+                        &mut books_doc,
+                        &novels_doc,
+                        &safe_records,
+                    ) {
+                        let encoded =
+                            serde_json::to_string(&books_doc).map_err(|error| error.to_string())?;
+                        library_sqlite::save(&books_path, &encoded)?;
+                        note_library_saved(Some(profile_id), DOC_BOOKS, false);
+                        let _ = app.emit(
+                            V4_EVENT_LIBRARY_UPDATED,
+                            json!({ "profileId": profile_id, "domain": DOC_BOOKS }),
+                        );
+                    }
+                    Ok(())
+                })?;
+            }
+        }
+    }
+
     if has_novels {
         with_library_state_lock(Some(profile_id), "novels", || {
             for record in records.iter().filter(|record| record.domain == "novels") {
@@ -1763,6 +1976,7 @@ fn apply_remote_records_to_sqlite(
                     &local_work_keys,
                     preserve_local_work_tombstones,
                 );
+                safe_novel_records = safe_records.clone();
                 apply_v4_records_to_desktop_novels(&mut doc, &safe_records);
                 stamp_novel_library_scope(&mut doc, profile_id);
                 let encoded = serde_json::to_string(&doc).map_err(|err| err.to_string())?;
@@ -1820,12 +2034,426 @@ fn apply_remote_records_to_sqlite(
             }
             Ok(())
         })?;
-        // Asset transfer is deliberately detached from state apply so large EPUB/PDF files do not
-        // extend V4's fast record-sync path.
-        schedule_book_asset_downloads(app.clone(), profile_id.to_string());
+    }
+
+    if safe_novel_records.iter().any(|record| {
+        record.domain == "novels"
+            && (record.entity_type == "novel.category"
+                || record.entity_type == "novel.category_assignment")
+    }) {
+        with_library_state_lock(Some(profile_id), DOC_BOOKS, || {
+            let Some(novels_path) = resolve_novels_path(app, profile_id).ok() else {
+                return Ok(());
+            };
+            let novels_doc = library_sqlite::load(&novels_path)?
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .unwrap_or_else(|| json!({}));
+            let books_path = book_library_state_path_for_profile(Some(profile_id))?;
+            let mut books_doc = library_sqlite::load(&books_path)?
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .unwrap_or_else(|| json!({}));
+            if apply_v4_novel_categories_to_desktop_books(
+                &mut books_doc,
+                &novels_doc,
+                &safe_novel_records,
+            ) {
+                let encoded =
+                    serde_json::to_string(&books_doc).map_err(|error| error.to_string())?;
+                library_sqlite::save(&books_path, &encoded)?;
+                note_library_saved(Some(profile_id), DOC_BOOKS, false);
+                let _ = app.emit(
+                    V4_EVENT_LIBRARY_UPDATED,
+                    json!({ "profileId": profile_id, "domain": DOC_BOOKS }),
+                );
+            }
+            Ok(())
+        })?;
     }
 
     Ok(())
+}
+
+fn book_asset_retry_key(profile_id: &str, sha256: &str, kind: BookAssetKind) -> String {
+    let lane = match kind {
+        BookAssetKind::File => "file",
+        BookAssetKind::Cover => "cover",
+    };
+    format!("{}::{sha256}::{lane}", profile_key(Some(profile_id)))
+}
+
+fn book_asset_retry_allowed(key: &str) -> bool {
+    BOOK_ASSET_RETRIES
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(key)
+        .is_none_or(|(_, retry_at)| *retry_at <= Instant::now())
+}
+
+fn record_book_asset_result(key: &str, success: bool) {
+    let mut retries = BOOK_ASSET_RETRIES
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if success {
+        retries.remove(key);
+    } else {
+        let failures = retries
+            .get(key)
+            .map_or(0, |(failures, _)| *failures)
+            .saturating_add(1);
+        retries.insert(
+            key.to_owned(),
+            (
+                failures,
+                Instant::now() + book_asset_retry_delay(failures - 1),
+            ),
+        );
+    }
+}
+
+fn verified_book_asset_path(key: &str) -> Option<String> {
+    BOOK_ASSET_VERIFIED
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(key)
+        .filter(|path| Path::new(path.as_str()).is_file())
+        .cloned()
+}
+
+fn record_book_asset_verified(key: &str, local_path: Option<&str>) {
+    let mut assets = BOOK_ASSET_VERIFIED
+        .get_or_init(|| StdMutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(local_path) = local_path {
+        assets.insert(key.to_owned(), local_path.to_owned());
+    } else {
+        assets.remove(key);
+    }
+}
+
+async fn download_synced_book_assets(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    conn: &ActiveV4Connection,
+) {
+    let path = match book_library_state_path_for_profile(Some(&conn.profile_id)) {
+        Ok(path) => path,
+        Err(error) => {
+            tracing::debug!(profile = %conn.profile_id, error = %error, "V4 book asset download skipped: library path unavailable");
+            return;
+        }
+    };
+    let doc = match library_sqlite::load(&path) {
+        Ok(Some(raw)) => match serde_json::from_str::<Value>(&raw) {
+            Ok(doc) => doc,
+            Err(error) => {
+                tracing::warn!(profile = %conn.profile_id, error = %error, "V4 book asset download skipped: library unreadable");
+                return;
+            }
+        },
+        Ok(None) => return,
+        Err(error) => {
+            tracing::debug!(profile = %conn.profile_id, error = %error, "V4 book asset download skipped: library unavailable");
+            return;
+        }
+    };
+    for (book_sha, book, lane) in synced_book_asset_candidates(&doc) {
+        let retry_key = book_asset_retry_key(&conn.profile_id, &lane.sha256, lane.kind);
+        let existing = book
+            .get(lane.local_path_field)
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty());
+        if let Some(local_path) = verified_book_asset_path(&retry_key) {
+            if existing != Some(local_path.as_str()) {
+                if let Err(error) = persist_downloaded_book_asset(
+                    app,
+                    &conn.profile_id,
+                    &book_sha,
+                    &lane,
+                    &local_path,
+                ) {
+                    record_book_asset_result(&retry_key, false);
+                    record_book_asset_verified(&retry_key, None);
+                    tracing::warn!(profile = %conn.profile_id, book = %book_sha, lane = ?lane.kind, error = %error, "Verified shared book asset could not be linked to its record");
+                }
+            }
+            continue;
+        }
+        if !book_asset_retry_allowed(&retry_key) {
+            continue;
+        }
+        if let Some(existing) = existing {
+            if matches!(
+                crate::syncd_replication::sha256_file_async(PathBuf::from(existing)).await,
+                Ok(hash) if hash == lane.sha256
+            ) {
+                record_book_asset_result(&retry_key, true);
+                record_book_asset_verified(&retry_key, Some(existing));
+                continue;
+            }
+        }
+        match download_v4_book_asset(client, conn, &lane).await {
+            Ok(local_path) => {
+                match persist_downloaded_book_asset(
+                    app,
+                    &conn.profile_id,
+                    &book_sha,
+                    &lane,
+                    &local_path,
+                ) {
+                    Ok(()) => {
+                        record_book_asset_result(&retry_key, true);
+                        record_book_asset_verified(&retry_key, Some(&local_path));
+                    }
+                    Err(error) => {
+                        record_book_asset_result(&retry_key, false);
+                        record_book_asset_verified(&retry_key, None);
+                        tracing::warn!(profile = %conn.profile_id, book = %book_sha, lane = ?lane.kind, error = %error, "V4 downloaded book asset could not be linked to its record");
+                    }
+                }
+            }
+            Err(error) => {
+                record_book_asset_result(&retry_key, false);
+                record_book_asset_verified(&retry_key, None);
+                tracing::debug!(profile = %conn.profile_id, book = %book_sha, asset = %lane.sha256, lane = ?lane.kind, error = %error, "V4 book asset download will retry");
+            }
+        }
+    }
+}
+
+fn schedule_synced_book_asset_downloads(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    conn: &ActiveV4Connection,
+) {
+    let profile = profile_key(Some(&conn.profile_id));
+    let generation = BOOK_ASSET_DOWNLOAD_GENERATION.fetch_add(1, Ordering::Relaxed);
+    {
+        let mut downloads = BOOK_ASSET_DOWNLOADS
+            .get_or_init(|| StdMutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(task) = downloads.get_mut(&profile) {
+            task.pending = true;
+            return;
+        }
+        downloads.insert(
+            profile.clone(),
+            BookAssetDownloadTask {
+                generation,
+                pending: false,
+            },
+        );
+    }
+
+    let app = app.clone();
+    let client = client.clone();
+    let mut cancellation = profile_asset_transfer_cancellation_receiver(&profile);
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if *cancellation.borrow() {
+                break;
+            }
+            let active_conn = registry().lock().await.connections.get(&profile).cloned();
+            let Some(active_conn) = active_conn else {
+                break;
+            };
+            let completed = tokio::select! {
+                _ = cancellation.changed() => false,
+                _ = download_synced_book_assets(&app, &client, &active_conn) => true,
+            };
+            if !completed || *cancellation.borrow() {
+                break;
+            }
+            let mut downloads = BOOK_ASSET_DOWNLOADS
+                .get_or_init(|| StdMutex::new(HashMap::new()))
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match downloads.get_mut(&profile) {
+                Some(task) if task.generation == generation && task.pending => task.pending = false,
+                Some(task) if task.generation == generation => {
+                    downloads.remove(&profile);
+                    break;
+                }
+                None => break,
+                Some(_) => break,
+            }
+        }
+        let mut downloads = BOOK_ASSET_DOWNLOADS
+            .get_or_init(|| StdMutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if downloads
+            .get(&profile)
+            .is_some_and(|task| task.generation == generation)
+        {
+            downloads.remove(&profile);
+        }
+    });
+}
+
+async fn download_v4_book_asset(
+    client: &reqwest::Client,
+    conn: &ActiveV4Connection,
+    lane: &RemoteBookAssetLane,
+) -> Result<String, String> {
+    download_v4_book_asset_to(client, conn, lane, &crate::books_data_dir()).await
+}
+
+struct TempAssetFileCleanup(PathBuf);
+
+impl Drop for TempAssetFileCleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+async fn download_v4_book_asset_to(
+    client: &reqwest::Client,
+    conn: &ActiveV4Connection,
+    lane: &RemoteBookAssetLane,
+    data_dir: &Path,
+) -> Result<String, String> {
+    let url = format!("{}/v4/assets/{}", conn.base_url, lane.sha256);
+    let response = apply_v4_headers(client.get(url), &conn.access_token)
+        .query(&[("scopeId", "books:global")])
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("Core asset returned HTTP {}.", response.status()));
+    }
+    let declared_sha = response
+        .headers()
+        .get("x-epigraph-asset-sha256")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    if !declared_sha.eq_ignore_ascii_case(&lane.sha256) {
+        return Err("Core returned a mismatched asset fingerprint.".into());
+    }
+    let expected_etag = format!("\"{}\"", lane.sha256);
+    if response
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        != Some(expected_etag.as_str())
+    {
+        return Err("Core returned a mismatched asset ETag.".into());
+    }
+    let declared_size = response
+        .content_length()
+        .ok_or_else(|| "Core omitted the asset Content-Length.".to_string())?;
+    if declared_size != lane.byte_size || declared_size > MAX_SYNCED_BOOK_ASSET_BYTES {
+        return Err("Core asset size does not match the synchronized metadata.".into());
+    }
+    if !remote_asset_content_type_matches(
+        &lane.mime_type,
+        response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+    ) {
+        return Err("Core asset type does not match the synchronized metadata.".into());
+    }
+
+    let (folder, filename) = match lane.kind {
+        BookAssetKind::File => (
+            if lane.extension == "pdf" {
+                "pdfs"
+            } else {
+                "epubs"
+            },
+            format!("{}.{}", lane.sha256, lane.extension),
+        ),
+        BookAssetKind::Cover => ("covers", format!("{}.{}", lane.sha256, lane.extension)),
+    };
+    let directory = data_dir.join(folder);
+    tokio::fs::create_dir_all(&directory)
+        .await
+        .map_err(|error| error.to_string())?;
+    let destination = directory.join(filename);
+    let temp_path =
+        destination.with_file_name(format!("{}.{}.tmp", lane.sha256, uuid::Uuid::new_v4()));
+    let _temp_cleanup = TempAssetFileCleanup(temp_path.clone());
+    let mut output = tokio::fs::File::create(&temp_path)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut received = 0_u64;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(error.to_string());
+            }
+        };
+        received = received.saturating_add(chunk.len() as u64);
+        if received > lane.byte_size || received > MAX_SYNCED_BOOK_ASSET_BYTES {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err("Core asset exceeded its declared size.".into());
+        }
+        hasher.update(&chunk);
+        if let Err(error) = output.write_all(&chunk).await {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(error.to_string());
+        }
+    }
+    if let Err(error) = output.sync_all().await {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err(error.to_string());
+    }
+    drop(output);
+    if received != lane.byte_size || format!("{:x}", hasher.finalize()) != lane.sha256 {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        return Err("Downloaded asset failed size or SHA-256 verification.".into());
+    }
+    crate::suwayomi_maintenance::atomic_replace_file(&temp_path, &destination)
+        .map_err(|error| error.to_string())?;
+    Ok(destination.to_string_lossy().into_owned())
+}
+
+fn persist_downloaded_book_asset(
+    app: &AppHandle,
+    profile_id: &str,
+    work_sha: &str,
+    lane: &RemoteBookAssetLane,
+    local_path: &str,
+) -> Result<(), String> {
+    with_library_state_lock(Some(profile_id), DOC_BOOKS, || {
+        let path = book_library_state_path_for_profile(Some(profile_id))?;
+        let mut doc = library_sqlite::load(&path)?
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .unwrap_or_else(|| json!({}));
+        let Some(book) = doc
+            .get_mut("books")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .find(|book| book_sha(book).as_deref() == Some(work_sha))
+        else {
+            return Err("Downloaded asset book record no longer exists.".into());
+        };
+        if !remote_book_asset_lanes(book)
+            .iter()
+            .any(|current| current.kind == lane.kind && current.sha256 == lane.sha256)
+        {
+            return Ok(());
+        }
+        book[lane.local_path_field] = json!(local_path);
+        let encoded = serde_json::to_string(&doc).map_err(|error| error.to_string())?;
+        library_sqlite::save(&path, &encoded)?;
+        note_library_saved(Some(profile_id), DOC_BOOKS, false);
+        let _ = app.emit(
+            V4_EVENT_LIBRARY_UPDATED,
+            json!({ "profileId": profile_id, "domain": DOC_BOOKS }),
+        );
+        Ok(())
+    })
 }
 
 fn initial_snapshot_records(
@@ -1859,10 +2487,101 @@ fn initial_snapshot_records(
         .collect()
 }
 
-/// Computes and queues a books delta while the SQLite profile/domain lock is still held.
-/// Uploads the files and covers of the given books (every book when `only` is None) that the
-/// Core does not hold yet, so other devices can download them. Failures are logged; the next
-/// write of the book or the next connection retries them.
+/// Queues every persisted book asset after startup/catch-up so previously-synced records with
+/// missing local blobs begin downloading or uploading without a new library edit.
+fn schedule_all_book_asset_uploads(conn: &ActiveV4Connection) {
+    let path = match book_library_state_path_for_profile(Some(&conn.profile_id)) {
+        Ok(path) => path,
+        Err(error) => {
+            tracing::debug!(profile = %conn.profile_id, error = %error, "V4 book asset upload sweep skipped: library path unavailable");
+            return;
+        }
+    };
+    let doc = match library_sqlite::load(&path) {
+        Ok(Some(raw)) => match serde_json::from_str::<Value>(&raw) {
+            Ok(doc) => doc,
+            Err(error) => {
+                tracing::warn!(profile = %conn.profile_id, error = %error, "V4 book asset upload sweep skipped: library unreadable");
+                return;
+            }
+        },
+        Ok(None) => return,
+        Err(error) => {
+            tracing::debug!(profile = %conn.profile_id, error = %error, "V4 book asset upload sweep skipped: library unavailable");
+            return;
+        }
+    };
+    let hashes = doc
+        .get("books")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(book_sha)
+        .collect();
+    schedule_book_asset_uploads(conn, hashes);
+}
+
+/// Queues newly published book assets after their V4 records are pushed. One worker per profile
+/// coalesces hashes so large uploads never hold up the record-publish queue.
+fn schedule_book_asset_uploads(conn: &ActiveV4Connection, asset_shas: HashSet<String>) {
+    if asset_shas.is_empty() {
+        return;
+    }
+    let profile_id = conn.profile_id.clone();
+    let should_spawn = {
+        let mut queue = BOOK_ASSET_UPLOAD_QUEUE
+            .get_or_init(|| StdMutex::new(BookAssetUploadQueue::default()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        queue.enqueue(&profile_id, asset_shas)
+    };
+    if !should_spawn {
+        return;
+    }
+
+    let mut cancellation = profile_asset_transfer_cancellation_receiver(&profile_id);
+    tauri::async_runtime::spawn(async move {
+        loop {
+            if *cancellation.borrow() {
+                break;
+            }
+            let pending = {
+                let mut queue = BOOK_ASSET_UPLOAD_QUEUE
+                    .get_or_init(|| StdMutex::new(BookAssetUploadQueue::default()))
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let Some(pending) = queue.take_pending(&profile_id) else {
+                    break;
+                };
+                pending
+            };
+            let active_conn = registry()
+                .lock()
+                .await
+                .connections
+                .get(&profile_id)
+                .cloned();
+            let Some(active_conn) = active_conn else {
+                BOOK_ASSET_UPLOAD_QUEUE
+                    .get_or_init(|| StdMutex::new(BookAssetUploadQueue::default()))
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .cancel(&profile_id);
+                break;
+            };
+            let completed = tokio::select! {
+                _ = cancellation.changed() => false,
+                _ = upload_book_assets(&active_conn, Some(&pending)) => true,
+            };
+            if !completed || *cancellation.borrow() {
+                break;
+            }
+        }
+    });
+}
+
+/// Uploads files and covers for every book (`only` is `None`) or selected book hashes.
+/// Failures are logged; the next write of the book or the next connection retries them.
 async fn upload_book_assets(conn: &ActiveV4Connection, only: Option<&HashSet<String>>) {
     if only.is_some_and(HashSet::is_empty) {
         return;
@@ -2033,6 +2752,8 @@ pub fn enqueue_books_diff(
     next_contents: &str,
 ) -> Result<(), String> {
     enqueue_stamped_diff(
+        None,
+        false,
         &profile_key(profile_id),
         "books",
         previous_contents,
@@ -2042,11 +2763,15 @@ pub fn enqueue_books_diff(
 
 /// Computes and queues a novels delta while the SQLite profile/domain lock is still held.
 pub fn enqueue_novels_diff(
+    app: &AppHandle,
+    shared_book_scope_is_local: bool,
     profile_id: Option<&str>,
     previous_contents: Option<&str>,
     next_contents: &str,
 ) -> Result<(), String> {
     enqueue_stamped_diff(
+        Some(app),
+        shared_book_scope_is_local,
         &profile_key(profile_id),
         "novels",
         previous_contents,
@@ -2061,6 +2786,8 @@ pub fn enqueue_novel_extensions_diff(
     next_contents: &str,
 ) -> Result<(), String> {
     enqueue_stamped_diff(
+        None,
+        false,
         &profile_key(profile_id),
         DOC_NOVEL_EXTENSIONS,
         previous_contents,
@@ -2075,6 +2802,8 @@ pub fn enqueue_novel_plugin_settings_diff(
     next_contents: &str,
 ) -> Result<(), String> {
     enqueue_stamped_diff(
+        None,
+        false,
         &profile_key(profile_id),
         DOC_NOVEL_PLUGIN_SETTINGS,
         previous_contents,
@@ -2204,6 +2933,271 @@ mod tests {
     use super::*;
 
     const PNG_HEADER: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
+    #[test]
+    fn paired_library_domain_reads_the_other_replication_document() {
+        assert_eq!(paired_library_domain(DOC_BOOKS), Some(DOC_NOVELS));
+        assert_eq!(paired_library_domain(DOC_NOVELS), Some(DOC_BOOKS));
+        assert_eq!(paired_library_domain(DOC_NOVEL_EXTENSIONS), None);
+    }
+
+    #[test]
+    fn remote_book_asset_lanes_keep_file_and_cover_independent() {
+        let book = json!({
+            "assetFingerprint": "a".repeat(64), "subtype": "epub", "byteSize": 123,
+            "coverAssetSha256": "b".repeat(64), "coverAssetByteSize": 12,
+            "coverAssetMimeType": "image/png"
+        });
+        let lanes = remote_book_asset_lanes(&book);
+        assert_eq!(lanes.len(), 2);
+        assert_eq!(lanes[0].kind, BookAssetKind::File);
+        assert_eq!(lanes[1].kind, BookAssetKind::Cover);
+
+        let large_pdf = json!({
+            "assetFingerprint": "c".repeat(64),
+            "subtype": "pdf",
+            "byteSize": 1024_i64 * 1024 * 1024
+        });
+        assert_eq!(remote_book_asset_lanes(&large_pdf).len(), 1);
+    }
+
+    #[test]
+    fn startup_scan_finds_assets_for_existing_synced_books_without_local_paths() {
+        let persisted = json!({
+            "books": [{
+                "id": "already-synced",
+                "assetFingerprint": "a".repeat(64),
+                "subtype": "pdf",
+                "byteSize": 321,
+                "coverAssetSha256": "b".repeat(64),
+                "coverAssetByteSize": 12,
+                "coverAssetMimeType": "image/png"
+            }]
+        });
+
+        let candidates = synced_book_asset_candidates(&persisted);
+
+        assert_eq!(candidates.len(), 2);
+        assert!(candidates.iter().any(|(book_sha, book, lane)| {
+            book_sha == &"a".repeat(64)
+                && book["id"] == "already-synced"
+                && book.get("assetPath").is_none()
+                && lane.kind == BookAssetKind::File
+        }));
+        assert!(candidates.iter().any(|(_, book, lane)| {
+            book.get("coverPath").is_none() && lane.kind == BookAssetKind::Cover
+        }));
+    }
+
+    #[test]
+    fn book_asset_retry_backoff_is_exponential_and_bounded() {
+        assert_eq!(book_asset_retry_delay(0), Duration::from_secs(5));
+        assert_eq!(book_asset_retry_delay(1), Duration::from_secs(10));
+        assert_eq!(book_asset_retry_delay(20), Duration::from_secs(300));
+        assert_ne!(
+            book_asset_retry_key("profile", &"a".repeat(64), BookAssetKind::File),
+            book_asset_retry_key("profile", &"a".repeat(64), BookAssetKind::Cover),
+        );
+    }
+
+    #[test]
+    fn queued_book_asset_uploads_coalesce_per_profile() {
+        let mut queue = BookAssetUploadQueue::default();
+        assert!(queue.enqueue("profile-a", HashSet::from(["a".into()])));
+        assert!(!queue.enqueue("profile-a", HashSet::from(["b".into()])));
+        assert!(queue.enqueue("profile-b", HashSet::from(["c".into()])));
+
+        assert_eq!(
+            queue.take_pending("profile-a").unwrap(),
+            HashSet::from(["a".into(), "b".into()])
+        );
+        assert!(queue.running_profiles.contains("profile-a"));
+        assert_eq!(
+            queue.take_pending("profile-b").unwrap(),
+            HashSet::from(["c".into()])
+        );
+        assert!(queue.take_pending("profile-a").is_none());
+        assert!(!queue.running_profiles.contains("profile-a"));
+    }
+
+    #[test]
+    fn stopping_profile_cancels_transfers_and_discards_queued_uploads() {
+        let profile_id = format!("asset-stop-test-{}", uuid::Uuid::new_v4());
+        reset_profile_asset_transfers(&profile_id);
+        let cancellation = profile_asset_transfer_cancellation_receiver(&profile_id);
+        {
+            let mut queue = BOOK_ASSET_UPLOAD_QUEUE
+                .get_or_init(|| StdMutex::new(BookAssetUploadQueue::default()))
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            assert!(queue.enqueue(&profile_id, HashSet::from(["asset".into()])));
+        }
+
+        cancel_profile_asset_transfers(&profile_id);
+
+        assert!(*cancellation.borrow());
+        let mut queue = BOOK_ASSET_UPLOAD_QUEUE
+            .get_or_init(|| StdMutex::new(BookAssetUploadQueue::default()))
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        assert!(queue.take_pending(&profile_id).is_none());
+        assert!(!queue.running_profiles.contains(&profile_id));
+    }
+
+    #[test]
+    fn interrupted_asset_download_removes_its_temporary_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("partial-download.tmp");
+        std::fs::write(&path, b"partial bytes").unwrap();
+
+        drop(TempAssetFileCleanup(path.clone()));
+
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn novel_delete_prunes_only_when_using_the_same_local_books_scope() {
+        let previous = json!({
+            "entries": [{"id":"novel-local-id","path":"/novel/1","source":{"pluginId":"source.example"}}]
+        });
+        let next = json!({"entries": []});
+        let mut books = json!({
+            "booksCategoryAssignments": {
+                "novel-local-id": ["shared-category-id"],
+                "book-local-id": ["shared-category-id"]
+            }
+        });
+
+        assert!(!prune_local_novel_category_assignments(
+            &mut books, &previous, &next, false
+        ));
+        assert_eq!(
+            books["booksCategoryAssignments"]["novel-local-id"],
+            json!(["shared-category-id"])
+        );
+        assert!(prune_local_novel_category_assignments(
+            &mut books, &previous, &next, true
+        ));
+        assert!(books["booksCategoryAssignments"]
+            .get("novel-local-id")
+            .is_none());
+        assert_eq!(
+            books["booksCategoryAssignments"]["book-local-id"],
+            json!(["shared-category-id"])
+        );
+    }
+
+    #[test]
+    fn core_generic_asset_content_type_uses_synced_mime_metadata() {
+        assert!(remote_asset_content_type_matches(
+            "image/png",
+            Some("application/octet-stream")
+        ));
+        assert!(remote_asset_content_type_matches(
+            "application/pdf",
+            Some("application/pdf")
+        ));
+        assert!(!remote_asset_content_type_matches(
+            "image/png",
+            Some("image/jpeg")
+        ));
+    }
+
+    #[tokio::test]
+    async fn v4_book_download_verifies_and_materializes_a_core_asset() {
+        use axum::{
+            extract::Path as AxumPath,
+            http::{
+                header::{CONTENT_LENGTH, CONTENT_TYPE},
+                HeaderValue, StatusCode,
+            },
+            response::IntoResponse,
+            routing::get,
+            Router,
+        };
+
+        let bytes = b"verified epub payload".to_vec();
+        let sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let expected_sha = sha256.clone();
+        let response_bytes = bytes.clone();
+        let tampered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let tampered_response = Arc::clone(&tampered);
+        let app = Router::new().route(
+            "/v4/assets/:sha256",
+            get(move |AxumPath(request_sha): AxumPath<String>| {
+                let mut bytes = response_bytes.clone();
+                if tampered_response.load(Ordering::Relaxed) {
+                    bytes[0] ^= 1;
+                }
+                let expected_sha = expected_sha.clone();
+                async move {
+                    if request_sha != expected_sha {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
+                    let size = bytes.len().to_string();
+                    let mut response = (StatusCode::OK, bytes).into_response();
+                    response.headers_mut().insert(
+                        "x-epigraph-asset-sha256",
+                        HeaderValue::from_str(&request_sha).unwrap(),
+                    );
+                    response.headers_mut().insert(
+                        reqwest::header::ETAG,
+                        HeaderValue::from_str(&format!("\"{request_sha}\"")).unwrap(),
+                    );
+                    response
+                        .headers_mut()
+                        .insert(CONTENT_LENGTH, HeaderValue::from_str(&size).unwrap());
+                    response.headers_mut().insert(
+                        CONTENT_TYPE,
+                        HeaderValue::from_static("application/octet-stream"),
+                    );
+                    response
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let conn = ActiveV4Connection {
+            profile_id: "profile-a".into(),
+            base_url: origin,
+            access_token: "test-token".into(),
+            device_id: "desktop-test".into(),
+        };
+        let lane = RemoteBookAssetLane {
+            kind: BookAssetKind::File,
+            sha256: sha256.clone(),
+            byte_size: bytes.len() as u64,
+            mime_type: "application/epub+zip".into(),
+            extension: "epub",
+            local_path_field: "assetPath",
+        };
+        let dir = tempfile::tempdir().unwrap();
+
+        let local_path =
+            download_v4_book_asset_to(&reqwest::Client::new(), &conn, &lane, dir.path())
+                .await
+                .unwrap();
+
+        assert_eq!(
+            PathBuf::from(&local_path),
+            dir.path().join("epubs").join(format!("{sha256}.epub"))
+        );
+        assert_eq!(std::fs::read(&local_path).unwrap(), bytes);
+        tampered.store(true, Ordering::Relaxed);
+        let error = download_v4_book_asset_to(&reqwest::Client::new(), &conn, &lane, dir.path())
+            .await
+            .unwrap_err();
+        assert!(error.contains("SHA-256 verification"));
+        assert_eq!(std::fs::read(&local_path).unwrap(), bytes);
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("epubs")).unwrap().count(),
+            1
+        );
+        server.abort();
+    }
 
     #[tokio::test]
     async fn new_book_cover_gets_a_fingerprint_that_reaches_the_v4_record() {

@@ -179,7 +179,7 @@ The supported state boundary is deliberately explicit:
 | --- | --- | --- |
 | Comics | Library metadata, categories, reader/progress state, bookmarks, and the profile catalog projection | Arbitrary upstream GraphQL and direct loopback access |
 | Novels | Library entries, progress, bookmarks, history, repository metadata, installed-plugin metadata, source snapshots, and allowlisted settings metadata | Chapter content, plugin binaries, cookies, tokens, credentials, and arbitrary web storage |
-| Books | Global library metadata, progress, bookmarks, and history where supported, from the main local profile's book library | Book file assets remain local to the device; other local profiles keep a local-only book library |
+| Books | Global library metadata, progress, bookmarks, and history where supported, from the main local profile's book library; uploaded EPUB/PDF and cover assets can download in the background from Syncd | Assets not uploaded to Syncd remain unavailable to other devices; other local profiles keep a local-only book library |
 
 The mobile client consumes typed Core routes after pairing; it does not reach
 the Suwayomi loopback port directly. The PC session and Core/Suwayomi processes

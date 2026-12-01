@@ -350,7 +350,7 @@ export async function readInstalledNovelDetails(
 
   const id = createNovelLibraryId(source.pluginId, details.novelPath || novelPath);
   const chapters = (details.chapters ?? [])
-    .map((chapter, index) => {
+    .map((chapter, index): NovelDetailRecord["chapters"][number] | null => {
       const path = normalizeText(chapter.path);
       const chapterTitle = normalizeText(chapter.title);
       if (!path || !chapterTitle) return null;
@@ -368,7 +368,7 @@ export async function readInstalledNovelDetails(
         unread: true,
       };
     })
-    .filter((entry): entry is NovelDetailRecord["chapters"][number] => Boolean(entry));
+    .filter((entry): entry is NovelDetailRecord["chapters"][number] => entry !== null);
   // Plugins parse removed pages (404s) into an empty record instead of throwing. Report that as a source
   // failure so callers keep the last-known-good library entry the user can migrate.
   if (!sourceTitle && chapters.length === 0) {

@@ -16,6 +16,7 @@ All notable user-facing changes to Epigraph are documented here.
 - The missing-comics panel opens comic search, and importing a shared list confirms the import and refreshes the library.
 - The extra-folders picker stays anchored to its button when importing a shared list.
 - Page and library section switches stay responsive when the window delays an animation frame.
+- The Desktop restores missing EPUB/PDF files and covers in the background when it reconnects, even if the book entries are already synced. Imported novel categories include their assigned novels and genres.
 
 ## [0.0.27] - 2026-11-20
 

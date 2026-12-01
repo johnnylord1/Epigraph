@@ -1078,6 +1078,328 @@ pub fn export_desktop_books_to_v4(
     items
 }
 
+/// Exports the novel assignments stored beside the imported-book categories. The shared category
+/// name is the stable V4 key; a receiving Desktop maps it to its existing local category ID.
+pub fn export_desktop_novel_category_items(
+    books_doc: &Value,
+    novels_doc: &Value,
+    device_id: &str,
+    base_ts_ms: i64,
+) -> Vec<V4IncomingItem> {
+    let mut counter = 0_i64;
+    let mut items = Vec::new();
+    let categories = books_doc.get("booksCategories").and_then(Value::as_array);
+    let mut category_key_by_id = HashMap::new();
+    if let Some(categories) = categories {
+        for (index, category) in categories.iter().enumerate() {
+            let Some(name) = category
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+            else {
+                continue;
+            };
+            let key = name.to_ascii_lowercase();
+            if let Some(id) = category.get("id").and_then(Value::as_str) {
+                category_key_by_id.insert(id.to_owned(), key.clone());
+            }
+            items.push(V4IncomingItem {
+                client_mutation_id: None,
+                domain: "novels".into(),
+                entity_type: "novel.category".into(),
+                entity_key: key,
+                deleted: false,
+                hlc: Hlc::new(base_ts_ms.max(1), counter, device_id),
+                payload: json!({ "name": name, "order": category.get("order").and_then(Value::as_i64).unwrap_or(index as i64) }),
+            });
+            counter += 1;
+        }
+    }
+
+    let entries = novels_doc
+        .get("entries")
+        .and_then(Value::as_array)
+        .or_else(|| novels_doc.get("novels").and_then(Value::as_array));
+    let mut work_key_by_local_id = HashMap::new();
+    if let Some(entries) = entries {
+        for novel in entries {
+            let source = novel.get("source");
+            let plugin_id = source
+                .and_then(|source| source.get("pluginId"))
+                .or_else(|| novel.get("pluginId"))
+                .or_else(|| novel.get("sourceId"))
+                .and_then(Value::as_str);
+            let url = novel
+                .get("path")
+                .or_else(|| novel.get("url"))
+                .and_then(Value::as_str);
+            if let (Some(id), Some(plugin_id), Some(url)) =
+                (novel.get("id").and_then(Value::as_str), plugin_id, url)
+            {
+                work_key_by_local_id.insert(id.to_owned(), canonical_work_key(plugin_id, url));
+            }
+        }
+    }
+    if let Some(assignments) = books_doc
+        .get("booksCategoryAssignments")
+        .and_then(Value::as_object)
+    {
+        for (local_novel_id, category_ids) in assignments {
+            let Some(work_key) = work_key_by_local_id.get(local_novel_id) else {
+                continue;
+            };
+            for category_key in category_ids
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter_map(|id| category_key_by_id.get(id))
+            {
+                items.push(V4IncomingItem {
+                    client_mutation_id: None,
+                    domain: "novels".into(),
+                    entity_type: "novel.category_assignment".into(),
+                    entity_key: format!("{work_key}|{category_key}"),
+                    deleted: false,
+                    hlc: Hlc::new(base_ts_ms.max(1), counter, device_id),
+                    payload: json!({ "categoryKey": category_key }),
+                });
+                counter += 1;
+            }
+        }
+    }
+    items
+}
+
+/// Applies novel category records to the shared Desktop category list and assignments, retaining
+/// existing category IDs so imported books and novels continue to share the same category.
+pub fn apply_v4_novel_categories_to_desktop_books(
+    books_doc: &mut Value,
+    novels_doc: &Value,
+    records: &[V4WireRecord],
+) -> bool {
+    let root = ensure_object(books_doc);
+    let mut changed = false;
+    let mut category_ids = HashMap::new();
+    {
+        let categories = root.entry("booksCategories").or_insert_with(|| json!([]));
+        if !categories.is_array() {
+            *categories = json!([]);
+        }
+        let categories = categories.as_array_mut().expect("categories array");
+        for record in records.iter().filter(|record| {
+            record.domain == "novels" && record.entity_type == "novel.category" && !record.deleted
+        }) {
+            let name = record
+                .payload
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or(record.entity_key.as_str())
+                .trim();
+            if name.is_empty() {
+                continue;
+            }
+            let key = record.entity_key.to_ascii_lowercase();
+            let existing = categories.iter_mut().find(|category| {
+                category
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|existing| existing.trim().eq_ignore_ascii_case(name))
+            });
+            let id = if let Some(category) = existing {
+                let id = category
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&key)
+                    .to_owned();
+                if let Some(order) = record.payload.get("order") {
+                    if category.get("order") != Some(order) {
+                        category["order"] = order.clone();
+                        changed = true;
+                    }
+                }
+                id
+            } else {
+                let order = record
+                    .payload
+                    .get("order")
+                    .cloned()
+                    .unwrap_or(json!(categories.len()));
+                categories.push(json!({ "id": key, "name": name, "order": order }));
+                changed = true;
+                key.clone()
+            };
+            category_ids.insert(key, id.clone());
+            category_ids.insert(name.to_ascii_lowercase(), id);
+        }
+        for category in categories.iter() {
+            if let (Some(name), Some(id)) = (
+                category.get("name").and_then(Value::as_str),
+                category.get("id").and_then(Value::as_str),
+            ) {
+                category_ids.insert(name.trim().to_ascii_lowercase(), id.to_owned());
+            }
+        }
+    }
+
+    // Novel tombstones do not own the shared category row: a same-named book category may still
+    // use it. Per-novel assignment tombstones below remove only the novel membership; book
+    // category records remain authoritative for deleting the shared row.
+
+    let mut local_id_by_work_key = HashMap::new();
+    if let Some(entries) = novels_doc
+        .get("entries")
+        .and_then(Value::as_array)
+        .or_else(|| novels_doc.get("novels").and_then(Value::as_array))
+    {
+        for novel in entries {
+            let source = novel.get("source");
+            let plugin_id = source
+                .and_then(|source| source.get("pluginId"))
+                .or_else(|| novel.get("pluginId"))
+                .or_else(|| novel.get("sourceId"))
+                .and_then(Value::as_str);
+            let url = novel
+                .get("path")
+                .or_else(|| novel.get("url"))
+                .and_then(Value::as_str);
+            if let (Some(id), Some(plugin_id), Some(url)) =
+                (novel.get("id").and_then(Value::as_str), plugin_id, url)
+            {
+                local_id_by_work_key.insert(canonical_work_key(plugin_id, url), id.to_owned());
+            }
+        }
+    }
+    let assignments = root
+        .entry("booksCategoryAssignments")
+        .or_insert_with(|| json!({}));
+    if !assignments.is_object() {
+        *assignments = json!({});
+    }
+    let assignments = assignments.as_object_mut().expect("assignments object");
+    for record in records.iter().filter(|record| {
+        record.domain == "novels" && record.entity_type == "novel.category_assignment"
+    }) {
+        let Some((work_key, fallback_category_key)) = record.entity_key.split_once('|') else {
+            continue;
+        };
+        let Some(local_id) = local_id_by_work_key.get(work_key) else {
+            continue;
+        };
+        let category_key = record
+            .payload
+            .get("categoryKey")
+            .and_then(Value::as_str)
+            .unwrap_or(fallback_category_key)
+            .to_ascii_lowercase();
+        let Some(category_id) = category_ids.get(&category_key).cloned() else {
+            continue;
+        };
+        let ids = assignments
+            .entry(local_id.clone())
+            .or_insert_with(|| json!([]));
+        if !ids.is_array() {
+            *ids = json!([]);
+        }
+        let ids = ids.as_array_mut().expect("category assignment array");
+        let had_id = ids.iter().any(|id| id.as_str() == Some(&category_id));
+        if record.deleted {
+            let before = ids.len();
+            ids.retain(|id| id.as_str() != Some(&category_id));
+            changed |= before != ids.len();
+        } else if !had_id {
+            ids.push(json!(category_id));
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Removes category memberships for deleted novel works while their local identity is still
+/// available in the pre-delete novel document.
+pub fn remove_deleted_v4_novel_category_assignments(
+    books_doc: &mut Value,
+    novels_doc: &Value,
+    records: &[V4WireRecord],
+) -> bool {
+    let mut local_id_by_work_key = HashMap::new();
+    if let Some(entries) = novels_doc
+        .get("entries")
+        .and_then(Value::as_array)
+        .or_else(|| novels_doc.get("novels").and_then(Value::as_array))
+    {
+        for novel in entries {
+            let source = novel.get("source");
+            let plugin_id = source
+                .and_then(|source| source.get("pluginId"))
+                .or_else(|| novel.get("pluginId"))
+                .or_else(|| novel.get("sourceId"))
+                .and_then(Value::as_str);
+            let url = novel
+                .get("path")
+                .or_else(|| novel.get("url"))
+                .and_then(Value::as_str);
+            if let (Some(id), Some(plugin_id), Some(url)) =
+                (novel.get("id").and_then(Value::as_str), plugin_id, url)
+            {
+                local_id_by_work_key.insert(canonical_work_key(plugin_id, url), id.to_owned());
+            }
+        }
+    }
+    let Some(assignments) = books_doc
+        .get_mut("booksCategoryAssignments")
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let mut changed = false;
+    for record in records.iter().filter(|record| {
+        record.domain == "novels" && record.entity_type == "novel.work" && record.deleted
+    }) {
+        let local_id = local_id_by_work_key
+            .get(&record.entity_key)
+            .map(String::as_str)
+            .unwrap_or(&record.entity_key);
+        changed |= assignments.remove(local_id).is_some();
+    }
+    changed
+}
+
+/// Removes local category assignments for novel IDs removed by a Desktop library save.
+pub fn remove_desktop_deleted_novel_category_assignments(
+    books_doc: &mut Value,
+    previous_novels_doc: &Value,
+    next_novels_doc: &Value,
+) -> bool {
+    let novel_ids = |doc: &Value| {
+        doc.get("entries")
+            .and_then(Value::as_array)
+            .or_else(|| doc.get("novels").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(|novel| novel.get("id").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect::<HashSet<_>>()
+    };
+    let remaining_ids = novel_ids(next_novels_doc);
+    let deleted_ids = novel_ids(previous_novels_doc)
+        .difference(&remaining_ids)
+        .cloned()
+        .collect::<Vec<_>>();
+    let Some(assignments) = books_doc
+        .get_mut("booksCategoryAssignments")
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    deleted_ids
+        .iter()
+        .filter_map(|novel_id| assignments.remove(novel_id))
+        .count()
+        > 0
+}
+
 /// Applies canonical V4 `books` records into Desktop's persisted `PersistedBookLibraryState`.
 pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecord]) {
     let root = ensure_object(doc);
@@ -1147,6 +1469,7 @@ pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecor
                 .map(|id| (sha.clone(), id.to_owned()))
         })
         .collect::<HashMap<_, _>>();
+    let mut category_id_by_v4_key = HashMap::<String, String>::new();
 
     for rec in ordered {
         match rec.entity_type.as_str() {
@@ -1294,10 +1617,53 @@ pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecor
             }
             "book.category" => {
                 if rec.deleted {
-                    categories_map.remove(&rec.entity_key);
+                    let name = rec
+                        .payload
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&rec.entity_key);
+                    let matching_key =
+                        categories_map
+                            .iter()
+                            .find(|(_, category)| {
+                                category.get("name").and_then(Value::as_str).is_some_and(
+                                    |existing| existing.trim().eq_ignore_ascii_case(name.trim()),
+                                )
+                            })
+                            .map(|(key, _)| key.clone())
+                            .unwrap_or_else(|| rec.entity_key.clone());
+                    let local_id = categories_map
+                        .get(&matching_key)
+                        .and_then(|category| category.get("id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or(&matching_key)
+                        .to_owned();
+                    category_id_by_v4_key.insert(rec.entity_key.clone(), local_id.clone());
+                    category_id_by_v4_key.insert(matching_key.clone(), local_id.clone());
+                    categories_map.remove(&matching_key);
+                    for assignments in assignment_map.values_mut() {
+                        if let Some(ids) = assignments.as_array_mut() {
+                            ids.retain(|id| id.as_str() != Some(local_id.as_str()));
+                        }
+                    }
                 } else {
+                    let name = rec
+                        .payload
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&rec.entity_key);
+                    let matching_key =
+                        categories_map
+                            .iter()
+                            .find(|(_, category)| {
+                                category.get("name").and_then(Value::as_str).is_some_and(
+                                    |existing| existing.trim().eq_ignore_ascii_case(name.trim()),
+                                )
+                            })
+                            .map(|(key, _)| key.clone())
+                            .unwrap_or_else(|| rec.entity_key.clone());
                     let mut category = categories_map
-                        .get(&rec.entity_key)
+                        .get(&matching_key)
                         .and_then(Value::as_object)
                         .cloned()
                         .unwrap_or_default();
@@ -1314,7 +1680,14 @@ pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecor
                     if let Some(order) = rec.payload.get("order") {
                         category.insert("order".into(), order.clone());
                     }
-                    categories_map.insert(rec.entity_key.clone(), Value::Object(category));
+                    let local_id = category
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&matching_key)
+                        .to_owned();
+                    category_id_by_v4_key.insert(rec.entity_key.clone(), local_id.clone());
+                    category_id_by_v4_key.insert(matching_key.clone(), local_id);
+                    categories_map.insert(matching_key, Value::Object(category));
                 }
             }
             "book.category_assignment" => {
@@ -1328,10 +1701,15 @@ pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecor
                         .get("categoryKey")
                         .and_then(Value::as_str)
                         .unwrap_or(category_key);
-                    let category_id = categories_map
+                    let category_id = category_id_by_v4_key
                         .get(category_key)
-                        .and_then(|row| row.get("id"))
-                        .and_then(Value::as_str)
+                        .map(String::as_str)
+                        .or_else(|| {
+                            categories_map
+                                .get(category_key)
+                                .and_then(|row| row.get("id"))
+                                .and_then(Value::as_str)
+                        })
                         .unwrap_or(category_key);
                     let mut ids = assignment_map
                         .get(book_id)
@@ -1750,6 +2128,196 @@ fn novel_overall_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn novel_category_assignments_sync_and_reuse_shared_book_category_ids() {
+        let books = json!({
+            "booksCategories": [{"id":"local-lendo-id","name":"Lendo","order":2}],
+            "booksCategoryAssignments": {"novel-local-id":["local-lendo-id"]}
+        });
+        let novels = json!({
+            "entries": [{"id":"novel-local-id","path":"/novel/1","title":"One",
+                "source":{"pluginId":"source.example","lang":"pt"},"tags":["fantasy"]}]
+        });
+        let exported = export_desktop_novel_category_items(&books, &novels, "device", 10);
+        assert_eq!(exported.len(), 2);
+        assert!(exported
+            .iter()
+            .any(|item| item.entity_type == "novel.category"));
+        let assignment = exported
+            .iter()
+            .find(|item| item.entity_type == "novel.category_assignment")
+            .unwrap();
+        assert!(assignment.entity_key.ends_with("|lendo"));
+
+        let record = V4WireRecord {
+            server_seq: 1,
+            domain: "novels".into(),
+            entity_type: "novel.category_assignment".into(),
+            entity_key: assignment.entity_key.clone(),
+            payload: assignment.payload.clone(),
+            deleted: false,
+            hlc: assignment.hlc.clone(),
+            origin_device_id: "device".into(),
+            updated_at_ms: 10,
+        };
+        let mut target_books = json!({
+            "booksCategories": [{"id":"preserved-id","name":"Lendo","order":7}],
+            "booksCategoryAssignments": {"book-local-id":["preserved-id"]}
+        });
+        apply_v4_novel_categories_to_desktop_books(&mut target_books, &novels, &[record]);
+        assert_eq!(target_books["booksCategories"][0]["id"], "preserved-id");
+        assert_eq!(
+            target_books["booksCategoryAssignments"]["novel-local-id"],
+            json!(["preserved-id"])
+        );
+        assert_eq!(
+            target_books["booksCategoryAssignments"]["book-local-id"],
+            json!(["preserved-id"])
+        );
+
+        let category_tombstone = V4WireRecord {
+            server_seq: 2,
+            domain: "novels".into(),
+            entity_type: "novel.category".into(),
+            entity_key: "lendo".into(),
+            payload: json!({"name":"Lendo"}),
+            deleted: true,
+            hlc: assignment.hlc.clone(),
+            origin_device_id: "device".into(),
+            updated_at_ms: 11,
+        };
+        let mut deleted_assignment = V4WireRecord {
+            server_seq: 2,
+            domain: "novels".into(),
+            entity_type: "novel.category_assignment".into(),
+            entity_key: assignment.entity_key.clone(),
+            payload: assignment.payload.clone(),
+            deleted: true,
+            hlc: assignment.hlc.clone(),
+            origin_device_id: "device".into(),
+            updated_at_ms: 11,
+        };
+        assert!(!apply_v4_novel_categories_to_desktop_books(
+            &mut target_books,
+            &novels,
+            &[category_tombstone]
+        ));
+        assert!(apply_v4_novel_categories_to_desktop_books(
+            &mut target_books,
+            &novels,
+            &[deleted_assignment.clone()]
+        ));
+        assert_eq!(
+            target_books["booksCategoryAssignments"]["novel-local-id"],
+            json!([])
+        );
+        assert_eq!(
+            target_books["booksCategoryAssignments"]["book-local-id"],
+            json!(["preserved-id"])
+        );
+
+        deleted_assignment.domain = "books".into();
+        deleted_assignment.entity_type = "book.category_assignment".into();
+        deleted_assignment.entity_key = format!("{}|lendo", "a".repeat(64));
+        let mut book_doc = json!({
+            "books": [{"id":"book-local-id","assetFingerprint":"a".repeat(64)}],
+            "booksCategories": [{"id":"preserved-id","name":"Lendo","order":7}],
+            "booksCategoryAssignments": {"book-local-id":["preserved-id"], "novel-local-id":["preserved-id"]}
+        });
+        let category_delete = V4WireRecord {
+            server_seq: 3,
+            domain: "books".into(),
+            entity_type: "book.category".into(),
+            entity_key: "lendo".into(),
+            payload: json!({"name":"Lendo"}),
+            deleted: true,
+            hlc: assignment.hlc.clone(),
+            origin_device_id: "device".into(),
+            updated_at_ms: 12,
+        };
+        deleted_assignment.deleted = true;
+        apply_v4_records_to_desktop_books(&mut book_doc, &[category_delete]);
+        assert_eq!(book_doc["booksCategories"], json!([]));
+        assert_eq!(
+            book_doc["booksCategoryAssignments"]["book-local-id"],
+            json!([])
+        );
+        assert_eq!(
+            book_doc["booksCategoryAssignments"]["novel-local-id"],
+            json!([])
+        );
+        apply_v4_records_to_desktop_books(&mut book_doc, &[deleted_assignment]);
+        assert_eq!(
+            book_doc["booksCategoryAssignments"]["book-local-id"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn deleting_novel_work_clears_only_that_novels_shared_category_assignments() {
+        let novels = json!({
+            "entries": [{
+                "id": "novel-local-id",
+                "path": "/novel/1",
+                "source": {"pluginId": "source.example"}
+            }]
+        });
+        let work_key = canonical_work_key("source.example", "/novel/1");
+        let records = [V4WireRecord {
+            server_seq: 1,
+            domain: "novels".into(),
+            entity_type: "novel.work".into(),
+            entity_key: work_key,
+            payload: json!({}),
+            deleted: true,
+            hlc: Hlc::new(10, 0, "device"),
+            origin_device_id: "device".into(),
+            updated_at_ms: 10,
+        }];
+        let mut books = json!({
+            "booksCategoryAssignments": {
+                "novel-local-id": ["shared-category-id"],
+                "book-local-id": ["shared-category-id"]
+            }
+        });
+
+        assert!(remove_deleted_v4_novel_category_assignments(
+            &mut books, &novels, &records
+        ));
+        assert!(books["booksCategoryAssignments"]
+            .get("novel-local-id")
+            .is_none());
+        assert_eq!(
+            books["booksCategoryAssignments"]["book-local-id"],
+            json!(["shared-category-id"])
+        );
+    }
+
+    #[test]
+    fn local_novel_deletion_prunes_only_its_shared_category_assignment() {
+        let previous = json!({
+            "entries": [{"id":"novel-local-id","path":"/novel/1","source":{"pluginId":"source.example"}}]
+        });
+        let next = json!({"entries": []});
+        let mut books = json!({
+            "booksCategoryAssignments": {
+                "novel-local-id": ["shared-category-id"],
+                "book-local-id": ["shared-category-id"]
+            }
+        });
+
+        assert!(remove_desktop_deleted_novel_category_assignments(
+            &mut books, &previous, &next
+        ));
+        assert!(books["booksCategoryAssignments"]
+            .get("novel-local-id")
+            .is_none());
+        assert_eq!(
+            books["booksCategoryAssignments"]["book-local-id"],
+            json!(["shared-category-id"])
+        );
+    }
 
     #[test]
     fn desktop_persisted_book_library_schema_roundtrips_without_losing_local_fields() {
