@@ -267,6 +267,10 @@ the user one operational workspace:
 - The EPUB reader supports local chapter navigation, text reflow preferences,
   typography/palette controls, progress, bookmarks, and persisted reading
   position.
+- Books and novels share 17 font choices in the reader and its default settings.
+  The typography menu uses the active app theme.
+- The novel details page refreshes **Continue** after sync and can recover the
+  chapter and reading position from synced partial progress.
 - The PDF reader supports local page navigation, zoom, page progress,
   bookmarks, and the desktop book asset boundary.
 - Novel reading runs through an isolated hidden runtime host with an explicit

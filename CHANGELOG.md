@@ -4,6 +4,21 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-01
+
+### Added
+
+- The Desktop reader offers nine additional fonts for novels and books.
+
+### Fixed
+
+- The typography menu follows the application theme.
+- The novel details page refreshes its Continue button after sync and can resume from a partial chapter position.
+- The Desktop restores missing or changed EPUB/PDF files and covers available from Syncd, including for already-synced entries. Synced novel folders keep their assigned novels and genres.
+- Synced comics use their received covers while source metadata loads. Series details preserve chapter zero and use the source chapter numbers for novels.
+
+## [1.0.0] - 2026-11-29
+
 ### Changed
 
 - Desktop and Android use Sync V4 to share libraries, reading progress, extension repositories, and supported source preferences. Update both apps to continue syncing an existing pair.
@@ -11,12 +26,9 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
-- Synced comics use the cover already received from the paired device while source metadata loads.
-- Series details preserve chapter zero. Novel details use source chapter numbers and restore the last reading position.
 - The missing-comics panel opens comic search, and importing a shared list confirms the import and refreshes the library.
 - The extra-folders picker stays anchored to its button when importing a shared list.
 - Page and library section switches stay responsive when the window delays an animation frame.
-- The Desktop restores missing EPUB/PDF files and covers in the background when it reconnects, even if the book entries are already synced. Imported novel categories include their assigned novels and genres.
 
 ## [0.0.27] - 2026-11-20
 
