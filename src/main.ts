@@ -3,6 +3,7 @@ import App from "./App.svelte";
 import "./styles/global.css";
 import { isDetachedReaderWindow } from "./lib/reader/detachedChannel";
 import { applyAppLanguage, messagesReady } from "./lib/i18n/runtime";
+import { shouldUseMocks } from "./lib/bridge";
 import { store } from "./store/state.svelte";
 
 const target = document.getElementById("app")!;
@@ -26,5 +27,11 @@ if (isDetachedReaderWindow()) {
     mount(DetachedReaderApp, { target, props: { client } });
   })();
 } else {
-  void savedLanguageReady().then(() => mount(App, { target }));
+  void (async () => {
+    if (shouldUseMocks()) {
+      await import("./lib/bridge/mocks/bootstrap");
+    }
+    await savedLanguageReady();
+    mount(App, { target });
+  })();
 }

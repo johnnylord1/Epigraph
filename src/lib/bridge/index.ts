@@ -11,6 +11,6 @@ export {
 export { getVersion } from "./app";
 export { openDialog, openDialog as open, saveDialog, saveDialog as save } from "./dialog";
 export { openExternal } from "./shell";
-export { tauriFetch, tauriFetch as fetch } from "./http";
+export { serverFetch, tauriFetch, tauriFetch as fetch } from "./http";
 export { join } from "./path";
 export { PhysicalPosition, PhysicalSize, WebviewWindow } from "./window";
