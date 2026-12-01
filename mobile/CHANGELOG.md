@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-01
+
+### Fixes
+- Synced EPUB and PDF files and covers transfer in the background. Downloads recover missing files for books that were already synced, and interrupted uploads retry after reconnecting.
+
+## [1.10.0] - 2026-11-29
+
 ### Changes
 - Sync V4 replaces the previous sync protocol. Update Epigraph Desktop and Mobile to continue syncing an existing pair.
 - Synced comics and novels fill in missing details from installed sources in the background. EPUB and PDF files available on the Core download for offline reading and remain available after disconnecting.
