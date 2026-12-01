@@ -641,13 +641,16 @@
   }
 
   $effect(() => {
-    void Promise.all([
-      loadNovelSourceClassificationState(scopeInput),
-      loadNovelLibraryState(scopeInput),
-    ]).then(([classificationState, nextLibraryState]) => {
-      sourceClassificationState = classificationState;
-      libraryState = nextLibraryState;
-    });
+    const scope = scopeInput;
+    void store.contentSetupVersion;
+    let active = true;
+    void loadNovelLibraryState(scope).then((state) => {
+      if (active) libraryState = state;
+    }).catch((error) => console.warn("Failed to refresh novel details:", error));
+    void loadNovelSourceClassificationState(scope).then((state) => {
+      if (active) sourceClassificationState = state;
+    }).catch((error) => console.warn("Failed to refresh novel source classification:", error));
+    return () => { active = false; };
   });
 
   // Sources that were installed or updated since the last check get their migration-safety smoke

@@ -3,7 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/sv
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { userEvent } from "@vitest/browser/context";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
-import { resetNovelLibraryStateCacheForTests } from "../../lib/novels/libraryState";
+import {
+  buildNovelDetailRecordFromLibrary,
+  reloadNovelLibraryState,
+  resetNovelLibraryStateCacheForTests,
+  updateNovelReadingProgress,
+} from "../../lib/novels/libraryState";
 import type { PersistedNovelLibraryState } from "../../lib/novels/domain";
 import { createNovelReaderPreparation, prepareNovelReaderForRestore, registerNovelReaderPreparation, type NovelReaderPreparation } from "../../lib/reader/restorePreparation";
 import { PROSE_READER_PALETTES } from "../../lib/reader/prosePalette";
@@ -35,14 +40,27 @@ vi.mock("@tauri-apps/api/core", () => ({
     return null;
   }), convertFileSrc: (path: string) => path,
 }));
-vi.mock("../../lib/novels/sources", () => ({ readInstalledNovelChapter: readChapter }));
+vi.mock("../../lib/novels/sources", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/novels/sources")>(),
+  readInstalledNovelChapter: readChapter,
+  loadInstalledNovelSources: async () => [],
+}));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, close: vi.fn() }) }));
-vi.mock("../../lib/novels/offlineChapters", () => ({ loadCachedNovelChapter: async () => null, saveCachedNovelChapter: async () => {} }));
-vi.mock("../../lib/discord", () => ({ setGenericReading: vi.fn(async () => {}), setTtsPresence: vi.fn(async () => {}) }));
+vi.mock("../../lib/novels/offlineChapters", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/novels/offlineChapters")>(),
+  loadCachedNovelChapter: async () => null,
+  saveCachedNovelChapter: async () => {},
+}));
+vi.mock("../../lib/discord", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/discord")>(),
+  setGenericReading: vi.fn(async () => {}),
+  setTtsPresence: vi.fn(async () => {}),
+}));
 const { openDetached } = vi.hoisted(() => ({ openDetached: vi.fn() }));
 vi.mock("../../lib/reader/detachedReaderHost", () => ({ openDetachedReader: openDetached }));
 
 import NovelReader from "./NovelReader.svelte";
+import NovelDetail from "../pages/NovelDetail.svelte";
 const content = Array.from({ length: 80 }, (_, index) => `<p>Reading paragraph ${index}. A quiet afternoon in the library.</p>`).join("");
 
 async function scrollTo(viewer: HTMLElement, fraction: number) {
@@ -78,7 +96,100 @@ describe("novel reader progress lifecycle", () => {
     store.activeNovelDetail = null;
     store.activeNovelReader = { novelId: "novel", chapterId: "chapter-0", chapterPath: "/chapter-0", chapterTitle: "Chapter 1", sourceId: "fixture" };
   });
-  afterEach(() => { cleanup(); store.activeNovelReader = null; delete (window as any).__TAURI_INTERNALS__; });
+  afterEach(() => {
+    cleanup();
+    store.activeNovelDetail = null;
+    store.activeNovelReader = null;
+    delete (window as any).__TAURI_INTERNALS__;
+  });
+
+  function seedDetailWithUnreadGap() {
+    const state: PersistedNovelLibraryState = disk.state;
+    state.chapters = [107, 147, 148].map((chapterNumber, order) => ({
+      ...state.chapters[0]!,
+      id: `chapter-${chapterNumber}`,
+      path: `/${chapterNumber}`,
+      title: `Chapter ${chapterNumber}`,
+      chapterNumber,
+      order,
+      unread: chapterNumber !== 147,
+      progress: chapterNumber === 148 ? 0.85 : 1,
+    }));
+    store.activeNovelDetail = { novel: buildNovelDetailRecordFromLibrary(state.entries[0]!, state.chapters), inLibrary: true };
+    store.activeNovelReader = null;
+    return state;
+  }
+
+  test("refreshes the Continue button and opens the latest position after sync", async () => {
+    const state = seedDetailWithUnreadGap();
+    disk.state = updateNovelReadingProgress(state, {
+      novelId: "novel", chapterId: "chapter-107", chapterTitle: "Chapter 107", chapterProgress: 0.4, updatedAt: 2,
+    });
+    render(NovelDetail);
+    await screen.findByRole("button", { name: "Continue ch. 107" });
+
+    disk.state = updateNovelReadingProgress(disk.state, {
+      novelId: "novel", chapterId: "chapter-148", chapterTitle: "Chapter 148", chapterProgress: 0.85, updatedAt: 3,
+    });
+    await reloadNovelLibraryState({ profileId: "test" });
+    store.bumpContentSetupVersion();
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Continue ch. 148" }));
+    expect(store.activeNovelReader?.chapterId).toBe("chapter-148");
+  });
+
+  test("resumes from synced partial chapter progress past an earlier unread gap", async () => {
+    seedDetailWithUnreadGap();
+    const detail = render(NovelDetail);
+    await fireEvent.click(await screen.findByRole("button", { name: "Continue ch. 148" }));
+    expect(store.activeNovelReader?.chapterId).toBe("chapter-148");
+    detail.unmount();
+
+    const { container } = render(NovelReader);
+    await waitFor(() => {
+      const viewer = container.querySelector<HTMLElement>(".novel-viewer");
+      expect(viewer?.scrollTop).toBeGreaterThan(0);
+      expect(viewer!.scrollTop / (viewer!.scrollHeight - viewer!.clientHeight)).toBeCloseTo(0.85, 2);
+    });
+  });
+
+  async function openFontMenu() {
+    await fireEvent.click(screen.getByTitle("Settings"));
+    await fireEvent.click(screen.getByRole("button", { name: /^Typography/ }));
+    return screen.getByRole<HTMLSelectElement>("combobox", { name: "Font" });
+  }
+
+  test.each(["nocturne", "light"])("uses the %s app theme for font menu options", async (theme) => {
+    const root = document.documentElement;
+    const previousTheme = root.dataset.theme;
+    root.dataset.theme = theme;
+    try {
+      render(NovelReader);
+      const select = await openFontMenu();
+      const option = getComputedStyle(select.options[0]);
+      const swatch = document.createElement("span");
+      swatch.style.backgroundColor = "var(--color-reader-panel-source)";
+      select.before(swatch);
+      expect(option.backgroundColor).toBe(getComputedStyle(swatch).backgroundColor);
+      expect(option.color).toBe(getComputedStyle(select).color);
+    } finally {
+      if (previousTheme === undefined) delete root.dataset.theme;
+      else root.dataset.theme = previousTheme;
+    }
+  });
+
+  test("applies a new font choice to the current chapter", async () => {
+    const { container } = render(NovelReader);
+    const select = await openFontMenu();
+    const cambria = screen.getByRole<HTMLOptionElement>("option", { name: "Cambria" });
+    await fireEvent.change(select, { target: { value: cambria.value } });
+
+    expect(store.settings.proseReaderFontFamily).toBe(cambria.value);
+    await waitFor(() => {
+      const article = container.querySelector("article");
+      expect(article && getComputedStyle(article).fontFamily).toContain("Cambria");
+    });
+  });
 
   test.each(["light", "nocturne", "dark"])("uses the selected reading colors inside the %s app theme", async (theme) => {
     document.documentElement.dataset.theme = theme;

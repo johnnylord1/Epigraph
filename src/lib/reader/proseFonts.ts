@@ -1,0 +1,20 @@
+// Keep the original stacks intact because reader settings persist these values.
+export const PROSE_READER_FONTS = [
+  ["Georgia, serif", "Georgia"],
+  ["Merriweather, Georgia, serif", "Merriweather"],
+  ["'EB Garamond', serif", "EB Garamond"],
+  ["Lora, serif", "Lora"],
+  ["Literata, serif", "Literata"],
+  ['"Libre Baskerville", Georgia, serif', "Libre Baskerville"],
+  ['"Zilla Slab", Georgia, serif', "Zilla Slab"],
+  ["Cambria, Georgia, serif", "Cambria"],
+  ['"Palatino Linotype", Palatino, Georgia, serif', "Palatino Linotype"],
+  ['"Times New Roman", Times, serif', "Times New Roman"],
+  ["Inter, sans-serif", "Inter"],
+  ["Atkinson Hyperlegible, Inter, sans-serif", "Atkinson"],
+  ['"Segoe UI", sans-serif', "Segoe UI"],
+  ['"DM Sans", Arial, sans-serif', "DM Sans"],
+  ["Calibri, Arial, sans-serif", "Calibri"],
+  ['"Trebuchet MS", Arial, sans-serif', "Trebuchet MS"],
+  ["Verdana, sans-serif", "Verdana"],
+] as const;

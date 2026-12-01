@@ -2,6 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
   import { PDF_FIT_LABEL_KEYS, PROSE_THEME_LABEL_KEYS, readerValueLabel } from "../../lib/reader/readerLabels";
+  import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import {
     ArrowLeft,
@@ -2171,15 +2172,10 @@
           <div>
             <dt>{$_("ui_font")}</dt>
             <dd>
-              <select class="popover-select" value={proseFontFamily} onchange={(event) => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderFontFamily: event.currentTarget.value }) : updateSettings({ bookProseReaderFontFamily: event.currentTarget.value })}>
-                <option value="Georgia, serif">Georgia</option>
-                <option value="Merriweather, Georgia, serif">Merriweather</option>
-                <option value="'EB Garamond', serif">EB Garamond</option>
-                <option value="Lora, serif">Lora</option>
-                <option value="Literata, serif">Literata</option>
-                <option value="Inter, sans-serif">Inter</option>
-                <option value="Atkinson Hyperlegible, Inter, sans-serif">Atkinson</option>
-                <option value='"Segoe UI", sans-serif'>Segoe UI</option>
+              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(event) => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderFontFamily: event.currentTarget.value }) : updateSettings({ bookProseReaderFontFamily: event.currentTarget.value })}>
+                {#each PROSE_READER_FONTS as [value, label] (value)}
+                  <option {value}>{label}</option>
+                {/each}
               </select>
             </dd>
           </div>
@@ -2334,17 +2330,13 @@
           <dd>
             <select
               class="popover-select"
+              aria-label={$_("ui_font")}
               value={proseFontFamily}
               onchange={(event) => updateSettings({ bookProseReaderFontFamily: event.currentTarget.value })}
             >
-              <option value="Georgia, serif">Georgia</option>
-              <option value="Merriweather, Georgia, serif">Merriweather</option>
-              <option value="'EB Garamond', serif">EB Garamond</option>
-              <option value="Lora, serif">Lora</option>
-              <option value="Literata, serif">Literata</option>
-              <option value="Inter, sans-serif">Inter</option>
-              <option value="Atkinson Hyperlegible, Inter, sans-serif">Atkinson</option>
-              <option value='"Segoe UI", sans-serif'>Segoe UI</option>
+              {#each PROSE_READER_FONTS as [value, label] (value)}
+                <option {value}>{label}</option>
+              {/each}
             </select>
           </dd>
         </div>
@@ -2509,15 +2501,10 @@
           <div>
             <dt>{$_("ui_font")}</dt>
             <dd>
-              <select class="popover-select" value={proseFontFamily} onchange={(e) => updateAnchoredReaderSettings({ bookProseReaderFontFamily: (e.target as HTMLSelectElement).value })}>
-                <option value="Georgia, serif">Georgia</option>
-                <option value="Merriweather, Georgia, serif">Merriweather</option>
-                <option value="'EB Garamond', serif">EB Garamond</option>
-                <option value="Lora, serif">Lora</option>
-                <option value="Literata, serif">Literata</option>
-                <option value="Inter, sans-serif">Inter</option>
-                <option value="Atkinson Hyperlegible, Inter, sans-serif">Atkinson</option>
-                <option value='"Segoe UI", sans-serif'>Segoe UI</option>
+              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(e) => updateAnchoredReaderSettings({ bookProseReaderFontFamily: (e.target as HTMLSelectElement).value })}>
+                {#each PROSE_READER_FONTS as [value, label] (value)}
+                  <option {value}>{label}</option>
+                {/each}
               </select>
             </dd>
           </div>

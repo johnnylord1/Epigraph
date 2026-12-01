@@ -405,6 +405,20 @@ describe("novel library state storage", () => {
     expect(state.progress[0]?.locator).toBe("scroll:chapter-992:0.250000");
   });
 
+  it("keeps a valid resume position when newer history refers to a missing chapter", () => {
+    const fixture = createState();
+    const novelId = fixture.entries[0]!.id;
+    const chapter = { ...fixture.chapters[0]!, id: "chapter-148", order: 1 };
+    const state = normalizeNovelLibraryState({
+      ...fixture,
+      chapters: [fixture.chapters[0], chapter],
+      progress: [{ novelId, chapterId: chapter.id, locator: "scroll:chapter-148:0.850000", updatedAt: 10 }],
+      history: [{ novelId, chapterId: "removed-chapter", locator: null, readAt: 20 }],
+    }, SCOPE);
+
+    expect(getNovelResumeChapter(state, novelId)?.id).toBe(chapter.id);
+  });
+
   it("keeps the ids synced bookmarks and history have on the Core when normalized", () => {
     const novelId = createNovelLibraryId("archiveofourown", "/works/1");
     const normalized = normalizeNovelLibraryState({

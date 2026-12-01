@@ -619,12 +619,29 @@ export function getNovelLastReadChapterId(
   state: PersistedNovelLibraryState,
   novelId: string,
 ): string | null {
+  const chapters = state.chapters.filter((chapter) => chapter.novelId === novelId);
+  const chapterIds = new Set(chapters.map((chapter) => chapter.id));
   const progress = getNovelProgressEntry(state, novelId);
-  const latestHistory = getNovelHistoryEntries(state, novelId)[0];
-  if (latestHistory?.chapterId && (!progress?.locator || latestHistory.readAt > progress.updatedAt)) {
+  const savedChapterId = progress?.chapterId && chapterIds.has(progress.chapterId) ? progress.chapterId : null;
+  const latestHistory = getNovelHistoryEntries(state, novelId)
+    .find((entry) => entry.chapterId && chapterIds.has(entry.chapterId));
+  if (latestHistory?.chapterId && (!savedChapterId || !progress?.locator || latestHistory.readAt > progress.updatedAt)) {
     return latestHistory.chapterId;
   }
-  return progress?.chapterId ?? latestHistory?.chapterId ?? null;
+  if (savedChapterId) return savedChapterId;
+
+  // Sync can provide chapter progress before a saved reading position is available.
+  const partialChapters = chapters.filter((chapter) => getNovelPartialChapterFraction(chapter) !== null);
+  let latestPartial: PersistedNovelChapterEntry | undefined;
+  for (const chapter of sortNovelChaptersInReadingOrder(partialChapters)) {
+    if (!latestPartial || (chapter.updatedAt ?? 0) >= (latestPartial.updatedAt ?? 0)) latestPartial = chapter;
+  }
+  return latestPartial?.id ?? null;
+}
+
+export function getNovelPartialChapterFraction(chapter: PersistedNovelChapterEntry | undefined): number | null {
+  const fraction = chapter?.progress;
+  return chapter?.unread && fraction != null && fraction > 0 && fraction < 1 ? fraction : null;
 }
 
 export function getNovelResumeChapter(

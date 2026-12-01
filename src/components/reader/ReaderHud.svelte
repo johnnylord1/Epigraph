@@ -810,6 +810,11 @@
     max-width: 140px;
   }
 
+  .reader-settings-popover :global(.popover-select option) {
+    background-color: var(--color-reader-panel-source);
+    color: var(--reader-text);
+  }
+
   .reader-settings-popover :global(.popover-stepper) {
     display: flex;
     align-items: center;

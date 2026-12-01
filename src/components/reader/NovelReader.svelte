@@ -2,6 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
   import { PROSE_THEME_LABEL_KEYS, readerValueLabel } from "../../lib/reader/readerLabels";
+  import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { registerReaderCloseGuard } from "../../lib/reader/runtime";
   import { ArrowLeft, ArrowRight, BookmarkSimple, BookOpen, CaretLeft, CaretRight, CircleNotch, SlidersHorizontal, X } from "phosphor-svelte";
@@ -12,6 +13,7 @@
     getNovelHistoryEntries,
     getNovelLibraryChapters,
     getNovelLibraryEntry,
+    getNovelPartialChapterFraction,
     getNovelProgressEntry,
     getNovelReadStats,
     isNovelChapterBookmarked,
@@ -606,7 +608,9 @@
       : null;
     const history = getNovelHistoryEntries(libraryState, reader.novelId)
       .find((entry) => entry.chapterId === reader.chapterId);
-    const fraction = progressFraction ?? parseNovelScrollLocator(history?.locator, reader.chapterId);
+    const chapter = libraryState.chapters.find((entry) => entry.novelId === reader.novelId && entry.id === reader.chapterId);
+    const fraction = progressFraction ?? parseNovelScrollLocator(history?.locator, reader.chapterId)
+      ?? getNovelPartialChapterFraction(chapter);
     restoringScrollPosition = true;
     if (fraction && fraction > 0) {
       const scrollable = Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight);
@@ -918,15 +922,10 @@
             <div>
               <dt>{$_("ui_font")}</dt>
               <dd>
-                <select class="popover-select" value={proseFontFamily} onchange={(event) => updateSettings({ proseReaderFontFamily: event.currentTarget.value })}>
-                  <option value="Georgia, serif">Georgia</option>
-                  <option value="Merriweather, Georgia, serif">Merriweather</option>
-                  <option value="'EB Garamond', serif">EB Garamond</option>
-                  <option value="Lora, serif">Lora</option>
-                  <option value="Literata, serif">Literata</option>
-                  <option value="Inter, sans-serif">Inter</option>
-                  <option value="Atkinson Hyperlegible, Inter, sans-serif">Atkinson</option>
-                  <option value='"Segoe UI", sans-serif'>Segoe UI</option>
+                <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(event) => updateSettings({ proseReaderFontFamily: event.currentTarget.value })}>
+                  {#each PROSE_READER_FONTS as [value, label] (value)}
+                    <option {value}>{label}</option>
+                  {/each}
                 </select>
               </dd>
             </div>
@@ -1023,17 +1022,13 @@
             <dd>
               <select
                 class="popover-select"
+                aria-label={$_("ui_font")}
                 value={proseFontFamily}
                 onchange={(event) => updateSettings({ proseReaderFontFamily: event.currentTarget.value })}
               >
-                <option value="Georgia, serif">Georgia</option>
-                <option value="Merriweather, Georgia, serif">Merriweather</option>
-                <option value="'EB Garamond', serif">EB Garamond</option>
-                <option value="Lora, serif">Lora</option>
-                <option value="Literata, serif">Literata</option>
-                <option value="Inter, sans-serif">Inter</option>
-                <option value="Atkinson Hyperlegible, Inter, sans-serif">Atkinson</option>
-                <option value='"Segoe UI", sans-serif'>Segoe UI</option>
+                {#each PROSE_READER_FONTS as [value, label] (value)}
+                  <option {value}>{label}</option>
+                {/each}
               </select>
             </dd>
           </div>

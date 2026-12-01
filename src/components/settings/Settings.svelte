@@ -94,6 +94,7 @@
     DEFAULT_PROSE_READER_BACKGROUND_COLOR,
     DEFAULT_PROSE_READER_TEXT_COLOR,
   } from "../../lib/reader/prosePalette";
+  import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import {
     countBooksForCategory,
     createBooksCategory,
@@ -4452,6 +4453,7 @@
             {/snippet}
 
             {#snippet proseDefaultsCard(kind: ProseReaderKind)}
+              {@const fontFamily = proseSetting(kind, "fontFamily") || "Georgia, serif"}
               <div class="settings-card settings-card--wide" data-reader-settings={kind}>
                 <p class="settings-card__title">{$_(kind === "novel" ? "settings_reader_novelTypography" : "settings_reader_bookTypography")}</p>
                 <div class="settings-card__stack">
@@ -4460,15 +4462,15 @@
                       <p class="settings-mini-row__label">{$_("settings_inline_defaultFontFamily")}</p>
                       <p class="settings-mini-row__hint">{$_("settings_inline_defaultFontFamilyHint")}</p>
                     </div>
-                    <div class="select-wrap" id={`prose-font-${kind}`}>
+                    <div class="select-wrap prose-font-select" id={`prose-font-${kind}`}>
                       <button class="select-btn" type="button" onclick={() => toggleSelect(`prose-font-${kind}`)}>
-                        <span>{proseSetting(kind, "fontFamily") ? (proseSetting(kind, "fontFamily").split(",")[0].replace(/"/g, "")) : "Georgia"}</span>
+                        <span>{PROSE_READER_FONTS.find(([value]) => value === fontFamily)?.[1] ?? fontFamily.split(",")[0].replace(/["']/g, "")}</span>
                         <svg class="select-caret" class:open={selectOpen === `prose-font-${kind}`} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
                       </button>
                       {#if selectOpen === `prose-font-${kind}`}
                         <div class="select-menu">
-                          {#each [["Georgia, serif", "Georgia"], ["Merriweather, Georgia, serif", "Merriweather"], ["'EB Garamond', serif", "EB Garamond"], ["Lora, serif", "Lora"], ["Literata, serif", "Literata"], ["Inter, sans-serif", "Inter"], ["Atkinson Hyperlegible, Inter, sans-serif", "Atkinson"], ['"Segoe UI", sans-serif', "Segoe UI"]] as [v, l]}
-                            <button class="select-option" class:active={(proseSetting(kind, "fontFamily") ?? "Georgia, serif") === v} onclick={() => { updateProseSettings(kind, { fontFamily: v }); selectOpen = null; }}>{l}</button>
+                          {#each PROSE_READER_FONTS as [v, l] (v)}
+                            <button class="select-option" class:active={fontFamily === v} onclick={() => { updateProseSettings(kind, { fontFamily: v }); selectOpen = null; }}>{l}</button>
                           {/each}
                         </div>
                       {/if}
@@ -6879,6 +6881,7 @@
   .select-caret { color: var(--text-faint); transition: transform var(--t-base); flex-shrink: 0; margin-left: auto; }
   .select-caret.open { transform: rotate(180deg); }
   .select-menu { position: absolute; top: calc(100% + 4px); right: 0; min-width: 100%; background: var(--component-settings-select-menu-bg); border: 1px solid var(--component-settings-select-menu-border); border-radius: var(--radius-md); padding: var(--sp-1); z-index: var(--component-settings-select-menu-z-index); box-shadow: var(--component-settings-select-menu-shadow); animation: scaleIn 320ms var(--ui-spring) both; transform-origin: top right; }
+  .prose-font-select .select-menu { max-height: min(45vh, 280px); overflow-y: auto; }
   .select-option { display: block; width: 100%; padding: 6px var(--sp-3); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-secondary); background: none; border: none; cursor: pointer; text-align: left; transition: background var(--t-fast), color var(--t-fast); }
   .select-option:hover { background: var(--bg-overlay); color: var(--text-primary); }
   .select-option.active { color: var(--accent-fg); background: var(--accent-muted); }
