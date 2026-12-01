@@ -101,7 +101,13 @@
   import type { ActiveDownload } from "./store/state.svelte";
   import { traceMediaAudit } from "./lib/mediaAudit";
   import { getImageCacheStats, trimImageCacheIfLoaded } from "./lib/imageCacheMetrics";
-  import type { EpigraphUpdateStatus } from "./lib/epigraphUpdater";
+  import {
+    UPDATE_FOCUS_COOLDOWN_MS,
+    UPDATE_POLL_INTERVAL_MS,
+    canRunFocusUpdateCheck,
+    shouldNotifyUpdateVersion,
+    type EpigraphUpdateStatus,
+  } from "./lib/epigraphUpdater";
   import { _, applyAppLanguage, translate } from "./lib/i18n/runtime";
   import { operationFailure, presentOperationFailure, restorePlanSummary, type OperationFailure } from "./lib/i18n/operationPresentation";
   import { DEFAULT_BUILTIN_THEME_ID, normalizeThemeSelection } from "./lib/theme/contract";
@@ -1917,11 +1923,20 @@
     };
   });
 
+  let silentUpdateCheckInFlight = false;
+  let lastSilentUpdateCheckAt = 0;
+  let lastNotifiedUpdateVersion: string | null = null;
+
   async function checkForUpdateSilently() {
+    if (silentUpdateCheckInFlight) return;
+    silentUpdateCheckInFlight = true;
+    lastSilentUpdateCheckAt = Date.now();
     try {
       const status = await invoke<EpigraphUpdateStatus>("check_epigraph_update");
-      if (status.update_available && status.version) {
+      window.dispatchEvent(new CustomEvent<EpigraphUpdateStatus>("epigraph-update-status", { detail: status }));
+      if (status.update_available && status.version && shouldNotifyUpdateVersion(status.version, lastNotifiedUpdateVersion)) {
         const version = status.version;
+        lastNotifiedUpdateVersion = version;
         addToast({
           kind: "info",
           title: $_("feedback.updateAvailableVersion", { version }),
@@ -1932,7 +1947,10 @@
           ],
         });
       }
-    } catch {}
+    } catch {
+    } finally {
+      silentUpdateCheckInFlight = false;
+    }
   }
 
   function openAboutSettings() {
@@ -3344,8 +3362,25 @@
 
   $effect(() => {
     if (!shellReady) return;
-    const timer = setTimeout(checkForUpdateSilently, 5_000);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      if (lastSilentUpdateCheckAt === 0) void checkForUpdateSilently();
+    }, 5_000);
+    const pollInterval = setInterval(() => {
+      if (!document.hidden) void checkForUpdateSilently();
+    }, UPDATE_POLL_INTERVAL_MS);
+    const onFocusOrVisible = () => {
+      if (canRunFocusUpdateCheck(lastSilentUpdateCheckAt, Date.now(), silentUpdateCheckInFlight, document.hidden, UPDATE_FOCUS_COOLDOWN_MS)) {
+        void checkForUpdateSilently();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(pollInterval);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
   });
 
   $effect(() => {

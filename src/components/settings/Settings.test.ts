@@ -395,6 +395,118 @@ describe("Settings", () => {
     expect(screen.getByTestId("epigraph-update-available")).toBeTruthy();
   });
 
+  test("supports desktop-v* tags, excludes mobile-v* and stable, and formats display versions", async () => {
+    epigraphUpdateFixture.releases = [
+      {
+        tag_name: "stable",
+        name: "Stable",
+        body: "",
+        published_at: "2026-09-01T00:00:00Z",
+        html_url: "https://github.com/johnnylord1/Epigraph/releases/tag/stable",
+      },
+      {
+        tag_name: "mobile-v4.4.0",
+        name: "Mobile 4.4.0",
+        body: "",
+        published_at: "2026-09-01T00:00:00Z",
+        html_url: "https://github.com/johnnylord1/Epigraph/releases/tag/mobile-v4.4.0",
+      },
+      {
+        tag_name: "desktop-v4.3.0",
+        name: "Desktop 4.3.0",
+        body: "Desktop fixes.",
+        published_at: "2026-08-30T00:00:00Z",
+        html_url: "https://github.com/johnnylord1/Epigraph/releases/tag/desktop-v4.3.0",
+      },
+      {
+        tag_name: "desktop-v4.2.0",
+        name: "Desktop 4.2.0",
+        body: "Current release.",
+        published_at: "2026-08-20T00:00:00Z",
+        html_url: "https://github.com/johnnylord1/Epigraph/releases/tag/desktop-v4.2.0",
+      },
+    ];
+    epigraphUpdateFixture.status = {
+      update_available: true,
+      current_version: "4.2.0",
+      version: "4.3.0",
+      body: "Desktop fixes.",
+      published_at: "2026-08-30T00:00:00Z",
+    };
+
+    renderSettings();
+    await fireEvent.click(screen.getByRole("button", { name: "Open about settings" }));
+
+    const availableUpdate = await screen.findByTestId("epigraph-update-available");
+    expect(within(availableUpdate).getByText("v4.3.0 available")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    const releaseHistory = screen.getByTestId("epigraph-release-history");
+    expect(within(releaseHistory).getByText("v4.3.0")).toBeTruthy();
+    expect(within(releaseHistory).getByText("v4.2.0")).toBeTruthy();
+    expect(within(releaseHistory).queryByText("mobile-v4.4.0")).toBeNull();
+    expect(within(releaseHistory).queryByText("stable")).toBeNull();
+  });
+
+  test("shows the update-available card from signed endpoint fallback when list_releases fails", async () => {
+    const prevImpl = invokeMock.getMockImplementation();
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "list_releases") {
+        throw new Error("GitHub API rate limit exceeded");
+      }
+      if (command === "check_epigraph_update") {
+        return {
+          update_available: true,
+          current_version: "4.2.0",
+          version: "4.3.0",
+          body: "Signed fallback notes.",
+          published_at: "2026-08-30T00:00:00Z",
+        };
+      }
+      return undefined as never;
+    });
+
+    try {
+      renderSettings();
+      await fireEvent.click(screen.getByRole("button", { name: "Open about settings" }));
+
+      const availableUpdate = await screen.findByTestId("epigraph-update-available");
+      expect(within(availableUpdate).getByText("v4.3.0 available")).toBeTruthy();
+      expect(within(availableUpdate).getByRole("button")).toBeTruthy();
+    } finally {
+      if (prevImpl) invokeMock.mockImplementation(prevImpl);
+    }
+  });
+
+  test("updates an already-open About pane when epigraph-update-status fires", async () => {
+    epigraphUpdateFixture.status = {
+      update_available: false,
+      current_version: "4.2.0",
+      version: null,
+      body: null,
+      published_at: null,
+    };
+
+    renderSettings();
+    await fireEvent.click(screen.getByRole("button", { name: "Open about settings" }));
+    expect(screen.queryByTestId("epigraph-update-available")).toBeNull();
+
+    window.dispatchEvent(
+      new CustomEvent("epigraph-update-status", {
+        detail: {
+          update_available: true,
+          current_version: "4.2.0",
+          version: "4.3.0",
+          body: "Live update.",
+          published_at: "2026-08-30T00:00:00Z",
+        },
+      }),
+    );
+
+    const availableUpdate = await screen.findByTestId("epigraph-update-available");
+    expect(within(availableUpdate).getByText("v4.3.0 available")).toBeTruthy();
+  });
+
   test("switches groups and contextual tabs without changing the imported shell", async () => {
     const { container } = renderSettings();
 

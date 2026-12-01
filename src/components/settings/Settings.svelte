@@ -125,7 +125,9 @@
   import { APP_LANGUAGE_OPTIONS, appLanguageLabel, resolveAppLocale, type AppLanguageCode } from "../../lib/i18n/languages";
   import {
     desktopReleaseNotes,
+    formatEpigraphDisplayVersion,
     isAuthorizedEpigraphUpdate,
+    normalizeEpigraphVersion,
     sortEpigraphReleaseHistory,
     type EpigraphReleaseInfo,
     type EpigraphUpdateStatus,
@@ -3340,7 +3342,10 @@
     if (firstRunPane === "backup") openStorageRestore();
   });
   $effect(() => {
-    if (tab !== "about") return;
+    if (tab !== "about") {
+      releasesLoaded = false;
+      return;
+    }
     getVersion().then(v => appVersion = v).catch(() => appVersion = "unknown");
     if (!releasesLoaded) { releasesLoaded = true; loadReleases(); }
   });
@@ -3409,12 +3414,28 @@
       releasesLoading = false;
     }
   }
-  function stripV(v: string) { return v.replace(/^v/, ""); }
-  function isCurrentVersion(tag: string) { return stripV(tag) === appVersion; }
+  function stripV(v: string) { return v.replace(/^(?:desktop-)?v/, ""); }
+  function isCurrentVersion(tag: string) {
+    const normalizedTag = normalizeEpigraphVersion(tag);
+    const normalizedApp = normalizeEpigraphVersion(appVersion);
+    if (normalizedTag && normalizedApp) return normalizedTag === normalizedApp;
+    return stripV(tag) === appVersion;
+  }
   let onLatestVersion = $derived(updateCheck !== null && !updateCheck.update_available);
-  let availableUpdateRelease = $derived(
-    releases.find((release) => isAuthorizedEpigraphUpdate(release, updateCheck)) ?? null
-  );
+  let availableUpdateRelease = $derived.by(() => {
+    const matched = releases.find((release) => isAuthorizedEpigraphUpdate(release, updateCheck));
+    if (matched) return matched;
+    if (!updateCheck?.update_available || !updateCheck.version) return null;
+    const normalizedVersion = normalizeEpigraphVersion(updateCheck.version);
+    if (!normalizedVersion) return null;
+    return {
+      tag_name: `desktop-v${normalizedVersion}`,
+      name: `v${normalizedVersion}`,
+      body: updateCheck.body ?? "",
+      published_at: updateCheck.published_at ?? "",
+      html_url: `${EPIGRAPH_GITHUB_URL}/releases/tag/desktop-v${normalizedVersion}`,
+    };
+  });
   function fmtDate(iso: string): string {
     if (!iso) return "";
     const d = new Date(iso);
@@ -3436,13 +3457,23 @@
       unlistenProgress?.();
     };
   });
+  $effect(() => {
+    const onUpdateStatus = (event: Event) => {
+      const detail = (event as CustomEvent<EpigraphUpdateStatus>).detail;
+      if (!detail) return;
+      updateCheck = detail;
+      updateCheckError = null;
+    };
+    window.addEventListener("epigraph-update-status", onUpdateStatus);
+    return () => window.removeEventListener("epigraph-update-status", onUpdateStatus);
+  });
   async function installUpdate(release: ReleaseInfo) {
     if (updatePhase === "downloading") return;
     if (IS_WINDOWS && !isAuthorizedEpigraphUpdate(release, updateCheck)) {
       await openUrl(release.html_url);
       return;
     }
-    targetTag   = release.tag_name;
+    targetTag   = formatEpigraphDisplayVersion(release.tag_name);
     updatePhase = "downloading";
     updateError = null;
     dlBytes     = 0;
@@ -6386,7 +6417,7 @@
               </div>
               {#if availableUpdateRelease && updatePhase === "idle"}
                 <div class="update-ready-row update-ready-row--available" data-testid="epigraph-update-available">
-                  <span class="update-ready-label">{$_("settings_about_updateAvailable", { version: availableUpdateRelease.tag_name })}</span>
+                  <span class="update-ready-label">{$_("settings_about_updateAvailable", { version: formatEpigraphDisplayVersion(availableUpdateRelease.tag_name) })}</span>
                   <button class="update-action-btn primary" type="button" onclick={() => installUpdate(availableUpdateRelease)}>
                     {IS_WINDOWS ? $_("settings_inline_install") : $_("settings_inline_openOnGithub")}
                   </button>
@@ -6452,7 +6483,7 @@
                         <div class="release-row" class:current={isCurrent}>
                           <div class="release-header">
                             <div class="release-meta">
-                              <span class="release-tag">{release.tag_name}</span>
+                              <span class="release-tag">{formatEpigraphDisplayVersion(release.tag_name)}</span>
                               {#if isCurrent}
                                 <span class="release-badge current-badge">{$_("ui_installed")}</span>
                               {/if}

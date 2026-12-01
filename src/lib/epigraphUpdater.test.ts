@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  UPDATE_FOCUS_COOLDOWN_MS,
+  UPDATE_POLL_INTERVAL_MS,
+  canRunFocusUpdateCheck,
   compareEpigraphVersions,
   desktopReleaseNotes,
   isAuthorizedEpigraphUpdate,
   normalizeEpigraphVersion,
+  shouldNotifyUpdateVersion,
   sortEpigraphReleaseHistory,
   type EpigraphReleaseInfo,
 } from "./epigraphUpdater";
@@ -79,5 +83,47 @@ describe("desktopReleaseNotes", () => {
   it("shows notes without platform headings whole", () => {
     const body = "## Downloads\n\n- Installer.\n\n### Fixed\n\n- Desktop fix.";
     expect(desktopReleaseNotes(body)).toBe(body);
+  });
+
+  it("supports desktop-v<version> tags while excluding mobile-v* and stable", () => {
+    expect(normalizeEpigraphVersion("desktop-v1.0.2")).toBe("1.0.2");
+    expect(normalizeEpigraphVersion("mobile-v1.0.2")).toBeNull();
+    expect(normalizeEpigraphVersion("stable")).toBeNull();
+
+    const releases = [
+      { tag_name: "stable", name: "Stable", body: "", published_at: "", html_url: "" },
+      { tag_name: "mobile-v1.0.3", name: "Mobile", body: "", published_at: "", html_url: "" },
+      { tag_name: "v1.0.0", name: "v1.0.0", body: "", published_at: "", html_url: "" },
+      { tag_name: "desktop-v1.0.2", name: "v1.0.2", body: "", published_at: "", html_url: "" },
+    ];
+    expect(sortEpigraphReleaseHistory(releases).map((r) => r.tag_name)).toEqual([
+      "desktop-v1.0.2",
+      "v1.0.0",
+    ]);
+
+    const status = {
+      update_available: true,
+      current_version: "1.0.1",
+      version: "1.0.2",
+      body: null,
+      published_at: null,
+    };
+    expect(isAuthorizedEpigraphUpdate(releases[3], status)).toBe(true);
+    expect(isAuthorizedEpigraphUpdate(releases[1], status)).toBe(false);
+  });
+
+  it("deduplicates update notifications and enforces focus cooldown", () => {
+    expect(UPDATE_POLL_INTERVAL_MS).toBe(3 * 60 * 60 * 1000);
+    expect(UPDATE_FOCUS_COOLDOWN_MS).toBe(5 * 60 * 1000);
+    expect(shouldNotifyUpdateVersion("1.0.2", null)).toBe(true);
+    expect(shouldNotifyUpdateVersion("1.0.2", "1.0.2")).toBe(false);
+    expect(shouldNotifyUpdateVersion("1.0.3", "1.0.2")).toBe(true);
+    expect(shouldNotifyUpdateVersion("1.0.1", "1.0.2")).toBe(false);
+
+    const now = 1_000_000;
+    expect(canRunFocusUpdateCheck(now - UPDATE_FOCUS_COOLDOWN_MS, now, false, false)).toBe(true);
+    expect(canRunFocusUpdateCheck(now - 10_000, now, false, false)).toBe(false);
+    expect(canRunFocusUpdateCheck(0, now, true, false)).toBe(false);
+    expect(canRunFocusUpdateCheck(0, now, false, true)).toBe(false);
   });
 });

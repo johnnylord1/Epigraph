@@ -2495,13 +2495,22 @@ mod tests {
     }
 
     #[test]
-    fn stable_release_policy_excludes_drafts_prereleases_and_malformed_tags() {
-        assert!(is_public_stable_release("v1.2.3", false, false));
-        assert!(is_public_stable_release("1.2.3", false, false));
-        assert!(!is_public_stable_release("v1.2.3", true, false));
-        assert!(!is_public_stable_release("v1.2.3", false, true));
-        assert!(!is_public_stable_release("v1.2.3-beta.1", false, false));
-        assert!(!is_public_stable_release("latest", false, false));
+    fn desktop_release_policy_supports_split_and_legacy_tags() {
+        assert!(is_desktop_release("v1.2.3", false, false));
+        assert!(is_desktop_release("1.2.3", false, false));
+        assert!(is_desktop_release("desktop-v1.0.2", false, true));
+        assert!(!is_desktop_release("desktop-v1.0.2", true, true));
+        assert!(!is_desktop_release("v1.2.3", true, false));
+        assert!(!is_desktop_release("v1.2.3", false, true));
+        assert!(!is_desktop_release("v1.2.3-beta.1", false, false));
+        assert!(!is_desktop_release("desktop-v1.0.2-rc.1", false, true));
+        assert!(!is_desktop_release("mobile-v1.0.2", false, true));
+        assert!(!is_desktop_release("stable", false, false));
+        assert!(!is_desktop_release("latest", false, false));
+        assert_eq!(
+            parse_desktop_release_semver("desktop-v1.0.2").map(|v| v.to_string()),
+            Some("1.0.2".to_string())
+        );
     }
 
     #[test]
@@ -7552,9 +7561,7 @@ async fn list_releases() -> Result<Vec<ReleaseInfo>, String> {
 
     Ok(releases
         .into_iter()
-        .filter(|release| {
-            is_public_stable_release(&release.tag_name, release.draft, release.prerelease)
-        })
+        .filter(|release| is_desktop_release(&release.tag_name, release.draft, release.prerelease))
         .map(|r| ReleaseInfo {
             tag_name: r.tag_name.clone(),
             name: r.name.unwrap_or_else(|| r.tag_name.clone()),
@@ -7565,12 +7572,26 @@ async fn list_releases() -> Result<Vec<ReleaseInfo>, String> {
         .collect())
 }
 
-fn is_public_stable_release(tag_name: &str, draft: bool, prerelease: bool) -> bool {
-    !draft
-        && !prerelease
-        && semver::Version::parse(tag_name.trim().trim_start_matches('v'))
-            .map(|version| version.pre.is_empty() && version.build.is_empty())
-            .unwrap_or(false)
+fn parse_desktop_release_semver(tag_name: &str) -> Option<semver::Version> {
+    let trimmed = tag_name.trim();
+    let raw = trimmed
+        .strip_prefix("desktop-v")
+        .or_else(|| trimmed.strip_prefix('v'))
+        .unwrap_or(trimmed);
+    semver::Version::parse(raw)
+        .ok()
+        .filter(|version| version.pre.is_empty() && version.build.is_empty())
+}
+
+fn is_desktop_release(tag_name: &str, draft: bool, prerelease: bool) -> bool {
+    if draft {
+        return false;
+    }
+    let trimmed = tag_name.trim();
+    if trimmed.starts_with("desktop-v") {
+        return parse_desktop_release_semver(trimmed).is_some();
+    }
+    !prerelease && parse_desktop_release_semver(trimmed).is_some()
 }
 
 /// Check only the configured signed updater endpoint. GitHub release history is
@@ -7638,9 +7659,9 @@ async fn download_and_install_update(
         let Some(update) = update else {
             return Err("No update available from the updater endpoint.".into());
         };
-        let expected = semver::Version::parse(expected_version.trim().trim_start_matches('v'))
-            .map_err(|_| "The requested update version is invalid.".to_string())?;
-        if update.version.trim().trim_start_matches('v') != expected.to_string() {
+        let expected = parse_desktop_release_semver(&expected_version)
+            .ok_or_else(|| "The requested update version is invalid.".to_string())?;
+        if parse_desktop_release_semver(&update.version) != Some(expected) {
             return Err(
                 "The signed updater endpoint no longer offers the selected version.".into(),
             );
