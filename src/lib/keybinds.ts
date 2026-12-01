@@ -1,4 +1,4 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "./bridge";
 
 export interface Keybinds {
   pageRight:              string;

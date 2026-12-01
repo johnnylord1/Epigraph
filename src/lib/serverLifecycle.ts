@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./bridge";
 import type { LibraryUpdateIntensity } from "../store/state.svelte";
 
 export const SERVER_READY_EVENT = "epigraph:server-ready";

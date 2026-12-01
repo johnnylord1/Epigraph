@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
-import { join } from "@tauri-apps/api/path";
+import { isTauri } from "../bridge";
+import { invoke } from "../bridge";
+import { join } from "../bridge";
 
 import type { NovelRepositoryScopeInput } from "./repositoryState";
 import { readInstalledNovelChapter } from "./sources";
@@ -26,7 +27,7 @@ export interface SaveNovelChapterCacheInput {
 
 function canUseDesktopStorage(): boolean {
   if (typeof window === "undefined") return false;
-  return "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 function stableHash(input: string): string {

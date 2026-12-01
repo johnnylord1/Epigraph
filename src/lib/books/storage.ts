@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "../bridge";
 import { invoke } from "../tauri/invoke";
 import { isUsableBookCoverUrl } from "./persisted";
 import type { BookEntry } from "./types";

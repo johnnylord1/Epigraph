@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./bridge";
 import { getServerAuthHeader } from "./client";
 import { resetManagedSourceRuntime } from "./manga/runtime";
 import {

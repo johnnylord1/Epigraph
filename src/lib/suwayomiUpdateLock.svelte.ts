@@ -1,3 +1,4 @@
+import { isTauri } from "./bridge";
 import { invoke } from "./tauri/invoke";
 
 export const SUWAYOMI_UPDATE_WRITE_BLOCKED_MESSAGE =
@@ -73,7 +74,7 @@ export async function assertSuwayomiWritesAllowed(): Promise<void> {
 }
 
 function hasTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 export async function acquireSuwayomiOperationLease(

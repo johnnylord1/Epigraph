@@ -1,6 +1,6 @@
 import { prepareProductionNovels, restoreProductionNovels, preserveNovelCategoriesForBooksRestore } from "./restoreAdapters";
 import { novelRestoreRuntimeState } from "./novelsRestoreProvisioning";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../bridge";
 import { gql } from "../client";
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../cache";
 import { buildRestoreReadiness } from "../reconciliation/readiness";

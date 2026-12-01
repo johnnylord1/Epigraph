@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "./bridge";
+import { invoke } from "./bridge";
 
 /** Suwayomi's fixed tracker ids and the portable keys paired devices use for them. */
 const PORTABLE_TRACKER_KEYS: Readonly<Record<number, string>> = {
@@ -32,7 +33,7 @@ export function accessTokenFromCallback(callbackUrl: string): string | null {
 }
 
 function inTauri() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 /**

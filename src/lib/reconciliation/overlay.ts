@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../bridge";
 import { getEffectiveServerUrl } from "../serverTarget";
 import type { OverlayEntry, OverlayFile } from "./types";
 

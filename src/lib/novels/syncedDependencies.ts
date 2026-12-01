@@ -192,7 +192,7 @@ export function reconcileSyncedNovelDependencies(profileId: string): Promise<voi
 async function reconcileOnce(profileId: string): Promise<boolean> {
   const [{ store, bumpContentSetupVersion }, { invoke }, { syncdPlanNovelDependencySync }, { loadSettingsStorageRuntime }, { provisionEpigraphNovelDependencies }, { normalizeLocalProfileId }, { removeNovelRepositoryFromState }, { removeInstalledNovelPlugin }] = await Promise.all([
     import("../../store/state.svelte"),
-    import("@tauri-apps/api/core"),
+    import("../bridge"),
     import("../syncdDesktop"),
     import("../backup/storageRuntime"),
     import("../backup/novelsRestoreProvisioning"),

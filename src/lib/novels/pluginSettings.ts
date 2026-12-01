@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../bridge";
 
 import { normalizeLocalProfileId, normalizeServerUrl } from "../localProfiles";
 import type { NovelRepositoryScopeInput } from "./repositoryState";

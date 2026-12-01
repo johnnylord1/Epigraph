@@ -1,3 +1,4 @@
+import { isTauri } from "../bridge";
 import { invoke } from "../tauri/invoke";
 
 import { reconcileBookIdentityState } from "./identity";
@@ -62,7 +63,7 @@ function bookLibraryStateCacheKey(scope: BookLibraryStateScope = {}) {
 
 export function canUseDesktopBookStorage(): boolean {
   if (typeof window === "undefined") return false;
-  return "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 function createEmptyState(): PersistedBookLibraryState {

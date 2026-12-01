@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../bridge";
 import { getServerAuthHeader, getServerUrl, gql } from "../client";
 import { captureMangaRestoreParity } from "../backup/mangaRestoreParity";
 import { encodeMihonImportBackup, type MihonImportWork } from "../backup/mihonBackup";

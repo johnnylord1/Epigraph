@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isTauri } from "../bridge";
+import { invoke } from "../bridge";
+import { listen, type UnlistenFn } from "../bridge";
 import { gql, gqlUpload } from "../client";
 import { encodeMihonImportBackup, type MihonImportWork } from "../backup/mihonBackup";
 import { extensionStoreIndexCandidates, extensionStoreKey } from "../manga/runtime/storeUrl";
@@ -970,7 +971,7 @@ async function runOnce(reader: LocalComicReader): Promise<void> {
 
 /** Reconciles soon; requests during a run start one more run after it. */
 export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+  if (typeof window === "undefined" || !(isTauri())) return;
   if (debounce !== null) clearTimeout(debounce);
   debounce = setTimeout(() => {
     debounce = null;

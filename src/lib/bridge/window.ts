@@ -1,4 +1,6 @@
 import { getCurrentWindow as tauriGetCurrentWindow, type Window as TauriWindow } from "@tauri-apps/api/window";
+import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
+export { PhysicalPosition, PhysicalSize };
 import {
   getCurrentWebviewWindow as tauriGetCurrentWebviewWindow,
   type WebviewWindow as TauriWebviewWindow,

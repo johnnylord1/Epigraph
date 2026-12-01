@@ -1,4 +1,4 @@
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { fetch as tauriFetch } from "../bridge";
 
 import { extractIsbns } from "../books/isbn";
 import type { BookEntry } from "../books/types";

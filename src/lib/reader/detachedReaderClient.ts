@@ -1,7 +1,7 @@
 // Reader-window side of a detached reader. Everything this window asks of the main window is sealed with the
 // key the main window put in this window's URL fragment; see detachedChannel.ts.
-import { emitTo } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { emitTo } from "../bridge";
+import { getCurrentWebviewWindow } from "../bridge";
 import { setInvokeRelay } from "../tauri/invoke";
 import {
   DETACHED_READER_RELAYED_COMMANDS,

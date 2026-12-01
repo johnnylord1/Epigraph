@@ -1,4 +1,4 @@
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { fetch as tauriFetch } from "../bridge";
 import * as cheerio from "cheerio";
 import { Parser } from "htmlparser2";
 import { gcm } from "@noble/ciphers/aes.js";

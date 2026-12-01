@@ -38,7 +38,7 @@ export function createNovelRestoreDependencySession(deps: {
 
 export async function createProductionNovelDependencySession(file: File, format: "epigraph" | "lnreader") {
   const [{ store, bumpContentSetupVersion }, { invoke }] = await Promise.all([
-    import("../../store/state.svelte"), import("@tauri-apps/api/core"),
+    import("../../store/state.svelte"), import("../bridge"),
   ]);
   const scope = { profileId: store.runtimeResolvedLocalProfileId, serverUrl: store.runtimeServerUrl };
   const target = () => JSON.stringify([store.runtimeResolvedLocalProfileId, store.runtimeServerUrl]);

@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "../bridge";
+import { invoke } from "../bridge";
 
 import type {
   MangaMassMigrationUndoPayload,
@@ -43,7 +44,7 @@ function storageOrNull(): StorageLike | null {
 
 function canUseDesktopMigrationStorage(): boolean {
   if (typeof window === "undefined") return false;
-  return "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 function normalizeText(value: unknown): string | null {

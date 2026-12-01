@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "../bridge";
 import { invoke } from "../tauri/invoke";
 import { getServerAuthHeader, getServerUrl } from "../client";
 import { resolveMangaCoverUrl } from "../manga/coverResolver";
