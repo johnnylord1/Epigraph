@@ -1,21 +1,18 @@
-import {
-  open as tauriOpen,
-  save as tauriSave,
-  type OpenDialogOptions,
-  type SaveDialogOptions,
-} from "@tauri-apps/plugin-dialog";
+import type { OpenDialogOptions, SaveDialogOptions } from "@tauri-apps/plugin-dialog";
 import { shouldUseMocks } from "./runtime";
 
-export function openDialog(options?: OpenDialogOptions) {
+export async function openDialog(options?: OpenDialogOptions) {
   if (shouldUseMocks()) {
-    return Promise.resolve(null);
+    return null;
   }
+  const { open: tauriOpen } = await import("@tauri-apps/plugin-dialog");
   return tauriOpen(options);
 }
 
-export function saveDialog(options?: SaveDialogOptions) {
+export async function saveDialog(options?: SaveDialogOptions) {
   if (shouldUseMocks()) {
-    return Promise.resolve(null);
+    return null;
   }
+  const { save: tauriSave } = await import("@tauri-apps/plugin-dialog");
   return tauriSave(options);
 }

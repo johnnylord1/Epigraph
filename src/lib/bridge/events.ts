@@ -1,5 +1,4 @@
 import {
-  emitTo as tauriEmitTo,
   listen as tauriListen,
   type EventCallback,
   type Options,
@@ -20,13 +19,14 @@ export function listen<T>(
   return tauriListen<T>(event, handler, options);
 }
 
-export function emitTo(
+export async function emitTo(
   target: string,
   event: string,
   payload?: unknown,
 ): Promise<void> {
   if (shouldUseMocks()) {
-    return Promise.resolve();
+    return;
   }
+  const { emitTo: tauriEmitTo } = await import("@tauri-apps/api/event");
   return tauriEmitTo(target, event, payload);
 }

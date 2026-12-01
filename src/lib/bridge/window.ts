@@ -2,9 +2,11 @@ import { getCurrentWindow as tauriGetCurrentWindow, type Window as TauriWindow }
 import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 export { PhysicalPosition, PhysicalSize };
 import {
+  WebviewWindow,
   getCurrentWebviewWindow as tauriGetCurrentWebviewWindow,
   type WebviewWindow as TauriWebviewWindow,
 } from "@tauri-apps/api/webviewWindow";
+export { WebviewWindow };
 import { shouldUseMocks } from "./runtime";
 
 export type { TauriWindow, TauriWebviewWindow };
@@ -33,6 +35,7 @@ function createMockWindow(): TauriWindow {
     onResized: unlisten,
     onMoved: unlisten,
     onCloseRequested: unlisten,
+    onScaleChanged: unlisten,
     onFocusChanged: unlisten,
     onDragDropEvent: unlisten,
     listen: unlisten,

@@ -1,16 +1,3 @@
-const MUTED_PALETTE = [
-  "#2B3A4A",
-  "#3B3248",
-  "#2F4538",
-  "#4A3531",
-  "#3D402E",
-  "#2D3F4E",
-  "#45343E",
-  "#354242",
-  "#463D2F",
-  "#31384C",
-];
-
 function hashId(id: string | number): number {
   const str = String(id);
   let hash = 2166136261;
@@ -57,7 +44,8 @@ export function generateMockCoverDataUri(
   kind: "comic" | "novel" | "book" = "comic",
 ): string {
   const hash = hashId(id);
-  const bg = MUTED_PALETTE[hash % MUTED_PALETTE.length];
+  const hue = hash % 360;
+  const bg = `hsl(${hue}, 26%, 24%)`;
   const width = 240;
   const height = kind === "book" ? 340 : 360;
   const lines = wrapTitle(title);
@@ -65,7 +53,7 @@ export function generateMockCoverDataUri(
   const textEls = lines
     .map(
       (line, idx) =>
-        `<text x="${width / 2}" y="${startY + idx * 28}" text-anchor="middle" fill="#EAECEF" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600">${escapeXml(line)}</text>`,
+        `<text x="${width / 2}" y="${startY + idx * 28}" text-anchor="middle" fill="rgb(234,236,239)" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600">${escapeXml(line)}</text>`,
     )
     .join("");
 

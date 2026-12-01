@@ -1,5 +1,5 @@
 export { isTauri, shouldUseMocks } from "./runtime";
-export { invoke, setInvokeRelay, type InvokeRelay } from "./invoke";
+export { convertFileSrc, invoke, setInvokeRelay, type InvokeRelay } from "./invoke";
 export { listen, emitTo, type EventCallback, type Options, type UnlistenFn } from "./events";
 export {
   getCurrentWindow,
@@ -9,8 +9,8 @@ export {
   type TauriWebviewWindow,
 } from "./window";
 export { getVersion } from "./app";
-export { openDialog, saveDialog } from "./dialog";
+export { openDialog, openDialog as open, saveDialog, saveDialog as save } from "./dialog";
 export { openExternal } from "./shell";
-export { tauriFetch } from "./http";
+export { tauriFetch, tauriFetch as fetch } from "./http";
 export { join } from "./path";
-export { PhysicalPosition, PhysicalSize } from "./window";
+export { PhysicalPosition, PhysicalSize, WebviewWindow } from "./window";
