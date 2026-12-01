@@ -2,6 +2,7 @@ package epigraph.sync.core.assets
 
 import epigraph.books.local.BookCoverAssetInspector
 import epigraph.books.local.BookCoverFormat
+import epigraph.sync.core.credentials.CoreCredentialSession
 import epigraph.sync.core.credentials.CoreCredentialStore
 import epigraph.sync.core.protocol.EpigraphCoreWireProtocol
 import epigraph.sync.core.session.CoreEndpointResolver
@@ -11,6 +12,7 @@ import eu.kanade.tachiyomi.BuildConfig
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import tachiyomi.data.Aethon_asset_manifest
 import yokai.data.DatabaseHandler
 
 data class BookAssetDrainReport(
@@ -31,6 +33,8 @@ class BookAssetCoordinator(
 ) {
     /** Prevents the reader and background lane from downloading the same publication concurrently. */
     private val publicationDownloadMutex = Mutex()
+    private val manifestReconciliationMutex = Mutex()
+    private var reconciledUploadPairing: Triple<String, String, String>? = null
 
     suspend fun hasPendingTransfers(): Boolean = database.await {
         aethon_syncQueries.pendingAssetUploadCount().executeAsOne() > 0 ||
@@ -40,31 +44,36 @@ class BookAssetCoordinator(
 
     suspend fun drainPendingTransfers(
         client: CoreAssetHttpClient,
-        session: epigraph.sync.core.credentials.CoreCredentialSession,
+        session: CoreCredentialSession,
         nowEpochMillis: Long,
     ): BookAssetDrainReport {
-        reconcileV4Manifests(session.serverId, session.profileId, nowEpochMillis)
+        reconcileV4Manifests(session, nowEpochMillis)
         val covers = drainPendingCoverDownloads(client, session, nowEpochMillis)
         val uploads = drainPendingUploads(client, session, nowEpochMillis)
         return covers + uploads + drainPendingPublicationDownloads(client, session, nowEpochMillis)
     }
 
     /** Repairs asset queues for books that already passed through the V4 metadata lane. */
-    private suspend fun reconcileV4Manifests(serverId: String, profileId: String, now: Long) {
-        database.await(inTransaction = true) {
-            val state = v4_syncQueries.selectV4SyncState(serverId, profileId).executeAsOneOrNull()
-            if (state?.initial_sync_completed != 1L) return@await
+    private suspend fun reconcileV4Manifests(session: CoreCredentialSession, now: Long) = manifestReconciliationMutex.withLock {
+        val pairing = Triple(session.serverId, session.profileId, session.pairingSessionId)
+        // Old manifests do not record which Core confirmed the upload. Check them once for
+        // this pairing through the normal bounded upload queue and its HEAD-before-PUT check.
+        val recheckUploads = reconciledUploadPairing != pairing
+        val reconciled = database.await(inTransaction = true) {
+            val state = v4_syncQueries.selectV4SyncState(session.serverId, session.profileId).executeAsOneOrNull()
+            if (state?.initial_sync_completed != 1L) return@await false
             val assets = aethon_syncQueries
             for (book in local_booksQueries.findAll().executeAsList()) {
                 val existingPublication = assets.selectAssetManifest(book.sha256).executeAsOneOrNull()
-                val localPublication = File(book.private_path).takeIf { it.isFile }
-                if (book.byte_size > 0 && existingPublication == null) {
+                val localPublication = File(book.private_path).takeIf { it.isFile }?.absolutePath
+                val needsUpload = localPublication != null && needsLocalUpload(existingPublication, localPublication, recheckUploads)
+                if (book.byte_size > 0 && (existingPublication == null || needsUpload)) {
                     assets.insertAssetManifest(
                         sha256 = book.sha256,
                         contentType = book.content_type,
                         byteSize = book.byte_size,
                         mimeType = book.mime_type,
-                        localUri = localPublication?.absolutePath,
+                        localUri = localPublication,
                         remoteAvailable = localPublication == null,
                         state = if (localPublication == null) "PENDING_DOWNLOAD" else "PENDING_UPLOAD",
                         updatedAt = now,
@@ -89,7 +98,7 @@ class BookAssetCoordinator(
                 val localCover = book.cover_path?.takeIf { File(it).isFile }
                 val existingCover = assets.selectAssetManifest(cover.sha256).executeAsOneOrNull()
                 if (localCover != null) {
-                    if (existingCover == null) {
+                    if (needsLocalUpload(existingCover, localCover, recheckUploads)) {
                         assets.insertAssetManifest(
                             sha256 = cover.sha256,
                             contentType = "BOOK_COVER",
@@ -141,6 +150,17 @@ class BookAssetCoordinator(
                     assets.linkEntityAsset(book.book_id, cover.sha256, "COVER", "", 0)
                 }
             }
+            true
+        }
+        if (reconciled) reconciledUploadPairing = pairing
+    }
+
+    private fun needsLocalUpload(manifest: Aethon_asset_manifest?, path: String, recheckUploads: Boolean): Boolean {
+        if (manifest == null) return true
+        return when (manifest.state) {
+            "LOCAL_ONLY", "PENDING_DOWNLOAD" -> true
+            "PENDING_UPLOAD" -> manifest.remote_available || manifest.local_uri != path
+            else -> recheckUploads
         }
     }
 

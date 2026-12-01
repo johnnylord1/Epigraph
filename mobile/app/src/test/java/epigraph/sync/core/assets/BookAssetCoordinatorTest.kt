@@ -205,6 +205,45 @@ class BookAssetCoordinatorTest {
     }
 
     @Test
+    fun `reconnect republishes local assets that the current Core no longer has`() = runTest {
+        database.v4_syncQueries.upsertV4SyncState("server", "main", 1, 0, null, 0, 0, 0, 1, 1)
+        val bytes = "existing local publication".toByteArray()
+        val coverBytes = "existing local cover".toByteArray()
+        val sha = sha256(bytes)
+        val coverSha = sha256(coverBytes)
+        val path = File(directory, "publication.epub").apply { writeBytes(bytes) }
+        val coverPath = File(directory, "cover.png").apply { writeBytes(coverBytes) }
+        database.local_booksQueries.insert(
+            bookId = "epub:sha256:$sha", contentType = "EPUB", sha256 = sha,
+            displayName = "Existing book", author = null, description = null, coverPath = coverPath.absolutePath,
+            coverAssetSha256 = coverSha, coverAssetByteSize = coverBytes.size.toLong(), coverAssetMimeType = "image/png",
+            privatePath = path.absolutePath, mimeType = "application/epub+zip", byteSize = bytes.size.toLong(),
+            chapterCount = null, pageCount = null, importedAt = 1, updatedAt = 1,
+        )
+        database.aethon_syncQueries.insertAssetManifest(
+            sha256 = sha, contentType = "EPUB", byteSize = bytes.size.toLong(), mimeType = "application/epub+zip",
+            localUri = path.absolutePath, remoteAvailable = true, state = "AVAILABLE", updatedAt = 1,
+        )
+        database.aethon_syncQueries.insertAssetManifest(
+            sha256 = coverSha, contentType = "BOOK_COVER", byteSize = coverBytes.size.toLong(), mimeType = "image/png",
+            localUri = coverPath.absolutePath, remoteAvailable = true, state = "AVAILABLE", updatedAt = 1,
+        )
+        val publicationClient = RecordingUploadClient(sha)
+        val coverClient = RecordingUploadClient(coverSha)
+        val client = object : CoreAssetHttpClient {
+            override suspend fun execute(request: CoreAssetHttpRequest, uploadBody: CoreAssetUploadBody?) =
+                (if (request.assetId.value == sha) publicationClient else coverClient).execute(request, uploadBody)
+        }
+
+        session().use { credentials ->
+            assertEquals(2, coordinator.drainPendingTransfers(client, credentials, nowEpochMillis = 2_000).succeeded)
+            assertArrayEquals(bytes, publicationClient.uploadedBytes)
+            assertArrayEquals(coverBytes, coverClient.uploadedBytes)
+            assertEquals(BookAssetDrainReport(0, 0, 0, 0), coordinator.drainPendingTransfers(client, credentials, nowEpochMillis = 3_000))
+        }
+    }
+
+    @Test
     fun `background sync restores existing publications without a new book record`() = runTest {
         database.v4_syncQueries.upsertV4SyncState("server", "main", 1, 0, null, 0, 0, 0, 1, 1)
         val clients = mutableMapOf<String, PublicationDownloadClient>()
