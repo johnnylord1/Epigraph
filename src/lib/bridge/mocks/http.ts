@@ -1,4 +1,5 @@
 import { generateMockCoverDataUri } from "./covers";
+import { MOCK_MANGAS } from "./fixtures";
 import { mockGraphql } from "./graphql";
 
 export async function mockFetch(input: URL | Request | string, init?: RequestInit): Promise<Response> {
@@ -22,7 +23,10 @@ export async function mockFetch(input: URL | Request | string, init?: RequestIni
   }
 
   if (url.includes("/thumbnail") || url.includes("/cover")) {
-    const dataUri = generateMockCoverDataUri(url, "Cover", "comic");
+    const idMatch = /\/manga\/(\d+)\//.exec(url);
+    const mangaId = idMatch ? Number(idMatch[1]) : undefined;
+    const manga = mangaId ? MOCK_MANGAS.find((m) => m.id === mangaId) : undefined;
+    const dataUri = generateMockCoverDataUri(manga?.id ?? url, manga?.title ?? "Cover", "comic");
     const svg = decodeURIComponent(dataUri.replace("data:image/svg+xml;utf8,", ""));
     return new Response(svg, {
       status: 200,

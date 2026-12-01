@@ -659,7 +659,8 @@ async function submitBackupBufferToSuwayomi(buffer: ArrayBuffer): Promise<void> 
   form.append("map", JSON.stringify({ "0": ["variables.backup"] }));
   form.append("0", file);
 
-  const response = await fetch(url, {
+  const { serverFetch } = await import("../bridge");
+  const response = await serverFetch(url, {
     method: "POST",
     body: form,
     headers: authorization ? { Authorization: authorization } : undefined,

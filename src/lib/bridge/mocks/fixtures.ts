@@ -46,7 +46,7 @@ const COMIC_SPECS: Array<{
 export const MOCK_MANGAS: Manga[] = COMIC_SPECS.map((spec) => ({
   id: spec.id,
   title: spec.title,
-  thumbnailUrl: generateMockCoverDataUri(spec.id, spec.title, "comic"),
+  thumbnailUrl: `/api/v1/manga/${spec.id}/thumbnail`,
   inLibrary: true,
   unreadCount: spec.unread,
   downloadCount: spec.downloaded,
