@@ -1,5 +1,6 @@
 import { acquireSuwayomiOperationLease } from "./suwayomiUpdateLock.svelte";
 import { store } from "../store/state.svelte";
+import { shouldUseMocks } from "./bridge/runtime";
 import { translate } from "./i18n/runtime";
 import {
   getServerAuthHeader,
@@ -112,6 +113,10 @@ export async function gql<T>(
   signal?: AbortSignal,
   timeoutMs?: number,
 ): Promise<T> {
+  if (shouldUseMocks()) {
+    const { mockGraphql } = await import("./bridge/mocks/graphql");
+    return mockGraphql<T>(query, variables);
+  }
   const context = captureRequestContext();
   const mutation = isGraphqlMutation(query);
   const releaseMutationLease = mutation
