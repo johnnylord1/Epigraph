@@ -57,16 +57,30 @@ class BookAssetCoordinator(
             val assets = aethon_syncQueries
             for (book in local_booksQueries.findAll().executeAsList()) {
                 val existingPublication = assets.selectAssetManifest(book.sha256).executeAsOneOrNull()
-                if (existingPublication == null && File(book.private_path).isFile) {
+                val localPublication = File(book.private_path).takeIf { it.isFile }
+                if (book.byte_size > 0 && existingPublication == null) {
                     assets.insertAssetManifest(
                         sha256 = book.sha256,
                         contentType = book.content_type,
                         byteSize = book.byte_size,
                         mimeType = book.mime_type,
-                        localUri = book.private_path,
-                        remoteAvailable = false,
-                        state = "PENDING_UPLOAD",
+                        localUri = localPublication?.absolutePath,
+                        remoteAvailable = localPublication == null,
+                        state = if (localPublication == null) "PENDING_DOWNLOAD" else "PENDING_UPLOAD",
                         updatedAt = now,
+                    )
+                } else if (localPublication == null && existingPublication?.state == "AVAILABLE" &&
+                    existingPublication.remote_available && existingPublication.byte_size > 0
+                ) {
+                    assets.updateAssetMaterialization(
+                        localUri = null,
+                        remoteAvailable = true,
+                        state = "PENDING_DOWNLOAD",
+                        updatedAt = now,
+                        sha256 = existingPublication.sha256,
+                        contentType = existingPublication.content_type,
+                        byteSize = existingPublication.byte_size,
+                        mimeType = existingPublication.mime_type,
                     )
                 }
                 val cover = parseV4BookCoverMetadata(

@@ -204,6 +204,42 @@ class BookAssetCoordinatorTest {
         assertEquals(true, database.aethon_syncQueries.selectAssetManifest(sha).executeAsOne().remote_available)
     }
 
+    @Test
+    fun `background sync restores existing publications without a new book record`() = runTest {
+        database.v4_syncQueries.upsertV4SyncState("server", "main", 1, 0, null, 0, 0, 0, 1, 1)
+        val clients = mutableMapOf<String, PublicationDownloadClient>()
+        val expectedFiles = listOf("EPUB" to "application/epub+zip", "PDF" to "application/pdf").map { (type, mime) ->
+            val bytes = "existing $type publication".toByteArray()
+            val sha = sha256(bytes)
+            val extension = type.lowercase()
+            val path = File(directory, "$sha.$extension")
+            database.local_booksQueries.insert(
+                bookId = "$extension:sha256:$sha", contentType = type, sha256 = sha,
+                displayName = "Synced $type", author = null, description = null, coverPath = null,
+                coverAssetSha256 = null, coverAssetByteSize = null, coverAssetMimeType = null,
+                privatePath = path.absolutePath, mimeType = mime, byteSize = bytes.size.toLong(),
+                chapterCount = null, pageCount = null, importedAt = 1, updatedAt = 1,
+            )
+            if (type == "PDF") {
+                database.aethon_syncQueries.insertAssetManifest(
+                    sha256 = sha, contentType = type, byteSize = bytes.size.toLong(), mimeType = mime,
+                    localUri = path.absolutePath, remoteAvailable = true, state = "AVAILABLE", updatedAt = 1,
+                )
+            }
+            clients[sha] = PublicationDownloadClient(sha, bytes)
+            path to bytes
+        }
+        val client = object : CoreAssetHttpClient {
+            override suspend fun execute(request: CoreAssetHttpRequest, uploadBody: CoreAssetUploadBody?) =
+                clients.getValue(request.assetId.value).execute(request, uploadBody)
+        }
+
+        val report = session().use { coordinator.drainPendingTransfers(client, it, nowEpochMillis = 2_000) }
+
+        assertEquals(BookAssetDrainReport(2, 2, 0, 0), report)
+        expectedFiles.forEach { (path, bytes) -> assertArrayEquals(bytes, path.readBytes()) }
+    }
+
     private fun insertPending(sha256: String, size: Long, localUri: String) {
         database.aethon_syncQueries.insertAssetManifest(
             sha256 = sha256,
