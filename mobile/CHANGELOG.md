@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-01
+
 ### Fixes
 - Local EPUBs, PDFs, and covers can upload again when the paired Core is missing files that an earlier sync marked available.
 
