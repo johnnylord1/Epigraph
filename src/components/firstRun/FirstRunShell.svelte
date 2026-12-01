@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Component, Snippet } from "svelte";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow } from "../../lib/bridge";
   import { Check, WarningCircle, X } from "phosphor-svelte";
   import epigraphMark from "../../assets/epigraph-splash-mark.png";
   import { pointerEffects, prefersReducedMotion } from "../../lib/motion/firstRunMotion";

@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { open as openUrl } from "@tauri-apps/plugin-shell";
+  import { invoke, listen, openExternal as openUrl, type UnlistenFn } from "../../lib/bridge";
   import { ArrowClockwise, ArrowLeft, ArrowRight, CaretRight, Check, Key, Link, User, WarningCircle, X } from "phosphor-svelte";
   import { findByData, flash, motionFade, motionFly, spring } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";

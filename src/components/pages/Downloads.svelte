@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { leaveView } from "../../lib/motion/motion";
-  import { invoke } from "@tauri-apps/api/core";
-  import { open as openPath } from "@tauri-apps/plugin-shell";
+  import { invoke, openExternal as openPath } from "../../lib/bridge";
   import { CircleNotch } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { gql } from "../../lib/client";

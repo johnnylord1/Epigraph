@@ -8,5 +8,5 @@ export function openExternal(path: string, openWith?: string): Promise<void> {
     }
     return Promise.resolve();
   }
-  return tauriShellOpen(path, openWith);
+  return openWith !== undefined ? tauriShellOpen(path, openWith) : tauriShellOpen(path);
 }

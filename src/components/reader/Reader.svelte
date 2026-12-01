@@ -8,9 +8,7 @@
     Bookmark, BookOpen, MonitorPlay, GlobeHemisphereWest, ArrowSquareOut,
     SlidersHorizontal,
   } from "phosphor-svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
-  import { open } from "@tauri-apps/plugin-shell";
+  import { invoke, listen, openExternal as open } from "../../lib/bridge";
   import { getServerAuthHeader, getServerUrl, gql, thumbUrl } from "../../lib/client";
   import { acquireResolvedMediaUrl, preloadBlobUrls, resetImageCache, resolvedImage, warmResolvedMediaUrl } from "../../lib/imageCache";
   import { ENQUEUE_DOWNLOAD, ENQUEUE_CHAPTERS_DOWNLOAD } from "../../lib/queries";

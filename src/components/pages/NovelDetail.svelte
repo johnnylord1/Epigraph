@@ -2,7 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { formatAppDate, formatWorkStatus } from "../../lib/i18n/format";
   import { _ } from "../../lib/i18n/runtime";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from "../../lib/bridge";
   import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, CaretDown, ChartLineUp, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, List, Play, SortAscending, SortDescending, SquaresFour, Trash, X } from "phosphor-svelte";
   import {
     addToast,
@@ -532,7 +532,7 @@
     }
 
     try {
-      const { save } = await import("@tauri-apps/plugin-dialog");
+      const { saveDialog: save } = await import("../../lib/bridge");
       const targetPath = await save({
         defaultPath: `${sanitizeFilename(displayedNovel.title)}.html`,
         filters: [{ name: "HTML", extensions: ["html"] }],
