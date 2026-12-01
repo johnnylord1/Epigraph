@@ -6,13 +6,12 @@
 <script lang="ts">
   import { _, translate } from "../../lib/i18n/runtime";
   import { onMount, type ComponentProps } from "svelte";
-  import { getCurrentWindow } from "../../lib/bridge";
+  import { getCurrentWindow, openDialog as openFileDialog } from "../../lib/bridge";
   import { Books, CheckSquare, Folder, FolderSimplePlus, ShareNetwork, Trash, UploadSimple, X } from "phosphor-svelte";
   import { addToast, removeBook, setActiveBookId, setLibraryScrollTop, store, updateSettings, upsertBook } from "../../store/state.svelte";
   import { hasBookLocalAsset, MISSING_BOOK_ASSET_MESSAGE } from "../../lib/books/availability";
   import { BookAssetResolver } from "../../lib/books/assets";
   import { removeBookAssets } from "../../lib/books/storage";
-  import { openDialog as openFileDialog } from "../../lib/bridge";
   import { BOOK_IMPORT_EXTENSIONS, importLocalBookFile, isSupportedBookImportPath } from "../../lib/books/importFile";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
   import { isBookFinished } from "../../lib/books/progress";

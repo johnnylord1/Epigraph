@@ -31,7 +31,6 @@
     publishTrackerLogin,
     publishTrackerLogout,
   } from "../../lib/syncdTrackerCredentials";
-
   import { gql, gqlUpload, getServerAuthHeader, getServerUrl, serverFileUrl } from "../../lib/client";
   import { withSuwayomiOperationLease } from "../../lib/suwayomiUpdateLock.svelte";
   import { cache, CACHE_KEYS } from "../../lib/cache";
@@ -1157,7 +1156,6 @@
     void setMigrationPresence(true, store.settings, "settings");
 
     // Subscribe to progress events from Tauri
-    const { listen } = await import("../../lib/bridge");
     migrateUnlisten = await listen<{ done: number; total: number; current: string }>(
       "migrate_progress",
       (e) => { migrateProgress = e.payload; }
