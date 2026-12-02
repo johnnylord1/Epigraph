@@ -380,6 +380,87 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
                 .map(|id| (id.to_owned(), entry.clone()))
         })
         .collect::<BTreeMap<_, _>>();
+    let original_progress_baseline: HashMap<String, (i64, bool)> = progress_map
+        .iter()
+        .map(|(novel_id, entry)| {
+            let updated_at = entry
+                .get("updatedAt")
+                .and_then(Value::as_i64)
+                .unwrap_or(i64::MIN);
+            let has_locator = entry
+                .get("locator")
+                .and_then(Value::as_str)
+                .is_some_and(|locator| !locator.trim().is_empty());
+            (novel_id.clone(), (updated_at, has_locator))
+        })
+        .collect();
+    let mut pre_scan_latest_history: HashMap<String, (i64, String)> = HashMap::new();
+    for entry in history_map.values() {
+        let Some(nid) = entry.get("novelId").and_then(Value::as_str) else {
+            continue;
+        };
+        let wk = local_id_to_work_key
+            .get(nid)
+            .cloned()
+            .unwrap_or_else(|| nid.to_string());
+        let read_at = entry.get("readAt").and_then(Value::as_i64).unwrap_or(0);
+        let ch_url = entry
+            .get("chapterPath")
+            .or_else(|| entry.get("chapterId"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let ck = if ch_url.starts_with(&format!("{wk}|")) {
+            ch_url.to_owned()
+        } else {
+            canonical_chapter_key(&wk, ch_url)
+        };
+        let replace = pre_scan_latest_history
+            .get(&wk)
+            .is_none_or(|(prev_ts, _)| read_at >= *prev_ts);
+        if replace {
+            pre_scan_latest_history.insert(wk, (read_at, ck));
+        }
+    }
+    for rec in records {
+        if rec.entity_type == "novel.history" && !rec.deleted {
+            if let Some(p) = rec.payload.as_object() {
+                let wk = p
+                    .get("workKey")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&rec.entity_key);
+                let top_read_at = p
+                    .get("lastReadAtMs")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(rec.updated_at_ms);
+                if let Some(ck) = p.get("chapterKey").and_then(Value::as_str) {
+                    let replace = pre_scan_latest_history
+                        .get(wk)
+                        .is_none_or(|(prev_ts, _)| top_read_at >= *prev_ts);
+                    if replace {
+                        pre_scan_latest_history.insert(wk.to_owned(), (top_read_at, ck.to_owned()));
+                    }
+                }
+                if let Some(entries) = p.get("historyEntries").and_then(Value::as_array) {
+                    for entry in entries {
+                        let Some(ck) = entry.get("chapterKey").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        let read_at = entry
+                            .get("lastReadAtMs")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(top_read_at);
+                        let replace = pre_scan_latest_history
+                            .get(wk)
+                            .is_none_or(|(prev_ts, _)| read_at >= *prev_ts);
+                        if replace {
+                            pre_scan_latest_history.insert(wk.to_owned(), (read_at, ck.to_owned()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut batch_progress_meta: HashMap<String, (bool, bool, bool, f64)> = HashMap::new();
     let mut bookmarks_map = BTreeMap::new();
     for entry in root
         .get("bookmarks")
@@ -564,13 +645,52 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
                                 .get("progressUpdatedAtMs")
                                 .and_then(Value::as_i64)
                                 .unwrap_or(rec.updated_at_ms);
+                            let has_explicit_ts_or_locator = p
+                                .get("progressUpdatedAtMs")
+                                .and_then(Value::as_i64)
+                                .is_some()
+                                || p.get("progressLocator")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|s| !s.trim().is_empty());
+                            let matches_history = pre_scan_latest_history
+                                .get(work_key)
+                                .is_some_and(|(_, ck)| ck == &rec.entity_key);
+                            let is_actively_reading_unread = !p
+                                .get("isRead")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false)
+                                && progress_percent > 0.0;
+                            let chapter_number = p
+                                .get("chapterNumber")
+                                .and_then(Value::as_f64)
+                                .unwrap_or(0.0);
+                            let candidate_priority = (
+                                has_explicit_ts_or_locator,
+                                matches_history,
+                                is_actively_reading_unread,
+                                chapter_number,
+                            );
+                            let should_replace = if progress_updated_at > previous_updated {
+                                true
+                            } else if progress_updated_at == previous_updated {
+                                if same_chapter || previous.is_none() {
+                                    true
+                                } else if let Some(prev_priority) = batch_progress_meta.get(&novel_id) {
+                                    candidate_priority > *prev_priority
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            };
                             if (progress_percent > 0.0
                                 || same_chapter
                                 || p.get("progressUpdatedAtMs")
                                     .and_then(Value::as_i64)
                                     .is_some())
-                                && progress_updated_at >= previous_updated
+                                && should_replace
                             {
+                                batch_progress_meta.insert(novel_id.clone(), candidate_priority);
                                 progress_map.insert(novel_id.clone(), json!({
                                     "novelId": novel_id,
                                     "chapterId": id,
@@ -750,12 +870,46 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
             .and_then(|value| value.get("locator"))
             .and_then(Value::as_str)
             .is_some_and(|locator| !locator.trim().is_empty());
-        if has_previous_locator && previous_updated_at >= read_at {
+        let (orig_updated_at, orig_has_locator) = original_progress_baseline
+            .get(&novel_id)
+            .copied()
+            .unwrap_or((i64::MIN, false));
+        let batch_has_explicit = batch_progress_meta
+            .get(&novel_id)
+            .is_some_and(|(explicit, _, _, _)| *explicit);
+        let previous_same_chapter = previous
+            .and_then(|value| value.get("chapterId"))
+            .and_then(Value::as_str)
+            == Some(chapter_id);
+        let genuinely_newer_preexisting = orig_has_locator && orig_updated_at >= read_at;
+        let genuinely_newer_batch =
+            has_previous_locator && batch_has_explicit && previous_updated_at >= read_at;
+        if (previous_same_chapter && has_previous_locator)
+            || genuinely_newer_preexisting
+            || genuinely_newer_batch
+        {
             continue;
         }
-        if let Some(progress_percent) =
-            novel_overall_progress(&novel_id, chapter_id, &works_map, &chapters_map)
+        let chapter_entry = chapters_map.values().find(|ch| {
+            ch.get("novelId").and_then(Value::as_str) == Some(novel_id.as_str())
+                && ch.get("id").and_then(Value::as_str) == Some(chapter_id)
+        });
+        let chapter_progress = chapter_entry
+            .and_then(|ch| ch.get("progress"))
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0 && *v <= 1.0);
+        if let Some(progress_percent) = chapter_progress
+            .or_else(|| novel_overall_progress(&novel_id, chapter_id, &works_map, &chapters_map))
         {
+            let chapter_title = visit
+                .get("chapterTitle")
+                .filter(|v| !v.is_null())
+                .cloned()
+                .or_else(|| {
+                    chapter_entry
+                        .and_then(|ch| ch.get("title").or_else(|| ch.get("name")))
+                        .cloned()
+                });
             let locator = visit
                 .get("locator")
                 .cloned()
@@ -773,7 +927,7 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
                 json!({
                     "novelId": novel_id,
                     "chapterId": chapter_id,
-                    "chapterTitle": visit.get("chapterTitle"),
+                    "chapterTitle": chapter_title,
                     "progressPercent": progress_percent,
                     "locator": locator,
                     "updatedAt": read_at,
@@ -2916,5 +3070,137 @@ mod tests {
         assert_eq!(state["version"], json!(1));
         assert_eq!(state["booksLibraryUi"]["search"], json!("preserve"));
         assert_eq!(state["updatedAtMs"], json!(7));
+    }
+
+    #[test]
+    fn bulk_chapter_batch_selects_latest_history_chapter_in_both_orders() {
+        let work_key = canonical_work_key("src", "/novel/1");
+        let ch149_key = canonical_chapter_key(&work_key, "/novel/1/ch/149");
+        let ch150_key = canonical_chapter_key(&work_key, "/novel/1/ch/150");
+        let ch159_key = canonical_chapter_key(&work_key, "/novel/1/ch/159");
+
+        let make_doc = || {
+            json!({
+                "version": 1,
+                "entries": [{
+                    "id": "n1",
+                    "sourceId": "src",
+                    "path": "/novel/1",
+                    "title": "Novel 1",
+                }],
+                "chapters": [
+                    { "id": "c149", "novelId": "n1", "path": "/novel/1/ch/149", "title": "Ch 149", "order": 148, "chapterNumber": 149.0, "unread": true, "progress": 0.74 },
+                    { "id": "c150", "novelId": "n1", "path": "/novel/1/ch/150", "title": "Ch 150", "order": 149, "chapterNumber": 150.0, "unread": true, "progress": 0.0 },
+                    { "id": "c159", "novelId": "n1", "path": "/novel/1/ch/159", "title": "Ch 159", "order": 158, "chapterNumber": 159.0, "unread": true, "progress": 0.0 }
+                ],
+                "progress": [{
+                    "novelId": "n1",
+                    "chapterId": "c149",
+                    "chapterTitle": "Ch 149",
+                    "progressPercent": 0.74,
+                    "locator": "old-locator-149",
+                    "updatedAt": 1000
+                }],
+                "bookmarks": [],
+                "history": []
+            })
+        };
+
+        let commit_ts = 20_000_i64;
+        let read_ts = 19_500_i64; // slightly earlier than commit_ts, as in real Mobile bulk sync
+
+        let rec_159 = V4WireRecord {
+            server_seq: 1,
+            domain: "novels".into(),
+            entity_type: "novel.chapter".into(),
+            entity_key: ch159_key.clone(),
+            deleted: false,
+            updated_at_ms: commit_ts,
+            hlc: Hlc::new(commit_ts, 1, "mobile-1"),
+            origin_device_id: "mobile-1".into(),
+            payload: json!({
+                "workKey": work_key,
+                "chapterUrl": "/novel/1/ch/159",
+                "name": "Ch 159",
+                "chapterNumber": 159.0,
+                "isRead": false,
+                "progressPercent": 0.89,
+            }),
+        };
+        let rec_150 = V4WireRecord {
+            server_seq: 2,
+            domain: "novels".into(),
+            entity_type: "novel.chapter".into(),
+            entity_key: ch150_key.clone(),
+            deleted: false,
+            updated_at_ms: commit_ts,
+            hlc: Hlc::new(commit_ts, 2, "mobile-1"),
+            origin_device_id: "mobile-1".into(),
+            payload: json!({
+                "workKey": work_key,
+                "chapterUrl": "/novel/1/ch/150",
+                "name": "Ch 150",
+                "chapterNumber": 150.0,
+                "isRead": true,
+                "progressPercent": 1.0,
+            }),
+        };
+        let rec_149 = V4WireRecord {
+            server_seq: 3,
+            domain: "novels".into(),
+            entity_type: "novel.chapter".into(),
+            entity_key: ch149_key.clone(),
+            deleted: false,
+            updated_at_ms: commit_ts,
+            hlc: Hlc::new(commit_ts, 3, "mobile-1"),
+            origin_device_id: "mobile-1".into(),
+            payload: json!({
+                "workKey": work_key,
+                "chapterUrl": "/novel/1/ch/149",
+                "name": "Ch 149",
+                "chapterNumber": 149.0,
+                "isRead": true,
+                "progressPercent": 1.0,
+            }),
+        };
+        let rec_history = V4WireRecord {
+            server_seq: 4,
+            domain: "novels".into(),
+            entity_type: "novel.history".into(),
+            entity_key: work_key.clone(),
+            deleted: false,
+            updated_at_ms: commit_ts,
+            hlc: Hlc::new(commit_ts, 4, "mobile-1"),
+            origin_device_id: "mobile-1".into(),
+            payload: json!({
+                "chapterKey": ch159_key,
+                "lastReadAtMs": read_ts,
+                "historyEntries": [
+                    { "chapterKey": ch149_key, "lastReadAtMs": read_ts - 60_000 },
+                    { "chapterKey": ch150_key, "lastReadAtMs": read_ts - 30_000 },
+                    { "chapterKey": ch159_key, "lastReadAtMs": read_ts }
+                ],
+            }),
+        };
+
+        // Descending order: 159, 150, 149, history
+        let mut desc_doc = make_doc();
+        apply_v4_records_to_desktop_novels(
+            &mut desc_doc,
+            &[rec_159.clone(), rec_150.clone(), rec_149.clone(), rec_history.clone()],
+        );
+        let desc_prog = &desc_doc["progress"][0];
+        assert_eq!(desc_prog["chapterId"], json!("c159"));
+        assert_eq!(desc_prog["progressPercent"], json!(0.89));
+
+        // Ascending order: 149, 150, 159, history
+        let mut asc_doc = make_doc();
+        apply_v4_records_to_desktop_novels(
+            &mut asc_doc,
+            &[rec_149, rec_150, rec_159, rec_history],
+        );
+        let asc_prog = &asc_doc["progress"][0];
+        assert_eq!(asc_prog["chapterId"], json!("c159"));
+        assert_eq!(asc_prog["progressPercent"], json!(0.89));
     }
 }

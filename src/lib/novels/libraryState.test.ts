@@ -263,6 +263,27 @@ describe("novel library state storage", () => {
     }));
   });
 
+  it("tracks __diskRevision on read, strips it, and passes expectedRevision on write", async () => {
+    const seeded = {
+      ...createState("test"),
+      __diskRevision: 42,
+    };
+    invokeMock
+      .mockResolvedValueOnce(JSON.stringify(seeded))
+      .mockResolvedValueOnce("C:\\Users\\test\\library-state.sqlite3");
+
+    const loaded = await loadNovelLibraryState({ profileId: "test" });
+    expect((loaded as unknown as Record<string, unknown>).__diskRevision).toBeUndefined();
+
+    await saveNovelLibraryState(loaded, { profileId: "test" });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "write_novel_library_state", expect.objectContaining({
+      profileId: "test",
+      expectedRevision: 42,
+    }));
+    const writtenPayload = JSON.parse(invokeMock.mock.calls[1][1].contents);
+    expect(writtenPayload.__diskRevision).toBeUndefined();
+  });
+
   it("derives resume, read stats, and bookmark state from persisted novel entries", () => {
     const novelId = createNovelLibraryId("archiveofourown", "/works/1");
     const enriched = {

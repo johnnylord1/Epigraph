@@ -5357,11 +5357,25 @@ fn read_novel_library_state(
 
     crate::v4_desktop_sync::with_library_state_lock(profile_id.as_deref(), "novels", || {
         let contents = library_sqlite::load(&path)?;
-        crate::v4_desktop_sync::note_library_loaded(profile_id.as_deref(), "novels");
+        let revision = crate::v4_desktop_sync::note_library_loaded(profile_id.as_deref(), "novels");
         crate::v4_desktop_sync::note_novels_loaded_by_frontend(
             profile_id.as_deref(),
             contents.as_deref().unwrap_or(r#"{"entries":[]}"#),
         );
+        let contents = match contents {
+            Some(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
+                Ok(mut value) => {
+                    if let Some(obj) = value.as_object_mut() {
+                        obj.insert("__diskRevision".into(), serde_json::json!(revision));
+                        Some(serde_json::to_string(&value).unwrap_or(raw))
+                    } else {
+                        Some(raw)
+                    }
+                }
+                Err(_) => Some(raw),
+            },
+            None => None,
+        };
         Ok(contents)
     })
 }
@@ -5489,6 +5503,7 @@ fn write_novel_library_state(
     profile_id: Option<String>,
     server_url: Option<String>,
     publish_to_v4: Option<bool>,
+    expected_revision: Option<u64>,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
     let launch_target = app.state::<LaunchTarget>().0.clone();
@@ -5497,6 +5512,20 @@ fn write_novel_library_state(
         profile_id.as_deref(),
         server_url.as_deref(),
     )?;
+    let contents = match serde_json::from_str::<serde_json::Value>(&contents) {
+        Ok(mut value) => {
+            if let Some(obj) = value.as_object_mut() {
+                if obj.remove("__diskRevision").is_some() {
+                    serde_json::to_string(&value).unwrap_or(contents)
+                } else {
+                    contents
+                }
+            } else {
+                contents
+            }
+        }
+        Err(_) => contents,
+    };
     let contents = syncd_replication::heal_novel_state_contents(&contents).unwrap_or(contents);
     let location = library_sqlite::database_path(&path)
         .to_string_lossy()
@@ -5509,7 +5538,11 @@ fn write_novel_library_state(
     let location =
         crate::v4_desktop_sync::with_library_state_lock(profile_id.as_deref(), "novels", || {
             let previous_contents = library_sqlite::load(&path)?;
-            if crate::v4_desktop_sync::frontend_write_is_stale(profile_id.as_deref(), "novels") {
+            if crate::v4_desktop_sync::frontend_write_is_stale_for_revision(
+                profile_id.as_deref(),
+                "novels",
+                expected_revision,
+            ) {
                 return Ok(location.clone());
             }
             let contents = crate::v4_desktop_sync::reconcile_frontend_novel_write(

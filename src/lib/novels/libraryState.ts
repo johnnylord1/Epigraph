@@ -29,6 +29,18 @@ import {
 const NOVEL_LIBRARY_STATE_KEY = "epigraph-novels-library-state";
 const NOVEL_LIBRARY_STATE_VERSION = 1 as const;
 const novelLibraryStateCache = new Map<string, PersistedNovelLibraryState>();
+const novelLibraryStateRevisions = new Map<string, number>();
+
+function recordNovelLibraryRevision(scopeKey: string, parsed: unknown) {
+  if (
+    parsed
+    && typeof parsed === "object"
+    && typeof (parsed as { __diskRevision?: unknown }).__diskRevision === "number"
+    && Number.isFinite((parsed as { __diskRevision: number }).__diskRevision)
+  ) {
+    novelLibraryStateRevisions.set(scopeKey, (parsed as { __diskRevision: number }).__diskRevision);
+  }
+}
 /** Pages opening together share one read: the file can be megabytes, and each read is parsed again. */
 const novelLibraryStateLoads = new Map<string, Promise<PersistedNovelLibraryState>>();
 
@@ -323,6 +335,7 @@ export function rememberNovelLibraryState(
 
 export function resetNovelLibraryStateCacheForTests() {
   novelLibraryStateCache.clear();
+  novelLibraryStateRevisions.clear();
   novelLibraryStateLoads.clear();
 }
 
@@ -336,12 +349,14 @@ async function persistNovelLibraryStateToDesktop(
     updatedAtMs: Date.now(),
   }, scopeInput);
   const scope = normalizeScopeInput(scopeInput);
+  const expectedRevision = novelLibraryStateRevisions.get(normalized.scopeKey) ?? null;
 
   await invoke("write_novel_library_state", {
     contents: JSON.stringify(normalized, null, 2),
     profileId: scope.profileId,
     serverUrl: scope.serverUrl,
     publishToV4,
+    ...(expectedRevision !== null ? { expectedRevision } : {}),
   });
 
   deleteLegacyStateScope(normalized.scopeKey);
@@ -381,7 +396,9 @@ async function readStoredNovelLibraryState(
 
   if (raw) {
     try {
-      return persistNovelLibraryStateCache(normalizeNovelLibraryState(JSON.parse(raw), scopeInput, scopeKey));
+      const parsed = JSON.parse(raw);
+      recordNovelLibraryRevision(scopeKey, parsed);
+      return persistNovelLibraryStateCache(normalizeNovelLibraryState(parsed, scopeInput, scopeKey));
     } catch {
       return persistNovelLibraryStateCache(createEmptyState(scopeInput));
     }

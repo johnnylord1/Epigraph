@@ -15,6 +15,7 @@ vi.mock("./sources", () => ({
 
 vi.mock("./libraryState", () => ({
   loadNovelLibraryState: loadStateMock,
+  reloadNovelLibraryState: loadStateMock,
   saveNovelLibraryState: saveStateMock,
 }));
 
@@ -136,5 +137,30 @@ describe("refreshNovelLibraryFromSources", () => {
     expect(readDetailsMock).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ stopped: true, checked: 1, total: 2, updated: 1 });
     expect(saveStateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads fresh state before saving so mid-refresh synced progress is preserved", async () => {
+    const initialState = libraryState();
+    const syncedState: PersistedNovelLibraryState = {
+      ...libraryState(),
+      progress: [{
+        novelId: "novel:src:%2Fn",
+        chapterId: "c:/2",
+        chapterTitle: "/2",
+        progressPercent: 0.89,
+        locator: "c:/2",
+        updatedAt: 5000,
+      }],
+    };
+    loadStateMock
+      .mockResolvedValueOnce(initialState)
+      .mockResolvedValueOnce(syncedState);
+    readDetailsMock.mockResolvedValueOnce(detail(["/1", "/2", "/3"]));
+
+    const result = await refreshNovelLibraryFromSources(scope, { pauseMs: 0 });
+
+    expect(loadStateMock).toHaveBeenCalledTimes(2);
+    expect(result.state.progress).toEqual(syncedState.progress);
+    expect(result.state.chapters.map((c) => c.path)).toEqual(["/1", "/2", "/3"]);
   });
 });

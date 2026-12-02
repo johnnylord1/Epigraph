@@ -2,6 +2,7 @@ import { translate } from "../i18n/runtime";
 import type { NovelRepositoryScopeInput } from "./repositoryState";
 import {
   loadNovelLibraryState,
+  reloadNovelLibraryState,
   saveNovelLibraryState,
 } from "./libraryState";
 import { saveCachedNovelChapter } from "./offlineChapters";
@@ -264,6 +265,11 @@ async function runNovelUpdate(
   const total = entries.length;
   const pauseMs = options.pauseMs ?? 800;
   const newChapterEntries: RefreshedNovelChapter[] = [];
+  const fetchedDetails: Array<{
+    entry: PersistedNovelLibraryEntry;
+    detail: NovelDetailRecord;
+    fetchedAt: number;
+  }> = [];
   const failures: RefreshNovelLibraryFailure[] = [];
   let checked = 0;
   let updated = 0;
@@ -307,8 +313,10 @@ async function runNovelUpdate(
           title: entry.title,
           coverUrl: entry.coverUrl,
         });
-        const merged = mergeNovelDetailIntoLibraryState(state, entry, detail, Date.now());
+        const fetchedAt = Date.now();
+        const merged = mergeNovelDetailIntoLibraryState(state, entry, detail, fetchedAt);
         state = merged.state;
+        fetchedDetails.push({ entry, detail, fetchedAt });
         newChapterEntries.push(...merged.newChapters);
         if (options.downloadNewChapters && merged.newChapters.length > 0) {
           for (const chapter of merged.newChapters) {
@@ -375,7 +383,17 @@ async function runNovelUpdate(
   }
 
   if (updated > 0) {
-    state = await saveNovelLibraryState(state, scopeInput, { publishToV4: options.publishToV4 });
+    let freshState = await reloadNovelLibraryState(scopeInput);
+    let mergedAny = false;
+    for (const item of fetchedDetails) {
+      const freshEntry = freshState.entries.find((entry) => entry.id === item.entry.id);
+      if (!freshEntry) continue;
+      freshState = mergeNovelDetailIntoLibraryState(freshState, freshEntry, item.detail, item.fetchedAt).state;
+      mergedAny = true;
+    }
+    state = mergedAny
+      ? await saveNovelLibraryState(freshState, scopeInput, { publishToV4: options.publishToV4 })
+      : freshState;
   }
 
   return {
