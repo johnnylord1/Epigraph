@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "../bridge";
+import { invoke } from "../bridge";
 
 import { normalizeLocalProfileId, normalizeServerUrl } from "../localProfiles";
 import type { NovelRepositoryScopeInput } from "./repositoryState";
@@ -78,7 +79,7 @@ function storageOrNull(): StorageLike | null {
 
 function canUseDesktopStorage(): boolean {
   if (typeof window === "undefined") return false;
-  return "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 function normalizeText(value: unknown): string | null {

@@ -2,7 +2,7 @@
   // Root of a detached reader window. It hosts one manga, book or novel reader and relays every change the reader
   // makes to the main window, which stays the only writer of persisted state.
   import { onMount } from "svelte";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow } from "../../lib/bridge";
   import {
     store,
     closeBookReader,

@@ -1,6 +1,6 @@
 import { translate } from "./i18n/runtime";
-import { invoke } from "@tauri-apps/api/core";
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { invoke } from "./bridge";
+import { fetch as tauriFetch } from "./bridge";
 
 import { SET_FLARESOLVERR } from "./queries";
 import { gql } from "./client";

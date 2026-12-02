@@ -445,6 +445,62 @@ describe("ComicsLibraryBody", () => {
     });
   });
 
+  test("keeps inline data: covers free of cache-busting params", async () => {
+    store.runtimeServerUrl = "http://127.0.0.1:4567";
+    vi.mocked(getSessionLibraryCoverUrl).mockReturnValue(null);
+    vi.mocked(getCachedLibraryCoverUrl).mockResolvedValue(null);
+    vi.mocked(cacheLibraryCoverFromServer).mockResolvedValue(null);
+
+    const targetManga = manga({
+      id: 28,
+      title: "Uncached Visible Cover",
+      thumbnailUrl: "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E",
+      downloadCount: 0,
+      unreadCount: 0,
+      chapterCount: 4,
+    });
+
+    const vm: ComicsSectionVM = {
+      kind: "comics",
+      sectionTabs: [],
+      collections: [],
+      toolbar: {
+        searchValue: "",
+        searchPlaceholder: "Search",
+        sortMode: "az",
+        sortDir: "asc",
+        sortOptions: [],
+        filterValue: "ALL",
+        filterOptions: [],
+      },
+      loading: false,
+      error: null,
+      emptyMessage: "Empty",
+      cards: [],
+      selectionEnabled: true,
+      selectedIds: new Set(),
+      showBulkBar: false,
+    };
+
+    const { container } = render(ComicsLibraryBody, {
+      props: {
+        vm,
+        mangas: [targetManga],
+        categories: [],
+        categoryMangaMap: new Map(),
+        renderLimit: 48,
+        viewKey: "library",
+      },
+    });
+
+    await waitFor(() => {
+      const src = container.querySelector("img.cover")?.getAttribute("src") ?? "";
+      expect(src).toMatch(/^data:image\/svg\+xml/);
+      expect(src).not.toContain("epigraph_cover_recovery");
+      expect(src).not.toContain("epigraph_cover_generation");
+    });
+  });
+
   test("keeps the direct thumbnail when a cached cover cannot decode", async () => {
     store.runtimeServerUrl = "http://127.0.0.1:4567";
     vi.mocked(getSessionLibraryCoverUrl).mockReturnValue(null);

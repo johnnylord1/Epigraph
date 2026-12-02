@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { invoke } from "../bridge";
+import { fetch as tauriFetch } from "../bridge";
 
 import {
   normalizeNovelRepositoryUrl,

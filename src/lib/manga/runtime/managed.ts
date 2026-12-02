@@ -8,6 +8,7 @@ import {
 } from "../../suwayomiUpdateLock.svelte";
 import { createSuwayomiSourceRuntime } from "./factory";
 import { SuwayomiTransport } from "./transport";
+import { serverFetch } from "../../bridge";
 import type { SourceRuntime } from "./types";
 
 interface CachedRuntime {
@@ -71,6 +72,7 @@ function isLoopbackEndpoint(endpoint: string): boolean {
 const managedRuntimeCache = new ManagedSourceRuntimeCache((endpoint, generation) => {
   const transport = new SuwayomiTransport({
     endpoint,
+    fetch: serverFetch,
     headers: () => {
       const authorization = getServerAuthHeader();
       const headers: Record<string, string> = {};

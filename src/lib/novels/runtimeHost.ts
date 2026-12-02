@@ -1,7 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
-import { emitTo, listen } from "@tauri-apps/api/event";
-import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
-import { WebviewWindow, getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { invoke } from "../bridge";
+import { emitTo, listen } from "../bridge";
+import { fetch as tauriFetch } from "../bridge";
+import { WebviewWindow, getCurrentWebviewWindow } from "../bridge";
 
 import {
   createDefaultNovelRuntimeCapabilityProfile,

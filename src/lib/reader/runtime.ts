@@ -1,3 +1,4 @@
+import { isTauri } from "../bridge";
 export interface VisibleReaderPage {
   pageNumber: number;
   visibleRatio: number;
@@ -39,10 +40,10 @@ export async function attachReaderCloseGuard(
 }
 
 export function registerReaderCloseGuard(flush: () => Promise<void>, onError: (error: unknown) => void): () => void {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return () => {};
+  if (typeof window === "undefined" || !(isTauri())) return () => {};
   let disposed = false;
   let cleanup: (() => void) | undefined;
-  void import("@tauri-apps/api/window")
+  void import("../bridge")
     .then(({ getCurrentWindow }) => attachReaderCloseGuard(getCurrentWindow(), flush, onError))
     .then((unlisten) => { if (disposed) unlisten(); else cleanup = unlisten; })
     .catch(onError);

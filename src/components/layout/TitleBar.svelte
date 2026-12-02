@@ -1,7 +1,7 @@
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
   import { onMount } from "svelte";
-  import { getCurrentWindow, type Window } from "@tauri-apps/api/window";
+  import { getCurrentWindow, type TauriWindow as Window } from "../../lib/bridge";
 
   let win = $state<Window | null>(null);
 

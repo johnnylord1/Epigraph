@@ -15,7 +15,15 @@
   import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS } from "../../lib/search/settingsCatalog";
   import { PROSE_READER_SETTING_KEYS, READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
   import { Book, Image, Sliders, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, PaintBrush, ListChecks, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo } from "phosphor-svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import {
+    getVersion,
+    invoke,
+    listen,
+    openDialog,
+    openExternal as openUrl,
+    saveDialog,
+    tauriFetch,
+  } from "../../lib/bridge";
   import {
     completeEpigraphMyAnimeListLogin,
     epigraphMyAnimeListAuthUrl,
@@ -23,11 +31,6 @@
     publishTrackerLogin,
     publishTrackerLogout,
   } from "../../lib/syncdTrackerCredentials";
-  import { listen } from "@tauri-apps/api/event";
-  import { getVersion } from "@tauri-apps/api/app";
-  import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-  import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
-  import { open as openUrl } from "@tauri-apps/plugin-shell";
   import { gql, gqlUpload, getServerAuthHeader, getServerUrl, serverFileUrl } from "../../lib/client";
   import { withSuwayomiOperationLease } from "../../lib/suwayomiUpdateLock.svelte";
   import { cache, CACHE_KEYS } from "../../lib/cache";
@@ -1153,7 +1156,6 @@
     void setMigrationPresence(true, store.settings, "settings");
 
     // Subscribe to progress events from Tauri
-    const { listen } = await import("@tauri-apps/api/event");
     migrateUnlisten = await listen<{ done: number; total: number; current: string }>(
       "migrate_progress",
       (e) => { migrateProgress = e.payload; }

@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc } from "../bridge";
 import { invoke } from "../tauri/invoke";
 
 type OfflineMangaChapterInput = {

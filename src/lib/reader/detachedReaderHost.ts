@@ -1,10 +1,10 @@
 // Main-window side of detached reader windows. The main window creates each window with a fresh key, answers
 // its sealed requests, and applies the store changes it relays, so persistence keeps a single writer.
-import { invoke } from "@tauri-apps/api/core";
-import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
-import { emitTo, listen } from "@tauri-apps/api/event";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { Monitor } from "@tauri-apps/api/window";
+import { invoke } from "../bridge";
+import { PhysicalPosition, PhysicalSize } from "../bridge";
+import { emitTo, listen } from "../bridge";
+import { WebviewWindow } from "../bridge";
+import type { Monitor } from "../bridge";
 import type { Chapter, Manga } from "../types";
 import type { ActiveNovelDetailState, ActiveNovelReaderState } from "../novels/domain";
 import { requestProgressMirror } from "../syncdProgressMirror";
@@ -190,7 +190,7 @@ async function createStoreBridge(): Promise<DetachedReaderMainBridge> {
   const state = await import("../../store/state.svelte");
   const { adoptClosedWindowMangaProgress, getMangaProgressForScope } = await import("./mangaProgressRuntime");
   const { getServerUrl } = await import("../client");
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const { getCurrentWindow } = await import("../bridge");
   const methods: Record<string, (...args: any[]) => unknown> = {
     addHistory: state.addHistory,
     addBookmark: state.addBookmark,
@@ -333,7 +333,7 @@ function readRememberedPlacement(): unknown {
 
 async function mainWindowPlacement(): Promise<DetachedWindowPlacement | null> {
   try {
-    const { availableMonitors, currentMonitor } = await import("@tauri-apps/api/window");
+    const { availableMonitors, currentMonitor } = await import("../bridge");
     const remembered = rememberedWindowPlacement(readRememberedPlacement(), await availableMonitors().catch(() => []));
     if (remembered) return remembered;
     const monitor = await currentMonitor();

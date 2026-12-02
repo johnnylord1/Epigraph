@@ -1,14 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { createNovelReaderPreparation, registerNovelReaderPreparation, type NovelReaderPreparation } from "./lib/reader/restorePreparation";
-  import { invoke } from "@tauri-apps/api/core";
+  import {
+    getCurrentWebviewWindow,
+    getCurrentWindow,
+    getVersion,
+    invoke,
+    listen,
+    serverFetch,
+    type TauriWindow,
+  } from "./lib/bridge";
   import { enableBuiltinCloudflareSolver } from "./lib/flaresolverr";
   import { notifyInBackground, syncCloseToBackground } from "./lib/backgroundNotifications";
   import { mainWindowTitle } from "./lib/appTitle";
-  import { listen } from "@tauri-apps/api/event";
-  import { getVersion } from "@tauri-apps/api/app";
-  import { getCurrentWindow, type Window as TauriWindow } from "@tauri-apps/api/window";
-  import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
   import { getServerAuthHeader, gql } from "./lib/startupClient";
   import { getServerTargetInfo } from "./lib/serverTarget";
   import {
@@ -2701,7 +2705,7 @@
     const timeout = window.setTimeout(() => controller.abort(), 2500);
     try {
       const authHeader = getServerAuthHeader();
-      const response = await fetch(`${base.replace(/\/$/, "")}/api/graphql`, {
+      const response = await serverFetch(`${base.replace(/\/$/, "")}/api/graphql`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

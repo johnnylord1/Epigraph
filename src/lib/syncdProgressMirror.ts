@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "./bridge";
+import { invoke } from "./bridge";
 
 /** Edits within this window share one request; Core also spaces requested mirror ticks. */
 export const PROGRESS_MIRROR_DEBOUNCE_MS = 750;
@@ -106,7 +107,7 @@ function flush() {
  * actually wrote: Core treats them as desktop edits made now. Main window only; detached windows cannot invoke it.
  */
 export function requestProgressMirror(edit: { mangaIds?: readonly number[]; chapterIds?: readonly number[] }) {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+  if (typeof window === "undefined" || !(isTauri())) return;
   addIds(pendingMangaIds, edit.mangaIds);
   addIds(pendingChapterIds, edit.chapterIds);
   schedule();
@@ -123,7 +124,7 @@ function schedule() {
  * that tick reads the change.
  */
 export function requestCatalogMirror() {
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+  if (typeof window === "undefined" || !(isTauri())) return;
   pendingCatalog = true;
   schedule();
 }

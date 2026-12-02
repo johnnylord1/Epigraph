@@ -1,3 +1,4 @@
+import { isTauri } from "../bridge";
 import { invoke } from "../tauri/invoke";
 
 import {
@@ -49,7 +50,7 @@ function storageOrNull(): StorageLike | null {
 
 function canUseDesktopNovelStorage(): boolean {
   if (typeof window === "undefined") return false;
-  return "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 function normalizeScopeInput(input: NovelRepositoryScopeInput = {}): { profileId: string | null; serverUrl: string | null } {

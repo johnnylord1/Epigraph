@@ -1,6 +1,6 @@
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
-  import { invoke } from "@tauri-apps/api/core";
+  import { invoke } from "../../lib/bridge";
   import { Check, Copy, Image as ImageIcon, X } from "phosphor-svelte";
   import { onMount } from "svelte";
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";

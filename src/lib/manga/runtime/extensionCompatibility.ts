@@ -1,3 +1,4 @@
+import { isTauri } from "../../bridge";
 import { invoke } from "../../tauri/invoke";
 import { redactDiagnosticText } from "./diagnostics";
 
@@ -424,7 +425,7 @@ export function upsertExtensionCompatibilityRecord(
 }
 
 function canUseTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  return isTauri();
 }
 
 export async function loadExtensionCompatibilityState(

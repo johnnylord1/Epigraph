@@ -1,5 +1,6 @@
 import { acquireSuwayomiOperationLease } from "./suwayomiUpdateLock.svelte";
 import { store } from "../store/state.svelte";
+import { serverFetch } from "./bridge";
 import { translate } from "./i18n/runtime";
 import {
   getServerAuthHeader,
@@ -80,7 +81,7 @@ export async function fetchWithRetry(
   for (let i = 0; i < retries; i++) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     try {
-      const response = await fetch(url, { ...init, signal });
+      const response = await serverFetch(url, { ...init, signal });
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       return response;
     } catch (error) {

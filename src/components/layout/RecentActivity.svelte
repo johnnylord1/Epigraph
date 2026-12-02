@@ -2,8 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
   import { formatDayLabel, formatRelativeTime } from "../../lib/i18n/format";
-  import { invoke } from "@tauri-apps/api/core";
-  import { open } from "@tauri-apps/plugin-shell";
+  import { invoke, openExternal as open } from "../../lib/bridge";
   import { ClockCounterClockwise, Trash, Play, X } from "phosphor-svelte";
   import { cubicOut } from "svelte/easing";
   import { slide, type TransitionConfig } from "svelte/transition";
