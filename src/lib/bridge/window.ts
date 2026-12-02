@@ -1,4 +1,10 @@
-import { getCurrentWindow as tauriGetCurrentWindow, type Window as TauriWindow } from "@tauri-apps/api/window";
+import {
+  availableMonitors as tauriAvailableMonitors,
+  currentMonitor as tauriCurrentMonitor,
+  getCurrentWindow as tauriGetCurrentWindow,
+  type Monitor,
+  type Window as TauriWindow,
+} from "@tauri-apps/api/window";
 import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 export { PhysicalPosition, PhysicalSize };
 import {
@@ -9,7 +15,7 @@ import {
 export { WebviewWindow };
 import { shouldUseMocks } from "./runtime";
 
-export type { TauriWindow, TauriWebviewWindow };
+export type { Monitor, TauriWindow, TauriWebviewWindow };
 
 function createMockWindow(): TauriWindow {
   const noop = async () => {};
@@ -77,4 +83,12 @@ export function handleWindowDragMouseDown(event: MouseEvent, interactiveSelector
   if (event.detail === 2) appWindow.toggleMaximize().catch(() => {});
   else appWindow.startDragging().catch(() => {});
   return true;
+}
+
+export async function availableMonitors(): Promise<Monitor[]> {
+  return shouldUseMocks() ? [] : tauriAvailableMonitors();
+}
+
+export async function currentMonitor(): Promise<Monitor | null> {
+  return shouldUseMocks() ? null : tauriCurrentMonitor();
 }

@@ -421,6 +421,8 @@
       persistence: "persistent",
       cacheGeneration: coverCacheGeneration,
     });
+    // Inline covers (data:/blob:) cannot carry query params; appending one corrupts the payload.
+    if (!direct || /^(data|blob):/i.test(direct)) return direct ?? "";
     const params = [
       `epigraph_cover_recovery=${coverRecoveryVersions.get(manga.id) ?? 0}`,
     ];

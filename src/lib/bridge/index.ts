@@ -2,9 +2,12 @@ export { isTauri, shouldUseMocks } from "./runtime";
 export { convertFileSrc, invoke, setInvokeRelay, type InvokeRelay } from "./invoke";
 export { listen, emitTo, type EventCallback, type Options, type UnlistenFn } from "./events";
 export {
+  availableMonitors,
+  currentMonitor,
   getCurrentWindow,
   getCurrentWebviewWindow,
   handleWindowDragMouseDown,
+  type Monitor,
   type TauriWindow,
   type TauriWebviewWindow,
 } from "./window";

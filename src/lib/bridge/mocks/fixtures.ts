@@ -1,11 +1,20 @@
 import type { Category, DownloadQueueItem, Manga } from "../../types";
 import { generateMockCoverDataUri } from "./covers";
 
+const category = (id: number, name: string): Category => ({
+  id,
+  name,
+  order: id,
+  default: id === 0,
+  includeInUpdate: "UNSET",
+  includeInDownload: "UNSET",
+});
+
 export const MOCK_CATEGORIES: Category[] = [
-  { id: 0, name: "Default", order: 0, default: true, mangas: { totalCount: 24 } },
-  { id: 1, name: "Reading", order: 1, default: false, mangas: { totalCount: 10 } },
-  { id: 2, name: "Completed", order: 2, default: false, mangas: { totalCount: 6 } },
-  { id: 3, name: "Plan to Read", order: 3, default: false, mangas: { totalCount: 8 } },
+  category(0, "Default"),
+  category(1, "Reading"),
+  category(2, "Completed"),
+  category(3, "Plan to Read"),
 ];
 
 const COMIC_SPECS: Array<{
@@ -46,7 +55,7 @@ const COMIC_SPECS: Array<{
 export const MOCK_MANGAS: Manga[] = COMIC_SPECS.map((spec) => ({
   id: spec.id,
   title: spec.title,
-  thumbnailUrl: `/api/v1/manga/${spec.id}/thumbnail`,
+  thumbnailUrl: generateMockCoverDataUri(spec.id, spec.title, "comic"),
   inLibrary: true,
   unreadCount: spec.unread,
   downloadCount: spec.downloaded,
@@ -64,6 +73,8 @@ export const MOCK_MANGAS: Manga[] = COMIC_SPECS.map((spec) => ({
   },
   source: {
     id: "mock-source-1",
+    name: "Epigraph Mock Press",
+    lang: "en",
     displayName: "Epigraph Mock Press",
   },
 }));
@@ -90,38 +101,24 @@ export const MOCK_BOOKS = [
   { id: "book-8", title: "The Sound of Falling Snow", author: "N. Petrov", format: "epub", coverUrl: generateMockCoverDataUri("book-8", "The Sound of Falling Snow", "book"), progress: 0.51 },
 ];
 
+const queuedChapter = (id: number, name: string, mangaId: number, title: string, pageCount: number) => ({
+  id,
+  name,
+  mangaId,
+  pageCount,
+  manga: { id: mangaId, title, thumbnailUrl: generateMockCoverDataUri(mangaId, title, "comic") },
+});
+
 export const MOCK_DOWNLOAD_QUEUE: DownloadQueueItem[] = [
   {
-    chapter: {
-      id: 10101,
-      name: "Chapter 45: The Iron Gate",
-      chapterNumber: 45,
-      mangaId: 101,
-    },
-    manga: {
-      id: 101,
-      title: "Ironbound Meridian",
-      thumbnailUrl: generateMockCoverDataUri(101, "Ironbound Meridian", "comic"),
-    },
+    chapter: queuedChapter(10101, "Chapter 45: The Iron Gate", 101, "Ironbound Meridian", 24),
     state: "DOWNLOADING",
     progress: 0.64,
-    tries: 0,
   },
   {
-    chapter: {
-      id: 10301,
-      name: "Chapter 53: Northern Crossing",
-      chapterNumber: 53,
-      mangaId: 103,
-    },
-    manga: {
-      id: 103,
-      title: "The Seventh Cartographer of the Northern Wastes",
-      thumbnailUrl: generateMockCoverDataUri(103, "The Seventh Cartographer of the Northern Wastes", "comic"),
-    },
+    chapter: queuedChapter(10301, "Chapter 53: Northern Crossing", 103, "The Seventh Cartographer of the Northern Wastes", 31),
     state: "ERROR",
     progress: 0.2,
-    tries: 2,
   },
 ];
 

@@ -9,3 +9,5 @@ if (typeof localStorage !== "undefined") {
     );
   }
 }
+
+export {};
