@@ -4,6 +4,14 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-02
+
+### Fixed
+
+- Prevented Desktop novel catalog refreshes and stale frontend saves from overwriting freshly synced novel chapter read state, progress, and history (`__diskRevision` / `expected_revision` guard and fresh-state merge before save).
+- Fixed multi-chapter Sync V4 novel batches so resume progress follows the latest read chapter from `novel.history` instead of letting an earlier chapter in the same batch overwrite it.
+- Added a one-time automatic Sync V4 snapshot repair on reconnect so existing Desktop profiles recover previously clobbered novel read/progress state without regressing newer local edits.
+
 ## [1.0.3] - 2026-12-01
 
 ### Fixed
