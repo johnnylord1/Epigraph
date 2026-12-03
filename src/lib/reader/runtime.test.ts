@@ -91,6 +91,11 @@ describe("reader runtime integration", () => {
     expect(bookReader).toContain("if (signature === lastProgressSignature) return");
   });
 
+  it("skips the duplicate reader close guard inside detached reader windows", () => {
+    const runtime = source("src/lib/reader/runtime.ts");
+    expect(runtime).toContain("isDetachedReaderWindow()");
+  });
+
   it("keeps the idle lock out of all active readers", () => {
     const app = source("src/App.svelte");
     expect(app).toContain("&& !store.activeNovelReader");

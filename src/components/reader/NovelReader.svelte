@@ -527,9 +527,15 @@
   }
 
   function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (toolsOpen) { toolsOpen = false; return; }
+      requestClose();
+      return;
+    }
     if (isReaderControlKeyboardTarget(event.target)) return;
     const keybinds = store.settings.keybinds ?? DEFAULT_KEYBINDS;
-    if (event.key === "Escape" || matchesKeybind(event, keybinds.exitReader)) {
+    if (matchesKeybind(event, keybinds.exitReader)) {
       event.preventDefault();
       requestClose();
       return;

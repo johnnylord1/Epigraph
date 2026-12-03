@@ -1334,15 +1334,16 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (isReaderControlKeyboardTarget(e.target)) return;
-    const kb = store.settings.keybinds ?? DEFAULT_KEYBINDS;
-    const r  = store.settings.readingDirection === "rtl";
     if (e.key === "Escape") {
       e.preventDefault();
+      if (toolsOpen) { toolsOpen = false; return; }
       if (zoomOpen) { zoomOpen = false; return; }
       if (dlOpen)   { dlOpen   = false; return; }
       exitReader(); return;
     }
+    if (isReaderControlKeyboardTarget(e.target)) return;
+    const kb = store.settings.keybinds ?? DEFAULT_KEYBINDS;
+    const r  = store.settings.readingDirection === "rtl";
     if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); adjustZoom(ZOOM_STEP * 2); return; }
     if (e.ctrlKey && e.key === "-")                    { e.preventDefault(); adjustZoom(-ZOOM_STEP * 2); return; }
     if (e.ctrlKey && e.key === "0")                    { e.preventDefault(); resetZoom(); return; }

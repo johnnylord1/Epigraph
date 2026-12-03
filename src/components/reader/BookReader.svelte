@@ -1553,10 +1553,16 @@
   }
 
   function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (toolsOpen) { toolsOpen = false; return; }
+      requestClose("keyboard");
+      return;
+    }
     if (isReaderControlKeyboardTarget(event.target)) return;
     const keybinds = store.settings.keybinds ?? DEFAULT_KEYBINDS;
     showUi();
-    if (event.key === "Escape" || event.key === "Backspace") {
+    if (event.key === "Backspace") {
       event.preventDefault();
       requestClose("keyboard");
       return;
