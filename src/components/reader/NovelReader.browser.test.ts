@@ -242,6 +242,31 @@ describe("novel reader progress lifecycle", () => {
     finishLoad({ content });
   });
 
+  test("scrolling past a chapter end completes it and advances without clicking next", async () => {
+    const { viewer } = await mountedReader();
+    await scrollTo(viewer, 0.995);
+    await fireEvent.wheel(viewer, { deltaY: 120 });
+    await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-1"));
+    expect(disk.state.chapters.find((chapter: { id: string }) => chapter.id === "chapter-0")?.unread).toBe(false);
+    await waitFor(() => expect(document.querySelector(".center-overlay")).toBeNull());
+    await scrollTo(viewer, 0);
+    await fireEvent.wheel(viewer, { deltaY: -120 });
+    await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-0"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(store.activeNovelReader?.chapterId).toBe("chapter-0");
+  });
+
+  test("does not auto-advance a short chapter that has no scrollable range", async () => {
+    readChapter.mockResolvedValueOnce({ content: "<p>Short chapter</p>" });
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Short chapter"));
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    await fireEvent.wheel(viewer, { deltaY: 120 });
+    viewer.dispatchEvent(new Event("scroll"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(store.activeNovelReader?.chapterId).toBe("chapter-0");
+  });
+
   test("restores a chapter position from the latest history when aggregate progress has no locator", async () => {
     disk.state.progress = [{
       novelId: "novel",
@@ -371,6 +396,29 @@ describe("novel reader progress lifecycle", () => {
       expect(loadChapter).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ chapterId: "chapter-0", sourceId: "fixture" }));
       expect(readChapter).not.toHaveBeenCalled();
       expect(disk.writes).toBe(0);
+    } finally {
+      setNovelReaderRelay(null);
+      history.replaceState(history.state, "", original);
+    }
+  });
+
+  test("a detached novel can change chapters and close when progress relay rejects", async () => {
+    const original = `${location.pathname}${location.search}${location.hash}`;
+    history.replaceState(history.state, "", `${location.pathname}${location.search ? `${location.search}&` : "?"}detachedReader=1${location.hash}`);
+    const saveChanges = vi.fn(async (_scope: unknown, _changes: NovelReaderChange[]) => { throw new Error("main window unavailable"); });
+    setNovelReaderRelay({ loadChapter: async () => content, saveChanges });
+    try {
+      const { container, viewer } = await mountedReader();
+      for (let index = 0; index < 1101; index += 1) {
+        viewer.scrollTop = (viewer.scrollHeight - viewer.clientHeight) * ((index % 80) / 100);
+        viewer.dispatchEvent(new Event("scroll"));
+      }
+      await fireEvent.click(container.querySelector<HTMLButtonElement>("button[title='Next']")!);
+      await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-1"));
+      expect(saveChanges.mock.calls.every(([, changes]) => changes.length <= 1000)).toBe(true);
+
+      await fireEvent.click(container.querySelector(".reader-back-link")!);
+      await waitFor(() => expect(store.activeNovelReader).toBeNull());
     } finally {
       setNovelReaderRelay(null);
       history.replaceState(history.state, "", original);

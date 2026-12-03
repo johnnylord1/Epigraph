@@ -6,8 +6,21 @@ const source = readFileSync(
   resolve(process.cwd(), "src/components/reader/BookReader.svelte"),
   "utf8",
 );
+const stateSource = readFileSync(resolve(process.cwd(), "src/store/state.svelte.ts"), "utf8");
 
 describe("BookReader PDF initialization", () => {
+  it("defaults book reading to continuous scroll flow", () => {
+    expect(stateSource).toMatch(/bookReaderFlow:\s+"scrolled"/);
+  });
+
+  it("uses a bounded continuous host so epub.js ContinuousViewManager scrolls across sections and lazy page stacks for scrolled PDFs", () => {
+    expect(source).toContain('flow: store.settings.bookReaderFlow === "scrolled" ? "scrolled" : "paginated"');
+    expect(source).toContain('manager: store.settings.bookReaderFlow === "scrolled" ? "continuous" : "default"');
+    expect(source).toContain('height: "100%"');
+    expect(source).toContain("height: calc(100% - var(--sp-3) * 2);");
+    expect(source).toContain('Array.from({ length: totalPages }, (_, i) => i + 1)');
+  });
+
   it("loads scrolled PDFs without requiring the paginated canvas", () => {
     expect(source).toContain('flow !== "scrolled"');
     expect(source).toContain('store.settings.bookReaderFlow === "scrolled"');

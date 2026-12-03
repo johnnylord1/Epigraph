@@ -18,6 +18,34 @@ export type NovelReaderChange =
   | { kind: "progress"; novelId: string; chapterId: string; chapterTitle: string; chapterProgress: number; completed: boolean; updatedAt: number }
   | { kind: "bookmark"; novelId: string; chapterId: string; chapterTitle: string; bookmarked: boolean };
 
+/** Keeps the latest progress and bookmark intent for each chapter without losing completion. */
+export function coalesceNovelReaderChanges(changes: readonly NovelReaderChange[]): NovelReaderChange[] {
+  const positions = new Map<string, number>();
+  const result: NovelReaderChange[] = [];
+  for (const change of changes) {
+    const key = `${change.kind}:${change.novelId}:${change.chapterId}`;
+    const position = positions.get(key);
+    if (position === undefined) {
+      positions.set(key, result.length);
+      result.push(change);
+      continue;
+    }
+    const previous = result[position];
+    result[position] = change.kind === "progress" && previous.kind === "progress"
+      ? { ...change, completed: previous.completed || change.completed }
+      : change;
+  }
+  return result;
+}
+
+/** The main-window validator accepts at most 1000 mutations in one relay request. */
+export function chunkNovelReaderChanges(changes: readonly NovelReaderChange[], limit = 1000): NovelReaderChange[][] {
+  const size = Math.max(1, Math.min(1000, Math.floor(limit) || 1000));
+  const chunks: NovelReaderChange[][] = [];
+  for (let start = 0; start < changes.length; start += size) chunks.push(changes.slice(start, start + size));
+  return chunks;
+}
+
 export interface NovelReaderRelay {
   loadChapter(scope: NovelRepositoryScopeInput, reader: ActiveNovelReaderState): Promise<unknown>;
   saveChanges(scope: NovelRepositoryScopeInput, changes: NovelReaderChange[]): Promise<unknown>;

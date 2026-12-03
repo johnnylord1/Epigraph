@@ -26,6 +26,8 @@ import type { PersistedNovelLibraryState } from "./domain";
 import { getNovelBookmarkEntries, getNovelProgressEntry, loadNovelLibraryState, resetNovelLibraryStateCacheForTests, saveNovelLibraryState } from "./libraryState";
 import {
   applyNovelReaderChanges,
+  chunkNovelReaderChanges,
+  coalesceNovelReaderChanges,
   loadNovelChapterContent,
   NOVEL_READER_CHANGES_SAVED_EVENT,
   readNovelReaderChanges,
@@ -91,6 +93,27 @@ describe("novel reader data", () => {
     // Another window already bookmarked the chapter; applying the same change keeps it.
     expect(getNovelBookmarkEntries(applyNovelReaderChanges(once, [bookmark(true)]), "novel")).toHaveLength(1);
     expect(getNovelBookmarkEntries(applyNovelReaderChanges(once, [bookmark(false)]), "novel")).toHaveLength(0);
+  });
+
+  it("coalesces repeated detached progress and bookmark changes by chapter", () => {
+    const changes: NovelReaderChange[] = [
+      ...Array.from({ length: 1101 }, (_, index) => ({ ...progress(index / 1101), updatedAt: index })),
+      { ...progress(0.4), chapterId: "chapter-1", completed: true, updatedAt: 1102 },
+      { ...progress(0.8), completed: false, updatedAt: 1103 },
+      bookmark(true), bookmark(false),
+    ];
+    expect(coalesceNovelReaderChanges(changes)).toEqual([
+      { ...progress(0.8), completed: false, updatedAt: 1103 },
+      { ...progress(0.4), chapterId: "chapter-1", completed: true, updatedAt: 1102 },
+      bookmark(false),
+    ]);
+  });
+
+  it("chunks novel reader changes at the relay validation limit", () => {
+    const changes = Array.from({ length: 1001 }, (_, index) => ({
+      ...progress(index / 1001), chapterId: `chapter-${index}`,
+    }));
+    expect(chunkNovelReaderChanges(changes).map((chunk) => chunk.length)).toEqual([1000, 1]);
   });
 
   it("applies a reader window's changes on top of what the main window saved meanwhile", async () => {

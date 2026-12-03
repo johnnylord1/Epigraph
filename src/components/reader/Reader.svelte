@@ -25,6 +25,7 @@
   import type { MangaChapterProgress } from "../../lib/reader/mangaProgress";
   import { getMangaProgressForScope } from "../../lib/reader/mangaProgressRuntime";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
+  import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import { storedChapterPage } from "../../lib/reader/storedChapterPage";
   import { setReading } from "../../lib/discord";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
@@ -911,6 +912,13 @@
   }
 
   async function exitReader() {
+    if (isDetachedReaderWindow()) {
+      await settleReaderOperation(closeReaderWebView(), 250);
+      const flushed = await settleReaderOperation(flushReaderProgress(), 1500);
+      if (flushed.status !== "fulfilled") console.warn("Detached manga progress could not be fully flushed before close.", flushed);
+      closeReader();
+      return;
+    }
     await closeReaderWebView();
     try { await flushReaderProgress(); }
     catch (saveError) { reportProgressSaveError(saveError); return; }

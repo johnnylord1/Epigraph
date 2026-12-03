@@ -657,7 +657,7 @@ export const DEFAULT_SETTINGS: Settings = {
   proseReaderBackgroundColor: DEFAULT_PROSE_READER_BACKGROUND_COLOR,
   proseReaderTheme:       "nocturne",
   proseReaderTextAlign:   "left",
-  bookReaderFlow:         "paginated",
+  bookReaderFlow:         "scrolled",
   proseReaderFullWidth:   false,
   bookReaderZoom:         1.0,
   bookProseReaderFontSize: 18,

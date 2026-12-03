@@ -267,6 +267,27 @@ describe("manga reader progress lifecycle", () => {
     expect(fetchPages).toHaveBeenCalledTimes(1);
   });
 
+  test("a detached comics reader can switch chapters and close with Escape", async () => {
+    const original = `${location.pathname}${location.search}${location.hash}`;
+    history.replaceState(history.state, "", `${location.pathname}${location.search ? `${location.search}&` : "?"}detachedReader=1${location.hash}`);
+    const next = { id: 82, mangaId: 91, name: "Chapter 2", pageCount: 10, lastPageRead: 0, isRead: false } as Chapter;
+    store.activeChapterList = [store.activeChapter!, next];
+    try {
+      render(Reader);
+      await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+      for (let pageNumber = 2; pageNumber <= 10; pageNumber += 1) {
+        key("ArrowRight");
+        await waitFor(() => expect(store.pageNumber).toBe(pageNumber));
+      }
+      key("ArrowRight");
+      await waitFor(() => expect(store.activeChapter?.id).toBe(82));
+      key("Escape");
+      await waitFor(() => expect(store.activeChapter).toBeNull());
+    } finally {
+      history.replaceState(history.state, "", original);
+    }
+  });
+
   test("a chapter the source cannot reach is explained without the raw exception and retried on request", async () => {
     fetchPages.mockRejectedValueOnce(new Error("Exception while fetching data (/fetchChapterPages) : Connection refused: getsockopt\r\n\r\njava.io.IOException: Connection refused: getsockopt"));
     const { container, getByRole } = render(Reader);

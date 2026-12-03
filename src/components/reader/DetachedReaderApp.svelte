@@ -17,6 +17,7 @@
   import { configureDetachedMangaProgress, flushAllMangaProgress } from "../../lib/reader/mangaProgressRuntime";
   import type { DetachedReaderClient } from "../../lib/reader/detachedReaderClient";
   import { readDetachedPageUrls } from "../../lib/reader/detachedChannel";
+  import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import { setNovelReaderRelay } from "../../lib/novels/readerData";
   import { setChapterPagesRelay } from "../../lib/manga/runtime/sourceOperations";
   import { relayDetachedStoreMethods } from "../../lib/reader/detachedStoreRelay";
@@ -43,9 +44,21 @@
   let initialPages = $state.raw<{ chapterId: number; urls: string[] } | null>(null);
   let ready = $state(false);
   let finalizing = false;
+  let windowDestroyed = false;
+  let windowDestroyPromise: Promise<void> | null = null;
   let readerWasOpen = false;
   let viewportRafId: number | null = null;
   let storeRelay: ReturnType<typeof relayDetachedStoreMethods> | null = null;
+
+  function destroyWindow(): Promise<void> {
+    if (windowDestroyed) return Promise.resolve();
+    if (windowDestroyPromise) return windowDestroyPromise;
+    windowDestroyPromise = win.destroy()
+      .then(() => { windowDestroyed = true; })
+      .catch(() => {})
+      .finally(() => { windowDestroyPromise = null; });
+    return windowDestroyPromise;
+  }
 
   const win = getCurrentWindow();
   const readerOpen = $derived(!!store.activeChapter || !!store.activeBookReaderId || !!store.activeNovelReader);
@@ -79,19 +92,25 @@
   }
 
   async function finalize() {
-    if (finalizing || !client) return;
+    if (finalizing) return;
     finalizing = true;
+    const deadline = Date.now() + 2000;
+    const remaining = () => Math.max(0, deadline - Date.now());
+    const hardStop = setTimeout(() => { void destroyWindow(); }, 2000);
     try {
       // Reading progress is in this window's journal from the moment it is recorded, and the main window takes that
       // journal over once this window is gone, so closing never waits on Suwayomi (Mihon's reader likewise saves
       // locally and syncs later). A reachable server still gets the last page before the window goes away.
-      await Promise.race([flushAllMangaProgress(), new Promise((resolve) => setTimeout(resolve, CLOSE_PROGRESS_WAIT_MS))]);
-      if (client.context.target.kind === "book") {
-        await client.request("flushBookLibraryPersistence", []).catch((error) => console.warn("Book progress was not flushed:", error));
+      await settleReaderOperation(flushAllMangaProgress(), Math.min(CLOSE_PROGRESS_WAIT_MS, remaining()));
+      if (client?.context.target.kind === "book") {
+        const flushed = await settleReaderOperation(client.request("flushBookLibraryPersistence", []), remaining());
+        if (flushed.status !== "fulfilled") console.warn("Book progress was not fully flushed before close:", flushed);
       }
-      await client.drain();
+      if (client) await settleReaderOperation(client.drain(), remaining());
     } finally {
-      await win.destroy().catch(() => {});
+      clearTimeout(hardStop);
+      await destroyWindow();
+      if (!windowDestroyed) await destroyWindow();
     }
   }
 
@@ -195,15 +214,24 @@
         store.isFullscreen = await win.isFullscreen().catch(() => store.isFullscreen);
       }).catch(() => () => {});
       const unlistenClose = await win.onCloseRequested((event) => {
-        if (!client || finalizing) return;
+        if (finalizing) return;
         event.preventDefault();
-        // Closing goes through the reader's own exit so progress is saved before the window goes away.
+        // Every close route shares the bounded finalizer; a disconnected relay must not trap the native window.
         if (store.activeChapter) closeReader();
         else if (store.activeBookReaderId) closeBookReader();
         else if (store.activeNovelReader) {
-          if (novelReaderView) void novelReaderView.requestNovelReaderClose();
-          else closeNovelReader();
-        } else void finalize();
+          if (!novelReaderView) {
+            closeNovelReader();
+            void finalize();
+            return;
+          }
+          void settleReaderOperation(novelReaderView.requestNovelReaderClose(), 1500).then((result) => {
+            if (result.status !== "fulfilled" || !result.value?.ok) closeNovelReader();
+            return finalize();
+          });
+          return;
+        }
+        void finalize();
       }).catch(() => () => {});
       if (disposed) {
         unlistenResize();

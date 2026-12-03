@@ -33,12 +33,17 @@ vi.mock("../../lib/reader/mangaProgressRuntime", () => ({
   flushAllMangaProgress,
 }));
 
+import { store, openBookReader } from "../../store/state.svelte";
 import DetachedReaderApp from "./DetachedReaderApp.svelte";
 
 describe("DetachedReaderApp", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    closeRequested.splice(0);
+    store.activeNovelReader = null;
+    store.activeChapter = null;
+    store.activeBookReaderId = null;
   });
 
   it("closes without waiting for Suwayomi to save reading progress", async () => {
@@ -69,6 +74,43 @@ describe("DetachedReaderApp", () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(client.request).toHaveBeenCalledWith("flushBookLibraryPersistence", []);
     expect(client.drain).toHaveBeenCalledTimes(1);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("destroys a novel reader when the native close arrives before the client is ready", async () => {
+    render(DetachedReaderApp, { props: { client: null } });
+    store.activeNovelReader = {
+      novelId: "novel-1", chapterId: "chapter-1", chapterPath: "/chapter-1", chapterTitle: "Chapter 1", sourceId: "source-1",
+    };
+    await vi.waitFor(() => expect(closeRequested).toHaveLength(1));
+
+    const preventDefault = vi.fn();
+    closeRequested[0]({ preventDefault });
+    expect(preventDefault).toHaveBeenCalled();
+    await vi.waitFor(() => expect(store.activeNovelReader).toBeNull());
+    await vi.waitFor(() => expect(win.destroy).toHaveBeenCalledTimes(1));
+  });
+
+  it("bounds a book relay that never settles before destroying the window", async () => {
+    win.destroy.mockClear();
+    const client = {
+      label: "detached-reader-test",
+      context: {
+        runtimeServerUrl: null, runtimeServerLabel: null, runtimeResolvedLocalProfileId: null,
+        runtimeResolvedLocalProfileMeta: null, target: { kind: "book", bookId: "book-1" },
+      },
+      notify: vi.fn(),
+      request: vi.fn(() => new Promise(() => {})),
+      drain: vi.fn(async () => {}),
+    };
+    render(DetachedReaderApp, { props: { client: client as never } });
+    await vi.waitFor(() => expect(closeRequested).toHaveLength(1));
+    vi.useFakeTimers();
+    openBookReader("book-1");
+    closeRequested[0]({ preventDefault: vi.fn() });
+
+    await vi.advanceTimersByTimeAsync(2200);
+    expect(client.request).toHaveBeenCalledWith("flushBookLibraryPersistence", []);
     expect(win.destroy).toHaveBeenCalledTimes(1);
   });
 });

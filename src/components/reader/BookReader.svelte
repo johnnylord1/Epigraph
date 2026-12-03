@@ -61,6 +61,7 @@
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
+  import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import { createDomTtsTextProvider, createTtsController } from "../../lib/reader/tts";
   import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "../../lib/reader/scrollAnchor";
   import { clampReaderPage, registerReaderCloseGuard, selectDominantReaderPage, type VisibleReaderPage } from "../../lib/reader/runtime";
@@ -1498,6 +1499,13 @@
   }
 
   async function flushAndCloseBookReader() {
+    if (inDetachedWindow) {
+      const flushed = await settleReaderOperation(flushBookLibraryPersistence(), 1500);
+      if (flushed.status === "rejected") reportProgressSaveError(flushed.error);
+      else if (flushed.status === "timeout") reportProgressSaveError(new Error("Book progress relay timed out."));
+      closeBookReader();
+      return;
+    }
     await flushBookLibraryPersistence();
     closeBookReader();
   }
@@ -2667,7 +2675,7 @@
 <style>
   .book-viewer {
     flex: 1;
-    overflow: auto;
+    overflow: hidden;
     display: flex;
     align-items: stretch;
     justify-content: center;
@@ -2677,13 +2685,14 @@
   }
 
   .book-viewer.pdf {
+    overflow: auto;
     align-items: flex-start;
     padding: var(--sp-5) 0;
   }
 
   .epub-host {
     width: min(var(--prose-content-width, 920px), 100%);
-    height: 100%;
+    height: calc(100% - var(--sp-3) * 2);
     margin: var(--sp-3) 0;
     border: var(--component-reader-core-prose-panel-border);
     border-radius: var(--component-reader-core-prose-panel-radius);
