@@ -45,8 +45,25 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
                 )
-                defaultValue = bookPreferences.orientation.get()
-                onChange { value -> bookPreferences.orientation.set(value as Int); true }
+                val normalizedOrientation = when (bookPreferences.orientation.get()) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT ->
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE ->
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+                defaultValue = normalizedOrientation
+                customSelectedValue = normalizedOrientation
+                onChange { value ->
+                    val chosen = value as Int
+                    customSelectedValue = chosen
+                    bookPreferences.orientation.set(chosen)
+                    true
+                }
             }
             switchPreference {
                 bindTo(bookPreferences.fullscreen)

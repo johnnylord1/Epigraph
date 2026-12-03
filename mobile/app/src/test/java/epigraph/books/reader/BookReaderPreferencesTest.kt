@@ -97,6 +97,37 @@ class BookReaderPreferencesTest {
     }
 
     @Test
+    fun `mirrored preference data store mirrors settings UI writes bidirectionally`() {
+        val store = MemoryPreferenceStore()
+        val books = BookReaderPreferences(store)
+        val novels = ReaderPreferences(store)
+
+        val novelThemeStore = (novels.novelTheme as MirroredPreference<*, *>).asPreferenceDataStore()
+        novelThemeStore.putString(novels.novelTheme.key(), "sepia")
+        assertEquals("sepia", novelThemeStore.getString(novels.novelTheme.key(), "app"))
+        assertEquals("sepia", books.epubTheme.get())
+
+        val bookThemeStore = (books.epubTheme as MirroredPreference<*, *>).asPreferenceDataStore()
+        bookThemeStore.putString(books.epubTheme.key(), "oled")
+        assertEquals("oled", bookThemeStore.getString(books.epubTheme.key(), "system"))
+        assertEquals("black", novels.novelTheme.get())
+
+        val novelFontSizeStore = (novels.novelFontSize as MirroredPreference<*, *>).asPreferenceDataStore()
+        novelFontSizeStore.putInt(novels.novelFontSize.key(), 24)
+        assertEquals(24, novelFontSizeStore.getInt(novels.novelFontSize.key(), 16))
+        assertEquals(1.5f, books.epubFontScale.get())
+
+        val novelOrientationStore = (novels.novelDefaultOrientationType as MirroredPreference<*, *>).asPreferenceDataStore()
+        novelOrientationStore.putInt(novels.novelDefaultOrientationType.key(), OrientationType.PORTRAIT.flagValue)
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, books.orientation.get())
+
+        val bookKeepScreenStore = (books.keepScreenOn as MirroredPreference<*, *>).asPreferenceDataStore()
+        bookKeepScreenStore.putBoolean(books.keepScreenOn.key(), true)
+        assertTrue(novels.novelKeepScreenOn.get())
+        assertTrue(store.getBoolean("fullscreen", true).get())
+    }
+
+    @Test
     fun `legacy migration preserves book settings and runs once`() {
         val preferences = BookReaderPreferences(MemoryPreferenceStore())
         val legacyValues = mutableMapOf<String, Any>(

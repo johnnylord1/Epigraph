@@ -183,19 +183,30 @@ inline fun Preference.onChange(crossinline block: (Any?) -> Boolean) {
     setOnPreferenceChangeListener { _, newValue -> block(newValue) }
 }
 
+private fun Preference.attachMirroredDataStoreIfNeeded(
+    preference: eu.kanade.tachiyomi.core.preference.Preference<*>,
+) {
+    if (preference is epigraph.books.reader.MirroredPreference<*, *>) {
+        preferenceDataStore = preference.asPreferenceDataStore()
+    }
+}
+
 fun <T> Preference.bindTo(preference: eu.kanade.tachiyomi.core.preference.Preference<T>) {
     key = preference.key()
     defaultValue = preference.defaultValue()
+    attachMirroredDataStoreIfNeeded(preference)
 }
 
 fun <T> ListPreference.bindTo(preference: eu.kanade.tachiyomi.core.preference.Preference<T>) {
     key = preference.key()
     defaultValue = preference.defaultValue().toString()
+    attachMirroredDataStoreIfNeeded(preference)
 }
 
 fun <T> EditTextPreference.bindTo(preference: eu.kanade.tachiyomi.core.preference.Preference<T>) {
     key = preference.key()
     defaultValue = preference.defaultValue().toString()
+    attachMirroredDataStoreIfNeeded(preference)
 }
 
 fun <T> ListMatPreference.bindTo(preference: eu.kanade.tachiyomi.core.preference.Preference<T>) {
@@ -203,6 +214,7 @@ fun <T> ListMatPreference.bindTo(preference: eu.kanade.tachiyomi.core.preference
     val defValue = preference.defaultValue()
     defaultValue = if (defValue is Set<*>) defValue else defValue.toString()
     preferenceStore = preference
+    attachMirroredDataStoreIfNeeded(preference)
 }
 
 @Deprecated(
@@ -224,6 +236,7 @@ fun TriStateListPreference.bindTo(
 fun <T> IntListMatPreference.bindTo(preference: eu.kanade.tachiyomi.core.preference.Preference<T>) {
     key = preference.key()
     defaultValue = preference.defaultValue()
+    attachMirroredDataStoreIfNeeded(preference)
 }
 
 fun SwitchPreferenceCompat.requireAuthentication(
