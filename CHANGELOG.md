@@ -4,6 +4,16 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-03
+
+### Fixed
+
+- Preserved synced novel and chapter identities across plugin catalog refreshes, repaired orphaned canonical chapter references on load, and deterministically reconciled `booksCategoryAssignments` so synced novel categories and reading history are not lost.
+- Kept Books library user folders mutually exclusive with standard filters (`Saved`, `Downloaded`, `Completed`) so two tabs are never highlighted at the same time.
+- Prevented detached (popup) reader windows from hanging on close or chapter switch by coalescing/chunking novel progress batches, bounding close flushes to 2 seconds, skipping duplicate main-window close guards in detached windows, and allowing `Escape` to close popovers and readers even when HUD controls have focus.
+- Enabled continuous chapter scrolling in the Novel reader and continuous scrolled reading by default in the Book reader (EPUB/PDF).
+- Shared prose reader settings (typography, theme, colors, alignment, width, brightness) bidirectionally across Novels and Books while keeping Comics reader settings isolated, with immediate persistence and profile-scoped adoption in detached reader windows.
+
 ## [1.0.4] - 2026-12-02
 
 ### Fixed
