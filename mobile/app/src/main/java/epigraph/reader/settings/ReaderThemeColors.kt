@@ -129,14 +129,15 @@ data class ReaderThemeColors(
                 "light" -> Color.WHITE
                 "dark" -> Color.rgb(18, 18, 18)
                 "sepia" -> Color.rgb(244, 236, 216)
-                "oled" -> Color.BLACK
+                "oled", "black" -> Color.BLACK
+                "grey" -> Color.rgb(41, 40, 50)
                 else -> appSurface
             }
             val foreground = when (theme) {
                 "system" -> appOnSurface
                 "sepia" -> Color.rgb(91, 70, 54)
                 "light" -> Color.BLACK
-                "dark" -> Color.rgb(224, 224, 224)
+                "dark", "oled", "black", "grey" -> Color.rgb(204, 204, 204)
                 else -> Color.WHITE
             }
             return ReaderThemeColors(background, foreground, themedAccent(activity, background, foreground))

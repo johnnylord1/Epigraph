@@ -10,8 +10,92 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import android.content.pm.ActivityInfo
+import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
+import yokai.domain.ui.settings.ReaderPreferences
 
 class BookReaderPreferencesTest {
+    @Test
+    fun `novel and book typography share persisted font size and scale`() {
+        val store = MemoryPreferenceStore()
+        val books = BookReaderPreferences(store)
+        val novels = ReaderPreferences(store)
+
+        novels.novelFontSize.set(24)
+        assertEquals(1.5f, books.epubFontScale.get())
+
+        books.epubFontScale.set(1.25f)
+        assertEquals(20, novels.novelFontSize.get())
+    }
+
+    @Test
+    fun `novel and book appearance controls and tts share persisted values`() {
+        val store = MemoryPreferenceStore()
+        val books = BookReaderPreferences(store)
+        val novels = ReaderPreferences(store)
+
+        novels.novelLineHeight.set(1.8f)
+        novels.novelParagraphSpacing.set(0.75f)
+        novels.novelTextAlign.set("justify")
+        novels.novelTheme.set("grey")
+        novels.novelFontFamily.set("Georgia, serif")
+        novels.novelMarginsCropped.set(true)
+        novels.novelCustomBrightness.set(true)
+        novels.novelCustomBrightnessValue.set(35)
+        novels.novelColorFilter.set(true)
+        novels.novelColorFilterValue.set(72)
+        novels.novelColorFilterMode.set(2)
+        novels.novelGrayscale.set(true)
+        novels.novelInvertedColors.set(true)
+        novels.novelFullscreen.set(false)
+        novels.novelKeepScreenOn.set(true)
+        novels.novelVolumeKeysScroll.set(true)
+        novels.novelSwipeNavigation.set(true)
+        novels.novelDoubleTapAction.set(2)
+        novels.novelLongTapAction.set(3)
+        novels.novelTtsSpeed.set(1.3f)
+        novels.novelTtsPitch.set(0.9f)
+        novels.novelTtsVoice.set("voice-id")
+        novels.novelDefaultOrientationType.set(OrientationType.PORTRAIT.flagValue)
+
+        assertEquals(1.8f, books.epubLineHeight.get())
+        assertEquals(0.75f, books.epubParagraphSpacing.get())
+        assertEquals("justified", books.epubTextAlign.get())
+        assertEquals("grey", books.epubTheme.get())
+        assertEquals("serif", books.epubFontFamily.get())
+        assertTrue(books.marginsCropped.get())
+        assertTrue(books.customBrightness.get())
+        assertEquals(35, books.customBrightnessValue.get())
+        assertTrue(books.colorFilterEnabled.get())
+        assertEquals(72, books.colorFilterValue.get())
+        assertEquals(2, books.colorFilterMode.get())
+        assertTrue(books.grayscale.get())
+        assertTrue(books.invertedColors.get())
+        assertFalse(books.fullscreen.get())
+        assertTrue(books.keepScreenOn.get())
+        assertTrue(books.volumeKeys.get())
+        assertTrue(books.swipeChapterNavigation.get())
+        assertEquals(2, books.doubleTapAction.get())
+        assertEquals(3, books.longTapAction.get())
+        assertEquals(1.3f, books.ttsRate.get())
+        assertEquals(0.9f, books.ttsPitch.get())
+        assertEquals("voice-id", books.ttsVoice.get())
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, books.orientation.get())
+
+        books.epubTextAlign.set("justified")
+        books.epubTheme.set("sepia")
+        books.epubFontFamily.set("monospace")
+        books.marginsCropped.set(false)
+        books.orientation.set(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        assertEquals("justify", novels.novelTextAlign.get())
+        assertEquals("sepia", novels.novelTheme.get())
+        assertEquals("monospace", novels.novelFontFamily.get())
+        assertFalse(novels.novelMarginsCropped.get())
+        assertEquals(OrientationType.LANDSCAPE.flagValue, novels.novelDefaultOrientationType.get())
+        assertTrue(store.getBoolean("fullscreen", true).get())
+        assertEquals(OrientationType.FREE.flagValue, store.getInt("pref_default_orientation_type_key", OrientationType.FREE.flagValue).get())
+    }
+
     @Test
     fun `legacy migration preserves book settings and runs once`() {
         val preferences = BookReaderPreferences(MemoryPreferenceStore())

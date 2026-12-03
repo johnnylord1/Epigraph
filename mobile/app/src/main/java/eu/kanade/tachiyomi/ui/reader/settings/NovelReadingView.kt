@@ -33,9 +33,9 @@ class NovelReadingView @JvmOverloads constructor(context: Context, attrs: Attrib
                 (context as ReaderActivity).viewModel.setMangaOrientationType(rotationType.flagValue)
             }
             rotationMode.setSelection(
-                (context as ReaderActivity).viewModel.manga?.orientationType?.let {
+                (context as ReaderActivity).viewModel.getMangaOrientationType().let {
                     OrientationType.fromPreference(it).prefValue
-                } ?: 0,
+                },
             )
 
             skipReadChapters.bindToPreference(preferences.skipRead())

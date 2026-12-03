@@ -36,7 +36,7 @@ class ReaderGeneralView @JvmOverloads constructor(context: Context, attrs: Attri
             }
         }
         binding.viewerSeries.setSelection(
-            (context as? ReaderActivity)?.viewModel?.state?.value?.manga?.readingModeType?.let {
+            (context as? ReaderActivity)?.viewModel?.getMangaReadingMode()?.let {
                 ReadingModeType.fromPreference(it).prefValue
             } ?: 0,
         )
@@ -45,9 +45,9 @@ class ReaderGeneralView @JvmOverloads constructor(context: Context, attrs: Attri
             (context as ReaderActivity).viewModel.setMangaOrientationType(rotationType.flagValue)
         }
         binding.rotationMode.setSelection(
-            (context as ReaderActivity).viewModel.manga?.orientationType?.let {
+            (context as ReaderActivity).viewModel.getMangaOrientationType().let {
                 OrientationType.fromPreference(it).prefValue
-            } ?: 0,
+            },
         )
 
         binding.backgroundColor.setEntries(
