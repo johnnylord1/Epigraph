@@ -122,6 +122,45 @@ describe("re-adding a novel the source no longer serves", () => {
     expect(next.entries[0]?.coverUrl).toBe("data:image/png;base64,AA");
     expect(next.chapters.map((chapter) => chapter.id)).toEqual(["chapter:1"]);
   });
+
+  it("upserts a synced work by source path and preserves its existing work and chapter IDs", () => {
+    const saved = createState();
+    const syncedId = "archiveofourown:/works/1";
+    const chapterId = `${syncedId}|/works/1/chapters/1`;
+    saved.entries[0] = { ...saved.entries[0]!, id: syncedId };
+    saved.chapters[0] = { ...saved.chapters[0]!, id: chapterId, novelId: syncedId };
+    saved.progress = [{ novelId: syncedId, chapterId: "plugin-chapter-id", chapterTitle: "Chapter 1", progressPercent: 0.5, locator: "plugin-chapter-id", updatedAt: 2 }];
+    const details = {
+      ...saved.entries[0]!,
+      id: createNovelLibraryId("archiveofourown", "/works/1"),
+      sourceId: "archiveofourown",
+      chapters: [{ ...saved.chapters[0]!, id: "plugin-chapter-id", novelId: createNovelLibraryId("archiveofourown", "/works/1") }],
+    };
+
+    const next = upsertNovelInLibrary(saved, details);
+
+    expect(next.entries).toHaveLength(1);
+    expect(next.entries[0]?.id).toBe(syncedId);
+    expect(next.chapters).toHaveLength(1);
+    expect(next.chapters[0]?.id).toBe(chapterId);
+    expect(next.progress[0]?.chapterId).toBe(chapterId);
+  });
+
+  it("normalizes already-orphaned canonical chapter references on load", () => {
+    const saved = createState();
+    const currentChapterId = "plugin-chapter-id";
+    saved.chapters[0] = { ...saved.chapters[0]!, id: currentChapterId };
+    const canonicalChapterKey = "archiveofourown:/works/1|/works/1/chapters/1";
+    saved.progress = [{ novelId: saved.entries[0]!.id, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", progressPercent: 0.5, locator: "locator", updatedAt: 2 }];
+    saved.bookmarks = [{ novelId: saved.entries[0]!.id, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", locator: null, label: null, savedAt: 2 }];
+    saved.history = [{ novelId: saved.entries[0]!.id, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", locator: null, readAt: 2 }];
+
+    const normalized = normalizeNovelLibraryState(saved);
+
+    expect(normalized.progress[0]?.chapterId).toBe(currentChapterId);
+    expect(normalized.bookmarks[0]?.chapterId).toBe(currentChapterId);
+    expect(normalized.history[0]?.chapterId).toBe(currentChapterId);
+  });
 });
 
 describe("novel library state storage", () => {
@@ -199,6 +238,26 @@ describe("novel library state storage", () => {
     const state = await loadNovelLibraryState(SCOPE);
 
     expect(state.entries[0]?.coverUrl).toBeNull();
+  });
+
+  it("heals and republishes persisted canonical chapter references during load", async () => {
+    const persisted = createState();
+    const canonicalChapterKey = "archiveofourown:/works/1|/works/1/chapters/1";
+    persisted.chapters[0] = { ...persisted.chapters[0]!, id: "plugin-chapter-id" };
+    persisted.progress = [{ novelId: persisted.entries[0]!.id, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", progressPercent: 0.5, locator: "locator", updatedAt: 2 }];
+    persisted.bookmarks = [{ novelId: persisted.entries[0]!.id, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", locator: null, label: null, savedAt: 2 }];
+    persisted.history = [{ novelId: persisted.entries[0]!.id, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", locator: null, readAt: 2 }];
+    invokeMock
+      .mockResolvedValueOnce(JSON.stringify(persisted))
+      .mockResolvedValueOnce("C:/Profiles/test/novels/library-state.sqlite3");
+
+    const loaded = await loadNovelLibraryState(SCOPE);
+
+    expect(loaded.history[0]?.chapterId).toBe("plugin-chapter-id");
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "write_novel_library_state", expect.objectContaining({
+      publishToV4: true,
+      contents: expect.stringContaining('"chapterId": "plugin-chapter-id"'),
+    }));
   });
 
   it("uses the main local profile for empty desktop scopes", async () => {

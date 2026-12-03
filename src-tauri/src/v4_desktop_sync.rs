@@ -36,7 +36,7 @@ use crate::syncd::v4::desktop_library::{
     apply_v4_novel_categories_to_desktop_books, apply_v4_records_to_desktop_books,
     apply_v4_records_to_desktop_novels, export_desktop_books_to_v4,
     export_desktop_novel_category_items, export_desktop_novels_to_v4,
-    remove_deleted_v4_novel_category_assignments,
+    reconcile_desktop_novel_category_assignment_ids, remove_deleted_v4_novel_category_assignments,
     remove_desktop_deleted_novel_category_assignments,
 };
 use crate::syncd::v4::hlc::{canonical_work_key, Hlc};
@@ -83,7 +83,8 @@ static PROFILE_HLCS: OnceLock<StdMutex<HashMap<String, (i64, i64)>>> = OnceLock:
 static PUBLISH_QUEUES: OnceLock<StdMutex<HashMap<String, mpsc::UnboundedSender<PublishBatch>>>> =
     OnceLock::new();
 static BOOK_ASSET_RETRIES: OnceLock<StdMutex<HashMap<String, (u32, Instant)>>> = OnceLock::new();
-static BOOK_ASSET_VERIFIED: OnceLock<StdMutex<HashMap<String, VerifiedBookAsset>>> = OnceLock::new();
+static BOOK_ASSET_VERIFIED: OnceLock<StdMutex<HashMap<String, VerifiedBookAsset>>> =
+    OnceLock::new();
 static BOOK_ASSET_DOWNLOADS: OnceLock<StdMutex<HashMap<String, BookAssetDownloadTask>>> =
     OnceLock::new();
 static BOOK_ASSET_UPLOAD_QUEUE: OnceLock<StdMutex<BookAssetUploadQueue>> = OnceLock::new();
@@ -336,6 +337,17 @@ fn next_profile_hlc(profile_id: &str, device_id: &str, now: i64) -> Hlc {
         clock.1 = clock.1.saturating_add(1);
     }
     Hlc::new(clock.0.max(1), clock.1, device_id)
+}
+
+fn restamp_repaired_novel_category_items(
+    profile_id: &str,
+    device_id: &str,
+    now: i64,
+    items: &mut [V4IncomingItem],
+) {
+    for item in items {
+        item.hlc = next_profile_hlc(profile_id, device_id, now);
+    }
 }
 
 fn observe_profile_hlc(profile_id: &str, remote: &Hlc) {
@@ -1876,20 +1888,46 @@ async fn run_initial_desktop_merge(
 }
 
 async fn seed_existing_novel_category_assignments(app: &AppHandle, conn: &ActiveV4Connection) {
-    let books_doc = book_library_state_path_for_profile(Some(&conn.profile_id))
-        .ok()
-        .and_then(|path| library_sqlite::load(&path).ok().flatten())
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
-    let novels_doc = resolve_novels_path(app, &conn.profile_id)
-        .ok()
-        .and_then(|path| library_sqlite::load(&path).ok().flatten())
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
-    let (Some(books_doc), Some(novels_doc)) = (books_doc, novels_doc) else {
+    let pair = with_library_state_lock(Some(&conn.profile_id), DOC_BOOKS, || {
+        let books_path = book_library_state_path_for_profile(Some(&conn.profile_id))?;
+        let novels_path = resolve_novels_path(app, &conn.profile_id)?;
+        let Some(books_raw) = library_sqlite::load(&books_path)? else {
+            return Ok(None);
+        };
+        let Some(novels_raw) = library_sqlite::load(&novels_path)? else {
+            return Ok(None);
+        };
+        let mut books_doc: Value =
+            serde_json::from_str(&books_raw).map_err(|error| error.to_string())?;
+        let novels_doc: Value =
+            serde_json::from_str(&novels_raw).map_err(|error| error.to_string())?;
+        let repaired = reconcile_desktop_novel_category_assignment_ids(&mut books_doc, &novels_doc);
+        if repaired {
+            let encoded = serde_json::to_string(&books_doc).map_err(|error| error.to_string())?;
+            library_sqlite::save(&books_path, &encoded)?;
+            note_library_saved(Some(&conn.profile_id), DOC_BOOKS, false);
+            let _ = app.emit(
+                V4_EVENT_LIBRARY_UPDATED,
+                json!({ "profileId": conn.profile_id.as_str(), "domain": DOC_BOOKS }),
+            );
+        }
+        Ok(Some((books_doc, novels_doc, repaired)))
+    });
+    let Ok(Some((books_doc, novels_doc, repaired))) = pair else {
         return;
     };
-    let items = export_desktop_novel_category_items(&books_doc, &novels_doc, &conn.device_id, 1);
+    let mut items = export_desktop_novel_category_items(
+        &books_doc,
+        &novels_doc,
+        &conn.device_id,
+        if repaired { now_ms() } else { 1 },
+    );
     if items.is_empty() {
         return;
+    }
+    if repaired {
+        let now = now_ms();
+        restamp_repaired_novel_category_items(&conn.profile_id, &conn.device_id, now, &mut items);
     }
     if let Err(error) = push_v4_items(conn, items).await {
         tracing::debug!(profile = %conn.profile_id, error = %error, "V4 existing novel category assignments could not be seeded");
@@ -2106,7 +2144,8 @@ async fn repair_novel_progress_from_snapshot(
         let Some(raw) = library_sqlite::load(&novels_path)? else {
             return Ok(());
         };
-        let mut novels_doc = serde_json::from_str::<Value>(&raw).map_err(|error| error.to_string())?;
+        let mut novels_doc =
+            serde_json::from_str::<Value>(&raw).map_err(|error| error.to_string())?;
         if apply_novel_progress_repair_to_doc(&mut novels_doc, &records) {
             let encoded = serde_json::to_string(&novels_doc).map_err(|error| error.to_string())?;
             library_sqlite::save(&novels_path, &encoded)?;
@@ -3284,6 +3323,55 @@ mod tests {
         assert_eq!(paired_library_domain(DOC_BOOKS), Some(DOC_NOVELS));
         assert_eq!(paired_library_domain(DOC_NOVELS), Some(DOC_BOOKS));
         assert_eq!(paired_library_domain(DOC_NOVEL_EXTENSIONS), None);
+    }
+
+    #[test]
+    fn repaired_novel_assignments_are_restamped_after_previous_tombstones() {
+        let mut items = vec![V4IncomingItem {
+            client_mutation_id: None,
+            domain: "novels".into(),
+            entity_type: "novel.category_assignment".into(),
+            entity_key: "plugin:/novel/1|reading".into(),
+            deleted: false,
+            hlc: Hlc::new(1, 0, "desktop"),
+            payload: json!({"categoryKey":"reading"}),
+        }];
+        let tombstone_hlc = Hlc::new(20, 0, "desktop");
+
+        restamp_repaired_novel_category_items(
+            "profile-novel-category-restamp",
+            "desktop",
+            100,
+            &mut items,
+        );
+
+        assert!(items[0].hlc > tombstone_hlc);
+        assert!(!items[0].deleted);
+    }
+
+    #[test]
+    fn novel_category_assignment_key_drift_does_not_create_a_tombstone() {
+        let books = json!({
+            "booksCategories": [{"id":"cat","name":"Reading","order":0}],
+            "booksCategoryAssignments": {"plugin:/novel/1": ["cat"]}
+        });
+        let before_novels = json!({
+            "entries": [{"id":"plugin:/novel/1","path":"/novel/1","source":{"pluginId":"plugin"}}]
+        });
+        let after_novels = json!({
+            "entries": [{"id":"novel:plugin:%2Fnovel%2F1","path":"/novel/1","source":{"pluginId":"plugin"}}]
+        });
+
+        let before = export_desktop_novel_category_items(&books, &before_novels, "desktop", 10);
+        let after = export_desktop_novel_category_items(&books, &after_novels, "desktop", 10);
+        let delta = diff_v4_items(before, after, "desktop", 11);
+
+        assert!(
+            !delta
+                .iter()
+                .any(|item| item.entity_type == "novel.category_assignment" && item.deleted),
+            "an ID-format change must not be interpreted as removing a category assignment"
+        );
     }
 
     #[tokio::test]

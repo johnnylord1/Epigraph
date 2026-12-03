@@ -3,8 +3,9 @@
 //! Converts Desktop's SQLite-backed library documents (`novels.sqlite3` and `books.sqlite3`)
 //! directly to and from canonical V4 records without JSON diffing or $O(N^2)$ scans.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use percent_encoding::percent_decode_str;
 use serde_json::{json, Map, Value};
 
 use super::db::{V4IncomingItem, V4WireRecord};
@@ -200,9 +201,15 @@ pub fn export_desktop_novels_to_v4(
                 continue;
             };
             let chapter_id = entry.get("chapterId").and_then(Value::as_str);
-            let chapter_key = chapter_id
-                .and_then(|id| chapter_keys_by_id.get(id))
-                .map(|(work, path)| canonical_chapter_key(work, path));
+            let chapter_key = chapter_id.and_then(|id| {
+                chapter_keys_by_id
+                    .get(id)
+                    .map(|(work, path)| canonical_chapter_key(work, path))
+                    .or_else(|| {
+                        id.strip_prefix(&format!("{work_key}|"))
+                            .map(|path| canonical_chapter_key(work_key, path))
+                    })
+            });
             let mut payload = entry.as_object().cloned().unwrap_or_default();
             payload.remove("novelId");
             payload.remove("chapterId");
@@ -246,8 +253,15 @@ pub fn export_desktop_novels_to_v4(
             let chapter_key = entry
                 .get("chapterId")
                 .and_then(Value::as_str)
-                .and_then(|id| chapter_keys_by_id.get(id))
-                .map(|(work, path)| canonical_chapter_key(work, path))
+                .and_then(|id| {
+                    chapter_keys_by_id
+                        .get(id)
+                        .map(|(work, path)| canonical_chapter_key(work, path))
+                        .or_else(|| {
+                            id.strip_prefix(&format!("{work_key}|"))
+                                .map(|path| canonical_chapter_key(work_key, path))
+                        })
+                })
                 .or_else(|| {
                     entry
                         .get("chapterPath")
@@ -655,11 +669,9 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
                             let matches_history = pre_scan_latest_history
                                 .get(work_key)
                                 .is_some_and(|(_, ck)| ck == &rec.entity_key);
-                            let is_actively_reading_unread = !p
-                                .get("isRead")
-                                .and_then(Value::as_bool)
-                                .unwrap_or(false)
-                                && progress_percent > 0.0;
+                            let is_actively_reading_unread =
+                                !p.get("isRead").and_then(Value::as_bool).unwrap_or(false)
+                                    && progress_percent > 0.0;
                             let chapter_number = p
                                 .get("chapterNumber")
                                 .and_then(Value::as_f64)
@@ -675,7 +687,9 @@ pub fn apply_v4_records_to_desktop_novels(doc: &mut Value, records: &[V4WireReco
                             } else if progress_updated_at == previous_updated {
                                 if same_chapter || previous.is_none() {
                                     true
-                                } else if let Some(prev_priority) = batch_progress_meta.get(&novel_id) {
+                                } else if let Some(prev_priority) =
+                                    batch_progress_meta.get(&novel_id)
+                                {
                                     candidate_priority > *prev_priority
                                 } else {
                                     false
@@ -1276,6 +1290,7 @@ pub fn export_desktop_novel_category_items(
         .and_then(Value::as_array)
         .or_else(|| novels_doc.get("novels").and_then(Value::as_array));
     let mut work_key_by_local_id = HashMap::new();
+    let mut known_work_keys = HashSet::new();
     if let Some(entries) = entries {
         for novel in entries {
             let source = novel.get("source");
@@ -1291,16 +1306,31 @@ pub fn export_desktop_novel_category_items(
             if let (Some(id), Some(plugin_id), Some(url)) =
                 (novel.get("id").and_then(Value::as_str), plugin_id, url)
             {
-                work_key_by_local_id.insert(id.to_owned(), canonical_work_key(plugin_id, url));
+                let work_key = canonical_work_key(plugin_id, url);
+                work_key_by_local_id.insert(id.to_owned(), work_key.clone());
+                known_work_keys.insert(work_key);
             }
         }
     }
+    let mut assignment_keys = BTreeSet::new();
     if let Some(assignments) = books_doc
         .get("booksCategoryAssignments")
         .and_then(Value::as_object)
     {
         for (local_novel_id, category_ids) in assignments {
-            let Some(work_key) = work_key_by_local_id.get(local_novel_id) else {
+            let Some(work_key) = work_key_by_local_id
+                .get(local_novel_id)
+                .or_else(|| {
+                    known_work_keys
+                        .contains(local_novel_id)
+                        .then_some(local_novel_id)
+                })
+                .or_else(|| {
+                    known_work_keys
+                        .iter()
+                        .find(|work_key| legacy_novel_id_matches_work_key(local_novel_id, work_key))
+                })
+            else {
                 continue;
             };
             for category_key in category_ids
@@ -1310,20 +1340,36 @@ pub fn export_desktop_novel_category_items(
                 .filter_map(Value::as_str)
                 .filter_map(|id| category_key_by_id.get(id))
             {
-                items.push(V4IncomingItem {
-                    client_mutation_id: None,
-                    domain: "novels".into(),
-                    entity_type: "novel.category_assignment".into(),
-                    entity_key: format!("{work_key}|{category_key}"),
-                    deleted: false,
-                    hlc: Hlc::new(base_ts_ms.max(1), counter, device_id),
-                    payload: json!({ "categoryKey": category_key }),
-                });
-                counter += 1;
+                assignment_keys.insert((work_key.clone(), category_key.clone()));
             }
         }
     }
+    for (work_key, category_key) in assignment_keys {
+        items.push(V4IncomingItem {
+            client_mutation_id: None,
+            domain: "novels".into(),
+            entity_type: "novel.category_assignment".into(),
+            entity_key: format!("{work_key}|{category_key}"),
+            deleted: false,
+            hlc: Hlc::new(base_ts_ms.max(1), counter, device_id),
+            payload: json!({ "categoryKey": category_key }),
+        });
+        counter += 1;
+    }
     items
+}
+
+fn legacy_novel_id_matches_work_key(local_id: &str, work_key: &str) -> bool {
+    let Some((plugin_id, _)) = work_key.split_once(':') else {
+        return false;
+    };
+    let Some(encoded_path) = local_id.strip_prefix(&format!("novel:{plugin_id}:")) else {
+        return false;
+    };
+    let Ok(path) = percent_decode_str(encoded_path).decode_utf8() else {
+        return false;
+    };
+    canonical_work_key(plugin_id, &path) == work_key
 }
 
 /// Applies novel category records to the shared Desktop category list and assignments, retaining
@@ -1333,8 +1379,8 @@ pub fn apply_v4_novel_categories_to_desktop_books(
     novels_doc: &Value,
     records: &[V4WireRecord],
 ) -> bool {
+    let mut changed = reconcile_desktop_novel_category_assignment_ids(books_doc, novels_doc);
     let root = ensure_object(books_doc);
-    let mut changed = false;
     let mut category_ids = HashMap::new();
     {
         let categories = root.entry("booksCategories").or_insert_with(|| json!([]));
@@ -1465,6 +1511,123 @@ pub fn apply_v4_novel_categories_to_desktop_books(
         } else if !had_id {
             ids.push(json!(category_id));
             changed = true;
+        }
+    }
+    changed
+}
+
+/// Re-keys novel category assignments that use a canonical work key or a legacy local ID to the
+/// current novel entry ID. Matching is by the portable plugin/path identity, and category IDs are
+/// unioned so running this repair repeatedly is safe.
+pub fn reconcile_desktop_novel_category_assignment_ids(
+    books_doc: &mut Value,
+    novels_doc: &Value,
+) -> bool {
+    let Some(entries) = novels_doc
+        .get("entries")
+        .and_then(Value::as_array)
+        .or_else(|| novels_doc.get("novels").and_then(Value::as_array))
+    else {
+        return false;
+    };
+    let mut target_id_by_work_key = HashMap::new();
+    let mut aliases_by_work_key: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut ambiguous_work_keys = HashSet::new();
+    for novel in entries {
+        let plugin_id = novel
+            .get("source")
+            .and_then(|source| source.get("pluginId"))
+            .or_else(|| novel.get("pluginId"))
+            .or_else(|| novel.get("sourceId"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let path = novel
+            .get("path")
+            .or_else(|| novel.get("url"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let id = novel
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty());
+        let (Some(plugin_id), Some(path), Some(id)) = (plugin_id, path, id) else {
+            continue;
+        };
+        let work_key = canonical_work_key(plugin_id, path);
+        // Ambiguous duplicate entries are deliberately not repaired.
+        if ambiguous_work_keys.contains(&work_key) {
+            continue;
+        }
+        if target_id_by_work_key.contains_key(&work_key) {
+            target_id_by_work_key.remove(&work_key);
+            aliases_by_work_key.remove(&work_key);
+            ambiguous_work_keys.insert(work_key);
+            continue;
+        }
+        target_id_by_work_key.insert(work_key.clone(), id.to_owned());
+        aliases_by_work_key
+            .entry(work_key.clone())
+            .or_default()
+            .extend([work_key, id.to_owned()]);
+    }
+
+    if let Some(assignments) = books_doc
+        .get("booksCategoryAssignments")
+        .and_then(Value::as_object)
+    {
+        for work_key in target_id_by_work_key.keys() {
+            if let Some(aliases) = aliases_by_work_key.get_mut(work_key) {
+                aliases.extend(
+                    assignments
+                        .keys()
+                        .filter(|key| legacy_novel_id_matches_work_key(key, work_key))
+                        .cloned(),
+                );
+            }
+        }
+    }
+
+    let root = ensure_object(books_doc);
+    let assignments_value = root
+        .entry("booksCategoryAssignments")
+        .or_insert_with(|| json!({}));
+    let mut changed = false;
+    if !assignments_value.is_object() {
+        *assignments_value = json!({});
+        changed = true;
+    }
+    let assignments = assignments_value
+        .as_object_mut()
+        .expect("assignments object initialized");
+    for (work_key, target_id) in target_id_by_work_key {
+        let Some(aliases) = aliases_by_work_key.get(&work_key) else {
+            continue;
+        };
+        let mut union = Vec::new();
+        for alias in std::iter::once(&target_id)
+            .chain(aliases.iter().filter(|alias| *alias != &target_id))
+        {
+            if let Some(values) = assignments.get(alias).and_then(Value::as_array) {
+                for value in values.iter().filter(|value| value.is_string()) {
+                    if !union.contains(value) {
+                        union.push(value.clone());
+                    }
+                }
+            }
+        }
+        for alias in aliases {
+            if alias != &target_id && assignments.remove(alias).is_some() {
+                changed = true;
+            }
+        }
+        if !union.is_empty() {
+            let next = json!(union);
+            if assignments.get(&target_id) != Some(&next) {
+                assignments.insert(target_id, next);
+                changed = true;
+            }
         }
     }
     changed
@@ -2409,6 +2572,111 @@ mod tests {
     }
 
     #[test]
+    fn canonical_novel_assignment_keys_reconcile_and_export_without_false_tombstones() {
+        let work_key = canonical_work_key("source.example", "/novel/1");
+        let novels = json!({
+            "entries": [{"id":"novel:source.example:%2Fnovel%2F1","path":"/novel/1",
+                "source":{"pluginId":"source.example"}}]
+        });
+        let mut books = json!({
+            "booksCategories": [{"id":"cat-lendo","name":"Lendo","order":0}],
+            "booksCategoryAssignments": {
+                "source.example:/novel/1": ["cat-lendo"],
+                "novel:source.example:%2Fnovel%2F1": ["cat-lendo", "other-category"]
+            }
+        });
+
+        assert!(reconcile_desktop_novel_category_assignment_ids(
+            &mut books, &novels
+        ));
+        assert_eq!(
+            books["booksCategoryAssignments"]["novel:source.example:%2Fnovel%2F1"],
+            json!(["cat-lendo", "other-category"])
+        );
+        assert!(books["booksCategoryAssignments"][work_key.as_str()].is_null());
+        assert!(!reconcile_desktop_novel_category_assignment_ids(
+            &mut books, &novels
+        ));
+
+        let exported = export_desktop_novel_category_items(&books, &novels, "desktop", 10);
+        assert!(exported.iter().any(|item| {
+            item.entity_type == "novel.category_assignment"
+                && item.entity_key == format!("{work_key}|lendo")
+                && !item.deleted
+        }));
+
+        let prior = json!({
+            "booksCategories": [{"id":"cat-lendo","name":"Lendo","order":0}],
+            "booksCategoryAssignments": {"source.example:/novel/1": ["cat-lendo"]}
+        });
+        let before = export_desktop_novel_category_items(&prior, &novels, "desktop", 10);
+        let before_assignment = before
+            .iter()
+            .find(|item| item.entity_type == "novel.category_assignment")
+            .unwrap();
+        let after_assignment = exported
+            .iter()
+            .find(|item| item.entity_type == "novel.category_assignment")
+            .unwrap();
+        assert_eq!(before_assignment.entity_key, after_assignment.entity_key);
+    }
+
+    #[test]
+    fn incoming_novel_assignment_rekeys_aliases_before_applying_records() {
+        let novels = json!({
+            "entries": [{"id":"novel:source.example:%2Fnovel%2F1","path":"/novel/1",
+                "source":{"pluginId":"source.example"}}]
+        });
+        let assignment = V4WireRecord {
+            server_seq: 1,
+            domain: "novels".into(),
+            entity_type: "novel.category_assignment".into(),
+            entity_key: "source.example:/novel/1|lendo".into(),
+            payload: json!({"categoryKey":"lendo"}),
+            deleted: false,
+            hlc: Hlc::new(10, 0, "phone"),
+            origin_device_id: "phone".into(),
+            updated_at_ms: 10,
+        };
+        let mut books = json!({
+            "booksCategories": [{"id":"cat-lendo","name":"Lendo","order":0}],
+            "booksCategoryAssignments": {"source.example:/novel/1": ["cat-lendo"]}
+        });
+
+        assert!(apply_v4_novel_categories_to_desktop_books(
+            &mut books,
+            &novels,
+            &[assignment]
+        ));
+        assert!(books["booksCategoryAssignments"]["source.example:/novel/1"].is_null());
+        assert_eq!(
+            books["booksCategoryAssignments"]["novel:source.example:%2Fnovel%2F1"],
+            json!(["cat-lendo"])
+        );
+    }
+
+    #[test]
+    fn legacy_plugin_novel_assignment_alias_rekeys_to_canonical_entry_id() {
+        let work_key = canonical_work_key("source.example", "/novel/1");
+        let legacy_id = "novel:source.example:%2Fnovel%2F1";
+        let novels = json!({
+            "entries": [{"id":work_key,"path":"/novel/1","source":{"pluginId":"source.example"}}]
+        });
+        let mut books = json!({
+            "booksCategoryAssignments": {legacy_id:["cat-lendo"]}
+        });
+
+        assert!(reconcile_desktop_novel_category_assignment_ids(
+            &mut books, &novels
+        ));
+        assert!(books["booksCategoryAssignments"][legacy_id].is_null());
+        assert_eq!(
+            books["booksCategoryAssignments"][work_key.as_str()],
+            json!(["cat-lendo"])
+        );
+    }
+
+    #[test]
     fn deleting_novel_work_clears_only_that_novels_shared_category_assignments() {
         let novels = json!({
             "entries": [{
@@ -2557,10 +2825,8 @@ mod tests {
         assert_eq!(book["assetPath"], json!("assets/dune.epub"));
         assert_eq!(book["coverAssetSha256"], json!("b".repeat(64)));
         assert_eq!(target["bookProgress"][0]["bookId"], json!("local-book-id"));
-        let decoded_location: Value = serde_json::from_str(
-            target["bookProgress"][0]["location"].as_str().unwrap(),
-        )
-        .unwrap();
+        let decoded_location: Value =
+            serde_json::from_str(target["bookProgress"][0]["location"].as_str().unwrap()).unwrap();
         assert_eq!(decoded_location["cfi"], json!("epubcfi(/6/2)"));
         assert_eq!(decoded_location["href"], json!("OPS/chapter-1.xhtml"));
         assert_eq!(decoded_location["progression"], json!(0.42));
@@ -2669,6 +2935,33 @@ mod tests {
         assert_eq!(target["history"][0]["historyId"], json!("history-id"));
         assert_eq!(target["version"], json!(1));
         assert_eq!(target["scopeKey"], json!("profile-a"));
+    }
+
+    #[test]
+    fn novel_history_export_resolves_orphaned_canonical_chapter_keys() {
+        let work_key = canonical_work_key("plugin.a", "/novel/1");
+        let chapter_path = "/novel/1/chapter/1";
+        let doc = json!({
+            "entries": [{"id":"novel:plugin.a:%2Fnovel%2F1","title":"Novel","path":"/novel/1",
+                "source":{"pluginId":"plugin.a"}}],
+            "chapters": [{"id":"plugin-chapter-id","novelId":"novel:plugin.a:%2Fnovel%2F1",
+                "path":chapter_path,"title":"Chapter 1","order":0,"unread":false}],
+            "progress": [],
+            "bookmarks": [],
+            "history": [{"novelId":"novel:plugin.a:%2Fnovel%2F1",
+                "chapterId":format!("{work_key}|{chapter_path}"),"chapterTitle":"Chapter 1","readAt":42}]
+        });
+
+        let exported = export_desktop_novels_to_v4(&doc, "desktop", 100);
+        let history = exported
+            .iter()
+            .find(|item| item.entity_type == "novel.history");
+
+        assert!(
+            history.is_some(),
+            "canonical chapter references must keep the history envelope live"
+        );
+        assert_eq!(history.unwrap().entity_key, work_key);
     }
 
     #[test]
@@ -3187,7 +3480,12 @@ mod tests {
         let mut desc_doc = make_doc();
         apply_v4_records_to_desktop_novels(
             &mut desc_doc,
-            &[rec_159.clone(), rec_150.clone(), rec_149.clone(), rec_history.clone()],
+            &[
+                rec_159.clone(),
+                rec_150.clone(),
+                rec_149.clone(),
+                rec_history.clone(),
+            ],
         );
         let desc_prog = &desc_doc["progress"][0];
         assert_eq!(desc_prog["chapterId"], json!("c159"));
@@ -3195,10 +3493,7 @@ mod tests {
 
         // Ascending order: 149, 150, 159, history
         let mut asc_doc = make_doc();
-        apply_v4_records_to_desktop_novels(
-            &mut asc_doc,
-            &[rec_149, rec_150, rec_159, rec_history],
-        );
+        apply_v4_records_to_desktop_novels(&mut asc_doc, &[rec_149, rec_150, rec_159, rec_history]);
         let asc_prog = &asc_doc["progress"][0];
         assert_eq!(asc_prog["chapterId"], json!("c159"));
         assert_eq!(asc_prog["progressPercent"], json!(0.89));

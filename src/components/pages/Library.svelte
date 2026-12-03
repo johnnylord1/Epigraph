@@ -7,6 +7,9 @@
   import {
     buildBooksSectionState,
     createBooksLibraryActions,
+    isBooksStandardCollectionActive,
+    selectBooksCategoryCollection,
+    selectBooksStandardCollection,
     type BooksLibrarySortMode,
     normalizeBooksCategorySelection,
   } from "../../lib/library/booksSection";
@@ -1348,7 +1351,7 @@
   ]);
 
   function isActiveBooksStandardFilter(filter: typeof activeBooksStandardFilter): boolean {
-    return activeBooksStandardFilter === filter;
+    return isBooksStandardCollectionActive(activeBooksStandardFilter, bookActiveCategoryId, filter);
   }
   const activeHeroCollections = $derived(displaySectionVm?.collections ?? []);
   const heroSystemCollections = $derived(
@@ -1418,7 +1421,7 @@
     activeLibraryGenre = null;
     activeBooksStandardFilter = "saved";
     if (store.searchContext === "library") setSearchQuery("");
-    updateBooksLibraryUi({ search: "", statusFilter: "all" });
+    updateBooksLibraryUi({ activeCategoryId: null, search: "", statusFilter: "all" });
   }
 
   function clearComicsFilters() {
@@ -1552,7 +1555,8 @@
 
   function handleCollectionSelect(id: string) {
     if (visualLibrarySection === "books") {
-      activeBooksStandardFilter = "saved";
+      const selection = selectBooksCategoryCollection(normalizeBooksCategorySelection(id));
+      activeBooksStandardFilter = selection.activeStandardFilter;
       booksActions.selectCollection(id);
     } else {
       comicsActions.selectCollection(id);
@@ -1572,9 +1576,10 @@
           ? "finished"
           : "saved";
 
-    activeBooksStandardFilter = nextFilter;
+    const selection = selectBooksStandardCollection(nextFilter);
+    activeBooksStandardFilter = selection.activeStandardFilter;
     updateBooksLibraryUi({
-      activeCategoryId: null,
+      activeCategoryId: selection.activeCategoryId,
       typeFilter: "all",
       statusFilter: "all",
     });

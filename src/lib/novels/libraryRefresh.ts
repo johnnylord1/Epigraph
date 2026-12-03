@@ -10,7 +10,10 @@ import { readInstalledNovelChapter, readInstalledNovelDetails } from "./sources"
 import { classifySourceAccessError, sourceAccessErrorMessage } from "../sourceAccess";
 import {
   createNovelChapterId,
+  findNovelEntryByIdentity,
+  normalizeNovelPath,
   normalizeNovelCoverUrl,
+  novelWorkIdentity,
   type NovelDetailRecord,
   type PersistedNovelChapterEntry,
   type PersistedNovelLibraryEntry,
@@ -162,9 +165,34 @@ export function groupRefreshedNovelChaptersForNotifications(
   ).map(([, value]) => value);
 }
 
-function mapNovelId<T extends { novelId: string }>(items: T[], previousId: string, nextId: string): T[] {
-  if (previousId === nextId) return items;
-  return items.map((item) => item.novelId === previousId ? { ...item, novelId: nextId } : item);
+function remapNovelReferences<T extends { novelId: string; chapterId?: string | null }>(
+  items: T[],
+  novelIds: ReadonlySet<string>,
+  novelId: string,
+  chapterIdMap: ReadonlyMap<string, string>,
+  workIdentity: string | null,
+  chapterIdByPath: ReadonlyMap<string, string>,
+): T[] {
+  return items.map((item) => {
+    let chapterId = item.chapterId;
+    if (chapterId) {
+      const direct = chapterIdMap.get(chapterId);
+      if (direct) chapterId = direct;
+      else if (workIdentity && chapterId.includes("|")) {
+        const [workKey, ...pathParts] = chapterId.split("|");
+        if (workKey === workIdentity) {
+          const healed = chapterIdByPath.get(normalizeNovelPath(pathParts.join("|")));
+          if (healed) chapterId = healed;
+        }
+      }
+    }
+    if (!novelIds.has(item.novelId) && chapterId === item.chapterId) return item;
+    return {
+      ...item,
+      novelId: novelIds.has(item.novelId) ? novelId : item.novelId,
+      ...(chapterId !== item.chapterId ? { chapterId } : {}),
+    };
+  });
 }
 
 export function mergeNovelDetailIntoLibraryState(
@@ -173,20 +201,33 @@ export function mergeNovelDetailIntoLibraryState(
   detail: NovelDetailRecord,
   createdAt = Date.now(),
 ): { state: PersistedNovelLibraryState; newChapters: RefreshedNovelChapter[] } {
-  const previousNovelIds = new Set([previousEntry.id, detail.id]);
-  const previousChapters = state.chapters.filter((chapter) => chapter.novelId === previousEntry.id);
+  const matchedEntry = findNovelEntryByIdentity(state.entries, {
+    id: previousEntry.id,
+    pluginId: detail.sourceId,
+    path: detail.path,
+  }) ?? previousEntry;
+  const stableNovelId = matchedEntry.id;
+  const previousNovelIds = new Set([previousEntry.id, matchedEntry.id, detail.id]);
+  const previousChapters = state.chapters.filter((chapter) => previousNovelIds.has(chapter.novelId));
   const previousChapterCount = previousChapters.length;
-  const existingByPath = new Map(previousChapters.map((chapter) => [chapter.path, chapter]));
+  const existingByPath = new Map(previousChapters.map((chapter) => [normalizeNovelPath(chapter.path), chapter]));
+  const chapterIdByPath = new Map<string, string>();
+  const chapterIdMap = new Map<string, string>();
   // An empty chapter list from a source that already listed chapters is a transient or removed page, not a
   // catalog that dropped everything; keep the last-known-good chapters and their read state.
   const keepPreviousChapters = detail.chapters.length === 0 && previousChapterCount > 0;
   const nextChapters: PersistedNovelChapterEntry[] = keepPreviousChapters
-    ? previousChapters.map((chapter) => ({ ...chapter, novelId: detail.id }))
+    ? previousChapters.map((chapter) => ({ ...chapter, novelId: stableNovelId }))
     : detail.chapters.map((chapter) => {
-    const existing = existingByPath.get(chapter.path);
+    const normalizedPath = normalizeNovelPath(chapter.path);
+    const existing = existingByPath.get(normalizedPath);
+    const id = existing?.id ?? createNovelChapterId(stableNovelId, chapter.path);
+    chapterIdByPath.set(normalizedPath, id);
+    if (existing && existing.id !== id) chapterIdMap.set(existing.id, id);
+    if (chapter.id !== id) chapterIdMap.set(chapter.id, id);
     return {
-      id: chapter.id || existing?.id || createNovelChapterId(detail.id, chapter.path),
-      novelId: detail.id,
+      id,
+      novelId: stableNovelId,
       path: chapter.path,
       title: chapter.title,
       order: chapter.order,
@@ -200,11 +241,25 @@ export function mergeNovelDetailIntoLibraryState(
     };
   });
 
+  if (keepPreviousChapters) {
+    for (const chapter of previousChapters) {
+      chapterIdByPath.set(normalizeNovelPath(chapter.path), chapter.id);
+      chapterIdMap.set(chapter.id, chapter.id);
+    }
+  }
+  const workIdentity = novelWorkIdentity(detail.sourceId, detail.path);
+  if (workIdentity) {
+    for (const chapter of nextChapters) {
+      chapterIdByPath.set(normalizeNovelPath(chapter.path), chapter.id);
+      chapterIdMap.set(`${workIdentity}|${normalizeNovelPath(chapter.path)}`, chapter.id);
+    }
+  }
+
   // The first chapter list for a novel (just added or restored) is its catalog, not new releases.
   const newChapterEntries = previousChapterCount === 0 ? [] : nextChapters
-    .filter((chapter) => !existingByPath.has(chapter.path))
+    .filter((chapter) => !existingByPath.has(normalizeNovelPath(chapter.path)))
     .map((chapter): RefreshedNovelChapter => ({
-      novelId: detail.id,
+      novelId: stableNovelId,
       novelTitle: detail.title,
       sourceId: detail.source?.sourceId ?? detail.source?.pluginId ?? detail.sourceId,
       sourceName: detail.source?.sourceName ?? detail.source?.pluginName ?? "Novels",
@@ -219,7 +274,7 @@ export function mergeNovelDetailIntoLibraryState(
     }));
 
   const nextEntry: PersistedNovelLibraryEntry = {
-    id: detail.id,
+    id: stableNovelId,
     title: detail.title,
     author: detail.author ?? previousEntry.author,
     description: detail.description ?? previousEntry.description,
@@ -244,9 +299,9 @@ export function mergeNovelDetailIntoLibraryState(
         ...state.chapters.filter((chapter) => !previousNovelIds.has(chapter.novelId)),
         ...nextChapters,
       ].sort((left, right) => left.order - right.order),
-      progress: mapNovelId(state.progress, previousEntry.id, detail.id),
-      bookmarks: mapNovelId(state.bookmarks, previousEntry.id, detail.id),
-      history: mapNovelId(state.history, previousEntry.id, detail.id),
+      progress: remapNovelReferences(state.progress, previousNovelIds, stableNovelId, chapterIdMap, workIdentity, chapterIdByPath),
+      bookmarks: remapNovelReferences(state.bookmarks, previousNovelIds, stableNovelId, chapterIdMap, workIdentity, chapterIdByPath),
+      history: remapNovelReferences(state.history, previousNovelIds, stableNovelId, chapterIdMap, workIdentity, chapterIdByPath),
       updatedAtMs: createdAt,
     },
     newChapters: newChapterEntries,
@@ -432,7 +487,11 @@ export async function refreshNovelDetailFromSource(
   if (!inLibrary) return { detail, state: null, newChapters: 0 };
   if (activeNovelUpdate) await activeNovelUpdate.catch(() => null);
   const state = await loadNovelLibraryState(scopeInput);
-  const entry = state.entries.find((candidate) => candidate.id === novel.id);
+  const entry = findNovelEntryByIdentity(state.entries, {
+    id: novel.id,
+    pluginId: novel.sourceId,
+    path: novel.path,
+  });
   if (!entry) return { detail, state: null, newChapters: 0 };
   const merged = mergeNovelDetailIntoLibraryState(state, entry, detail, Date.now());
   return {

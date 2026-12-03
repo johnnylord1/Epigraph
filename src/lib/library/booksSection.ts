@@ -341,6 +341,30 @@ export function normalizeBooksCategorySelection(collectionId: string): string | 
   return collectionId === BOOKS_ALL_CATEGORY_ID ? null : collectionId;
 }
 
+export type BooksStandardCollection = "saved" | "downloaded" | "finished";
+
+export function isBooksStandardCollectionActive(
+  activeFilter: BooksStandardCollection,
+  activeCategoryId: string | null,
+  filter: BooksStandardCollection,
+): boolean {
+  return activeCategoryId === null && activeFilter === filter;
+}
+
+export function selectBooksCategoryCollection(categoryId: string | null): {
+  activeCategoryId: string | null;
+  activeStandardFilter: BooksStandardCollection;
+} {
+  return { activeCategoryId: categoryId, activeStandardFilter: "saved" };
+}
+
+export function selectBooksStandardCollection(filter: BooksStandardCollection): {
+  activeCategoryId: null;
+  activeStandardFilter: BooksStandardCollection;
+} {
+  return { activeCategoryId: null, activeStandardFilter: filter };
+}
+
 export function createBooksLibraryActions(actions: BooksLibraryActions): BooksLibraryActions {
   return actions;
 }

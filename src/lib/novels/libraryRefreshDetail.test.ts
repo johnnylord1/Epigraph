@@ -95,6 +95,20 @@ describe("refreshNovelDetailFromSource", () => {
     expect(result.state?.chapters.map((chapter) => [chapter.path, chapter.unread])).toEqual([["/1", false], ["/2", true]]);
   });
 
+  it("finds a synced novel by source and normalized path when the caller has a plugin ID", async () => {
+    const synced = libraryState();
+    synced.entries[0] = { ...synced.entries[0]!, id: "src:/n/" };
+    synced.chapters[0] = { ...synced.chapters[0]!, id: "src:/n/|/1", novelId: "src:/n/" };
+    loadStateMock.mockResolvedValue(synced);
+    readDetailsMock.mockResolvedValue(detail(["/1", "/2"]));
+
+    const result = await refreshNovelDetailFromSource(scope, detail(["/1"]), true);
+
+    expect(result.state?.entries).toHaveLength(1);
+    expect(result.state?.entries[0]?.id).toBe("src:/n/");
+    expect(result.state?.chapters[0]?.id).toBe("src:/n/|/1");
+  });
+
   it("does not touch the library for a novel outside it", async () => {
     readDetailsMock.mockResolvedValue(detail(["/1", "/2"]));
 
@@ -160,7 +174,10 @@ describe("refreshNovelLibraryFromSources", () => {
     const result = await refreshNovelLibraryFromSources(scope, { pauseMs: 0 });
 
     expect(loadStateMock).toHaveBeenCalledTimes(2);
-    expect(result.state.progress).toEqual(syncedState.progress);
+    expect(result.state.progress).toEqual([expect.objectContaining({
+      ...syncedState.progress[0],
+      chapterId: "chapter:novel:src:%2Fn:%2F2",
+    })]);
     expect(result.state.chapters.map((c) => c.path)).toEqual(["/1", "/2", "/3"]);
   });
 });

@@ -168,6 +168,47 @@ describe("novel library refresh", () => {
     });
   });
 
+  it("keeps synced work and chapter IDs when a plugin refresh returns local IDs", () => {
+    const syncedWorkId = "ln-source:/novel/1";
+    const syncedChapterId = `${syncedWorkId}|/novel/1/chapter-1`;
+    const previous = { ...entry(), id: syncedWorkId };
+    const previousState = {
+      ...state(),
+      entries: [previous],
+      chapters: [{ ...state().chapters[0]!, id: syncedChapterId, novelId: syncedWorkId }],
+      progress: [{ ...state().progress[0]!, novelId: syncedWorkId, chapterId: syncedChapterId }],
+      bookmarks: [{ novelId: syncedWorkId, chapterId: syncedChapterId, chapterTitle: "Chapter 1", locator: null, label: null, savedAt: 10 }],
+      history: [{ novelId: syncedWorkId, chapterId: syncedChapterId, chapterTitle: "Chapter 1", locator: null, readAt: 20 }],
+    };
+
+    const merged = mergeNovelDetailIntoLibraryState(previousState, previous, detail(), 1234);
+
+    expect(merged.state.entries[0]?.id).toBe(syncedWorkId);
+    expect(merged.state.chapters.find((chapter) => chapter.path.endsWith("chapter-1"))?.id).toBe(syncedChapterId);
+    expect(merged.state.progress[0]?.chapterId).toBe(syncedChapterId);
+    expect(merged.state.bookmarks[0]?.chapterId).toBe(syncedChapterId);
+    expect(merged.state.history[0]?.chapterId).toBe(syncedChapterId);
+  });
+
+  it("heals canonical chapter references left orphaned by an earlier plugin-ID refresh", () => {
+    const currentChapterId = "chapter:novel:ln-source:%2Fnovel%2F1:%2Fnovel%2F1%2Fchapter-1";
+    const canonicalChapterKey = "ln-source:/novel/1|/novel/1/chapter-1";
+    const previous = entry();
+    const previousState = {
+      ...state(),
+      chapters: [{ ...state().chapters[0]!, id: currentChapterId }],
+      progress: [{ ...state().progress[0]!, chapterId: canonicalChapterKey }],
+      bookmarks: [{ novelId, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", locator: null, label: null, savedAt: 10 }],
+      history: [{ novelId, chapterId: canonicalChapterKey, chapterTitle: "Chapter 1", locator: null, readAt: 20 }],
+    };
+
+    const merged = mergeNovelDetailIntoLibraryState(previousState, previous, detail(), 1234);
+
+    expect(merged.state.progress[0]?.chapterId).toBe(currentChapterId);
+    expect(merged.state.bookmarks[0]?.chapterId).toBe(currentChapterId);
+    expect(merged.state.history[0]?.chapterId).toBe(currentChapterId);
+  });
+
   it("does not report a novel's first chapter list as new chapters", () => {
     const empty = { ...state(), chapters: [] };
 

@@ -17,9 +17,12 @@ import {
 import {
   createNovelChapterId,
   createNovelLibraryId,
+  findNovelEntryByIdentity,
+  normalizeNovelPath,
   normalizeNovelCoverUrl,
   normalizeStringArray,
   normalizeText,
+  novelWorkIdentity,
   type NovelDetailRecord,
   type PersistedNovelChapterEntry,
   type PersistedNovelLibraryEntry,
@@ -281,7 +284,39 @@ export function normalizeNovelLibraryState(
       : [],
     updatedAtMs: typeof record.updatedAtMs === "number" ? record.updatedAtMs : null,
   };
-  return repairNovelProgressFromHistory(normalized);
+  return repairNovelProgressFromHistory(repairOrphanedNovelChapterReferences(normalized));
+}
+
+function repairOrphanedNovelChapterReferences(state: PersistedNovelLibraryState): PersistedNovelLibraryState {
+  const chapterIdsByNovelAndPath = new Map<string, string>();
+  const chapterIdsByCanonicalKey = new Map<string, string>();
+  for (const novel of state.entries) {
+    const pluginId = novel.source.pluginId ?? novel.source.sourceId;
+    const workKey = novelWorkIdentity(pluginId, novel.path);
+    for (const chapter of state.chapters.filter((candidate) => candidate.novelId === novel.id)) {
+      const path = normalizeNovelPath(chapter.path);
+      chapterIdsByNovelAndPath.set(`${novel.id}\u0000${path}`, chapter.id);
+      if (workKey) chapterIdsByCanonicalKey.set(`${workKey}|${path}`, chapter.id);
+    }
+  }
+
+  const remap = <T extends { novelId: string; chapterId?: string | null }>(items: T[]): T[] => items.map((item) => {
+    if (!item.chapterId) return item;
+    const separator = item.chapterId.indexOf("|");
+    const canonical = separator > 0
+      ? chapterIdsByCanonicalKey.get(`${item.chapterId.slice(0, separator)}|${normalizeNovelPath(item.chapterId.slice(separator + 1))}`)
+      : undefined;
+    const direct = chapterIdsByNovelAndPath.get(`${item.novelId}\u0000${normalizeNovelPath(item.chapterId)}`);
+    const replacement = canonical ?? direct;
+    return replacement && replacement !== item.chapterId ? { ...item, chapterId: replacement } : item;
+  });
+
+  const progress = remap(state.progress);
+  const bookmarks = remap(state.bookmarks);
+  const history = remap(state.history);
+  return progress === state.progress && bookmarks === state.bookmarks && history === state.history
+    ? state
+    : { ...state, progress, bookmarks, history };
 }
 
 function repairNovelProgressFromHistory(state: PersistedNovelLibraryState): PersistedNovelLibraryState {
@@ -398,7 +433,18 @@ async function readStoredNovelLibraryState(
     try {
       const parsed = JSON.parse(raw);
       recordNovelLibraryRevision(scopeKey, parsed);
-      return persistNovelLibraryStateCache(normalizeNovelLibraryState(parsed, scopeInput, scopeKey));
+      const normalized = normalizeNovelLibraryState(parsed, scopeInput, scopeKey);
+      const chapterReferencesRepaired = (["progress", "bookmarks", "history"] as const).some((field) => {
+        const rawRows = Array.isArray(parsed?.[field]) ? parsed[field] as Array<Record<string, unknown>> : [];
+        const normalizedRows = normalized[field];
+        return rawRows.length <= normalizedRows.length && rawRows.some((row, index) =>
+          (typeof row?.chapterId === "string" ? row.chapterId : null) !== (normalizedRows[index]?.chapterId ?? null),
+        );
+      });
+      if (chapterReferencesRepaired) {
+        return await persistNovelLibraryStateToDesktop(normalized, scopeInput).catch(() => persistNovelLibraryStateCache(normalized));
+      }
+      return persistNovelLibraryStateCache(normalized);
     } catch {
       return persistNovelLibraryStateCache(createEmptyState(scopeInput));
     }
@@ -472,9 +518,15 @@ export function upsertNovelInLibrary(
   detail: NovelDetailRecord,
 ): PersistedNovelLibraryState {
   const now = Date.now();
-  const existing = state.entries.find((entry) => entry.id === detail.id);
-  const nextEntry: PersistedNovelLibraryEntry = {
+  const existing = findNovelEntryByIdentity(state.entries, {
     id: detail.id,
+    pluginId: detail.sourceId,
+    path: detail.path,
+  });
+  const stableNovelId = existing?.id ?? detail.id;
+  const previousNovelIds = new Set([detail.id, ...(existing ? [existing.id] : [])]);
+  const nextEntry: PersistedNovelLibraryEntry = {
+    id: stableNovelId,
     title: detail.title,
     author: detail.author,
     description: detail.description,
@@ -489,14 +541,15 @@ export function upsertNovelInLibrary(
   };
 
   // Keep the saved chapter list (and its read state) when the source answers with none.
-  const previousChapters = state.chapters.filter((entry) => entry.novelId === detail.id);
+  const previousChapters = state.chapters.filter((entry) => previousNovelIds.has(entry.novelId));
+  const existingByPath = new Map(previousChapters.map((entry) => [normalizeNovelPath(entry.path), entry]));
   const nextChapters = detail.chapters.length === 0 && previousChapters.length > 0
-    ? previousChapters
+    ? previousChapters.map((chapter) => ({ ...chapter, novelId: stableNovelId }))
     : detail.chapters.map((chapter) => {
-    const existingChapter = state.chapters.find((entry) => entry.id === chapter.id);
+    const existingChapter = existingByPath.get(normalizeNovelPath(chapter.path));
     return {
-      id: chapter.id || createNovelChapterId(detail.id, chapter.path),
-      novelId: detail.id,
+      id: existingChapter?.id ?? createNovelChapterId(stableNovelId, chapter.path),
+      novelId: stableNovelId,
       path: chapter.path,
       title: chapter.title,
       order: chapter.order,
@@ -509,19 +562,60 @@ export function upsertNovelInLibrary(
       updatedAt: existingChapter?.updatedAt ?? null,
     } satisfies PersistedNovelChapterEntry;
   });
+  const incomingChapterIds = new Map<string, string>();
+  for (const chapter of detail.chapters) {
+    const stableChapter = nextChapters.find((candidate) => normalizeNovelPath(candidate.path) === normalizeNovelPath(chapter.path));
+    if (stableChapter && stableChapter.id !== chapter.id) incomingChapterIds.set(chapter.id, stableChapter.id);
+  }
 
   return {
     ...state,
     entries: [
-      ...state.entries.filter((entry) => entry.id !== detail.id),
+      ...state.entries.filter((entry) => !previousNovelIds.has(entry.id)),
       nextEntry,
     ].sort((left, right) => right.updatedAt - left.updatedAt),
     chapters: [
-      ...state.chapters.filter((entry) => entry.novelId !== detail.id),
+      ...state.chapters.filter((entry) => !previousNovelIds.has(entry.novelId)),
       ...nextChapters,
     ].sort((left, right) => left.order - right.order),
+    progress: remapNovelRowsToStableIds(state.progress, previousNovelIds, stableNovelId, previousChapters, nextChapters, detail.sourceId, detail.path, incomingChapterIds),
+    bookmarks: remapNovelRowsToStableIds(state.bookmarks, previousNovelIds, stableNovelId, previousChapters, nextChapters, detail.sourceId, detail.path, incomingChapterIds),
+    history: remapNovelRowsToStableIds(state.history, previousNovelIds, stableNovelId, previousChapters, nextChapters, detail.sourceId, detail.path, incomingChapterIds),
     updatedAtMs: now,
   };
+}
+
+function remapNovelRowsToStableIds<T extends { novelId: string; chapterId?: string | null }>(
+  rows: T[],
+  previousNovelIds: ReadonlySet<string>,
+  stableNovelId: string,
+  previousChapters: readonly PersistedNovelChapterEntry[],
+  nextChapters: readonly PersistedNovelChapterEntry[],
+  pluginId: string,
+  novelPath: string,
+  incomingChapterIds: ReadonlyMap<string, string>,
+): T[] {
+  const chapterIds = new Map<string, string>(incomingChapterIds);
+  const chapterIdsByPath = new Map(nextChapters.map((chapter) => [normalizeNovelPath(chapter.path), chapter.id]));
+  const workIdentity = novelWorkIdentity(pluginId, novelPath);
+  for (const oldChapter of previousChapters) {
+    const nextId = chapterIdsByPath.get(normalizeNovelPath(oldChapter.path));
+    if (nextId) chapterIds.set(oldChapter.id, nextId);
+  }
+  if (workIdentity) {
+    for (const chapter of nextChapters) {
+      chapterIds.set(`${workIdentity}|${normalizeNovelPath(chapter.path)}`, chapter.id);
+    }
+  }
+  return rows.map((row) => {
+    const chapterId = row.chapterId ? chapterIds.get(row.chapterId) ?? row.chapterId : row.chapterId;
+    if (!previousNovelIds.has(row.novelId) && chapterId === row.chapterId) return row;
+    return {
+      ...row,
+      novelId: previousNovelIds.has(row.novelId) ? stableNovelId : row.novelId,
+      ...(chapterId !== row.chapterId ? { chapterId } : {}),
+    };
+  });
 }
 
 export function removeNovelFromLibraryState(
