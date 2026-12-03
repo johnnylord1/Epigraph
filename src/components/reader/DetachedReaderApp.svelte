@@ -248,6 +248,7 @@
       store.runtimeServerLabel = context.runtimeServerLabel;
       store.runtimeResolvedLocalProfileId = context.runtimeResolvedLocalProfileId as typeof store.runtimeResolvedLocalProfileId;
       store.runtimeResolvedLocalProfileMeta = context.runtimeResolvedLocalProfileMeta as LocalProfileMeta | null;
+      store.adoptPersistedReaderState();
       storeRelay = relayDetachedStoreMethods(store, link);
       configureDetachedMangaProgress(link.label, (scope, progress, written) => link.notify("mangaProgressSaved", [scope, progress, written]));
 

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   PROSE_READER_SETTING_KEYS,
   READER_BRIGHTNESS_SETTING_KEY,
+  syncSharedProseReaderSettings,
   seedSplitReaderSettings,
 } from "./readerSettingsScope";
 
@@ -31,25 +32,55 @@ describe("per-reader settings", () => {
     });
     expect(legacy).not.toHaveProperty("bookReaderZoom");
 
-    const alreadySplit = { readerBrightness: 0.4, novelReaderBrightness: 0.9, bookReaderBrightness: 0.7 };
-    expect(seedSplitReaderSettings(alreadySplit)).toBe(alreadySplit);
+    const fromOldBookKeys = seedSplitReaderSettings({
+      bookProseReaderFontSize: 24,
+      bookReaderBrightness: 0.65,
+    }) as Record<string, unknown>;
+    expect(fromOldBookKeys).toMatchObject({
+      proseReaderFontSize: 24,
+      bookProseReaderFontSize: 24,
+      novelReaderBrightness: 0.65,
+      bookReaderBrightness: 0.65,
+    });
+
+    const alreadyShared = { readerBrightness: 0.4, novelReaderBrightness: 0.9, bookReaderBrightness: 0.9 };
+    expect(seedSplitReaderSettings(alreadyShared)).toBe(alreadyShared);
   });
 
-  it("gives every reader its own brightness and prose keys", () => {
-    expect(new Set(Object.values(READER_BRIGHTNESS_SETTING_KEY)).size).toBe(3);
-    const novelKeys = Object.values(PROSE_READER_SETTING_KEYS.novel);
-    const bookKeys = Object.values(PROSE_READER_SETTING_KEYS.book);
-    expect(novelKeys.filter((key) => bookKeys.includes(key as never))).toEqual([]);
+  it("shares novel and book prose settings and brightness while keeping manga independent", () => {
+    expect(new Set(Object.values(READER_BRIGHTNESS_SETTING_KEY))).toEqual(new Set(["readerBrightness", "novelReaderBrightness"]));
+    expect(Object.values(PROSE_READER_SETTING_KEYS.novel)).toEqual(Object.values(PROSE_READER_SETTING_KEYS.book));
+
+    const fromBook = syncSharedProseReaderSettings({
+      bookProseReaderFontSize: 24,
+      bookProseReaderTheme: "sepia",
+      bookReaderBrightness: 0.6,
+      readerBrightness: 0.3,
+    }) as Record<string, unknown>;
+    expect(fromBook).toMatchObject({
+      proseReaderFontSize: 24,
+      bookProseReaderFontSize: 24,
+      proseReaderTheme: "sepia",
+      bookProseReaderTheme: "sepia",
+      novelReaderBrightness: 0.6,
+      bookReaderBrightness: 0.6,
+      readerBrightness: 0.3,
+    });
+
+    const fromNovel = syncSharedProseReaderSettings({
+      proseReaderFontSize: 20,
+      novelReaderBrightness: 0.8,
+    }) as Record<string, unknown>;
+    expect(fromNovel.bookProseReaderFontSize).toBe(20);
+    expect(fromNovel.bookReaderBrightness).toBe(0.8);
   });
 
-  it("keeps each reader on its own settings", () => {
+  it("keeps comics independent while both prose readers use the shared settings", () => {
     const book = source("src/components/reader/BookReader.svelte");
-    expect(book).not.toMatch(/\bproseReader(FontSize|FontFamily|LineHeight|ParagraphSpacing|ContentWidth|TextColor|BackgroundColor|Theme|TextAlign|FullWidth)\b/);
     expect(book).not.toMatch(/\breaderZoom\b/);
     expect(book).toContain('readerKind="book"');
 
     const novel = source("src/components/reader/NovelReader.svelte");
-    expect(novel).not.toMatch(/\bbookProseReader\w+/);
     expect(novel).toContain('readerKind="novel"');
 
     const manga = source("src/components/reader/Reader.svelte");
@@ -61,7 +92,7 @@ describe("per-reader settings", () => {
     expect(hud).toContain("READER_BRIGHTNESS_SETTING_KEY[readerKind]");
   });
 
-  it("persists the split keys per profile", () => {
+  it("syncs shared prose aliases within each profile", () => {
     const state = source("src/store/state.svelte.ts");
     for (const key of [
       "bookReaderZoom",
@@ -72,5 +103,14 @@ describe("per-reader settings", () => {
       expect(state).toContain(`  "${key}",`);
     }
     expect(state).toContain("...seedSplitReaderSettings(saved?.settings ?? {})");
+    expect(state).toContain("patch = syncSharedProseReaderSettings(patch)");
+    expect(state).toContain("syncSharedProseReaderSettings(seedSplitReaderSettings(rawSettings as Record<string, unknown>))");
+    expect(state).toContain("persist({ settings: sanitizeSettingsForPersistence(this.settings) }, { immediate: true })");
+    expect(state).toContain("this.runtimeResolvedLocalProfileId ?? resolveSettingsProfileId(merged)");
+
+    const detached = source("src/components/reader/DetachedReaderApp.svelte");
+    expect(detached.lastIndexOf("store.runtimeResolvedLocalProfileId = context.runtimeResolvedLocalProfileId")).toBeLessThan(
+      detached.lastIndexOf("store.adoptPersistedReaderState()"),
+    );
   });
 });

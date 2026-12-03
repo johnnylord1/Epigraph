@@ -122,13 +122,13 @@
   const isBookmarked = $derived(!!currentBookmark);
   const zoom = $derived(store.settings.bookReaderZoom ?? 1);
   const zoomPct = $derived(Math.round(zoom * 100));
-  const proseTheme = $derived(store.settings.bookProseReaderTheme ?? "nocturne");
-  const proseFontSize = $derived(store.settings.bookProseReaderFontSize ?? 18);
-  const proseLineHeight = $derived(store.settings.bookProseReaderLineHeight ?? 1.75);
-  const proseParagraphSpacing = $derived(store.settings.bookProseReaderParagraphSpacing ?? 1.1);
-  const proseContentWidth = $derived(store.settings.bookProseReaderContentWidth ?? 760);
-  const proseFontFamily = $derived(store.settings.bookProseReaderFontFamily || "Georgia, serif");
-  const proseTextAlign = $derived(store.settings.bookProseReaderTextAlign ?? "left");
+  const proseTheme = $derived(store.settings.proseReaderTheme ?? "nocturne");
+  const proseFontSize = $derived(store.settings.proseReaderFontSize ?? 18);
+  const proseLineHeight = $derived(store.settings.proseReaderLineHeight ?? 1.75);
+  const proseParagraphSpacing = $derived(store.settings.proseReaderParagraphSpacing ?? 1.1);
+  const proseContentWidth = $derived(store.settings.proseReaderContentWidth ?? 760);
+  const proseFontFamily = $derived(store.settings.proseReaderFontFamily || "Georgia, serif");
+  const proseTextAlign = $derived(store.settings.proseReaderTextAlign ?? "left");
   const pdfFitMode = $derived(store.settings.pdfFitMode ?? "width");
   const pdfDarkMode = $derived(store.settings.pdfDarkMode ?? false);
   const pdfReflowMode = $derived(store.settings.pdfReflowMode ?? false);
@@ -140,8 +140,8 @@
     return Array.from(new Set([...loaded, ...loading])).sort((left, right) => left - right);
   });
   const prosePalette = $derived.by(() => {
-    const textColor: string = store.settings.bookProseReaderTextColor ?? DEFAULT_PROSE_READER_TEXT_COLOR;
-    const backgroundColor: string = store.settings.bookProseReaderBackgroundColor ?? DEFAULT_PROSE_READER_BACKGROUND_COLOR;
+    const textColor: string = store.settings.proseReaderTextColor ?? DEFAULT_PROSE_READER_TEXT_COLOR;
+    const backgroundColor: string = store.settings.proseReaderBackgroundColor ?? DEFAULT_PROSE_READER_BACKGROUND_COLOR;
     return resolveProseReaderPalette(
       proseTheme,
       textColor,
@@ -626,23 +626,23 @@
   function cycleProseTheme() {
     const themes = ["nocturne", "dark", "sepia", "light", "oled", "slate", "forest", "nord", "warm"] as const;
     const current = themes.findIndex((theme) => theme === proseTheme);
-    updateSettings({ bookProseReaderTheme: themes[(current + 1) % themes.length] });
+    updateSettings({ proseReaderTheme: themes[(current + 1) % themes.length] });
   }
 
   function updateFontSize(delta: number) {
-    const patch = { bookProseReaderFontSize: Math.max(12, Math.min(32, proseFontSize + delta)) };
+    const patch = { proseReaderFontSize: Math.max(12, Math.min(32, proseFontSize + delta)) };
     if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
     else updateSettings(patch);
   }
 
   function updateLineHeight(delta: number) {
-    const patch = { bookProseReaderLineHeight: Math.round(Math.max(1.2, Math.min(2.4, proseLineHeight + delta)) * 100) / 100 };
+    const patch = { proseReaderLineHeight: Math.round(Math.max(1.2, Math.min(2.4, proseLineHeight + delta)) * 100) / 100 };
     if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
     else updateSettings(patch);
   }
 
   function updateContentWidth(delta: number) {
-    const patch = { bookProseReaderContentWidth: Math.max(520, Math.min(1600, proseContentWidth + delta)) };
+    const patch = { proseReaderContentWidth: Math.max(520, Math.min(1600, proseContentWidth + delta)) };
     if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
     else updateSettings(patch);
   }
@@ -655,8 +655,8 @@
 
   function updateProseColor(key: "text" | "background", value: string) {
     const patch: Partial<typeof store.settings> = key === "text"
-      ? { bookProseReaderTheme: "nocturne", bookProseReaderTextColor: value }
-      : { bookProseReaderTheme: "nocturne", bookProseReaderBackgroundColor: value };
+      ? { proseReaderTheme: "nocturne", proseReaderTextColor: value }
+      : { proseReaderTheme: "nocturne", proseReaderBackgroundColor: value };
     if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
     else updateSettings(patch);
   }
@@ -2075,7 +2075,7 @@
               </div>
               <div class="popover-tts-row" onclick={() => activeSubPanel = "layout"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "layout"; }}>
                 <dt>{$_("library_display_layout")}</dt>
-                <dd>{store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`} · {proseTextAlign} <span class="popover-chevron">&gt;</span></dd>
+                <dd>{store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`} · {proseTextAlign} <span class="popover-chevron">&gt;</span></dd>
               </div>
               <div class="popover-tts-row" onclick={() => activeSubPanel = "images"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "images"; }}>
                 <dt>{$_("ui_images")}</dt>
@@ -2106,7 +2106,7 @@
             </div>
             <div class="popover-tts-row" onclick={() => activeSubPanel = "layout"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "layout"; }}>
               <dt>{$_("library_display_layout")}</dt>
-              <dd>{store.settings.bookReaderFlow === "scrolled" ? $_("ui_scroll") : $_("bookDetail_page")} · {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`} <span class="popover-chevron">&gt;</span></dd>
+              <dd>{store.settings.bookReaderFlow === "scrolled" ? $_("ui_scroll") : $_("bookDetail_page")} · {store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`} <span class="popover-chevron">&gt;</span></dd>
             </div>
             <div class="popover-tts-row" onclick={() => activeSubPanel = "tts"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "tts"; }}>
               <dt>{$_("ui_textToSpeech")}</dt>
@@ -2148,15 +2148,15 @@
             <dt>{$_("ui_theme")}</dt>
             <dd>
               <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "sepia" }) : updateSettings({ bookProseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "oled" }) : updateSettings({ bookProseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "dark" }) : updateSettings({ bookProseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "light" }) : updateSettings({ bookProseReaderTheme: "light" })} title={$_("ui_light")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "nocturne" }) : updateSettings({ bookProseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "slate" }) : updateSettings({ bookProseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "forest" }) : updateSettings({ bookProseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "nord" }) : updateSettings({ bookProseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "warm" }) : updateSettings({ bookProseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "sepia" }) : updateSettings({ proseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "oled" }) : updateSettings({ proseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "dark" }) : updateSettings({ proseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "light" }) : updateSettings({ proseReaderTheme: "light" })} title={$_("ui_light")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "nocturne" }) : updateSettings({ proseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "slate" }) : updateSettings({ proseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "forest" }) : updateSettings({ proseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "nord" }) : updateSettings({ proseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTheme: "warm" }) : updateSettings({ proseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
               </div>
             </dd>
           </div>
@@ -2180,7 +2180,7 @@
           <div>
             <dt>{$_("ui_font")}</dt>
             <dd>
-              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(event) => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderFontFamily: event.currentTarget.value }) : updateSettings({ bookProseReaderFontFamily: event.currentTarget.value })}>
+              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(event) => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderFontFamily: event.currentTarget.value }) : updateSettings({ proseReaderFontFamily: event.currentTarget.value })}>
                 {#each PROSE_READER_FONTS as [value, label] (value)}
                   <option {value}>{label}</option>
                 {/each}
@@ -2217,8 +2217,8 @@
               <dt>{$_("ui_align")}</dt>
               <dd>
                 <div class="popover-segmented">
-                  <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTextAlign: "left" }) : updateSettings({ bookProseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
-                  <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTextAlign: "justify" }) : updateSettings({ bookProseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
+                  <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTextAlign: "left" }) : updateSettings({ proseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
+                  <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderTextAlign: "justify" }) : updateSettings({ proseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
                 </div>
               </dd>
             </div>
@@ -2226,13 +2226,13 @@
               <dt>{$_("ui_width")}</dt>
               <dd style="display: flex; align-items: center; gap: 8px;">
                 <div class="popover-stepper">
-                  <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.bookProseReaderFullWidth}>-</button>
-                  <span class="popover-step-val" style={store.settings.bookProseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                    {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
+                  <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.proseReaderFullWidth}>-</button>
+                  <span class="popover-step-val" style={store.settings.proseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
+                    {store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
                   </span>
-                  <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.bookProseReaderFullWidth}>+</button>
+                  <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.proseReaderFullWidth}>+</button>
                 </div>
-                <button class="popover-btn" class:active={store.settings.bookProseReaderFullWidth} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth }) : updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}>{$_("ui_full")}</button>
+                <button class="popover-btn" class:active={store.settings.proseReaderFullWidth} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth }) : updateSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth })}>{$_("ui_full")}</button>
               </dd>
             </div>
           {/if}
@@ -2251,7 +2251,7 @@
             <div>
               <dt>{$_("ui_fullWidth")}</dt>
               <dd>
-                <button class="popover-toggle" type="button" aria-label={$_("ui_toggleFullWidthReading")} title={$_("ui_toggleFullWidthReading")} class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}></button>
+                <button class="popover-toggle" type="button" aria-label={$_("ui_toggleFullWidthReading")} title={$_("ui_toggleFullWidthReading")} class:active={store.settings.proseReaderFullWidth} onclick={() => updateSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth })}></button>
               </dd>
             </div>
           {/if}
@@ -2297,15 +2297,15 @@
           <dt>{$_("ui_theme")}</dt>
           <dd>
             <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateSettings({ bookProseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateSettings({ bookProseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateSettings({ bookProseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateSettings({ bookProseReaderTheme: "light" })} title={$_("ui_light")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateSettings({ bookProseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateSettings({ bookProseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateSettings({ bookProseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateSettings({ bookProseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateSettings({ bookProseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateSettings({ proseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateSettings({ proseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateSettings({ proseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateSettings({ proseReaderTheme: "light" })} title={$_("ui_light")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateSettings({ proseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateSettings({ proseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateSettings({ proseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateSettings({ proseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
+              <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateSettings({ proseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
             </div>
           </dd>
         </div>
@@ -2340,7 +2340,7 @@
               class="popover-select"
               aria-label={$_("ui_font")}
               value={proseFontFamily}
-              onchange={(event) => updateSettings({ bookProseReaderFontFamily: event.currentTarget.value })}
+              onchange={(event) => updateSettings({ proseReaderFontFamily: event.currentTarget.value })}
             >
               {#each PROSE_READER_FONTS as [value, label] (value)}
                 <option {value}>{label}</option>
@@ -2372,8 +2372,8 @@
           <dt>{$_("ui_align")}</dt>
           <dd>
             <div class="popover-segmented">
-              <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => updateSettings({ bookProseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
-              <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => updateSettings({ bookProseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
+              <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => updateSettings({ proseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
+              <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => updateSettings({ proseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
             </div>
           </dd>
         </div>
@@ -2381,13 +2381,13 @@
           <dt>{$_("ui_width")}</dt>
           <dd style="display: flex; align-items: center; gap: 8px;">
             <div class="popover-stepper">
-              <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.bookProseReaderFullWidth}>−</button>
-              <span class="popover-step-val" style={store.settings.bookProseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
+              <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.proseReaderFullWidth}>−</button>
+              <span class="popover-step-val" style={store.settings.proseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
+                {store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
               </span>
-              <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.bookProseReaderFullWidth}>+</button>
+              <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.proseReaderFullWidth}>+</button>
             </div>
-            <button class="popover-btn" class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}>{$_("ui_full")}</button>
+            <button class="popover-btn" class:active={store.settings.proseReaderFullWidth} onclick={() => updateSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth })}>{$_("ui_full")}</button>
           </dd>
         </div>
         <div>
@@ -2448,7 +2448,7 @@
         <div>
           <dt>{$_("ui_fullWidth")}</dt>
           <dd>
-            <button class="popover-toggle" type="button" aria-label={$_("ui_toggleFullWidthReading")} title={$_("ui_toggleFullWidthReading")} class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}></button>
+            <button class="popover-toggle" type="button" aria-label={$_("ui_toggleFullWidthReading")} title={$_("ui_toggleFullWidthReading")} class:active={store.settings.proseReaderFullWidth} onclick={() => updateSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth })}></button>
           </dd>
         </div>
         {/if}
@@ -2470,15 +2470,15 @@
             <dt>{$_("ui_theme")}</dt>
             <dd>
               <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "light" })} title={$_("ui_light")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "light" })} title={$_("ui_light")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
+                <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateAnchoredReaderSettings({ proseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
               </div>
             </dd>
           </div>
@@ -2509,7 +2509,7 @@
           <div>
             <dt>{$_("ui_font")}</dt>
             <dd>
-              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(e) => updateAnchoredReaderSettings({ bookProseReaderFontFamily: (e.target as HTMLSelectElement).value })}>
+              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(e) => updateAnchoredReaderSettings({ proseReaderFontFamily: (e.target as HTMLSelectElement).value })}>
                 {#each PROSE_READER_FONTS as [value, label] (value)}
                   <option {value}>{label}</option>
                 {/each}
@@ -2540,8 +2540,8 @@
             <dt>{$_("ui_align")}</dt>
             <dd>
               <div class="popover-segmented">
-                <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
-                <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
+                <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => updateAnchoredReaderSettings({ proseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
+                <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => updateAnchoredReaderSettings({ proseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
               </div>
             </dd>
           </div>
@@ -2549,13 +2549,13 @@
             <dt>{$_("ui_width")}</dt>
             <dd style="display: flex; align-items: center; gap: 8px;">
               <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.bookProseReaderFullWidth}>-</button>
-                <span class="popover-step-val" style={store.settings.bookProseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                  {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
+                <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.proseReaderFullWidth}>-</button>
+                <span class="popover-step-val" style={store.settings.proseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
+                  {store.settings.proseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
                 </span>
-                <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.bookProseReaderFullWidth}>+</button>
+                <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.proseReaderFullWidth}>+</button>
               </div>
-              <button class="popover-btn" class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateAnchoredReaderSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}>{$_("ui_full")}</button>
+              <button class="popover-btn" class:active={store.settings.proseReaderFullWidth} onclick={() => updateAnchoredReaderSettings({ proseReaderFullWidth: !store.settings.proseReaderFullWidth })}>{$_("ui_full")}</button>
             </dd>
           </div>
           <div>
@@ -2587,7 +2587,7 @@
     class:pdf={activeBook?.subtype === "pdf"}
     class:pdf-dark={pdfDarkMode}
     class:pdf-reflow={pdfReflowMode}
-    class:full-width-panel={store.settings.bookProseReaderFullWidth}
+    class:full-width-panel={store.settings.proseReaderFullWidth}
     style={`--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-text-align:${proseTextAlign};--pdf-reflow-image-scale:${pdfReflowIllustrationScale};`}
     onclick={handleViewerClick}
     onwheel={handleViewerWheel}

@@ -2709,7 +2709,7 @@
     openSettings: "settings_keybind_openSettings",
     toggleBookmark: "settings_keybind_toggleBookmark",
   };
-  // Each reader keeps its own options: novels use `proseReader*`, books `bookProseReader*`.
+  // Novels and books share the same prose reader options.
   type ProseReaderKind = keyof typeof PROSE_READER_SETTING_KEYS;
   type ProseSettingName = keyof typeof PROSE_READER_SETTING_KEYS.novel;
   type ProseSettingValue<N extends ProseSettingName> = (typeof store.settings)[(typeof PROSE_READER_SETTING_KEYS.novel)[N]];

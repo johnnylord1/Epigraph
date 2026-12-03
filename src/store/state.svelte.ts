@@ -9,7 +9,7 @@ import type {
 } from "../lib/search/types";
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../lib/cache";
 import { isDetachedReaderWindow } from "../lib/reader/detachedChannel";
-import { seedSplitReaderSettings } from "../lib/reader/readerSettingsScope";
+import { seedSplitReaderSettings, syncSharedProseReaderSettings } from "../lib/reader/readerSettingsScope";
 import { createFirstRunState, FIRST_RUN_STORAGE_KEY, shouldStartFirstRun } from "../lib/firstRun";
 import { DEFAULT_KEYBINDS, type Keybinds } from "../lib/keybinds";
 import type {
@@ -845,7 +845,7 @@ function normalizeProfileScopedSettings(value: unknown): Record<LocalProfileId, 
       const profileId = normalizeLocalProfileId(rawProfileId);
       if (!profileId || !rawSettings || typeof rawSettings !== "object") return null;
       const scoped: ProfileScopedSettings = {};
-      const record = seedSplitReaderSettings(rawSettings as Record<string, unknown>);
+      const record = syncSharedProseReaderSettings(seedSplitReaderSettings(rawSettings as Record<string, unknown>));
       for (const key of PROFILE_SCOPED_SETTING_KEYS) {
         if (key in record) {
           (scoped as Record<string, unknown>)[key] = cloneSettingValue(record[key]);
@@ -932,6 +932,7 @@ function updateSettingsWithProfileScope(
   patch: Partial<Settings>,
   runtimeProfileId: LocalProfileId | null = null,
 ): Settings {
+  patch = syncSharedProseReaderSettings(patch);
   const settingsProfileId = resolveSettingsProfileId(current);
   const resolvedRuntimeProfileId = normalizeLocalProfileId(runtimeProfileId);
   const currentProfileId = resolvedRuntimeProfileId
@@ -2109,7 +2110,11 @@ class Store {
   adoptPersistedReaderState() {
     const data = loadPersisted();
     if (!data) return;
-    const next = mergeSettings(data);
+    const merged = mergeSettings(data);
+    const next = applyProfileScopedSettings(
+      merged,
+      this.runtimeResolvedLocalProfileId ?? resolveSettingsProfileId(merged),
+    );
     this.settings = {
       ...next,
       booksCategories: this.settings.booksCategories,
@@ -2893,6 +2898,7 @@ class Store {
   setExtensionsPanelHint(next: "repos" | null)   { this.extensionsPanelHint = next; }
   updateSettings(patch: Partial<Settings>)       {
     this.settings = updateSettingsWithProfileScope(this.settings, patch, this.runtimeResolvedLocalProfileId);
+    persist({ settings: sanitizeSettingsForPersistence(this.settings) }, { immediate: true });
   }
   async persistMigrationIdentitySettings(input: {
     profileId: string;
