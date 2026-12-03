@@ -4,6 +4,9 @@ import android.content.Context
 import epigraph.books.local.LocalBookChapterState
 import epigraph.books.local.LocalBookRepository
 import epigraph.books.reader.BookChapterMetrics
+import epigraph.library.effectiveCategoryId
+import epigraph.library.effectiveCategoryIds
+import epigraph.library.presentEffectiveCategoryIds
 import epigraph.contract.ReaderLocator
 import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.LibraryManga
@@ -136,27 +139,23 @@ class UnifiedLibraryBooksView(
     }
 
     /**
-     * Real category ids (0 = Default) shown as sections. Like the Comics library, every Books &
-     * novels category keeps its header (empty ones show "Category is empty"); Default only appears
-     * while it holds a book or novel. Comics folders are never listed here.
+     * Real category ids shown as sections. Like the Comics library, every Books & novels category
+     * keeps its header (empty ones show "Category is empty"); virtual Default only appears while
+     * it holds a book or novel. Comics folders are never listed here.
      */
     private val presentCategoryIds: List<Int>
         get() {
             val known = userCategories.mapNotNull { it.id }.toSet()
-            fun normalize(id: Int) = if (id in known) id else 0
-            val occupied = (
-                novels.map { normalize(it.category) } +
-                    books.flatMap { book -> bookCategoryIds[book.bookId].orEmpty().ifEmpty { listOf(0) } }
-                        .map(::normalize)
-                ).distinct()
-            if (occupied.isEmpty()) return occupied
-            return (occupied + known.filter { it > 0 }).distinct()
+            val fallback = preferences.defaultBooksCategory().get().takeIf { it > 0 && it in known } ?: 0
+            return presentEffectiveCategoryIds(
+                novelCategoryIds = novels.map { it.category },
+                bookAssignments = books.map { book -> bookCategoryIds[book.bookId].orEmpty() },
+                knownCategoryIds = known,
+                fallbackCategoryId = fallback,
+            )
         }
 
-    /**
-     * Whether headers carry category names. As in Comics, every section is named, Default included:
-     * Default is the base category the first work lands in. The empty library shows Default too.
-     */
+    /** Whether the current Books & novels collection has category sections to render. */
     val isGrouped: Boolean
         get() = presentCategoryIds.isNotEmpty()
 
@@ -186,7 +185,8 @@ class UnifiedLibraryBooksView(
                 mangaRepository.getLibraryMangaAsFlow(),
                 // Novel plugins load lazily; reclassify once their sources resolve.
                 sourceManager.libraryClassificationChanges,
-                getCategories.subscribe(CategoryLibrary.BOOKS),
+                getCategories.subscribe(CategoryLibrary.BOOKS)
+                    .combine(preferences.defaultBooksCategory().changes()) { categories, _ -> categories },
                 // Book category links and novel downloads live outside the library tables, so
                 // assignments and returns to the library bump this revision. The download cache is
                 // still indexing on a cold start, and Comics redraws when it finishes; so do novels.
@@ -282,8 +282,9 @@ class UnifiedLibraryBooksView(
             null -> emptyList()
             else -> {
                 val known = userCategories.mapNotNull { it.id }.toSet()
+                val fallback = preferences.defaultBooksCategory().get().takeIf { it > 0 && it in known } ?: 0
                 val realId = GROUP_ID_BASE - catId
-                novels.filter { (if (it.category in known) it.category else 0) == realId }
+                novels.filter { effectiveCategoryId(it.category, known, fallback) == realId }
             }
         }
         return rows.distinctBy { it.manga.id }
@@ -325,8 +326,8 @@ class UnifiedLibraryBooksView(
         val category = groupCategories.getOrPut(headerId) { Category.create("") }.apply {
             id = headerId
             name = source?.name ?: context.getString(MR.strings.default_value)
-            // Default is listed first, as in the Comics library. The category editor numbers
-            // folders from -1, so Default sits below every real order instead of tying with one.
+            // Virtual Default is listed first when it is present. The category editor numbers
+            // folders from -1, so it sits below every real order instead of tying with one.
             order = if (realId == 0) Int.MIN_VALUE else source?.order ?: Int.MAX_VALUE
             isAlone = false
             isSystem = true
@@ -404,7 +405,8 @@ class UnifiedLibraryBooksView(
     private fun submitItems(mode: LibrarySort = LibrarySort.valueOf(booksCategory.mangaSort) ?: LibrarySort.Title) {
         val grouped = isGrouped
         val known = userCategories.mapNotNull { it.id }.toSet()
-        fun headerFor(realId: Int) = if (grouped) groupHeader(if (realId in known) realId else 0) else booksHeader
+        val fallback = preferences.defaultBooksCategory().get().takeIf { it > 0 && it in known } ?: 0
+        fun headerFor(realId: Int) = if (grouped) groupHeader(effectiveCategoryId(realId, known, fallback)) else booksHeader
         val blockedTags = activeBlockedTags(preferences.filterBlockedTags().get(), preferences.blockedTags().get())
         val trackerFilterId = trackerFilter.takeIf { it.isNotEmpty() }?.let { name ->
             trackManager.services.find { it.isLogged && context.getString(it.nameRes()) == name }?.id
@@ -412,10 +414,12 @@ class UnifiedLibraryBooksView(
         val entries = buildList<LibraryItem> {
             if (selectedType == TypeFilter.ALL || selectedType == TypeFilter.NOVELS) {
                 // The library view has one row per (novel, category); one section shows it once.
-                val rows = if (grouped) novels else novels.distinctBy { it.manga.id }
+                val rows = if (grouped) {
+                    novels.distinctBy { it.manga.id to effectiveCategoryId(it.category, known, fallback) }
+                } else novels.distinctBy { it.manga.id }
                 val items = rows
                     .filterNot { isBlockedGenreString(it.manga.genre, blockedTags) }
-                    .map { LibraryMangaItem(it, headerFor(it.category), context) }
+                    .map { LibraryMangaItem(it, headerFor(effectiveCategoryId(it.category, known, fallback)), context) }
                 libraryController.presenter.applyBadges(items) { manga ->
                     manga.id?.let(novelDownloadCounts::get) ?: 0
                 }
@@ -430,7 +434,9 @@ class UnifiedLibraryBooksView(
                         (selectedType == TypeFilter.EPUB && book.contentType.name == "EPUB") ||
                         (selectedType == TypeFilter.PDF && book.contentType.name == "PDF")
                 }.forEach { book ->
-                    val categoryIds = if (grouped) bookCategoryIds[book.bookId].orEmpty().ifEmpty { listOf(0) } else listOf(0)
+                    val categoryIds = if (grouped) {
+                        effectiveCategoryIds(bookCategoryIds[book.bookId].orEmpty(), known, fallback)
+                    } else listOf(0)
                     categoryIds.map(::headerFor).distinct().forEach { header ->
                         val item = LibraryBookItem(
                             book,

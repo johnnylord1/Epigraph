@@ -77,7 +77,7 @@ class V4SyncDebugReceiver : BroadcastReceiver() {
             )
             val bridge = CompositeV4DomainBridge(
                 V4ComicDomainBridge(handler),
-                V4NovelDomainBridge(handler, plugins::knownPluginLangs),
+                V4NovelDomainBridge(handler, pluginLanguages = plugins::knownPluginLangs),
                 V4BookDomainBridge(handler, File(context.filesDir, "books")),
                 preferences,
             )

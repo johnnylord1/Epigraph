@@ -22,6 +22,7 @@ import kotlin.math.roundToLong
 /** Projects LNReader catalog and reader state directly into Android's novel tables. */
 internal class V4NovelDomainBridge(
     private val handler: DatabaseHandler,
+    private val defaultCategoryIdProvider: () -> Int = { -2 },
     private val pluginLanguages: () -> Map<String, String>,
 ) : V4DomainBridge {
     override suspend fun exportLocalSnapshot(serverId: String, profileId: String, clock: V4HlcClock): List<V4OutgoingItem> =
@@ -41,7 +42,7 @@ internal class V4NovelDomainBridge(
             val languages = pluginLanguages()
             val works = localWorks(languages, favoritesOnly = true)
             val byId = works.associateBy { it.work._id }
-            val folderRows = categoriesQueries.findAllBooks().executeAsList()
+            val folderRows = categoriesQueries.findAllBooks().executeAsList().filterNot { isReservedCategory(it.name) }
             val folderKeys = folderRows.associate { it._id to it.name.trim().lowercase() }
             val assignments = v4_syncQueries.selectV4FavoriteCategoryAssignments().executeAsList()
                 .filter { it.manga_id in byId && it.category_id in folderKeys }
@@ -136,6 +137,11 @@ internal class V4NovelDomainBridge(
             val store = SqlDelightV4SyncStore(this)
             val local = localWorks(languages, favoritesOnly = false).associateTo(mutableMapOf()) { it.key to it.work._id }
             val localChapters = mutableMapOf<Long, MutableMap<String, Long>>()
+            val newFavoriteWorks = mutableMapOf<String, Long>()
+            val deletedAssignmentWorks = novels.asSequence()
+                .filter { it.entityType == ASSIGNMENT && it.deleted }
+                .map { (it.payload as? JsonObject)?.text("workKey") ?: it.entityKey.substringBeforeLast('|') }
+                .toSet()
             fun binding(type: String, key: String) =
                 v4_syncQueries.selectV4EntityMapByKey(serverId, profileId, type, key).executeAsOneOrNull()
 
@@ -189,11 +195,18 @@ internal class V4NovelDomainBridge(
                                 work
                             }
                             ASSIGNMENT -> {
-                                val folder = binding(CATEGORY, fields.text("categoryKey") ?: key.substringAfterLast('|'))
-                                if (folder != null && folder.deleted == 0L) {
-                                    val category = checkNotNull(folder.local_id?.toLongOrNull())
-                                    if (record.deleted) aethon_syncQueries.deleteMangaCategoryAssignment(work, category)
-                                    else aethon_syncQueries.insertMangaCategoryAssignment(work, category)
+                                val categoryKey = fields.text("categoryKey") ?: key.substringAfterLast('|')
+                                if (!isReservedCategory(categoryKey)) {
+                                    val folder = binding(CATEGORY, categoryKey)
+                                    if (folder?.deleted != 1L) {
+                                        val category = folder?.local_id?.toLongOrNull()
+                                            ?: categoriesQueries.findAllBooks().executeAsList()
+                                                .firstOrNull { it.name.trim().lowercase() == categoryKey }?._id
+                                        if (category != null) {
+                                            if (record.deleted) aethon_syncQueries.deleteMangaCategoryAssignment(work, category)
+                                            else aethon_syncQueries.insertMangaCategoryAssignment(work, category)
+                                        }
+                                    }
                                 }
                                 work
                             }
@@ -205,7 +218,23 @@ internal class V4NovelDomainBridge(
                         }
                     }
                 }
+                if (type == WORK && work == null && localId != null && !record.deleted && fields.flag("favorite") != false) {
+                    newFavoriteWorks[key] = localId
+                }
                 store.upsertEntityMap(serverId, profileId, DOMAIN, type, key, localId?.toString(), record.hlc, record.deleted)
+            }
+
+            val defaultId = defaultCategoryIdProvider().toLong().takeIf { it > 0L }
+            val defaultCategory = defaultId?.let { id ->
+                categoriesQueries.findAllBooks().executeAsList().firstOrNull { it._id == id && !isReservedCategory(it.name) }
+            }
+            if (defaultCategory != null) {
+                for ((workKey, workId) in newFavoriteWorks) {
+                    if (workKey in deletedAssignmentWorks) continue
+                    if (categoriesQueries.findAllByMangaId(workId).executeAsList().isEmpty()) {
+                        aethon_syncQueries.insertMangaCategoryAssignment(workId, defaultCategory._id)
+                    }
+                }
             }
         }
     }
@@ -311,6 +340,7 @@ internal class V4NovelDomainBridge(
     private fun pagesLeft(progress: Long?) = progress?.let { if (it == 0L) 0L else 100 - it }
 
     private fun Database.applyFolder(record: V4WireRecord, fields: JsonObject, prior: Long?): Long? {
+        if (isReservedCategory(record.entityKey) || fields.text("name")?.let(::isReservedCategory) == true) return null
         val existing = categoriesQueries.findAllBooks().executeAsList().firstOrNull {
             it._id == prior || it.name.trim().lowercase() == record.entityKey
         }?._id
@@ -356,6 +386,8 @@ internal class V4NovelDomainBridge(
         const val CATEGORY = "novel.category"
         const val ASSIGNMENT = "novel.category_assignment"
         const val TRACKING = "novel.tracking"
+
+        fun isReservedCategory(value: String): Boolean = value.trim().lowercase() in setOf("default", "completed")
 
         fun dependencyOrder(type: String) = when (type) {
             WORK, CATEGORY -> 0

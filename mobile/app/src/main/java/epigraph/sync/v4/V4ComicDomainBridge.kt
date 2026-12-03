@@ -45,7 +45,10 @@ private fun comicDraft(type: String, key: String, payload: JsonObject): V4ItemDr
 }
 
 /** Projects portable comics into the library tables used by the reader and backup restore. */
-internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4DomainBridge {
+internal class V4ComicDomainBridge(
+    private val handler: DatabaseHandler,
+    private val defaultCategoryIdProvider: () -> Int = { -2 },
+) : V4DomainBridge {
     private val logger = Logger.withTag("EpigraphSyncV4")
     override suspend fun exportLocalSnapshot(
         serverId: String,
@@ -579,7 +582,13 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             override suspend fun directDigestCandidates(records: List<V4WireRecord>): Set<V4DigestKey> {
                 if (records.none { it.domain == COMICS }) return emptySet()
                 return handler.await(inTransaction = true) {
-                    val active = projection ?: Projection(this, serverId, profileId, handler.driver).also { projection = it }
+                    val active = projection ?: Projection(
+                        this,
+                        serverId,
+                        profileId,
+                        handler.driver,
+                        defaultCategoryId = defaultCategoryIdProvider(),
+                    ).also { projection = it }
                     active.directDigestCandidates(records)
                 }
             }
@@ -587,7 +596,13 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
             override suspend fun apply(records: List<V4WireRecord>): List<V4DigestedItem> {
                 if (records.none { it.domain == COMICS }) return emptyList()
                 return handler.await(inTransaction = true) {
-                    val active = projection ?: Projection(this, serverId, profileId, handler.driver).also { projection = it }
+                    val active = projection ?: Projection(
+                        this,
+                        serverId,
+                        profileId,
+                        handler.driver,
+                        defaultCategoryId = defaultCategoryIdProvider(),
+                    ).also { projection = it }
                     active.applyPage(records)
                 }
             }
@@ -598,6 +613,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         private val serverId: String,
         private val profileId: String,
         private val driver: SqlDriver,
+        private val defaultCategoryId: Int,
     ) {
         private val store = SqlDelightV4SyncStore(database, driver = driver)
         private val bindings = mutableMapOf<Pair<String, String>, Binding?>()
@@ -644,6 +660,7 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
         private val chaptersByWork = mutableMapOf<Long, MutableMap<String, Long>>()
         private val worksWithoutDbChapters = mutableSetOf<Long>()
         private val freshlyInsertedFavoriteWorkIds = mutableSetOf<Long>()
+        private val newlyFavoriteWorks = mutableMapOf<String, Long>()
         private val pendingChapterInserts = mutableListOf<PendingChapterInsert>()
         private val pendingChapterKeys = mutableSetOf<String>()
         private val pendingChapterUrls = mutableSetOf<Pair<String, String>>()
@@ -781,10 +798,12 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 }
                 flushPendingChapterInserts()
                 flushEntityMapUpserts()
+                applyDefaultCategories(comics)
             } finally {
                 // A fresh work may span snapshot pages. Once its first chapter is committed,
                 // later lookups must consult SQLite instead of treating it as chapterless.
                 worksWithoutDbChapters.removeAll(chaptersByWork.filterValues { it.isNotEmpty() }.keys)
+                newlyFavoriteWorks.clear()
                 bindings.clear()
                 priorDigestKeys.clear()
                 chaptersByWork.clear()
@@ -1041,7 +1060,10 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 return query.selectLastInsertedRowId().executeAsOne().also {
                     works[key] = it
                     worksWithoutDbChapters += it
-                    if ((payload.bool("favorite") ?: true)) freshlyInsertedFavoriteWorkIds += it
+                    if (payload.bool("favorite") != false) {
+                        freshlyInsertedFavoriteWorkIds += it
+                        newlyFavoriteWorks[key] = it
+                    }
                 }
             }
             val priorMemo = query.findById(current).executeAsOneOrNull()?.memo
@@ -1062,6 +1084,22 @@ internal class V4ComicDomainBridge(private val handler: DatabaseHandler) : V4Dom
                 null -> Unit
             }
             return current
+        }
+
+        fun applyDefaultCategories(records: List<V4WireRecord>) {
+            val categoryId = defaultCategoryId.takeIf { it > 0 }?.toLong() ?: return
+            val category = database.categoriesQueries.findAllComics().executeAsList()
+                .firstOrNull { it._id == categoryId && !isReservedCategory(it.name) } ?: return
+            val deletedAssignmentWorks = records.asSequence()
+                .filter { it.entityType == ASSIGNMENT && it.deleted }
+                .map { (it.payload as? JsonObject)?.text("workKey") ?: it.entityKey.substringBeforeLast('|') }
+                .toSet()
+            for ((workKey, workId) in newlyFavoriteWorks) {
+                if (workKey in deletedAssignmentWorks) continue
+                if (database.categoriesQueries.findAllByMangaId(workId).executeAsList().isEmpty()) {
+                    database.aethon_syncQueries.insertMangaCategoryAssignment(workId, category._id)
+                }
+            }
         }
 
         private fun applyCategory(record: V4WireRecord, payload: JsonObject): Long? {

@@ -28,6 +28,7 @@ internal fun parseV4BookCoverMetadata(sha256: String?, byteSize: Long?, mimeType
 internal class V4BookDomainBridge(
     private val handler: DatabaseHandler,
     private val booksDirectory: File,
+    private val defaultCategoryIdProvider: () -> Int = { -2 },
 ) : V4DomainBridge {
     private val json = V4CoreHttpClient.DEFAULT_JSON
 
@@ -46,7 +47,7 @@ internal class V4BookDomainBridge(
     /** Pure read of the local books. Stamps no clocks and enqueues nothing. */
     private fun Database.buildBookDrafts(): List<V4ItemDraft> {
             val books = local_booksQueries.findAll().executeAsList()
-            val folders = categoriesQueries.findAllBooks().executeAsList()
+            val folders = categoriesQueries.findAllBooks().executeAsList().filterNot { isReservedCategory(it.name) }
             val keys = folders.associate { it._id to it.name.trim().lowercase() }
             return buildList<V4ItemDraft> {
                 fun emit(type: String, key: String, payload: JsonObject) {
@@ -117,6 +118,11 @@ internal class V4BookDomainBridge(
         handler.await(inTransaction = true) {
             val store = SqlDelightV4SyncStore(this)
             val preservedUnboundBooks = mutableSetOf<String>()
+            val newBooks = mutableSetOf<String>()
+            val deletedAssignmentBooks = books.asSequence()
+                .filter { it.entityType == ASSIGNMENT && it.deleted }
+                .map { it.entityKey.substringBeforeLast('|') }
+                .toSet()
             fun binding(type: String, key: String) =
                 v4_syncQueries.selectV4EntityMapByKey(serverId, profileId, type, key).executeAsOneOrNull()
 
@@ -126,6 +132,8 @@ internal class V4BookDomainBridge(
                 val payload = record.payload as? JsonObject ?: JsonObject(emptyMap())
                 val key = record.entityKey
                 val bookKey = key.substringBefore('|')
+                val existedBeforeApply = record.entityType == WORK && !record.deleted &&
+                    local_booksQueries.findBySha256(bookKey).executeAsOneOrNull() != null
                 if (record.entityType !in setOf(WORK, CATEGORY) && bookKey in preservedUnboundBooks) continue
                 if (record.entityType == WORK && record.deleted && previous?.deleted != 0L &&
                     local_booksQueries.findBySha256(bookKey).executeAsOneOrNull() != null
@@ -146,22 +154,38 @@ internal class V4BookDomainBridge(
                         } else if (record.deleted && binding(WORK, bookKey)?.deleted == 1L) {
                             book.book_id
                         } else {
-                            val folderKey = key.substringAfter('|')
-                            val folder = if (record.entityType == ASSIGNMENT) binding(CATEGORY, folderKey) else null
-                            if (folder?.deleted != 1L) {
-                                val folderId = folder?.local_id?.toLongOrNull() ?: if (record.entityType == ASSIGNMENT) {
-                                    categoriesQueries.findAllBooks().executeAsList()
-                                        .firstOrNull { it.name.trim().lowercase() == folderKey }?._id
-                                } else null
-                                applyBookChild(record, payload, book, folderId)
+                            val folderKey = payload.text("categoryKey") ?: key.substringAfter('|')
+                            if (record.entityType != ASSIGNMENT || !isReservedCategory(folderKey)) {
+                                val folder = if (record.entityType == ASSIGNMENT) binding(CATEGORY, folderKey) else null
+                                if (folder?.deleted != 1L) {
+                                    val folderId = folder?.local_id?.toLongOrNull() ?: if (record.entityType == ASSIGNMENT) {
+                                        categoriesQueries.findAllBooks().executeAsList()
+                                            .firstOrNull { it.name.trim().lowercase() == folderKey }?._id
+                                    } else null
+                                    applyBookChild(record, payload, book, folderId)
+                                }
                             }
                             book.book_id
                         }
                     }
                 }
+                if (record.entityType == WORK && !existedBeforeApply && localId != null && !record.deleted) newBooks += bookKey
                 store.upsertEntityMap(
                     serverId, profileId, "books", record.entityType, key, localId, record.hlc, record.deleted,
                 )
+            }
+            val defaultId = defaultCategoryIdProvider().toLong().takeIf { it > 0L }
+            val defaultCategory = defaultId?.let { id ->
+                categoriesQueries.findAllBooks().executeAsList().firstOrNull { it._id == id && !isReservedCategory(it.name) }
+            }
+            if (defaultCategory != null) {
+                for (hash in newBooks) {
+                    if (hash in deletedAssignmentBooks) continue
+                    val book = local_booksQueries.findBySha256(hash).executeAsOneOrNull() ?: continue
+                    if (local_booksQueries.findCategoryIds(book.book_id).executeAsList().isEmpty()) {
+                        local_booksQueries.insertCategory(book.book_id, defaultCategory._id)
+                    }
+                }
             }
         }
     }
@@ -227,6 +251,7 @@ internal class V4BookDomainBridge(
     }
 
     private fun Database.applyCategory(record: V4WireRecord, payload: JsonObject, bound: Long?): String? {
+        if (isReservedCategory(record.entityKey) || payload.text("name")?.let(::isReservedCategory) == true) return null
         val folders = categoriesQueries.findAllBooks().executeAsList()
         val current = folders.firstOrNull { it._id == bound }
             ?: folders.firstOrNull { it.name.trim().lowercase() == record.entityKey }
@@ -309,6 +334,8 @@ internal class V4BookDomainBridge(
         const val HIGHLIGHT = "book.highlight"
         const val CATEGORY = "book.category"
         const val ASSIGNMENT = "book.category_assignment"
+
+        fun isReservedCategory(value: String): Boolean = value.trim().lowercase() in setOf("default", "completed")
 
         fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
         fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull

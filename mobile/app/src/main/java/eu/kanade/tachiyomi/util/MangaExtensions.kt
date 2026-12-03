@@ -197,9 +197,9 @@ suspend fun Manga.addOrRemoveToFavorites(
             }
         }
 
-        val categories = getCategories.awaitFor(this)
         // Comics and Books & novels have their own categories, so each has its own default.
         val library = CategoryLibrary.of(this, sourceManager)
+        val categories = getCategories.await(library)
         val defaultCategoryId = preferences.defaultCategory(library).get()
         val defaultCategory = categories.find { it.id == defaultCategoryId }
         val lastCategoriesAddedTo = Category.lastCategoriesAddedTo(library)

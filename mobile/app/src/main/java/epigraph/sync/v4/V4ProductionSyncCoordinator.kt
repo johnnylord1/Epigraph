@@ -18,6 +18,7 @@ import epigraph.sync.core.work.CoreSyncReleaseLog
 import epigraph.library.LibraryShareLink
 import epigraph.sync.core.extensions.ExtensionParityResolver
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +45,7 @@ class V4ProductionSyncCoordinator(
     private val devices: CoreDeviceIdentityProvider,
     private val extensions: ExtensionManager,
     private val novelPlugins: NovelPluginManager,
+    private val preferences: PreferencesHelper,
     private val comicPreferenceStore: AndroidSourcePreferenceStore,
     private val novelPreferenceStore: AndroidNovelPluginSettingStore,
     private val clientVersion: String = BuildConfig.VERSION_NAME,
@@ -186,9 +188,13 @@ class V4ProductionSyncCoordinator(
     )
 
     private val compositeBridge: V4DomainBridge = CompositeV4DomainBridge(
-        V4ComicDomainBridge(handler),
-        V4NovelDomainBridge(handler, novelPlugins::knownPluginLangs),
-        V4BookDomainBridge(handler, File(appContext.filesDir, "books")),
+        V4ComicDomainBridge(handler) { preferences.defaultCategory().get() },
+        V4NovelDomainBridge(
+            handler,
+            defaultCategoryIdProvider = { preferences.defaultBooksCategory().get() },
+            pluginLanguages = novelPlugins::knownPluginLangs,
+        ),
+        V4BookDomainBridge(handler, File(appContext.filesDir, "books")) { preferences.defaultBooksCategory().get() },
         extensionInventory,
         extensionPreferences,
     )

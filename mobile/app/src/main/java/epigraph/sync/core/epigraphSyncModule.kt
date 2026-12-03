@@ -524,6 +524,7 @@ fun epigraphSyncModule(app: Application) = module {
             devices = get(),
             extensions = get(),
             novelPlugins = get(),
+            preferences = get(),
             comicPreferenceStore = get(),
             novelPreferenceStore = get(),
             scheduleLocalEditFullPass = {
