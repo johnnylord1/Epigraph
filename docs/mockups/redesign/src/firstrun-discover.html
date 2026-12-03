@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run · Library</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Library: a wall of popular titles. A click puts a title on the shelf: its cover flies down
+   into the stack beside Finish setup. The wall runs off the bottom edge and scrolls. */
+.fr-main.one.ds { padding-top: 3cqh; overflow: hidden; }
+.ds-wrap { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 26px; }
+.ds-head { display: flex; align-items: flex-end; gap: 28px; }
+.ds-head .fr-h { margin-top: 8px; }
+.ds-head .r { margin-left: auto; display: flex; align-items: center; gap: 22px; padding-bottom: 4px; }
+.ds-head .kind span { cursor: pointer; transition: color 0.4s; }
+.ds-head .field { width: 220px; }
+.wall { overflow-y: auto; scrollbar-width: none; margin: 0 -16px; padding: 14px 16px 60px; mask-image: linear-gradient(#000 70%, transparent); }
+.wall-g { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 26px 22px; perspective: 1600px; }
+.tt-c { cursor: pointer; animation: ds-in 1s calc(0.35s + var(--r) * 110ms + var(--c) * 45ms) cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: 50% 0; }
+@keyframes ds-in { from { opacity: 0; transform: translateY(-30px) rotateX(-40deg); filter: blur(8px); } }
+.wall-g.out .tt-c { animation: ds-out 0.38s calc(var(--c) * 30ms) cubic-bezier(0.5, 0, 0.75, 0) forwards; }
+@keyframes ds-out { to { opacity: 0; transform: translateY(24px) rotateX(30deg); filter: blur(8px); } }
+.tt-c .cv { position: relative; transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tt-c .cover { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 7px; transition: box-shadow 0.4s; }
+.tt-c:hover .cv { transform: translateY(-4px); }
+.tt-c.on .cover { box-shadow: 0 0 0 2px var(--accent), 0 18px 40px -16px var(--accent); }
+.tt-c .ck { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent);
+  opacity: 0; transform: scale(0.4) rotate(-20deg); transition: opacity 0.3s, transform 0.45s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.tt-c .ck svg { width: 14px; height: 14px; stroke-width: 2.4; }
+.tt-c.on .ck { opacity: 1; transform: none; }
+.tt-c .n { margin-top: 10px; font: 500 15px/19px var(--display); letter-spacing: -0.005em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tt-c .a { margin-top: 3px; font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the shelf beside Finish setup */
+.shelf { display: flex; align-items: center; gap: 14px; margin-right: 8px; }
+.stack { position: relative; height: 40px; width: calc(26px + var(--n, 0) * 12px); transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.stack .cover { position: absolute; top: 0; width: 26px; height: 39px; border-radius: 4px; left: calc(var(--i) * 12px); transform: rotate(calc((var(--i) - 2) * 3deg)); box-shadow: 0 6px 14px -4px oklch(0 0 0 / 0.7), 0 0 0 1.5px var(--base); }
+.stack .cover.pop { animation: ds-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes ds-pop { from { transform: scale(1.3) rotate(0); } }
+.shelf .ct { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.shelf .ct b { display: inline-block; font-weight: 600; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.shelf .ct b.tick { animation: ds-tick 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes ds-tick { from { opacity: 0; transform: translateY(-8px); filter: blur(3px); } }
+.flyer { position: fixed; z-index: 50; pointer-events: none; border-radius: 7px; overflow: hidden; box-shadow: 0 20px 40px -12px oklch(0 0 0 / 0.8); }
+.flyer img { width: 100%; height: 100%; object-fit: cover; }
+@container fr (width < 1180px) {
+  .wall-g { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px 16px; }
+  .ds-head .field { width: 170px; }
+}
+@container fr (width < 1180px) or (height < 800px) {
+  .ds-wrap { gap: 16px; }
+  .tt-c .n { font-size: 14px; line-height: 18px; margin-top: 8px; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const all = Object.values(B);
+const KINDS = { Comics: all, Books: [...all.slice(9), ...all.slice(0, 9)].reverse() };
+const START = new Set(["The Lantern Keeper", "Coral Throne", "Paper Moth"]);
+const shelf = all.filter((b) => START.has(b[0]));
+const cols = () => (document.querySelector(".fr-z").offsetWidth < 1180 ? 6 : 8);
+const card = (b, i, n) => `<div class="tt-c ${shelf.includes(b) ? "on" : ""}" data-t="${esc(b[0])}" style="--r:${Math.floor(i / n)};--c:${i % n}">
+  <div class="cv">${cover(b)}<span class="ck">${ico("check")}</span></div><div class="n">${b[0]}</div><div class="a">${b[1]}</div></div>`;
+firstRun({
+  step: 4, one: true, cls: "disc",
+  body: `<div class="ds-wrap">
+    <div class="ds-head">
+      <div>
+        <div class="fr-eye in" style="--d:0">Library</div>
+        <h1 class="fr-h">${fx("Add a few to start", 0, "fx-glide")}</h1>
+      </div>
+      <div class="r in" style="--d:3">
+        <span class="kind sm"><span class="on">Comics</span><span>Books</span></span>
+        <span class="field">${ico("search")}Search</span>
+      </div>
+    </div>
+    <div class="wall"><div class="wall-g"></div></div>
+  </div>`,
+  foot: `<span class="btn ghost" data-go="firstrun-trackers" data-dir="back">${ico("back")}Back</span><span class="sp"></span>
+    <span class="shelf in" style="--d:8"><span class="stack"></span><span class="ct"><b>0</b> on your shelf</span></span>
+    <span class="btn primary" data-go="firstrun-done">Finish setup</span>`,
+});
+document.querySelector(".fr-main").classList.add("ds");
+const g = document.querySelector(".wall-g"), stack = document.querySelector(".stack"), ct = document.querySelector(".ct b");
+let kind = "Comics";
+const fill = () => { const n = cols(); g.innerHTML = KINDS[kind].map((b, i) => card(b, i, n)).join(""); };
+function paint(pop) {
+  const last = shelf.slice(-5);
+  stack.style.setProperty("--n", last.length);
+  stack.innerHTML = last.map((b, i) => cover(b).replace('class="cover ', `style="--i:${i}" class="cover ${pop && i === last.length - 1 ? "pop" : ""} `)).join("");
+  if (ct.textContent !== String(shelf.length)) { ct.textContent = shelf.length; ct.classList.remove("tick"); void ct.offsetWidth; ct.classList.add("tick"); }
+}
+fill(); paint();
+// the cover flies from the wall to the shelf, then lands in the stack
+function fly(from, b) {
+  const a = from.getBoundingClientRect(), z = stack.getBoundingClientRect();
+  const el = document.createElement("div"); el.className = "flyer";
+  Object.assign(el.style, { left: a.left + "px", top: a.top + "px", width: a.width + "px", height: a.height + "px" });
+  el.innerHTML = `<img src="${img(b[2])}" alt="">`; document.body.append(el);
+  const tx = z.right - a.left - a.width / 2 - 13, ty = z.top - a.top - a.height / 2 + 20, s = 26 / a.width;
+  el.animate([
+    { transform: "none" },
+    { transform: `translate(${tx * 0.45}px, ${ty * 0.2 - 60}px) rotate(-8deg) scale(${(1 + s) / 2})`, offset: 0.45 },
+    { transform: `translate(${tx}px, ${ty}px) rotate(4deg) scale(${s})`, opacity: 0.9 },
+  ], { duration: 820, easing: "cubic-bezier(0.55, 0, 0.25, 1)" }).finished.then(() => { el.remove(); paint(true); });
+}
+g.addEventListener("click", (e) => {
+  const c = e.target.closest(".tt-c"); if (!c) return;
+  const b = all.find((x) => x[0] === c.dataset.t), i = shelf.indexOf(b);
+  if (i >= 0) { shelf.splice(i, 1); c.classList.remove("on"); paint(); }
+  else { shelf.push(b); c.classList.add("on"); fly(c.querySelector(".cover"), b); }
+});
+document.querySelector(".kind").addEventListener("click", (e) => {
+  const k = e.target.closest(".kind span"); if (!k || k.classList.contains("on")) return;
+  document.querySelectorAll(".kind span").forEach((x) => x.classList.toggle("on", x === k));
+  kind = k.textContent; g.classList.add("out");
+  setTimeout(() => { g.classList.remove("out"); fill(); }, 460);
+});
+</script>
+</body>
+</html>

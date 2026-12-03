@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings storage</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.scroll { padding: 32px clamp(28px, 3.4cqw, 56px) 0; }
+.head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.sub { color: var(--ink-2); }
+/* groups fill the width: two columns on laptop screens, four on wide monitors */
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 8px clamp(40px, 4cqw, 72px); align-items: start; margin-top: 10px; }
+.grp { break-inside: avoid; padding-top: 22px; }
+.grp .h3 { margin-bottom: 2px; }
+.set { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 24px; min-height: 50px; padding: 7px 0; }
+.set .l { font-weight: 500; }
+.set .d { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; }
+.set .c { display: flex; align-items: center; gap: 10px; }
+
+.usage { margin-top: 22px; }
+.usage .big { font: 600 24px/30px var(--ui); letter-spacing: -0.02em; }
+.usage .big span { font: 400 13px/18px var(--ui); color: var(--ink-3); margin-left: 8px; letter-spacing: 0; }
+.bar { display: flex; gap: 2px; height: 6px; margin-top: 12px; }
+.bar i { border-radius: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; font-size: 12px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend b { font-weight: 500; color: var(--ink-1); margin-left: 2px; }
+.set .path { font: 400 12px/16px "Cascadia Mono", Consolas, monospace; color: var(--ink-2); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const U = [["Downloaded chapters", 11.4, "var(--accent)"], ["Books", 1.9, "var(--mint)"], ["Image cache", 0.7, "var(--amber)"], ["Backups", 0.2, "var(--ink-3)"]];
+const set = (l, d, c, path) => `<div class="set"><div style="min-width:0"><div class="l">${l}</div>${path ? `<div class="path">${path}</div>` : ""}${d ? `<div class="d">${d}</div>` : ""}</div><div class="c">${c}</div></div>`;
+const grp = (t, rows) => `<section class="grp"><h3 class="h3">${t}</h3>${rows}</section>`;
+frame({ active: "settings", setting: "Storage", body: `
+  <div class="head"><h1 class="h1">Storage</h1><span class="sub">Where Epigraph keeps downloads, books and backups.</span></div>
+  <div class="usage">
+    <div class="big">14.2 GB<span>used · 37 GB free on D:</span></div>
+    <div class="bar">${U.map(([, v, c]) => `<i style="flex:${v};background:${c}"></i>`).join("")}<i style="flex:37;background:var(--track)"></i></div>
+    <div class="legend">${U.map(([n, v, c]) => `<span><i class="dot" style="background:${c}"></i>${n}<b>${v} GB</b></span>`).join("")}</div>
+  </div>
+  <div class="groups">
+    ${grp("Locations", set("Downloads", "", `<span class="ib sm">${ico("folder")}</span><span class="btn">Change</span>`, "D:\\Epigraph\\Downloads")
+      + set("Books", "", `<span class="ib sm">${ico("folder")}</span><span class="btn">Change</span>`, "C:\\Users\\Reader\\Documents\\Books")
+      + set("Backups", "", `<span class="ib sm">${ico("folder")}</span><span class="btn">Change</span>`, "D:\\Epigraph\\Backups"))}
+    ${grp("Downloads", set("Save chapters as CBZ", "One file per chapter instead of a folder.", `<span class="sw on"></span>`)
+      + set("Downloads at once", "", `<span class="select">3 ${ico("caret")}</span>`)
+      + set("Download new chapters", "For works on the Reading shelf.", `<span class="select">Never ${ico("caret")}</span>`))}
+    ${grp("Cleanup", set("Delete chapters after reading", "Keeps the last two read chapters.", `<span class="select">After 7 days ${ico("caret")}</span>`)
+      + set("Image cache", "Covers and pages · 0.7 GB", `<span class="btn">Clear</span>`))}
+    ${grp("Backups", set("Automatic backup", "Today at 09:12 · 12 kept", `<span class="select">Daily ${ico("caret")}</span>`)
+      + set("Restore", "Library, progress, shelves and tracking.", `<span class="btn">Choose file</span>`)
+      + set("Back up now", "", `<span class="btn primary">Back up</span>`))}
+  </div>` });
+</script>
+</body>
+</html>

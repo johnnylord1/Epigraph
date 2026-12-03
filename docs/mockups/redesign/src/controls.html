@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Controls · States</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.board { background: var(--canvas); gap: 40px 56px; }
+.grp { width: 100%; }
+.grp > .cap { margin-bottom: 14px; }
+.tbl { display: grid; grid-template-columns: 110px repeat(5, max-content); column-gap: 28px; row-gap: 16px; align-items: center; }
+.tbl .h { font-size: 12px; color: var(--ink-3); }
+.tbl .rl { font-size: 12px; color: var(--ink-2); font-weight: 500; }
+.li2 { display: flex; align-items: center; gap: 10px; width: 200px; height: 36px; padding: 0 10px; border-radius: 8px; }
+.li2.hov { background: var(--hover); } .li2.sel { background: var(--accent-soft); } .li2.prs { background: var(--pressed); }
+.li2 svg { width: 15px; height: 15px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const ST = ["Rest", "Hover", "Pressed", "Focus (keyboard)", "Disabled"];
+const C = ["", "hov", "prs", "fv", "dis"];
+const row = (label, make) => `<span class="rl">${label}</span>${C.map((c) => `<span>${make(c)}</span>`).join("")}`;
+board(`<div class="grp"><div class="cap">Every control in five states. Focus is a 2px accent outline, 2px out. Disabled is 38% opacity and keeps its shape.</div>
+  <div class="tbl"><span></span>${ST.map((s) => `<span class="h">${s}</span>`).join("")}
+  ${row("Button", (c) => `<span class="btn ${c}">Details</span>`)}
+  ${row("Primary", (c) => `<span class="btn primary ${c}">${ico("play")}Resume</span>`)}
+  ${row("Ghost", (c) => `<span class="btn ghost ${c}">Cancel</span>`)}
+  ${row("Icon button", (c) => `<span class="ib ${c}">${ico("filter")}</span>`)}
+  ${row("Link", (c) => `<span class="link acc ${c === "prs" ? "hov" : c}">View all</span>`)}
+  ${row("Field", (c) => `<span class="field ${c === "prs" ? "focus" : c}" style="width:170px">${ico("search")}${c === "prs" ? `<span class="v">lan</span>` : "Search"}</span>`)}
+  ${row("Select", (c) => `<span class="select ${c === "prs" ? "hov" : c}">Fit height${ico("caret")}</span>`)}
+  ${row("Switch off", (c) => `<span class="sw ${c === "prs" ? "hov" : c}"></span>`)}
+  ${row("Switch on", (c) => `<span class="sw on ${c === "prs" ? "hov" : c}"></span>`)}
+  ${row("Checkbox", (c) => `<span class="chk ${c === "prs" ? "hov" : c}"></span>`)}
+  ${row("Toggles", (c) => `<span class="seg"><span class="on">Grid</span><span class="${c}">List</span></span>`)}
+  ${row("Tabs", (c) => `<span class="tabs"><span class="on">Search</span><span class="${c}">Discover</span></span>`)}
+  ${row("Row", (c) => `<span class="li2 ${c}">${ico("book")}The Lantern Keeper</span>`)}
+  ${row("Invalid field", (c) => c ? "" : `<span class="field err" style="width:170px"><span class="v">abc</span></span>`)}
+  </div></div>`);
+</script>
+</body>
+</html>

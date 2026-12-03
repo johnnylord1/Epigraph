@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launch · Opening a profile</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.bt-say { margin-top: 30px; }
+.bt-foot .dot { background: var(--accent); animation: bt-pulse 1.4s ease-in-out infinite; }
+.bt.ready .bt-foot .dot { background: var(--mint); animation: none; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Launch: the window opens onto the night sky, the stars burst out from the centre and the icon rises out of its glow.
+// One line says what is happening; when the profile is up it says Ready and waits for any key.
+const bt = boot({ warp: true, seed: 11, body: `
+  <div class="bt-mark bt-in">${appIcon(96)}</div>
+  <div class="bt-word bt-in" style="--d:7">Epigraph</div>
+  <div class="bt-say" id="say" aria-live="polite"></div>
+  <div class="bt-prog"><i></i></div>
+  <div class="bt-hint">Press any key to continue</div>`,
+  foot: `<span class="dot"></span><span><b>MAIN</b> profile · localhost:4567</span>` });
+const line = document.getElementById("say"), prog = bt.querySelector(".bt-prog i");
+const step = (t, p) => { say(line, t); prog.style.setProperty("--p", p + "%"); };
+const ready = () => { step("Ready", 100); bt.classList.add("ready"); };
+if (window.READER_OPEN === "ready") { ready(); }
+else {
+  setTimeout(() => step("Initializing MAIN profile", 38), 1300);
+  setTimeout(() => step("Opening your library", 82), 3000);
+  setTimeout(ready, 4400);
+}
+// any key or click once ready: the sky rushes past and the app takes over
+let gone = false;
+const enter = () => { if (gone || !bt.classList.contains("ready")) return; gone = true; bt.classList.add("leave");
+  setTimeout(() => { if (!goTo("home")) location.reload(); }, 700); };
+addEventListener("keydown", enter); bt.addEventListener("click", enter);
+</script>
+</body>
+</html>

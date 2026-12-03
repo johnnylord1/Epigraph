@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Keybinds</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const kb = (l, keys, rec) => srow(l, "", rec ? `<span class="kbdk rec">Press keys…</span>` : keys.split(" ").map((k) => `<span class="kbdk">${k}</span>`).join(""));
+spage("Keybinds", "Click a shortcut, then press the new keys. Esc cancels.", `
+${sgrp("App", `
+  ${kb("Search everything", "Ctrl K")}
+  ${kb("Collapse sidebar", "Ctrl B")}
+  ${kb("Open settings", "Ctrl ,")}
+  ${kb("Refresh library", "Ctrl R")}
+  ${kb("Go to Home", "Ctrl 1")}
+  ${kb("Go to Library", "Ctrl 2")}
+  ${kb("Go to Browse", "Ctrl 3")}
+  ${kb("Go to Downloads", "Ctrl 4")}`)}
+${sgrp("Reader", `
+  ${kb("Turn page right", "→")}
+  ${kb("Turn page left", "←")}
+  ${kb("Jump to first page", "Home")}
+  ${kb("Jump to last page", "End")}
+  ${kb("Next chapter", "]", 1)}
+  ${kb("Previous chapter", "[")}
+  ${kb("Switch reading direction", "D")}
+  ${kb("Switch page style", "P")}
+  ${kb("Toggle fullscreen", "F11")}
+  ${kb("Add or remove bookmark", "B")}
+  ${kb("Exit reader", "Esc")}`)}`, { r: `<span class="btn ghost">Reset all</span>` });
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.canvas .glow { opacity: 0.3; height: 420px; }
+
+.head { display: flex; align-items: flex-end; }
+.head .date { font-size: 12px; line-height: 16px; color: var(--ink-3); font-weight: 500; }
+.head h1 { font: 400 30px/38px var(--display); letter-spacing: -0.015em; margin-top: 4px; color: var(--ink-2); }
+.head h1 b { font-weight: 500; color: var(--ink-1); }
+.head h1 em { font-style: italic; color: var(--accent); }
+.head .acts { margin-left: auto; padding-bottom: 9px; }
+
+.g12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 32px; }
+.band { margin-top: 36px; align-items: stretch; }
+.band .cont { grid-column: 1 / 8; display: flex; gap: 26px; align-items: flex-end; }
+.band .habit { grid-column: 8 / 13; display: flex; flex-direction: column; justify-content: space-between; }
+.cont .cover { width: 128px; height: 192px; }
+.cont h2 { font-size: 28px; line-height: 32px; margin-top: 8px; }
+.cont .who { margin-top: 4px; }
+.cont .where { margin-top: 16px; font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.cont .where .line { width: 160px; }
+.cont .btn { margin-top: 18px; }
+
+.nums { display: flex; justify-content: space-between; }
+.num .l { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: -2px; }
+.num b { display: block; white-space: nowrap; font: 600 24px/30px var(--ui); letter-spacing: -0.025em; margin-top: 4px; }
+.num b small { font: 400 12px/16px var(--ui); color: var(--ink-2); letter-spacing: 0; margin-left: 4px; }
+.num b small.up { color: var(--mint); }
+.cal { display: grid; grid-template-columns: 14px repeat(22, 1fr); grid-template-rows: repeat(7, 1fr); row-gap: 5px; align-items: center; justify-items: center; }
+.cal i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+.cal .dl { font-size: 10px; line-height: 10px; color: var(--ink-3); justify-self: start; }
+.cal i.today { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 3.5px var(--accent); }
+.calfoot { display: flex; justify-content: space-between; margin-top: 10px; padding-left: 14px; margin-bottom: -3px; font-size: 11px; line-height: 14px; color: var(--ink-3); }
+.calfoot .scale { display: inline-flex; align-items: center; gap: 4px; }
+.calfoot .scale i { width: 7px; height: 7px; border-radius: 50%; display: block; }
+
+.cols { margin-top: 48px; }
+.cols > :nth-child(1) { grid-column: 1 / 5; }
+.cols > :nth-child(2) { grid-column: 5 / 8; }
+.cols > :nth-child(3) { grid-column: 8 / 13; }
+.h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.h a { margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.items > div { position: relative; display: flex; align-items: center; gap: 14px; height: 52px; }
+.items .tx { flex: 1; min-width: 0; }
+.items .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.items .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; }
+.items .plus { flex: none; font: 600 14px/20px var(--ui); color: var(--accent); }
+.items .left { flex: none; font: 600 14px/20px var(--ui); }
+.items .left small { font: 400 12px/16px var(--ui); color: var(--ink-3); margin-left: 4px; }
+.items .pct { flex: none; font-size: 12px; color: var(--ink-2); }
+.items .line { position: absolute; left: 0; right: 0; bottom: 2px; }
+
+.statusline { margin-top: 44px; display: flex; gap: 22px; font-size: 12px; color: var(--ink-3); }
+.statusline span { display: inline-flex; align-items: center; gap: 7px; }
+.statusline b { font-weight: 500; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const lantern = B.lantern;
+let seed = 7;
+const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+const weeks = Array.from({ length: 22 }, (_, w) => Array.from({ length: 7 }, (_, d) => {
+  if (w === 21 && d > 1) return null;
+  const r = rnd(); const base = w / 22;
+  return r < 0.22 - base * 0.12 ? 0 : Math.round(r * 6 + base * 6);
+}));
+const LV = ["oklch(1 0 0 / 0.07)", "oklch(0.80 0.105 293 / 0.3)", "oklch(0.80 0.105 293 / 0.6)", "var(--accent)"];
+const level = (n) => LV[n === 0 ? 0 : n < 4 ? 1 : n < 8 ? 2 : 3];
+let cal = "";
+for (let d = 0; d < 7; d++) {
+  cal += `<span class="dl">${["M", "", "W", "", "F", "", ""][d]}</span>`;
+  for (let w = 0; w < 22; w++) {
+    const n = weeks[w][d];
+    cal += n === null ? "<span></span>" : `<i class="${w === 21 && d === 1 ? "today" : ""}" style="background:${level(n)}"></i>`;
+  }
+}
+const fresh = [[B.kingdom, 188, 28, "12 min ago"], [B.sword, 61, 17, "1 h ago"], [B.night, 133, 13, "3 h ago"], [B.coral, 80, 2, "Yesterday"]];
+const reading = [[B.orchard, 54, 96], [B.starling, 30, 47], [B.ash, 71, 80], [B.coyote, 9, 22]];
+const dls = [[B.salt, 19, 0.64], [B.starling, 47, 0.2], [B.coral, 80, 0]];
+
+frame({ active: "home", glow: lantern[2], body: `
+  <header class="head">
+    <div>
+      <div class="date">Tuesday, December 2</div>
+      <h1><b>Good evening.</b> <em>41 new chapters</em> arrived across 12 series.</h1>
+    </div>
+    <div class="acts"><span class="link">${ico("refresh")}Check updates</span></div>
+  </header>
+
+  <section class="g12 band">
+    <div class="cont">
+      ${cover(lantern)}
+      <div>
+        <div class="eyebrow">Continue reading</div>
+        <h2 class="wt">${lantern[0]}</h2>
+        <div class="who serif-i">${lantern[1]}</div>
+        <div class="where"><span class="line"><i style="width:62%"></i></span>Chapter 88 of 140</div>
+        <span class="btn primary lg">${ico("play")}Resume</span>
+      </div>
+    </div>
+    <div class="habit">
+      <div class="nums">
+        <div class="num"><div class="l">This week</div><b>47<small>chapters</small></b></div>
+        <div class="num"><div class="l">Reading time</div><b>6h 40m<small class="up">+18%</small></b></div>
+        <div class="num"><div class="l">Streak</div><b>12<small>days</small></b></div>
+      </div>
+      <div><div class="cal">${cal}</div>
+      <div class="calfoot"><span>July</span><span>September</span><span>November</span><span class="scale">Less ${LV.map((c) => `<i style="background:${c}"></i>`).join("")} More</span></div></div>
+    </div>
+  </section>
+
+  <section class="g12 cols">
+    <div>
+      <div class="h"><h3 class="h3">New chapters</h3><a>See all</a></div>
+      <div class="items">${fresh.map(([b, ch, n, when]) => `<div><div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch} · ${when}</div></div><span class="plus">+${n}</span></div>`).join("")}</div>
+    </div>
+    <div>
+      <div class="h"><h3 class="h3">In progress</h3><a>Library</a></div>
+      <div class="items">${reading.map(([b, r, t]) => `<div><div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${r + 1}</div></div><span class="left">${t - r}<small>left</small></span></div>`).join("")}</div>
+    </div>
+    <div>
+      <div class="h"><h3 class="h3">Downloads</h3><a>Queue</a></div>
+      <div class="items">${dls.map(([b, ch, p]) => `<div><div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch}</div></div><span class="pct">${p ? Math.round(p * 100) + "%" : "Queued"}</span>${p ? `<div class="line mint"><i style="width:${p * 100}%"></i></div>` : ""}</div>`).join("")}</div>
+    </div>
+  </section>
+
+  <footer class="statusline">
+    <span><span class="dot" style="background:var(--mint)"></span><b>6 sources</b> ready</span>
+    <span><span class="dot" style="background:var(--mint)"></span><b>AniList</b> synced</span>
+    <span><span class="dot" style="background:var(--amber)"></span><b>2 extensions</b> can update</span>
+    <span style="margin-left:auto"><b>201</b> titles in your library</span>
+  </footer>` });
+</script>
+</body>
+</html>

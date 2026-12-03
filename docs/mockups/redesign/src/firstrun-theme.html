@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run · Theme</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Appearance: the themes are the picture. Six slabs, each a small Library in its own palette.
+   Picking one lifts it and washes the whole screen into that theme from the click point. */
+.th { height: 100%; display: grid; align-content: center; justify-content: center; gap: clamp(28px, 6cqh, 56px); padding-bottom: 2cqh; }
+.th-head .fr-h { margin-top: 8px; }
+/* one short line about the chosen theme; it swaps letter by letter */
+.th-say { height: 23px; margin-top: 12px; font-size: 15px; color: var(--ink-2); white-space: nowrap; }
+.th-say span { display: inline-block; white-space: pre; animation: th-l-in 0.6s calc(var(--k) * 14ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.th-say.out span { animation: th-l-out 0.28s calc(var(--k) * 6ms) ease-in forwards; }
+@keyframes th-l-in { from { opacity: 0; transform: translateY(0.5em); filter: blur(4px); } }
+@keyframes th-l-out { to { opacity: 0; transform: translateY(-0.4em); filter: blur(4px); } }
+.th-row { --w: min(210px, calc((100cqw - 150px - 5 * 22px) / 6), calc((100cqh - 380px) * 0.75)); display: grid; grid-template-columns: repeat(6, var(--w)); gap: 22px; perspective: 1400px; }
+.th-it { display: grid; gap: 14px; justify-items: start; cursor: pointer; animation: th-deal 1.1s calc(0.35s + var(--i) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: 50% 100%; }
+@keyframes th-deal { from { opacity: 0; transform: translateY(70px) rotateX(38deg) scale(0.92); filter: blur(10px); } }
+.slab { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; background: var(--s-bg); color: var(--s-ink);
+  display: flex; flex-direction: column; gap: 9%; padding: 11% 10%;
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.06), 0 30px 50px -30px oklch(0 0 0 / 0.8);
+  transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.7s, filter 0.7s; filter: saturate(0.8) brightness(0.86);
+  -webkit-box-reflect: below 44px linear-gradient(transparent 72%, oklch(1 0 0 / 0.13)); }
+.th-it:hover .slab { transform: translateY(-5px); filter: none; }
+.th-it.sel .slab { transform: translateY(-16px) scale(1.03); filter: none; box-shadow: 0 0 0 2px var(--s-acc), 0 34px 70px -24px var(--s-acc); }
+.slab > .half { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 9%; padding: 11% 10%; background: var(--s-bg); }
+.slab > .half.lt { clip-path: polygon(0 0, 100% 0, 0 100%); }
+.m-top { display: flex; align-items: center; gap: 7%; }
+.m-top i { height: 4px; width: 16%; border-radius: 2px; background: color-mix(in oklch, var(--s-ink) 22%, transparent); }
+.m-top i:first-child { width: 9%; height: auto; aspect-ratio: 1; border-radius: 3px; background: var(--s-acc); }
+.m-hero { display: grid; grid-template-columns: 38% 1fr; gap: 9%; align-items: end; }
+.slab .cover { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 4px; box-shadow: 0 6px 14px -6px oklch(0 0 0 / 0.5); }
+.m-l b { display: block; height: 5px; border-radius: 2px; background: color-mix(in oklch, var(--s-ink) 78%, transparent); width: 92%; }
+.m-l b + b { width: 58%; margin-top: 6px; background: color-mix(in oklch, var(--s-ink) 32%, transparent); }
+.m-l em { display: block; height: 3px; margin-top: 12px; border-radius: 2px; background: linear-gradient(90deg, var(--s-acc) 62%, color-mix(in oklch, var(--s-ink) 14%, transparent) 0); }
+.m-l u { display: block; width: 62%; height: 12px; margin-top: 10px; border-radius: 3px; background: var(--s-acc); }
+.m-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7%; }
+.th-n { font-size: 13px; font-weight: 500; color: var(--ink-3); transition: color 0.5s, transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.th-it.sel .th-n { color: var(--ink-1); transform: translateY(-6px); }
+.th-it:focus-visible { outline: none; } .th-it:focus-visible .slab { box-shadow: 0 0 0 2px var(--ink-1); }
+/* the wash: the new theme opens as a circle from the click point */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: th-wash 0.95s cubic-bezier(0.65, 0, 0.35, 1); }
+@keyframes th-wash { from { clip-path: circle(0 at var(--wx) var(--wy)); } to { clip-path: circle(var(--wr) at var(--wx) var(--wy)); } }
+.fr.theme { color: var(--ink-1); transition: background 0.8s ease, color 0.8s ease; }
+.fr.light .fr-vig { opacity: 0; }
+.fr.light .fr-sky i { mix-blend-mode: multiply; opacity: 0.22; }
+.fr.light .fr-grain { opacity: 0.04; }
+.fr .fr-vig, .fr .fr-sky i { transition: background 0.9s ease, opacity 0.9s ease; }
+@container fr (width < 1180px) or (height < 800px) {
+  .th-row { gap: 16px; --w: min(170px, calc((100cqw - 2 * clamp(32px, 7cqw, 140px) - 5 * 16px) / 6), calc((100cqh - 290px) * 0.75)); }
+  .th-it { gap: 12px; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// tokens per theme: base, ink, accent, deep accent, text on accent, and the three sky lights
+const T = {
+  Nocturne: { bg: "oklch(0.145 0.016 287)", ink: "oklch(0.95 0.012 300)", acc: "oklch(0.80 0.105 293)", deep: "oklch(0.70 0.14 290)", on: "oklch(0.20 0.05 290)", sky: ["oklch(0.45 0.16 292)", "oklch(0.36 0.12 262)", "oklch(0.38 0.12 335)"] },
+  Ink: { bg: "oklch(0.075 0 0)", ink: "oklch(0.94 0 0)", acc: "oklch(0.92 0.02 250)", deep: "oklch(0.78 0.03 250)", on: "oklch(0.16 0.01 250)", sky: ["oklch(0.30 0.02 260)", "oklch(0.22 0.01 260)", "oklch(0.26 0.02 220)"] },
+  Ember: { bg: "oklch(0.16 0.014 45)", ink: "oklch(0.95 0.015 70)", acc: "oklch(0.79 0.13 60)", deep: "oklch(0.69 0.15 50)", on: "oklch(0.22 0.05 50)", sky: ["oklch(0.45 0.13 45)", "oklch(0.35 0.11 20)", "oklch(0.40 0.12 75)"] },
+  Frost: { bg: "oklch(0.16 0.02 245)", ink: "oklch(0.95 0.01 230)", acc: "oklch(0.80 0.10 225)", deep: "oklch(0.70 0.12 230)", on: "oklch(0.20 0.04 235)", sky: ["oklch(0.45 0.12 235)", "oklch(0.36 0.10 265)", "oklch(0.40 0.09 195)"] },
+  Paper: { bg: "oklch(0.94 0.010 85)", ink: "oklch(0.24 0.02 60)", acc: "oklch(0.52 0.15 290)", deep: "oklch(0.45 0.16 290)", on: "oklch(0.98 0.005 85)", light: true, sky: ["oklch(0.80 0.08 80)", "oklch(0.78 0.08 290)", "oklch(0.82 0.06 40)"] },
+  System: { follows: ["Paper", "Nocturne"] },
+};
+const SAY = { Nocturne: "Violet graphite. The default.", Ink: "True black, made for OLED screens.", Ember: "Warm amber, easy on the eyes at night.", Frost: "Cool slate with a blue light.", Paper: "Light and calm, like a printed page.", System: "Follows Windows: Paper by day, Nocturne at night." };
+const all = Object.values(B);
+const mini = (t) => `<span class="m-top"><i></i><i></i><i></i></span>
+  <span class="m-hero">${cover(all[0])}<span class="m-l"><b></b><b></b><em></em><u></u></span></span>
+  <span class="m-row">${all.slice(1, 4).map((b) => cover(b)).join("")}</span>
+  <span class="m-row">${all.slice(4, 7).map((b) => cover(b)).join("")}</span>`;
+const vars = (t) => `--s-bg:${t.bg};--s-ink:${t.ink};--s-acc:${t.acc}`;
+const slab = (k, i) => {
+  const t = T[k];
+  const inner = t.follows ? `<span class="half" style="${vars(T[t.follows[1]])}">${mini()}</span><span class="half lt" style="${vars(T[t.follows[0]])}">${mini()}</span>` : mini();
+  return `<span class="th-it ${k === "Nocturne" ? "sel" : ""}" data-t="${k}" role="radio" tabindex="0" aria-checked="${k === "Nocturne"}" style="--i:${i}">
+    <span class="slab" style="${vars(t.follows ? T.Nocturne : t)}">${inner}</span><span class="th-n">${k}</span></span>`;
+};
+firstRun({
+  step: 0, one: true, cls: "theme",
+  body: `<div class="th">
+    <div class="th-head">
+      <div class="fr-eye in" style="--d:0">Appearance</div>
+      <h1 class="fr-h">${fx("Pick a look.", 0, "fx-focus")}</h1>
+      <p class="th-say in" style="--d:3" aria-live="polite"></p>
+    </div>
+    <div class="th-row" role="radiogroup" aria-label="Theme">${Object.keys(T).map(slab).join("")}</div>
+  </div>`,
+  foot: `<span class="btn ghost" data-go="firstrun" data-dir="back">${ico("back")}Back</span><span class="meta in" style="--d:9">Change it anytime in Settings</span><span class="btn primary" data-go="firstrun-begin">Continue</span>`,
+});
+const fr = document.querySelector(".fr");
+function apply(k) {
+  const t = T[k].follows ? T.Nocturne : T[k];
+  const set = (n, v) => fr.style.setProperty(n, v);
+  const mix = (a) => `color-mix(in oklch, ${t.ink} ${a}%, transparent)`;
+  set("--fr-bg", t.bg); set("--base", t.bg);
+  set("--ink-1", t.ink); set("--ink-2", mix(68)); set("--ink-3", mix(t.light ? 58 : 50)); set("--hover", mix(6));
+  set("--accent", t.acc); set("--accent-deep", t.deep); set("--accent-soft", `color-mix(in oklch, ${t.acc} 14%, transparent)`); set("--on-accent", t.on);
+  set("--fr-a", t.sky[0]); set("--fr-b", t.sky[1]); set("--fr-c", t.sky[2]);
+  fr.classList.toggle("light", !!t.light);
+  document.querySelectorAll(".th-it").forEach((x) => { x.classList.toggle("sel", x.dataset.t === k); x.setAttribute("aria-checked", x.dataset.t === k); });
+}
+const line = document.querySelector(".th-say");
+function tell(k, first) {
+  const put = () => { line.classList.remove("out"); line.innerHTML = [...SAY[k]].map((c, i) => `<span style="--k:${i}">${c}</span>`).join(""); };
+  if (first) return put();
+  line.classList.add("out"); setTimeout(put, 300);
+}
+tell("Nocturne", true);
+// previews can open on another theme
+if (T[window.READER_OPEN]) { apply(window.READER_OPEN); tell(window.READER_OPEN, true); }
+function pick(it, x, y) {
+  if (it.classList.contains("sel")) return;
+  const r = document.documentElement.style;
+  r.setProperty("--wx", x + "px"); r.setProperty("--wy", y + "px");
+  r.setProperty("--wr", Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + "px");
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(() => apply(it.dataset.t));
+  else apply(it.dataset.t);
+  tell(it.dataset.t);
+}
+document.querySelector(".th-row").addEventListener("click", (e) => { const it = e.target.closest(".th-it"); if (it) pick(it, e.clientX, e.clientY); });
+document.querySelector(".th-row").addEventListener("keydown", (e) => {
+  const it = e.target.closest(".th-it"); if (!it) return;
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); const b = it.getBoundingClientRect(); pick(it, b.x + b.width / 2, b.y + b.height / 2); }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Categories</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const cat = ([n, c, tags, hov, def]) => `<div class="li ${hov ? "hov" : ""}">${ico("drag")}<span class="n">${n}</span><span class="m">${c}</span>${def ? `<span class="m acc">Default</span>` : ""}${tags ? `<span class="m">${tags}</span>` : ""}<span class="acts hv"><span class="link">Rename</span>${ico("more")}</span></div>`;
+const add = (ph) => `<div class="li"><span style="width:15px;display:grid;place-items:center;color:var(--ink-3)">${ico("plus")}</span><span class="m" style="font-size:13px">${ph}</span></div>`;
+spage("Categories", "Drag to reorder. The order here is the order of the Library's shelves.", `
+${sgrp("Comics categories", `
+  ${[["Reading", 24, "", 0, 1], ["Plan to read", 51], ["Weekly", 18, "", 1], ["Completed", 67, "Skipped by updates"], ["On hold", 9], ["Rereads", 6, "Hidden from Saved"]].map(cat).join("")}
+  ${add("New category name…")}`, "6")}
+${sgrp("Books categories", `
+  ${[["Reading", 4, "", 0, 1], ["Next up", 11], ["Web novels", 16], ["Finished", 28, "Skipped by updates"]].map(cat).join("")}
+  ${add("New category name…")}`, "4")}`, { wide: true });
+</script>
+</body>
+</html>

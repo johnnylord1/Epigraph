@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Developer</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+spage("Developer", "Tools for debugging. Nothing here changes your library.", `
+${sgrp("Dev tools", `
+  ${srow("Preview idle screen", "", `<span class="btn">Show idle</span>`)}
+  ${srow("Logs", "C:\\Users\\lia\\AppData\\Roaming\\Epigraph\\logs", `<span class="btn">Open logs</span>`)}
+  ${srow("Theme tokens", "Every color and size the current theme sets", `<span class="btn">Inspect</span>`)}
+  ${srow("Build mode", "", `<span class="mono">Debug</span>`)}`)}
+${sgrp("Reset", `
+  ${srow("Reset all settings", "Every setting returns to its default. Your library, files and sources stay.", `<span class="btn danger">Reset all settings</span>`)}`)}`);
+</script>
+</body>
+</html>

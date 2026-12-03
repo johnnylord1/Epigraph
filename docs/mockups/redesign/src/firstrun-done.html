@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run · Ready</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Ready: the titles picked during setup fly in from every side and settle into a fan,
+   light blooms behind them, and one line hands over to the library. */
+.fr-main.one.dn { align-items: center; padding-top: 0; overflow: hidden; }
+.dn-end { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.fan { --cw: min(132px, calc((100cqh - 300px) * 0.34)); position: relative; width: calc(var(--cw) * 5); height: calc(var(--cw) * 2.05); }
+.fan .cover { position: absolute; left: 50%; bottom: calc(var(--cw) * 0.5); width: var(--cw); height: auto; aspect-ratio: 2 / 3; margin-left: calc(var(--cw) / -2); border-radius: 8px;
+  transform-origin: 50% 300%; transform: rotate(var(--r)); z-index: var(--z); box-shadow: 0 30px 60px -20px oklch(0 0 0 / 0.9);
+  animation: dn-land 1.4s calc(0.2s + var(--k) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes dn-land { from { opacity: 0; transform: translate(var(--sx), var(--sy)) rotate(var(--sr)) scale(0.5); filter: blur(10px); } }
+.fan .cover:hover { transform: rotate(var(--r)) translateY(-10px); transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.bloom { position: absolute; left: 50%; top: 62%; width: 180%; aspect-ratio: 1.6; translate: -50% -50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in oklch, var(--accent) 42%, transparent), color-mix(in oklch, var(--accent) 10%, transparent) 50%, transparent);
+  animation: dn-bloom 2s 0.9s cubic-bezier(0.16, 1, 0.3, 1) both, dn-breathe 5s 2.9s ease-in-out infinite alternate; }
+@keyframes dn-bloom { from { opacity: 0; scale: 0.3; } }
+@keyframes dn-breathe { to { opacity: 0.7; scale: 1.06; } }
+.dn-end .fr-h { position: relative; z-index: 20; margin-top: 18px; font-size: clamp(34px, 3.6cqw, 50px); }
+.dn-end .fr-lede { margin-top: 12px; max-width: none; }
+.dn-end .btn { margin-top: 30px; }
+@container fr (width < 1180px) or (height < 800px) {
+  .dn-end .fr-h { margin-top: 10px; font-size: clamp(28px, 3.2cqw, 38px); } .dn-end .btn { margin-top: 22px; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// the three titles added in Library sit in the middle of the fan
+const picks = [B.night, B.coral, B.moth, B.lantern, B.tide, B.orchard, B.ember];
+const fan = picks.map((b, k) => {
+  const o = k - 3, sx = [-700, 520, -360, 0, 380, -620, 680][k], sy = [-420, -460, 420, -620, 380, 260, -120][k];
+  return cover(b).replace('class="cover ', `style="--k:${k};--r:${o * 7}deg;--z:${10 - Math.abs(o)};--sx:${sx}px;--sy:${sy}px;--sr:${(k % 2 ? 1 : -1) * (30 + k * 14)}deg" class="cover `);
+}).join("");
+firstRun({
+  step: 5, cls: "done", one: true, skip: false,
+  body: `<div class="dn-end">
+    <div class="fan"><span class="bloom"></span>${fan}</div>
+    <h1 class="fr-h">${fx("Everything is ready", 8, "fx-focus")}</h1>
+    <p class="fr-lede in" style="--d:13">Three titles are waiting on your shelf.</p>
+    <span class="btn primary lg in" style="--d:16" data-go="library">Open library${ico("fwd")}</span>
+  </div>`,
+});
+document.querySelector(".fr-main").classList.add("dn");
+</script>
+</body>
+</html>

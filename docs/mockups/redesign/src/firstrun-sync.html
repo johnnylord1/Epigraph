@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run · Sync</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Sync: the phone is the picture, the copy is the conversation. Three beats on one screen:
+   find the phone, match the code, watch the library come over. Each beat replaces the last in place. */
+.fr-main.sy { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+.fr-main.sy > .fr-copy { max-width: 500px; }
+
+/* the phone: a glass-and-metal body with a lit screen. It turns with each beat, and the screen
+   wakes with a glare sweep when the beat changes. The wallpaper is the setup sky, so it follows the theme. */
+.fr-vis.ph { perspective: 1600px; position: relative; }
+.fr-vis.ph::before { content: ""; position: absolute; left: 50%; top: 50%; width: calc(var(--ph, 500px) * 1.3); aspect-ratio: 1; translate: -50% -50%; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in oklch, var(--accent) 26%, transparent), transparent); opacity: 0.6; transition: opacity 1.4s, scale 1.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sy[data-ph="code"] .fr-vis.ph::before { opacity: 1; scale: 1.15; }
+.phone { --ph: min(500px, calc(100cqh - 250px)); position: relative; height: var(--ph); aspect-ratio: 0.49; border-radius: calc(var(--ph) * 0.075); padding: calc(var(--ph) * 0.014);
+  background: linear-gradient(150deg, oklch(0.5 0.03 287), oklch(0.24 0.02 287) 38%, oklch(0.3 0.024 287) 70%, oklch(0.46 0.03 287));
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.14), 0 50px 90px -40px oklch(0 0 0 / 0.85);
+  transform: rotateY(var(--ry, 16deg)) rotateX(4deg) translateZ(var(--tz, 0)); transition: transform 1.4s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 1.4s; }
+.sy[data-ph="code"] .phone { --ry: 0deg; --tz: 60px; }
+.sy[data-ph="sync"] .phone { --ry: -12deg; }
+.scr { position: relative; height: 100%; border-radius: calc(var(--ph) * 0.062); background: var(--base); overflow: hidden; font-size: calc(var(--ph) / 44); isolation: isolate; }
+/* wallpaper: the three sky colors, blurred and drifting; brighter while the code shows */
+.wp { position: absolute; inset: -25%; z-index: -1; filter: blur(calc(var(--ph) * 0.05)); opacity: 0.75; transition: opacity 1.2s, transform 1.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.wp i { position: absolute; border-radius: 50%; }
+.wp i:nth-child(1) { width: 70%; height: 45%; left: 20%; top: 8%; background: var(--fr-a, oklch(0.45 0.16 292)); animation: fr-drift1 14s ease-in-out infinite alternate; }
+.wp i:nth-child(2) { width: 60%; height: 40%; left: -5%; top: 50%; background: var(--fr-b, oklch(0.36 0.12 262)); animation: fr-drift2 18s ease-in-out infinite alternate; }
+.wp i:nth-child(3) { width: 50%; height: 35%; left: 45%; top: 62%; background: var(--fr-c, oklch(0.38 0.12 335)); animation: fr-drift3 12s ease-in-out infinite alternate; }
+.sy[data-ph="code"] .wp { opacity: 1; transform: scale(1.15) rotate(-8deg); }
+.sy[data-ph="sync"] .wp { opacity: 0.45; }
+.scr::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 30%, oklch(1 0 0 / 0.16) 45%, transparent 60%); transform: translateX(-110%); }
+.phone.wake .scr::after { animation: sy-glare 1.4s 0.15s cubic-bezier(0.4, 0, 0.2, 1); }
+@keyframes sy-glare { to { transform: translateX(110%); } }
+.scr > div { position: absolute; inset: 0; padding: 3em 1.8em 2.2em; display: flex; flex-direction: column; opacity: 0; transform: translateX(30%); transition: opacity 0.5s, transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.scr > div.on { opacity: 1; transform: none; transition-delay: 0.25s; }
+.scr > div.gone { transform: translateX(-30%); }
+.scr .lb { display: block; font-size: 1.1em; font-weight: 600; }
+.scr .sub { display: block; font-size: 0.9em; color: var(--ink-2); margin-top: 0.4em; }
+.scr .found { display: flex; align-items: center; gap: 0.8em; margin-top: 2.4em; padding: 0.9em 1em; border-radius: 0.7em; background: oklch(1 0 0 / 0.1); backdrop-filter: blur(12px); font-size: 0.95em; font-weight: 500; animation: sy-found 0.8s 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.scr .found svg { width: 1.5em; height: 1.5em; color: var(--accent); }
+@keyframes sy-found { from { opacity: 0; transform: translateY(1em); } }
+/* code screen: who is asking, the code, and the phone's own answer */
+.scr .who { display: flex; align-items: center; gap: 0.7em; animation: sy-found 0.8s 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.scr .who svg { width: 1.6em; height: 1.6em; color: var(--accent); flex: none; }
+.scr .who .sub { margin-top: 0.15em; }
+.scr .mid { margin: auto 0; text-align: center; }
+.scr .big { display: flex; justify-content: center; gap: 0.04em; font-size: 3.3em; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; perspective: 300px; }
+.scr .big .g { width: 0.3em; }
+.scr .mid .sub { margin-top: 1em; animation: sy-found 0.8s 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.scr .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6em; animation: sy-found 0.8s 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.scr .acts span { padding: 0.85em 0; border-radius: 0.7em; text-align: center; font-size: 0.95em; font-weight: 500; background: oklch(1 0 0 / 0.08); backdrop-filter: blur(12px); }
+.scr .acts span.on { background: var(--accent-soft); color: var(--accent); }
+.scr .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9em; margin-top: 1.6em; }
+.scr .grid .cover { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 0.35em; box-shadow: none; }
+.sy[data-ph="sync"] .scr .grid .cover { animation: sy-send 2.6s calc(var(--k) * 0.22s) ease-in-out infinite; }
+@keyframes sy-send { 0%, 100% { filter: none; } 20% { filter: brightness(1.7) saturate(1.2); } }
+/* covers leave the phone for the copy side */
+.beam { position: absolute; left: 50%; top: 40%; width: calc(var(--ph) * 0.12); opacity: 0; pointer-events: none; z-index: 3; }
+.beam .cover { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 4px; box-shadow: 0 10px 24px -8px oklch(0 0 0 / 0.8), 0 0 30px -6px var(--accent); }
+.sy[data-ph="sync"] .beam { animation: sy-beam 2.6s calc(var(--k) * 0.52s) cubic-bezier(0.55, 0, 0.25, 1) infinite; }
+@keyframes sy-beam {
+  0% { opacity: 0; transform: translate(-50%, 30%) scale(0.6); }
+  15% { opacity: 1; transform: translate(-10%, -40%) scale(1); }
+  45% { opacity: 1; }
+  80%, 100% { opacity: 0; transform: translate(calc(var(--ph) * 0.44), calc(var(--ph) * var(--dy))) scale(0.8) rotate(var(--r)); }
+}
+
+/* the copy: one beat at a time, each with its own way in */
+.beat { display: none; }
+.beat.on { display: block; }
+.beat.out { display: block; animation: sy-out 0.42s cubic-bezier(0.5, 0, 0.75, 0) forwards; }
+@keyframes sy-out { to { opacity: 0; transform: translateY(-18px); filter: blur(8px); } }
+.near { margin-top: 30px; }
+.near .fr-row { cursor: pointer; animation: sy-row 0.8s calc(1.2s + var(--k) * 0.5s) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.near .fr-row > svg { width: 20px; height: 20px; color: var(--ink-2); flex: none; }
+.near .fr-row .r svg { width: 16px; height: 16px; color: var(--ink-3); }
+@keyframes sy-row { from { opacity: 0; transform: translateX(24px); filter: blur(6px); } }
+.look { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 13px; color: var(--ink-3); }
+.digits { display: flex; gap: 6px; margin-top: 30px; font: 600 64px/1 var(--ui); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.digits .g { width: 22px; }
+/* both codes flip in on the same beat, then one light wave runs through the phone and the screen at once */
+.digits .d, .scr .big .d { display: inline-block; transform-origin: 50% 100%;
+  animation: sy-digit 0.9s calc(0.45s + var(--k) * 70ms) cubic-bezier(0.16, 1, 0.3, 1) both, sy-scan 3.6s calc(1.9s + var(--k) * 80ms) ease-in-out infinite; }
+@keyframes sy-digit { from { opacity: 0; transform: perspective(500px) rotateX(-90deg) translateY(10px); filter: blur(6px); } }
+@keyframes sy-scan { 0%, 26%, 100% { color: var(--ink-1); text-shadow: none; } 10% { color: var(--accent); text-shadow: 0 0 0.4em color-mix(in oklch, var(--accent) 70%, transparent); } }
+.count { margin-top: 30px; display: flex; align-items: baseline; gap: 12px; }
+.count b { font: 600 64px/1 var(--ui); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.count span { font-size: 15px; color: var(--ink-2); }
+.prog { margin-top: 18px; height: 2px; border-radius: 1px; background: var(--track); overflow: hidden; max-width: 360px; }
+.prog i { display: block; height: 100%; width: var(--p, 0%); background: var(--accent); box-shadow: 0 0 12px var(--accent); transition: width 0.3s linear; }
+.fr-foot > * { animation: sy-foot 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes sy-foot { from { opacity: 0; transform: translateY(6px); } }
+@container fr (width < 1180px) { .fr-main.sy { grid-template-columns: minmax(0, 1fr); } }
+@container fr (width < 1180px) or (height < 800px) {
+  .digits, .count b { font-size: 52px; } .digits, .count, .near { margin-top: 22px; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const all = Object.values(B);
+const CODE = "482 916";
+const digits = [...CODE].map((c, k) => (c === " " ? `<span class="g"></span>` : `<span class="d" style="--k:${k}">${c}</span>`)).join("");
+const BEATS = {
+  find: {
+    copy: `<div class="fr-eye in" style="--d:0">Sync</div>
+      <h1 class="fr-h">${fx("Open Epigraph on your phone", 0, "fx-focus")}</h1>
+      <p class="fr-lede in" style="--d:2">Go to Settings › Sync. Your phone shows up here.</p>
+      <div class="near">
+        ${[["Pixel 8", "Android phone"], ["Galaxy Tab S9", "Android tablet"]].map(([n, m], k) => `<div class="fr-row" data-pick style="--k:${k}">${ico("phone")}<div><div class="t">${n}</div><div class="m">${m}</div></div><span class="r">${ico("chev")}</span></div>`).join("")}
+      </div>
+      <div class="look in" style="--d:6"><span class="pulse"></span>Looking on your network</div>`,
+    foot: `<span class="btn ghost" data-go="firstrun-begin" data-dir="back">${ico("back")}Back</span><span class="sp"></span><span class="link" data-go="firstrun-done">Do this later</span>`,
+  },
+  code: {
+    copy: `<div class="fr-eye in" style="--d:0">Pixel 8</div>
+      <h1 class="fr-h">${fx("Do the codes match?", 0, "fx-glide")}</h1>
+      <div class="digits">${digits}</div>
+      <p class="fr-lede in" style="--d:6">Compare with the code on your phone.</p>`,
+    foot: `<span class="btn ghost" data-beat="find">${ico("back")}Not this one</span><span class="sp"></span><span class="btn primary" data-beat="sync">They match</span>`,
+  },
+  sync: {
+    copy: `<div class="fr-eye in" style="--d:0">Pixel 8</div>
+      <h1 class="fr-h">${fx("Bringing your library over", 0, "fx-drop")}</h1>
+      <div class="count in" style="--d:3"><b id="n">0</b><span>of 342 titles</span></div>
+      <div class="prog in" style="--d:4"><i id="p"></i></div>`,
+    foot: `<span class="sp"></span><span class="link" data-go="firstrun-done">Continue in the background</span>`,
+  },
+};
+firstRun({
+  step: 2, cls: "sync-page",
+  body: `<div class="fr-vis ph"><div class="phone"><div class="scr"><span class="wp"><i></i><i></i><i></i></span>
+      <div data-s="find"><span class="lb">Sync</span><span class="sub">Looking for computers</span>
+        <span class="found">${ico("drive")}Epigraph on this PC</span></div>
+      <div data-s="code"><div class="who">${ico("drive")}<div><span class="lb">Pair with this PC?</span><span class="sub">Epigraph on Windows</span></div></div>
+        <div class="mid"><div class="big">${digits}</div><span class="sub">Same code on both screens</span></div>
+        <div class="acts"><span>Cancel</span><span class="on">Pair</span></div></div>
+      <div data-s="sync"><span class="lb">Sending library</span><span class="sub">342 titles</span>
+        <div class="grid">${all.slice(0, 12).map((b, k) => cover(b).replace('class="cover ', `style="--k:${k}" class="cover `)).join("")}</div></div>
+    </div>
+    ${[0, 1, 2, 3, 4].map((k) => `<span class="beam" style="--k:${k};--dy:${[-0.32, -0.14, 0.02, -0.24, 0.1][k]};--r:${[-8, 5, -3, 9, -6][k]}deg">${cover(all[k * 2 + 1])}</span>`).join("")}
+  </div></div>
+  <div class="fr-copy"></div>`,
+});
+const main = document.querySelector(".fr-main"), copy = document.querySelector(".fr-copy"), foot = document.querySelector(".fr-foot");
+main.classList.add("sy");
+let timer;
+function beat(k, first) {
+  const put = () => {
+    main.dataset.ph = k;
+    copy.innerHTML = `<div class="beat on">${BEATS[k].copy}</div>`;
+    foot.innerHTML = BEATS[k].foot;
+    const ph = document.querySelector(".phone"); ph.classList.remove("wake"); void ph.offsetWidth; ph.classList.add("wake");
+    document.querySelectorAll(".scr > div[data-s]").forEach((s) => { if (s.dataset.s === k) s.innerHTML = s.innerHTML; s.classList.toggle("on", s.dataset.s === k); s.classList.toggle("gone", s.dataset.s !== k && ["find", "code", "sync"].indexOf(s.dataset.s) < ["find", "code", "sync"].indexOf(k)); });
+    clearInterval(timer);
+    if (k === "sync") run();
+  };
+  if (first) return put();
+  copy.firstElementChild.classList.add("out"); foot.style.transition = "opacity 0.3s"; foot.style.opacity = 0;
+  setTimeout(() => { put(); foot.style.opacity = 1; }, 420);
+}
+// the count climbs, then the flow moves on by itself
+function run() {
+  let n = 0;
+  timer = setInterval(() => {
+    n = Math.min(342, n + 7 + Math.round(Math.random() * 6));
+    document.getElementById("n").textContent = n; document.getElementById("p").style.setProperty("--p", (n / 342) * 100 + "%");
+    if (n === 342) { clearInterval(timer); if (!window.READER_OPEN) setTimeout(() => { const a = document.createElement("span"); a.dataset.go = "firstrun-done"; foot.append(a); a.click(); }, 900); }
+  }, 120);
+}
+main.addEventListener("click", (e) => { if (e.target.closest("[data-pick]")) beat("code"); });
+foot.addEventListener("click", (e) => { const b = e.target.closest("[data-beat]"); if (b) beat(b.dataset.beat); });
+// previews can open on a later beat
+beat(BEATS[window.READER_OPEN] ? window.READER_OPEN : "find", true);
+</script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run · Restore backups</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Restore: each backup is read with a scan line, the totals count up, and Restore all turns the review into one long line of progress. */
+.fr-main.bk { align-items: center; }
+.bk-file .fr-ico { background: var(--lift); color: var(--ink-2); font-size: 10px; letter-spacing: 0.02em; }
+.bk-file .r { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.bk-file .r svg { width: 14px; height: 14px; color: var(--mint); stroke-width: 2.4; }
+.bk-file .r .ok { display: inline-flex; align-items: center; gap: 6px; }
+.bk-file { position: relative; overflow: hidden; }
+.bk-file::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; left: -30%; background: linear-gradient(90deg, transparent, oklch(0.8 0.1 293 / 0.14), transparent); animation: read 1.1s calc(0.7s + var(--d) * 0.25s) ease-in-out both; }
+@keyframes read { to { left: 100%; } }
+.add-more { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.add-more svg { width: 14px; height: 14px; }
+.totals { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 16px 32px; margin-top: 8px; }
+.totals div b { display: block; font: 600 28px/1 var(--ui); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.totals div span { display: block; font-size: 12px; color: var(--ink-3); margin-top: 5px; }
+.merge { font-size: 13px; color: var(--ink-2); margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.merge .link { font-size: 13px; }
+.review, .going { transition: opacity 0.5s, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s; }
+.going { position: absolute; left: 0; right: 0; top: 0; opacity: 0; transform: translateY(14px); filter: blur(6px); pointer-events: none; }
+.stage-r { position: relative; }
+.restoring .review { opacity: 0; transform: translateY(-14px); filter: blur(6px); }
+.restoring .going { opacity: 1; transform: none; filter: none; }
+.going .lbl { display: flex; align-items: baseline; font-size: 15px; font-weight: 500; }
+.going .lbl b { margin-left: auto; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: 500; }
+.going .track { height: 3px; border-radius: 2px; background: var(--track); margin-top: 14px; overflow: hidden; }
+.going .track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-deep), var(--accent)); box-shadow: 0 0 12px var(--accent); transition: width 0.25s linear; }
+.going .now { font-size: 12px; color: var(--ink-3); margin-top: 10px; }
+
+.deck { position: relative; width: min(520px, 100%, calc((100cqh - 190px) * 1.04)); aspect-ratio: 1 / 0.95; }
+@container fr (width < 1180px) or (height < 800px) {
+  .totals { gap: 12px 24px; }
+  .totals div b { font-size: 24px; }
+  .merge { margin-top: 10px; font-size: 12.5px; }
+}
+.slab { position: absolute; left: 50%; top: 56%; width: 56%; aspect-ratio: 3 / 2.3; border-radius: 14px; background: linear-gradient(160deg, oklch(0.27 0.03 287), oklch(0.2 0.02 287)); box-shadow: 0 -10px 40px -10px oklch(0 0 0 / 0.7), inset 0 0 0 1px oklch(1 0 0 / 0.09); padding: 22px 24px; overflow: hidden; }
+.slab b { display: block; font: 600 24px/1 var(--ui); letter-spacing: -0.02em; }
+.slab span { display: block; font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+.slab:nth-child(1) { transform: translate(-72%, -96%) rotate(-6deg); }
+.slab:nth-child(2) { transform: translate(-50%, -66%) rotate(3deg); }
+.slab:nth-child(3) { transform: translate(-28%, -34%) rotate(-1deg); background: linear-gradient(160deg, oklch(0.32 0.06 290), oklch(0.22 0.03 287)); }
+.slab:nth-child(3)::after { content: ""; position: absolute; left: 0; right: 0; height: 30%; background: linear-gradient(180deg, transparent, oklch(0.8 0.1 293 / 0.25), transparent); animation: scan 2.4s ease-in-out infinite; }
+@keyframes scan { from { top: -30%; } to { top: 100%; } }
+.stream { position: absolute; left: 58%; top: 40%; width: 0; height: 0; }
+.stream .cover { position: absolute; width: 54px; aspect-ratio: 2 / 3; border-radius: 4px; opacity: 0; animation: fly 3.6s calc(var(--d) * 0.45s) cubic-bezier(0.3, 0, 0.2, 1) infinite; }
+@keyframes fly { 0% { opacity: 0; transform: translate(0, 40px) scale(0.6) rotate(0); } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), -230px) scale(1) rotate(var(--r)); } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const FILES = [["EPB", "epigraph-2026-11-30.epb", "Epigraph", "168 titles · 4 repositories"], ["MIH", "mihon_2026-11-28.tachibk", "Mihon", "214 titles · 2 repositories"], ["LNR", "lnreader-backup.zip", "LNReader", "38 novels"]];
+const files = FILES.map(([a, f, app, n], i) => `<div class="fr-row bk-file in" style="--d:${3 + i}"><span class="fr-ico">${a}</span><div><div class="t">${f}</div><div class="m">${app} · ${n}</div></div><span class="r"><span class="ok">${ico("check")}Read</span><span class="ib sm">${ico("x")}</span></span></div>`).join("");
+const T = [[408, "titles"], [6, "repositories"], [74, "extensions"], [12, "overlaps"]];
+const all = Object.values(B);
+const stream = all.slice(0, 8).map((b, i) => cover(b).replace('class="cover ', `style="--d:${i};--x:${(i % 4) * 46 - 40}px;--r:${(i % 3) * 6 - 6}deg" class="cover `)).join("");
+firstRun({
+  step: 2,
+  body: `<div class="fr-copy">
+      <div class="fr-eye in" style="--d:0">Restore</div>
+      <h1 class="fr-h">${fx("Restore your backups", 0, "fx-glide")}</h1>
+      <p class="fr-lede in" style="--d:1">Epigraph, Mihon, Tachiyomi or LNReader. Nothing changes until you restore.</p>
+      <div class="fr-lb in" style="--d:2">Backups</div>
+      ${files}
+      <span class="link add-more in" style="--d:6">${ico("plus")}Add another backup</span>
+      <div class="stage-r">
+        <div class="review">
+          <div class="fr-lb in" style="--d:7">Review the import</div>
+          <div class="totals in" style="--d:7">${T.map(([n, l]) => `<div><b data-n="${n}">${n}</b><span>${l}</span></div>`).join("")}</div>
+          <div class="merge in" style="--d:8">12 items: keep recent progress and merge categories.<span class="link acc">Change</span></div>
+        </div>
+        <div class="going"><div class="fr-lb">&nbsp;</div><div class="lbl">Restoring your library…<b id="pc">0%</b></div><div class="track"><i id="bar"></i></div><div class="now" id="now">Installing repositories</div></div>
+      </div>
+    </div>
+    <div class="fr-vis"><div class="deck">
+      <div class="slab"><b>.zip</b><span>LNReader · 38 novels</span></div>
+      <div class="slab"><b>.tachibk</b><span>Mihon · 214 titles</span></div>
+      <div class="slab"><b>.epb</b><span>Epigraph · 168 titles</span></div>
+      <div class="stream">${stream}</div>
+    </div></div>`,
+  foot: `<span class="btn ghost" data-go="firstrun-begin" data-dir="back">${ico("back")}Back</span><span class="sp"></span><span class="btn primary" id="restore">Restore all</span><span data-go="firstrun-done" id="next" hidden></span>`,
+});
+document.querySelector(".fr-main").classList.add("bk");
+// totals count up once the rows have been read
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setTimeout(() => document.querySelectorAll(".totals b").forEach((b) => { const n = +b.dataset.n, t0 = performance.now(); const tick = (t) => { const k = Math.min(1, (t - t0) / 1500); b.textContent = Math.round(n * (1 - Math.pow(1 - k, 3))).toLocaleString("en"); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }), 300);
+document.getElementById("restore").addEventListener("click", () => {
+  const main = document.querySelector(".fr-main"); main.classList.add("restoring");
+  const steps = ["Installing repositories", "Installing extensions", "Adding titles", "Merging progress"]; let p = 0;
+  const iv = setInterval(() => { p = Math.min(100, p + 4); document.getElementById("bar").style.width = p + "%"; document.getElementById("pc").textContent = p + "%"; document.getElementById("now").textContent = steps[Math.min(3, Math.floor(p / 25))]; if (p === 100) { clearInterval(iv); setTimeout(() => document.getElementById("next").click(), 400); } }, 90);
+});
+</script>
+</body>
+</html>

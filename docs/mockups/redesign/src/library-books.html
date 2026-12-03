@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library · Books</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.scroll { padding: 36px clamp(28px, 3.4cqw, 56px) 0; }
+.hero { display: flex; gap: 32px; align-items: flex-end; }
+.hero .cover { width: 152px; height: 228px; }
+.hero .info { flex: 1; min-width: 0; padding-bottom: 4px; }
+.hero h1 { font-size: 38px; line-height: 42px; margin-top: 8px; }
+.hero .by { font: italic 400 16px/22px var(--display); color: var(--ink-2); margin-top: 6px; }
+.hero .where { margin-top: 18px; display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--ink-2); }
+.hero .where .line { width: 200px; }
+.actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+.also { width: clamp(240px, 24cqw, 320px); flex: none; align-self: flex-end; }
+.also .eyebrow { margin-bottom: 8px; }
+.mini { display: flex; gap: 12px; align-items: center; height: 62px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; }
+.mini.hov { background: var(--hover); }
+.mini .cover { width: 34px; height: 51px; border-radius: 4px; }
+.mini .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini .m { font-size: 12px; line-height: 16px; color: var(--ink-2); margin-top: 2px; }
+.mini .tx { min-width: 0; flex: 1; }
+.mini .fresh { color: var(--accent); font-weight: 500; }
+@container canvas (width < 900px) { .also { display: none; } }
+
+.libhead { display: flex; align-items: center; gap: 28px; margin-top: 40px; }
+.tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.sortlbl { font-size: 12px; color: var(--ink-2); margin-right: 6px; display: inline-flex; gap: 6px; align-items: center; }
+.sortlbl svg { width: 12px; height: 12px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
+.tile .cw { position: relative; }
+.tile .cover { width: 100%; aspect-ratio: 2 / 3; }
+.tile .pbar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: oklch(0 0 0 / 0.35); }
+.tile .pbar i { display: block; height: 100%; background: var(--accent); }
+.tile.hov .cover { box-shadow: 0 2px 4px oklch(0 0 0 / 0.3), 0 18px 36px -10px oklch(0 0 0 / 0.65); }
+.cap { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: baseline; }
+.cap .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* counts are plain numbers: accent = unread, mint = downloaded */
+.cap .counts { display: inline-flex; gap: 8px; font: 600 12px/16px var(--ui); }
+.cap .un { color: var(--accent); }
+.cap .dl { color: var(--mint); }
+.cap .who { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.cap .who .au { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cap .who .sep { color: var(--ink-3); flex: none; }
+.cap .who .src { color: var(--ink-3); flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.cap .who img { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; flex: none; opacity: 0.9; }
+.tile .quick { position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: oklch(0.15 0.02 290 / 0.7); backdrop-filter: blur(12px); color: white; opacity: 0; }
+.tile.hov .quick { opacity: 1; }
+.tile .quick svg { width: 15px; height: 15px; }
+.tip { position: absolute; z-index: 5; left: 50%; bottom: -30px; transform: translateX(-30%); white-space: nowrap; font-size: 12px; padding: 5px 9px; border-radius: 7px; background: var(--overlay); box-shadow: var(--overlay-shadow); color: var(--ink-2); }
+.cap .counts.pc { color: var(--ink-3); font-weight: 500; }
+.cap .counts.done { color: var(--mint); font-weight: 500; }
+.libhead .fmt { margin-left: -6px; }
+@container canvas (width < 1000px) { .libhead .fmt span:nth-child(4), .libhead .btn.ghost { display: none; } }
+.tip b { font-weight: 600; } .tip .un { color: var(--accent); } .tip .dl { color: var(--mint); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Books: local EPUB and PDF files plus web novels from sources. work, percent read, format or source, unread chapters
+const S = [
+  [B.salt, 41, "EPUB"], [B.heron, 0, "Royal Road", 12], [B.map, 100, "EPUB"], [B.moth, 18, "PDF"],
+  [B.engine, 0, "EPUB"], [B.ember, 64, "Royal Road", 3], [B.coyote, 100, "PDF"], [B.starling, 7, "EPUB"],
+  [B.orchard, 0, "Scribble Hub", 0], [B.coral, 88, "EPUB"], [B.lamp, 0, "PDF"], [B.ash, 32, "Scribble Hub", 5],
+  [B.tide, 0, "EPUB"], [B.kingdom, 56, "EPUB"], [B.veil, 0, "PDF"], [B.sword, 100, "EPUB"], [B.night, 12, "Royal Road", 1], [B.lantern, 0, "EPUB"],
+];
+const cur = B.salt;
+const also = [[B.ember, "Chapter 41", "3 new"], [B.moth, "Page 62 of 340", ""], [B.ash, "Chapter 19", "5 new"]];
+function tile([b, pct, from, un], i) {
+  const prog = pct > 0 && pct < 100 ? `<span class="pbar"><i style="width:${pct}%"></i></span>` : "";
+  const right = un ? `<span class="counts"><span class="un">${un}</span></span>` : pct === 100 ? `<span class="counts done">Read</span>` : pct ? `<span class="counts pc">${pct}%</span>` : "<span></span>";
+  return `<div class="tile ${i === 2 ? "hov" : ""}"><div class="cw">${cover(b)}${prog}<span class="quick">${ico("book")}</span></div>
+    <div class="cap"><div class="t">${esc(b[0])}</div>${right}
+    <div class="who"><span class="au">${b[1]}</span><span class="sep">·</span><span class="src">${from}</span></div></div></div>`;
+}
+frame({ active: "library", glow: cur[2], body: `
+  <section class="hero">
+    ${cover(cur)}
+    <div class="info">
+      <div class="eyebrow">Continue reading</div>
+      <h1 class="wt">${cur[0]}</h1>
+      <div class="by">${cur[1]}</div>
+      <div class="where"><span class="line"><i style="width:41%"></i></span>Chapter 7 of 24 · about 3 h left</div>
+      <div class="actions"><span class="btn primary lg">${ico("play")}Resume</span><span class="btn lg">Details</span><span class="ib">${ico("more")}</span></div>
+    </div>
+    <div class="also">
+      <div class="eyebrow">Also reading</div>
+      ${also.map(([b, at, n], i) => `<div class="mini ${i === 1 ? "hov" : ""}">${cover(b)}<div class="tx"><div class="t">${b[0]}</div><div class="m">${at}${n ? `<span class="fresh">&ensp;${n}</span>` : ""}</div></div></div>`).join("")}
+    </div>
+  </section>
+  <div class="libhead">
+    <div class="kind sm" role="tablist" aria-label="Content type"><span>Comics<b>142</b></span><span class="on">Books<b>59</b></span></div>
+    <div class="filt fmt"><span class="on">All</span><span>EPUB<b>31</b></span><span>PDF<b>12</b></span><span>From sources<b>16</b></span></div>
+    <div class="tools"><span class="btn ghost">${ico("import")}Add files</span><span class="sortlbl">Recently read ${ico("caret")}</span><span class="ib">${ico("filter")}</span>${viewBtn()}</div>
+  </div>
+  <div class="grid">${S.map(tile).join("")}</div>` });
+wireView(window.READER_OPEN === "display");
+</script>
+</body>
+</html>

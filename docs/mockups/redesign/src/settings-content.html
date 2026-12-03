@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Content</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const tag = (t, hov) => `<div class="li ${hov ? "hov" : ""}"><span class="n" style="font-weight:400">${t}</span><span class="acts hv"><span class="ib sm">${ico("x")}</span></span></div>`;
+const src = (n, l, hov) => `<div class="li ${hov ? "hov" : ""}">${flag(l)}<span class="n" style="font-weight:400">${n}</span><span class="acts hv"><span class="link">Remove</span></span></div>`;
+const lang = (n, c, on) => `<div class="li"><span class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</span><span class="n" style="font-weight:400">${n}</span><span class="m" style="margin-left:auto">${c} sources</span></div>`;
+spage("Content", "What sources may show, and in which languages.", `
+${sgrp("Content filters", `
+  ${srow("Show adult content", "", sw(0))}
+  ${srow("Filter by blocked tags", "Hide works with any of these tags in Browse and Discover", sw(1))}
+  ${tag("gore")}${tag("body horror", 1)}${tag("netorare")}
+  <div class="field sm" style="margin-top:8px">${ico("plus")}Add tag substring…</div>`)}
+${sgrp("Source languages", `
+  ${lang("English", 9, 1)}${lang("Portuguese (Brazil)", 4, 1)}${lang("Japanese", 3, 0)}${lang("Spanish", 5, 0)}${lang("Korean", 2, 0)}${lang("French", 2, 0)}`,
+  "", "Sources in other languages stay installed but don’t appear in Browse.")}
+${sgrp("Source rules", `
+  <div class="filt" style="margin:4px 0 6px -10px"><span class="on">Blocked<b>3</b></span><span>Allowed<b>2</b></span></div>
+  ${src("Bato.to", "us")}${src("Manhwa Freak", "kr", 1)}${src("LeerManga", "es")}
+  <div class="field sm" style="margin-top:8px">${ico("search")}Filter sources…</div>`)}`);
+</script>
+</body>
+</html>

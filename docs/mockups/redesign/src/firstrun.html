@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run · Welcome</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Welcome: a tilted wall of covers rises out of the dark, a light sweeps across it, then the mark blooms and the title rises. */
+.welcome .fr-main { place-items: center; text-align: center; padding-top: 0; }
+.persp { position: absolute; inset: 0; z-index: -1; perspective: 1400px; perspective-origin: 50% 30%; pointer-events: none; }
+.wall { position: absolute; inset: -30% -18% -10%; display: grid; grid-template-columns: repeat(9, 1fr); gap: 2.2cqw; transform: rotateX(38deg) rotateZ(-14deg) translateY(-6%); transform-style: preserve-3d; animation: wall-in 2.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes wall-in { from { transform: rotateX(62deg) rotateZ(-14deg) translateY(14%); opacity: 0; } }
+.wall .colm { display: flex; flex-direction: column; gap: 2.2cqw; animation: drift 70s linear infinite alternate; }
+.wall .colm:nth-child(even) { animation-direction: alternate-reverse; margin-top: -9cqw; }
+.wall .cover { width: 100%; aspect-ratio: 2 / 3; opacity: 0.42; animation: cov-in 1.4s calc(var(--d) * 45ms) ease-out both; }
+@keyframes cov-in { from { opacity: 0; transform: translateZ(-120px); } }
+@keyframes drift { to { transform: translateY(-22cqw); } }
+.sweep { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(105deg, transparent 38%, oklch(0.9 0.06 293 / 0.16) 48%, transparent 58%); background-size: 260% 100%; animation: sweep 3.2s 0.9s cubic-bezier(0.5, 0, 0.3, 1) both; mix-blend-mode: screen; }
+@keyframes sweep { from { background-position: 120% 0; } to { background-position: -40% 0; } }
+.hush { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse 42% 48% at 50% 50%, oklch(0.145 0.016 287 / 0.94) 25%, oklch(0.145 0.016 287 / 0.5) 70%, oklch(0.145 0.016 287 / 0.15)); }
+.hello { display: flex; flex-direction: column; align-items: center; }
+.bloom { position: relative; width: 84px; height: 84px; }
+.bloom .mk { position: absolute; inset: 0; display: flex; justify-content: center; animation: mark 1.3s 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+@keyframes mark { from { transform: translateY(16px) scale(0.6); opacity: 0; } }
+/* once it lands, the inner loop parts from the outer strand and a light crosses the ink */
+.bloom .em-open { animation: em-open 0.9s 1.1s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.bloom .em-sheen { animation: em-sheen 1.4s 1.6s ease-in-out both; }
+.bloom .ring { position: absolute; inset: 4px; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; animation: ring 1.8s 0.7s ease-out both; }
+.bloom .ring + .ring { animation-delay: 1s; }
+@keyframes ring { 0% { opacity: 0.6; transform: scale(0.8); } 100% { opacity: 0; transform: scale(2.4); } }
+.hello .fr-h { font-size: clamp(38px, 4cqw, 58px); margin-top: 34px; }
+.welcome .fr-top .mk { visibility: hidden; }
+.hello .fr-lede { margin: 16px auto 0; text-align: center; max-width: 44ch; text-wrap: balance; font-size: 16px; line-height: 25px; }
+.hello .acts { display: flex; flex-direction: column; align-items: center; gap: 18px; margin-top: 38px; }
+.hello .btn.primary { box-shadow: 0 14px 40px -12px var(--accent); }
+.welcome .fr-foot { justify-content: space-between; }
+@container fr (height < 760px) {
+  .bloom { width: 68px; height: 68px; } .bloom .mark { height: 68px; width: auto; }
+  .hello .fr-h { font-size: clamp(32px, 3.6cqw, 46px); margin-top: 22px; }
+  .hello .fr-lede { font-size: 14.5px; line-height: 22px; margin-top: 12px; }
+  .hello .acts { margin-top: 24px; gap: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .wall .colm { animation: none; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const all = Object.values(B);
+const cols = Array.from({ length: 9 }, (_, c) => `<div class="colm">${Array.from({ length: 6 }, (_, r) => cover(all[(c * 5 + r * 3) % all.length]).replace('class="cover ', `style="--d:${c + r * 2}" class="cover `)).join("")}</div>`).join("");
+firstRun({
+  step: -1, cls: "welcome", one: true, skip: false,
+  pre: `<div class="persp"><div class="wall">${cols}</div></div><div class="hush"></div><div class="sweep"></div>`,
+  body: `<div class="hello">
+    <div class="bloom"><span class="ring"></span><span class="ring"></span><span class="mk">${appIcon(84)}</span></div>
+    <h1 class="fr-h">${fx("Welcome to Epigraph", 4, "fx-focus")}</h1>
+    <p class="fr-lede in" style="--d:6">Comics, novels and books from every source you choose, in one quiet library that follows you to your phone.</p>
+    <div class="acts in" style="--d:9"><span class="btn primary lg" data-go="firstrun-theme">Get started${ico("fwd")}</span><span class="link" data-go="firstrun-backup">I have a backup</span></div>
+  </div>`,
+  foot: `<span class="select in" style="--d:12">${ico("globe")}English${ico("caret")}</span><span class="meta in" style="--d:12;margin:0">Version 0.9.0</span>`,
+});
+</script>
+</body>
+</html>

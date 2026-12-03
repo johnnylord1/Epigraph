@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browse · Search</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.big { margin-top: 24px; height: 46px; border-radius: 10px; font-size: 15px; padding: 0 16px; gap: 12px; }
+.big svg { width: 18px; height: 18px; }
+.big .kbd { margin-left: auto; }
+
+.lay { display: grid; grid-template-columns: minmax(0, 1fr) 248px; column-gap: 56px; margin-top: 22px; }
+@container canvas (width < 1100px) { .lay { grid-template-columns: minmax(0, 1fr); } .taste { display: none; } }
+@container canvas (width < 900px) { .picks span.x { display: none; } }
+
+/* the five recommendation sections; "All picks" shows one row of each, a section name shows that section as a grid */
+.picks { margin-bottom: 22px; }
+.rail + .rail { margin-top: 30px; }
+.rh { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.rh .meta { color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rh .nav2 { margin-left: auto; display: flex; gap: 2px; align-self: center; }
+.rh .nav2 .ib { width: 26px; height: 26px; }
+.rh .nav2 .ib svg { width: 15px; height: 15px; }
+.rh .nav2 .ib.l svg { transform: scaleX(-1); }
+/* one row of covers; a wider window adds columns */
+.row { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); grid-auto-rows: 0; grid-template-rows: auto; column-gap: 20px; row-gap: 0; overflow: hidden; }
+.row .cover { width: 100%; aspect-ratio: 2 / 3; }
+.row .t { margin-top: 9px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .m { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .m b { font-weight: 600; color: var(--ink-2); }
+.row .m .up { color: var(--mint); font-weight: 500; }
+
+.taste { position: sticky; top: 0; align-self: start; }
+.taste .h3 { margin-bottom: 16px; }
+.taste .lb { font-size: 12px; color: var(--ink-3); font-weight: 500; margin: 24px 0 8px; }
+.taste .lb.first { margin-top: 0; }
+.gen { display: grid; grid-template-columns: 92px minmax(0, 1fr) 30px; align-items: center; gap: 10px; height: 24px; font-size: 13px; color: var(--ink-2); }
+.gen .line { height: 4px; border-radius: 0 2px 2px 0; background: transparent; }
+.gen .line i { border-radius: 0 2px 2px 0; }
+.gen .p { text-align: right; font-size: 12px; color: var(--ink-3); }
+/* diversity: a slider with a rounded-square thumb */
+.slider { position: relative; height: 16px; margin: 4px 0 6px; }
+.slider::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; background: var(--track); }
+.slider .f { position: absolute; left: 0; top: 6px; height: 4px; border-radius: 2px; background: var(--accent); }
+.slider i { position: absolute; top: 1px; width: 14px; height: 14px; margin-left: -7px; border-radius: 4px; background: var(--ink-1); box-shadow: 0 1px 3px oklch(0 0 0 / 0.4); }
+.sl { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); }
+.sl .on { color: var(--ink-1); font-weight: 500; }
+.taste .opt { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink-1); }
+.taste .opt .sw { margin-left: auto; }
+.taste .note { font-size: 12px; line-height: 17px; color: var(--ink-3); margin-top: 6px; }
+.taste .ins { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.taste .ins + .ins { margin-top: 6px; }
+.taste .link { margin-top: 14px; font-size: 13px; }
+
+/* quick preview: a cover in any rail opens the work over the page; Esc or the scrim closes it */
+.row > div { cursor: default; }
+.qp { left: 50%; top: 50%; translate: -50% -50%; width: min(700px, calc(100% - 64px)); max-height: calc(100% - 64px); overflow: auto; scrollbar-width: none; padding: 24px 26px 18px; animation: qp-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes qp-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+.qp + .scrim, .scrim.qs { animation: qs-in 0.25s ease both; }
+@keyframes qs-in { from { opacity: 0; } }
+.qp .x { position: absolute; top: 12px; right: 12px; }
+.qp-hero { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 24px; align-items: end; }
+.qp-hero .cover { width: 156px; height: 234px; }
+.qp-src { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+.qp-src img.flag { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
+.qp-src .st { color: var(--mint); }
+.qp h2.wt { font-size: 30px; line-height: 34px; margin-top: 8px; text-wrap: balance; }
+.qp .by { font: italic 400 16px/22px var(--display); color: var(--ink-2); margin-top: 4px; }
+.qp .qp-gen { font-size: 12.5px; color: var(--ink-2); margin-top: 12px; }
+.qp-acts { display: flex; align-items: center; gap: 8px; margin-top: 18px; position: relative; }
+.qp-acts .btn.in svg { color: var(--mint); }
+.qp .syn { margin-top: 22px; color: var(--ink-2); line-height: 21px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.qp .syn.open { -webkit-line-clamp: unset; }
+.qp .more { font-size: 12.5px; margin-top: 4px; display: inline-block; }
+.qp-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 20px; margin-top: 22px; }
+.qp-facts .k { font-size: 12px; color: var(--ink-3); } .qp-facts .v { margin-top: 2px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-facts .v .un { color: var(--accent); } .qp-facts .v .dl { color: var(--mint); }
+.qp-foot { display: flex; align-items: center; gap: 8px; margin-top: 22px; }
+.qp-foot .note { margin-right: auto; font-size: 12px; color: var(--ink-3); }
+.fw { position: relative; display: inline-flex; }
+.fmenu { position: absolute; top: 38px; left: -6px; z-index: 40; width: 220px; padding: 6px; animation: pop-in 0.16s ease both; }
+.fmenu .mi { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; }
+.fmenu .mi:hover { background: var(--hover); }
+.fmenu .mi svg { width: 15px; height: 15px; color: var(--ink-2); }
+.fmenu .mi .k { margin-left: auto; font-size: 11px; color: var(--ink-3); }
+.fmenu .mi.acc, .fmenu .mi.acc svg { color: var(--accent); }
+@container win (width < 900px) { .qp-hero { grid-template-columns: 112px minmax(0, 1fr); gap: 18px; } .qp-hero .cover { width: 112px; height: 168px; } .qp h2.wt { font-size: 24px; line-height: 28px; } .qp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Sections match the app's recommendation engine (recommendations.sections.* in messages/en.json).
+const SECTIONS = [
+  ["Strong matches", "Best blend of your taste, tracker scores and availability",
+    [[B.veil, "96"], [B.heron, "94"], [B.map, "93"], [B.moth, "91"], [B.engine, "90"], [B.coyote, "89"], [B.lamp, "88"], [B.ember, "87"], [B.ash, "86"], [B.tide, "85"]],
+    ([b, s]) => `<b>${s}%</b> match`],
+  ["From your library profile", "Similar to titles in your library and tracker history",
+    [[B.night, "The Lantern Keeper"], [B.orchard, "Paper Moth"], [B.sword, "The Lantern Keeper"], [B.coral, "Ninth Tide"], [B.kingdom, "Paper Moth"], [B.starling, "Glass Coyote"], [B.salt, "Ninth Tide"], [B.lantern, "Veil of Lanterns"], [B.ember, "Paper Moth"], [B.heron, "Glass Coyote"]],
+    ([b, s]) => `Like ${esc(s)}`],
+  ["Trending near your taste", "Gaining momentum without drifting from your profile",
+    [[B.ember, "41"], [B.tide, "33"], [B.salt, "29"], [B.lamp, "24"], [B.coral, "21"], [B.map, "18"], [B.veil, "16"], [B.night, "12"], [B.engine, "11"], [B.ash, "9"]],
+    ([b, s]) => `<span class="up">+${s}%</span> readers this week`],
+  ["Fresh in your sources", "New and updated on the sources you installed",
+    [[B.starling, "MangaDex · 2h"], [B.kingdom, "Comick · 5h"], [B.sword, "Asura Scans · 8h"], [B.orchard, "Tapas · 1d"], [B.coyote, "MangaDex · 1d"], [B.moth, "Bato.to · 2d"], [B.night, "Comick · 2d"], [B.heron, "MangaDex · 3d"], [B.tide, "Tapas · 3d"], [B.map, "Comick · 4d"]],
+    ([b, s]) => s],
+  ["Outside your usual reads", "Well-rated picks from genres you rarely open",
+    [[B.coral, "Horror", "8.7"], [B.engine, "Sports", "8.5"], [B.ash, "Sci-fi", "8.4"], [B.salt, "Comedy", "8.4"], [B.lamp, "Romance", "8.3"], [B.starling, "Music", "8.2"], [B.orchard, "Cooking", "8.1"], [B.kingdom, "Isekai", "8.0"], [B.veil, "Action", "8.0"], [B.moth, "Sports", "7.9"]],
+    ([b, g, s]) => `${g}, <b>${s}</b> on AniList`],
+];
+const GEN = [["Mystery", 34], ["Fantasy", 27], ["Slow burn", 18], ["Historical", 12], ["Drama", 9]];
+const rail = ([title, reason, items, m]) => `<section class="rail">
+  <div class="rh"><h3 class="h3">${title}</h3><span class="meta">${reason}</span><span class="nav2"><span class="ib l dim">${ico("chev")}</span><span class="ib">${ico("chev")}</span></span></div>
+  <div class="row">${items.map((it) => `<div>${cover(it[0])}<div class="t">${esc(it[0][0])}</div><div class="m">${m(it)}</div></div>`).join("")}</div>
+</section>`;
+frame({ active: "browse", body: `
+  ${browseHead("Search")}
+  <div class="field big">${ico("search")}Search comics, authors and sources<span class="kbd">Enter searches all 6 sources</span></div>
+  <div class="lay">
+    <div>
+      <div class="filt picks"><span class="on">All picks</span><span>Strong matches</span><span>Library profile</span><span>Trending</span><span>Fresh</span><span class="x">Outside your usual</span></div>
+      ${SECTIONS.map(rail).join("")}
+    </div>
+    <aside class="taste">
+      <h3 class="h3">Taste profile</h3>
+      <div class="lb first">Top genres</div>
+      ${GEN.map(([g, v]) => `<div class="gen"><span>${g}</span><span class="line"><i style="width:${v * 2.6}%"></i></span><span class="p">${v}%</span></div>`).join("")}
+      <div class="lb">Diversity</div>
+      <div class="slider"><span class="f" style="width:38%"></span><i style="left:38%"></i></div>
+      <div class="sl"><span>Focused</span><span class="on">Balanced</span><span>Diverse</span></div>
+      <div class="note">A few divergent picks keep recommendations from looping.</div>
+      <div class="lb">Library</div>
+      <div class="opt">Include library and tracker titles<span class="sw"></span></div>
+      <div class="note">Only titles outside your library and trackers.</div>
+      <div class="lb">Insights</div>
+      <div class="ins">You finish mysteries twice as often as anything else.</div>
+      <div class="ins">12 picks carry AniList or MAL scores.</div>
+      <span class="link acc">View full insights</span>
+    </aside>
+  </div>` });
+
+// ---------- quick preview ----------
+const INFO = { src: "MangaDex", lang: "jp", status: "Ongoing", gen: "Mystery · Fantasy · Slow burn", ch: 86, artist: "Sora Ito", scan: "Lantern Scans", pub: "2019",
+  syn: "Every night the lamplighters of Kessa walk the old canals, and every night one lantern goes out before they reach it. Mina, the youngest of them, starts keeping a ledger of the dark ones and finds the pattern spells a name: her mother's, who drowned there eleven years ago. What begins as a ghost story turns into a slow, careful investigation of the guild that raised her, the families who pay for the light, and what the city chose to forget." };
+let inLib = false;
+function preview(b) {
+  const app = document.querySelector(".app"); app.querySelectorAll(".qp, .scrim.qs").forEach((e) => e.remove()); inLib = false;
+  app.insertAdjacentHTML("beforeend", `<div class="scrim qs"></div><div class="layer qp" role="dialog" aria-label="${esc(b[0])}">
+    <span class="ib x" data-q="close">${ico("x")}</span>
+    <div class="qp-hero">${cover(b)}<div>
+      <div class="qp-src">${flag(INFO.lang)}${INFO.src}<span>·</span><span class="st">${INFO.status}</span></div>
+      <h2 class="wt">${esc(b[0])}</h2><div class="by">${b[1]}</div>
+      <div class="qp-gen">${INFO.gen}</div>
+      <div class="qp-acts"></div>
+    </div></div>
+    <p class="syn">${INFO.syn}</p><span class="link more" data-q="more">Show more</span>
+    <div class="qp-facts"></div>
+    <div class="qp-foot"><span class="note"><span class="link" style="font-size:12px">Link as same series</span></span><span class="btn ghost" data-q="details">Open details${ico("fwd")}</span></div>
+  </div>`);
+  paint();
+}
+function paint() {
+  const q = document.querySelector(".qp");
+  q.querySelector(".qp-acts").innerHTML = inLib
+    ? `<span class="btn primary">${ico("play")}Read chapter 1</span><span class="btn in" data-q="add">${ico("check")}In library</span><span class="fw"><span class="ib" data-q="folder" title="Add to folder">${ico("folder")}</span></span>`
+    : `<span class="btn primary" data-q="add">${ico("plus")}Add to library</span><span class="btn">${ico("play")}Read chapter 1</span><span class="fw"><span class="ib" data-q="folder" title="Add to folder">${ico("folder")}</span></span>`;
+  const f = (k, v) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  q.querySelector(".qp-facts").innerHTML = inLib
+    ? f("Unread", `<span class="un">${INFO.ch}</span> of ${INFO.ch}`) + f("Artist", INFO.artist) + f("Scanlator", INFO.scan) + f("Published", INFO.pub)
+    : f("Chapters", INFO.ch) + f("Artist", INFO.artist) + f("Scanlator", INFO.scan) + f("Published", INFO.pub);
+}
+const closeQp = () => document.querySelectorAll(".qp, .scrim.qs").forEach((e) => e.remove());
+document.addEventListener("click", (e) => {
+  const c = e.target.closest(".row > div"); if (c) { const t = c.querySelector(".t").textContent; preview(Object.values(B).find((b) => b[0] === t)); return; }
+  if (e.target.closest(".scrim.qs")) return closeQp();
+  const a = e.target.closest("[data-q]"); const q = document.querySelector(".qp");
+  if (!a) { if (q && !e.target.closest(".fmenu")) q.querySelector(".fmenu")?.remove(); return; }
+  const k = a.dataset.q;
+  if (k === "close") closeQp();
+  else if (k === "add") { inLib = !inLib; paint(); }
+  else if (k === "more") { const s = q.querySelector(".syn"); s.classList.toggle("open"); a.textContent = s.classList.contains("open") ? "Show less" : "Show more"; }
+  else if (k === "folder") { const m = q.querySelector(".fmenu"); if (m) m.remove(); else q.querySelector(".fw").insertAdjacentHTML("beforeend", `<div class="layer fmenu">${[["Weekly", 18], ["Favorites", 32], ["Read with Sam", 7]].map(([n, c]) => `<div class="mi">${ico("folder")}${n}<span class="k">${c}</span></div>`).join("")}<div class="mi acc">${ico("plus")}New folder</div></div>`); }
+});
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeQp(); });
+if (window.READER_OPEN === "preview") preview(B.veil);
+</script>
+</body>
+</html>

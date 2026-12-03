@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Library</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+spage("Library", "How the Library looks and when it checks for new chapters.", `
+${sgrp("Display", `
+  ${srow("Default layout", "", segc(["Grid", "List"], "Grid"))}
+  ${srow("Density", "", segc(["Compact", "Default", "Comfort"], "Default"))}
+  ${srow("Preferred items per row", "", sel("Auto"))}
+  ${srow("Library start", "What opens first", sel("Continue reading"))}`)}
+${sgrp("Metadata overlays", `
+  ${srow("Show progress", "A thin bar under covers you started", sw(1))}
+  ${srow("Show outlines", "", sw(0))}
+  ${srow("Crop covers", "Fill the cover frame instead of letterboxing", sw(1))}`)}
+${sgrp("Library updates", `
+  ${srow("Automatic library updates", "Last checked 14 minutes ago", sw(1))}
+  ${srow("Update interval", "", sel("Every 12 hours"), "sub")}
+  ${srow("Only update ongoing works", "", sw(1), "sub")}
+  ${srow("Download new novel chapters", "", sw(0), "sub")}`)}
+${sgrp("Books defaults", `
+  ${srow("Default Books type filter", "", sel("All"))}
+  ${srow("Default Books reading status", "", sel("Any"))}`)}
+${sgrp("History", `
+  ${srow("Reading history", "Used by Continue reading and recommendations", sw(1))}
+  ${srow("Clear history", "1,482 entries", `<span class="btn">Clear</span>`)}`)}
+${sgrp("Analyze library", `
+  ${srow("Taste profile", "Rebuild genres and insights from your library and trackers. Last run 2 days ago.", `<span class="btn">Analyze now</span>`)}`)}`);
+</script>
+</body>
+</html>

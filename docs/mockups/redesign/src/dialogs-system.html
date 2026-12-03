@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialogs · Server and restore</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.board { overflow-y: auto; scrollbar-width: none; }
+/* key / value facts */
+.kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; row-gap: 0; margin-top: 14px; }
+.kv > span { min-height: 32px; display: flex; align-items: center; gap: 8px; }
+.kv .k { color: var(--ink-3); font-size: 12.5px; }
+.kv .v { font-weight: 500; font-variant-numeric: tabular-nums; }
+.kv .v .link { font-size: 12.5px; font-weight: 500; margin-left: auto; }
+.kv .v .dot { width: 7px; height: 7px; border-radius: 50%; }
+.kv .v.amber { color: var(--amber); } .kv .v.mint { color: var(--mint); }
+.kv .v .m { font-weight: 400; color: var(--ink-3); }
+/* install steps: done, now, next */
+.steps { margin-top: 16px; }
+.steps > div { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 34px; color: var(--ink-3); }
+.steps > div > svg { width: 15px; height: 15px; }
+.steps .done { color: var(--ink-2); } .steps .done > svg { color: var(--mint); }
+.steps .now { color: var(--ink-1); font-weight: 500; }
+.steps .next i { width: 6px; height: 6px; border-radius: 50%; background: var(--track); justify-self: center; }
+.steps .m { font-size: 12px; color: var(--ink-3); font-weight: 400; }
+.bar { height: 2px; border-radius: 2px; background: var(--track); margin-top: 14px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 62%; background: var(--accent); border-radius: 2px; }
+.dlg .btn.off { opacity: 0.45; }
+.warn { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; color: var(--ink-2); }
+.warn svg { width: 16px; height: 16px; color: var(--rose); flex: none; margin-top: 2px; }
+/* restore: one row per dependency, the decision on the right */
+.dgrp { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 18px 0 2px; display: flex; gap: 8px; }
+.dgrp span { font-weight: 400; }
+.dep { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; min-height: 48px; }
+.dep img, .dep .ic { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; }
+.dep .ic { display: grid; place-items: center; background: var(--hover); color: var(--ink-2); }
+.dep .ic svg { width: 15px; height: 15px; }
+.dep .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dep .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dep .m.rose { color: var(--rose); } .dep .m.amber { color: var(--amber); }
+.dep.off .t, .dep.off img { opacity: 0.5; }
+.dep .select { min-width: 136px; justify-content: space-between; }
+.dep .select.acc { color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// The Suwayomi server dialog (Settings > Sync & server > Details) in two states, the rollback notice,
+// and the restore dialog that installs what a backup depends on.
+const kv = (rows) => `<div class="kv">${rows.map(([k, v, c]) => `<span class="k">${k}</span><span class="v ${c || ""}">${v}</span>`).join("")}</div>`;
+const step = (cls, t, m = "") => `<div class="${cls}">${cls === "done" ? ico("check") : cls === "now" ? `<span class="spin"></span>` : "<i></i>"}<span>${t}</span><span class="m">${m}</span></div>`;
+const dep = (icon, t, m, ctl, cls = "", mc = "") => `<div class="dep ${cls}">${icon}<div style="min-width:0"><div class="t">${t}</div><div class="m ${mc}">${m}</div></div>${ctl}</div>`;
+const ext = (seed) => `<img src="https://picsum.photos/seed/${seed}/64/64" alt="">`;
+const ic = (k) => `<span class="ic">${ico(k)}</span>`;
+const pick = (v, cls = "") => `<span class="select ${cls}">${v}${ico("caret")}</span>`;
+board(`
+  <div class="stack">
+    <div><div class="cap">Suwayomi server · update available · M 480</div>
+      <div class="layer dlg m">
+        <h2>Suwayomi server</h2>
+        <p class="lede">Updates are manual. Epigraph saves a snapshot first and rolls back if the new version fails its health check.</p>
+        ${kv([
+          ["Status", `<span class="dot" style="background:var(--amber)"></span>Update available`, "amber"],
+          ["Installed", `v1.1.1 <span class="m">r1535</span>`],
+          ["Latest", `v1.1.2 <span class="m">r1580</span><span class="link">View changelog</span>`],
+          ["Runtime", `Managed by Epigraph <span class="m">· Java 21</span>`],
+          ["Last checked", `4 minutes ago`],
+        ])}
+        <div class="foot"><span class="note"><span class="link" style="font-size:12px">Check again</span></span><span class="btn ghost">Close</span><span class="btn primary">Download update</span></div>
+      </div></div>
+    <div><div class="cap">Update rolled back · S 400</div>
+      <div class="layer dlg s">
+        <h2>Update rolled back</h2>
+        <div class="warn">${ico("alert")}<span>v1.1.2 didn't pass its health check, so Epigraph restored v1.1.1 from the snapshot. Your library and downloads are untouched.</span></div>
+        <div class="foot"><span class="note"><span class="link" style="font-size:12px">Open log</span></span><span class="btn">Close</span></div>
+      </div></div>
+  </div>
+  <div class="stack">
+    <div><div class="cap">Suwayomi server · installing · M 480</div>
+      <div class="layer dlg m">
+        <h2>Updating Suwayomi to v1.1.2</h2>
+        <p class="lede">Reading keeps working from downloads. Sources come back after the restart.</p>
+        <div class="steps">
+          ${step("done", "Download", "41.8 MB")}
+          ${step("done", "Snapshot of v1.1.1", "Saved")}
+          ${step("now", "Install and restart", "")}
+          ${step("next", "Health check")}
+        </div>
+        <div class="bar"><i></i></div>
+        <div class="foot"><span class="note">About a minute left</span><span class="btn ghost">Hide</span></div>
+      </div></div>
+    <div><div class="cap">Server you run yourself · S 400</div>
+      <div class="layer dlg s">
+        <h2>Suwayomi server</h2>
+        ${kv([["Status", `<span class="dot" style="background:var(--mint)"></span>Connected`, "mint"], ["Address", `192.168.0.12:4567`], ["Version", `v1.1.1 <span class="m">r1535</span>`]])}
+        <p class="lede" style="margin-top:12px">This server isn't managed by Epigraph. Update it where it runs.</p>
+        <div class="foot"><span class="btn">Close</span></div>
+      </div></div>
+  </div>
+  <div><div class="cap">Restore dependencies · L 560</div>
+    <div class="layer dlg l">
+      <h2>Install what this backup uses</h2>
+      <p class="lede">Your backup reads from sources you don't have yet. Choose what to install; works from excluded sources stay in the library, unread.</p>
+      <div class="dgrp">Repositories<span>2</span></div>
+      ${dep(ic("link"), "Keiyoushi", "github.com/keiyoushi/extensions", pick("Add"))}
+      ${dep(ic("link"), "Kohi-den", "github.com/kohi-den/extensions", pick("Add"))}
+      <div class="dgrp">Extensions<span>5</span></div>
+      ${dep(ext("mdex"), "MangaDex", "Keiyoushi · 62 works", pick("Install"))}
+      ${dep(ext("comick2"), "Comick", "Keiyoushi · 18 works", pick("Install"))}
+      ${dep(ext("asura9"), "Asura Scans", "Not in these repositories · 11 works", pick("Asura Scans (Kohi-den)", "acc"), "", "amber")}
+      ${dep(ext("bato3"), "Bato.to", "Removed from every repository · 4 works", pick("Keep original source"), "", "rose")}
+      ${dep(ext("tapas5"), "Tapas", "Kohi-den · 2 works", pick("Exclude"), "off")}
+      <div class="dgrp">Plugins<span>1</span></div>
+      ${dep(ic("puzzle"), "AniList sync", "Epigraph plugins · tracker", pick("Install"))}
+      <div class="foot"><span class="note">7 to install · 1 excluded</span><span class="btn ghost">Cancel</span><span class="btn primary">Restore</span></div>
+    </div></div>
+`);
+</script>
+</body>
+</html>

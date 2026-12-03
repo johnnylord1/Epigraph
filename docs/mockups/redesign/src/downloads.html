@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Downloads</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.top { display: flex; align-items: flex-end; gap: 32px; }
+.top .acts { margin-left: auto; display: flex; align-items: center; gap: 18px; padding-bottom: 4px; }
+.sum { margin-top: 10px; color: var(--ink-2); font-size: 13px; }
+.sum b { color: var(--ink-1); font-weight: 500; }
+.sum .mint { color: var(--mint); }
+.store { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 12px; color: var(--ink-3); }
+.store .line { width: 240px; }
+.sub { display: flex; align-items: center; gap: 24px; margin-top: 28px; }
+.sub .r { margin-left: auto; display: flex; gap: 18px; }
+.sub .r .link { font-size: 12px; }
+
+.grp { display: flex; align-items: center; gap: 14px; margin: 26px 0 6px; }
+.grp .cover { width: 30px; height: 45px; border-radius: 4px; }
+.grp .t { font: 500 17px/22px var(--display); letter-spacing: -0.01em; }
+.grp .m { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
+.grp .r { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.dl { display: grid; grid-template-columns: 18px 44px minmax(0, 1fr) 260px 90px 64px; align-items: center; column-gap: 12px; height: 40px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
+.dl.hov { background: var(--hover); }
+.dl .drag { color: var(--ink-3); opacity: 0; display: grid; }
+.dl .drag svg { width: 14px; height: 14px; }
+.dl.hov .drag { opacity: 1; }
+.dl .no { font-weight: 600; }
+.dl .ti { font-weight: 500; }
+.dl .st { font-size: 12px; color: var(--ink-3); display: flex; align-items: center; gap: 10px; }
+.dl .st .line { flex: 1; }
+.dl .sz { font-size: 12px; color: var(--ink-3); text-align: right; }
+.dl .act { display: flex; justify-content: flex-end; gap: 2px; }
+.dl .act .ib { opacity: 0; }
+.dl.hov .act .ib, .dl.fail .act .ib { opacity: 1; }
+.dl.fail .st { color: var(--rose); }
+.dl.wait .no, .dl.wait .ti { color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const G = [
+  [B.lantern, "MangaDex", [[92, "A Map of Unlit Streets", "run", 48, "1.2 MB/s", "18 / 38 pages"], [93, "Ash in the Lantern Glass", "wait"], [94, "The Bell Beneath the River", "wait", 0, 0, 0, 1]]],
+  [B.kingdom, "MangaDex", [[161, "The Clockmaker's Daughter", "run", 12, "0.9 MB/s", "4 / 31 pages"], [162, "A Room With No Hours", "wait"]]],
+  [B.sword, "Asura Scans", [[45, "Snow on the Scabbard", "fail"], [46, "The Third Oath", "fail"]]],
+];
+const row = ([n, t, s, p, sp, pg, hov]) => `<div class="dl ${s} ${hov ? "hov" : ""}">
+  <span class="drag">${ico("drag")}</span><span class="no">${n}</span><span class="ti trunc">${t}</span>
+  <span class="st">${s === "run" ? `<span class="line mint"><i style="width:${p}%"></i></span>${pg}` : s === "fail" ? `${ico("alert").replace("<svg", '<svg width="14" height="14"')}Source timed out` : "Queued"}</span>
+  <span class="sz">${s === "run" ? sp : ""}</span>
+  <span class="act">${s === "fail" ? `<span class="ib sm">${ico("refresh")}</span>` : s === "run" ? `<span class="ib sm">${ico("pause")}</span>` : `<span class="ib sm">${ico("top")}</span>`}<span class="ib sm">${ico("x")}</span></span>
+</div>`;
+frame({ active: "downloads", body: `
+  <div class="top">
+    <div><h1 class="h1">Downloads</h1>
+    <div class="sum"><b>2.1 MB/s</b> · about 4 minutes left</div></div>
+    <div class="acts"><span class="link">${ico("folder")}Open folder</span><span class="btn">${ico("pause")}Pause all</span></div>
+  </div>
+  <div class="store"><span class="line"><i style="width:38%"></i></span>Epigraph uses 14.2 GB · 37 GB free on D:</div>
+  <div class="sub">
+    <div class="tabs"><span class="on">All<b>7</b></span><span>Active<b>2</b></span><span>Queued<b>3</b></span><span>Failed<b>2</b></span><span>Finished<b>186</b></span></div>
+    <div class="r"><span class="link">${ico("refresh")}Retry failed</span><span class="link">${ico("trash")}Clear finished</span></div>
+  </div>
+  ${G.map(([b, src, items]) => `<div class="grp">${cover(b)}<div><div class="t">${b[0]}</div><div class="m">${src} · ${items.length} chapters</div></div></div>${items.map(row).join("")}`).join("")}` });
+</script>
+</body>
+</html>

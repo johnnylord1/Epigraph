@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · General</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+spage("General", "Startup, background work, Discord and profiles.", `
+${sgrp("Startup", `
+  ${srow("App language", "", sel("English"))}
+  ${srow("Launch into library", "Open the Library instead of Home", sw(1))}
+  ${srow("Close to background", "Downloads and sync keep running after the window closes", sw(1))}
+  ${srow("Auto-start local server", "Needed by sources that run through the local server", sw(1))}
+  ${srow("Standby after idle", "Pause the local server when nothing uses it", sw(1))}
+  ${srow("Idle timeout", "", sel("15 minutes"), "sub")}`)}
+${sgrp("Notifications", `
+  ${srow("Library update notifications", "New chapters in works you follow", sw(1))}
+  ${srow("Extension update notifications", "", sw(1))}`)}
+${sgrp("Discord Rich Presence", `
+  ${srow("Show reading activity", "Show reading activity when supported", sw(1))}
+  ${srow("Private mode", "Only show Reading in Epigraph", sw(0))}
+  ${srow("Show title", "", sw(1), "sub")}
+  ${srow("Show cover", "Use public HTTPS covers when available", sw(1), "sub")}
+  ${srow("Show progress", "", sw(0), "sub")}`)}
+${sgrp("Profiles", `
+  ${srow("Active profile", "Each profile keeps its own library, sources and settings", sel("Default"))}
+  ${srow("Create profile", "", `<span class="btn">${ico("plus")}New profile</span>`)}
+  ${srow("Reset this profile", "Clears its workspace data. Files on disk stay.", `<span class="link bad">Reset…</span>`)}`)}
+${sgrp("Initial setup", `
+  ${srow("Redo setup", "Walk through sources, trackers, sync and backup again", `<span class="btn">Redo setup</span>`)}`)}`);
+</script>
+</body>
+</html>

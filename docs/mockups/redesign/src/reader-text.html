@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reader · Text</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Novels and EPUBs. The text column is the page; controls float at the edges and fade while reading.
+   Reading text follows the reader's font setting (serif by default); the controls stay in the UI face. */
+.rd { position: absolute; inset: 0; background: oklch(0.165 0.012 287); overflow: hidden; }
+.text { position: absolute; inset: 0; overflow: hidden; padding: 92px 24px 0; }
+.col { max-width: 620px; margin: 0 auto; font: 400 18px/31px var(--display); color: oklch(0.93 0.012 300 / 0.9); letter-spacing: 0.002em; }
+.col .eyebrow { font-family: var(--ui); }
+.col h1 { font: 500 30px/36px var(--display); letter-spacing: -0.015em; color: var(--ink-1); margin: 8px 0 30px; }
+.col p { text-indent: 1.6em; } .col p.first { text-indent: 0; }
+.col p + p { margin-top: 2px; }
+/* the sentence being read aloud */
+.col mark { background: var(--accent-soft); color: var(--ink-1); border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 1px 2px; margin: 0 -2px; }
+
+.top { position: absolute; inset: 0 0 auto 0; height: 84px; padding: 7px 0 0 12px; display: flex; align-items: flex-start; gap: 10px;
+  background: linear-gradient(oklch(0.165 0.012 287), oklch(0.165 0.012 287 / 0.85) 50%, transparent); }
+.top .ib { color: var(--ink-1); }
+.top .ttl { display: flex; align-items: baseline; gap: 10px; padding-top: 5px; min-width: 0; }
+.top .ttl .w { font: 500 16px/20px var(--display); letter-spacing: -0.01em; white-space: nowrap; }
+.top .ttl .c { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .r { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.top .caption { margin-left: 8px; margin-top: -7px; }
+
+/* floating inspectors sit cleanly at the right edge, out of the text column's way */
+.rd > .layer.open { position: absolute; top: 52px; z-index: 3; }
+.top .ib.on { background: oklch(1 0 0 / 0.12); }
+
+/* read aloud: a small player at the bottom while TTS runs */
+.tts { left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 6px; }
+.tts .ib { color: var(--ink-1); }
+.tts .ib.pl { background: var(--accent); color: var(--on-accent); }
+.tts .ib.pl svg { width: 15px; height: 15px; }
+.tts .st { padding: 0 14px 0 10px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.tts .st b { color: var(--ink-1); font-weight: 500; }
+.tts .select { height: 28px; background: transparent; color: var(--ink-2); }
+
+.prog { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; align-items: center; gap: 14px; padding: 0 20px; font-size: 12px; color: var(--ink-3); }
+.prog .line { flex: 1; }
+.prog b { color: var(--ink-2); font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const w = B.salt;
+const P = [
+  "The receiver had been warm for an hour before Lia noticed the station. It sat between two numbers that should not have held anything, a narrow band she had swept a hundred times while testing valves for the harbour master.",
+  "At first it was only weather: wind over an open microphone, the slap of water on a hull. Then a woman cleared her throat, close enough that Lia leaned back from the speaker. <mark>“This is Station Nine, on the evening tide, with the names for Thursday.”</mark>",
+  "She reached for the dial and stopped. Nobody had broadcast from the island since the cable came, and Station Nine had been a ruin on the north cliff for longer than she had been alive. The voice read four names slowly, the way you read to someone writing them down.",
+  "The third was the ferryman’s. The fourth was hers.",
+  "Outside, the gulls had gone quiet. Lia turned the volume down until the voice was a thread, then wrote the names on the back of a repair ticket, because her hands needed something to do and because she already knew she would want to check them against the ferry manifest in the morning.",
+];
+document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd">
+  <div class="text"><div class="col">
+    <div class="eyebrow">Chapter 7</div>
+    <h1>Salt in the Receiver</h1>
+    ${P.map((t, i) => `<p class="${i ? "" : "first"}">${t}</p>`).join("")}
+  </div></div>
+  <div class="top">
+    <span class="ib">${ico("back")}</span>
+    <div class="ttl"><span class="w">${w[0]}</span><span class="c">Chapter 7 · Salt in the Receiver</span></div>
+    <div class="r">
+      <span class="ib" data-p="chapters">${ico("list")}</span><span class="ib" data-p="text">${ico("type")}</span><span class="ib" data-p="aloud">${ico("speaker")}</span><span class="ib" data-p="more">${ico("more")}</span>
+      <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
+    </div>
+  </div>
+  ${READER_PANELS.text.replace('class="layer ', 'class="layer open ')}
+  <div class="layer tts">
+    <span class="ib sm">${ico("prev")}</span><span class="ib pl">${ico("pause")}</span><span class="ib sm">${ico("next")}</span>
+    <span class="st"><b>Reading aloud</b> · sentence 6 of 41</span>
+    <span class="select">1.2×${ico("caret")}</span><span class="ib sm">${ico("sliders")}</span>
+    <span class="ib sm">${ico("x")}</span>
+  </div>
+  <div class="prog"><span><b>41%</b></span><span class="line"><i style="width:41%"></i></span><span>12 min left in chapter</span></div>
+</div></div></div>`;
+wireReaderPanels("text");
+</script>
+</body>
+</html>

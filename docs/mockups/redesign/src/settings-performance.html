@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Performance</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+spage("Performance", "Trade smoothness for battery and memory.", `
+${sgrp("Mode", `
+  ${srow("Performance mode", "Eco lowers prefetching and animation", segc(["Eco", "Balanced", "Fast"], "Balanced"))}
+  ${srow("Animations", "Following the system setting", segc(["System", "On", "Reduced"], "System"))}`)}
+${sgrp("Rendering", `
+  ${srow("GPU acceleration", "Restart to apply", sw(1))}
+  ${srow("Render limit", "Pages kept decoded in memory", sel("Auto"))}
+  ${srow("Animated splash cards", "", sw(1))}
+  ${srow("Compact sidebar", "", sw(0))}`)}
+${sgrp("Session cache", `
+  ${srow("Cache entries", "", `<span class="mono">1,284</span>`)}
+  ${srow("Oldest entry", "", `<span class="mono">3 days ago</span>`)}
+  ${srow("Newest entry", "", `<span class="mono">just now</span>`)}
+  ${srow("", "", `<span class="link">Refresh metrics</span><span class="btn">Clear</span>`)}`, "182 MB")}`);
+</script>
+</body>
+</html>

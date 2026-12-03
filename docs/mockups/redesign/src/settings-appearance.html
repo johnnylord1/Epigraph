@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings appearance</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.scroll { padding: 32px clamp(28px, 3.4cqw, 56px) 0; }
+.head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.sub { color: var(--ink-2); }
+/* groups fill the width: two columns on laptop screens, four on wide monitors */
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 8px clamp(40px, 4cqw, 72px); align-items: start; margin-top: 10px; }
+.grp { break-inside: avoid; padding-top: 22px; }
+.grp .h3 { margin-bottom: 2px; }
+.set { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 24px; min-height: 50px; padding: 7px 0; }
+.set .l { font-weight: 500; }
+.set .d { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; }
+.set .c { display: flex; align-items: center; gap: 10px; }
+
+.themes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+@container canvas (width < 900px) { .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.th .pv { aspect-ratio: 16 / 10; border-radius: 9px; position: relative; overflow: hidden; background: var(--b); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.06); }
+.th .pv .sb { position: absolute; inset: 0 auto 0 0; width: 28%; background: var(--s); }
+.th .pv .ln { position: absolute; left: 36%; height: 5px; border-radius: 3px; background: var(--i); opacity: 0.5; }
+.th .pv .ac { position: absolute; left: 36%; bottom: 14%; width: 34%; height: 12%; border-radius: 4px; background: var(--a); }
+.th .pv .dt { position: absolute; left: 7%; height: 4px; width: 14%; border-radius: 2px; background: var(--i); opacity: 0.35; }
+.th.on .pv { box-shadow: 0 0 0 2px var(--accent); }
+.th .n { margin-top: 8px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.th .n svg { width: 14px; height: 14px; color: var(--accent); }
+.th .d { font-size: 12px; color: var(--ink-3); }
+.accents { display: flex; gap: 8px; }
+.accents i { width: 20px; height: 20px; border-radius: 6px; background: oklch(0.80 0.105 var(--h)); }
+.accents i.on { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--ink-2); }
+.slider { width: 140px; height: 2px; border-radius: 2px; background: var(--track); position: relative; }
+.slider i { position: absolute; left: 0; top: 0; bottom: 0; width: 45%; background: var(--accent); border-radius: 2px; }
+.slider b { position: absolute; left: 45%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 4px; background: var(--ink-1); }
+.val { font-size: 12px; color: var(--ink-2); width: 34px; text-align: right; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const TH = [
+  ["Nocturne", "Violet graphite", "oklch(0.185 0.016 287)", "oklch(0.145 0.016 287)", "oklch(0.95 0.012 300)", "oklch(0.80 0.105 293)", 1],
+  ["Ink", "Neutral black", "oklch(0.17 0 0)", "oklch(0.13 0 0)", "oklch(0.95 0 0)", "oklch(0.85 0.02 250)"],
+  ["Ember", "Warm dark", "oklch(0.19 0.015 50)", "oklch(0.15 0.015 50)", "oklch(0.94 0.02 70)", "oklch(0.78 0.11 55)"],
+  ["Paper", "Warm light", "oklch(0.97 0.01 85)", "oklch(0.93 0.015 85)", "oklch(0.25 0.02 60)", "oklch(0.55 0.12 45)"],
+  ["Frost", "Cool light", "oklch(0.98 0.005 260)", "oklch(0.94 0.01 260)", "oklch(0.25 0.02 260)", "oklch(0.55 0.14 265)"],
+  ["System", "Follows Windows", "linear-gradient(90deg, oklch(0.97 0.005 260) 50%, oklch(0.18 0.01 260) 50%)", "oklch(0.5 0.01 260 / 0.3)", "oklch(0.6 0.01 260)", "oklch(0.65 0.12 250)"],
+];
+const set = (l, d, c) => `<div class="set"><div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div class="c">${c}</div></div>`;
+const grp = (t, rows) => `<section class="grp"><h3 class="h3">${t}</h3>${rows}</section>`;
+frame({ active: "settings", setting: "Appearance", body: `
+  <div class="head"><h1 class="h1">Appearance</h1><span class="sub">How Epigraph looks on this computer.</span></div>
+  <div class="themes">${TH.map(([n, d, b, s, i, a, on]) => `<div class="th ${on ? "on" : ""}" style="--b:${b};--s:${s};--i:${i};--a:${a}"><div class="pv"><span class="sb"></span><span class="dt" style="top:16%"></span><span class="dt" style="top:28%"></span><span class="dt" style="top:40%"></span><span class="ln" style="top:16%;width:44%"></span><span class="ln" style="top:30%;width:30%"></span><span class="ac"></span></div><div class="n">${n}${on ? ico("check") : ""}</div><div class="d">${d}</div></div>`).join("")}</div>
+  <div class="groups">
+    ${grp("Color", set("Accent", "", `<div class="accents">${[293, 250, 200, 160, 75, 25, 0].map((h, i) => `<i class="${i === 0 ? "on" : ""}" style="--h:${h}"></i>`).join("")}</div>`)
+      + set("Window material", "Mica lets the desktop tint the sidebar.", `<div class="seg"><span class="on">Mica</span><span>Acrylic</span><span>Solid</span></div>`)
+      + set("Custom theme", "Edit every color and save it.", `<span class="btn">Theme editor</span>`))}
+    ${grp("Text", set("Interface size", "", `<span class="slider"><i></i><b></b></span><span class="val">100%</span>`)
+      + set("Title font", "Used for work titles and authors.", `<span class="select">Newsreader ${ico("caret")}</span>`)
+      + set("Sync appearance", "Use the same theme on Pixel 8.", `<span class="sw on"></span>`))}
+    ${grp("Library", set("Cover size", "", `<div class="seg"><span>Small</span><span class="on">Medium</span><span>Large</span></div>`)
+      + set("Reading progress on covers", "", `<span class="sw on"></span>`)
+      + set("Unread and downloaded counts", "", `<span class="sw on"></span>`))}
+    ${grp("Motion", set("Reduce motion", "Turn off page transitions.", `<span class="sw"></span>`)
+      + set("Cover glow", "Tint the page with the cover colors.", `<span class="sw on"></span>`)
+      + set("Blur behind dialogs", "", `<span class="sw on"></span>`))}
+  </div>` });
+</script>
+</body>
+</html>

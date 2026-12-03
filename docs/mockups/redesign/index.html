@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redesign mockups</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+body { background: oklch(0.12 0.01 287); color: oklch(0.95 0.012 300); font: 400 13px/18px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 32px 16px 64px; }
+main { max-width: 1440px; margin: 0 auto; }
+header { display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+h1 { font: 600 24px/30px "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+p { color: oklch(0.95 0.012 300 / 0.58); margin-top: 6px; }
+.sizes { margin-left: auto; display: flex; gap: 18px; }
+.sizes button { all: unset; cursor: pointer; padding: 4px 0; font-weight: 600; color: oklch(0.95 0.012 300 / 0.5); border-bottom: 2px solid transparent; }
+.sizes button.on { color: inherit; border-color: oklch(0.78 0.11 293); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 32px 28px; margin-top: 28px; }
+a { color: inherit; text-decoration: none; display: block; }
+.frame { border-radius: 8px; overflow: hidden; position: relative; background: oklch(0.145 0.016 287); }
+.frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.t { margin-top: 10px; font-weight: 600; }
+.s { font-size: 12px; color: oklch(0.95 0.012 300 / 0.58); }
+.s.ok { color: oklch(0.80 0.09 160); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Redesign mockups</h1>
+      <p>One chosen mockup per screen. Thumbnails render at the selected window size. Open a page to see it fill your browser window, then resize the window.</p>
+    </div>
+    <div class="sizes" id="sz"></div>
+  </header>
+  <div class="grid" id="g"></div>
+</main>
+<script>
+const P = [
+  ["home", "Home", "Approved"], ["library", "Library", "Awaiting feedback"], ["library-rail", "Sidebar collapsed (Ctrl B)", "Awaiting feedback"], ["series", "Work detail · full screen", "Awaiting feedback"],
+  ["reader", "Reader · full screen", "Awaiting feedback"], ["browse", "Browse · Search (for you)", "Awaiting feedback"], ["browse-search", "Browse · Search results", "Awaiting feedback"],
+  ["browse-discover", "Browse · Discover", "Awaiting feedback"], ["browse-sources", "Browse · Sources (extensions)", "Awaiting feedback"], ["downloads", "Downloads", "Awaiting feedback"], ["settings-appearance", "Settings · Appearance", "Awaiting feedback"],
+  ["settings-storage", "Settings · Storage", "Awaiting feedback"], ["palette", "Command palette", "Awaiting feedback"], ["migrate", "Migrate dialog", "Awaiting feedback"],
+  ["dialogs", "Dialogs", "Awaiting feedback"], ["menus-toasts", "Menus, Activity and toasts", "Awaiting feedback"],
+  ["library-books", "Library · Books", "Awaiting feedback"],
+  ["book", "Book detail · full screen", "Awaiting feedback"],
+  ["reader-text", "Novel reader · typography and TTS", "Awaiting feedback"],
+  ["reader-options", "Reader · Options open", "Awaiting feedback"],
+  ["reader-panels", "Reader panels · Comics", "Awaiting feedback"],
+  ["reader-panels-text", "Reader panels · Novels and books", "Awaiting feedback"],
+  ["palette-results", "Command palette · results", "Awaiting feedback"],
+  ["taste", "Taste insights", "Awaiting feedback"],
+  ["dialogs-more", "More dialogs", "Awaiting feedback"],
+  ["migrate-results", "Migrate · results", "Awaiting feedback"],
+  ["settings-general", "Settings · General", "Awaiting feedback"],
+  ["settings-keybinds", "Settings · Keybinds", "Awaiting feedback"],
+  ["settings-reader", "Settings · Reader", "Awaiting feedback"],
+  ["settings-library", "Settings · Library", "Awaiting feedback"],
+  ["settings-categories", "Settings · Categories", "Awaiting feedback"],
+  ["settings-content", "Settings · Content", "Awaiting feedback"],
+  ["settings-tracking", "Settings · Tracking", "Awaiting feedback"],
+  ["settings-sync", "Settings · Sync", "Awaiting feedback"],
+  ["settings-performance", "Settings · Performance", "Awaiting feedback"],
+  ["settings-security", "Settings · Security", "Awaiting feedback"],
+  ["settings-about", "Settings · About", "Awaiting feedback"],
+  ["settings-developer", "Settings · Developer", "Awaiting feedback"],
+  ["firstrun-flow", "First run · whole flow (click through)", "Awaiting feedback"],
+  ["firstrun", "First run · Welcome", "Awaiting feedback"],
+  ["firstrun-theme", "First run · Theme", "Awaiting feedback"],
+  ["firstrun-begin", "First run · Your data", "Awaiting feedback"],
+  ["firstrun-sources", "First run · Sources", "Awaiting feedback"],
+  ["firstrun-trackers", "First run · Trackers", "Awaiting feedback"],
+  ["firstrun-discover", "First run · Add titles", "Awaiting feedback"],
+  ["firstrun-sync", "First run · Sync", "Awaiting feedback"],
+  ["firstrun-backup", "First run · Restore backups", "Awaiting feedback"],
+  ["firstrun-done", "First run · Ready", "Awaiting feedback"],
+  ["states", "Empty, error and loading states", "Awaiting feedback"],
+  ["controls", "Controls · states", "Awaiting feedback"],
+];
+const SIZES = [[1024, 640], [1280, 800], [1440, 900], [1920, 1080]];
+let size = SIZES[1];
+const g = document.getElementById("g"), sz = document.getElementById("sz");
+g.innerHTML = P.map(([f, t, s]) => `<a href="${f}.html"><div class="frame"><iframe src="${f}.html" tabindex="-1"></iframe></div><div class="t">${t}</div><div class="s ${s === "Approved" ? "ok" : ""}">${s}</div></a>`).join("");
+const fit = () => document.querySelectorAll(".frame").forEach((el) => {
+  const [w, h] = size, f = el.querySelector("iframe");
+  el.style.aspectRatio = `${w} / ${h}`;
+  f.style.width = `${w}px`; f.style.height = `${h}px`;
+  f.style.transform = `scale(${el.clientWidth / w})`;
+});
+const tabs = () => { sz.innerHTML = SIZES.map(([w, h]) => `<button class="${w === size[0] ? "on" : ""}" data-w="${w}">${w} × ${h}</button>`).join(""); };
+sz.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; size = SIZES.find(([w]) => w === +b.dataset.w); tabs(); fit(); });
+tabs(); new ResizeObserver(fit).observe(g); fit();
+</script>
+</body>
+</html>

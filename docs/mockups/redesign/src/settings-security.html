@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Security</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+spage("Security", "Locking the app, the local server, and how sources are reached.", `
+${sgrp("PIN lock", `
+  ${srow("Require PIN on launch", "", sw(1))}
+  ${srow("PIN", "Set 12 days ago", `<span class="btn">Edit</span>`)}`)}
+${sgrp("Server authentication", `
+  ${srow("Enable server authentication", "Ask for a username and password on the local server", sw(0))}
+  ${srow("Username", "", `<span class="field sm" style="width:180px">admin</span>`, "off sub")}`)}
+${sgrp("FlareSolverr", `
+  ${srow("Enable FlareSolverr", "Solves browser checks for protected sources", sw(1))}
+  ${srow("Instance", `<span class="ok">Running</span> · v3.3.21`, segc(["Local", "Docker", "Custom"], "Local"), "sub")}
+  ${srow("Start on app launch", "", sw(1), "sub")}
+  ${srow("Timeout", "", sel("60 s"), "sub")}
+  ${srow("Use response as fallback", "", sw(0), "sub")}`)}
+${sgrp("Proxy", `
+  ${srow("Enable SOCKS proxy", "", sw(0))}
+  ${srow("Host and port", "", `<span class="field sm" style="width:150px">127.0.0.1</span><span class="field sm" style="width:72px">1080</span>`, "off sub")}
+  ${srow("Image proxy", "Load covers through the local server", sw(1))}`)}`);
+</script>
+</body>
+</html>

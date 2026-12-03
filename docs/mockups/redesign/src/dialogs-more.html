@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialogs · Library and sources</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.opt { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.opt .sw { margin-left: auto; }
+.lbl { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 18px 0 6px; display: flex; }
+.lbl span { margin-left: auto; font-weight: 400; }
+.src { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; min-height: 46px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
+.src.on { background: var(--accent-soft); }
+.src .t { font-weight: 500; } .src .m { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
+.radio { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.radio.on { box-shadow: inset 0 0 0 5px var(--accent); }
+.file { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.file .field { flex: 1; }
+.cat { display: flex; align-items: center; gap: 12px; height: 34px; }
+.cat .n { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.ext { display: flex; align-items: center; gap: 12px; }
+.ext img { width: 32px; height: 32px; border-radius: 8px; }
+.ext .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.set { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; align-items: center; min-height: 46px; }
+.set .d { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 1px; }
+.set .l { font-weight: 500; }
+.prev { display: flex; gap: 14px; align-items: center; margin-top: 14px; }
+.prev .cover { width: 44px; height: 66px; }
+.prev .t { font: 500 15px/20px var(--display); } .prev .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const radio = (on, t, m, r = "") => `<div class="src ${on ? "on" : ""}"><span class="radio ${on ? "on" : ""}"></span><div><div class="t">${t}</div><div class="m">${m}</div></div><span class="m">${r}</span></div>`;
+const chk = (on, t, n) => `<div class="cat"><i class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</i>${t}<span class="n">${n}</span></div>`;
+const set = (l, d, c) => `<div class="set"><div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div>${c}</div></div>`;
+board(`
+  <div class="stack"><div><div class="cap">Import library · M 480</div>
+    <div class="layer dlg m">
+      <h2>Import a library</h2>
+      <p class="lede">Works, progress and categories are added to what you have. Nothing is replaced.</p>
+      <div class="lbl">From</div>
+      ${radio(1, "Epigraph backup", ".epb from Epigraph on desktop or Android", "")}
+      ${radio(0, "Mihon or Tachiyomi backup", ".tachibk or .proto.gz", "")}
+      ${radio(0, "A folder of files", "EPUB, PDF, CBZ and images", "")}
+      <div class="file"><span class="field"><span class="v">epigraph-2026-11-30.epb</span></span><span class="btn">Choose file</span></div>
+      <div class="foot"><span class="note">214 works · 3 sources to install</span><span class="btn ghost">Cancel</span><span class="btn primary">Import</span></div>
+    </div></div>
+  <div><div class="cap">Extension settings · M 480</div>
+    <div class="layer dlg m">
+      <div class="ext"><img src="https://picsum.photos/seed/mdex/64/64" alt=""><div><h2>MangaDex</h2><div class="m">v1.4.112 · English, Portuguese</div></div><span class="ib" style="margin-left:auto">${ico("x")}</span></div>
+      <div style="margin-top:12px">
+        ${set("Image quality", "Data saver uses compressed pages", `<span class="select">Original${ico("caret")}</span>`)}
+        ${set("Content rating", "", `<span class="select">Safe, suggestive${ico("caret")}</span>`)}
+        ${set("Show alternative titles", "", `<span class="sw on"></span>`)}
+        ${set("Block groups", "Chapters from these scanlators are hidden", `<span class="link">Edit</span>`)}
+        ${set("Use the MangaDex@Home network", "", `<span class="sw"></span>`)}
+      </div>
+      <div class="foot"><span class="note">Changes apply on the next search</span><span class="link" style="margin-right:8px">Reset</span><span class="btn">Done</span></div>
+    </div></div>
+  </div>
+  <div class="stack">
+    <div><div class="cap">Refresh library · S 400</div>
+      <div class="layer dlg s">
+        <h2>Refresh library</h2>
+        <p class="lede">Check these categories for new chapters.</p>
+        <div style="margin-top:10px">${chk(1, "Reading", 24)}${chk(1, "Weekly", 18)}${chk(1, "Plan to read", 51)}${chk(0, "Completed", 67)}${chk(0, "On hold", 9)}</div>
+        <div class="opt">Only ongoing works<span class="sw on"></span></div>
+        <div class="foot"><span class="note">93 works</span><span class="btn ghost">Cancel</span><span class="btn primary">Refresh</span></div>
+      </div></div>
+    <div><div class="cap">Book as novel · S 400</div>
+      <div class="layer dlg s">
+        <h2>Read as a novel</h2>
+        <div class="prev">${cover(B.salt)}<div><div class="t">Salt &amp; Static</div><div class="m">EPUB · 412 pages</div></div></div>
+        <p class="lede" style="margin-top:14px">Opens the book in the novel reader with chapters, read-aloud and your text settings.</p>
+        <div class="lbl">Split chapters by</div>
+        <span class="seg" style="margin-left:-10px"><span class="on">Table of contents</span><span>Headings</span><span>Files</span></span>
+        <div class="opt">Keep images<span class="sw on"></span></div>
+        <div class="foot"><span class="btn ghost">Cancel</span><span class="btn primary">Convert</span></div>
+      </div></div>
+  </div>
+`);
+</script>
+</body>
+</html>

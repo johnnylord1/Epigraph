@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browse · Search results</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.bar { display: flex; align-items: center; gap: 16px; margin-top: 24px; }
+.big { flex: 1; height: 46px; border-radius: 10px; font-size: 15px; padding: 0 16px; gap: 12px; }
+.big svg { width: 18px; height: 18px; }
+.big .x { margin-left: auto; color: var(--ink-3); }
+.sub { display: flex; align-items: center; gap: 24px; margin-top: 16px; }
+.sub .meta { margin-left: auto; }
+
+.group { margin-top: 30px; }
+.gh { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.gh .h3 { display: flex; align-items: center; gap: 8px; }
+.gh img.flag { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
+.gh .meta { color: var(--ink-3); }
+.gh .r { margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.row7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 22px; }
+.row7 .cover { width: 100%; aspect-ratio: 2 / 3; }
+.row7 .t { margin-top: 9px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row7 .t mark { background: none; color: var(--accent); }
+.row7 .m { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--ink-3); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.row7 .m.own { color: var(--accent); }
+.row7 .m svg { width: 12px; height: 12px; }
+.row7 .cw { position: relative; }
+.row7 .add { position: absolute; right: 8px; bottom: 8px; height: 26px; padding: 0 9px; border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; background: oklch(0.15 0.02 290 / 0.75); backdrop-filter: blur(12px); color: white; }
+.row7 .add svg { width: 12px; height: 12px; }
+.pending { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px; margin-top: 30px; }
+.pending .line { width: 120px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const hl = (t) => esc(t).replace(/(Lantern)/i, "<mark>$1</mark>");
+const G = [
+  ["MangaDex", "jp", 12, [[B.lantern, "In library", 1], [B.veil], [B.lamp], [B.heron], [B.ember], [B.map], [B.moth]]],
+  ["Asura Scans", "kr", 3, [[B.veil], [B.tide], [B.sword]]],
+];
+const card = ([b, s, own], i, gi) => `<div><div class="cw">${cover(b)}${gi === 0 && i === 1 ? `<span class="add">${ico("plus")}Add</span>` : ""}</div><div class="t">${gi === 0 && i > 2 ? esc(b[0]) : hl(b[0])}</div><div class="m ${own ? "own" : ""}">${own ? ico("check") + s : ["Ongoing", "Completed", "Ongoing", "Hiatus", "Ongoing", "Ongoing", "Completed"][i]}</div></div>`;
+frame({ active: "browse", back: true, body: `
+  ${browseHead("Search")}
+  <div class="bar"><div class="field big focus">${ico("search")}<span class="v">lantern</span><span class="x">${ico("x")}</span></div></div>
+  <div class="sub">
+    <div class="filt"><span class="on">All sources</span><span>MangaDex<b>12</b></span><span>Asura Scans<b>3</b></span><span>Comick<b>7</b></span><span>Tapas<b>0</b></span></div>
+    <span class="meta">22 results</span>
+  </div>
+  ${G.map(([n, c, k, items], gi) => `<section class="group">
+    <div class="gh"><h3 class="h3">${n}${flag(c)}</h3><span class="meta">${k} results</span><span class="r">See all</span></div>
+    <div class="row7">${items.map((it, i) => card(it, i, gi)).join("")}</div>
+  </section>`).join("")}
+  <div class="pending"><span class="line"><i style="width:55%"></i></span>Still searching Comick and Royal Road</div>` });
+</script>
+</body>
+</html>

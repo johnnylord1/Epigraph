@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>States</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.board { background: var(--canvas); }
+.st { width: 380px; }
+.st > svg { width: 22px; height: 22px; color: var(--ink-3); }
+.st h3 { margin-top: 14px; }
+.st p { color: var(--ink-2); margin-top: 6px; max-width: 34ch; }
+.st .acts { display: flex; align-items: center; gap: 16px; margin-top: 18px; }
+.st.err > svg { color: var(--rose); }
+.off { display: flex; align-items: center; gap: 10px; width: 520px; color: var(--ink-2); }
+.off b { color: var(--ink-1); font-weight: 500; }
+.off .link { margin-left: auto; }
+@keyframes shim { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+.sk { background: linear-gradient(90deg, var(--hover) 30%, oklch(0.95 0.012 300 / 0.09) 50%, var(--hover) 70%); background-size: 200% 100%; animation: shim 1.6s linear infinite; border-radius: 6px; }
+.skg { width: 520px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 18px; }
+.skg .c { aspect-ratio: 2 / 3; }
+.skg .l1 { height: 10px; margin-top: 10px; width: 80%; border-radius: 3px; }
+.skg .l2 { height: 8px; margin-top: 7px; width: 55%; border-radius: 3px; }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const st = (icon, t, p, acts, cls = "") => `<div class="st ${cls}">${ico(icon)}<h3 class="h3">${t}</h3><p>${p}</p><div class="acts">${acts}</div></div>`;
+board(`
+  <div><div class="cap">Empty library</div>${st("library", "Your library is empty", "Add comics and books from Browse, or bring a library over from another app.", `<span class="btn primary">Browse sources</span><span class="link">Import a backup</span>`)}</div>
+  <div><div class="cap">No sources</div>${st("puzzle", "No sources installed", "Sources are extensions that find comics and novels. Add a repository to choose from them.", `<span class="btn primary">Add a repository</span><span class="link">What’s a repository?</span>`)}</div>
+  <div><div class="cap">No results</div>${st("search", "Nothing for “lantern keeper” in 6 sources", "Check the spelling, or try the title in its original language.", `<span class="link acc">Search in Discover</span>`)}</div>
+  <div><div class="cap">Source error</div>${st("alert", "Comick didn’t respond", "It may be down or blocking requests. FlareSolverr can get past browser checks.", `<span class="btn">Try again</span><span class="link">Open in browser${ico("external")}</span>`, "err")}</div>
+  <div><div class="cap">Offline · a line above the page</div><div class="off"><span class="dot" style="background:var(--amber)"></span><span><b>You’re offline.</b> Your library and downloads still work.</span><span class="link">Retry</span></div></div>
+  <div><div class="cap">Loading</div><div class="skg">${Array.from({ length: 4 }, () => `<div><div class="sk c"></div><div class="sk l1"></div><div class="sk l2"></div></div>`).join("")}</div></div>`);
+</script>
+</body>
+</html>

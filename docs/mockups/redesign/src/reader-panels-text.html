@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reader panels · Novels and books</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Every panel the readers open, side by side. One grid for all of them: label column, equal segments, sliders with
+   the value on the right, toggles on the right edge. Each panel shows only what applies to the current mode. */
+.board { padding: 28px 32px; gap: 28px 28px; overflow-y: auto; scrollbar-width: none; }
+.board .stack { gap: 24px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const col = (...items) => `<div class="stack">${items.map(([c, h]) => `<div><div class="cap">${c}</div>${h}</div>`).join("")}</div>`;
+board(
+  col(["Novels · Text", READER_PANELS.text]) +
+  col(["Novels · Read aloud", READER_PANELS.aloud], ["Books · EPUB layout", READER_PANELS.epub]) +
+  col(["Books · PDF options", READER_PANELS.pdf])
+);
+</script>
+</body>
+</html>

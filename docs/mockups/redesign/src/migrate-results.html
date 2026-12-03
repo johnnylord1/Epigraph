@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Migrate · Results</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.scroll { padding: 32px clamp(28px, 3.4cqw, 56px) 32px; }
+.head { display: flex; align-items: baseline; gap: 16px; }
+.head .sub { color: var(--ink-2); }
+.head .r { margin-left: auto; display: flex; gap: 8px; align-self: center; }
+.bar2 { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
+.bar2 .filt { margin-right: auto; }
+.bar2 .meta { color: var(--ink-3); }
+.prog { margin-top: 14px; display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink-3); }
+.prog .line { flex: 1; max-width: 420px; }
+.rows { margin-top: 18px; }
+.mr { display: grid; grid-template-columns: 16px minmax(0, 1fr) 20px minmax(0, 1.25fr) 120px; column-gap: 18px; align-items: center; min-height: 64px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
+.mr.hov { background: var(--hover); }
+.mr .w { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.mr .cover { width: 30px; height: 45px; border-radius: 4px; }
+.mr .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mr .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mr .m b { font-weight: 500; color: var(--mint); } .mr .m b.lo { color: var(--amber); }
+.mr > svg { width: 16px; height: 16px; color: var(--ink-3); }
+.mr .st { font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.mr .st svg { width: 14px; height: 14px; }
+.mr .st.ok { color: var(--mint); } .mr .st.rv { color: var(--amber); } .mr .st.no { color: var(--rose); }
+.mr .pick { color: var(--accent); font-size: 12px; font-weight: 500; }
+@container canvas (width < 1000px) { .mr { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr) 100px; } .mr > svg { display: none; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// MassMigrateModal results: each work in the library with the best match found in the target sources
+const R = [
+  [B.lantern, "MangaDex · ch. 88 of 140", B.lantern, "Comick", "146 chapters", "+6", "ok"],
+  [B.night, "MangaDex · ch. 120 of 133", B.night, "Comick", "133 chapters", "same", "ok"],
+  [B.kingdom, "MangaDex · ch. 160 of 188", B.kingdom, "Comick", "181 chapters", "−7", "rv"],
+  [B.orchard, "MangaDex · ch. 54 of 96", B.orchard, "Bato.to", "96 chapters", "same", "ok"],
+  [B.coral, "MangaDex · ch. 78 of 80", null, "", "", "", "no"],
+  [B.lamp, "MangaDex · ch. 61 of 64", B.lamp, "Comick", "64 chapters", "same", "ok"],
+  [B.veil, "Comick · ch. 5 of 40", B.ash, "Bato.to", "Ashfall Academy · 73 chapters", "", "rv"],
+];
+const ST = { ok: `${ico("check")}Matched`, rv: "Needs review", no: "Not found" };
+frame({ active: "library", body: `
+  <div class="head"><h1 class="h1">Migrate from MangaDex</h1><span class="sub">to Comick, then Bato.to</span>
+    <span class="r"><span class="btn ghost">Cancel</span><span class="btn primary">Migrate 18 works</span></span></div>
+  <div class="prog"><span class="line"><i style="width:100%"></i></span>Searched 24 of 24</div>
+  <div class="bar2"><div class="filt"><span class="on">All<b>24</b></span><span>Matched<b>18</b></span><span>Needs review<b>4</b></span><span>Not found<b>2</b></span></div>
+    <span class="meta">Progress, categories and tracking move with each work</span></div>
+  <div class="rows">${R.map(([a, from, b, src, ch, d, st], i) => `<div class="mr ${i === 2 ? "hov" : ""}">
+    <i class="chk ${st !== "no" ? "on" : ""}">${st !== "no" ? ico("check") : ""}</i>
+    <div class="w">${cover(a)}<div style="min-width:0"><div class="t">${esc(a[0])}</div><div class="m">${from}</div></div></div>
+    ${ico("fwd")}
+    <div class="w">${b ? `${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="m">${src} · ${ch}${d && d !== "same" ? ` <b class="${d.startsWith("−") ? "lo" : ""}">${d}</b>` : ""}</div></div>` : `<span class="pick">Search manually</span>`}</div>
+    <span class="st ${st}">${i === 2 ? `<span class="pick">Choose match</span>` : ST[st]}</span>
+  </div>`).join("")}</div>` });
+</script>
+</body>
+</html>

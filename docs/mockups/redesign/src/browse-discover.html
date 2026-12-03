@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browse · Discover</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* one filter line above the grid: the feed on the left, the catalog filters as quiet selects on the right */
+.dbar { display: flex; align-items: center; gap: 4px; margin-top: 26px; }
+.dbar .filt { margin-right: auto; }
+.fs { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border-radius: 7px; color: var(--ink-3); font-weight: 500; white-space: nowrap; }
+.fs b { font-weight: 500; color: var(--ink-1); }
+.fs b.acc { color: var(--accent); }
+.fs svg { width: 14px; height: 14px; color: var(--ink-3); }
+.fs.open { background: var(--hover); }
+@container canvas (width < 1000px) { .fs > span:not(.keep) { display: none; } }
+.count { margin-top: 14px; font-size: 12px; color: var(--ink-3); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 28px 22px; margin-top: 16px; }
+.grid .cover { width: 100%; aspect-ratio: 2 / 3; }
+.grid .t { margin-top: 9px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grid .m { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grid .m.own { color: var(--accent); }
+
+/* genre picker: a popover under its select */
+.pop { top: 36px; right: 0; width: 264px; padding: 8px 6px 6px; color: var(--ink-1); font-weight: 400; }
+.pop .field { height: 32px; margin: 0 4px 6px; font-size: 12px; }
+.pop .gen { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); }
+.pop .gen.on { color: var(--ink-1); }
+.pop .gen.hov { background: var(--hover); }
+.pop .gen .n { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.pop .ft { display: flex; align-items: center; padding: 8px 10px 4px; font-size: 12px; color: var(--ink-3); }
+.pop .ft .link { margin-left: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const GEN = [["Mystery", 412, 1], ["Fantasy", 1240, 1], ["Drama", 980], ["Romance", 1410, 0, 1], ["Action", 1630], ["Slice of life", 620], ["Horror", 310], ["Sci-fi", 280]];
+const ITEMS = [B.veil, B.heron, B.map, B.lantern, B.moth, B.engine, B.coyote, B.lamp, B.ember, B.night, B.coral, B.starling, B.salt, B.orchard, B.sword, B.tide, B.kingdom, B.ash, B.veil, B.map, B.heron, B.moth, B.engine, B.coyote];
+const SRC = ["MangaDex", "Comick", "Asura Scans", "MangaDex", "Bato.to", "Tapas"];
+const fs = (label, value, cls = "", extra = "", keep = "") => `<span class="fs ${cls}"><span class="${keep}">${label}</span>${value}${ico("caret")}${extra}</span>`;
+const genres = `<div class="layer pop">
+  <div class="field">${ico("search")}Filter genres</div>
+  ${GEN.map(([g, n, on, hov]) => `<div class="gen ${on ? "on" : ""} ${hov ? "hov" : ""}"><span class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</span>${g}<span class="n">${n.toLocaleString("en")}</span></div>`).join("")}
+  <div class="ft">2 selected<span class="link acc">Clear</span></div>
+</div>`;
+frame({ active: "browse", body: `
+  ${browseHead("Discover")}
+  <div class="dbar">
+    <div class="filt"><span>All</span><span class="on">Popular</span><span>Latest</span></div>
+    ${fs("Source", "<b>All sources</b>")}
+    ${fs("Language", "<b>English</b>")}
+    ${fs("Genres", '<b class="acc">Mystery, Fantasy</b>', "open", genres)}
+    ${fs("Tracker", "<b>Off</b>", "", "", "keep")}
+    <span class="fs"><b>More</b>${ico("caret")}</span>
+  </div>
+  <div class="count">284 titles from 6 sources</div>
+  <div class="grid">${ITEMS.map((b, i) => `<div>${cover(b)}<div class="t">${esc(b[0])}</div><div class="m ${i === 3 ? "own" : ""}">${i === 3 ? "In library" : `${SRC[i % 6]} · Ch. ${[112, 48, 230, 64, 19, 87][i % 6]}`}</div></div>`).join("")}</div>` });
+</script>
+</body>
+</html>

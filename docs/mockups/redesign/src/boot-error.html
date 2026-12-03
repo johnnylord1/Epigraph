@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launch · Profile not reachable</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* the sky goes quiet while the profile is down: fewer, fainter stars and a cloud over the mark */
+.bt.down .stars { opacity: 0.45; transition: opacity 1.2s; }
+.bt.down .bt-neb i:nth-child(1) { filter: blur(110px) saturate(0.3); }
+.bt-mark .mark { transition: filter 1s, opacity 1s; }
+.bt.down .bt-mark .mark { filter: saturate(0.25); opacity: 0.7; }
+.acts { display: flex; gap: 8px; margin-top: 26px; }
+.again { margin-top: 18px; font-size: 12px; color: var(--ink-3); display: flex; gap: 16px; align-items: center; }
+.again .link { font-size: 12px; }
+.bt-p code { font: 500 12.5px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink-1); }
+.swap { display: flex; flex-direction: column; align-items: center; transition: opacity 0.4s, filter 0.4s; }
+.swap.out { opacity: 0; filter: blur(6px); }
+.bt-say { margin-top: 22px; }
+.bt-prog { margin-top: 12px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// The profile's server didn't answer. Say which one and where, offer Retry (also automatic, on a countdown),
+// or enter the app anyway with what is cached. "slow" is the gentler case: the server is still preparing.
+const slow = window.READER_OPEN === "slow";
+const head = slow
+  ? `<h1 class="bt-h">Still preparing the MAIN profile</h1>
+     <p class="bt-p">The server at <code>localhost:4567</code> is taking longer than usual. You can wait, or enter the app while it finishes.</p>
+     <div class="acts"><span class="btn primary" data-a="enter">Enter app</span><span class="btn ghost" data-a="retry">Retry</span></div>`
+  : `<h1 class="bt-h">Couldn't reach the MAIN profile</h1>
+     <p class="bt-p">Nothing answered at <code>localhost:4567</code>. The server may have stopped, or another app is using the port.</p>
+     <div class="acts"><span class="btn primary" data-a="retry">Retry</span><span class="btn ghost" data-a="enter">Enter anyway</span></div>`;
+const bt = boot({ cls: "down", seed: 31, stars: 160, body: `
+  <div class="bt-mark bt-in">${appIcon(72)}</div>
+  <div class="swap bt-in" style="--d:3">${head}
+    <div class="again"><span id="cd">Retrying in 15s</span><span class="link">Server settings</span></div></div>`,
+  foot: `<span class="dot" style="background:${slow ? "var(--amber)" : "var(--rose)"}"></span><span><b>MAIN</b> profile · ${slow ? "Starting" : "Not responding"}</span>` });
+const swap = bt.querySelector(".swap"), cd = bt.querySelector("#cd"), dot = bt.querySelector(".bt-foot .dot"), foot = bt.querySelector(".bt-foot");
+let left = 15, timer = setInterval(() => { if (--left <= 0) retry(); else cd.textContent = `Retrying in ${left}s`; }, 1000);
+function retry() {
+  clearInterval(timer); swap.classList.add("out"); bt.classList.remove("down");
+  setTimeout(() => {
+    swap.outerHTML = `<div class="bt-say" id="say" aria-live="polite"></div><div class="bt-prog"><i></i></div>`;
+    const line = bt.querySelector("#say"), prog = bt.querySelector(".bt-prog i");
+    foot.innerHTML = `<span class="dot" style="background:var(--accent)"></span><span><b>MAIN</b> profile · localhost:4567</span>`;
+    say(line, "Retrying connection"); requestAnimationFrame(() => prog.style.setProperty("--p", "45%"));
+    setTimeout(() => { say(line, "Opening your library"); prog.style.setProperty("--p", "85%"); }, 1500);
+    setTimeout(() => { say(line, "Ready"); prog.style.setProperty("--p", "100%"); bt.classList.add("ready"); }, 2800);
+    setTimeout(() => { bt.classList.add("leave"); }, 3700);
+    setTimeout(() => { if (!goTo("home")) location.reload(); }, 4400);
+  }, 400);
+}
+bt.addEventListener("click", (e) => { const a = e.target.closest("[data-a]"); if (!a) return;
+  if (a.dataset.a === "retry") retry(); else { clearInterval(timer); bt.classList.add("leave"); setTimeout(() => { if (!goTo("home")) location.reload(); }, 700); } });
+</script>
+</body>
+</html>
