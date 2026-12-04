@@ -54,8 +54,7 @@
 .tip { position: absolute; z-index: 5; left: 50%; bottom: -30px; transform: translateX(-30%); white-space: nowrap; font-size: 12px; padding: 5px 9px; border-radius: 7px; background: var(--overlay); box-shadow: var(--overlay-shadow); color: var(--ink-2); }
 .cap .counts.pc { color: var(--ink-3); font-weight: 500; }
 .cap .counts.done { color: var(--mint); font-weight: 500; }
-.libhead .fmt { margin-left: -6px; }
-@container canvas (width < 1000px) { .libhead .fmt span:nth-child(4), .libhead .btn.ghost { display: none; } }
+@container canvas (width < 1000px) { .libhead .btn.ghost { display: none; } }
 .tip b { font-weight: 600; } .tip .un { color: var(--accent); } .tip .dl { color: var(--mint); }
 </style>
 </head>
@@ -79,7 +78,7 @@ function tile([b, pct, from, un], i) {
     <div class="cap"><div class="t">${esc(b[0])}</div>${right}
     <div class="who"><span class="au">${b[1]}</span><span class="sep">·</span><span class="src">${from}</span></div></div></div>`;
 }
-frame({ active: "library", glow: cur[2], body: `
+frame({ active: "library", kind: "Books", glow: cur[2], body: `
   <section class="hero">
     ${cover(cur)}
     <div class="info">
@@ -96,11 +95,11 @@ frame({ active: "library", glow: cur[2], body: `
   </section>
   <div class="libhead">
     <div class="kind sm" role="tablist" aria-label="Content type"><span>Comics<b>142</b></span><span class="on">Books<b>59</b></span></div>
-    <div class="filt fmt"><span class="on">All</span><span>EPUB<b>31</b></span><span>PDF<b>12</b></span><span>From sources<b>16</b></span></div>
-    <div class="tools"><span class="btn ghost">${ico("import")}Add files</span><span class="sortlbl">Recently read ${ico("caret")}</span><span class="ib">${ico("filter")}</span>${viewBtn()}</div>
+    <div class="tools"><span class="btn ghost">${ico("import")}Add files</span><span class="sortlbl">Recently read ${ico("caret")}</span>${filterBtn()}${viewBtn()}</div>
   </div>
   <div class="grid">${S.map(tile).join("")}</div>` });
 wireView(window.READER_OPEN === "display");
+wireFilter("Books", window.READER_OPEN === "filter");
 </script>
 </body>
 </html>

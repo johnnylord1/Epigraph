@@ -55,9 +55,15 @@
 .items .pct { flex: none; font-size: 12px; color: var(--ink-2); }
 .items .line { position: absolute; left: 0; right: 0; bottom: 2px; }
 
-.statusline { margin-top: 44px; display: flex; gap: 22px; font-size: 12px; color: var(--ink-3); }
-.statusline span { display: inline-flex; align-items: center; gap: 7px; }
-.statusline b { font-weight: 500; color: var(--ink-2); }
+/* system status: one quiet row on the same columns as the lists above */
+.sys { margin-top: 40px; }
+.sys > :nth-child(1) { grid-column: 1 / 5; }
+.sys > :nth-child(2) { grid-column: 5 / 8; }
+.sys > :nth-child(3) { grid-column: 8 / 13; }
+.sys .v { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-weight: 500; white-space: nowrap; }
+.sys .m { display: flex; align-items: center; gap: 8px; margin-top: 3px; padding-left: 14px; font-size: 12px; line-height: 16px; color: var(--ink-3); flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.sys .m span { white-space: nowrap; }
+.sys .m .link { font-size: 12px; margin-left: 2px; }
 </style>
 </head>
 <body>
@@ -132,12 +138,23 @@ frame({ active: "home", glow: lantern[2], body: `
     </div>
   </section>
 
-  <footer class="statusline">
-    <span><span class="dot" style="background:var(--mint)"></span><b>6 sources</b> ready</span>
-    <span><span class="dot" style="background:var(--mint)"></span><b>AniList</b> synced</span>
-    <span><span class="dot" style="background:var(--amber)"></span><b>2 extensions</b> can update</span>
-    <span style="margin-left:auto"><b>201</b> titles in your library</span>
-  </footer>` });
+  <section class="g12 sys">
+    <div>
+      <div class="eyebrow">Sources</div>
+      <div class="v"><span class="dot" style="background:var(--mint)"></span>6 sources ready</div>
+      <div class="m">2 extensions can update<span class="link acc">Update</span></div>
+    </div>
+    <div>
+      <div class="eyebrow">Trackers</div>
+      <div class="v"><span class="dot" style="background:var(--mint)"></span>164 titles tracked</div>
+      <div class="m"><span>AniList · MyAnimeList</span><span>Synced 4 min ago</span></div>
+    </div>
+    <div>
+      <div class="eyebrow">Library</div>
+      <div class="v"><span class="dot" style="background:var(--mint)"></span>201 titles</div>
+      <div class="m">142 comics · 59 books · backed up yesterday</div>
+    </div>
+  </section>` });
 </script>
 </body>
 </html>

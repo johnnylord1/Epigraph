@@ -176,9 +176,9 @@ Dialogs: 20px 22px 18px padding, a 15/20 UI title, at most two lines of lede, ac
 
 - Top: "Search everything" field with `Ctrl K` hint (opens the palette).
 - Nav: Home, Library, Browse, Downloads (count of active downloads on the right).
-- Shelves: name, 6px colored dot, count.
+- Shelves: name, 6px colored dot, count. They show only while the Library is open, and only the shelves of its open tab (Comics or Books); every other page drops the group.
 - Bottom: the paired device and its sync state; settings gear.
-- **Collapsed (rail):** a toggle at the start of the title bar (sidebar icon, tooltip "Collapse sidebar · Ctrl B") folds the sidebar to a 64px rail; the choice is remembered. Windows under 1180px start collapsed. The rail keeps every icon on one centered column in 40px squares: search, nav (the active one keeps its fill and accent icon), shelves as their 10px color squares, the device with a 6px sync dot, and the settings gear. The active-downloads count stays as a 10px mint number on the Downloads icon's corner. Hover or keyboard focus shows the item's name and count in a flyout (a transient layer, 30px tall). In Settings the rail shows Back, search and the section icons.
+- **Collapsed (rail):** a toggle at the start of the title bar (sidebar icon, tooltip "Collapse sidebar · Ctrl B") folds the sidebar to a 64px rail; the choice is remembered. Windows under 1180px start collapsed. The rail keeps every icon on one centered column in 40px squares: search, nav (the active one keeps its fill and accent icon), on the Library the open tab's shelves as their 10px color squares, the device with a 6px sync dot, and the settings gear. The active-downloads count stays as a 10px mint number on the Downloads icon's corner. Hover or keyboard focus shows the item's name and count in a flyout (a transient layer, 30px tall). In Settings the rail shows Back, search and the section icons.
 - **Settings mode:** opening Settings swaps the sidebar to Back, a "Settings" title (UI 20/26, 600), "Find a setting", then the section list grouped as App, Reading, Sources, System, and About / Developer.
 
 ### Title bar

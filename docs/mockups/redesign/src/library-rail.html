@@ -96,12 +96,12 @@ frame({ active: "library", rail: true, tip: "Reading", glow: cur[2], body: `
     </div>
   </section>
   <div class="libhead">
-    <h2 class="h2">Your library</h2>
-    <div class="tabs"><span class="on">Manga<b>142</b></span><span>Books<b>59</b></span></div>
-    <div class="tools"><span class="sortlbl">Recently read ${ico("caret")}</span><span class="ib">${ico("filter")}</span>${viewBtn()}</div>
+    <div class="kind sm" role="tablist" aria-label="Content type"><span class="on">Comics<b>142</b></span><span>Books<b>59</b></span></div>
+    <div class="tools"><span class="sortlbl">Recently read ${ico("caret")}</span>${filterBtn()}${viewBtn()}</div>
   </div>
   <div class="grid">${S.map(tile).join("")}</div>` });
 wireView(window.READER_OPEN === "display");
+wireFilter("Comics", window.READER_OPEN === "filter");
 </script>
 </body>
 </html>

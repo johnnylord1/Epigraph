@@ -23,7 +23,7 @@ node build.mjs <dir> settings  # only pages whose file name starts with "setting
 A full build (no prefix) also regenerates `showcase.html` from `src/showcase.html`.
 A source file that holds only `<!--VARIANT base.html open="state" title="Title"-->`
 builds `base.html` opened in that state (it sets `window.READER_OPEN`), so
-`library-display.html` and `browse-preview.html` stay in sync with their base page.
+`library-display.html`, `library-filter.html` and `browse-preview.html` stay in sync with their base page.
 
 The brand mark is an inline SVG drawn by `appIcon(size)` in `src/kit.js`: the app
 icon's ink drop traced from the official splash mark: light lavender ink turning
@@ -112,6 +112,7 @@ on its own, with the geometry paths.
 | Launch · PIN lock | `boot-lock.html` | `PinLock` | Awaiting feedback |
 | Launch · profile not reachable | `boot-error.html` (`READER_OPEN="slow"`: still starting) | profile start failure | Awaiting feedback |
 | Library · View options | `library-display.html` | `LibraryDisplayPopover` | Awaiting feedback |
+| Library · Filters | `library-filter.html` | Library filter popover (format or source, status, downloaded) | Awaiting feedback |
 | Browse · Quick preview | `browse-preview.html` | `MangaPreview` | Awaiting feedback |
 | Server and restore dialogs | `dialogs-system.html` | `SuwayomiUpdatePanel`, `FirstRunDependencies` | Awaiting feedback |
 | Empty, error and loading states | `states.html` | `EmptyState, ErrorState, skeletons` | Awaiting feedback |
@@ -131,6 +132,8 @@ wide monitors). Sync is its own section under System.
 - The sidebar toggle (title bar, Ctrl B) collapses it to the icon rail at any
   window size: nav icons, shelf colors, the active-downloads count on the
   Downloads icon, the device with its sync dot and the settings gear all stay.
+- Shelves show in the sidebar only while the Library is open, and only those of
+  its open tab (Comics or Books).
 - Each screen holds up at 1024×640, 1440×900 and 1920×1080: the sidebar starts
   as the icon rail below 1180px, the reader shows two pages from 1600px, work
   detail adds an About column on wide windows, grids add columns instead of

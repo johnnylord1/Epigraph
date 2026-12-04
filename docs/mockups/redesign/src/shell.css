@@ -977,6 +977,20 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .vpop .seg span:hover:not(.on) { color: var(--ink-1); }
 .vrow { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 2px; cursor: default; }
 
+/* library filter popover: same layer as the view popover, behind the filter button */
+.fw { position: relative; display: inline-flex; }
+.fw .ib.act::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px var(--canvas); }
+.fw .ib { position: relative; }
+.fpop { width: 268px; }
+.fpop .fl { display: flex; flex-direction: column; margin: -2px -6px 14px; }
+.fpop .fl span { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 7px; color: var(--ink-2); cursor: default; }
+.fpop .fl span:hover { background: oklch(0.95 0.012 300 / 0.04); color: var(--ink-1); }
+.fpop .fl span.on { color: var(--ink-1); font-weight: 500; }
+.fpop .fl svg, .fpop .fl i { width: 14px; height: 14px; flex: none; color: var(--accent); }
+.fpop .fl b { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.fpop .seg { margin-bottom: 8px; }
+.fpop .ffoot { display: flex; justify-content: flex-end; padding: 8px 2px 2px; }
+
 /* the wall in its three layouts (library pages share .grid / .tile) */
 .grid.v-compact { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 14px; }
 .grid.v-compact .cap { margin-top: 7px; } .grid.v-compact .cap .who, .grid.v-compact .tip, .grid.v-compact .quick { display: none; }

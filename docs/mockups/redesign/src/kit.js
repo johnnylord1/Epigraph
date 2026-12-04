@@ -87,7 +87,11 @@ const B = {
 const cover = (b, cls = "") => `<span class="cover ${cls}"><img src="${img(b[2])}" alt=""><span class="tint" style="background:oklch(0.55 0.12 ${b[3]} / 0.3)"></span></span>`;
 
 const NAV = [["home", "Home"], ["library", "Library"], ["browse", "Browse"], ["downloads", "Downloads", "3"]];
-const SHELVES = [["Reading", 24, "var(--accent)"], ["Plan to read", 51, "var(--amber)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"]];
+// Shelves belong to one content type: the sidebar lists them only on the Library page, for the open tab (Comics or Books).
+const SHELVES = {
+  Comics: [["Reading", 24, "var(--accent)"], ["Plan to read", 42, "var(--amber)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"]],
+  Books: [["Reading", 3, "var(--accent)"], ["To read", 28, "var(--amber)"], ["Finished", 22, "var(--mint)"], ["Reference", 6, "var(--rose)"]],
+};
 const SETTINGS = [
   ["App", [["settings", "General"], ["palette", "Appearance"], ["keyboard", "Keybinds"]]],
   ["Reading", [["book", "Reader"], ["image", "Library"], ["folder", "Categories"]]],
@@ -97,7 +101,8 @@ const SETTINGS = [
 ];
 
 // tip: the label of the item hovered in the collapsed rail, shown as a flyout
-function sidebar(active, setting, tip) {
+// kind: the Library tab that is open (Comics or Books); its shelves show only while the Library is open
+function sidebar(active, setting, tip, kind = "Comics") {
   const fly = (l, n) => (l === tip ? `<div class="fly">${l}${n ? `<em>${n}</em>` : ""}</div>` : "");
   const hov = (l) => (l === tip ? " hov" : "");
   if (active === "settings") {
@@ -111,16 +116,17 @@ function sidebar(active, setting, tip) {
   return `<aside class="side">
     <div class="search">${ico("search")}<span>Search everything</span><kbd>Ctrl K</kbd></div>
     <nav class="nav">${NAV.map(([k, l, n]) => `<a class="${k === active ? "on" : ""}${hov(l)}">${ico(k)}<span>${l}</span>${n ? `<span class="n">${n}</span>` : ""}${fly(l, n ? `${n} active` : "")}</a>`).join("")}</nav>
-    <div class="sec">Shelves</div>
-    <nav class="nav shelf">${SHELVES.map(([l, n, c]) => `<a class="${hov(l).trim()}"><b style="background:${c}"></b><span>${l}</span><span class="n">${n}</span>${fly(l, n)}</a>`).join("")}</nav>
+    ${active === "library" ? `<div class="sec">Shelves</div>
+    <nav class="nav shelf">${SHELVES[kind].map(([l, n, c]) => `<a class="${hov(l).trim()}"><b style="background:${c}"></b><span>${l}</span><span class="n">${n}</span>${fly(l, n)}</a>`).join("")}</nav>` : ""}
     <div class="device"><span class="ph">${ico("phone")}<i class="dot" style="background:var(--mint)"></i></span><div><div class="t">Pixel 8</div><div class="m"><span class="dot" style="background:var(--mint)"></span>Synced just now</div></div><span class="ib gear">${ico("settings")}</span></div>
   </aside>`;
 }
 
-// frame({ active, setting, glow, ambient, body, over, back, bell, full, crumb, rail, tip })
+// frame({ active, setting, glow, ambient, body, over, back, bell, full, crumb, rail, tip, kind })
 // full: a focus page (work detail, reader) that takes the whole window, with no sidebar.
 // rail: the user collapsed the sidebar (Ctrl B). Windows under 1180px start collapsed too.
 // tip: label of the rail item under the pointer, to show its flyout.
+// kind: the open Library tab (Comics by default); the sidebar shows only its shelves.
 function frame(o) {
   const g = o.glow ? img(o.glow, 200, 300) : null;
   const html = `
@@ -132,7 +138,7 @@ function frame(o) {
     <div class="tbr">${o.tbr || ""}<span class="ib ${o.bell === "on" ? "on" : ""}">${ico("bell")}<i class="pip"></i></span></div>
     <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
   </div>
-  ${o.full ? "" : sidebar(o.active, o.setting, o.tip)}
+  ${o.full ? "" : sidebar(o.active, o.setting, o.tip, o.kind)}
   <main class="canvas">
     ${g ? `<div class="glow" style="background-image:url(${g})"></div>` : ""}
     <div class="scroll">${o.body}</div>
@@ -505,6 +511,52 @@ function viewPop(st) {
     <div class="vrow" data-t="prog">Show progress${sw(st.prog)}</div>
     <div class="vrow" data-t="outl">Show outlines${sw(st.outl)}</div>
   </div>`;
+}
+// Library filters live behind the filter button, so the header keeps only the tabs, sort and view.
+// A non-default filter marks the button with an accent dot; Reset appears only then.
+const FILTERS = {
+  Comics: { list: ["Source", [["All sources", 142], ["Local", 18], ["MangaDex", 64], ["Asura", 33], ["Comick", 27]]],
+    flags: [["dl", "Downloaded only"], ["fresh", "Has new chapters"]] },
+  Books: { list: ["Format", [["All formats", 59], ["EPUB", 31], ["PDF", 12], ["From sources", 16]]],
+    flags: [["dl", "Downloaded only"]] },
+};
+const STATUS = ["All", "Unread", "Reading", "Read"];
+const filterBtn = () => `<span class="fw"><span class="ib" data-filter title="Filter">${ico("filter")}</span></span>`;
+function filterPop(kind, st) {
+  const f = FILTERS[kind], [title, items] = f.list;
+  const dirty = st.pick !== 0 || st.status !== "All" || f.flags.some(([k]) => st[k]);
+  return `<div class="layer vpop fpop" role="dialog" aria-label="Filter">
+    <div class="vl">${title}</div>
+    <div class="fl">${items.map(([l, n], i) => `<span data-p="${i}" class="${i === st.pick ? "on" : ""}">${i === st.pick ? ico("check") : "<i></i>"}${l}<b>${n}</b></span>`).join("")}</div>
+    <div class="vl">Status</div>
+    <span class="seg">${STATUS.map((o) => `<span data-s="${o}" class="${o === st.status ? "on" : ""}">${o}</span>`).join("")}</span>
+    ${f.flags.map(([k, l]) => `<div class="vrow" data-t="${k}">${l}${sw(st[k])}</div>`).join("")}
+    ${dirty ? `<div class="ffoot"><span class="link" data-reset>Reset filters</span></div>` : ""}
+  </div>`;
+}
+// open: show the popover; pick: preselect a list item (index) so the active state shows
+function wireFilter(kind, open, pick = 0) {
+  const fw = document.querySelector(".fw"), btn = fw.querySelector("[data-filter]"), f = FILTERS[kind];
+  const blank = () => ({ pick: 0, status: "All", ...Object.fromEntries(f.flags.map(([k]) => [k, false])) });
+  const st = { ...blank(), pick, open: !!open };
+  const apply = () => {
+    const dirty = st.pick !== 0 || st.status !== "All" || f.flags.some(([k]) => st[k]);
+    btn.classList.toggle("on", st.open); btn.classList.toggle("act", dirty);
+    fw.querySelector(".fpop")?.remove(); if (st.open) fw.insertAdjacentHTML("beforeend", filterPop(kind, st));
+  };
+  fw.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-filter]")) st.open = !st.open;
+    else if (t.closest("[data-p]")) st.pick = +t.closest("[data-p]").dataset.p;
+    else if (t.closest("[data-s]")) st.status = t.closest("[data-s]").dataset.s;
+    else if (t.closest("[data-t]")) { const k = t.closest("[data-t]").dataset.t; st[k] = !st[k]; }
+    else if (t.closest("[data-reset]")) Object.assign(st, blank());
+    else return;
+    apply();
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { st.open = false; apply(); } });
+  document.addEventListener("pointerdown", (e) => { if (st.open && !fw.contains(e.target)) { st.open = false; apply(); } });
+  apply();
 }
 function wireView(open) {
   const vw = document.querySelector(".vw"), btn = vw.querySelector("[data-view]"), grid = document.querySelector(".grid");
