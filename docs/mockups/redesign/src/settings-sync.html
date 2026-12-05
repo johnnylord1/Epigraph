@@ -37,7 +37,7 @@ ${sgrp("What syncs", `
 ${sgrp("Diagnostics", `
   ${srow("Replication check", "Today at 09:12 · no conflicts", `<span class="link">Open</span>`)}`)}`);
 const O = window.READER_OPEN, app = document.querySelector(".app");
-if (O === "pair" || O === "approve") pairDlg(app, O);
+if (["pair", "approve", "again", "tries"].includes(O)) pairDlg(app, O);
 if (O === "device") devDlg(app, [...app.querySelectorAll(".dev")].find((r) => lbl(r) === "Pixel 8"));
 </script>
 </body>

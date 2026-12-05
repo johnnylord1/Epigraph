@@ -1626,7 +1626,11 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .scrim.pscrim.out, .pairdlg.out { animation: fade-in 0.18s reverse both; }
 .pairdlg { text-align: center; animation: fade-in 0.22s both; }
 .layer.dlg.pairdlg { background: var(--win-hair), var(--win-fill); }
-.pairdlg .vc { font: 600 40px/48px var(--ui); letter-spacing: 0.3em; padding-left: 0.3em; font-variant-numeric: tabular-nums; margin-top: 30px; }
+.pairdlg .vc { display: flex; justify-content: center; font: 600 40px/48px var(--ui); letter-spacing: 0.12em; padding-left: 0.12em; font-variant-numeric: tabular-nums; margin-top: 30px; }
+.pairdlg .vc i { width: 0.42em; }
+/* a phone that looks reinstalled: one quiet line with a bare switch, off unless the user turns it on */
+.pairdlg .re { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 22px; font-size: 13px; line-height: 18px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.pairdlg .re .sw { cursor: pointer; }
 .pairdlg[data-v="ok"] .foot { justify-content: center; gap: 10px; }
 .pairdlg[data-v="ok"] .foot .btn { margin: 0; min-width: 112px; justify-content: center; }
 .pairdlg[data-v="ok"] .pn { margin-bottom: 6px; }
@@ -1679,7 +1683,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .devdlg .kv { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 30px; font-size: 13px; }
 .devdlg .kv > span:first-child { color: var(--ink-3); }
 .devdlg .kv b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.devdlg .kv .num { letter-spacing: 0.14em; }
 .devdlg .kv .fp { font-weight: 400; color: var(--ink-2); letter-spacing: 0.02em; }
 .devdlg .foot .link.bad { margin-right: auto; }
 .devdlg .foot .sask { margin-right: auto; }
@@ -2476,26 +2479,31 @@ const DEVMORE = `<span class="ib sm" data-dev role="button" tabindex="0" aria-la
 // a paired device's right side: its state, Details, and a quiet menu for pausing or forgetting it
 const devActs = (st) => `<span class="st">${st}</span><span class="link">Details</span>${DEVMORE}`;
 const dotc = (c) => `<span class="dot" style="background:var(--${c})"></span>`;
-// Pair a device: the desktop shows a QR and a six-digit PIN; when the phone claims it, both show a four-digit
-// verification code and the desktop approves. mode "pair" stays on the code, "approve" opens on the approval.
+// Pair a device: the desktop shows a QR and a six-digit PIN. When a phone (or another computer) asks, the dialog turns
+// into the approval: a six-digit code made from that one request, so every request shows a different code and only the
+// phone that asked shows the same one. mode "pair" stays on the QR, "approve" opens on an approval, "again" on one from a
+// phone that looks reinstalled (offers to forget its older pairing), "tries" on the QR after too many wrong PINs.
 function pairDlg(app, mode) {
   if (app.querySelector(".pairdlg")) return;
   const code = () => String(100000 + Math.floor(Math.random() * 900000)).replace(/(\d{3})(\d{3})/, "$1 $2");
   const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   app.insertAdjacentHTML("beforeend", `<div class="scrim pscrim"></div><div class="layer dlg s mid pairdlg" role="dialog" aria-label="Pair a device"></div>`);
   const d = app.querySelector(".pairdlg"), sc = app.querySelector(".pscrim");
-  let left = 60, seed = 7, pin = "482 913", win = 0;
+  let left = 60, seed = 7, pin = "482 913", win = 0, sas = "418 207", who = "Pixel 7a", again = mode === "again";
+  const renew = () => { left = 60; seed += 13; pin = code(); };
   const scan = (note) => { d.dataset.v = "scan"; d.innerHTML = `<h2>Pair a device</h2>
     <p class="lede">On your phone, open Settings › Epigraph Core › Scan desktop QR code.</p>
     ${qr(seed)}<div class="pc">${pin}</div><div class="pn">Or tap Pair with PIN and type this code · new in <b data-cd>${fmt(left)}</b></div>
     <div class="foot"><span class="pm">${note || '<span class="spin"></span>Waiting for your phone…'}</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div>`;
     clearTimeout(win); if (!mode) win = setTimeout(approve, 6000); };
-  const approve = () => { d.dataset.v = "ok"; d.innerHTML = `<h2>Pixel 7a wants to pair</h2>
-    <p class="lede">Check that your phone shows the same code.</p>
-    <div class="vc">4072</div><div class="pn">Android 14 · on your local network</div>
+  const approve = () => { d.dataset.v = "ok"; who = again ? "Pixel 8" : "Pixel 7a";
+    d.innerHTML = `<h2>${who} wants to pair</h2>
+    <p class="lede">Pair only if your phone shows this same code.</p>
+    <div class="vc">${sas.replace(" ", "<i></i>")}</div><div class="pn">${again ? "Android 15" : "Android 14"} · on your local network</div>
+    ${again ? `<div class="re" role="switch" aria-checked="false" tabindex="0">Reinstalled? Also forget the older Pixel 8${sw(0)}</div>` : ""}
     <div class="foot"><span class="btn ghost" data-deny>Deny</span><span class="btn primary" data-ok>Pair</span></div>`; };
   const tick = setInterval(() => { if (d.dataset.v !== "scan") return; left--;
-    if (left < 0) { left = 60; seed += 13; pin = code(); d.querySelector(".pqr").outerHTML = qr(seed); d.querySelector(".pc").textContent = pin; }
+    if (left < 0) { renew(); d.querySelector(".pqr").outerHTML = qr(seed); d.querySelector(".pc").textContent = pin; }
     d.querySelector("[data-cd]").textContent = fmt(left); }, 1000);
   const close = () => { clearInterval(tick); clearTimeout(win); removeEventListener("keydown", esc); d.classList.add("out"); sc.classList.add("out"); setTimeout(() => { d.remove(); sc.remove(); }, 180); };
   const esc = (e) => { if (e.key === "Escape") close(); };
@@ -2503,10 +2511,15 @@ function pairDlg(app, mode) {
   sc.onclick = close;
   d.onclick = (e) => { e.stopPropagation();
     if (e.target.closest("[data-close]")) return close();
-    if (e.target.closest("[data-deny]")) { left = 60; seed += 13; pin = code(); return scan("Denied · nothing was shared"); }
-    if (e.target.closest("[data-ok]")) { d.querySelector(".foot").innerHTML = `<span class="pm">${dotc("mint")}Pixel 7a paired</span>`;
-      setTimeout(() => { close(); app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">Pixel 7a</div><div class="m">Android 14</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); } };
-  mode === "approve" ? approve() : scan();
+    const re = e.target.closest(".re"); if (re) { const on = re.querySelector(".sw").classList.toggle("on"); re.setAttribute("aria-checked", on); return; }
+    // a denied request is gone: the next one brings a new PIN and its own code
+    if (e.target.closest("[data-deny]")) { renew(); sas = code(); again = false; mode = mode && "pair"; return scan("Denied · nothing was shared"); }
+    if (e.target.closest("[data-ok]")) { const drop = d.querySelector(".re .sw.on"); d.querySelector(".foot").innerHTML = `<span class="pm">${dotc("mint")}${who} paired</span>`;
+      setTimeout(() => { close();
+        if (drop) { const old = [...app.querySelectorAll(".dev")].find((r) => lbl(r) === who && !r.classList.contains("new")); old?.classList.add("bye"); setTimeout(() => old?.remove(), 220); }
+        app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">${who}</div><div class="m">${again ? "Android 15" : "Android 14"}</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); } };
+  if (mode === "approve" || again) approve();
+  else scan(mode === "tries" ? `${dotc("amber")}Too many wrong PINs · this is a new one` : "");
 }
 // Sync details, one vocabulary in two sizes: the sidebar's compact window (Home) and the full window behind a
 // device's Details in Settings › Sync, which adds the pairing, the connection and the history.
@@ -2516,12 +2529,12 @@ const SYNCEVS = [["book", "The Lantern Keeper", "read to chapter 88", "from this
 const syncEvs = (evs) => evs.map(([i, n, s, w]) => `<div class="ev">${ico(i)}<b>${n}</b><span>${s}</span><span class="w">${w}</span></div>`).join("");
 const syncHd = (icon, n, meta) => `<div class="hd">${ico(icon)}<div><h2>${n}</h2><div class="m">${meta}</div></div></div>`;
 const DEVS = {
-  "Pixel 8": { ico: "phone", live: 1, rtt: "12 ms", model: "Pixel 8 · Android 15", app: "Epigraph 2.4.0", paired: "12 Nov 2026 at 09:41", vc: "4072", fp: "3FA2 91C4 · · · 52E8 7E0B", addr: "192.168.0.24:4777", last: "2 h ago", week: "1,284 changes",
+  "Pixel 8": { ico: "phone", live: 1, rtt: "12 ms", model: "Pixel 8 · Android 15", app: "Epigraph 2.4.0", paired: "12 Nov 2026 at 09:41", how: "QR code", fp: "3FA2 91C4 · · · 52E8 7E0B", addr: "192.168.0.24:4777", last: "2 h ago", week: "1,284 changes",
     evs: [...SYNCEVS, ["check", "Night Market Detective", "marked as read", "from Pixel 8"], ["refresh", "Coral Throne", "tracker score 8 → 9", "from this desktop"]] },
-  "Work laptop": { ico: "drive", seen: "3 days ago", model: "Windows 11", app: "Epigraph 2.3.1", paired: "3 Oct 2026 at 18:20", vc: "8815", fp: "C07D 1E59 · · · 0A3F 94B2", addr: "192.168.0.31:4777", last: "3 days ago", week: "None",
+  "Work laptop": { ico: "drive", seen: "3 days ago", model: "Windows 11", app: "Epigraph 2.3.1", paired: "3 Oct 2026 at 18:20", how: "PIN", fp: "C07D 1E59 · · · 0A3F 94B2", addr: "192.168.0.31:4777", last: "3 days ago", week: "None",
     evs: [["book", "Hollow Orchard", "read to chapter 31", "from Work laptop"], ["tag", "Quiet Ones", "moved to Finished", "from Work laptop"]] },
 };
-const devInfo = (n) => DEVS[n] || { ico: "phone", live: 1, rtt: "9 ms", model: "Android 14", app: "Epigraph 2.4.0", paired: "Today at " + now(), vc: "4072", fp: "8B10 4C2E · · · F361 07AD", addr: "192.168.0.27:4777", last: "Just now", week: "342 titles", evs: [["import", "342 titles", "sent to " + n, "from this desktop"]] };
+const devInfo = (n) => DEVS[n] || { ico: "phone", live: 1, rtt: "9 ms", model: "Android 14", app: "Epigraph 2.4.0", paired: "Today at " + now(), how: "QR code", fp: "8B10 4C2E · · · F361 07AD", addr: "192.168.0.27:4777", last: "Just now", week: "342 titles", evs: [["import", "342 titles", "sent to " + n, "from this desktop"]] };
 function devDlg(app, row) {
   if (!row || app.querySelector(".devdlg")) return;
   const n = lbl(row), x = devInfo(n);
@@ -2542,7 +2555,7 @@ function devDlg(app, row) {
       <div class="cols"><div>${now_}${syncCats(cats)}<div class="lb">Latest</div>${syncEvs(x.evs)}</div>
       <div class="fx">
         <div class="lb">Device</div>${kv("Model", x.model)}${kv("App", x.app)}
-        <div class="lb">Pairing</div>${kv("Paired", x.paired)}${kv("Verified with", `<span class="num">${x.vc}</span>`)}${kv("Certificate", `<span class="fp">${x.fp}</span>`)}${kv("Trust", "Until you forget it")}
+        <div class="lb">Pairing</div>${kv("Paired", x.paired)}${kv("Method", x.how)}${kv("Certificate", `<span class="fp">${x.fp}</span>`)}${kv("Trust", "Until you forget it")}
         <div class="lb">Connection</div>${kv("Route", "Local network")}${kv("Address", x.addr)}${kv("Encryption", "TLS 1.3 · pinned")}${kv("Latency", live ? x.rtt : "—")}
         <div class="lb">History</div>${kv("Last full sync", x.last)}${kv("This week", x.week)}${kv("Conflicts", "None")}
       </div></div>

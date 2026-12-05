@@ -1619,7 +1619,11 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .scrim.pscrim.out, .pairdlg.out { animation: fade-in 0.18s reverse both; }
 .pairdlg { text-align: center; animation: fade-in 0.22s both; }
 .layer.dlg.pairdlg { background: var(--win-hair), var(--win-fill); }
-.pairdlg .vc { font: 600 40px/48px var(--ui); letter-spacing: 0.3em; padding-left: 0.3em; font-variant-numeric: tabular-nums; margin-top: 30px; }
+.pairdlg .vc { display: flex; justify-content: center; font: 600 40px/48px var(--ui); letter-spacing: 0.12em; padding-left: 0.12em; font-variant-numeric: tabular-nums; margin-top: 30px; }
+.pairdlg .vc i { width: 0.42em; }
+/* a phone that looks reinstalled: one quiet line with a bare switch, off unless the user turns it on */
+.pairdlg .re { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 22px; font-size: 13px; line-height: 18px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.pairdlg .re .sw { cursor: pointer; }
 .pairdlg[data-v="ok"] .foot { justify-content: center; gap: 10px; }
 .pairdlg[data-v="ok"] .foot .btn { margin: 0; min-width: 112px; justify-content: center; }
 .pairdlg[data-v="ok"] .pn { margin-bottom: 6px; }
@@ -1672,7 +1676,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .devdlg .kv { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 30px; font-size: 13px; }
 .devdlg .kv > span:first-child { color: var(--ink-3); }
 .devdlg .kv b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.devdlg .kv .num { letter-spacing: 0.14em; }
 .devdlg .kv .fp { font-weight: 400; color: var(--ink-2); letter-spacing: 0.02em; }
 .devdlg .foot .link.bad { margin-right: auto; }
 .devdlg .foot .sask { margin-right: auto; }
