@@ -118,6 +118,7 @@
   import { resumeFirstRunBackgroundSync } from "./lib/setup/firstRunBackgroundSync.svelte";
   import { createLibraryArrivalTracker, libraryLookupGate, libraryLookupsWaitForSync, setLibraryWorksArriving } from "./lib/recommendations/libraryLookupGate.svelte";
   import { patchLibraryWorks } from "./lib/library/landedWorks";
+  import { downloadStatusPollIntervalMs } from "./lib/manga/downloadQueue";
 
   const onShareImportCompleted = createShareImportCompletion({
     addToast,
@@ -1902,11 +1903,11 @@
     const poll = () => gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
       .then(d => applyQueue(d.downloadStatus.queue)).catch(console.error);
     const activeDownloadCount = store.activeDownloads.length;
-    const intervalMs =
-      store.navPage === "downloads" ? 2000 :
-      pageHidden ? 30000 :
-      activeDownloadCount > 0 ? 12000 :
-      0;
+    const intervalMs = downloadStatusPollIntervalMs({
+      onDownloadsPage: store.navPage === "downloads",
+      pageHidden,
+      activeDownloadCount,
+    });
     if (intervalMs <= 0) return;
     poll();
     pollInterval = setInterval(() => {
@@ -2892,6 +2893,7 @@
     libraryUpdateInterval = setInterval(() => {
       void runAutomaticLibraryUpdate("interval");
       void maybeStandbyAfterIdle("periodic-idle-check");
+      trimRuntimeMemory({ minIntervalMs: 60_000 });
     }, 60_000);
 
     let cancelled = false;

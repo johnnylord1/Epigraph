@@ -18,6 +18,42 @@ function mimeFromPath(path: string): string {
   return MIME_BY_EXT[ext] ?? "application/octet-stream";
 }
 
+const OBJECT_URL_CACHE_LIMIT = 96;
+const DATA_URL_CACHE_LIMIT = 48;
+const DATA_URL_CACHE_MAX_CHARS = 2 * 1024 * 1024;
+const FILE_SRC_CACHE_LIMIT = 256;
+
+function lruGet(cache: Map<string, string>, key: string): string | undefined {
+  const value = cache.get(key);
+  if (value === undefined) return undefined;
+  cache.delete(key);
+  cache.set(key, value);
+  return value;
+}
+
+function lruSet(
+  cache: Map<string, string>, key: string, value: string, limit: number,
+  onEvict?: (value: string) => void,
+) {
+  const existing = cache.get(key);
+  if (existing !== undefined) {
+    cache.delete(key);
+    if (existing !== value) onEvict?.(existing);
+  }
+  cache.set(key, value);
+  while (cache.size > limit) {
+    const oldest = cache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    const evicted = cache.get(oldest);
+    cache.delete(oldest);
+    if (evicted !== undefined) onEvict?.(evicted);
+  }
+}
+
+const revokeObjectUrl = (url: string) => {
+  if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+};
+
 const objectUrlCache = new Map<string, string>();
 const dataUrlCache = new Map<string, string>();
 const fileSrcCache = new Map<string, string>();
@@ -45,11 +81,13 @@ export async function computeFileSha256(path: string): Promise<string> {
 }
 
 export async function readFileAsDataUrl(path: string): Promise<string> {
-  const cached = dataUrlCache.get(path);
+  const cached = lruGet(dataUrlCache, path);
   if (cached) return cached;
   const base64 = await readFileAsBase64(path);
   const dataUrl = `data:${mimeFromPath(path)};base64,${base64}`;
-  dataUrlCache.set(path, dataUrl);
+  if (dataUrl.length <= DATA_URL_CACHE_MAX_CHARS) {
+    lruSet(dataUrlCache, path, dataUrl, DATA_URL_CACHE_LIMIT);
+  }
   return dataUrl;
 }
 
@@ -92,21 +130,21 @@ export async function canRenderBookCoverPath(path: string): Promise<boolean> {
 }
 
 export async function readFileAsObjectUrl(path: string): Promise<string> {
-  const cached = objectUrlCache.get(path);
+  const cached = lruGet(objectUrlCache, path);
   if (cached) return cached;
 
   const buffer = await readFileAsArrayBuffer(path);
   const objectUrl = URL.createObjectURL(new Blob([buffer], { type: mimeFromPath(path) }));
-  objectUrlCache.set(path, objectUrl);
+  lruSet(objectUrlCache, path, objectUrl, OBJECT_URL_CACHE_LIMIT, revokeObjectUrl);
   return objectUrl;
 }
 
 export function filePathAsStableUrl(path: string, protocol = "asset"): string {
   const cacheKey = `${protocol}:${path}`;
-  const cached = fileSrcCache.get(cacheKey);
+  const cached = lruGet(fileSrcCache, cacheKey);
   if (cached) return cached;
   const url = convertFileSrc(path, protocol);
-  fileSrcCache.set(cacheKey, url);
+  lruSet(fileSrcCache, cacheKey, url, FILE_SRC_CACHE_LIMIT);
   return url;
 }
 
@@ -114,7 +152,7 @@ export function revokeCachedFileObjectUrl(path: string | null | undefined) {
   if (!path) return;
   const cached = objectUrlCache.get(path);
   if (!cached) return;
-  URL.revokeObjectURL(cached);
+  revokeObjectUrl(cached);
   objectUrlCache.delete(path);
 }
 

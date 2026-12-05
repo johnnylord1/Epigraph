@@ -38,4 +38,45 @@ describe("cache diagnostics and trimming", () => {
     expect(cache.has("manual")).toBe(true);
     expect(cache.stats().keysByGroup["manual-group"]).toEqual(["manual"]);
   });
+
+  it("sweeps expired entries opportunistically before a write", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    for (let index = 0; index < 128; index += 1) {
+      await cache.get(`expired-${index}`, () => Promise.resolve(index), 10);
+    }
+    vi.setSystemTime(1_020);
+    cache.set("fresh", true);
+    expect(cache.stats().entryCount).toBe(1);
+    expect(cache.has("expired-0")).toBe(false);
+  });
+
+  it("bounds unobserved entries while preserving pinned and subscribed entries", async () => {
+    for (let index = 0; index < 256; index += 1) {
+      await cache.get(`entry-${index}`, () => Promise.resolve(index), 60_000);
+    }
+    const unsubscribe = cache.subscribe("entry-0", () => {});
+    cache.set("pinned", "session");
+    await cache.get("overflow", () => Promise.resolve("overflow"), 60_000);
+
+    expect(cache.has("entry-0")).toBe(true);
+    expect(cache.has("pinned")).toBe(true);
+    expect(cache.has("entry-1")).toBe(false);
+    expect(cache.has("overflow")).toBe(true);
+    unsubscribe();
+  });
+
+  it("promotes a cache hit before evicting the least recently used entry", async () => {
+    for (let index = 0; index < 256; index += 1) {
+      await cache.get(`lru-${index}`, () => Promise.resolve(index), 60_000);
+    }
+    await cache.get("lru-0", () => Promise.resolve(-1), 60_000);
+    await cache.get("lru-overflow", () => Promise.resolve(-1), 60_000);
+    expect(cache.has("lru-0")).toBe(true);
+    expect(cache.has("lru-1")).toBe(false);
+
+    const unsubscribe = cache.subscribe("temporary", () => {});
+    unsubscribe();
+    expect(cache.stats().entryCount).toBe(256);
+  });
 });

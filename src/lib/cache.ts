@@ -38,6 +38,8 @@ const subs   = new Map<string, Set<() => void>>();
 const groups = new Map<string, Set<string>>(); // groupTag → Set<cacheKey>
 
 export const DEFAULT_TTL_MS = 5 * 60 * 1_000;
+const MAX_CACHE_ENTRIES = 256;
+const EXPIRY_SWEEP_THRESHOLD = 128;
 
 function notify(key: string) {
   subs.get(key)?.forEach((cb) => cb());
@@ -62,6 +64,24 @@ function deleteEntry(key: string, shouldNotify = true) {
   return true;
 }
 
+function writeEntry<T>(key: string, entry: Entry<T>) {
+  if (store.size >= EXPIRY_SWEEP_THRESHOLD) {
+    for (const [storedKey, storedEntry] of store) {
+      if (isExpired(storedEntry)) deleteEntry(storedKey);
+    }
+  }
+
+  store.delete(key);
+  store.set(key, entry as Entry<unknown>);
+  while (store.size > MAX_CACHE_ENTRIES) {
+    const evictable = [...store].find(([candidateKey, candidate]) =>
+      Number.isFinite(candidate.ttl) && !subs.get(candidateKey)?.size,
+    );
+    if (!evictable) break;
+    deleteEntry(evictable[0]);
+  }
+}
+
 export const cache = {
   /**
    * Return a cached promise. Re-fetches once older than `ttl` ms.
@@ -75,14 +95,18 @@ export const cache = {
   ): Promise<T> {
     const now = Date.now();
     const existing = store.get(key) as Entry<T> | undefined;
-    if (existing && !isExpired(existing, now)) return existing.promise;
+    if (existing && !isExpired(existing, now)) {
+      store.delete(key);
+      store.set(key, existing);
+      return existing.promise;
+    }
 
     const promise = fetcher().catch((err) => {
       if (err?.name !== "AbortError") deleteEntry(key, false);
       return Promise.reject(err);
     }) as Promise<T>;
 
-    store.set(key, { promise, fetchedAt: now, ttl });
+    writeEntry(key, { promise, fetchedAt: now, ttl });
 
     // Register in invalidation groups
     if (group) {
@@ -105,7 +129,7 @@ export const cache = {
    */
   set<T>(key: string, value: T, group?: string | string[]) {
     const promise = Promise.resolve(value);
-    store.set(key, { promise, fetchedAt: Date.now(), ttl: Infinity });
+    writeEntry(key, { promise, fetchedAt: Date.now(), ttl: Infinity });
 
     if (group) {
       const tags = Array.isArray(group) ? group : [group];
@@ -126,7 +150,7 @@ export const cache = {
     const existing = store.get(key) as Entry<T> | undefined;
     if (!existing) return;
     const next = existing.promise.then(fn);
-    store.set(key, { promise: next, fetchedAt: Date.now(), ttl: existing.ttl });
+    writeEntry(key, { promise: next, fetchedAt: Date.now(), ttl: existing.ttl });
     next.then(() => notify(key)).catch(() => {});
   },
 
@@ -183,7 +207,11 @@ export const cache = {
   subscribe(key: string, cb: () => void): () => void {
     if (!subs.has(key)) subs.set(key, new Set());
     subs.get(key)!.add(cb);
-    return () => subs.get(key)?.delete(cb);
+    return () => {
+      const subscribers = subs.get(key);
+      subscribers?.delete(cb);
+      if (subscribers?.size === 0) subs.delete(key);
+    };
   },
 };
 

@@ -2,6 +2,8 @@
 //! native notifications for background results while the window is out of sight.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(any(windows, test))]
+use std::sync::atomic::AtomicU8;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -18,6 +20,55 @@ const MAX_TITLE_CHARS: usize = 120;
 const MAX_BODY_CHARS: usize = 300;
 
 static CLOSE_TO_BACKGROUND: AtomicBool = AtomicBool::new(false);
+// 0 means unknown, 1 LOW, 2 NORMAL.
+#[cfg(windows)]
+static LAST_MAIN_WEBVIEW_LEVEL: AtomicU8 = AtomicU8::new(0);
+
+pub fn should_use_low_memory(visible: bool, minimized: bool, _focused: bool) -> bool {
+    !visible || minimized
+}
+
+#[cfg(any(windows, test))]
+fn memory_level_transition(last: u8, low: bool) -> (u8, bool) {
+    let desired = if low { 1 } else { 2 };
+    (desired, last != desired)
+}
+
+/// Applies WebView2's memory target to the main window only. Unsupported WebView2 runtimes and
+/// non-Windows platforms are intentionally ignored; the webview remains active in the background.
+pub fn sync_main_webview_memory_level(window: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        let low = should_use_low_memory(
+            window.is_visible().unwrap_or(true),
+            window.is_minimized().unwrap_or(false),
+            window.is_focused().unwrap_or(false),
+        );
+        let (desired, changed) = memory_level_transition(
+            LAST_MAIN_WEBVIEW_LEVEL.load(Ordering::Acquire), low,
+        );
+        if !changed { return; }
+        let _ = window.with_webview(move |webview| {
+            use webview2_com::Microsoft::Web::WebView2::Win32::*;
+            use windows::core::Interface;
+            let applied = (|| unsafe {
+                let core = webview.controller().CoreWebView2()?;
+                let versioned = core.cast::<ICoreWebView2_19>()?;
+                let level = if low {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                };
+                versioned.SetMemoryUsageTargetLevel(level)
+            })();
+            if applied.is_ok() {
+                LAST_MAIN_WEBVIEW_LEVEL.store(desired, Ordering::Release);
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
 
 /// True when closing the main window should hide it instead of quitting.
 pub fn closes_to_background() -> bool {
@@ -94,7 +145,13 @@ pub fn hide_on_close(window: &tauri::Window) -> bool {
     if !closes_to_background() || window.app_handle().tray_by_id(TRAY_ID).is_none() {
         return false;
     }
-    window.hide().is_ok()
+    let hidden = window.hide().is_ok();
+    if hidden {
+        if let Some(main) = main_window(window.app_handle()) {
+            sync_main_webview_memory_level(&main);
+        }
+    }
+    hidden
 }
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
@@ -106,6 +163,7 @@ fn show_main_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        sync_main_webview_memory_level(&window);
     }
 }
 
@@ -127,6 +185,24 @@ fn clip(value: &str, max_chars: usize, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_memory_tracks_hidden_or_minimized_but_not_focus() {
+        assert!(should_use_low_memory(false, false, true));
+        assert!(should_use_low_memory(true, true, false));
+        assert!(!should_use_low_memory(true, false, false));
+        assert!(!should_use_low_memory(true, false, true));
+    }
+
+    #[test]
+    fn memory_level_transition_deduplicates_redundant_targets() {
+        let (low, changed) = memory_level_transition(0, true);
+        assert_eq!((low, changed), (1, true));
+        assert_eq!(memory_level_transition(low, true), (1, false));
+        let (normal, changed) = memory_level_transition(low, false);
+        assert_eq!((normal, changed), (2, true));
+        assert_eq!(memory_level_transition(normal, false), (2, false));
+    }
 
     #[test]
     fn labels_are_trimmed_clipped_and_never_empty() {

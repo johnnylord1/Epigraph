@@ -2805,6 +2805,22 @@ server.maxSourcesInParallel = 6
     }
 
     #[test]
+    fn local_server_java_args_include_idle_heap_tuning() {
+        let args = local_server_java_args(Path::new("server.jar"));
+        for flag in [
+            "-Xms64m", "-Xmx512m", "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=25", "-XX:G1PeriodicGCInterval=30000",
+            "-XX:+G1PeriodicGCInvokesConcurrent", "-XX:+UseStringDeduplication",
+            "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m",
+        ] {
+            assert!(args.iter().any(|arg| arg == flag), "missing {flag}");
+        }
+        for flag in ["-Xms64m", "-Xmx512m", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25", "-XX:G1PeriodicGCInterval=30000", "-XX:+G1PeriodicGCInvokesConcurrent", "-XX:+UseStringDeduplication", "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m"] {
+            assert!(LOCAL_SERVER_JAVA_TOOL_OPTIONS.split_whitespace().any(|arg| arg == flag), "env opts missing {flag}");
+        }
+    }
+
+    #[test]
     fn startup_event_drain_keeps_reading_while_the_spawning_worker_blocks() {
         // spawn_server probes synchronously on a runtime worker; the child's output must
         // still be consumed or Suwayomi blocks writing its log before binding the port.
@@ -5937,11 +5953,11 @@ server.maxSourcesInParallel = 2
 server.extensionRepos = []
 "#;
 
-const LOCAL_SERVER_JAVA_XMS: &str = "96m";
+const LOCAL_SERVER_JAVA_XMS: &str = "64m";
 const LOCAL_SERVER_JAVA_XMX: &str = "512m";
 const LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG: &str = "-noverify";
 const LOCAL_SERVER_JAVA_TOOL_OPTIONS: &str =
-    "-Djava.awt.headless=true -Xms96m -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=120000";
+    "-Djava.awt.headless=true -Xms64m -Xmx512m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=30000 -XX:+G1PeriodicGCInvokesConcurrent -XX:+UseStringDeduplication -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m";
 
 fn local_server_java_args(jar: &Path) -> Vec<String> {
     vec![
@@ -5949,7 +5965,13 @@ fn local_server_java_args(jar: &Path) -> Vec<String> {
         format!("-Xms{LOCAL_SERVER_JAVA_XMS}"),
         format!("-Xmx{LOCAL_SERVER_JAVA_XMX}"),
         "-XX:+UseG1GC".to_string(),
-        "-XX:G1PeriodicGCInterval=120000".to_string(),
+        "-XX:MinHeapFreeRatio=10".to_string(),
+        "-XX:MaxHeapFreeRatio=25".to_string(),
+        "-XX:G1PeriodicGCInterval=30000".to_string(),
+        "-XX:+G1PeriodicGCInvokesConcurrent".to_string(),
+        "-XX:+UseStringDeduplication".to_string(),
+        "-XX:TieredStopAtLevel=1".to_string(),
+        "-XX:ReservedCodeCacheSize=64m".to_string(),
         LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG.to_string(),
         "-jar".to_string(),
         jar.to_string_lossy().into_owned(),
@@ -8592,6 +8614,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(_)) {
+                    if let Some(main_window) = window.app_handle().get_webview_window(MAIN_WINDOW_LABEL) {
+                        desktop_background::sync_main_webview_memory_level(&main_window);
+                    }
+                }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     if !desktop_background::hide_on_close(window) {

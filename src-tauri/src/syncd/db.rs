@@ -179,11 +179,13 @@ pub(crate) async fn begin_write(
     pool.begin_with("BEGIN IMMEDIATE").await
 }
 
-/// Copies committed WAL frames into the database without waiting on readers or writers.
+/// Copies committed WAL frames into the database without waiting on readers or writers,
+/// then hints SQLite to release unused page-cache memory back to the OS.
 pub async fn checkpoint_wal(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
     sqlx::query("PRAGMA wal_checkpoint(PASSIVE);")
         .execute(pool)
         .await?;
+    let _ = sqlx::query("PRAGMA shrink_memory;").execute(pool).await;
     Ok(())
 }
 
@@ -206,6 +208,8 @@ pub async fn connect(config: &SyncdConfig) -> anyhow::Result<sqlx::SqlitePool> {
 
     let pool = SqlitePoolOptions::new()
         .max_connections(5)
+        .min_connections(1)
+        .idle_timeout(Some(Duration::from_secs(60)))
         .after_connect(|connection, _meta| {
             Box::pin(async move {
                 sqlx::query("PRAGMA foreign_keys = ON;")

@@ -113,7 +113,7 @@ async fn running_server_answers(port: u16) -> bool {
 }
 // G1 keeps the heap an update grew until a collection runs; the periodic one returns it when the server sits idle.
 const JAVA_TOOL_OPTIONS: &str =
-    "-Djava.awt.headless=true -Xms256m -Xmx1536m -XX:+UseG1GC -XX:G1PeriodicGCInterval=120000";
+    "-Djava.awt.headless=true -Xms64m -Xmx768m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=30000 -XX:+G1PeriodicGCInvokesConcurrent -XX:+UseStringDeduplication -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m";
 const DEFAULT_SERVER_CONF: &str = r#"server.ip = "127.0.0.1"
 server.port = 4567
 server.webUIEnabled = false
@@ -817,10 +817,16 @@ fn spawn_hidden_runtime(root: &Path, invocation: &RuntimeInvocation) -> Result<C
     command.arg(crate::suwayomi_runtime::managed_java_temp_dir_flag(root));
     command.args([
         "-Djava.awt.headless=true",
-        "-Xms256m",
-        "-Xmx1536m",
+        "-Xms64m",
+        "-Xmx768m",
         "-XX:+UseG1GC",
-        "-XX:G1PeriodicGCInterval=120000",
+        "-XX:MinHeapFreeRatio=10",
+        "-XX:MaxHeapFreeRatio=25",
+        "-XX:G1PeriodicGCInterval=30000",
+        "-XX:+G1PeriodicGCInvokesConcurrent",
+        "-XX:+UseStringDeduplication",
+        "-XX:TieredStopAtLevel=1",
+        "-XX:ReservedCodeCacheSize=64m",
         "-noverify",
     ]);
     // Extension overlay (PR #1885 child-first classloader): our patched classes precede
@@ -1211,6 +1217,18 @@ fn normalize_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_java_tool_options_include_bounded_idle_heap_tuning() {
+        for flag in [
+            "-Xms64m", "-Xmx768m", "-XX:+UseG1GC", "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=25", "-XX:G1PeriodicGCInterval=30000",
+            "-XX:+G1PeriodicGCInvokesConcurrent", "-XX:+UseStringDeduplication",
+            "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m",
+        ] {
+            assert!(JAVA_TOOL_OPTIONS.split_whitespace().any(|arg| arg == flag), "missing {flag}");
+        }
+    }
 
     #[test]
     fn a_running_server_is_restarted_only_after_missing_probes_in_a_row() {
