@@ -21,6 +21,7 @@
 .exts { min-height: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; }
 .exts .head { flex: none; display: flex; align-items: center; gap: 12px; margin-top: 2px; }
 .exts .kind { margin-right: auto; }
+.fr-row.ext:not(.ok):not(.ing) { cursor: pointer; }
 .exts .field { flex: none; margin-top: 14px; }
 .exts .fr-lb { flex: none; }
 .exts #list { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 0 12px 16px; margin: 0 -12px; -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
@@ -66,7 +67,7 @@ const EXT = [
 const act = (s) => s === "ok" ? `<span class="done">${ico("check")}Installed</span>` : s === "ing" ? `<span class="busy"><span class="spin"></span>Installing…</span>` : `<span class="btn">Install</span>`;
 const ext = EXT.map(([n, l, a, h, s], i) => `<div class="fr-row ext in ${s}" data-i="${i}" style="--d:${6 + i}"><span class="fr-ico" style="background:oklch(0.5 0.13 ${h})">${a.toUpperCase()}</span><div><div class="t">${n}</div><div class="m"><span class="lang">${l}</span> · 1.4.${20 + i}</div></div><span class="r act">${act(s)}</span></div>`).join("");
 firstRun({
-  step: 2,
+  step: 2, sky: "sources",
   body: `<div class="fr-copy">
       <div class="fr-eye in" style="--d:0">Set up</div>
       <h1 class="fr-h">${fx("Add repositories and extensions")}</h1>
@@ -74,11 +75,11 @@ firstRun({
       <div class="add in" style="--d:2"><span class="select">Comics${ico("caret")}</span><span class="field">${ico("link")}Paste a repository link</span><span class="btn">Add</span></div>
       <div class="fr-lb in" style="--d:3">Repositories</div>
       <div class="fr-row repo in" style="--d:3;--h:293"><span class="fr-ico">K</span><div><div class="t">Keiyoushi</div><div class="m">Comics · <b>1,284</b> extensions</div></div><span class="r"><span class="ib sm">${ico("more")}</span></span></div>
-      <div class="fr-row repo in" style="--d:4;--h:200"><span class="fr-ico">L</span><div><div class="t">LNReader</div><div class="m">Novels · <b>212</b> extensions · built in</div></div></div>
+      <div class="fr-row repo in" style="--d:4;--h:200"><span class="fr-ico">L</span><div><div class="t">LNReader</div><div class="m">Books · <b>212</b> extensions · built in</div></div></div>
       <div class="adult in" style="--d:5"><div><div class="t">Show adult (18+) extensions</div><div class="m">Hidden by default. You can change this later in Settings.</div></div><span class="sw"></span></div>
     </div>
     <div class="exts">
-      <div class="head in" style="--d:4"><span class="kind sm"><span class="on">Comics<b>1,284</b></span><span>Novels<b>212</b></span></span><span class="link acc" id="all">Install all</span></div>
+      <div class="head in" style="--d:4"><span class="kind sm"><span class="on">Comics<b>1,284</b></span><span>Books<b>212</b></span></span><span class="link acc" id="all">Install all</span></div>
       <span class="field in" style="--d:5">${ico("search")}Search extensions</span>
       <div class="fr-lb in" style="--d:5">Popular</div>
       <div id="list">${ext}</div>
@@ -92,7 +93,7 @@ const set = (row, s) => { row.classList.remove("ok", "ing"); if (s) row.classLis
 const install = (row, delay = 0) => setTimeout(() => { set(row, "ing"); setTimeout(() => set(row, "ok"), 1400); }, delay);
 // the row already installing finishes on its own
 setTimeout(() => set(list.querySelector(".ing"), "ok"), 2600);
-list.addEventListener("click", (e) => { const b = e.target.closest(".btn"); if (b) install(b.closest(".ext")); });
+list.addEventListener("click", (e) => { const r = e.target.closest(".ext"); if (r && !r.matches(".ok, .ing")) install(r); }); // the row or its Install button
 document.getElementById("all").addEventListener("click", () => [...list.querySelectorAll(".ext:not(.ok):not(.ing)")].forEach((r, i) => install(r, i * 180)));
 </script>
 </body>

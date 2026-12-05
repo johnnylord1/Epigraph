@@ -6,66 +6,80 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.top { display: flex; align-items: flex-end; gap: 32px; }
-.top .acts { margin-left: auto; display: flex; align-items: center; gap: 18px; padding-bottom: 4px; }
-.sum { margin-top: 10px; color: var(--ink-2); font-size: 13px; }
+/* Downloads: grouped by work, the way you think about them. Two columns of works, one line per chapter, no boxes.
+   The chapter on the wire carries a hairline of progress; failed ones read in rose with Retry beside them. */
+.top { display: flex; align-items: baseline; }
+.top .link { margin-left: auto; }
+.sum { margin-top: 8px; font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .sum b { color: var(--ink-1); font-weight: 500; }
-.sum .mint { color: var(--mint); }
-.store { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 12px; color: var(--ink-3); }
-.store .line { width: 240px; }
-.sub { display: flex; align-items: center; gap: 24px; margin-top: 28px; }
-.sub .r { margin-left: auto; display: flex; gap: 18px; }
-.sub .r .link { font-size: 12px; }
-
-.grp { display: flex; align-items: center; gap: 14px; margin: 26px 0 6px; }
-.grp .cover { width: 30px; height: 45px; border-radius: 4px; }
-.grp .t { font: 500 17px/22px var(--display); letter-spacing: -0.01em; }
-.grp .m { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
-.grp .r { margin-left: auto; font-size: 12px; color: var(--ink-3); }
-.dl { display: grid; grid-template-columns: 18px 44px minmax(0, 1fr) 260px 90px 64px; align-items: center; column-gap: 12px; height: 40px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
-.dl.hov { background: var(--hover); }
-.dl .drag { color: var(--ink-3); opacity: 0; display: grid; }
-.dl .drag svg { width: 14px; height: 14px; }
-.dl.hov .drag { opacity: 1; }
-.dl .no { font-weight: 600; }
-.dl .ti { font-weight: 500; }
-.dl .st { font-size: 12px; color: var(--ink-3); display: flex; align-items: center; gap: 10px; }
-.dl .st .line { flex: 1; }
-.dl .sz { font-size: 12px; color: var(--ink-3); text-align: right; }
-.dl .act { display: flex; justify-content: flex-end; gap: 2px; }
-.dl .act .ib { opacity: 0; }
-.dl.hov .act .ib, .dl.fail .act .ib { opacity: 1; }
-.dl.fail .st { color: var(--rose); }
-.dl.wait .no, .dl.wait .ti { color: var(--ink-2); }
+.sum i { font-style: normal; margin: 0 7px; }
+.sh { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 44px 0 18px; }
+.sh em { font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
+.sh .r { margin-left: auto; font-size: 12.5px; }
+.works { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 40px 72px; }
+.wk { display: grid; grid-template-columns: 60px minmax(0, 1fr); column-gap: 20px; align-items: start; }
+.wk .cover { width: 60px; height: 90px; border-radius: 5px; }
+.wk .wt { font: 500 17px/22px var(--display); letter-spacing: -0.005em; }
+.wk .ws { display: flex; gap: 14px; margin-top: 2px; font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.wk .ws .bad { color: var(--rose); }
+.wk .ws .link { margin-left: auto; font-size: 12.5px; }
+.chs { margin-top: 10px; }
+.ch { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; height: 32px; font-size: 13px; color: var(--ink-2); }
+.ch .n { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ch .p { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ch .x { position: absolute; right: -26px; top: 9px; display: grid; place-items: center; color: var(--ink-3); opacity: 0; transition: opacity 0.15s, color 0.15s; }
+.ch .x svg { width: 14px; height: 14px; }
+.ch .x:hover { color: var(--ink-1); }
+.ch:hover .x { opacity: 1; }
+.ch:hover { color: var(--ink-1); }
+.ch.now { color: var(--ink-1); }
+.ch.now .p { color: var(--mint); }
+.ch.now::after { content: ""; position: absolute; left: 44px; right: 0; bottom: 2px; height: 2px; border-radius: 1px; background: oklch(0.95 0.012 300 / 0.06); }
+.ch.now .ln { position: absolute; left: 44px; bottom: 2px; height: 2px; border-radius: 1px; z-index: 1; width: calc((100% - 44px) * var(--p)); transition: width 0.6s linear;
+  background: linear-gradient(90deg, var(--mint) 0 40%, oklch(0.92 0.06 160) 50%, var(--mint) 60% 100%); background-size: 250% 100%; animation: dl-flow 2.2s linear infinite; }
+@keyframes dl-flow { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.ch.fail { color: var(--ink-2); }
+.ch.fail .p { color: var(--rose); }
+.fin { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: 72px; }
+.done { display: flex; align-items: center; gap: 12px; height: 36px; font-size: 13px; color: var(--ink-2); }
+.done .cover { width: 18px; height: 27px; border-radius: 3px; flex: none; }
+.done .t { min-width: 0; }
+.done .t span { color: var(--ink-3); }
+.done em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--ink-3); flex: none; }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 /*KIT*/
-const G = [
-  [B.lantern, "MangaDex", [[92, "A Map of Unlit Streets", "run", 48, "1.2 MB/s", "18 / 38 pages"], [93, "Ash in the Lantern Glass", "wait"], [94, "The Bell Beneath the River", "wait", 0, 0, 0, 1]]],
-  [B.kingdom, "MangaDex", [[161, "The Clockmaker's Daughter", "run", 12, "0.9 MB/s", "4 / 31 pages"], [162, "A Room With No Hours", "wait"]]],
-  [B.sword, "Asura Scans", [[45, "Snow on the Scabbard", "fail"], [46, "The Third Oath", "fail"]]],
+// each work: [book, [chapter, title, done, of]] for the one on the wire, then waiting chapters, or failed ones
+const WORKS = [
+  { b: B.lantern, now: [92, "A Map of Unlit Streets", 18, 38], wait: [[93, "Ash in the Lantern Glass"], [94, "The Bell Beneath the River"]], min: 5 },
+  { b: B.kingdom, now: [161, "The Clockmaker's Daughter", 4, 31], wait: [[162, "A Room With No Hours"]], min: 8 },
 ];
-const row = ([n, t, s, p, sp, pg, hov]) => `<div class="dl ${s} ${hov ? "hov" : ""}">
-  <span class="drag">${ico("drag")}</span><span class="no">${n}</span><span class="ti trunc">${t}</span>
-  <span class="st">${s === "run" ? `<span class="line mint"><i style="width:${p}%"></i></span>${pg}` : s === "fail" ? `${ico("alert").replace("<svg", '<svg width="14" height="14"')}Source timed out` : "Queued"}</span>
-  <span class="sz">${s === "run" ? sp : ""}</span>
-  <span class="act">${s === "fail" ? `<span class="ib sm">${ico("refresh")}</span>` : s === "run" ? `<span class="ib sm">${ico("pause")}</span>` : `<span class="ib sm">${ico("top")}</span>`}<span class="ib sm">${ico("x")}</span></span>
-</div>`;
+const FAILED = { b: B.sword, ch: [[45, "Snow on the Scabbard"], [46, "The Third Oath"]] };
+const DONE = [[B.lantern, 91, "2 min ago"], [B.lantern, 90, "3 min ago"], [B.orchard, 55, "1 h ago"], [B.orchard, 54, "1 h ago"], [B.moth, 12, "Yesterday"], [B.moth, 11, "Yesterday"], [B.ember, 41, "Yesterday"], [B.ember, 40, "Yesterday"], [B.night, 121, "2 days ago"]];
+const pct = ([, , d, of]) => Math.round((d / of) * 100);
+const ch = (n, t, cls, p, act) => `<div class="ch ${cls}"><span class="n">${n}</span><span class="trunc">${t}</span><span class="p">${p}</span><span class="x" title="${act[1]}">${ico(act[0])}</span></div>`;
+const work = (w, i) => `<div class="wk" data-i="${i}">${cover(w.b)}<div style="min-width:0">
+  <div class="wt trunc">${w.b[0]}</div>
+  <div class="ws">${w.wait.length + 1} chapters<span>about ${w.min} min</span></div>
+  <div class="chs">${ch(w.now[0], w.now[1], "now", pct(w.now) + "%", ["pause", "Pause"]).replace('<span class="p">', `<i class="ln" style="--p:${w.now[2] / w.now[3]}"></i><span class="p">`)}
+  ${w.wait.map(([n, t]) => ch(n, t, "", "Waiting", ["x", "Remove"])).join("")}</div></div></div>`;
+const failed = (w) => `<div class="wk">${cover(w.b)}<div style="min-width:0">
+  <div class="wt trunc">${w.b[0]}</div>
+  <div class="ws"><span class="bad">${w.ch.length} couldn’t download</span><span class="link acc">Retry</span></div>
+  <div class="chs">${w.ch.map(([n, t]) => ch(n, t, "fail", "Timed out", ["refresh", "Retry"])).join("")}</div></div></div>`;
 frame({ active: "downloads", body: `
-  <div class="top">
-    <div><h1 class="h1">Downloads</h1>
-    <div class="sum"><b>2.1 MB/s</b> · about 4 minutes left</div></div>
-    <div class="acts"><span class="link">${ico("folder")}Open folder</span><span class="btn">${ico("pause")}Pause all</span></div>
-  </div>
-  <div class="store"><span class="line"><i style="width:38%"></i></span>Epigraph uses 14.2 GB · 37 GB free on D:</div>
-  <div class="sub">
-    <div class="tabs"><span class="on">All<b>7</b></span><span>Active<b>2</b></span><span>Queued<b>3</b></span><span>Failed<b>2</b></span><span>Finished<b>186</b></span></div>
-    <div class="r"><span class="link">${ico("refresh")}Retry failed</span><span class="link">${ico("trash")}Clear finished</span></div>
-  </div>
-  ${G.map(([b, src, items]) => `<div class="grp">${cover(b)}<div><div class="t">${b[0]}</div><div class="m">${src} · ${items.length} chapters</div></div></div>${items.map(row).join("")}`).join("")}` });
+  <div class="top"><h1 class="h1">Downloads</h1><span class="link">${ico("pause")}Pause all</span></div>
+  <div class="sum"><b>2.1 MB/s</b><i>·</i>7 chapters<i>·</i>about 8 minutes left</div>
+  <div class="sh">In progress<em>${WORKS.length + 1} works</em></div>
+  <div class="works">${WORKS.map(work).join("")}${failed(FAILED)}</div>
+  <div class="sh">Finished<em>186</em><span class="r link">Clear</span></div>
+  <div class="fin">${DONE.map(([b, n, w]) => `<div class="done">${cover(b)}<span class="t trunc">Ch. ${n} <span>· ${b[0]}</span></span><em>${w}</em></div>`).join("")}</div>` });
+// the lines move while the page is open
+setInterval(() => WORKS.forEach((w, i) => { const r = w.now; if (r[2] >= r[3] - 1 || Math.random() < 0.35) return; r[2]++;
+  const el = document.querySelector(`.wk[data-i="${i}"] .ch.now`); el.querySelector(".ln").style.setProperty("--p", r[2] / r[3]); el.querySelector(".p").textContent = pct(r) + "%"; }), 900);
 </script>
 </body>
 </html>

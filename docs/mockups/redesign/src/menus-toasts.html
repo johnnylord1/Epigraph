@@ -6,21 +6,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.menu { width: 236px; }
-.act { width: 340px; }
-/* menu */
-.menu { padding: 6px; }
-.mi { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; color: var(--ink-1); }
-.mi svg { width: 15px; height: 15px; color: var(--ink-2); }
-.mi .k { margin-left: auto; font-size: 11px; color: var(--ink-3); }
-.mi.hov { background: var(--hover); }
-.mi.danger, .mi.danger svg { color: var(--rose); }
-.gap { height: 6px; }
-.mh { font-size: 12px; color: var(--ink-3); font-weight: 500; padding: 8px 10px 4px; }
+.actv { width: 340px; }
 /* activity */
-.act { padding: 16px 6px 8px; }
-.act .hd { display: flex; align-items: baseline; padding: 0 10px 8px; }
-.act .hd .link { margin-left: auto; font-size: 12px; }
+.actv { padding: 18px 8px 8px; }
+.actv .wh { padding: 0 10px; margin-bottom: 8px; }
 .ev { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 9px 10px; border-radius: 8px; }
 .ev.hov { background: var(--hover); }
 .ev .cover { width: 28px; height: 42px; border-radius: 3px; }
@@ -31,21 +20,7 @@
 .ev .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
 .ev .pr { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ink-3); }
 .ev .pr .line { flex: 1; }
-.act .day { font-size: 12px; color: var(--ink-3); font-weight: 500; padding: 10px 10px 2px; }
-/* toasts */
-.toasts { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.toast { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px 0 14px; min-width: 280px; max-width: 420px; }
-.toast > svg { width: 17px; height: 17px; flex: none; }
-.toast .tx { flex: 1; min-width: 0; padding: 12px 0; }
-.toast .t { font-weight: 500; }
-.toast .m { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
-.toast .line { margin-top: 8px; }
-.toast .btn { height: 28px; padding: 0 10px; font-size: 12px; }
-.toast .ib { color: var(--ink-3); }
-.toast.ok > svg { color: var(--mint); }
-.toast.info > svg { color: var(--accent); }
-.toast.err > svg { color: var(--rose); }
-.toast.prog > svg { color: var(--ink-2); }
+.actv .day { font-size: 12px; color: var(--ink-3); font-weight: 500; padding: 10px 10px 2px; }
 </style>
 </head>
 <body>
@@ -56,27 +31,27 @@ const mi = (ic, l, k, cls = "") => `<div class="mi ${cls}">${ico(ic)}${l}${k ? `
 board(`
     <div>
       <div class="cap">Cover context menu</div>
-      <div class="layer menu">
+      <div class="layer rmenu">
         ${mi("play", "Resume chapter 88", "Enter")}${mi("book", "Details")}
-        <div class="gap"></div>
+        <div class="sep"></div>
         ${mi("folder", "Shelves…", "", "hov")}${mi("target", "Tracking…")}${mi("swap", "Move to another source…")}
-        <div class="gap"></div>
+        <div class="sep"></div>
         ${mi("check", "Mark all as read")}${mi("external", "Open in browser")}
-        <div class="gap"></div>
+        <div class="sep"></div>
         ${mi("trash", "Remove from library", "Del", "danger")}
       </div>
       <div class="cap" style="margin-top:32px">Download menu</div>
-      <div class="layer menu">
+      <div class="layer rmenu">
         <div class="mh">Download</div>
         ${mi("downloads", "Next chapter")}${mi("downloads", "Next 5 chapters", "", "hov")}${mi("downloads", "All 53 unread")}${mi("downloads", "Custom range…")}
-        <div class="gap"></div>
+        <div class="sep"></div>
         ${mi("trash", "Delete downloaded", "", "danger")}
       </div>
     </div>
     <div>
       <div class="cap">Activity · from the bell</div>
-      <div class="layer act">
-        <div class="hd"><h3 class="h3">Activity</h3><span class="link">Mark all read</span></div>
+      <div class="layer titled actv">
+        <div class="wh"><b>Activity</b><span class="r acc">Mark all read</span></div>
         <div class="ev hov">${cover(B.kingdom)}<div><div class="t">Kingdom of Small Hours <span class="new">+28</span></div><div class="m">New chapters · 12 min ago</div></div></div>
         <div class="ev">${cover(B.night)}<div><div class="t">Night Market Detective <span class="new">+2</span></div><div class="m">New chapters · 1 h ago</div></div></div>
         <div class="ev"><span class="ic">${ico("refresh")}</span><div><div class="t">Updating library</div><div class="m">96 of 142 works checked</div><div class="pr"><span class="line"><i style="width:68%"></i></span>68%</div></div></div>
@@ -86,14 +61,16 @@ board(`
       </div>
     </div>
     <div>
-      <div class="cap">Toasts · bottom right, newest on top, width follows the text</div>
-      <div class="toasts">
-        <div class="layer toast ok">${ico("check")}<div class="tx"><div class="t">Added to your library</div><div class="m">The Heron Ledger · Plan to read</div></div><span class="btn ghost">Undo</span></div>
-        <div class="layer toast info">${ico("sparkle")}<div class="tx"><div class="t">Epigraph 2.4 is ready</div><div class="m">Restart to update. Takes a few seconds.</div></div><span class="btn primary">Restart</span><span class="ib sm">${ico("x")}</span></div>
-        <div class="layer toast prog">${ico("downloads")}<div class="tx"><div class="t">Downloading 5 chapters</div><div class="m">The Lantern Keeper · 2 of 5</div><div class="line mint"><i style="width:40%"></i></div></div><span class="ib sm">${ico("pause")}</span></div>
-        <div class="layer toast err">${ico("alert")}<div class="tx"><div class="t">Asura Scans didn't respond</div><div class="m">2 chapters failed. Check your connection.</div></div><span class="btn">Retry</span><span class="ib sm">${ico("x")}</span></div>
-        <div class="layer toast">${ico("info")}<div class="tx"><div class="t">Copied link</div></div></div>
-      </div>
+      <div class="cap" style="width:640px">Title bar notices · only when the place it happened is gone</div>
+      ${[
+        [{ text: "Removed The Quiet Swordsman", act: "Undo", kbd: "Ctrl Z", cd: 60 }, "The work left the grid, so the undo can't sit on it. Ctrl Z works for the whole 6 seconds; the hairline is the time left."],
+        [{ text: "Link copied", icon: "link" }, "From a shortcut or menu, with nothing on screen that changed. Fades after 2 seconds."],
+        [{ text: "Backup saved <span class=\"q\">· epigraph-2026-12-05.epb</span>", act: "Show in folder" }, "The file lives outside the app, so the notice is the only place to reach it."],
+        [{ text: "Moved 12 works to Reading", act: "Undo", kbd: "Ctrl Z", cd: 85 }, "Bulk actions: the selection is gone once they finish."],
+        [{ text: "Couldn't save the backup <span class=\"q\">· disk is full</span>", cls: "bad", icon: "alert", act: "Retry", x: true }, "Failures stay until dismissed. Rose, with the reason and one way out."],
+      ].map(([n, why]) => `<div class="tbx">Epigraph<span class="bell">${ico("bell")}</span>${notice(n)}</div><div class="why">${why}</div>`).join("")}
+      <div class="why" style="margin-top:4px">Everything else reports where it happens: library updates on Library, analysis on Browse, downloads on Downloads, sync on the device row, extension updates on Sources, app updates as Restart to update. Nothing stacks in a corner.</div>
+    </div>
     </div>
 `);
 </script>

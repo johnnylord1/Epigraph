@@ -6,14 +6,12 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.status { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--ink-2); }
-.status b { color: var(--ink-1); font-weight: 500; }
 .dev { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 58px; padding: 0 8px; margin: 0 -8px; border-radius: 8px; }
-.dev.hov { background: var(--hover); }
+.dev.hov > svg { color: var(--ink-1); }
 .dev > svg { width: 18px; height: 18px; color: var(--ink-2); }
 .dev .n { font-weight: 500; } .dev .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
 .dev .acts { display: flex; gap: 16px; font-size: 12px; } .dev .acts .link { font-size: 12px; }
-.dev:not(.hov) .acts.hv { visibility: hidden; }
+.dev:not(.hov):not(:hover):not(:focus-within) .acts.hv:not(.asking) { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -21,25 +19,22 @@
 <script>
 /*KIT*/
 const dev = (icon, n, m, acts = "", hov) => `<div class="dev ${hov ? "hov" : ""}">${ico(icon)}<div><div class="n">${n}</div><div class="m">${m}</div></div><div class="acts ${acts && !hov ? "hv" : ""}">${acts}</div></div>`;
-const forget = `<span class="link">Unpair</span><span class="link bad">Forget</span>`;
+const forget = `<span class="link" title="Stops sending data. The device stays trusted.">Unpair</span><span class="link bad">Forget</span>`;
 spage("Sync", "Secure sync between this desktop and your other devices.", `
 ${sgrp("Devices", `
-  ${dev("drive", "This desktop", "Host · Windows 11")}
+  ${dev("drive", "This desktop", "Windows 11")}
   ${dev("phone", "Pixel 8", `<span class="dot" style="background:var(--mint)"></span>Synced just now`, forget, 1)}
-  ${dev("drive", "Work laptop", `<span class="dot" style="background:var(--amber)"></span>Paused · last seen 3 days ago`, forget)}
-  <div style="display:flex;align-items:center;gap:16px;margin-top:14px"><span class="btn primary">${ico("plus")}Pair a device</span><span class="meta" style="color:var(--ink-3)">Scan the code from Epigraph on the other device</span></div>`,
-  "", "Unpair stops sending data. Forget also revokes the device’s trust, so it has to pair again.")}
+  ${dev("drive", "Work laptop", `<span class="dot" style="background:var(--amber)"></span>Last seen 3 days ago`, forget)}
+  <div class="dev add">${ico("plus")}<span class="link">Pair a device</span></div>`)}
 ${sgrp("What syncs", `
   ${srow("Library and reading progress", "", sw(1))}
   ${srow("Categories", "", sw(1))}
   ${srow("Trackers", "", sw(1))}
-  ${srow("Extensions and repositories", "Installed on both sides", sw(1))}
-  ${srow("Settings", "Appearance and reader defaults stay per device", sw(0))}`,
-  "", "Both devices keep everything. When the same item changes on both, the newest change wins.")}
+  ${srow("Extensions and repositories", "", sw(1))}
+  ${srow("Settings", "", sw(0))}`)}
 ${sgrp("Diagnostics", `
-  ${srow("Live status", "Connected over the local network · 12 ms", `<span class="link">Open</span>`)}
-  ${srow("Replication diagnostics", "Last full check today at 09:12", `<span class="link">Open</span>`)}`)}`,
-{ top: `<div class="status"><span class="dot" style="background:var(--mint)"></span><b>Desktop sync is active</b> · 2 devices paired</div>` });
+  ${srow("Replication check", "Today at 09:12 · no conflicts", `<span class="link">Open</span>`)}`)}`);
+if (window.READER_OPEN === "pair") pairDlg(document.querySelector(".app"), 1);
 </script>
 </body>
 </html>

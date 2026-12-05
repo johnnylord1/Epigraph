@@ -110,8 +110,8 @@ firstRun({
 });
 const opts = [...document.querySelectorAll(".opt")], go = document.getElementById("go"), lab = go.querySelector(".lab");
 let order = P.map((p) => p.k); // order[1] is the middle
-function choose(k) {
-  if (order[1] === k) return;
+function choose(k, click) {
+  if (order[1] === k) { if (click) go.click(); return; } // the chosen scene again: go on
   // the chosen scene swaps places with the middle one
   const i = order.indexOf(k); [order[1], order[i]] = [order[i], order[1]];
   opts.forEach((o) => { const pos = POS[order.indexOf(o.dataset.k)]; o.className = `opt ${pos}`; o.setAttribute("aria-checked", pos === "c"); });
@@ -119,7 +119,7 @@ function choose(k) {
   go.dataset.go = p.go;
   if (lab.textContent !== p.cta) { lab.textContent = p.cta; lab.classList.remove("swap"); void lab.offsetWidth; lab.classList.add("swap"); }
 }
-document.querySelector(".ring").addEventListener("click", (e) => { const o = e.target.closest(".opt"); if (o) choose(o.dataset.k); });
+document.querySelector(".ring").addEventListener("click", (e) => { const o = e.target.closest(".opt"); if (o) choose(o.dataset.k, true); });
 document.querySelector(".ring").addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const k = order[e.key === "ArrowLeft" ? 0 : 2]; choose(k); opts.find((o) => o.dataset.k === k).focus(); }
   else if (e.key === "Enter" || e.key === " ") { const o = e.target.closest(".opt"); if (o) { e.preventDefault(); choose(o.dataset.k); } }

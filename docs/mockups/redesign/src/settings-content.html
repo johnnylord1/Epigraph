@@ -12,8 +12,8 @@
 <div id="root"></div>
 <script>
 /*KIT*/
-const tag = (t, hov) => `<div class="li ${hov ? "hov" : ""}"><span class="n" style="font-weight:400">${t}</span><span class="acts hv"><span class="ib sm">${ico("x")}</span></span></div>`;
-const src = (n, l, hov) => `<div class="li ${hov ? "hov" : ""}">${flag(l)}<span class="n" style="font-weight:400">${n}</span><span class="acts hv"><span class="link">Remove</span></span></div>`;
+const tag = (t, hov) => `<div class="li ${hov ? "hov" : ""}"><span class="n" style="font-weight:400">${t}</span><span class="acts hv"><span class="ib sm" data-x title="Remove">${ico("x")}</span></span></div>`;
+const src = (n, l, hov, list = "Blocked") => `<div class="li ${hov ? "hov" : ""}" data-l="${list}" ${list === "Blocked" ? "" : "hidden"}>${flag(l)}<span class="n" style="font-weight:400">${n}</span><span class="acts hv"><span class="link">Remove</span></span></div>`;
 const lang = (n, c, on) => `<div class="li"><span class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</span><span class="n" style="font-weight:400">${n}</span><span class="m" style="margin-left:auto">${c} sources</span></div>`;
 spage("Content", "What sources may show, and in which languages.", `
 ${sgrp("Content filters", `
@@ -25,8 +25,8 @@ ${sgrp("Source languages", `
   ${lang("English", 9, 1)}${lang("Portuguese (Brazil)", 4, 1)}${lang("Japanese", 3, 0)}${lang("Spanish", 5, 0)}${lang("Korean", 2, 0)}${lang("French", 2, 0)}`,
   "", "Sources in other languages stay installed but don’t appear in Browse.")}
 ${sgrp("Source rules", `
-  <div class="filt" style="margin:4px 0 6px -10px"><span class="on">Blocked<b>3</b></span><span>Allowed<b>2</b></span></div>
-  ${src("Bato.to", "us")}${src("Manhwa Freak", "kr", 1)}${src("LeerManga", "es")}
+  <div class="filt" data-lists style="margin:6px 0 8px"><span class="on" data-l="Blocked">Blocked<b>3</b></span><span data-l="Allowed">Allowed<b>2</b></span></div>
+  ${src("Bato.to", "us")}${src("Manhwa Freak", "kr", 1)}${src("LeerManga", "es")}${src("MangaDex", "us", 0, "Allowed")}${src("Tsuki Mangás", "br", 0, "Allowed")}
   <div class="field sm" style="margin-top:8px">${ico("search")}Filter sources…</div>`)}`);
 </script>
 </body>

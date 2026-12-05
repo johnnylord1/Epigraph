@@ -357,7 +357,7 @@ const S = [
   { id: "browse", t: "Browse · Search", g: "sec", d: "Recomendações para você e o perfil de gosto ao lado." },
   { id: "browse-search", t: "Browse · resultados", g: "sec", d: "Busca em todas as fontes, agrupada por fonte." },
   { id: "browse-discover", t: "Browse · Discover", g: "sec", d: "Catálogo com feed, fonte, idioma, tracker e gêneros." },
-  { id: "browse-sources", t: "Browse · Sources", g: "sec", d: "Extensões: atualizações primeiro, depois as instaladas." },
+  { id: "sources", t: "Sources", g: "sec", d: "Seção própria na sidebar: extensões por tipo, atualizações primeiro, depois as instaladas." },
   { id: "downloads", t: "Downloads", g: "sec", d: "Agrupados por obra; falhas mostram o motivo." },
   { id: "settings-appearance", t: "Appearance", g: "set", d: "Temas e quatro grupos que preenchem a largura." },
   { id: "settings-storage", t: "Storage", g: "set", d: "Uso do disco, locais, limpeza e backups." },
@@ -384,7 +384,8 @@ const S = [
   { id: "settings-categories", t: "Settings · Categories", g: "set", d: "Listas de Comics e Books, arrastar para ordenar." },
   { id: "settings-content", t: "Settings · Content", g: "set", d: "Filtros, idiomas das fontes e regras." },
   { id: "settings-tracking", t: "Settings · Tracking", g: "set", d: "Serviços conectados e sincronia do progresso." },
-  { id: "settings-sync", t: "Settings · Sync", g: "set", d: "Aparelhos pareados, o que sincroniza, diagnóstico." },
+  { id: "settings-sync", t: "Settings · Sync", g: "set", d: "Aparelhos pareados, o que sincroniza, diagnóstico. Parear abre um diálogo." },
+  { id: "settings-sync-pair", t: "Settings · Sync · Parear", g: "set", d: "Diálogo de pareamento: QR, código que renova a cada 60 s, aguardando o outro aparelho." },
   { id: "settings-performance", t: "Settings · Performance", g: "set", d: "Modo, renderização e cache da sessão." },
   { id: "settings-security", t: "Settings · Security", g: "set", d: "PIN, autenticação, FlareSolverr e proxy." },
   { id: "settings-about", t: "Settings · About", g: "set", d: "Versão, atualizações e histórico de releases." },
@@ -403,6 +404,7 @@ const S = [
   { id: "boot-error", t: "Abertura · perfil fora do ar", g: "ini", d: "Céu apagado, Retry com contagem e Enter anyway." },
   { id: "library-display", t: "Library · View", g: "sec", d: "Grid, Compact ou List; itens por linha; progresso e contorno." },
   { id: "library-filter", t: "Library · Filtros", g: "sec", d: "Formato ou fonte, status e só baixados, atrás do botão de filtro." },
+  { id: "library-sort", t: "Library · Ordenar", g: "sec", d: "Ordenar por e a direção; a grade reordena com os cards deslizando." },
   { id: "browse-preview", t: "Browse · prévia rápida", g: "lay", d: "Capa, sinopse curta, fatos e Add to library numa camada." },
   { id: "dialogs-system", t: "Servidor e restauração", g: "lay", d: "Update do Suwayomi, rollback, instalando e dependências do backup." },
   { id: "states", t: "Empty, error and loading states", g: "ref", d: "Vazio, sem fontes, sem resultado, erro, offline, carregando." },
@@ -509,7 +511,7 @@ setSize(sideWin, 1440, 900); fitTo($("#sideFit"), 1440);
 let railOn = false, sideAuto = !reduce;
 function setRail(on) {
   railOn = on; const d = doc(sideIf); const app = d && d.querySelector(".app"); if (app) app.classList.toggle("rail", on);
-  $("#sideState").innerHTML = on ? "Estado: <b>recolhida</b> · trilho de 64px" : "Estado: <b>expandida</b> · 236px";
+  $("#sideState").innerHTML = on ? "Estado: <b>recolhida</b> · trilho de 64px" : "Estado: <b>expandida</b> · 212px";
   [$("#k1"), $("#k2")].forEach((k) => { k.classList.add("down"); setTimeout(() => k.classList.remove("down"), 220); });
 }
 function drawSide() { $("#sidePlay").textContent = sideAuto ? "Pausar" : "Alternar agora"; }

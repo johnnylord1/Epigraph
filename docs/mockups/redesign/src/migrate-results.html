@@ -6,59 +6,76 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.scroll { padding: 32px clamp(28px, 3.4cqw, 56px) 32px; }
-.head { display: flex; align-items: baseline; gap: 16px; }
-.head .sub { color: var(--ink-2); }
-.head .r { margin-left: auto; display: flex; gap: 8px; align-self: center; }
-.bar2 { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
-.bar2 .filt { margin-right: auto; }
-.bar2 .meta { color: var(--ink-3); }
-.prog { margin-top: 14px; display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink-3); }
-.prog .line { flex: 1; max-width: 420px; }
-.rows { margin-top: 18px; }
-.mr { display: grid; grid-template-columns: 16px minmax(0, 1fr) 20px minmax(0, 1.25fr) 120px; column-gap: 18px; align-items: center; min-height: 64px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
-.mr.hov { background: var(--hover); }
-.mr .w { display: flex; gap: 12px; align-items: center; min-width: 0; }
-.mr .cover { width: 30px; height: 45px; border-radius: 4px; }
-.mr .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mr .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mr .m b { font-weight: 500; color: var(--mint); } .mr .m b.lo { color: var(--amber); }
-.mr > svg { width: 16px; height: 16px; color: var(--ink-3); }
-.mr .st { font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
-.mr .st svg { width: 14px; height: 14px; }
-.mr .st.ok { color: var(--mint); } .mr .st.rv { color: var(--amber); } .mr .st.no { color: var(--rose); }
-.mr .pick { color: var(--accent); font-size: 12px; font-weight: 500; }
-@container canvas (width < 1000px) { .mr { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr) 100px; } .mr > svg { display: none; } }
+.lg { display: grid; grid-template-columns: repeat(auto-fill, 150px); gap: 28px 22px; margin-top: 26px; }
+.lg .cover { width: 150px; height: 225px; }
+/* mass migration: one work per row, the old entry > the new entry, each with its extension and chapters */
+.dlg.mm { width: 900px; max-height: calc(100% - 72px); display: flex; flex-direction: column; }
+/* filters as plain words, progress on the right */
+.mm .top { display: flex; align-items: baseline; gap: 22px; margin-top: 18px; font-size: 13px; color: var(--ink-3); }
+.mm .top span b { font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.mm .top span.on { color: var(--ink-1); font-weight: 500; }
+.mm .top span.on b { color: var(--ink-3); }
+.mm .top .prog { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mm .top .prog .line { width: 96px; }
+/* rows separated by air, not rules */
+.rows { flex: 1; min-height: 0; overflow: hidden; margin: 14px -16px 0; padding: 0 16px;
+  -webkit-mask-image: linear-gradient(#000 86%, transparent); mask-image: linear-gradient(#000 86%, transparent); }
+/* the row's own actions, as in the app: search manually, don't migrate, migrate or copy now, retry */
+.mr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr) 30px; align-items: center; column-gap: 24px; padding: 16px 10px 16px 16px; margin: 0 -16px 8px; border-radius: 14px; }
+.mr.skip .ent { opacity: 0.45; }
+.ent { display: flex; align-items: center; gap: 22px; min-width: 0; }
+/* a click on a card (cover or title) opens the work's page; Back returns to this dialog as it was */
+.ent .cover { cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.ent.pk .cover { transform: translateY(-3px) scale(1.03); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.55), 0 14px 30px oklch(0 0 0 / 0.45); }
+.ent.pk .t { color: oklch(0.98 0.01 290); }
+.ent .cover, .ent .ph { width: 100px; height: 150px; border-radius: 8px; flex: none; }
+.ent .ph { display: grid; place-items: center; background: oklch(1 0 0 / 0.035); color: var(--ink-3); }
+.ent .ph svg { width: 18px; height: 18px; }
+.ent .ph.wait { background: linear-gradient(100deg, oklch(1 0 0 / 0.035) 30%, oklch(1 0 0 / 0.08) 50%, oklch(1 0 0 / 0.035) 70%); }
+.ent .t { font: 500 20px/26px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ent .s { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.ent .n { margin-top: 5px; font-size: 14px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ent .n em { font-style: normal; font-weight: 500; }
+.ent a { color: var(--accent); font-weight: 500; text-decoration: none; }
+.go { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); background: oklch(1 0 0 / 0.05); }
+.go svg { width: 14px; height: 14px; }
+.mr .ib.more svg { transform: rotate(90deg); }
+.mr .ib.more { color: var(--ink-3); }
+.mr.hov .ib.more { color: var(--ink-1); background: var(--hover); }
+.rmenu.rowm { right: 10px; top: calc(50% + 22px); width: 232px; }
+.rmenu.rowm .mi { height: 36px; gap: 12px; padding: 0 12px; border-radius: 8px; font-size: 14px; }
+.rmenu.rowm .mi svg { width: 16px; height: 16px; color: var(--ink-3); }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 /*KIT*/
-// MassMigrateModal results: each work in the library with the best match found in the target sources
+// MassMigrateModal: a row per work, old entry > new entry; colour on the chapter difference says whether to look closer
+const ent = (b, src, n, extra, pk) => `<div class="ent ${pk ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="s">${xt(src)}${src}</div><div class="n">${n} chapters${extra ? ` · ${extra}` : ""}</div></div></div>`;
+/* states: default = row menu open; idle; peek = pointer on a card; back = returned from the work's page, the search went on meanwhile */
+const ST = window.READER_OPEN || "menu";
 const R = [
-  [B.lantern, "MangaDex · ch. 88 of 140", B.lantern, "Comick", "146 chapters", "+6", "ok"],
-  [B.night, "MangaDex · ch. 120 of 133", B.night, "Comick", "133 chapters", "same", "ok"],
-  [B.kingdom, "MangaDex · ch. 160 of 188", B.kingdom, "Comick", "181 chapters", "−7", "rv"],
-  [B.orchard, "MangaDex · ch. 54 of 96", B.orchard, "Bato.to", "96 chapters", "same", "ok"],
-  [B.coral, "MangaDex · ch. 78 of 80", null, "", "", "", "no"],
-  [B.lamp, "MangaDex · ch. 61 of 64", B.lamp, "Comick", "64 chapters", "same", "ok"],
-  [B.veil, "Comick · ch. 5 of 40", B.ash, "Bato.to", "Ashfall Academy · 73 chapters", "", "rv"],
+  [ent(B.lantern, "MangaDex", 140, "read 88"), ent(B.lantern, "Comick", 146, `<em style="color:var(--mint)">6 more</em>`, ST === "peek")],
+  [ent(B.kingdom, "MangaDex", 188, "read 160"), ent(B.kingdom, "Comick", 181, `<em style="color:var(--amber)">7 fewer</em>`), ST === "menu" ? "hov" : ""],
+  [ent(B.night, "MangaDex", 133, "read 120"), ent(B.night, "Comick", 133, "same")],
+  [ent(B.veil, "MangaDex", 40, "read 5"), ent(B.ash, "Bato.to", 73, `<em style="color:var(--amber)">other title</em>`)],
+  [ent(B.coral, "MangaDex", 80, "read 78"), `<div class="ent"><span class="ph">${ico("search")}</span><div><div class="n" style="margin:0;color:var(--rose)">Not on Comick or Bato.to</div></div></div>`, "skip"],
+  [ent(B.lamp, "MangaDex", 64, "read 61"), ST === "back" ? ent(B.lamp, "Bato.to", 66, `<em style="color:var(--mint)">2 more</em>`) : `<div class="ent"><span class="ph wait"></span><div class="n" style="margin:0">Searching Bato.to…</div></div>`],
 ];
-const ST = { ok: `${ico("check")}Matched`, rv: "Needs review", no: "Not found" };
-frame({ active: "library", body: `
-  <div class="head"><h1 class="h1">Migrate from MangaDex</h1><span class="sub">to Comick, then Bato.to</span>
-    <span class="r"><span class="btn ghost">Cancel</span><span class="btn primary">Migrate 18 works</span></span></div>
-  <div class="prog"><span class="line"><i style="width:100%"></i></span>Searched 24 of 24</div>
-  <div class="bar2"><div class="filt"><span class="on">All<b>24</b></span><span>Matched<b>18</b></span><span>Needs review<b>4</b></span><span>Not found<b>2</b></span></div>
-    <span class="meta">Progress, categories and tracking move with each work</span></div>
-  <div class="rows">${R.map(([a, from, b, src, ch, d, st], i) => `<div class="mr ${i === 2 ? "hov" : ""}">
-    <i class="chk ${st !== "no" ? "on" : ""}">${st !== "no" ? ico("check") : ""}</i>
-    <div class="w">${cover(a)}<div style="min-width:0"><div class="t">${esc(a[0])}</div><div class="m">${from}</div></div></div>
-    ${ico("fwd")}
-    <div class="w">${b ? `${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="m">${src} · ${ch}${d && d !== "same" ? ` <b class="${d.startsWith("−") ? "lo" : ""}">${d}</b>` : ""}</div></div>` : `<span class="pick">Search manually</span>`}</div>
-    <span class="st ${st}">${i === 2 ? `<span class="pick">Choose match</span>` : ST[st]}</span>
-  </div>`).join("")}</div>` });
+const mi = (i, t, cls = "", k = "") => `<div class="mi ${cls}">${ico(i)}${t}${k ? `<span class="k">${k}</span>` : ""}</div>`;
+// the app's row actions (MassMigrateModal), plus Open details; grouped: look, act, drop
+const rowMenu = `<div class="layer rmenu rowm">${mi("book", "Open details", "on", "O")}${mi("search", "Search manually", "", "S")}<div class="sep"></div>${mi("swap", "Migrate now")}${mi("plus", "Copy now")}${mi("refresh", "Retry")}<div class="sep"></div>${mi("x", "Don't migrate", "bad")}</div>`;
+const row = ([a, b, cls = ""]) => `<div class="mr ${cls}">${a}<span class="go">${ico("arrow")}</span>${b}<span class="ib more">${ico("more")}</span>${cls === "hov" ? rowMenu : ""}</div>`;
+frame({ active: "library", body: `<h1 class="h1">Library</h1><div class="lg">${Object.values(B).slice(0, 12).map((b) => cover(b)).join("")}</div>`,
+  over: `<div class="scrim"></div>
+  <div class="layer dlg mm mid">
+    <h2>Migrate 24 works from MangaDex</h2>
+    <div class="top"><span class="on">All<b>24</b></span><span>Matched<b>${ST === "back" ? 17 : 16}</b></span><span>Review<b>3</b></span><span>Not found<b>2</b></span>
+      <span class="prog"><span class="line"><i style="width:${ST === "back" ? 92 : 88}%"></i></span>${ST === "back" ? 22 : 21} of 24</span></div>
+    <div class="rows">${R.map(row).join("")}</div>
+    <div class="foot" style="margin-top:18px"><span class="note">Progress, shelves and tracking come along</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Migrate ${ST === "back" ? 20 : 19}<span class="k">Enter</span></span></div>
+  </div>` });
 </script>
 </body>
 </html>

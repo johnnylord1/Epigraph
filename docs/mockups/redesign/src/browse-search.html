@@ -6,11 +6,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.bar { display: flex; align-items: center; gap: 16px; margin-top: 24px; }
-.big { flex: 1; height: 46px; border-radius: 10px; font-size: 15px; padding: 0 16px; gap: 12px; }
-.big svg { width: 18px; height: 18px; }
-.big .x { margin-left: auto; color: var(--ink-3); }
-.sub { display: flex; align-items: center; gap: 24px; margin-top: 16px; }
+.sub { display: flex; align-items: center; gap: 24px; margin-top: 22px; }
 .sub .meta { margin-left: auto; }
 
 .group { margin-top: 30px; }
@@ -27,7 +23,7 @@
 .row7 .m.own { color: var(--accent); }
 .row7 .m svg { width: 12px; height: 12px; }
 .row7 .cw { position: relative; }
-.row7 .add { position: absolute; right: 8px; bottom: 8px; height: 26px; padding: 0 9px; border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; background: oklch(0.15 0.02 290 / 0.75); backdrop-filter: blur(12px); color: white; }
+.row7 .add { position: absolute; z-index: 2; right: 8px; top: 8px; height: 26px; padding: 0 9px; border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; background: oklch(0.15 0.02 290 / 0.75); backdrop-filter: blur(12px); color: white; }
 .row7 .add svg { width: 12px; height: 12px; }
 .pending { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px; margin-top: 30px; }
 .pending .line { width: 120px; }
@@ -42,10 +38,9 @@ const G = [
   ["MangaDex", "jp", 12, [[B.lantern, "In library", 1], [B.veil], [B.lamp], [B.heron], [B.ember], [B.map], [B.moth]]],
   ["Asura Scans", "kr", 3, [[B.veil], [B.tide], [B.sword]]],
 ];
-const card = ([b, s, own], i, gi) => `<div><div class="cw">${cover(b)}${gi === 0 && i === 1 ? `<span class="add">${ico("plus")}Add</span>` : ""}</div><div class="t">${gi === 0 && i > 2 ? esc(b[0]) : hl(b[0])}</div><div class="m ${own ? "own" : ""}">${own ? ico("check") + s : ["Ongoing", "Completed", "Ongoing", "Hiatus", "Ongoing", "Ongoing", "Completed"][i]}</div></div>`;
+const card = ([b, s, own], i, gi) => `<div><div class="cw">${cover(b, "", tband(i + gi * 3))}${gi === 0 && i === 1 ? `<span class="add">${ico("plus")}Add</span>` : ""}</div><div class="t">${gi === 0 && i > 2 ? esc(b[0]) : hl(b[0])}</div><div class="m ${own ? "own" : ""}">${own ? ico("check") + s : ["Ongoing", "Completed", "Ongoing", "Hiatus", "Ongoing", "Ongoing", "Completed"][i]}</div></div>`;
 frame({ active: "browse", back: true, body: `
-  ${browseHead("Search")}
-  <div class="bar"><div class="field big focus">${ico("search")}<span class="v">lantern</span><span class="x">${ico("x")}</span></div></div>
+  ${browseHead("Search", "Comics", "", "lantern")}
   <div class="sub">
     <div class="filt"><span class="on">All sources</span><span>MangaDex<b>12</b></span><span>Asura Scans<b>3</b></span><span>Comick<b>7</b></span><span>Tapas<b>0</b></span></div>
     <span class="meta">22 results</span>

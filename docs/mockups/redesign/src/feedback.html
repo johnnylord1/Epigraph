@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Feedback in place</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* pilot: no toasts. Feedback shows where the thing happened. Background work shows on the place it belongs to:
+   library update on Library, library analysis on Browse, extension updates on Sources, downloads on Downloads,
+   sync on the device, an app update in the title bar. Anything that needs attention stays until handled and is in Activity. */
+.board { gap: 36px 44px; flex-wrap: nowrap; }
+.col { display: flex; flex-direction: column; gap: 26px; flex: none; }
+.cap { font-size: 12px; color: var(--ink-3); font-weight: 500; margin-bottom: 10px; }
+.cap b { font-weight: 500; color: var(--ink-2); }
+.note { font-size: 12px; line-height: 17px; color: var(--ink-3); max-width: 46ch; margin-top: 10px; }
+
+/* a crop of the real window: title bar and sidebar, the canvas cut away */
+.mwin { width: 470px; height: 316px; border-radius: 10px; overflow: hidden; position: relative; background: var(--base); }
+.mwin .app { grid-template-columns: 236px minmax(0, 1fr); }
+.mwin .caption { display: none; }
+.mwin .tbr { margin-right: 12px; }
+.mwin .canvas { margin-right: 0; border-radius: 14px 0 0 14px; }
+.mwin .side { padding-bottom: 10px; }
+
+/* a nav item doing work: its count becomes the progress and a hairline runs under the label */
+.nav a.busy, .nav a.bad { position: relative; }
+.nav a.busy .n { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.nav a .hl { position: absolute; left: 42px; right: 12px; bottom: 3px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.nav a .hl i { display: block; height: 100%; background: var(--accent); }
+.nav a.mint .n { color: var(--mint); } .nav a.mint .hl i { background: var(--mint); }
+.nav a.bad .n { color: var(--rose); display: inline-flex; align-items: center; gap: 4px; }
+.nav a.bad .n svg { width: 13px; height: 13px; }
+
+/* title bar: an app update waits beside the bell as a text action */
+.upd { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; margin-right: 4px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--accent); white-space: nowrap; }
+.upd svg { width: 14px; height: 14px; }
+
+/* Library header, while it updates or after issues */
+.lh { display: flex; align-items: center; gap: 22px; height: 32px; }
+.lh .r { white-space: nowrap; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-2); }
+.lh .r svg { width: 14px; height: 14px; }
+.lh .r b { font-weight: 500; color: var(--ink-1); }
+.lh .r.bad { color: var(--rose); } .lh .r.bad .q { color: var(--ink-2); }
+
+/* Home header action, in its four states */
+.states { display: flex; flex-direction: column; }
+.state { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; min-height: 40px; }
+.state .k { font-size: 12px; color: var(--ink-3); }
+.state .link { font-size: 13px; }
+.state .link.run { position: relative; padding-bottom: 7px; margin-top: 7px; }
+.state .link.run b { font-weight: 500; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.state .link.run .hl { position: absolute; left: 22px; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.state .link.run .hl i { display: block; height: 100%; width: 68%; background: var(--accent); }
+.state .link.done svg { color: var(--mint); }
+.state .link.bad { color: var(--rose); }
+.state .link .q { color: var(--ink-3); font-weight: 400; }
+
+/* settings rows (Settings > Library), reusing the real row */
+.sp { padding: 0; }
+.sp .set { min-height: 56px; }
+.sp .set .d .line { margin-top: 8px; width: 220px; }
+.sp .set .d b { font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sp .set + .set { box-shadow: 0 -1px 0 var(--track); }
+
+/* Browse: the recommendations heading says it is still learning */
+.fy { display: flex; align-items: baseline; gap: 12px; }
+.fy .m { font-size: 12px; color: var(--ink-3); }
+.fy .m b { font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.fy + .line { margin-top: 10px; width: 100%; }
+
+/* detail links row: the link itself answers */
+.sub { display: flex; align-items: center; gap: 18px; height: 30px; }
+.sub .link { font-size: 12px; }
+.sub .link svg { width: 14px; height: 14px; }
+.sub .und { font-size: 12px; color: var(--ink-3); margin-left: -8px; }
+.sub .und span { color: var(--ink-1); font-weight: 500; text-decoration: underline; text-decoration-color: oklch(0.95 0.012 300 / 0.3); text-underline-offset: 3px; }
+.pair { display: flex; flex-direction: column; gap: 4px; }
+.pair .k { font-size: 11px; color: var(--ink-3); }
+
+/* library grid: a removed work leaves its place for a moment */
+.tiles { display: grid; grid-template-columns: repeat(3, 104px); gap: 16px; }
+.tiles .cover { width: 104px; height: 156px; }
+.tiles .t { margin-top: 8px; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles .gone .cover { opacity: 0.3; filter: grayscale(1); box-shadow: none; }
+.tiles .gone .t { color: var(--ink-3); font-weight: 400; }
+.tiles .gone .t span { color: var(--ink-1); font-weight: 500; }
+
+/* menu with the item that just ran */
+.rmenu { position: relative; }
+.rmenu .mi.done { background: var(--hover); }
+.rmenu .mi.done svg { color: var(--mint); }
+
+/* chapter rows: downloading and failed live on the row */
+.rows { width: 400px; }
+.row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 78px; align-items: center; column-gap: 12px; height: 38px; }
+.row .no { font-weight: 600; }
+.row .ti { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .st { justify-self: end; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.row .st svg { width: 14px; height: 14px; }
+.row .st.ok { color: var(--mint); }
+.row .st.dl { color: var(--mint); }
+.row .st.bad { color: var(--rose); }
+.row .st.bad span { color: var(--ink-1); font-weight: 500; }
+.row.failed .ti { color: var(--ink-2); }
+.ring { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--mint) calc(var(--p) * 1%), var(--track) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const NAVS = [["home", "Home"], ["library", "Library"], ["browse", "Browse"], ["sources", "Sources"], ["downloads", "Downloads"]];
+// win(state, bar): state maps a nav key to [classes, count html, progress %]
+const win = (state, bar = "") => `<div class="mwin"><div class="app">
+  <div class="tb"><div class="brand">${appIcon(22)}Epigraph</div><div class="navbtns"><span class="ib">${ico("sidebar")}</span><span class="ib dim">${ico("back")}</span></div>
+    <div class="tbr">${bar}<span class="ib">${ico("bell")}<i class="pip" ${state.pip ? `style="background:${state.pip}"` : ""}></i></span></div></div>
+  <aside class="side">
+    <div class="search">${ico("search")}<span>Search</span><kbd>Ctrl K</kbd></div>
+    <nav class="nav">${NAVS.map(([k, l], i) => { const [c, n, p] = state[k] || ["", ""]; return `<a class="${i === 0 ? "on " : ""}${c}">${ico(k)}<span>${l}</span>${n ? `<span class="n ${c.includes("fresh") ? "fresh" : ""}">${n}</span>` : ""}${p ? `<span class="hl"><i style="width:${p}%"></i></span>` : ""}</a>`; }).join("")}</nav>
+    <div class="device"><span class="ph">${ico("phone")}<i class="dot" style="background:${state.sync || "var(--mint)"}"></i></span><div><div class="t">Pixel 8</div><div class="m">${state.syncm || "Synced just now"}</div></div><span class="ib gear">${ico("settings")}</span></div>
+  </aside>
+  <main class="canvas"></main>
+</div></div>`;
+const st = (k, html) => `<div class="state"><span class="k">${k}</span><span>${html}</span></div>`;
+
+board(`
+  <div class="col">
+    <div>
+      <div class="cap">Working · <b>each job on the place it belongs to</b></div>
+      ${win({ library: ["busy", "68%", 68], browse: ["busy", "65%", 65], sources: ["fresh", "2"], downloads: ["busy mint", "2 of 5", 40], syncm: "Syncing now", sync: "var(--accent)" })}
+      <div class="note">Library update on Library, library analysis on Browse (its recommendations), extension updates on Sources, downloads on Downloads, sync on the device.</div>
+    </div>
+    <div>
+      <div class="cap">Needs attention · <b>stays until handled</b></div>
+      ${win({ library: ["bad", `${ico("alert")}3`], pip: "var(--rose)" }, `<span class="upd">${ico("sparkle")}Restart to update</span>`)}
+      <div class="note">A failure marks its item in rose and turns the bell's pip rose. An app update waits in the title bar. Minimized or in the tray: Windows notifications.</div>
+    </div>
+  </div>
+
+  <div class="col" style="width:356px">
+    <div>
+      <div class="cap">Library update · <b>Home header</b>, where it starts</div>
+      <div class="states">
+        ${st("Idle", `<span class="link">${ico("refresh")}Check updates</span>`)}
+        ${st("Running", `<span class="link run">${ico("refresh")}Checking <b>96 of 142</b><span class="hl"><i></i></span></span>`)}
+        ${st("Done", `<span class="link done">${ico("check")}Checked just now</span>`)}
+        ${st("Issues", `<span class="link bad">${ico("alert")}3 didn't update <span class="q">· Review</span></span>`)}
+      </div>
+      <div class="note">New chapter counts appear on each cover as it is checked. Nothing else announces it.</div>
+    </div>
+    <div>
+      <div class="cap">Library update · <b>Library header</b></div>
+      <div class="lh"><div class="kind sm"><span class="on">Comics<b>142</b></span><span>Books<b>59</b></span></div><span class="r">${ico("refresh")}Checking <b>96 of 142</b></span></div>
+      <div class="lh"><div class="kind sm"><span class="on">Comics<b>142</b></span><span>Books<b>59</b></span></div><span class="r bad">${ico("alert")}3 didn't update <span class="q">· Review</span></span></div>
+    </div>
+    <div>
+      <div class="cap">Library analysis · <b>Settings › Library</b></div>
+      <div class="sp">
+        ${srow("Taste profile", `Looking up your works · <b>312 of 480</b><div class="line"><i style="width:65%"></i></div>`, `<span class="btn ghost">Stop</span>`)}
+        ${srow("Taste profile", `<b>431</b> matched · <b>38</b> likely · <b>11</b> missing`, `<span class="btn">Analyze again</span>`)}
+      </div>
+    </div>
+    <div>
+      <div class="cap">Library analysis · <b>Browse</b>, where it shows</div>
+      <div class="fy"><h3 class="h3">For you</h3><span class="m">Still learning your taste · <b>65%</b></span></div>
+      <div class="line"><i style="width:65%"></i></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div>
+      <div class="cap">Add to library · <b>the link answers</b></div>
+      <div class="pair">
+        <div class="sub"><span class="link">${ico("plus")}Add to library</span><span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span></div>
+        <div class="sub"><span class="link acc">${ico("check")}In library</span><span class="und">· <span>Undo</span></span><span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span></div>
+      </div>
+      <div class="note">Undo shows for 6 seconds, and Ctrl Z works the whole time.</div>
+    </div>
+    <div>
+      <div class="cap">Remove · <b>the work leaves, the undo moves to the title bar</b></div>
+      <div class="tbx" style="width:470px"><span class="bell">${ico("bell")}</span>${notice({ text: "Removed Night Market Detective", act: "Undo", kbd: "Ctrl Z", cd: 60 })}</div>
+      <div class="why" style="max-width:470px">Only when the place is gone. Ctrl Z for 6 seconds; the hairline is the time left. A new notice replaces it.</div>
+    </div>
+    <div>
+      <div class="cap">Copy link · <b>the item confirms, then the menu closes</b></div>
+      <div class="layer rmenu">
+        <div class="mi">${ico("external")}Open in browser</div>
+        <div class="mi done">${ico("check")}Copied<span class="k">Ctrl C</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="cap">Downloads and failures · <b>on the chapter row</b></div>
+      <div class="rows">
+        <div class="row"><span class="no">87</span><span class="ti">Ink and Lantern Oil</span><span class="st ok">${ico("check")}</span></div>
+        <div class="row"><span class="no">88</span><span class="ti">Night Ledger</span><span class="st dl"><span class="ring" style="--p:48"></span>48%</span></div>
+        <div class="row failed"><span class="no">89</span><span class="ti">The Ferryman's Count</span><span class="st bad">${ico("alert")}<span>Retry</span></span></div>
+      </div>
+    </div>
+  </div>
+`);
+</script>
+</body>
+</html>

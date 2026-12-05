@@ -29,8 +29,6 @@
 .libhead { display: flex; align-items: center; gap: 28px; margin-top: 40px; }
 .libhead .tabs { margin-top: 8px; }
 .tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.sortlbl { font-size: 12px; color: var(--ink-2); margin-right: 6px; display: inline-flex; gap: 6px; align-items: center; }
-.sortlbl svg { width: 12px; height: 12px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
 .tile .cw { position: relative; }
@@ -80,8 +78,8 @@ function tile([b, r, t, dl, lang, src], i) {
     <div class="cap" style="position:relative"><div class="t">${esc(b[0])}</div>${counts}${tip}
     <div class="who"><span class="au">${b[1]}</span>${src ? `<span class="sep">·</span><span class="src">${lang ? flag(lang) : ""}${src}</span>` : ""}</div></div></div>`;
 }
-frame({ active: "library", rail: true, tip: "Reading", glow: cur[2], body: `
-  <section class="hero">
+frame({ active: "library", dusk: true, rail: true, tip: "Reading", glow: cur[2], body: `
+  <section class="hero lit" style="--hue:${cur[3]}">
     ${cover(cur)}
     <div class="info">
       <div class="eyebrow">Continue reading</div>
@@ -97,9 +95,10 @@ frame({ active: "library", rail: true, tip: "Reading", glow: cur[2], body: `
   </section>
   <div class="libhead">
     <div class="kind sm" role="tablist" aria-label="Content type"><span class="on">Comics<b>142</b></span><span>Books<b>59</b></span></div>
-    <div class="tools"><span class="sortlbl">Recently read ${ico("caret")}</span>${filterBtn()}${viewBtn()}</div>
+    <div class="tools">${sortBtn()}${filterBtn()}${viewBtn()}</div>
   </div>
   <div class="grid">${S.map(tile).join("")}</div>` });
+wireSort(window.READER_OPEN === "sort");
 wireView(window.READER_OPEN === "display");
 wireFilter("Comics", window.READER_OPEN === "filter");
 </script>

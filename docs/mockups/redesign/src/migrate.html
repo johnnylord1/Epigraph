@@ -9,27 +9,39 @@
 .bg { padding: 24px 0 0 8px; }
 .bg .cover { width: 160px; height: 240px; }
 .bg h1 { font-size: 30px; line-height: 34px; margin-top: 22px; }
-.dlg.l { left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.from { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
-.from .cover { width: 36px; height: 54px; border-radius: 4px; }
-.from .t { font-weight: 500; }
-.from .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
-.from img.flag { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
-.lbl { font-size: 12px; color: var(--ink-3); font-weight: 500; margin: 20px 0 4px; display: flex; }
-.lbl .r { margin-left: auto; }
-.cand { display: grid; grid-template-columns: 22px 36px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: 58px; padding: 0 10px; margin: 0 -10px; border-radius: 9px; }
-.cand.on { background: var(--accent-soft); }
-.cand .cover { width: 36px; height: 54px; border-radius: 4px; }
-.cand .t { font-weight: 500; }
-.cand .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
-.cand .m img.flag { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
-.cand .ch { font-size: 12px; color: var(--ink-2); text-align: right; }
-.cand .ch b { display: block; font-weight: 500; color: var(--mint); }
-.cand .ch b.lo { color: var(--amber); }
-.radio { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink-3); display: grid; place-items: center; }
-.radio.on { box-shadow: inset 0 0 0 5px var(--accent); }
-.keep { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 4px; }
-.keep span { display: inline-flex; align-items: center; gap: 8px; }
+.dlg.mg { width: 720px; }
+/* header: cover A > cover B, then what the move means */
+.mh { display: flex; align-items: center; gap: 26px; }
+.mh .pr { position: relative; display: flex; align-items: center; gap: 10px; flex: none; }
+.mh .pr .cover { width: 76px; height: 114px; border-radius: 7px; }
+.mh .pr .cover:first-child { width: 64px; height: 96px; opacity: 0.55; }
+.mh .pr .go { position: absolute; left: 64px; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -8px; z-index: 2; border-radius: 50%; display: grid; place-items: center; background: oklch(0.25 0.02 289); color: var(--accent); box-shadow: 0 0 0 3px oklch(0.222 0.02 289); }
+.mh .pr .go svg { width: 13px; height: 13px; }
+.mh .wt { font: 400 18px/24px var(--display); color: var(--ink-2); margin-top: 2px; }
+.mh .pg { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.mh .pg > svg { width: 12px; height: 12px; }
+.mh .pg em { font-style: normal; font-weight: 500; color: var(--mint); }
+/* finding the target among dozens of extensions: a search, a source filter, one ranked list */
+.find { display: flex; gap: 8px; margin-top: 26px; }
+.find .field { flex: 1; height: 38px; }
+.find .select { height: 38px; padding: 0 10px 0 12px; }
+.meta { display: flex; align-items: center; margin: 16px 0 6px; font-size: 13px; color: var(--ink-3); }
+.meta .r { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.meta .line { width: 80px; }
+.list { height: 392px; overflow: hidden; margin: 0 -14px; padding: 0 14px; -webkit-mask-image: linear-gradient(#000 84%, transparent); mask-image: linear-gradient(#000 84%, transparent); }
+.mt { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 22px; align-items: center; column-gap: 22px; padding: 10px 14px; margin: 0 -14px 4px; border-radius: 12px; }
+.mt .cover { width: 64px; height: 96px; border-radius: 6px; }
+.mt .cover { cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+/* the card opens the work's page; the round mark on the right picks the target */
+.mt.pk .cover { transform: translateY(-2px) scale(1.04); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.55), 0 12px 26px oklch(0 0 0 / 0.45); }
+.mt .rd { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px oklch(1 0 0 / 0.22); display: grid; place-items: center; }
+.mt.on .rd { background: var(--accent); box-shadow: none; color: oklch(0.2 0.03 290); }
+.mt.on .rd svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.mt.on .t { color: oklch(0.98 0.01 290); }
+.mt .t { font: 500 18px/24px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt .s { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.mt .n { text-align: right; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mt .n small { display: block; font-size: 13px; font-weight: 500; margin-top: 3px; }
 </style>
 </head>
 <body>
@@ -37,18 +49,24 @@
 <script>
 /*KIT*/
 const w = B.lantern;
-const C = [[B.lantern, "Bato.to", "us", "140 chapters", "Same count", 1, "lo"], [B.lantern, "Comick", "jp", "146 chapters", "+6 newer", 0], [B.lantern, "Asura Scans", "kr", "98 chapters", "−42 missing", 0, "lo"]];
+// every match across the installed extensions, best first: same title and most chapters
+const M = [
+  [w, "The Lantern Keeper", "Comick", 146, "6 more", "var(--mint)", 1],
+  [w, "The Lantern Keeper", "Bato.to", 140, "Same", "var(--ink-3)", 0, 1],
+  [w, "The Lantern Keeper", "Comikey", 140, "Same", "var(--ink-3)"],
+  [w, "The Lantern Keeper", "Manga Plus", 132, "8 fewer", "var(--amber)"],
+  [w, "Lantern Keeper (Official)", "Asura Scans", 98, "42 fewer", "var(--amber)"],
+];
 frame({ full: true, back: true, crumb: "Library", glow: w[2], body: `<div class="bg">${cover(w)}<h1 class="wt">${w[0]}</h1><div class="serif-i" style="margin-top:4px">${w[1]}</div></div>`,
   over: `<div class="scrim"></div>
-  <div class="layer dlg l">
-    <h2>Move to another source</h2>
-    <p class="lede">Progress, shelves and tracking move with it.</p>
-    <div class="from">${cover(w)}<div><div class="t">${w[0]}</div><div class="m">Now on ${flag("jp")}MangaDex · read to chapter 88</div></div></div>
-    <div class="lbl">Found in your sources<span class="r">3 matches</span></div>
-    ${C.map(([b, s, c, n, d, on, lo], i) => `<div class="cand ${i === 1 ? "on" : ""}"><span class="radio ${i === 1 ? "on" : ""}"></span>${cover(b)}<div><div class="t">${b[0]}</div><div class="m">${flag(c)}${s} · Ongoing</div></div><div class="ch">${n}<b class="${i === 1 ? "" : i === 2 ? "lo" : ""}" style="${i === 0 ? "color:var(--ink-3)" : ""}">${d}</b></div></div>`).join("")}
-    <div class="lbl">Bring along</div>
-    <div class="keep"><span><i class="chk on">${ico("check")}</i>Reading progress</span><span><i class="chk on">${ico("check")}</i>Shelves</span><span><i class="chk on">${ico("check")}</i>Tracking</span><span><i class="chk">${ico("check")}</i>Delete old downloads</span></div>
-    <div class="foot"><span class="note">You stay on chapter 88</span><span class="btn ghost">Cancel</span><span class="btn primary">Move to Comick</span></div>
+  <div class="layer dlg mg lit mid" style="--hue:${w[3]}">
+    <div class="mh"><div class="pr">${cover(w)}<span class="go">${ico("arrow")}</span>${cover(w)}</div>
+      <div style="min-width:0"><h2>Move to Comick</h2><div class="wt">${w[0]}</div>
+      <div class="pg">${xt("MangaDex")}140 chapters ${ico("arrow")} ${xt("Comick")}146 chapters · <em>6 more</em></div></div></div>
+    <div class="find"><span class="field">${ico("search")}<span class="v">The Lantern Keeper</span></span><span class="select">All 38 sources${ico("caret")}</span></div>
+    <div class="meta">9 matches<span class="r"><span class="line"><i style="width:87%"></i></span>33 of 38 searched</span></div>
+    <div class="list">${M.map(([b, t, s, n, d, col, on, hv]) => `<div class="mt ${on ? "on" : ""} ${hv ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${t}</div><div class="s">${xt(s)}${s}</div></div><div class="n">${n} chapters<small style="color:${col}">${d}</small></div><span class="rd">${on ? ico("check") : ""}</span></div>`).join("")}</div>
+    <div class="foot"><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Move<span class="k">Enter</span></span></div>
   </div>` });
 </script>
 </body>

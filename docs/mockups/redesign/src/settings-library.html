@@ -16,7 +16,7 @@ spage("Library", "How the Library looks and when it checks for new chapters.", `
 ${sgrp("Display", `
   ${srow("Default layout", "", segc(["Grid", "List"], "Grid"))}
   ${srow("Density", "", segc(["Compact", "Default", "Comfort"], "Default"))}
-  ${srow("Preferred items per row", "", sel("Auto"))}
+  ${srow("Preferred items per row", "", srng(["Auto", "4", "5", "6", "7", "8"], "Auto"))}
   ${srow("Library start", "What opens first", sel("Continue reading"))}`)}
 ${sgrp("Metadata overlays", `
   ${srow("Show progress", "A thin bar under covers you started", sw(1))}

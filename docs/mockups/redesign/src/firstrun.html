@@ -18,7 +18,7 @@
 @keyframes drift { to { transform: translateY(-22cqw); } }
 .sweep { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(105deg, transparent 38%, oklch(0.9 0.06 293 / 0.16) 48%, transparent 58%); background-size: 260% 100%; animation: sweep 3.2s 0.9s cubic-bezier(0.5, 0, 0.3, 1) both; mix-blend-mode: screen; }
 @keyframes sweep { from { background-position: 120% 0; } to { background-position: -40% 0; } }
-.hush { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse 42% 48% at 50% 50%, oklch(0.145 0.016 287 / 0.94) 25%, oklch(0.145 0.016 287 / 0.5) 70%, oklch(0.145 0.016 287 / 0.15)); }
+.hush { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, oklch(0.145 0.016 287 / 0.75), oklch(0.145 0.016 287 / 0) 11%), radial-gradient(ellipse 42% 48% at 50% 50%, oklch(0.145 0.016 287 / 0.94) 25%, oklch(0.145 0.016 287 / 0.5) 70%, oklch(0.145 0.016 287 / 0.15)); }
 .hello { display: flex; flex-direction: column; align-items: center; }
 .bloom { position: relative; width: 84px; height: 84px; }
 .bloom .mk { position: absolute; inset: 0; display: flex; justify-content: center; animation: mark 1.3s 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }

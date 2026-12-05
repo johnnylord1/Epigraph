@@ -26,6 +26,21 @@
 .legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; font-size: 12px; color: var(--ink-2); }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 .legend b { font-weight: 500; color: var(--ink-1); margin-left: 2px; }
+.bar i { animation: sto-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: left; } .bar i:nth-child(2) { animation-delay: 0.08s; } .bar i:nth-child(3) { animation-delay: 0.16s; } .bar i:nth-child(4) { animation-delay: 0.24s; }
+@keyframes sto-grow { from { transform: scaleX(0); } }
+/* the works taking the most room: what you would clear first */
+.big-w { padding-top: 34px; }
+.big-w .h3 { display: flex; align-items: baseline; gap: 10px; } .big-w .h3 .meta { font-weight: 400; color: var(--ink-3); }
+.big-w .h3 .link { margin-left: auto; font-weight: 400; font-size: 12px; }
+.bw { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px clamp(40px, 4cqw, 72px); margin-top: 8px; }
+.bw > div { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; padding: 9px 0; box-shadow: inset 0 -1px 0 oklch(0.95 0.012 300 / 0.05); animation: sto-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.bw .cover { width: 34px; height: 51px; border-radius: 4px; }
+.bw b { display: block; font: 500 14px/18px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bw small { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.bw .sz { text-align: right; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.bw .sz i { display: block; height: 2px; width: 64px; margin-top: 6px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.bw .sz i::before { content: ""; display: block; height: 100%; width: var(--p); background: var(--accent); animation: sto-grow 1s 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: left; }
+@keyframes sto-in { from { opacity: 0; transform: translateY(8px); } }
 .set .path { font: 400 12px/16px "Cascadia Mono", Consolas, monospace; color: var(--ink-2); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
@@ -34,6 +49,7 @@
 <script>
 /*KIT*/
 const U = [["Downloaded chapters", 11.4, "var(--accent)"], ["Books", 1.9, "var(--mint)"], ["Image cache", 0.7, "var(--amber)"], ["Backups", 0.2, "var(--ink-3)"]];
+const BIG = [[B.lantern, 2.4, 92], [B.kingdom, 1.9, 161], [B.sword, 1.3, 74], [B.night, 1.1, 58], [B.orchard, 0.9, 40], [B.coral, 0.7, 36]];
 const set = (l, d, c, path) => `<div class="set"><div style="min-width:0"><div class="l">${l}</div>${path ? `<div class="path">${path}</div>` : ""}${d ? `<div class="d">${d}</div>` : ""}</div><div class="c">${c}</div></div>`;
 const grp = (t, rows) => `<section class="grp"><h3 class="h3">${t}</h3>${rows}</section>`;
 frame({ active: "settings", setting: "Storage", body: `
@@ -44,9 +60,9 @@ frame({ active: "settings", setting: "Storage", body: `
     <div class="legend">${U.map(([n, v, c]) => `<span><i class="dot" style="background:${c}"></i>${n}<b>${v} GB</b></span>`).join("")}</div>
   </div>
   <div class="groups">
-    ${grp("Locations", set("Downloads", "", `<span class="ib sm">${ico("folder")}</span><span class="btn">Change</span>`, "D:\\Epigraph\\Downloads")
-      + set("Books", "", `<span class="ib sm">${ico("folder")}</span><span class="btn">Change</span>`, "C:\\Users\\Reader\\Documents\\Books")
-      + set("Backups", "", `<span class="ib sm">${ico("folder")}</span><span class="btn">Change</span>`, "D:\\Epigraph\\Backups"))}
+    ${grp("Locations", set("Downloads", "", `<span class="ib sm" data-folder title="Open in File Explorer">${ico("folder")}</span><span class="btn">Change</span>`, "D:\\Epigraph\\Downloads")
+      + set("Books", "", `<span class="ib sm" data-folder title="Open in File Explorer">${ico("folder")}</span><span class="btn">Change</span>`, "C:\\Users\\Reader\\Documents\\Books")
+      + set("Backups", "", `<span class="ib sm" data-folder title="Open in File Explorer">${ico("folder")}</span><span class="btn">Change</span>`, "D:\\Epigraph\\Backups"))}
     ${grp("Downloads", set("Save chapters as CBZ", "One file per chapter instead of a folder.", `<span class="sw on"></span>`)
       + set("Downloads at once", "", `<span class="select">3 ${ico("caret")}</span>`)
       + set("Download new chapters", "For works on the Reading shelf.", `<span class="select">Never ${ico("caret")}</span>`))}
@@ -55,7 +71,10 @@ frame({ active: "settings", setting: "Storage", body: `
     ${grp("Backups", set("Automatic backup", "Today at 09:12 · 12 kept", `<span class="select">Daily ${ico("caret")}</span>`)
       + set("Restore", "Library, progress, shelves and tracking.", `<span class="btn">Choose file</span>`)
       + set("Back up now", "", `<span class="btn primary">Back up</span>`))}
-  </div>` });
+  </div>
+  <section class="big-w"><h3 class="h3">Taking the most room<span class="meta">Downloaded chapters</span><span class="link">Manage downloads</span></h3>
+    <div class="bw">${BIG.map(([b, gb, ch], i) => `<div style="animation-delay:${i * 50}ms">${cover(b)}<div><b>${b[0]}</b><small>${ch} chapters · read ${Math.round(ch * 0.6)}</small></div><span class="sz">${gb} GB<i style="--p:${Math.round(gb / 2.4 * 100)}%"></i></span></div>`).join("")}</div>
+  </section>` });
 </script>
 </body>
 </html>

@@ -25,8 +25,9 @@ const SIZES = [[1024, 640, 0.7], [1440, 900, 0.5], [1920, 1080, 0.375]];
 
 if (!css.includes(SIZE)) throw new Error("shell.css: missing size variables");
 const SHOWCASE = "showcase.html";
+const APP = "app.html";
 const built = {};
-for (const file of fs.readdirSync(src).filter((f) => f.endsWith(".html") && f !== SHOWCASE)) {
+for (const file of fs.readdirSync(src).filter((f) => f.endsWith(".html") && f !== SHOWCASE && f !== APP)) {
   if (only && !file.startsWith(only)) continue;
   let page = fs.readFileSync(path.join(src, file), "utf8");
   // A variant page is one line, <!--VARIANT base.html open="state" title="Title"-->: the base page opened in a given state.
@@ -116,4 +117,19 @@ if (!only) {
   fs.writeFileSync(path.join(here, SHOWCASE), out);
   if (preview) fs.writeFileSync(path.join(preview, SHOWCASE), out);
   console.log("built", SHOWCASE, Math.round(out.length / 1024) + "KB");
+}
+
+// app.html: the clickable prototype. Every page embedded once (iframe srcdoc), one window, a history and a screen map;
+// the host maps clicks inside each page to the screen they lead to. Skipped when building a prefix.
+if (!only) {
+  const tpl = fs.readFileSync(path.join(src, APP), "utf8");
+  if (!tpl.includes("/*PAGES*/{}")) throw new Error(`${APP}: missing /*PAGES*/`);
+  // the app gets the showcase entrance motion too; the router turns it off a second after each screen arrives
+  const withMotion = Object.fromEntries(Object.entries(built).map(([k, v]) => [k, v.replace("</head>", () => MOTION + "</head>")]));
+  const json = JSON.stringify(withMotion).replace(/<\//g, "<\\/").replace(/<!--/g, "<\\u0021--")
+    // viewport units inside the embedded pages refer to each iframe; escaping keeps auto-height previewers from flagging them
+    .replace(/(\d)v([hw])\b/g, (_, d, u) => `${d}v\\u00${u === "h" ? "68" : "77"}`);
+  const out = tpl.replace("/*PAGES*/{}", () => json);
+  fs.writeFileSync(path.join(here, APP), out);
+  console.log("built", APP, Math.round(out.length / 1024) + "KB");
 }

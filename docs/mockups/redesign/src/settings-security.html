@@ -12,23 +12,27 @@
 <div id="root"></div>
 <script>
 /*KIT*/
+const running = () => sv("Use FlareSolverr") ? `<span class="dot" style="background:var(--mint)"></span>Running · v3.3.21` : "Off";
 spage("Security", "Locking the app, the local server, and how sources are reached.", `
-${sgrp("PIN lock", `
-  ${srow("Require PIN on launch", "", sw(1))}
-  ${srow("PIN", "Set 12 days ago", `<span class="btn">Edit</span>`)}`)}
-${sgrp("Server authentication", `
-  ${srow("Enable server authentication", "Ask for a username and password on the local server", sw(0))}
-  ${srow("Username", "", `<span class="field sm" style="width:180px">admin</span>`, "off sub")}`)}
+${sgrp("App lock", `
+  ${srow("Require PIN on launch", "Asked once each time Epigraph starts", sw(1))}
+  ${srow("PIN", "Set 12 days ago", `<span class="btn">Change</span>`, "sub")}`)}
+${sgrp("Local server", `
+  ${srow("Require sign-in", "Ask for a username and password before the server answers", sw(0))}
+  ${srow("Username", "", `<span class="field sm" style="width:180px">admin</span>`, "sub")}
+  ${srow("Password", "", `<span class="field sm" data-pw="1" style="width:180px">lantern-keeper</span>`, "sub")}
+  ${srow("Image proxy", "Load covers through the local server", sw(1))}`)}
 ${sgrp("FlareSolverr", `
-  ${srow("Enable FlareSolverr", "Solves browser checks for protected sources", sw(1))}
-  ${srow("Instance", `<span class="ok">Running</span> · v3.3.21`, segc(["Local", "Docker", "Custom"], "Local"), "sub")}
-  ${srow("Start on app launch", "", sw(1), "sub")}
+  ${srow("Use FlareSolverr", "Solves browser checks for protected sources", sw(1))}
+  ${srow("Instance", "", segc(["Local", "Docker", "Custom"], "Local"), "sub")}
+  ${srow("Start with Epigraph", "", sw(1), "sub")}
   ${srow("Timeout", "", sel("60 s"), "sub")}
-  ${srow("Use response as fallback", "", sw(0), "sub")}`)}
+  ${srow("Use response as fallback", "Keep what came back when a check can’t be solved", sw(0), "sub")}`, `<span class="dot" style="background:var(--mint)"></span>Running · v3.3.21`)}
 ${sgrp("Proxy", `
-  ${srow("Enable SOCKS proxy", "", sw(0))}
-  ${srow("Host and port", "", `<span class="field sm" style="width:150px">127.0.0.1</span><span class="field sm" style="width:72px">1080</span>`, "off sub")}
-  ${srow("Image proxy", "Load covers through the local server", sw(1))}`)}`);
+  ${srow("SOCKS proxy", "Send source traffic through a proxy", sw(0))}
+  ${srow("Address", "", `<span class="field sm" style="width:180px">127.0.0.1:1080</span>`, "sub")}`)}`);
+// FlareSolverr's state rides on its group title
+document.addEventListener("setting", () => { const m = [...document.querySelectorAll(".grp .h3")].find((h) => h.firstChild.textContent === "FlareSolverr")?.querySelector(".meta"); if (m) m.innerHTML = running(); });
 </script>
 </body>
 </html>

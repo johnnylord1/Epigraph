@@ -10,11 +10,13 @@
 .hero { display: flex; gap: 32px; align-items: flex-end; }
 .hero .cover { width: 152px; height: 228px; }
 .hero .info { flex: 1; min-width: 0; padding-bottom: 4px; }
-.hero h1 { font-size: 38px; line-height: 42px; margin-top: 8px; }
+.hero h1 { font-size: 38px; line-height: 42px; }
 .hero .by { font: italic 400 16px/22px var(--display); color: var(--ink-2); margin-top: 6px; }
-.hero .where { margin-top: 18px; display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--ink-2); }
-.hero .where .line { width: 200px; }
-.actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+.hero .rib { margin-top: 22px; }
+.hero .rib .ft { display: flex; align-items: center; gap: 22px; margin-top: 12px; }
+.hero .rib .ft .go { margin-top: 0; }
+.hero .rib .det { margin-bottom: 9px; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.hero .rib .ib { margin: 0 0 9px -12px; }
 .also { width: clamp(240px, 24cqw, 320px); flex: none; align-self: flex-end; }
 .also .eyebrow { margin-bottom: 8px; }
 .mini { display: flex; gap: 12px; align-items: center; height: 62px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; }
@@ -26,10 +28,11 @@
 .mini .fresh { color: var(--accent); font-weight: 500; }
 @container canvas (width < 900px) { .also { display: none; } }
 
-.libhead { display: flex; align-items: center; gap: 28px; margin-top: 40px; }
-.tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.sortlbl { font-size: 12px; color: var(--ink-2); margin-right: 6px; display: inline-flex; gap: 6px; align-items: center; }
-.sortlbl svg { width: 12px; height: 12px; }
+.libhead { display: flex; align-items: baseline; gap: 28px; margin-top: 40px; }
+/* sort label and Add files on the Comics/Books baseline; the icon buttons centre on that line and the
+   -6px margin puts the last icon's ink on the grid's right edge */
+.tools { margin-left: auto; margin-right: -6px; display: flex; align-items: baseline; gap: 2px; }
+.tools > .fw, .tools > .vw, .tools > .so { align-self: center; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
 .tile .cw { position: relative; }
@@ -78,15 +81,13 @@ function tile([b, pct, from, un], i) {
     <div class="cap"><div class="t">${esc(b[0])}</div>${right}
     <div class="who"><span class="au">${b[1]}</span><span class="sep">·</span><span class="src">${from}</span></div></div></div>`;
 }
-frame({ active: "library", kind: "Books", glow: cur[2], body: `
-  <section class="hero">
+frame({ active: "library", dusk: true, kind: "Books", glow: cur[2], body: `
+  <section class="hero lit" style="--hue:${cur[3]}">
     ${cover(cur)}
     <div class="info">
-      <div class="eyebrow">Continue reading</div>
       <h1 class="wt">${cur[0]}</h1>
       <div class="by">${cur[1]}</div>
-      <div class="where"><span class="line"><i style="width:41%"></i></span>Chapter 7 of 24 · about 3 h left</div>
-      <div class="actions"><span class="btn primary lg">${ico("play")}Resume</span><span class="btn lg">Details</span><span class="ib">${ico("more")}</span></div>
+      <div class="rib"><div class="ey">Where you stopped · about 3 h left</div><div class="at">Chapter 7 · Salt in the Receiver</div><div class="ft"><span class="go">Continue reading${ico("arrow")}</span><span class="det">Details</span><span class="ib">${ico("more")}</span></div></div>
     </div>
     <div class="also">
       <div class="eyebrow">Also reading</div>
@@ -95,9 +96,10 @@ frame({ active: "library", kind: "Books", glow: cur[2], body: `
   </section>
   <div class="libhead">
     <div class="kind sm" role="tablist" aria-label="Content type"><span>Comics<b>142</b></span><span class="on">Books<b>59</b></span></div>
-    <div class="tools"><span class="btn ghost">${ico("import")}Add files</span><span class="sortlbl">Recently read ${ico("caret")}</span>${filterBtn()}${viewBtn()}</div>
+    <div class="tools"><span class="btn ghost">${ico("import")}Add files</span>${sortBtn()}${filterBtn()}${viewBtn()}</div>
   </div>
   <div class="grid">${S.map(tile).join("")}</div>` });
+wireSort(window.READER_OPEN === "sort");
 wireView(window.READER_OPEN === "display");
 wireFilter("Books", window.READER_OPEN === "filter");
 </script>

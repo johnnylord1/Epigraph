@@ -7,21 +7,46 @@
 <style>
 /*SHELL*/
 .center { left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.dlg.ins { width: 680px; padding: 24px 26px 20px; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; column-gap: 44px; row-gap: 26px; margin-top: 22px; }
-.lb { font-size: 12px; font-weight: 500; color: var(--ink-3); margin-bottom: 10px; display: flex; }
+.dlg.ins { width: 880px; }
+.lb { font-size: 13px; font-weight: 500; color: var(--ink-3); margin-bottom: 12px; display: flex; align-items: baseline; }
 .lb span { margin-left: auto; font-weight: 400; }
-/* one hue, value labels in text ink */
-.bar { display: grid; grid-template-columns: 96px minmax(0, 1fr) 34px; align-items: center; column-gap: 10px; height: 24px; font-size: 13px; color: var(--ink-2); }
-.bar .tr { height: 6px; }
+/* headline numbers: proportional figures, no tiles */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; margin-top: 24px; }
+.stats b { display: block; font: 600 24px/30px var(--ui); color: var(--ink-1); }
+.stats b small { line-height: 0; font-size: 14px; font-weight: 500; color: var(--ink-3); margin-left: 4px; }
+.stats span { font-size: 13px; color: var(--ink-3); }
+.charts { display: grid; grid-template-columns: 2fr 1fr; column-gap: 44px; margin-top: 30px; }
+/* column chart: one series, columns <= 22px, 4px rounded caps, recessive grid */
+.plot { position: relative; height: 128px; margin-left: 34px; }
+.plot .gl { position: absolute; left: 0; right: 0; height: 1px; background: oklch(1 0 0 / 0.06); }
+.plot .gl span { position: absolute; right: calc(100% + 8px); top: -7px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.plot .cols { position: absolute; inset: 0; display: flex; align-items: flex-end; }
+.plot .col { flex: 1; display: flex; justify-content: center; height: 100%; align-items: flex-end; position: relative; }
+.plot .col i { width: 22px; border-radius: 4px 4px 0 0; background: var(--accent); opacity: 0.85; }
+.plot .col.dim i { opacity: 0.35; }
+.plot .col.hov i { opacity: 1; }
+.plot .col.hov::before { content: ""; position: absolute; inset: 0 3px; border-radius: 6px; background: oklch(1 0 0 / 0.04); }
+.xl { display: flex; margin: 8px 0 0 34px; }
+.xl span { flex: 1; text-align: center; font-size: 11px; color: var(--ink-3); }
+.xl span.on { color: var(--ink-1); }
+.tip { position: absolute; z-index: 2; left: calc(50% + 18px); white-space: nowrap; padding: 8px 10px; border-radius: 8px; background: oklch(0.29 0.022 289); box-shadow: 0 8px 24px oklch(0 0 0 / 0.4); font-size: 12px; line-height: 17px; color: var(--ink-2); }
+.tip b { display: block; color: var(--ink-1); font-weight: 600; }
+.sc .plot { margin-left: 0; }
+.sc .col i { width: 14px; }
+.sc .xl { margin-left: 0; }
+.avg { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed oklch(1 0 0 / 0.35); }
+.avg span { position: absolute; top: 0; left: 6px; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.cols3 { display: grid; grid-template-columns: 1.25fr 1fr 1.25fr; column-gap: 44px; margin-top: 30px; }
+.bar { display: grid; grid-template-columns: 92px minmax(0, 1fr) 34px; align-items: center; column-gap: 12px; height: 28px; font-size: 14px; color: var(--ink-2); }
+.bar .tr { height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar .tr i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--accent); }
-.bar .tr i.b { background: var(--accent-deep); opacity: 0.7; }
-.bar .p { text-align: right; font-size: 12px; color: var(--ink-3); }
-.au { display: flex; align-items: baseline; gap: 10px; height: 26px; }
-.au .n { font: 500 15px/20px var(--display); }
-.au .m { font-size: 12px; color: var(--ink-3); margin-left: auto; }
-.sig { font-size: 13px; line-height: 20px; color: var(--ink-2); }
-.sig + .sig { margin-top: 8px; }
+.bar .p { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink-3); }
+.au { display: flex; align-items: baseline; gap: 10px; height: 28px; }
+.au .n { font: 500 16px/22px var(--display); white-space: nowrap; }
+.au .m { font-size: 13px; color: var(--ink-3); margin-left: auto; white-space: nowrap; }
+.sig { position: relative; padding-left: 16px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.sig::before { content: ""; position: absolute; left: 0; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.sig + .sig { margin-top: 9px; }
 .sig b { color: var(--ink-1); font-weight: 500; }
 </style>
 </head>
@@ -29,27 +54,49 @@
 <div id="root"></div>
 <script>
 /*KIT*/
-const bar = (g, v, max = 40, cls = "") => `<div class="bar"><span>${g}</span><span class="tr"><i class="${cls}" style="width:${v / max * 100}%"></i></span><span class="p">${v}%</span></div>`;
-frame({ active: "browse", body: `${browseHead("Search")}<div class="field big" style="margin-top:24px;height:46px">${ico("search")}Search comics, authors and sources</div>`,
+const MO = [["Jan", 620], ["Feb", 540], ["Mar", 1240], ["Apr", 880], ["May", 760], ["Jun", 690], ["Jul", 980], ["Aug", 1120], ["Sep", 810], ["Oct", 930], ["Nov", 1010], ["Dec", 180]];
+const SC = [0, 1, 1, 2, 5, 9, 22, 38, 27, 11];
+const bar = (g, v, max = 40) => `<div class="bar"><span>${g}</span><span class="tr"><i style="width:${v / max * 100}%"></i></span><span class="p">${v}%</span></div>`;
+const months = `<div class="plot">
+    ${[0, 500, 1000].map((v) => `<div class="gl" style="bottom:${v / 1400 * 100}%"><span>${v ? v.toLocaleString("en") : "0"}</span></div>`).join("")}
+    <div class="cols">${MO.map(([m, v], i) => `<span class="col ${i === 2 ? "hov" : ""} ${i === 11 ? "dim" : ""}">${i === 2 ? `<span class="tip" style="bottom:calc(${v / 1400 * 100}% - 38px)"><b>March · 1,240 chapters</b>31 works, 6 finished</span>` : ""}<i style="height:${v / 1400 * 100}%"></i></span>`).join("")}</div>
+  </div><div class="xl">${MO.map(([m], i) => `<span class="${i === 2 ? "on" : ""}">${m}</span>`).join("")}</div>`;
+const scores = `<div class="plot">
+    <div class="gl" style="bottom:0"></div>
+    <div class="cols">${SC.map((v) => `<span class="col"><i style="height:${v / 48 * 100}%"></i></span>`).join("")}</div>
+    <span class="avg" style="left:${(7.6 - 0.5) / 10 * 100}%"><span>Site 7.6</span></span>
+  </div><div class="xl">${SC.map((_, i) => `<span>${i + 1}</span>`).join("")}</div>`;
+frame({ active: "browse", body: `${browseHead("Search")}`,
   over: `<div class="scrim"></div>
   <div class="layer dlg ins center">
     <h2>Taste insights</h2>
     <p class="lede">From 142 comics, 59 books and your AniList history. Recommendations in Browse use this.</p>
-    <div class="cols">
+    <div class="stats">
+      <div><b>9,760</b><span>chapters read this year</span></div>
+      <div><b>68%</b><span>of started series finished</span></div>
+      <div><b>8.2<small>/ 10</small></b><span>your average score</span></div>
+      <div><b>23</b><span>days in a row, best this year</span></div>
+    </div>
+    <div class="charts">
+      <div><div class="lb">Chapters read<span>last 12 months · December so far</span></div>${months}</div>
+      <div class="sc"><div class="lb">Scores you give<span>116 rated</span></div>${scores}</div>
+    </div>
+    <div class="cols3">
       <div><div class="lb">Genres you read<span>share of chapters</span></div>
         ${bar("Mystery", 34)}${bar("Fantasy", 27)}${bar("Slow burn", 18)}${bar("Historical", 12)}${bar("Drama", 9)}</div>
-      <div><div class="lb">Genres you finish<span>completion rate</span></div>
-        ${bar("Mystery", 71, 100)}${bar("Slice of life", 58, 100)}${bar("Fantasy", 44, 100)}${bar("Historical", 39, 100)}${bar("Action", 17, 100)}</div>
       <div><div class="lb">Authors you return to</div>
         <div class="au"><span class="n">Aoi Kurosawa</span><span class="m">4 works</span></div>
         <div class="au"><span class="n">Seo-yeon Park</span><span class="m">3 works</span></div>
-        <div class="au"><span class="n">Mirela Duarte</span><span class="m">2 books</span></div></div>
+        <div class="au"><span class="n">Mirela Duarte</span><span class="m">2 books</span></div>
+        <div class="au"><span class="n">Hana Mori</span><span class="m">2 works</span></div>
+        <div class="au"><span class="n">Ren Ishida</span><span class="m">2 works</span></div></div>
       <div><div class="lb">Signals</div>
-        <div class="sig">You finish <b>mysteries</b> twice as often as anything else.</div>
+        <div class="sig">You finish <b>71% of mysteries</b>, more than any other genre.</div>
         <div class="sig">You drop <b>action</b> series around chapter 30.</div>
-        <div class="sig">Your AniList scores run <b>0.6 above</b> the site average.</div></div>
+        <div class="sig">Your scores run <b>0.6 above</b> the AniList average.</div>
+        <div class="sig">Most of your reading happens <b>after 10 pm</b>.</div></div>
     </div>
-    <div class="foot"><span class="note">Analyzed 2 days ago</span><span class="btn ghost">Analyze again</span><span class="btn">Close</span></div>
+    <div class="foot"><span class="note">Analyzed 2 days ago</span><span class="btn ghost">Analyze again</span></div>
   </div>` });
 </script>
 </body>

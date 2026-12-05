@@ -6,9 +6,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.big { margin-top: 24px; height: 46px; border-radius: 10px; font-size: 15px; padding: 0 16px; gap: 12px; }
-.big svg { width: 18px; height: 18px; }
-.big .kbd { margin-left: auto; }
 
 .lay { display: grid; grid-template-columns: minmax(0, 1fr) 248px; column-gap: 56px; margin-top: 22px; }
 @container canvas (width < 1100px) { .lay { grid-template-columns: minmax(0, 1fr); } .taste { display: none; } }
@@ -31,7 +28,7 @@
 .row .m b { font-weight: 600; color: var(--ink-2); }
 .row .m .up { color: var(--mint); font-weight: 500; }
 
-.taste { position: sticky; top: 0; align-self: start; }
+.taste { position: sticky; top: 0; align-self: start; padding-top: 4px; }
 .taste .h3 { margin-bottom: 16px; }
 .taste .lb { font-size: 12px; color: var(--ink-3); font-weight: 500; margin: 24px 0 8px; }
 .taste .lb.first { margin-top: 0; }
@@ -52,14 +49,26 @@
 .taste .ins { font-size: 13px; line-height: 20px; color: var(--ink-2); }
 .taste .ins + .ins { margin-top: 6px; }
 .taste .link { margin-top: 14px; font-size: 13px; }
+/* no taste profile yet: the sources still fill the page; the aside says what builds the profile */
+.taste .lede { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.need { display: flex; gap: 12px; margin-top: 18px; }
+.need > svg { width: 16px; height: 16px; color: var(--ink-3); flex: none; margin-top: 2px; }
+.need .t { font-weight: 500; }
+.need .m { font-size: 12px; line-height: 17px; color: var(--ink-3); margin-top: 2px; }
+.need .link { margin-top: 6px; font-size: 13px; }
+.need .link.acc svg { width: 14px; height: 14px; }
+.seed { display: flex; flex-wrap: wrap; gap: 4px 2px; margin: 0 0 0 -10px; }
+.seed span { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); font-weight: 500; }
+.seed span.on { background: var(--hover); color: var(--ink-1); }
+.seed span.on svg { width: 13px; height: 13px; color: var(--accent); }
+
 
 /* quick preview: a cover in any rail opens the work over the page; Esc or the scrim closes it */
 .row > div { cursor: default; }
-.qp { left: 50%; top: 50%; translate: -50% -50%; width: min(700px, calc(100% - 64px)); max-height: calc(100% - 64px); overflow: auto; scrollbar-width: none; padding: 24px 26px 18px; animation: qp-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.layer.qp { left: 50%; top: 50%; translate: -50% -50%; width: min(700px, calc(100% - 64px)); max-height: calc(100% - 64px); overflow: auto; scrollbar-width: none; padding: 28px 30px 20px; animation: qp-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes qp-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
 .qp + .scrim, .scrim.qs { animation: qs-in 0.25s ease both; }
 @keyframes qs-in { from { opacity: 0; } }
-.qp .x { position: absolute; top: 12px; right: 12px; }
 .qp-hero { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 24px; align-items: end; }
 .qp-hero .cover { width: 156px; height: 234px; }
 .qp-src { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
@@ -79,12 +88,7 @@
 .qp-foot { display: flex; align-items: center; gap: 8px; margin-top: 22px; }
 .qp-foot .note { margin-right: auto; font-size: 12px; color: var(--ink-3); }
 .fw { position: relative; display: inline-flex; }
-.fmenu { position: absolute; top: 38px; left: -6px; z-index: 40; width: 220px; padding: 6px; animation: pop-in 0.16s ease both; }
-.fmenu .mi { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; }
-.fmenu .mi:hover { background: var(--hover); }
-.fmenu .mi svg { width: 15px; height: 15px; color: var(--ink-2); }
-.fmenu .mi .k { margin-left: auto; font-size: 11px; color: var(--ink-3); }
-.fmenu .mi.acc, .fmenu .mi.acc svg { color: var(--accent); }
+.fmenu { position: absolute; top: 38px; left: -6px; z-index: 40; width: 220px; animation: pop-in 0.16s ease both; }
 @container win (width < 900px) { .qp-hero { grid-template-columns: 112px minmax(0, 1fr); gap: 18px; } .qp-hero .cover { width: 112px; height: 168px; } .qp h2.wt { font-size: 24px; line-height: 28px; } .qp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
 </head>
@@ -108,16 +112,65 @@ const SECTIONS = [
     ([b, s]) => s],
   ["Outside your usual reads", "Well-rated picks from genres you rarely open",
     [[B.coral, "Horror", "8.7"], [B.engine, "Sports", "8.5"], [B.ash, "Sci-fi", "8.4"], [B.salt, "Comedy", "8.4"], [B.lamp, "Romance", "8.3"], [B.starling, "Music", "8.2"], [B.orchard, "Cooking", "8.1"], [B.kingdom, "Isekai", "8.0"], [B.veil, "Action", "8.0"], [B.moth, "Sports", "7.9"]],
-    ([b, g, s]) => `${g}, <b>${s}</b> on AniList`],
+    ([b, g]) => g],
 ];
 const GEN = [["Mystery", 34], ["Fantasy", 27], ["Slow burn", 18], ["Historical", 12], ["Drama", 9]];
 const rail = ([title, reason, items, m]) => `<section class="rail">
   <div class="rh"><h3 class="h3">${title}</h3><span class="meta">${reason}</span><span class="nav2"><span class="ib l dim">${ico("chev")}</span><span class="ib">${ico("chev")}</span></span></div>
-  <div class="row">${items.map((it) => `<div>${cover(it[0])}<div class="t">${esc(it[0][0])}</div><div class="m">${m(it)}</div></div>`).join("")}</div>
+  <div class="row">${items.map((it, i) => `<div>${cover(it[0], "", it[2] ? band(["al"], +it[2]) : tband(i + title.length))}<div class="t">${esc(it[0][0])}</div><div class="m">${m(it)}</div></div>`).join("")}</div>
 </section>`;
-frame({ active: "browse", body: `
+// READER_OPEN "noprofile": the library was never analyzed and no tracker is connected
+const noProfile = window.READER_OPEN === "noprofile";
+// READER_OPEN "nolibrary": nothing in the library yet, so there is nothing to analyze either
+const noLibrary = window.READER_OPEN === "nolibrary";
+const OPEN = [
+  ["Fresh in your sources", "New and updated on the sources you installed", SECTIONS[3][2], SECTIONS[3][3]],
+  ["Popular on your sources", "Most read this week across MangaDex, Comick and Asura Scans",
+    [[B.ember, "12.4k"], [B.veil, "9.8k"], [B.kingdom, "8.1k"], [B.tide, "7.7k"], [B.moth, "6.2k"], [B.night, "5.9k"], [B.lamp, "5.1k"], [B.engine, "4.4k"], [B.ash, "4.0k"], [B.map, "3.6k"]],
+    ([b, s]) => `<b>${s}</b> readers`],
+  ["Highly rated", "Top scores on AniList among titles your sources carry",
+    [[B.heron, "", "9.1"], [B.coral, "", "8.9"], [B.salt, "", "8.8"], [B.orchard, "", "8.7"], [B.sword, "", "8.6"], [B.starling, "", "8.5"], [B.coyote, "", "8.4"], [B.lantern, "", "8.4"], [B.map, "", "8.3"], [B.moth, "", "8.2"]],
+    ([b, , s]) => `<b>${s}</b> on AniList`],
+];
+const tasteEmpty = `<aside class="taste">
+      <h3 class="h3">Taste profile</h3>
+      <p class="lede">Not built yet. Browse learns what you like from the works in your library and your tracker scores, then fills this page with picks for you.</p>
+      <div class="need">${ico("library")}<div><div class="t">Your library</div><div class="m">201 works not looked up yet. Takes about 3 minutes and runs in the background.</div><span class="link acc">${ico("sparkle")}Analyze library</span></div></div>
+      <div class="need">${ico("target")}<div><div class="t">Your trackers</div><div class="m">Scores and history from AniList or MyAnimeList sharpen the picks.</div><span class="link">Connect a tracker</span></div></div>
+    </aside>`;
+const SEED = [["Mystery", 1], ["Fantasy", 1], ["Romance"], ["Action"], ["Horror"], ["Slice of life"], ["Sci-fi"], ["Historical", 1], ["Comedy"], ["Sports"], ["Drama"], ["Isekai"]];
+const tasteNone = `<aside class="taste">
+      <h3 class="h3">Taste profile</h3>
+      <p class="lede">Nothing to learn from yet. Browse builds a profile from the works you add and your tracker history. Until then, the rows here follow the genres you pick.</p>
+      <div class="lb">What do you like to read?</div>
+      <div class="seed">${SEED.map(([g, on]) => `<span class="${on ? "on" : ""}">${on ? ico("check") : ""}${g}</span>`).join("")}</div>
+      <div class="need">${ico("target")}<div><div class="t">Your trackers</div><div class="m">Already on AniList or MyAnimeList? Your history builds a profile right away.</div><span class="link acc">Connect a tracker</span></div></div>
+      <div class="need">${ico("library")}<div><div class="t">Your library</div><div class="m">Empty. Add works from the rows here, or bring in files you already have.</div><span class="link">Import files</span></div></div>
+    </aside>`;
+if (noLibrary) Object.values(SHELVES).forEach((l) => l.forEach((x) => (x[1] = 0)));
+const NOLIB = [
+  ["Popular in Mystery, Fantasy and Historical", "Most read this week on your sources", OPEN[1][2], OPEN[1][3]],
+  ["Highly rated", "Top scores on AniList among titles your sources carry", OPEN[2][2], OPEN[2][3]],
+  ["Fresh in your sources", "New and updated on the sources you installed", SECTIONS[3][2], SECTIONS[3][3]],
+];
+frame({ active: "browse", norecent: noLibrary, work: noLibrary ? { library: ["", ""], downloads: ["", ""] } : undefined, sync: noLibrary ? { none: true } : undefined, body: noLibrary ? `
   ${browseHead("Search")}
-  <div class="field big">${ico("search")}Search comics, authors and sources<span class="kbd">Enter searches all 6 sources</span></div>
+  <div class="lay">
+    <div>
+      <div class="filt picks"><span class="on">All</span><span>Popular</span><span>Highly rated</span><span>Fresh</span></div>
+      ${NOLIB.map(rail).join("")}
+    </div>
+    ${tasteNone}
+  </div>` : noProfile ? `
+  ${browseHead("Search")}
+  <div class="lay">
+    <div>
+      <div class="filt picks"><span class="on">All</span><span>Fresh</span><span>Popular</span><span>Highly rated</span></div>
+      ${OPEN.map(rail).join("")}
+    </div>
+    ${tasteEmpty}
+  </div>` : `
+  ${browseHead("Search")}
   <div class="lay">
     <div>
       <div class="filt picks"><span class="on">All picks</span><span>Strong matches</span><span>Library profile</span><span>Trending</span><span>Fresh</span><span class="x">Outside your usual</span></div>
@@ -147,8 +200,7 @@ const INFO = { src: "MangaDex", lang: "jp", status: "Ongoing", gen: "Mystery · 
 let inLib = false;
 function preview(b) {
   const app = document.querySelector(".app"); app.querySelectorAll(".qp, .scrim.qs").forEach((e) => e.remove()); inLib = false;
-  app.insertAdjacentHTML("beforeend", `<div class="scrim qs"></div><div class="layer qp" role="dialog" aria-label="${esc(b[0])}">
-    <span class="ib x" data-q="close">${ico("x")}</span>
+  app.insertAdjacentHTML("beforeend", `<div class="scrim qs"></div><div class="layer dlg qp" role="dialog" aria-label="${esc(b[0])}">
     <div class="qp-hero">${cover(b)}<div>
       <div class="qp-src">${flag(INFO.lang)}${INFO.src}<span>·</span><span class="st">${INFO.status}</span></div>
       <h2 class="wt">${esc(b[0])}</h2><div class="by">${b[1]}</div>
@@ -181,7 +233,7 @@ document.addEventListener("click", (e) => {
   if (k === "close") closeQp();
   else if (k === "add") { inLib = !inLib; paint(); }
   else if (k === "more") { const s = q.querySelector(".syn"); s.classList.toggle("open"); a.textContent = s.classList.contains("open") ? "Show less" : "Show more"; }
-  else if (k === "folder") { const m = q.querySelector(".fmenu"); if (m) m.remove(); else q.querySelector(".fw").insertAdjacentHTML("beforeend", `<div class="layer fmenu">${[["Weekly", 18], ["Favorites", 32], ["Read with Sam", 7]].map(([n, c]) => `<div class="mi">${ico("folder")}${n}<span class="k">${c}</span></div>`).join("")}<div class="mi acc">${ico("plus")}New folder</div></div>`); }
+  else if (k === "folder") { const m = q.querySelector(".fmenu"); if (m) m.remove(); else q.querySelector(".fw").insertAdjacentHTML("beforeend", `<div class="layer rmenu fmenu">${[["Weekly", 18], ["Favorites", 32], ["Read with Sam", 7]].map(([n, c]) => `<div class="mi">${ico("folder")}${n}<span class="k">${c}</span></div>`).join("")}<div class="sep"></div><div class="mi acc">${ico("plus")}New folder</div></div>`); }
 });
 addEventListener("keydown", (e) => { if (e.key === "Escape") closeQp(); });
 if (window.READER_OPEN === "preview") preview(B.veil);

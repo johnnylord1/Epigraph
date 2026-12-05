@@ -25,16 +25,18 @@
 .th .pv .ln { position: absolute; left: 36%; height: 5px; border-radius: 3px; background: var(--i); opacity: 0.5; }
 .th .pv .ac { position: absolute; left: 36%; bottom: 14%; width: 34%; height: 12%; border-radius: 4px; background: var(--a); }
 .th .pv .dt { position: absolute; left: 7%; height: 4px; width: 14%; border-radius: 2px; background: var(--i); opacity: 0.35; }
-.th.on .pv { box-shadow: 0 0 0 2px var(--accent); }
+.th.on .n { color: var(--accent); }
+.th:not(.on) .pv { opacity: 0.82; transition: opacity 0.2s; }
+.th:hover .pv { opacity: 1; }
 .th .n { margin-top: 8px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
 .th .n svg { width: 14px; height: 14px; color: var(--accent); }
 .th .d { font-size: 12px; color: var(--ink-3); }
-.accents { display: flex; gap: 8px; }
-.accents i { width: 20px; height: 20px; border-radius: 6px; background: oklch(0.80 0.105 var(--h)); }
-.accents i.on { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--ink-2); }
+.accents { display: flex; gap: 12px; align-items: center; }
+.accents i { width: 14px; height: 14px; border-radius: 50%; background: oklch(0.80 0.105 var(--h)); transition: transform 0.2s; }
+.accents i.on { transform: scale(1.35); box-shadow: 0 0 0 3px var(--canvas), 0 0 0 4px oklch(0.80 0.105 var(--h) / 0.7); }
 .slider { width: 140px; height: 2px; border-radius: 2px; background: var(--track); position: relative; }
 .slider i { position: absolute; left: 0; top: 0; bottom: 0; width: 45%; background: var(--accent); border-radius: 2px; }
-.slider b { position: absolute; left: 45%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 4px; background: var(--ink-1); }
+.slider b { position: absolute; left: 45%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--ink-1); }
 .val { font-size: 12px; color: var(--ink-2); width: 34px; text-align: right; }
 </style>
 </head>

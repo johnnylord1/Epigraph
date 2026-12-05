@@ -62,7 +62,7 @@ const T = [[408, "titles"], [6, "repositories"], [74, "extensions"], [12, "overl
 const all = Object.values(B);
 const stream = all.slice(0, 8).map((b, i) => cover(b).replace('class="cover ', `style="--d:${i};--x:${(i % 4) * 46 - 40}px;--r:${(i % 3) * 6 - 6}deg" class="cover `)).join("");
 firstRun({
-  step: 2,
+  step: 2, sky: "backup",
   body: `<div class="fr-copy">
       <div class="fr-eye in" style="--d:0">Restore</div>
       <h1 class="fr-h">${fx("Restore your backups", 0, "fx-glide")}</h1>

@@ -8,6 +8,11 @@ thumbnails between 1024×640, 1280×800, 1440×900 and 1920×1080.
 the screen hierarchy, a live resolution demo, the collapsible sidebar, a gallery
 with a lightbox (← → to switch screens, 1–4 to switch resolution) and the main
 rules. It embeds every page, so it works as a single file.
+`app.html` is the clickable prototype: one window that starts at the launch screen,
+runs the first run once, then lets you click through the app as if it were real
+(sidebar, covers, Resume, rows, tabs, Settings, Back / Forward, Ctrl K, Ctrl B). F2
+opens a map of every screen, including the layers and boards that have no click path.
+The click map lives in `src/app.html` (`RULES`); add a rule when a page gains a link.
 
 Each page is one self-contained HTML file. It fills the browser window, so
 resizing the window shows how the screen adapts. Edit the sources in `src/` and
@@ -20,10 +25,10 @@ node build.mjs <dir>           # also writes fixed-size previews into <dir>:
 node build.mjs <dir> settings  # only pages whose file name starts with "settings"
 ```
 
-A full build (no prefix) also regenerates `showcase.html` from `src/showcase.html`.
+A full build (no prefix) also regenerates `showcase.html` and `app.html` from their sources in `src/`.
 A source file that holds only `<!--VARIANT base.html open="state" title="Title"-->`
 builds `base.html` opened in that state (it sets `window.READER_OPEN`), so
-`library-display.html`, `library-filter.html` and `browse-preview.html` stay in sync with their base page.
+`library-display.html`, `library-filter.html`, `library-sort.html` and `browse-preview.html` stay in sync with their base page.
 
 The brand mark is an inline SVG drawn by `appIcon(size)` in `src/kit.js`: the app
 icon's ink drop traced from the official splash mark: light lavender ink turning
@@ -61,43 +66,58 @@ on its own, with the geometry paths.
 | Screen | File | Real component | Status |
 |---|---|---|---|
 | Home (dashboard) | `home.html` | `pages/Home.svelte` | Approved 2026-12-02 (soft-rect Resume button) |
-| Library | `library.html` | `pages/Library.svelte` | Awaiting feedback. The "Continue reading" hero stays (user, 2026-12-02) |
+| Library | `library.html` | `pages/Library.svelte` | Awaiting feedback. The "Continue reading" hero stays (user, 2026-12-02). Header on one baseline: Comics/Books, counts, Recently read; the View icon's ink ends on the grid edge (2026-12-05). Sort label opens the Sort window and reorders the grid; toolbar icons without squares (2026-12-05) |
 | Sidebar collapsed | `library-rail.html` | `Sidebar.svelte` (rail state), title-bar toggle | Awaiting feedback |
-| Work detail (full screen) | `series.html` | `pages/SeriesDetail`, `NovelDetail`, `BookDetail` | Awaiting feedback |
+| Work detail (full screen) | `series.html` | `pages/SeriesDetail`, `NovelDetail`, `BookDetail` | Awaiting feedback. Continue ribbon + extension on the facts line (user, 2026-12-04). Chapter list: quiet tabular numbers, regular titles (read ones dimmed), the Chapters header row starts level with the cover's top (2026-12-05). Chapters header: title, count and two quiet buttons (Mark all read / Mark all unread, ⇅ Newest first) on one baseline, the caret ending on the column edge with the unread count and the status column (2026-12-05) |
+| Work detail · chapter list options | `series-view.html` | `pages/SeriesDetail` | Chapter list popover in the window surface (lit hairline, stars, titled head with Reset): Sort segments, Scanlator select, Unread / Downloaded / Bookmarked only toggles (2026-12-05), awaiting feedback |
+| Work detail · not started | `series-unread.html` | `pages/SeriesDetail` | Awaiting feedback |
+| Work detail · opened from a migration | `series-migrating.html` | `pages/SeriesDetail` | Opened by a click on a card in either migration dialog (or ⋮ Open details): the crumb names the migration and the target extension, the usual Back reopens the dialog exactly as it was, with no extra bar; the entry shows as not in the library. The flow plays in `migrate-flow.html` (2026-12-05), awaiting feedback |
+| Migrate · open a work and come back (animated) | `migrate-flow.html` | `MassMigrateModal`, `pages/SeriesDetail` | 11s loop over the built pages: pointer on a card, click opens the work, Back returns to the dialog as it was while the search went on (21 > 22 of 24). Uses `migrate-results-idle/peek/back.html` (2026-12-05), awaiting feedback |
+| Work detail · untitled chapters | `series-untitled.html` | `pages/SeriesDetail` | Awaiting feedback |
 | Reader (full screen) | `reader.html` | `reader/Reader.svelte`, `ReaderHud` | Awaiting feedback |
-| Browse · Search (for you) | `browse.html` | `pages/BrowseV3.svelte` (Search tab, before a query) | Awaiting feedback |
+| Browse · Search (for you) | `browse.html` | `pages/BrowseV3.svelte` (Search tab, before a query) | Awaiting feedback. Source-search field and Taste profile sit on the tab and chip baselines (2026-12-05) |
 | Browse · Search results | `browse-search.html` | `pages/BrowseV3.svelte` (Search tab, keyword results) | Awaiting feedback |
-| Browse · Discover | `browse-discover.html` | `pages/BrowseV3.svelte` (Discover tab) | Awaiting feedback |
-| Browse · Sources | `browse-sources.html` | `pages/SourcesView.svelte` (Sources tab), `ExtensionSettingsPanel` | Awaiting feedback |
-| Downloads | `downloads.html` | `pages/Downloads.svelte` | Awaiting feedback |
-| Settings · Appearance | `settings-appearance.html` | `settings/Settings.svelte` (appearance), `ThemeEditor` | Awaiting feedback |
-| Settings · Storage | `settings-storage.html` | `settings/Settings.svelte` (storage) | Awaiting feedback |
-| Command palette | `palette.html` | `search/SearchPalette.svelte` (Ctrl K) | Awaiting feedback |
-| Migrate dialog | `migrate.html` | `MigrateModal`, `MassMigrateModal`, `NovelMigrateModal` | Awaiting feedback |
-| Dialogs board | `dialogs.html` | confirm delete, shelves, `TrackingPanel`, `LibraryShareModal` | Awaiting feedback |
-| Menus, Activity, toasts | `menus-toasts.html` | `ContextMenu`, `DetailDownloadMenu`, `ActivityOverlay`, `Toaster` | Awaiting feedback |
-| Library · Books | `library-books.html` | `pages/Library.svelte (Books)` | Awaiting feedback |
-| Book detail · full screen | `book.html` | `pages/BookDetail.svelte` | Awaiting feedback |
+| Browse · Discover | `browse-discover.html` | `pages/BrowseV3.svelte` (Discover tab) | Awaiting feedback. Filter line's More caret ends on the content edge; genre picker in the window surface (2026-12-05). Genres as a three-column text list (2026-12-05, no pills): click to include (accent, check), again to exclude (rose, minus), Match Any/All track, hairline filter field; Tracker renamed Scores, More with a sliders icon (2026-12-05) |
+| Sources | `sources.html` | `pages/SourcesView.svelte` (own sidebar section), `ExtensionSettingsPanel` | Awaiting feedback |
+| Downloads | `downloads.html` | `pages/Downloads.svelte` | Awaiting feedback. Rebuilt 2026-12-05: grouped by work in two columns (cover, serif title, one line per chapter, mint progress hairline on the one downloading, failed lines in rose with Retry), then Finished as small rows; Pause all as a text link; no tabs, no boxes, no rail |
+| Settings · Appearance | `settings-appearance.html` | `settings/Settings.svelte` (appearance), `ThemeEditor` | Awaiting feedback. Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Settings · Storage | `settings-storage.html` | `settings/Settings.svelte` (storage) | Awaiting feedback. Taking the most room list under the groups, usage bar grows in; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Command palette | `palette.html` | `search/SearchPalette.svelte` (Ctrl K) | Reworked to the dialog pilot 2026-12-05, awaiting feedback |
+| Migrate dialog | `migrate.html` | `MigrateModal`, `MassMigrateModal`, `NovelMigrateModal` | 720px, built for dozens of extensions: cover A > cover B header, search + source filter, one ranked list with larger covers (cover, extension, chapters) and no boxes: a click on the card opens the work's page (the cover lifts on hover), the round mark on the right picks the target (2026-12-05), awaiting feedback |
+| Dialogs board | `dialogs.html` | confirm delete, shelves, `TrackingPanel`, `LibraryShareModal` | Pilot approved (2026-12-05): no close X or Done, Esc or a click outside closes; lit top hairline, corner stars, Esc/Enter hints; also `library-confirm.html`, `series-tracking.html`. Shelves popover in the shared menu style (2026-12-05) |
+| Menus, Activity, title bar notices (replace toasts) | `menus-toasts.html` | `ContextMenu`, `DetailDownloadMenu`, `ActivityOverlay`, `Toaster` | Pilot (user, 2026-12-05). All menus share one style (238px, 34px items, 1px separators); Activity is a titled window with Mark all read in its head (2026-12-05) |
+| Feedback in place (pilot, replaces toasts) | `feedback.html` | `Toaster` (removed), `ActivityOverlay` | Pilot (user, 2026-12-04). Menu in the shared menu style (2026-12-05) |
+| Home with work running (in-place feedback) | `home-working.html` | `HomePage`, `Sidebar` | Pilot (user, 2026-12-05) |
+| Home needing attention (failed update, app update) | `home-attention.html` | `HomePage`, `TitleBar` | Pilot (user, 2026-12-05) |
+| Sync details (opened from the device row) | `home-sync.html` | `Sidebar` device row, new Sync details dialog | Pilot (user, 2026-12-05); reworked to the dialog pilot, awaiting feedback |
+| Browse with no taste profile | `browse-noprofile.html` | `BrowsePage` | Pilot (user, 2026-12-05) |
+| Empty library | `library-empty.html` | `LibraryPage` | Pilot (user, 2026-12-05) |
+| Browse with an empty library | `browse-nolibrary.html` | `BrowsePage` | Pilot (user, 2026-12-05) |
+| Library after a removal, undo in the title bar | `library-removed.html` | `LibraryPage`, `Toaster` | Pilot (user, 2026-12-05) |
+| Library · Books | `library-books.html` | `pages/Library.svelte (Books)` | Awaiting feedback. Add files and the sort label on the header baseline (2026-12-05) |
+| Book detail · full screen | `book.html` | `pages/BookDetail.svelte` | Awaiting feedback. Continue ribbon with the last line read (user, 2026-12-04). Contents header like work detail: count, quiet Search and Bookmarks on one baseline; list fonts match the chapter list (2026-12-05) |
+| Book detail · not started | `book-unread.html` | `pages/BookDetail.svelte` | Awaiting feedback |
 | Novel reader · typography and TTS | `reader-text.html` | `reader/NovelReader, ReaderTypography, TTS` | Awaiting feedback |
 | Reader · Options open | `reader-options.html` | `reader/ReaderSettings popover` | Awaiting feedback |
-| Reader panels · Comics | `reader-panels.html` | `reader/ReaderSettings, ImageFilters, ChapterList, ReaderMenu` | Awaiting feedback |
+| Reader panels · Comics | `reader-panels.html` | `reader/ReaderSettings, ImageFilters, ChapterList, ReaderMenu` | Awaiting feedback. Panels and More menu in the frosted window surface with the lit hairline (2026-12-05) |
 | Reader panels · Novels and books | `reader-panels-text.html` | `reader/ReaderTypography, TTS, PdfOptions, EpubLayout` | Awaiting feedback |
 | Command palette · results | `palette-results.html` | `search/SearchPalette.svelte (query)` | Awaiting feedback |
-| Taste insights | `taste.html` | `recommendations insights modal` | Awaiting feedback |
-| More dialogs | `dialogs-more.html` | `ImportModal, RefreshModal, BookAsNovel, ExtensionSettingsPanel` | Awaiting feedback |
-| Migrate · results | `migrate-results.html` | `MassMigrateModal (results)` | Awaiting feedback |
-| Settings · General | `settings-general.html` | `settings (general)` | Awaiting feedback |
-| Settings · Keybinds | `settings-keybinds.html` | `settings (keybinds)` | Awaiting feedback |
-| Settings · Reader | `settings-reader.html` | `settings (reader)` | Awaiting feedback |
-| Settings · Library | `settings-library.html` | `settings (library)` | Awaiting feedback |
-| Settings · Categories | `settings-categories.html` | `settings (categories)` | Awaiting feedback |
-| Settings · Content | `settings-content.html` | `settings (content)` | Awaiting feedback |
-| Settings · Tracking | `settings-tracking.html` | `settings (tracking)` | Awaiting feedback |
-| Settings · Sync | `settings-sync.html` | `settings (sync), pairing` | Awaiting feedback |
-| Settings · Performance | `settings-performance.html` | `settings (performance)` | Awaiting feedback |
-| Settings · Security | `settings-security.html` | `settings (security)` | Awaiting feedback |
-| Settings · About | `settings-about.html` | `settings (about)` | Awaiting feedback |
-| Settings · Developer | `settings-developer.html` | `settings (developer)` | Awaiting feedback |
+| Taste insights | `taste.html` | `recommendations insights modal` | Reworked to the dialog pilot 2026-12-05, awaiting feedback |
+| More dialogs | `dialogs-more.html` | `ImportModal, RefreshModal, BookAsNovel, ExtensionSettingsPanel` | Reworked to the dialog pilot 2026-12-05, awaiting feedback |
+| Migrate · results | `migrate-results.html` | `MassMigrateModal (results)` | One vertical list in a 900px modal: old entry > new entry, each with a large cover, extension and chapters; colour on the difference marks what to review; titled "Migrate N works from <extension>"; 100x150 covers; a click on a card opens the work's page (the cover lifts on hover) and Back returns without losing progress; each row has the app's ⋮ menu with icons in three groups (Open details, Search manually · Migrate now, Copy now, Retry · Don't migrate in rose) (2026-12-05), awaiting feedback. Row ⋮ menu in the shared menu style (2026-12-05) |
+| Settings · General | `settings-general.html` | `settings (general)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows. Previews level with their groups; every control works; finder and app card with live update check (2026-12-05) |
+| Settings · Keybinds | `settings-keybinds.html` | `settings (keybinds)` | Awaiting feedback. Reset all on the title baseline, ink on the content edge (2026-12-05). Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Settings · Reader | `settings-reader.html` | `settings (reader)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Settings · Library | `settings-library.html` | `settings (library)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows. Preferred items per row as the same rail as the View popover (2026-12-05) |
+| Settings · Categories | `settings-categories.html` | `settings (categories)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Settings · Content | `settings-content.html` | `settings (content)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Settings · Tracking | `settings-tracking.html` | `settings (tracking)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Settings · Sync | `settings-sync.html` | `settings (sync), pairing` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows. Decluttered (2026-12-05): no status banner or group paragraphs, one Diagnostics row; Pair a device opens a dialog, the QR never shows inline |
+| Settings · Sync · Pair | `settings-sync-pair.html` | `settings (sync), pairing dialog` | Awaiting feedback. Pairing dialog: QR, six-digit code renewing every 60 s, waiting state, Cancel (Esc) (2026-12-05) |
+| Settings · Performance | `settings-performance.html` | `settings (performance)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
+| Settings · Security | `settings-security.html` | `settings (security)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows. Rebuilt 2026-12-05: App lock, Local server, FlareSolverr (status on the group title), Proxy; previews level with their groups: lock line, server address with status dots, vertical route |
+| Settings · About | `settings-about.html` | `settings (about)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows. Rebuilt 2026-12-05: This build as rows with values on the edge, Release history as rows with dates, Changelog link; preview: brand head, update line, text links |
+| Settings · Developer | `settings-developer.html` | `settings (developer)` | Awaiting feedback. Live preview column on the right; app card at the sidebar foot (2026-12-05). Boxless pass (2026-12-05): text-only controls, accent underlines, no framed rows |
 | First run · whole flow in one file | `firstrun-flow.html` | all onboarding steps; Continue / Back switch screens | Awaiting feedback |
 | First run · Welcome | `firstrun.html` | `onboarding/Welcome` | Awaiting feedback |
 | First run · Theme | `firstrun-theme.html` | `onboarding/SetupWizard (appearance)` | Awaiting feedback |
@@ -111,10 +131,11 @@ on its own, with the geometry paths.
 | Launch · opening a profile | `boot.html` | `App.svelte` boot / profile loading | Awaiting feedback |
 | Launch · PIN lock | `boot-lock.html` | `PinLock` | Awaiting feedback |
 | Launch · profile not reachable | `boot-error.html` (`READER_OPEN="slow"`: still starting) | profile start failure | Awaiting feedback |
-| Library · View options | `library-display.html` | `LibraryDisplayPopover` | Awaiting feedback |
-| Library · Filters | `library-filter.html` | Library filter popover (format or source, status, downloaded) | Awaiting feedback |
-| Browse · Quick preview | `browse-preview.html` | `MangaPreview` | Awaiting feedback |
-| Server and restore dialogs | `dialogs-system.html` | `SuwayomiUpdatePanel`, `FirstRunDependencies` | Awaiting feedback |
+| Library · View options | `library-display.html` | `LibraryDisplayPopover` | Awaiting feedback. Titled window: lit hairline, stars above the head, 300px (2026-12-05). Layout as drawn miniatures, items per row as a sliding track, toggle rows with subtitles; updates in place (2026-12-05). Reworked 2026-12-05: Layout as a tall sliding track with icons, short toggle labels, no subtitles. Quiet layer 2026-12-05: no title row or stars, "Layout" label, right edge on the button. Items per row as a subtle rail with dots per stop and the value beside the label; drag, click, wheel or arrows (2026-12-05) |
+| Library · Filters | `library-filter.html` | Library filter popover (format or source, status, downloaded) | Awaiting feedback. Titled window with Reset in the head (replaces the footer link) (2026-12-05). 288px: "N shown" in the head, source and format rows with marks and counts, status as a sliding track, flags with subtitles (2026-12-05). Reworked 2026-12-05: hue dots or plain icons as marks, the picked row in accent text with no fill. Quiet layer 2026-12-05: no title row or stars; "N shown" and Reset on the first label; one kind of mark (hue dot, hollow ring for umbrella rows) |
+| Library · Sort | `library-sort.html` | Library sort popover | Awaiting feedback. Sort by rows with a check on the current one, Order track that follows the sort, the grid reorders with tiles gliding (2026-12-05) |
+| Browse · Quick preview | `browse-preview.html` | `MangaPreview` | Awaiting feedback. Dialog surface, no X: Esc or a click outside closes (2026-12-05) |
+| Server and restore dialogs | `dialogs-system.html` | `SuwayomiUpdatePanel`, `FirstRunDependencies` | Reworked to the dialog pilot 2026-12-05, awaiting feedback |
 | Empty, error and loading states | `states.html` | `EmptyState, ErrorState, skeletons` | Awaiting feedback |
 | Controls · states | `controls.html` | `ui/* controls` | Awaiting feedback |
 
@@ -138,7 +159,7 @@ wide monitors). Sync is its own section under System.
   as the icon rail below 1180px, the reader shows two pages from 1600px, work
   detail adds an About column on wide windows, grids add columns instead of
   growing covers, and settings groups fill the width.
-- Dialogs match their content: confirm 400px, rows with controls 480–560px,
+- Dialogs match their content: confirm 440px, forms 520px, rows with controls 600px, Migrate 720px (matches), Taste insights 880px (charts), mass migration 900px (cover pairs) (all +10% from 1600px),
   palette 760px with a preview pane (600px without it under 1100px), menus 236px, Activity 340px, toasts 280–420px.
 - Library counts are plain numbers: accent for unread, mint for downloaded,
   with no icons.

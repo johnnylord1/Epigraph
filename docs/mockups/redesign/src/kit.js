@@ -46,6 +46,7 @@ const I = {
   star: '<path d="M12 4.5l2.3 4.8 5.2.7-3.8 3.6.9 5.2-4.6-2.5-4.6 2.5.9-5.2L4.5 10l5.2-.7z"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
   chev: '<path d="M9.5 6l6 6-6 6"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   top: '<path d="M6 5h12M12 19V9M7.5 13.5L12 9l4.5 4.5"/>',
   speaker: '<path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
   type: '<path d="M4 18.5l4.5-13 4.5 13M5.6 14h5.8M14.5 18.5l3-8 3 8M15.4 16h4.2"/>',
@@ -59,9 +60,13 @@ const I = {
   sidebar: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M9.5 5v14"/>',
   min: '<path d="M1 5.5h8"/>', max: '<path d="M1.5 1.5h7v7h-7z"/>', close: '<path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/>',
 };
+I.sources = I.puzzle;
 const ico = (k, vb = 24) => `<svg viewBox="0 0 ${vb} ${vb}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
 const img = (seed, w = 400, h = 600) => `https://picsum.photos/seed/${seed}/${w}/${h}`;
 const flag = (c) => `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">`;
+// An extension's tile: its initial on its hue (the same hues as the Sources list)
+const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170 };
+const xt = (n) => `<span class="xt" style="--h:${XH[n] ?? 260}">${n[0]}</span>`;
 const esc = (s) => String(s).replace(/&/g, "&amp;");
 // title, author, image seed, tint hue
 const B = {
@@ -84,9 +89,32 @@ const B = {
   veil: ["Veil of Lanterns", "Sora Ito", "veil61", 50],
   lamp: ["Lamplight Saints", "Ana Prado", "lamp72", 320],
 };
-const cover = (b, cls = "") => `<span class="cover ${cls}"><img src="${img(b[2])}" alt=""><span class="tint" style="background:oklch(0.55 0.12 ${b[3]} / 0.3)"></span></span>`;
-
-const NAV = [["home", "Home"], ["library", "Library"], ["browse", "Browse"], ["downloads", "Downloads", "3"]];
+const cover = (b, cls = "", over = "") => `<span class="cover ${cls}"><img src="${img(b[2])}" alt=""><span class="tint" style="background:oklch(0.55 0.12 ${b[3]} / 0.3)"></span>${over}</span>`;
+// Trackers that rated a title: their marks (brand tile) and the score, on the cover's foot. Shown only when a tracker matched.
+const TRK = {
+  al: ["AniList", "#0b1622", '<svg viewBox="0 0 24 24"><path d="M24 17.53v2.421c0 .71-.391 1.101-1.1 1.101h-5l-.057-.165L11.84 3.736c.106-.502.46-.788 1.053-.788h2.422c.71 0 1.1.391 1.1 1.1v12.38H22.9c.71 0 1.1.392 1.1 1.101z" fill="#02a9ff"/><path d="M11.034 2.947l6.337 18.104h-4.918l-1.052-3.131H6.019l-1.077 3.131H0L6.361 2.948h4.673zm-.66 10.96-1.69-5.014-1.541 5.015h3.23z" fill="#fff"/></svg>'],
+  mal: ["MyAnimeList", "#2e51a2", '<svg viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M14.921 6.479c-.82 0-3.683 0-4.947 3.156-.662 1.652-.986 4.812.876 7.886l1.934-1.41s-.767-1.095-1.083-3.191h2.897l.022 3.19h2.604V8.835h-2.581v2.043l-2.46-.023s.413-2.408 2.877-2.336h2.454l-.572-2.04ZM0 6.528v9.624h2.348v-5.84l2.031 2.664 2.047-2.652v5.828h2.336V6.528H6.437L4.368 9.474 2.31 6.528Zm18.447.022v9.583h5.022L24 14.09h-3.232V6.55Z" fill="#fff"/></svg>'],
+  mu: ["MangaUpdates", "#f69331", "MU"],
+  ki: ["Kitsu", "#f75239", "K"],
+  hc: ["Hardcover", "#6366f1", "H"],
+};
+const TSTAR = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
+// Each tracker rates on its own scale, so the score comes from ONE tracker: the first matched one in the
+// tracker order (Settings > Trackers), shown in that tracker's format beside its mark. The other matches (up to two)
+// sit behind that mark as small dimmed tiles peeking from its top-right and bottom-right corners: "also on", no score.
+const ORDER = ["al", "mal", "mu", "ki", "hc"];
+const fmt = (k, v) => (k === "al" || k === "ki" ? Math.round(v * 10) + "%" : k === "hc" ? (v / 2).toFixed(1) : v.toFixed(2));
+// tband(i): a stable sample for card i; some titles have no tracker match and show no band
+const TB = [[["al", "mal"], 8.61], [["al"], 8.2], [["mal", "mu"], 7.93], null, [["al"], 8.4], [["al", "mal", "mu"], 8.82], [["mu"], 7.64], [["al", "mal"], 8.13], null];
+const tband = (i, books) => { const r = TB[i % TB.length]; return r ? band(books ? ["hc"] : r[0], r[1]) : ""; };
+// band(["mal", "al"], 8.61): v is the title's score on a 0-10 base, formatted for the scoring tracker
+const tmark = (k, n = 0) => `<i class="${n ? "b" + n : ""}" style="background:${TRK[k][1]}">${n ? "" : TRK[k][2]}</i>`;
+const band = (trk, v) => {
+  if (!trk || !trk.length) return "";
+  const [k, ...rest] = [...trk].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+  return `<span class="band" title="${TRK[k][0]} ${fmt(k, v)}${rest.length ? " · also on " + rest.map((r) => TRK[r][0]).join(", ") : ""}"><span class="stk" style="--n:${Math.min(rest.length, 2)}">${rest.slice(0, 2).map((r, j) => tmark(r, j + 1)).reverse().join("")}${tmark(k)}</span><span class="sc">${TSTAR}${fmt(k, v)}</span></span>`;
+};
+const NAV = [["home", "Home"], ["library", "Library"], ["browse", "Browse"], ["sources", "Sources"], ["downloads", "Downloads", "3"]];
 // Shelves belong to one content type: the sidebar lists them only on the Library page, for the open tab (Comics or Books).
 const SHELVES = {
   Comics: [["Reading", 24, "var(--accent)"], ["Plan to read", 42, "var(--amber)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"]],
@@ -100,29 +128,47 @@ const SETTINGS = [
   ["", [["info", "About"], ["wrench", "Developer"]]],
 ];
 
+// recently read, in the sidebar's lower half: work, chapter you are on, new chapters
+const RECENT = [[B.lantern, 88, 0], [B.kingdom, 161, 28], [B.orchard, 55, 0], [B.starling, 31, 4]];
 // tip: the label of the item hovered in the collapsed rail, shown as a flyout
 // kind: the Library tab that is open (Comics or Books); its shelves show only while the Library is open
-function sidebar(active, setting, tip, kind = "Comics") {
+// o.work: background work shown on the nav item it belongs to, { key: [classes, count html, progress %] }
+//   (library update on Library, library analysis on Browse, extension updates on Sources, downloads on Downloads)
+// o.sync: the paired device's state, { m: line, p: progress %, dot: color }; the device row opens Sync details
+// The settings sidebar ends with the app itself: mark, name and version, the update state as one quiet line (click it
+// to check again, the result answers in place), and the GitHub repository. Same card on every settings page.
+const sbrand = () => `<div class="sbrand">${appIcon(26)}<div><b>Epigraph<em>2.8.0</em></b><span class="su" data-upd title="Check for updates">${updLine()}</span></div><span class="ib" data-href="${LINKS.GitHub}" title="Epigraph on GitHub">${GH}</span></div>`;
+function sidebar(active, setting, tip, kind = "Comics", o = {}) {
   const fly = (l, n) => (l === tip ? `<div class="fly">${l}${n ? `<em>${n}</em>` : ""}</div>` : "");
   const hov = (l) => (l === tip ? " hov" : "");
   if (active === "settings") {
     return `<aside class="side">
       <div class="back">${ico("back")}<span>Back</span></div>
       <div class="stitle">Settings</div>
-      <div class="search" style="margin-bottom:4px">${ico("search")}<span>Find a setting</span></div>
-      ${SETTINGS.map(([g, items]) => `${g ? `<div class="sec tight">${g}</div>` : `<div class="gap"></div>`}<nav class="nav sets">${items.map(([k, l]) => `<a class="${l === setting ? "on" : ""}${hov(l)}">${ico(k)}<span>${l}</span>${fly(l)}</a>`).join("")}</nav>`).join("")}
+      <label class="search find">${ico("search")}<input placeholder="Find a setting" aria-label="Find a setting" spellcheck="false"></label>
+      <div class="sres" role="listbox"></div>
+      <div class="snav">${SETTINGS.map(([g, items]) => `${g ? `<div class="sec tight">${g}</div>` : `<div class="gap"></div>`}<nav class="nav sets">${items.map(([k, l]) => `<a data-go="settings-${l.toLowerCase()}" class="${l === setting ? "on" : ""}${hov(l)}">${ico(k)}<span>${l}</span>${fly(l)}</a>`).join("")}</nav>`).join("")}</div>
+      ${sbrand()}
     </aside>`;
   }
   return `<aside class="side">
-    <div class="search">${ico("search")}<span>Search everything</span><kbd>Ctrl K</kbd></div>
-    <nav class="nav">${NAV.map(([k, l, n]) => `<a class="${k === active ? "on" : ""}${hov(l)}">${ico(k)}<span>${l}</span>${n ? `<span class="n">${n}</span>` : ""}${fly(l, n ? `${n} active` : "")}</a>`).join("")}</nav>
+    <div class="search">${ico("search")}<span>Search</span><kbd>Ctrl K</kbd></div>
+    <nav class="nav">${NAV.map(([k, l, n]) => { const [wc = "", wn, wp] = (o.work || {})[k] || []; const c = wn ?? n; return `<a class="${k === active ? "on" : ""}${hov(l)} ${wc}">${ico(k)}<span>${l}</span>${c ? `<span class="n${wc.includes("fresh") ? " fresh" : ""}">${c}</span>` : ""}${wp != null ? `<span class="hl"><i style="width:${wp}%"></i></span>` : ""}${fly(l, n ? `${n} active` : "")}</a>`; }).join("")}</nav>
     ${active === "library" ? `<div class="sec">Shelves</div>
     <nav class="nav shelf">${SHELVES[kind].map(([l, n, c]) => `<a class="${hov(l).trim()}"><b style="background:${c}"></b><span>${l}</span><span class="n">${n}</span>${fly(l, n)}</a>`).join("")}</nav>` : ""}
-    <div class="device"><span class="ph">${ico("phone")}<i class="dot" style="background:var(--mint)"></i></span><div><div class="t">Pixel 8</div><div class="m"><span class="dot" style="background:var(--mint)"></span>Synced just now</div></div><span class="ib gear">${ico("settings")}</span></div>
+    ${active !== "library" && !o.norecent ? `<div class="sec">Recently read</div>
+    <nav class="recent">${RECENT.map(([b, ch, n], i) => `<a class="${i === o.recentHov ? "hov" : ""}">${cover(b)}<div><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch}${n ? ` · <b>${n} new</b>` : ""}</div></div></a>`).join("")}</nav>` : ""}
+    ${device(o.sync)}
   </aside>`;
 }
+// title bar notice: { icon, cls, text, act, kbd, cd (undo time left %), x }
+const notice = (n) => `<div class="notice ${n.cls || ""}">${ico(n.icon || "check")}<span>${n.text}</span>${n.act ? `<span class="act">${n.act}${n.kbd ? `<kbd>${n.kbd}</kbd>` : ""}</span>` : ""}${n.x ? `<span class="x">${ico("x")}</span>` : ""}${n.cd != null ? `<span class="cd"><i style="width:${n.cd}%"></i></span>` : ""}</div>`;
+// the paired device at the sidebar's foot: its sync state, a hairline while it syncs; clicking it opens Sync details
+const device = (y = {}) => `<div class="device ${y.p != null ? "busy" : ""} ${y.hov ? "hov" : ""}" title="Sync details"><span class="ph">${ico("phone")}${y.none ? "" : `<i class="dot" style="background:${y.dot || "var(--mint)"}"></i>`}</span><div><div class="t">${y.none ? "No device paired" : "Pixel 8"}</div><div class="m">${y.m || (y.none ? "Pair a phone" : "Synced just now")}</div>${y.p != null ? `<span class="hl"><i style="width:${y.p}%"></i></span>` : ""}</div><span class="ib gear">${ico("settings")}</span></div>`;
 
-// frame({ active, setting, glow, ambient, body, over, back, bell, full, crumb, rail, tip, kind })
+// Every screen with the sidebar keeps a dim, slowly twinkling night sky on the window base, around the canvas.
+// dusk (pilot): cover light as a pool behind the work and a deeper canvas sheen.
+// frame({ active, setting, glow, ambient, dusk, body, over, back, bell, full, crumb, rail, tip, kind })
 // full: a focus page (work detail, reader) that takes the whole window, with no sidebar.
 // rail: the user collapsed the sidebar (Ctrl B). Windows under 1180px start collapsed too.
 // tip: label of the rail item under the pointer, to show its flyout.
@@ -130,32 +176,38 @@ function sidebar(active, setting, tip, kind = "Comics") {
 function frame(o) {
   const g = o.glow ? img(o.glow, 200, 300) : null;
   const html = `
+  ${o.full ? "" : `<div class="sky">${stars(70, 21)}</div>`}
   ${g && o.ambient !== false && !o.full ? `<div class="ambient" style="background-image:url(${g})"></div>` : ""}
   <div class="tb">
     <div class="brand"${o.full ? ' style="width:auto"' : ""}>${appIcon(22)}${o.full ? "" : "Epigraph"}</div>
     <div class="navbtns">${o.full ? "" : `<span class="ib tog" title="${o.rail ? "Expand" : "Collapse"} sidebar (Ctrl B)">${ico("sidebar")}</span>`}<span class="ib ${o.back ? "" : "dim"}">${ico("back")}</span>${o.full ? "" : `<span class="ib dim">${ico("fwd")}</span>`}</div>
     ${o.crumb ? `<div class="crumb">${o.crumb}</div>` : ""}
-    <div class="tbr">${o.tbr || ""}<span class="ib ${o.bell === "on" ? "on" : ""}">${ico("bell")}<i class="pip"></i></span></div>
+    <div class="tbr">${o.tbr || ""}${o.update ? `<span class="upd">${ico("sparkle")}Restart to update</span>` : ""}<span class="ib ${o.bell === "on" ? "on" : ""}">${ico("bell")}<i class="pip"${o.pip ? ` style="background:${o.pip}"` : ""}></i></span></div>
+    ${o.notice ? notice(o.notice) : ""}
     <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
   </div>
-  ${o.full ? "" : sidebar(o.active, o.setting, o.tip, o.kind)}
+  ${o.full ? "" : sidebar(o.active, o.setting, o.tip, o.kind, o)}
   <main class="canvas">
     ${g ? `<div class="glow" style="background-image:url(${g})"></div>` : ""}
     <div class="scroll">${o.body}</div>
   </main>
   ${o.over || ""}`;
-  document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="app ${o.full ? "full" : ""}">${html}</div></div></div>`;
+  document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="app ${o.active === "settings" ? "sets-page" : ""} ${o.full ? "full" : ""} ${o.dusk ? "dusk" : ""}">${html}</div></div></div>`;
   const win = document.querySelector(".win"), app = document.querySelector(".app");
   const fit = () => app.classList.toggle("rail", !o.full && (!!o.rail || win.clientWidth < 1180));
   new ResizeObserver(fit).observe(win); fit();
+  if (o.active === "settings") wireSettings();
 }
 
-// browseHead(tab, kind, right): Browse's header. The Comics / Books switch is the title; the three tabs follow.
-// Search = recommendations and keyword search, Discover = catalogs with filters, Sources = extensions.
-function browseHead(tab, kind = "Comics", right = "") {
-  const tabs = ["Search", "Discover", "Sources"].map((t) => `<span class="${t === tab ? "on" : ""}">${t}</span>`).join("");
+// browseHead(tab, kind, right, q): Browse's header. The Comics / Books switch is the title; the two tabs follow.
+// Search = recommendations and keyword search, Discover = catalogs with filters. Extensions live in Sources (sources.html).
+// On Search, a compact source-search field sits at the right end of the tab line (q = the current query). It is a
+// refinement, not the entry point: Ctrl K and the sidebar search start a source search from anywhere (Ctrl Enter).
+function browseHead(tab, kind = "Comics", right = "", q = "") {
+  const field = tab !== "Search" ? "" : q ? `<div class="q field">${ico("search")}<span class="v">${q}</span><span class="x" title="Clear">${ico("x")}</span></div>` : `<div class="q field">${ico("search")}Search all sources</div>`;
+  const tabs = ["Search", "Discover"].map((t) => `<span class="${t === tab ? "on" : ""}">${t}</span>`).join("");
   const kinds = ["Comics", "Books"].map((k) => `<span class="${k === kind ? "on" : ""}">${k}</span>`).join("");
-  return `<div class="bhead"><div class="kind" role="tablist" aria-label="Content type">${kinds}</div><div class="tabs">${tabs}</div>${right ? `<div class="r">${right}</div>` : ""}</div>`;
+  return `<div class="bhead"><div class="kind" role="tablist" aria-label="Content type">${kinds}</div><div class="tabs">${tabs}</div>${field}${right ? `<div class="r">${right}</div>` : ""}</div>`;
 }
 
 // Settings section helpers. srow(label, desc, control, cls) is one setting; sgrp(title, rows, meta, desc) a group;
@@ -166,30 +218,524 @@ const segc = (opts, on) => `<span class="seg">${opts.map((o) => `<span class="${
 const srow = (l, d, c, cls = "") => `<div class="set ${cls}"><div style="min-width:0"><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div class="c">${c || ""}</div></div>`;
 const sgrp = (t, rows, meta = "", desc = "") => `<section class="grp"><h3 class="h3">${t}${meta ? `<span class="meta">${meta}</span>` : ""}</h3>${desc ? `<div class="gd">${desc}</div>` : ""}${rows}</section>`;
 function spage(name, lede, groups, o = {}) {
-  frame({ active: "settings", setting: name, over: o.over, body: `<div class="sp">
-    <div class="shead"><h1 class="h1">${name}</h1><span class="lede">${lede}</span>${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
-    ${o.top || ""}
-    <div class="groups ${o.wide ? "wide" : ""}">${groups}</div></div>` });
+  const stage = typeof STAGE !== "undefined" && STAGE[name];
+  frame({ active: "settings", setting: name, over: o.over, body: `<div class="sp ${stage ? "staged" : ""}">
+    <div class="shead"><h1 class="h1">${name}</h1>${lede ? `<span class="lede">${lede}</span>` : ""}${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
+    <div class="sp-main">${o.top || ""}
+    <div class="groups ${o.wide ? "wide" : ""}">${groups}</div></div>${stage ? `<aside class="sst"></aside>` : ""}</div>` });
+  if (stage) { document.querySelector(".sst").innerHTML = `<div class="sst-in">${stage()}</div>`; wireStage(name); }
 }
+// ---------- settings stage ----------
+// A settings page keeps its rows on the left and, beside them, a live preview of what those rows change. The preview
+// reads the rows (switch, segment or select by label) and redraws as you change them; switches and segments on
+// settings pages respond to clicks in the mockups.
+function sv(l) {
+  const s = [...document.querySelectorAll(".sp .set")].find((e) => e.querySelector(".l")?.textContent.trim() === l);
+  if (!s) return undefined;
+  const c = s.querySelector(".c"), w = c.querySelector(".sw"), inp = c.querySelector("input");
+  if (w) return w.classList.contains("on");
+  if (inp) return inp.value;
+  const g = c.querySelector(".seg .on"); return g ? g.textContent.trim() : c.textContent.trim();
+}
+const stb = (label, body, note = "", cls = "") => `<div class="stb ${cls}"><div class="stl">${label}</div>${body}${note ? `<div class="stn">${note}</div>` : ""}</div>`;
+const GH = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>`;
+// a miniature of the app window: icon rail, then whatever the page shows
+const miniApp = (on, body) => `<div class="mini mapp"><div class="ma-side">${["home", "library", "browse", "sources", "downloads"].map((k) => `<i class="${k === on ? "on" : ""}">${ico(k)}</i>`).join("")}</div><div class="ma-main">${body}</div></div>`;
+const WALL = [B.lantern, B.kingdom, B.orchard, B.starling, B.veil, B.heron, B.moth, B.sword, B.map, B.coral, B.ember, B.night];
+const KB = [["Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "⌫:w2"], ["Tab:w15", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\:w15"],
+  ["Caps:w18", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "Enter:w22"], ["Shift:w24", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Shift:w26"],
+  ["Ctrl:w15", "Alt:w15", " :w6", "Alt:w15", "Ctrl:w15", "←", "↑", "→"]];
+const STAGE = {
+  General: () => {
+    const lib = sv("Launch into library"), notif = sv("Library update notifications"), dc = sv("Show reading activity"), priv = sv("Private mode");
+    const body = lib ? `<div class="ma-h">Library</div><div class="ma-wall">${WALL.slice(0, 8).map((b) => cover(b)).join("")}</div>`
+      : `<div class="ma-h">Home</div><div class="ma-hero">${cover(B.lantern)}<div><b>The Lantern Keeper</b><span>Continue · Chapter 92</span><i class="line"><i style="width:46%"></i></i></div></div><div class="ma-row">${WALL.slice(1, 6).map((b) => cover(b)).join("")}</div>`;
+    const t = sv("Show title"), cv = sv("Show cover"), pr = sv("Show progress");
+    return stb("When Epigraph opens", miniApp(lib ? "library" : "home", body), lib ? "Your Library, straight away." : "Home, with what you were reading.")
+      + stb("Notifications", `<div class="ntf ${notif ? "" : "mute"}">${appIcon(20)}<div><div class="nh"><b>Epigraph</b><span>now</span></div><div class="nb">Kingdom of Small Hours</div><div class="nm">Chapter 162 is out</div></div>${cover(B.kingdom)}</div>`, notif ? "New chapters arrive like this, even with the window closed." : "Library updates stay quiet.")
+      + stb("On Discord", `<div class="dc ${dc ? "" : "off"}"><div class="dh">${dc ? "Reading" : "Nothing shared"}</div>${dc ? `<div class="db">${cv && !priv ? cover(B.lantern) : `<span class="dmk">${appIcon(30)}</span>`}<div><b>Epigraph</b>${!priv && t ? `<span class="dt">The Lantern Keeper</span>` : `<span>Reading</span>`}${!priv && pr ? `<span>Chapter 92 · page 18 of 38</span>` : ""}<span class="el" data-el="724">12:04 elapsed</span></div></div>` : `<div class="db"><span>Your friends won’t see what you read.</span></div>`}</div>`);
+  },
+  Reader: () => {
+    const style = sv("Page style") || "Single", rtl = (sv("Reading direction") || "").startsWith("Right"), bg = sv("Background") || "Slate";
+    const gap = parseInt(sv("Page gap")) || 8, BG = { Page: "oklch(0.93 0.008 90 / 0.22)", Slate: "oklch(0.55 0.03 280 / 0.22)", Forest: "oklch(0.55 0.08 160 / 0.22)", Warm: "oklch(0.6 0.07 60 / 0.22)" };
+    const P = [B.lantern, B.ember, B.night, B.sword, B.ash, B.moth];
+    const pg = (b, n) => `<span class="pg"><img src="${img(b[2], 240, 360)}" alt=""><em>${n}</em></span>`;
+    const body = style === "Longstrip"
+      ? `<span class="rv strip" style="--g:${gap}px"><span class="rl">${[...P, ...P].map((b, i) => pg(b, (i % 6) + 1)).join("")}</span></span>`
+      : `<span class="rv ${style === "Double" ? "dbl" : ""} ${rtl ? "rtl" : ""}"><span class="rl">${P.map((b, i) => pg(b, i + 1)).join("")}</span></span>`;
+    return stb("Page", `<div class="mini rdr" style="--pbg:${BG[bg]}">${body}<div class="dir">${style === "Longstrip" ? "Top to bottom" : rtl ? `${ico("back")}Right to left` : `Left to right${ico("chev")}`}</div></div>`)
+      + stb("At the end of a chapter", `<div class="nx">${cover(B.lantern)}<div><span>Up next</span><b>Chapter 93 · Ash in the Lantern Glass</b></div>${sv("Auto next chapter") ? `<em class="ok">Opens by itself</em>` : `<em>Waits for you</em>`}</div>`);
+  },
+  Library: () => {
+    const list = sv("Default layout") === "List", d = sv("Density") || "Default", prog = sv("Show progress"), outl = sv("Show outlines"), auto = sv("Automatic library updates");
+    const cols = +sv("Preferred items per row") || { Compact: 5, Default: 4, Comfort: 3 }[d], P = [46, 0, 100, 12, 70, 0, 0, 30, 100, 0];
+    const wall = list ? `<div class="lw-list">${WALL.slice(0, 6).map((b, i) => `<div>${cover(b)}<span>${b[0]}</span>${prog && P[i] ? `<i class="line"><i style="width:${P[i]}%"></i></i>` : ""}</div>`).join("")}</div>`
+      : `<div class="lw" style="--c:${cols}">${[...WALL, ...WALL].slice(0, cols * 2).map((b, i) => `<div>${cover(b)}${prog && P[i] ? `<i class="line"><i style="width:${P[i]}%"></i></i>` : ""}</div>`).join("")}</div>`;
+    return stb("Library", miniApp("library", wall).replace("mini mapp", `mini mapp ${outl ? "outl" : ""}`), `${list ? "List" : "Grid"} · ${d.toLowerCase()} density${prog ? " · progress shown" : ""}.`)
+      + stb("Next update check", `<div class="ring ${auto ? "" : "off"}"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="v" cx="22" cy="22" r="19" pathLength="100" style="stroke-dasharray:${auto ? 98 : 0} 100"/></svg><div><b>${auto ? "In 11 h 46 min" : "Off"}</b><span>${auto ? "Every 12 hours · ongoing works only" : "Check by hand from the Library"}</span></div></div>`);
+  },
+  Categories: () => stb("In the sidebar", `<div class="mini mside">${[["Reading", 24, "var(--accent)"], ["Plan to read", 51, "var(--amber)"], ["Weekly", 18, "oklch(0.78 0.08 200)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"]].map(([l, n, c], i) => `<div class="ms-i" style="animation-delay:${i * 60}ms"><b style="background:${c}"></b>${l}<span>${n}</span></div>`).join("")}</div>`, "Rereads is hidden from the sidebar. Reading is where new works land."),
+  Content: () => {
+    const adult = sv("Show adult content");
+    return stb("What Browse shows", `<div class="mini cgrid">${WALL.slice(0, 8).map((b, i) => `<div class="${[2, 5].includes(i) || (!adult && i === 6) ? "hid" : ""}">${cover(b)}${[2, 5].includes(i) ? `<em>${ico("eye")}${i === 2 ? "body horror" : "gore"}</em>` : !adult && i === 6 ? `<em>${ico("eye")}18+</em>` : ""}</div>`).join("")}</div>`,
+      `Blocked tags and ${adult ? "nothing else" : "adult works"} are left out of Browse and Discover.`)
+      + stb("Languages", `<div class="langs"><span>${flag("us")}English<b>9</b></span><span>${flag("br")}Portuguese<b>4</b></span></div>`, "13 sources in these languages appear in Browse.");
+  },
+  Tracking: () => stb("The Lantern Keeper on your trackers", `<div class="trows">${[["al", "Chapter 92", "Reading", "84"], ["mal", "Chapter 92", "Reading", "8"], ["ki"], ["mu"]].map(([k, ch, s, sc], i) => `<div class="${ch ? "" : "off"}" style="animation-delay:${i * 60}ms"><i class="tlg" style="background:${TRK[k][1]}">${TRK[k][2]}</i><b>${TRK[k][0]}</b>${ch ? `<span>${ch} · ${s}</span><em>${sc}</em>` : `<span>Not linked</span>`}</div>`).join("")}</div>`)
+    + stb("When you finish a chapter", `<div class="nx">${cover(B.lantern)}<div><span>The Lantern Keeper</span><b>Chapter 92 → 2 trackers</b></div>${sv("Update progress automatically") ? `<em class="ok">${ico("check")}Sent</em>` : `<em>Ask first</em>`}</div>`),
+  Sync: () => {
+    const items = ["Library and reading progress", "Categories", "Trackers", "Extensions and repositories", "Settings"];
+    return stb("Connection", `<div class="mini syn"><span class="sy-d">${ico("drive")}<b>This desktop</b></span><span class="sy-l"><i></i><i></i><i></i><i class="r"></i><i class="r"></i></span><span class="sy-d">${ico("phone")}<b>Pixel 8</b></span><div class="sy-s"><span class="dot" style="background:var(--mint)"></span>Local network · 12 ms</div></div>`, "Both sides keep everything. The newest change wins.")
+      + stb("Going across", `<div class="ticks">${items.map((l) => { const on = sv(l); return `<span class="${on ? "" : "off"}">${on ? ico("check") : ico("x")}${l}</span>`; }).join("")}</div>`);
+  },
+  Performance: () => {
+    const m = sv("Performance mode") || "Balanced", amp = { Eco: 5, Balanced: 9, Fast: 3 }[m];
+    const pts = Array.from({ length: 41 }, (_, i) => `${i * 10},${30 - Math.round(Math.sin(i * 0.9) * amp * 0.5 + ((i * 37) % 11) * (amp / 11))}`).join(" ");
+    return stb("Frame time", `<div class="mini perf"><div class="pf-n"><b>${{ Eco: 30, Balanced: 60, Fast: 120 }[m]}</b> fps<span>${m}</span></div><div class="pf-g"><svg viewBox="0 0 400 44" preserveAspectRatio="none"><polyline points="${pts}"/><polyline points="${pts}" transform="translate(400 0)"/></svg></div></div>`, m === "Eco" ? "Fewer pages decoded ahead, calmer motion, longer battery." : m === "Fast" ? "Pages decode ahead and motion runs at full rate." : "Smooth where it shows, careful where it doesn’t.")
+      + stb("Memory", `<div class="mem"><span style="flex:182"><b>Session cache</b>182 MB</span><span style="flex:240"><b>Decoded pages</b>240 MB</span><span style="flex:110"><b>App</b>110 MB</span></div>`);
+  },
+  Security: () => {
+    const pin = sv("Require PIN on launch"), auth = sv("Require sign-in"), user = sv("Username") || "admin", img = sv("Image proxy");
+    const fs = sv("Use FlareSolverr"), inst = sv("Instance") || "Local", px = sv("SOCKS proxy"), addr = sv("Address") || "127.0.0.1:1080";
+    const hops = [["drive", "This desktop", "", 0], px && ["share", "SOCKS proxy", addr, 1], fs && ["shield", "FlareSolverr", `${inst} · solves the browser check`, 1], ["globe", "MangaDex", "Protected source", 0]].filter(Boolean);
+    return stb("At launch", `<div class="lockp ${pin ? "" : "open"}">${appIcon(30)}<div><b>${pin ? "Enter your PIN" : "Opens straight to your library"}</b>${pin ? `<span class="lk-d"><i></i><i></i><i></i><i></i></span>` : `<span>No PIN is asked at this computer</span>`}</div></div>`)
+      + stb("Local server", `<div class="srvp"><div class="sa">${ico(auth ? "lock" : "globe")}<b>127.0.0.1:4567</b></div><span><i class="dot" style="background:${auth ? "var(--mint)" : "var(--amber)"}"></i>${auth ? `Answers after a sign-in as ${esc(user)}` : "Answers any app on this computer"}</span><span><i class="dot" style="background:${img ? "var(--mint)" : "var(--ink-3)"}"></i>${img ? "Covers load through it" : "Covers load straight from sources"}</span></div>`)
+      + stb("Reaching a protected source", `<div class="vroute">${hops.map(([k, t, d, on]) => `<div class="vr-n ${on ? "on" : ""}">${ico(k)}<div><b>${t}</b>${d ? `<span>${d}</span>` : ""}</div></div>`).join('<i class="vr-l"></i>')}</div>`);
+  },
+  Developer: () => stb("Log", `<div class="mini cons">${[["09:12:04", "info", "sync", "replicated 14 changes from Pixel 8"], ["09:12:05", "info", "library", "update check: 3 works have new chapters"], ["09:12:09", "warn", "source", "Asura Scans timed out, retry in 30 s"], ["09:12:11", "info", "reader", "preloaded 4 pages (2.1 MB)"], ["09:12:14", "info", "server", "idle, standby in 15 min"]].map(([t, l, s, m], i) => `<div style="animation-delay:${i * 0.5}s"><span>${t}</span><b class="${l}">${l}</b><em>${s}</em>${m}</div>`).join("")}<div class="cur"></div></div>`, "Debug build. Logs live in AppData\\Roaming\\Epigraph\\logs."),
+  About: () => stb("", `<div class="abh">${appIcon(52)}<div><b>Epigraph</b><span>Version 2.8.0 · ${sv("Channel") || "Stable"}</span></div></div><div class="ab-s" data-upd>${updLine()}</div><div class="ab-a"><span class="link acc" data-check>${UPD.s === "busy" ? "Checking…" : "Check for updates"}</span><span class="link" data-href="${LINKS.GitHub}">GitHub${ico("external")}</span></div>`),
+  Keybinds: () => stb("Keyboard", `<div class="mini kb">${KB.map((r) => `<div>${r.map((k) => { const [l, w] = k.split(":w"); return `<span data-k="${l.trim()}" style="flex:${w ? w / 10 : 1}">${l}</span>`; }).join("")}</div>`).join("")}</div>`, "Bound keys are tinted. Point at a shortcut to find it here."),
+};
+// each preview block sits level with the group it belongs to: STAGE_G names that group, in block order
+const STAGE_G = {
+  General: ["Startup", "Notifications", "Discord Rich Presence"], Reader: ["Layout", "Behavior"], Library: ["Display", "Library updates"],
+  Categories: ["Comics categories"], Content: ["Content filters", "Source languages"], Tracking: ["Connected services", "Sync behavior"],
+  Sync: ["Devices", "What syncs"], Performance: ["Mode", "Session cache"], Security: ["App lock", "Local server", "FlareSolverr"],
+  Developer: ["Dev tools"], About: ["This build"], Keybinds: ["App"],
+};
+function wireStage(name) {
+  const sp = document.querySelector(".sp"), st = sp.querySelector(".sst");
+  const tag = () => st.querySelectorAll(".sst-in > .stb").forEach((b, i) => { if (STAGE_G[name]?.[i]) b.dataset.g = STAGE_G[name][i]; });
+  const bound = () => { if (name !== "Keybinds") return; const B = new Set([...sp.querySelectorAll(".kbdk:not(.rec)")].map((k) => k.textContent.trim())); st.querySelectorAll(".kb span").forEach((k) => k.classList.toggle("on", B.has(k.dataset.k))); };
+  const draw = () => { showPop(st, ".sst-in", true, `<div class="sst-in">${STAGE[name]()}</div>`); tag(); bound(); alignStage(); };
+  document.addEventListener("setting", draw);
+  tag(); bound();
+  if (name === "Keybinds") sp.addEventListener("mouseover", (e) => { const s = e.target.closest(".set"); const keys = s ? [...s.querySelectorAll(".kbdk")].map((k) => k.textContent.trim()) : [];
+    st.querySelectorAll(".kb span").forEach((k) => k.classList.toggle("hot", keys.includes(k.dataset.k))); });
+  setInterval(() => st.querySelectorAll("[data-el]").forEach((el) => { const s = ++el.dataset.el; el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} elapsed`; }), 1000);
+  new ResizeObserver(() => alignStage()).observe(sp.querySelector(".sp-main"));
+  document.fonts?.ready.then(alignStage); alignStage();
+}
+// alignStage(): move each preview block down so its label sits level with its group's title. When the block above
+// runs past that title, the group moves down instead (one column of groups only). Offsets are layout positions,
+// so the entrance animations' transforms don't skew them.
+function alignStage() {
+  const sp = document.querySelector(".sp.staged"); if (!sp) return;
+  const y = (el) => { let v = 0; while (el && el !== sp) { v += el.offsetTop; el = el.offsetParent; } return v; };
+  const blocks = [...sp.querySelectorAll(".sst-in > .stb")], grps = [...sp.querySelectorAll(".groups > .grp")];
+  blocks.forEach((b) => (b.style.marginTop = "")); grps.forEach((g) => (g.style.marginTop = ""));
+  const oneCol = grps.every((g) => g.offsetLeft === grps[0].offsetLeft);
+  blocks.forEach((b) => {
+    const g = grps.find((x) => (x.querySelector(".h3")?.firstChild?.textContent || "").trim() === b.dataset.g); if (!g) return;
+    const h = g.querySelector(".h3"), l = b.querySelector(".stl"), a = l && l.offsetHeight ? l : b.firstElementChild?.nextElementSibling || b;
+    const want = y(h) + (a === l ? (h.offsetHeight - l.offsetHeight) / 2 : 0), d = Math.round(want - y(a));
+    if (d > 0) b.style.marginTop = d + "px";
+    else if (d < 0 && oneCol && g !== grps[0]) g.style.marginTop = -d + "px";
+  });
+}
+
+
+// ---------- settings behavior ----------
+// Every control on a settings page works in the mockups: the sidebar navigates and finds settings, switches and
+// segments toggle (a switch's dependent rows fold away while it is off), selects open their options, fields take
+// text, and buttons answer inline in their own row (no toasts). A change fires "setting" so the stage redraws.
+const SOPTS = {
+  "App language": ["English", "Português (Brasil)", "Español", "Français", "日本語"],
+  "Idle timeout": ["5 minutes", "15 minutes", "30 minutes", "1 hour"],
+  "Active profile": ["Default", "Weekend"],
+  "Channel": ["Stable", "Beta", "Nightly"],
+  "Library start": ["Continue reading", "All works", "Last shelf"],
+  "Update interval": ["Every 6 hours", "Every 12 hours", "Daily", "Weekly"],
+  "Default Books type filter": ["All", "EPUB", "PDF", "From sources"],
+  "Default Books reading status": ["Any", "Unread", "Reading", "Read"],
+  "Render limit": ["Auto", "8 pages", "16 pages", "32 pages"],
+  "Page gap": ["0 px", "4 px", "8 px", "16 px", "24 px"],
+  "Default fit mode": ["Fit height", "Fit width", "Fit screen", "Original size"],
+  "Default zoom": ["75%", "100%", "125%", "150%", "200%"],
+  "Pages to preload": ["2", "4", "6", "8"],
+  "Timeout": ["30 s", "60 s", "90 s", "120 s"],
+  "Title font": ["Newsreader", "Literata", "Fraunces", "Source Serif"],
+  "Downloads at once": ["1", "2", "3", "4", "6"],
+  "Download new chapters": ["Never", "Reading shelf", "All works"],
+  "Delete chapters after reading": ["Never", "Right away", "After 1 day", "After 7 days", "After 30 days"],
+  "Automatic backup": ["Off", "Daily", "Weekly", "Monthly"],
+};
+const LINKS = { GitHub: "https://github.com/johnnylord1/Epigraph", Changelog: "https://github.com/johnnylord1/Epigraph/releases", "Get API key": "https://hardcover.app/account/api" };
+// the update check is shared by the sidebar card and the About page
+const UPD = { s: "idle", at: "2 hours ago" };
+function checkUpdates() {
+  if (UPD.s === "busy") return;
+  UPD.s = "busy"; paintUpd(); document.dispatchEvent(new CustomEvent("setting"));
+  setTimeout(() => { UPD.s = "idle"; UPD.at = "just now"; paintUpd(); document.dispatchEvent(new CustomEvent("setting")); }, 1600);
+}
+const updLine = () => UPD.s === "busy" ? `<span class="spin"></span>Checking for updates…` : `<span class="dot" style="background:var(--mint)"></span>Up to date${UPD.at === "just now" ? " · checked just now" : ""}`;
+const paintUpd = () => document.querySelectorAll("[data-upd]").forEach((e) => { e.innerHTML = updLine(); e.classList.toggle("busy", UPD.s === "busy"); });
+
+const rowOf = (el) => el.closest(".set, .li, .dev");
+const lbl = (row) => row?.querySelector(".l, .n")?.textContent.trim() || "";
+const desc = (row, text, cls = "") => {
+  let d = row.querySelector(".d"); const box = row.querySelector(":scope > div");
+  if (!d && box) { d = document.createElement("div"); d.className = "d"; box.append(d); }
+  if (d) { d.className = `d ${cls}`; d.innerHTML = text; d.classList.remove("fresh"); void d.offsetWidth; d.classList.add("fresh"); }
+};
+const changed = (row) => document.dispatchEvent(new CustomEvent("setting", { detail: { row } }));
+// a sub row belongs to the nearest plain row above it that has a switch; it folds away while that switch is off
+function deps(root = document) {
+  root.querySelectorAll(".sp .grp, .sets-page .grp").forEach((g) => {
+    let on = true;
+    g.querySelectorAll(":scope > .set").forEach((r) => {
+      if (!r.classList.contains("sub")) { const w = r.querySelector(".c > .sw"); on = w ? w.classList.contains("on") : true; }
+      else r.classList.toggle("gone", !on);
+    });
+  });
+}
+// fields are real inputs: a trailing ellipsis marks a placeholder, anything else is the current value
+function liveFields(root) {
+  root.querySelectorAll(".field").forEach((f) => {
+    if (f.querySelector("input")) return;
+    const texts = [...f.childNodes].filter((n) => n.nodeType === 3), t = texts.map((n) => n.textContent).join("").trim();
+    const inp = document.createElement("input"); inp.spellcheck = false; inp.setAttribute("aria-label", f.dataset.pw ? "Password" : t);
+    if (f.dataset.pw) inp.type = "password";
+    if (/…$/.test(t) || f.querySelector(".link")) inp.placeholder = t; else inp.value = t;
+    texts.forEach((n) => n.remove());
+    const lead = f.querySelector(":scope > svg"); lead ? lead.after(inp) : f.prepend(inp);
+  });
+}
+// an inline question in place of a row's control: answer() runs on yes, the control comes back either way
+function ask(row, q, yes, answer) {
+  const c = row.querySelector(".c, .acts"), keep = c.innerHTML;
+  c.innerHTML = `<span class="sask">${q}<span class="link bad" data-yes>${yes}</span><span class="link" data-no>Cancel</span></span>`;
+  c.classList.add("asking");
+  c.onclick = (e) => {
+    if (!e.target.closest("[data-yes], [data-no]")) return;
+    e.stopPropagation(); c.onclick = null; c.classList.remove("asking");
+    const ok = !!e.target.closest("[data-yes]"); c.innerHTML = keep; if (ok) answer(c);
+  };
+}
+// sBusy(btn, steps, done): a button that works for a moment, then says what happened
+function sBusy(b, label, ms, done) {
+  if (b.classList.contains("busy")) return;
+  const keep = b.innerHTML; b.classList.add("busy"); b.innerHTML = `<span class="spin"></span>${label}`;
+  setTimeout(() => { b.classList.remove("busy"); b.innerHTML = keep; done(b); }, ms);
+}
+const settle = (b, text) => { b.innerHTML = `${ico("check")}${text}`; b.classList.add("done"); };
+const now = () => new Date().toTimeString().slice(0, 5);
+
+// select menu: anchored under its select, closes on a pick, a click outside, Esc or scroll
+function openMenu(anchor, opts, cur, pick) {
+  closeMenu();
+  const win = document.querySelector(".win"), r = anchor.getBoundingClientRect(), w = win.getBoundingClientRect(), k = w.width / win.offsetWidth;
+  const m = document.createElement("div"); m.className = "layer smenu"; m.setAttribute("role", "listbox");
+  m.innerHTML = opts.map((o) => `<span role="option" data-o="${esc(o)}" class="${o === cur ? "on" : ""}">${o}${o === cur ? ico("check") : ""}</span>`).join("");
+  win.append(m);
+  const top = (r.bottom - w.top) / k + 6, right = (w.right - r.right) / k - 4;
+  m.style.top = Math.min(top, win.offsetHeight - m.offsetHeight - 12) + "px"; m.style.right = right + "px";
+  m.onclick = (e) => { const o = e.target.closest("[data-o]"); if (o) { closeMenu(); pick(o.dataset.o); } };
+  anchor.classList.add("open"); m._anchor = anchor;
+}
+function closeMenu() { const m = document.querySelector(".smenu"); if (m) { m._anchor?.classList.remove("open"); m.remove(); } }
+
+// the sidebar's finder: every setting by page, matched as you type; Enter opens the first, Esc clears
+const SPAGE = (p) => "settings-" + p.toLowerCase();
+function findIn(q) {
+  const t = q.trim().toLowerCase(); if (!t) return [];
+  return SIDX.filter(([p, l]) => l.toLowerCase().includes(t) || p.toLowerCase().startsWith(t)).slice(0, 9);
+}
+function wireFind(side) {
+  const inp = side.querySelector(".find input"), out = side.querySelector(".sres");
+  const hi = (l, q) => { const i = l.toLowerCase().indexOf(q.toLowerCase()); return i < 0 || !q ? l : `${l.slice(0, i)}<b>${l.slice(i, i + q.length)}</b>${l.slice(i + q.length)}`; };
+  const paint = () => {
+    const q = inp.value.trim(), res = findIn(q);
+    side.classList.toggle("finding", !!q);
+    out.innerHTML = !q ? "" : res.length ? res.map(([p, l], i) => `<a class="${i ? "" : "first"}" data-find="${esc(p)}|${esc(l)}"><span>${hi(l, q)}</span><em>${p}</em></a>`).join("") : `<div class="none">No setting matches “${esc(q)}”</div>`;
+  };
+  inp.addEventListener("input", paint);
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { inp.value = ""; paint(); inp.blur(); }
+    if (e.key === "Enter") out.querySelector("[data-find]")?.click();
+  });
+  out.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-find]"); if (!a) return;
+    const [p, l] = a.dataset.find.split("|");
+    if (p === document.querySelector(".nav.sets a.on span")?.textContent) { inp.value = ""; paint(); reveal(l); }
+    else goTo(SPAGE(p), "#find=" + encodeURIComponent(l));
+  });
+}
+// reveal(label): scroll a setting into view and light it for a moment
+function reveal(l) {
+  const r = [...document.querySelectorAll(".set, .grp")].find((e) => (e.querySelector(":scope > div > .l, :scope > .h3")?.firstChild?.textContent || "").trim() === l);
+  if (!r) return;
+  r.classList.remove("gone"); r.scrollIntoView({ block: "center", behavior: "smooth" });
+  r.classList.remove("found"); void r.offsetWidth; r.classList.add("found");
+}
+
+// keybinds: click a shortcut, press the new keys; Esc cancels. A key already in use says where.
+const KEYDEF = new Map();
+const keyName = (e) => ({ " ": "Space", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Escape: "Esc" }[e.key] || (e.key.length === 1 ? e.key.toUpperCase() : e.key));
+function wireKeys(sp) {
+  sp.querySelectorAll(".set").forEach((r) => { const k = [...r.querySelectorAll(".kbdk:not(.rec)")].map((x) => x.textContent).join(" "); KEYDEF.set(lbl(r), k || "]"); });
+  let rec = sp.querySelector(".kbdk.rec")?.closest(".set");
+  const paint = (r, keys) => { r.querySelector(".c").innerHTML = keys.split(" ").map((k) => `<span class="kbdk">${k}</span>`).join(""); };
+  const stop = (r) => { if (!r) return; const keep = r.dataset.keys || KEYDEF.get(lbl(r)); paint(r, keep); rec = null; };
+  sp.addEventListener("click", (e) => {
+    const r = e.target.closest(".set"); if (!r || !r.querySelector(".kbdk")) return;
+    if (rec && rec !== r) stop(rec);
+    rec = r; r.querySelector(".c").innerHTML = `<span class="kbdk rec">Press keys…</span>`; desc(r, "");
+  });
+  addEventListener("keydown", (e) => {
+    if (!rec || ["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === "Escape" && !e.ctrlKey) { stop(rec); return; }
+    const keys = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", keyName(e)].filter(Boolean).join(" ");
+    const clash = [...sp.querySelectorAll(".set")].find((x) => x !== rec && [...x.querySelectorAll(".kbdk")].map((k) => k.textContent).join(" ") === keys);
+    rec.dataset.keys = keys; paint(rec, keys);
+    desc(rec, clash ? `Also used by ${lbl(clash)}` : "", clash ? "warn" : "");
+    const r = rec; rec = null; changed(r);
+  });
+  return () => { sp.querySelectorAll(".set").forEach((r) => { if (r.querySelector(".kbdk")) { delete r.dataset.keys; paint(r, KEYDEF.get(lbl(r))); desc(r, ""); } }); rec = null; };
+}
+
+// Show idle: the idle screen over the whole window until a click or key
+function idleScreen() {
+  const win = document.querySelector(".win"), d = document.createElement("div");
+  d.className = "idle"; d.innerHTML = `${stars(60, 31)}<div class="idle-in">${appIcon(56)}<b>${now()}</b><span>Epigraph is resting · click to return</span></div>`;
+  win.append(d); const end = () => { d.classList.add("out"); setTimeout(() => d.remove(), 300); removeEventListener("keydown", end); };
+  d.onclick = end; setTimeout(() => addEventListener("keydown", end), 50);
+}
+// Inspect: the current theme's tokens, listed under the row
+const TOKENS = ["--canvas", "--accent", "--accent-deep", "--ink-1", "--ink-2", "--ink-3", "--mint", "--amber", "--rose"];
+
+function wireSettings() {
+  const app = document.querySelector(".app.sets-page"); if (!app) return;
+  const side = app.querySelector(".side"), sp = app.querySelector(".scroll");
+  liveFields(app); deps(app); wireFind(side); wireRngs(app, (r) => changed(rowOf(r)));
+  const resetKeys = app.querySelector(".kbdk") ? wireKeys(app.querySelector(".sp")) : null;
+  addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".smenu, .select")) closeMenu(); });
+  sp.addEventListener("scroll", closeMenu, { passive: true });
+  if (location.hash.startsWith("#find=")) setTimeout(() => reveal(decodeURIComponent(location.hash.slice(6))), 350);
+
+  // fields: Enter in an add field adds the row; the source filter narrows its list as you type
+  app.addEventListener("keydown", (e) => {
+    const inp = e.target.closest(".field input, .li.add input"); if (!inp || e.key !== "Enter") return;
+    const v = inp.value.trim(), host = inp.closest(".field, .li"), row = inp.closest(".set");
+    if (inp.placeholder.startsWith("Add tag")) { if (!v) return; host.insertAdjacentHTML("beforebegin", `<div class="li new"><span class="n" style="font-weight:400">${esc(v)}</span><span class="acts hv"><span class="ib sm" data-x title="Remove">${ico("x")}</span></span></div>`); inp.value = ""; changed(); }
+    else if (inp.placeholder.startsWith("New category")) { if (!v) return; host.insertAdjacentHTML("beforebegin", `<div class="li new" draggable="true">${ico("drag")}<span class="n">${esc(v)}</span><span class="m">0</span><span class="acts hv"><span class="link">Rename</span><span class="ib sm" data-more>${ico("more")}</span></span></div>`); inp.value = ""; const m = host.closest(".grp").querySelector(".h3 .meta"); if (m) m.textContent = +m.textContent + 1; changed(); }
+    else if (inp.closest(".pin")) { if (!/^\d{4}$/.test(v)) { host.classList.add("err"); return; } row.querySelector(".c").innerHTML = `<span class="btn">Change</span>`; desc(row, "Set just now", "ok"); }
+    else if (inp.closest(".newprof")) { if (!v) return; SOPTS["Active profile"].push(v); row.querySelector(".c").innerHTML = `<span class="btn">${ico("plus")}New profile</span>`; const s = [...app.querySelectorAll(".set")].find((r) => lbl(r) === "Active profile"); if (s) { s.querySelector(".select").innerHTML = esc(v) + ico("caret"); desc(s, `Switched to ${esc(v)} · its own library, sources and settings`, "ok"); } desc(row, ""); changed(s); }
+    else if (host.querySelector("[data-connect], .link")) host.querySelector(".link")?.click();
+    else inp.blur();
+  });
+  app.addEventListener("input", (e) => {
+    const inp = e.target.closest(".field input"); if (!inp) return;
+    inp.closest(".field").classList.remove("err");
+    if (inp.placeholder.startsWith("Filter sources")) { const q = inp.value.trim().toLowerCase(); inp.closest(".grp").querySelectorAll(".li[data-l]").forEach((li) => li.classList.toggle("miss", !!q && !li.textContent.toLowerCase().includes(q))); }
+  });
+
+  app.addEventListener("click", (e) => {
+    const t = e.target;
+    // sidebar
+    const nav = t.closest(".nav.sets a[data-go]"); if (nav) { goTo(nav.dataset.go); return; }
+    if (t.closest(".side .back")) { if (history.length > 1 && document.referrer) history.back(); else goTo("library"); return; }
+    if (t.closest("[data-upd]") || t.closest("[data-check]")) { checkUpdates(); return; }
+    const ext = t.closest("[data-href]"); if (ext) { window.open(ext.dataset.href, "_blank", "noopener"); return; }
+    // controls
+    const w = t.closest(".sw");
+    if (w && !t.closest(".vpop, .fpop")) { w.classList.toggle("on"); deps(app); changed(rowOf(w)); return; }
+    const g = t.closest(".seg > span, .filt > span");
+    if (g) { [...g.parentNode.children].forEach((s) => s.classList.toggle("on", s === g)); if (g.closest(".filt[data-lists]")) g.closest(".grp").querySelectorAll(".li[data-l]").forEach((li) => li.hidden = li.dataset.l !== g.dataset.l); changed(rowOf(g)); return; }
+    const s = t.closest(".select");
+    if (s) { if (s.classList.contains("open")) { closeMenu(); return; } const row = rowOf(s), l = lbl(row), cur = s.textContent.trim();
+      openMenu(s, SOPTS[l] || [cur], cur, (v) => { s.innerHTML = esc(v) + " " + ico("caret"); changed(row); }); return; }
+    const chk = t.closest(".li:has(.chk)"); if (chk && !t.closest(".acts")) { const c = chk.querySelector(".chk"); c.classList.toggle("on"); c.innerHTML = c.classList.contains("on") ? ico("check") : ""; changed(chk); return; }
+    const th = t.closest(".th"); if (th) { app.querySelectorAll(".th").forEach((x) => { x.classList.toggle("on", x === th); x.querySelector(".n svg")?.remove(); }); th.querySelector(".n").insertAdjacentHTML("beforeend", ico("check")); changed(th); return; }
+    const sw8 = t.closest(".accents i"); if (sw8) { app.querySelectorAll(".accents i").forEach((x) => x.classList.toggle("on", x === sw8)); const h = sw8.style.getPropertyValue("--h"); app.style.setProperty("--accent", `oklch(0.80 0.105 ${h})`); app.style.setProperty("--accent-soft", `oklch(0.80 0.105 ${h} / 0.14)`); app.style.setProperty("--accent-deep", `oklch(0.62 0.13 ${h})`); changed(); return; }
+    if (t.closest("[data-x]")) { const li = rowOf(t); li.classList.add("bye"); setTimeout(() => { li.remove(); changed(); }, 220); return; }
+    if (t.closest("[data-more]")) { const li = rowOf(t), b = t.closest("[data-more]"); openMenu(b, ["Rename", "Set as default", "Delete"], "", (v) => {
+      if (v === "Rename") li.querySelector(".link")?.click();
+      if (v === "Set as default") { li.closest(".grp").querySelectorAll(".m.acc").forEach((m) => m.remove()); li.querySelector(".n + .m").insertAdjacentHTML("afterend", `<span class="m acc">Default</span>`); }
+      if (v === "Delete") { li.classList.add("bye"); setTimeout(() => li.remove(), 220); } changed(); }); return; }
+    const b = t.closest(".btn, .link, [data-folder], .dev.add"); if (!b || b.closest(".sask")) return;
+    sAct(b, rowOf(b), b.textContent.trim(), app, resetKeys);
+  });
+  wireDrag(app); wireSlider(app);
+}
+
+// sAct: what each settings button does, answered in its own row
+function sAct(b, row, l, app, resetKeys) {
+  const grp = b.closest(".grp");
+  if (b.dataset.folder != null) { desc(row, `Opened in File Explorer`, "ok"); return; }
+  if (LINKS[l]) { window.open(LINKS[l], "_blank", "noopener"); return; }
+  if (l === "Clear") return sBusy(b, "Clearing…", 900, () => {
+    const d = row.querySelector(".d"); if (d) desc(row, d.textContent.replace(/[\d.,]+ entries/, "No entries").replace(/[\d.,]+ GB/, "0 GB"));
+    grp.querySelectorAll(".val").forEach((v, i) => v.textContent = i ? "—" : "0");
+    const m = grp.querySelector(".h3 .meta"); if (m) m.textContent = "0 MB";
+    settle(b, "Cleared"); changed(row);
+  });
+  if (l === "Analyze now") { let p = 0; b.classList.add("busy"); const tick = setInterval(() => { p += 7; b.innerHTML = `<span class="spin"></span>Analyzing · ${Math.min(p, 100)}%`;
+    if (p >= 100) { clearInterval(tick); b.classList.remove("busy"); settle(b, "Analyzed"); desc(row, "Rebuilt from 142 works and 2 trackers. Last run just now.", "ok"); } }, 120); return; }
+  if (l === "Reset…" || l === "Reset all settings") return ask(row, l === "Reset…" ? "Reset this profile?" : "Reset every setting?", "Reset", () => desc(row, l === "Reset…" ? "Profile reset just now. Files on disk stayed." : "Every setting is back to its default.", "ok"));
+  if (l === "Reset all" && resetKeys) { resetKeys(); return; }
+  if (l === "Redo setup") { goTo("firstrun"); return; }
+  if (l === "Manage downloads") { goTo("downloads"); return; }
+  if (l === "Theme editor" || l === "Inspect") { const open = row.nextElementSibling?.classList.contains("tokens");
+    if (open) { row.nextElementSibling.remove(); b.textContent = l; return; }
+    const cs = getComputedStyle(app); row.insertAdjacentHTML("afterend", `<div class="tokens">${TOKENS.map((k) => `<span><i style="background:var(${k})"></i>${k}<em>${cs.getPropertyValue(k).trim()}</em></span>`).join("")}</div>`); b.textContent = "Hide"; return; }
+  if (l === "Show idle") { idleScreen(); return; }
+  if (l === "Open logs" || l === "Open") { desc(row, l === "Open" ? `${row.querySelector(".d")?.textContent.split(" · ")[0] || "Opened"} · opened just now` : "Opened in File Explorer", "ok"); return; }
+  if (l === "Edit" || l === "Change" && row && lbl(row) === "PIN") { row.querySelector(".c").innerHTML = `<span class="field sm pin" style="width:120px"><input type="password" inputmode="numeric" maxlength="4" placeholder="New PIN" aria-label="New PIN"></span><span class="link" data-undo>Cancel</span>`; row.querySelector(".pin input").focus(); desc(row, "Four digits, then Enter"); return; }
+  if (l === "Cancel" && b.dataset.undo != null) { row.querySelector(".c").innerHTML = lbl(row) === "PIN" ? `<span class="btn">Change</span>` : `<span class="btn">${ico("plus")}New profile</span>`; desc(row, lbl(row) === "PIN" ? "Set 12 days ago" : ""); return; }
+  if (l === "New profile") { row.querySelector(".c").innerHTML = `<span class="field sm newprof" style="width:170px"><input placeholder="Profile name" aria-label="Profile name"></span><span class="link" data-undo>Cancel</span>`; row.querySelector(".newprof input").focus(); desc(row, "Name it, then Enter"); return; }
+  if (l === "Change" && row.querySelector(".path")) { const pick = window.showDirectoryPicker ? window.showDirectoryPicker() : Promise.reject();
+    pick.then((h) => { const p = row.querySelector(".path"); p.textContent = p.textContent.replace(/[^\\]+$/, h.name); desc(row, "Moved · new files go here", "ok"); }).catch(() => {}); return; }
+  if (l === "Choose file") { const f = document.createElement("input"); f.type = "file"; f.accept = ".epigraph,.json,.zip";
+    f.onchange = () => { const n = f.files[0]?.name; if (!n) return; sBusy(b, "Restoring…", 1400, () => { desc(row, `Restored from ${esc(n)} · just now`, "ok"); }); }; f.click(); return; }
+  if (l === "Back up") return sBusy(b, "Backing up…", 1400, () => { settle(b, "Backed up"); const r = [...app.querySelectorAll(".set")].find((x) => lbl(x) === "Automatic backup"); if (r) desc(r, `Today at ${now()} · 13 kept`, "ok"); });
+  if (l === "Login" || l === "Connect") {
+    const li = l === "Connect" ? [...grp.querySelectorAll(".li.svc")].find((x) => lbl(x) === "Hardcover") : row;
+    if (l === "Connect") { const inp = b.closest(".field").querySelector("input"); if (inp.value.trim().length < 6) { b.closest(".field").classList.add("err"); inp.focus(); return; } b.closest(".field").remove(); }
+    const m = li.querySelector(".m"); m.innerHTML = `<span class="spin"></span>Connecting…`;
+    setTimeout(() => { m.innerHTML = `<span class="dot" style="background:var(--mint)"></span>lia_reads`; li.querySelector(".acts").innerHTML = `<span class="link">Disconnect</span>`; svcCount(grp); changed(li); }, 1100); return; }
+  if (l === "Disconnect") { row.querySelector(".m").textContent = "Not connected"; row.querySelector(".acts").innerHTML = `<span class="btn">Login</span>`; svcCount(grp); changed(row); return; }
+  if (l === "Remove") { row.classList.add("bye"); setTimeout(() => { const f = grp.querySelector(".filt .on b"); row.remove(); if (f) f.textContent = grp.querySelectorAll(`.li[data-l="${grp.querySelector(".filt .on").dataset.l}"]`).length; }, 220); return; }
+  if (l === "Rename") { const n = row.querySelector(".n"), keep = n.textContent; n.contentEditable = "plaintext-only"; n.classList.add("editing"); n.focus(); getSelection().selectAllChildren(n);
+    const done = (ok) => { n.contentEditable = "false"; n.classList.remove("editing"); if (!ok || !n.textContent.trim()) n.textContent = keep; changed(row); };
+    n.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); n.onblur = null; done(true); } if (e.key === "Escape") { n.onblur = null; done(false); } }; n.onblur = () => done(true); return; }
+  if (l === "Unpair") { const m = row.querySelector(".m"); m.innerHTML = `<span class="dot" style="background:var(--ink-3)"></span>Unpaired · trust kept, nothing syncs`; b.textContent = "Resume"; changed(row); return; }
+  if (l === "Resume") { row.querySelector(".m").innerHTML = `<span class="dot" style="background:var(--mint)"></span>Synced just now`; b.textContent = "Unpair"; changed(row); return; }
+  if (l === "Forget") return ask(row, `Forget ${lbl(row)}? It will have to pair again`, "Forget", () => { row.classList.add("bye"); setTimeout(() => { row.remove(); changed(); }, 220); });
+  if (l === "Pair a device") return pairDlg(app);
+}
+const svcCount = (grp) => { const m = grp.querySelector(".h3 .meta"); if (m) m.textContent = `${grp.querySelectorAll(".li.svc .m .dot").length} of 5`; };
+// a stand-in pairing code: a seeded grid with the three finder corners
+function qr(seed = 7) {
+  let s = seed, cells = ""; const R = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) { const f = (a, b) => x >= a && x < a + 7 && y >= b && y < b + 7, fin = f(0, 0) || f(14, 0) || f(0, 14);
+    const on = fin ? ((x % 14 === 0 || x % 14 === 6 || y % 14 === 0 || y % 14 === 6) || (x % 14 >= 2 && x % 14 <= 4 && y % 14 >= 2 && y % 14 <= 4)) : R() > 0.52;
+    if (on) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`; }
+  return `<svg class="pqr" viewBox="-1 -1 23 23" shape-rendering="crispEdges">${cells}</svg>`;
+}
+// pairDlg: "Pair a device" opens the code in a dialog over the page. The code renews every 60 s; Esc, Cancel or a click
+// outside closes it. In the mockup the phone answers after a few seconds and joins the device list (stay: keep waiting).
+function pairDlg(app, stay) {
+  if (app.querySelector(".pairdlg")) return;
+  const code = () => String(100000 + Math.floor(Math.random() * 899999)).replace(/(d{3})(d{3})/, "$1 $2");
+  app.insertAdjacentHTML("beforeend", `<div class="scrim pscrim"></div><div class="layer dlg s lit mid pairdlg" role="dialog" aria-label="Pair a device">
+    <h2>Pair a device</h2>
+    <p class="lede">On the other device, open Epigraph › Settings › Sync › Pair with desktop, then scan this code.</p>
+    ${qr()}<div class="pc">482 913</div><div class="pn">Or type the code · a new one in <b data-cd>1:00</b></div>
+    <div class="foot"><span class="pm"><span class="spin"></span>Waiting for the other device…</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div></div>`);
+  const d = app.querySelector(".pairdlg"), sc = app.querySelector(".pscrim"), cd = d.querySelector("[data-cd]");
+  let left = 60, seed = 7;
+  const tick = setInterval(() => { left--; if (left < 0) { left = 60; seed += 13; d.querySelector(".pqr").outerHTML = qr(seed); d.querySelector(".pc").textContent = code(); }
+    cd.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; }, 1000);
+  const close = () => { clearInterval(tick); clearTimeout(win); removeEventListener("keydown", esc); d.classList.add("out"); sc.classList.add("out"); setTimeout(() => { d.remove(); sc.remove(); }, 180); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  addEventListener("keydown", esc);
+  sc.onclick = close; d.onclick = (e) => { e.stopPropagation(); if (e.target.closest("[data-close]")) close(); };
+  const win = stay ? 0 : setTimeout(() => {
+    d.querySelector(".pm").innerHTML = `<span class="dot" style="background:var(--mint)"></span>Pixel 7a paired`;
+    setTimeout(() => { close(); const add = app.querySelector(".dev.add");
+      add?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">Pixel 7a</div><div class="m"><span class="dot" style="background:var(--mint)"></span>Paired just now</div></div><div class="acts hv"><span class="link" title="Stops sending data. The device stays trusted.">Unpair</span><span class="link bad">Forget</span></div></div>`);
+      changed(); }, 900);
+  }, 7000);
+}
+// drag to reorder: categories move by their handle, and the order is the shelves' order
+function wireDrag(app) {
+  let drag = null;
+  app.querySelectorAll(".li:has(> svg)").forEach((li) => { if (li.closest(".grp")?.querySelector(".h3")?.textContent.includes("categories")) li.draggable = true; });
+  app.addEventListener("dragstart", (e) => { drag = e.target.closest(".li[draggable=true]"); if (drag) { drag.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } });
+  app.addEventListener("dragover", (e) => { const o = e.target.closest(".li[draggable=true]"); if (!drag || !o || o === drag || o.parentNode !== drag.parentNode) return; e.preventDefault();
+    const r = o.getBoundingClientRect(); o.parentNode.insertBefore(drag, e.clientY < r.top + r.height / 2 ? o : o.nextSibling); });
+  app.addEventListener("dragend", () => { drag?.classList.remove("drag"); if (drag) changed(drag); drag = null; });
+}
+// the interface size slider: drag the knob, the value follows in steps of 5
+function wireSlider(app) {
+  app.querySelectorAll(".slider").forEach((sl) => {
+    const val = sl.parentNode.querySelector(".val"), set = (x) => { const r = sl.getBoundingClientRect(), p = Math.max(0, Math.min(1, (x - r.left) / r.width)), v = Math.round((80 + p * 60) / 5) * 5, q = (v - 80) / 60;
+      sl.querySelector("i").style.width = q * 100 + "%"; sl.querySelector("b").style.left = q * 100 + "%"; if (val) val.textContent = v + "%"; };
+    sl.addEventListener("pointerdown", (e) => { sl.setPointerCapture(e.pointerId); set(e.clientX); sl.onpointermove = (m) => set(m.clientX); });
+    sl.addEventListener("pointerup", () => { sl.onpointermove = null; changed(); });
+  });
+}
+
+// every setting by page, for the sidebar's finder (regenerated from the settings pages)
+const SIDX = [["About","This build"],["About","Version"],["About","Channel"],["About","Platform"],["About","Build mode"],["About","Release history"],["Appearance","Color"],["Appearance","Accent"],["Appearance","Window material"],["Appearance","Custom theme"],["Appearance","Text"],["Appearance","Interface size"],["Appearance","Title font"],["Appearance","Sync appearance"],["Appearance","Library"],["Appearance","Cover size"],["Appearance","Reading progress on covers"],["Appearance","Unread and downloaded counts"],["Appearance","Motion"],["Appearance","Reduce motion"],["Appearance","Cover glow"],["Appearance","Blur behind dialogs"],["Categories","Comics categories"],["Categories","Books categories"],["Content","Content filters"],["Content","Show adult content"],["Content","Filter by blocked tags"],["Content","Source languages"],["Content","Source rules"],["Developer","Dev tools"],["Developer","Preview idle screen"],["Developer","Logs"],["Developer","Theme tokens"],["Developer","Build mode"],["Developer","Reset"],["Developer","Reset all settings"],["General","Startup"],["General","App language"],["General","Launch into library"],["General","Close to background"],["General","Auto-start local server"],["General","Standby after idle"],["General","Idle timeout"],["General","Notifications"],["General","Library update notifications"],["General","Extension update notifications"],["General","Discord Rich Presence"],["General","Show reading activity"],["General","Private mode"],["General","Show title"],["General","Show cover"],["General","Show progress"],["General","Profiles"],["General","Active profile"],["General","Create profile"],["General","Reset this profile"],["General","Initial setup"],["General","Redo setup"],["Keybinds","App"],["Keybinds","Search everything"],["Keybinds","Collapse sidebar"],["Keybinds","Open settings"],["Keybinds","Refresh library"],["Keybinds","Go to Home"],["Keybinds","Go to Library"],["Keybinds","Go to Browse"],["Keybinds","Go to Sources"],["Keybinds","Go to Downloads"],["Keybinds","Reader"],["Keybinds","Turn page right"],["Keybinds","Turn page left"],["Keybinds","Jump to first page"],["Keybinds","Jump to last page"],["Keybinds","Next chapter"],["Keybinds","Previous chapter"],["Keybinds","Switch reading direction"],["Keybinds","Switch page style"],["Keybinds","Toggle fullscreen"],["Keybinds","Add or remove bookmark"],["Keybinds","Exit reader"],["Library","Display"],["Library","Default layout"],["Library","Density"],["Library","Preferred items per row"],["Library","Library start"],["Library","Metadata overlays"],["Library","Show progress"],["Library","Show outlines"],["Library","Crop covers"],["Library","Library updates"],["Library","Automatic library updates"],["Library","Update interval"],["Library","Only update ongoing works"],["Library","Download new novel chapters"],["Library","Books defaults"],["Library","Default Books type filter"],["Library","Default Books reading status"],["Library","History"],["Library","Reading history"],["Library","Clear history"],["Library","Analyze library"],["Library","Taste profile"],["Performance","Mode"],["Performance","Performance mode"],["Performance","Animations"],["Performance","Rendering"],["Performance","GPU acceleration"],["Performance","Render limit"],["Performance","Animated splash cards"],["Performance","Compact sidebar"],["Performance","Session cache"],["Performance","Cache entries"],["Performance","Oldest entry"],["Performance","Newest entry"],["Performance","Clear the cache"],["Reader","Layout"],["Reader","Page style"],["Reader","Reading direction"],["Reader","Page gap"],["Reader","Overlay bars"],["Reader","Fit and zoom"],["Reader","Default fit mode"],["Reader","Default zoom"],["Reader","Optimize contrast"],["Reader","Pages to preload"],["Reader","Behavior"],["Reader","Auto next chapter"],["Reader","Mark read on next"],["Reader","Auto-bookmark"],["Reader","Page color"],["Reader","Background"],["Security","App lock"],["Security","Require PIN on launch"],["Security","PIN"],["Security","Local server"],["Security","Require sign-in"],["Security","Username"],["Security","Password"],["Security","Image proxy"],["Security","FlareSolverr"],["Security","Use FlareSolverr"],["Security","Instance"],["Security","Start with Epigraph"],["Security","Timeout"],["Security","Use response as fallback"],["Security","Proxy"],["Security","SOCKS proxy"],["Security","Address"],["Storage","Locations"],["Storage","Downloads"],["Storage","Books"],["Storage","Backups"],["Storage","Save chapters as CBZ"],["Storage","Downloads at once"],["Storage","Download new chapters"],["Storage","Cleanup"],["Storage","Delete chapters after reading"],["Storage","Image cache"],["Storage","Automatic backup"],["Storage","Restore"],["Storage","Back up now"],["Sync","Devices"],["Sync","What syncs"],["Sync","Library and reading progress"],["Sync","Categories"],["Sync","Trackers"],["Sync","Extensions and repositories"],["Sync","Settings"],["Sync","Diagnostics"],["Sync","Replication check"],["Tracking","Connected services"],["Tracking","Sync behavior"],["Tracking","Update progress automatically"],["Tracking","Private by default"],["Tracking","Prefer OAuth login"]];
 
 // board(html): a sheet of transient layers (dialogs, menus, toasts) shown at their real size
 function board(html) {
-  document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="board">${html}</div></div></div>`;
+  document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="board">${stars(50, 13)}${html}</div></div></div>`;
+}
+
+// ---------- dialogs ----------
+// Shared dialog bodies, so the board and the in-context screens show the same thing. cls adds "mid" to centre over a frame.
+// A dialog about one work opens with its cover and title (wkhd); one about several shows their covers in a short row.
+const wkhd = (b, h2, more = "") => `<div class="hd wk">${cover(b)}<div><h2>${h2}</h2><div class="wt">${b[0]}</div>${more}</div></div>`;
+function dlgRemove(cls = "") {
+  const fan = [[B.coral, -12, -36], [B.coyote, 12, 36], [B.lantern, 0, 0]];
+  return `<div class="layer dlg s ask lit ${cls}" style="--hue:${B.lantern[3]}" role="dialog">
+    <div class="fan">${fan.map(([b, r, tx]) => cover(b).replace('class="cover ', `style="--r:${r}deg;--tx:${tx}px" class="cover `)).join("")}</div>
+    <h2>Remove 3 works from your library?</h2>
+    <p class="lede">The Lantern Keeper, Coral Throne and Glass Coyote. Progress and tracking are kept if you add them back.</p>
+    <div class="opt"><i class="chk on">${ico("check")}</i>Also delete 85 downloaded chapters<span class="n">2.4 GB</span></div>
+    <div class="foot"><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn danger">Remove<span class="k">Enter</span></span></div>
+  </div>`;
+}
+function dlgTracking(cls = "") {
+  const w = B.lantern;
+  const row = (lg, h, t, m, c, off) => `<div class="tkr ${off ? "off" : ""}"><span class="lg" style="--h:${h}">${lg}</span><div><div class="t">${t}</div><div class="m">${m}</div></div><div class="c">${c}</div></div>`;
+  const vals = (sc, h) => `<span class="val">Reading${ico("caret")}</span><span class="val ${h ? "hov" : ""}">88<small>/ 140</small></span><span class="val"><svg class="st" viewBox="0 0 24 24" stroke="none">${I.star.replace(/stroke[^ ]*/g, "")}</svg>${sc}</span>`;
+  return `<div class="layer dlg l lit ${cls}" style="--hue:${w[3]}" role="dialog">${wkhd(w, "Tracking", `<div class="pg"><span class="line"><i style="width:63%"></i></span>88 of 140 read</div>`)}
+    <div class="tkrs">
+      ${row("AL", 245, "AniList", `<span class="dot" style="background:var(--mint)"></span>Synced 2 min ago`, vals("8.5", 1))}
+      ${row("MAL", 265, "MyAnimeList", `<span class="dot" style="background:var(--mint)"></span>Synced 2 min ago`, vals("9"))}
+      ${row("KT", 28, "Kitsu", `<span class="dot" style="background:var(--amber)"></span>Not linked · 2 likely matches`, `<span class="link acc" style="margin-right:8px">Choose match</span>`, 1)}
+    </div>
+    <div class="foot"><span class="note">Updates each tracker when you finish a chapter</span></div>
+  </div>`;
 }
 
 // ---------- first run ----------
 // fx(text, start, cls): a title whose words enter with step-specific choreography.
 const fx = (t, start = 0, cls = "") => t.split(" ").map((w, i) => `<span class="fx ${cls}"><span style="--d:${start + i}">${w}</span></span>`).join(" ");
 const FR_STEPS = ["Appearance", "Your data", "Set up", "Trackers", "Library"];
+// The sky's three lights per screen: [x, y, size] in % of the window, the first (accent) behind the thing to look at,
+// the second balancing it, the third a faint accent near the next action.
+const FR_SKY = {
+  welcome: [[50, 38, 42], [14, 88, 30], [86, 12, 22]],
+  theme: [[20, 54, 30], [70, 92, 34], [8, 16, 18]],
+  begin: [[50, 40, 36], [16, 62, 22], [84, 62, 22]],
+  "sync-page": [[26, 50, 32], [68, 34, 24], [92, 92, 18]],
+  backup: [[76, 44, 32], [18, 82, 26], [6, 18, 18]],
+  sources: [[74, 40, 34], [20, 40, 24], [92, 96, 18]],
+  trackers: [[70, 54, 32], [16, 66, 24], [94, 10, 18]],
+  disc: [[42, 12, 40], [92, 96, 24], [4, 58, 18]],
+  done: [[50, 32, 38], [50, 74, 28], [84, 84, 18]],
+};
 // firstRun({step, body, foot, one, cls, skip}): step is 0-4 on the rail, or -1 to hide it.
 function firstRun(o) {
   let from = 0;
   const to = o.step < 0 ? 0 : Math.min(100, ((o.step + 0.5) / FR_STEPS.length) * 100);
   let back = false;
   try { from = +(sessionStorage.getItem("frPct") ?? Math.max(0, to - 20)); back = sessionStorage.getItem("frDir") === "back"; sessionStorage.setItem("frPct", to); sessionStorage.removeItem("frDir"); } catch { from = Math.max(0, to - 20); }
+  // the lights start where the previous screen left them and glide to this screen's places
+  const sky = FR_SKY[o.sky || o.cls] || FR_SKY.begin;
+  let prevSky = sky;
+  try { prevSky = JSON.parse(sessionStorage.getItem("frSky")) || sky; sessionStorage.setItem("frSky", JSON.stringify(sky)); } catch {}
+  const skyLights = (l) => l.map(([x, y, s]) => `<i style="--x:${x};--y:${y};--s:${s}"></i>`).join("");
   const steps = o.step < 0 ? "" : `<nav class="fr-steps" aria-label="Setup progress">${FR_STEPS.map((s, i) => `<span class="${i < o.step ? "done" : i === o.step ? "on" : ""}">${i < o.step ? ico("check") : `<i>${i + 1}</i>`}${s}</span>`).join("")}<span class="rail"><b style="--from:${from}%;--to:${to}%"></b></span></nav>`;
   document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="fr-z"><div class="fr ${o.cls || ""} ${back ? "from-back" : ""}">
-    <div class="fr-sky"><i></i><i></i><i></i></div>${stars(110, 5, "dim")}<div class="fr-vig"></div><div class="fr-grain"></div>
+    <div class="fr-sky">${skyLights(prevSky)}</div>${stars(110, 5, "dim")}<div class="fr-vig"></div><div class="fr-grain"></div>
     ${o.pre || ""}
     <header class="fr-top"><span class="mk">${appIcon(26)}</span>${steps}${o.skip === false ? "" : `<span class="link skip">Skip setup</span>`}<div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div></header>
     <main class="fr-main ${o.one ? "one" : ""}">${o.body}</main>
@@ -198,6 +744,8 @@ function firstRun(o) {
   const z = document.querySelector(".fr-z"), win = z.parentElement;
   const fit = () => z.style.setProperty("--z", Math.min(1.6, Math.max(0.85, Math.min(win.offsetWidth / 1360, win.offsetHeight / 850))).toFixed(4));
   fit(); new ResizeObserver(fit).observe(win);
+  const lights = document.querySelectorAll(".fr-sky i");
+  requestAnimationFrame(() => requestAnimationFrame(() => lights.forEach((el, i) => { const [x, y, s] = sky[i]; el.style.cssText = `--x:${x};--y:${y};--s:${s}`; })));
   // [data-go] links play the exit animation, then open the next mockup (keeping the @size suffix of preview copies).
   // Embedded copies (showcase, firstrun-flow) ask the host page to swap in the next screen.
   document.querySelector(".fr").addEventListener("click", (e) => {
@@ -242,7 +790,7 @@ const rpSlider = (k, v, pct, bipolar = false) => {
 const rpFoot = (left = "All reader settings", right = "") =>
   `<div class="rp-foot"><span class="link">${left}${ico("chev")}</span>${right ? `<span class="meta">${right}</span>` : ""}</div>`;
 const rpPanel = (hd, body, foot = "", cls = "") =>
-  `<div class="layer rp ${cls}">${hd}<div class="rp-body">${body}</div>${foot}</div>`;
+  `<div class="layer titled frost rp ${cls}">${hd}<div class="rp-body">${body}</div>${foot}</div>`;
 
 // Comics Options inspector: visual page layout hero, then scannable 1-click flow controls, then the mode-specific control.
 const comicOptions = (mode = "single") => rpPanel(
@@ -289,12 +837,12 @@ const READER_PANELS = {
     `</div>`),
     rpFoot("All image settings")
   ),
-  more: `<div class="layer rmenu">
+  more: `<div class="layer frost rmenu">
     ${[["pin", "Bookmark page", "B"], ["downloads", "Download chapter", "D"], ["share", "Save page image"]].map(([i, t, k]) => `<div class="mi">${ico(i)}${t}${k ? `<span class="k">${k}</span>` : ""}</div>`).join("")}
     <div class="sep"></div>
     ${[["external", "Open in browser"], ["info", "Title details", "I"]].map(([i, t, k]) => `<div class="mi">${ico(i)}${t}${k ? `<span class="k">${k}</span>` : ""}</div>`).join("")}
   </div>`,
-  chapters: `<div class="layer rp ch">
+  chapters: `<div class="layer titled frost rp ch">
     ${rpHd("Chapters", "88 / 91", `<span class="ib sm">${ico("sort")}</span>`)}
     <div class="rp-ch-tools"><div class="field">${ico("search")}<span>Filter chapters…</span></div></div>
     <div class="rp-list">${CH.map(([n, t, m, s]) => `<div class="rp-ch ${s || ""}"><span class="n">${n}</span><span class="t">${t}</span><span class="m">${s === "dl" ? ico("downloads") : m}</span></div>`).join("")}</div>
@@ -461,7 +1009,7 @@ function stars(n = 140, seed = 3, cls = "") {
     const x = (r() * 100).toFixed(2), y = (r() * 100).toFixed(2), d = i % 3, z = [0.9, 1.3, 2][d] * (0.8 + r() * 0.5);
     return `<i class="d${d}" style="left:${x}%;top:${y}%;--x:${x};--y:${y};--s:${z.toFixed(2)}px;--o:${(0.45 + r() * 0.55).toFixed(2)};--t:${(2.4 + r() * 5).toFixed(1)}s;--w:${(r() * 6).toFixed(1)}s"></i>`;
   };
-  const sparkle = (k) => { const x = (8 + r() * 84).toFixed(1), y = (6 + r() * 80).toFixed(1);
+  const sparkle = (k) => { const x = (8 + r() * 84).toFixed(1); let y = 6 + r() * 80; if (x < 40 && y < 40) y += 44; y = y.toFixed(1); // never over the top-left copy
     return `<b style="left:${x}%;top:${y}%;--x:${x};--y:${y};--t:${(4 + r() * 4).toFixed(1)}s;--w:${(r() * 5).toFixed(1)}s;--k:${(0.6 + r() * 0.7).toFixed(2)}"><svg viewBox="0 0 20 20"><path d="M10 0L11.3 8.7L20 10L11.3 11.3L10 20L8.7 11.3L0 10L8.7 8.7Z"/></svg></b>`; };
   return `<div class="stars ${cls}" aria-hidden="true"><div class="st-l">${Array.from({ length: n }, (_, i) => one(i)).join("")}${Array.from({ length: Math.max(2, Math.round(n / 45)) }, sparkle).join("")}</div><span class="shoot"></span><span class="shoot s2"></span></div>`;
 }
@@ -489,9 +1037,9 @@ function say(el, text) {
   setTimeout(() => { el.innerHTML = [...text].map((c, i) => `<span style="animation-delay:${i * 18}ms">${c === " " ? "&nbsp;" : c}</span>`).join(""); }, old.length ? 260 + old.length * 6 : 0);
 }
 // goTo(id): open another mockup, keeping the @size suffix of preview copies. Embedded copies ask the host page.
-function goTo(id) {
+function goTo(id, hash = "") {
   const m = location.href.match(/^(.*\/)[^/?#]*?(@\d+)?\.html/);
-  if (m && location.protocol !== "about:") { location.href = `${m[1]}${id}${m[2] || ""}.html`; return true; }
+  if (m && location.protocol !== "about:") { location.href = `${m[1]}${id}${m[2] || ""}.html${hash}`; return true; }
   if (window.parent !== window) { parent.postMessage({ epGo: id }, "*"); return true; }
   return false;
 }
@@ -501,37 +1049,90 @@ function goTo(id) {
 // layout, density, and two overlays. Changes apply to the wall behind it as you make them.
 const VIEW = { grid: "Grid", compact: "Compact", list: "List" };
 const viewBtn = () => `<span class="vw"><span class="ib" data-view title="View">${ico("grid")}</span></span>`;
+// trk(attr, opts, cur): a segmented track whose thumb slides to the picked stop
+const trk = (attr, opts, cur) => `<span class="trk" style="--n:${opts.length};--i:${Math.max(0, opts.indexOf(cur))}">${opts.map((o) => `<span data-${attr}="${o}" class="${o === cur ? "on" : ""}">${o}</span>`).join("")}</span>`;
+// a drawn miniature of each layout, so the choice reads before the label
+const PV = { grid: 8, compact: 18, list: 5 };
+const vrow = (k, l, sub, on) => `<div class="vrow" data-t="${k}"><span>${l}${sub ? `<small>${sub}</small>` : ""}</span>${sw(on)}</div>`;
+// how many per row (per screen in List): a thin rail with a dot per stop; drag, click, the wheel or the arrows move it
+const nOpts = (st) => st.mode === "list" ? ["Auto", "8", "12", "16", "24"] : ["Auto", "4", "5", "6", "7", "8"];
+const rng = (opts, cur) => { const i = Math.max(0, opts.indexOf(cur)); return `<div class="rng" data-rng data-o="${opts.join(",")}" tabindex="0" role="slider" aria-valuetext="${cur}" style="--n:${opts.length};--i:${i}"><i class="rf"></i>${opts.map((o, k) => `<i class="tk ${k <= i ? "on" : ""}" style="--k:${k}"></i>`).join("")}<i class="th"></i></div>`; };
+// srng(opts, cur): the same rail as a settings control, its value read out at the right
+const srng = (opts, cur) => `${rng(opts, cur)}<span class="rv">${cur}</span>`;
+// rngTo(r, i): move a settings rail to stop i; false when it was already there
+function rngTo(r, i) {
+  const o = r.dataset.o.split(","); i = Math.max(0, Math.min(o.length - 1, i)); if (+r.style.getPropertyValue("--i") === i) return false;
+  r.style.setProperty("--i", i); r.setAttribute("aria-valuetext", o[i]); r.querySelectorAll(".tk").forEach((t, n) => t.classList.toggle("on", n <= i));
+  const v = r.parentNode.querySelector(".rv"); if (v) v.textContent = o[i]; return true;
+}
+// wireRngs: drag, click, wheel and arrows for the rails on a settings page (the View popover wires its own)
+function wireRngs(root, done) {
+  const pick = (t) => { const r = t.closest?.("[data-rng]"); return r && !r.closest(".vpop") ? r : null; }, at = (r) => +r.style.getPropertyValue("--i");
+  const fromX = (r, x) => { const b = r.getBoundingClientRect(); return Math.round(((x - b.left) / b.width) * (r.dataset.o.split(",").length - 1)); };
+  const go = (r, i) => rngTo(r, i) && done(r);
+  root.addEventListener("pointerdown", (e) => { const r = pick(e.target); if (!r) return; e.preventDefault(); r.focus(); r.setPointerCapture(e.pointerId); go(r, fromX(r, e.clientX));
+    r.onpointermove = (m) => go(r, fromX(r, m.clientX)); r.onpointerup = () => (r.onpointermove = null); });
+  let acc = 0;
+  root.addEventListener("wheel", (e) => { const r = pick(e.target); if (!r) return; e.preventDefault();
+    acc += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX; if (Math.abs(acc) < 40) return; go(r, at(r) + Math.sign(acc)); acc = 0; }, { passive: false });
+  root.addEventListener("keydown", (e) => { const r = pick(e.target); if (!r) return; const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (e.key === "Home" || e.key === "End") { e.preventDefault(); go(r, e.key === "Home" ? 0 : 99); } else if (d) { e.preventDefault(); go(r, at(r) + d); } });
+}
 function viewPop(st) {
-  const list = st.mode === "list", opts = list ? ["Auto", "8", "12", "16", "24"] : ["Auto", "4", "5", "6", "7", "8"];
+  const list = st.mode === "list", opts = nOpts(st);
   return `<div class="layer vpop" role="dialog" aria-label="View">
     <div class="vl">Layout</div>
-    <div class="vmodes">${Object.entries(VIEW).map(([k, l]) => `<span data-m="${k}" class="${k === st.mode ? "on" : ""}">${ico(k)}${l}</span>`).join("")}</div>
-    <div class="vl">${list ? "Items per screen" : "Items per row"}</div>
-    <span class="seg">${opts.map((o) => `<span data-n="${o}" class="${o === st.n ? "on" : ""}">${o}</span>`).join("")}</span>
-    <div class="vrow" data-t="prog">Show progress${sw(st.prog)}</div>
-    <div class="vrow" data-t="outl">Show outlines${sw(st.outl)}</div>
+    <span class="trk tall" style="--n:3;--i:${Object.keys(VIEW).indexOf(st.mode)}">${Object.entries(VIEW).map(([k, l]) => `<span data-m="${k}" class="${k === st.mode ? "on" : ""}">${ico(k)}${l}</span>`).join("")}</span>
+    <div class="vl">${list ? "Items per screen" : "Items per row"}<em class="vv">${st.n}</em></div>
+    ${rng(opts, st.n)}
+    <div class="vsep"></div>
+    ${vrow("prog", "Progress bars", "", st.prog)}
+    ${vrow("outl", "Cover outlines", "", st.outl)}
   </div>`;
+}
+// morph(live, fresh): bring a rendered popover up to date in place, so thumbs and switches slide instead of popping
+function morph(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b.cloneNode(true)); return; }
+  if (a.nodeType === 3) { if (a.data !== b.data) a.data = b.data; return; }
+  if (a.nodeType !== 1) return;
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  const ac = [...a.childNodes], bc = [...b.childNodes];
+  bc.forEach((n, i) => (ac[i] ? morph(ac[i], n) : a.appendChild(n.cloneNode(true))));
+  ac.slice(bc.length).forEach((n) => n.remove());
+}
+function showPop(host, sel, open, html) {
+  const cur = host.querySelector(sel);
+  if (!open) { cur?.remove(); return; }
+  const t = document.createElement("template"); t.innerHTML = html.trim();
+  cur ? morph(cur, t.content.firstElementChild) : host.append(t.content.firstElementChild);
 }
 // Library filters live behind the filter button, so the header keeps only the tabs, sort and view.
 // A non-default filter marks the button with an accent dot; Reset appears only then.
 const FILTERS = {
-  Comics: { list: ["Source", [["All sources", 142], ["Local", 18], ["MangaDex", 64], ["Asura", 33], ["Comick", 27]]],
-    flags: [["dl", "Downloaded only"], ["fresh", "Has new chapters"]] },
-  Books: { list: ["Format", [["All formats", 59], ["EPUB", 31], ["PDF", 12], ["From sources", 16]]],
-    flags: [["dl", "Downloaded only"]] },
+  Comics: { list: ["Source", [["All sources", 142, "layers"], ["Local", 18, "folder"], ["MangaDex", 64, 300], ["Asura", 33, 25], ["Comick", 27, 200]]],
+    flags: [["dl", "Downloaded only", "Readable without a connection"], ["fresh", "Has new chapters", "Updated since you last read"]] },
+  Books: { list: ["Format", [["All formats", 59, "layers"], ["EPUB", 31, 293], ["PDF", 12, 25], ["From sources", 16, "globe"]]],
+    flags: [["dl", "Downloaded only", "Readable without a connection"]] },
 };
 const STATUS = ["All", "Unread", "Reading", "Read"];
 const filterBtn = () => `<span class="fw"><span class="ib" data-filter title="Filter">${ico("filter")}</span></span>`;
+// a source's mark: an icon for the umbrella rows, otherwise its initial on a faint tint of its hue
+const fmark = (l, m) => typeof m === "string" ? `<i class="fm dot ring"></i>` : `<i class="fm dot" style="--h:${m}"></i>`;
+function filterCount(f, st) {
+  let n = f.list[1][st.pick][1] * { All: 1, Unread: 0.42, Reading: 0.24, Read: 0.34 }[st.status];
+  if (st.dl) n *= 0.55; if (st.fresh) n *= 0.3; return Math.max(st.pick || st.status !== "All" || st.dl || st.fresh ? 1 : 0, Math.round(n));
+}
 function filterPop(kind, st) {
   const f = FILTERS[kind], [title, items] = f.list;
   const dirty = st.pick !== 0 || st.status !== "All" || f.flags.some(([k]) => st[k]);
   return `<div class="layer vpop fpop" role="dialog" aria-label="Filter">
-    <div class="vl">${title}</div>
-    <div class="fl">${items.map(([l, n], i) => `<span data-p="${i}" class="${i === st.pick ? "on" : ""}">${i === st.pick ? ico("check") : "<i></i>"}${l}<b>${n}</b></span>`).join("")}</div>
+    <div class="vl vh">${title}<em>${filterCount(f, st)} shown</em>${dirty ? `<span class="r" data-reset>Reset</span>` : ""}</div>
+    <div class="fl">${items.map(([l, n, m], i) => `<span data-p="${i}" class="${i === st.pick ? "on" : ""}">${fmark(l, m)}${l}<b>${n}</b></span>`).join("")}</div>
     <div class="vl">Status</div>
-    <span class="seg">${STATUS.map((o) => `<span data-s="${o}" class="${o === st.status ? "on" : ""}">${o}</span>`).join("")}</span>
-    ${f.flags.map(([k, l]) => `<div class="vrow" data-t="${k}">${l}${sw(st[k])}</div>`).join("")}
-    ${dirty ? `<div class="ffoot"><span class="link" data-reset>Reset filters</span></div>` : ""}
+    ${trk("s", STATUS, st.status)}
+    <div class="vsep"></div>
+    ${f.flags.map(([k, l]) => vrow(k, l, "", st[k])).join("")}
   </div>`;
 }
 // open: show the popover; pick: preselect a list item (index) so the active state shows
@@ -542,7 +1143,7 @@ function wireFilter(kind, open, pick = 0) {
   const apply = () => {
     const dirty = st.pick !== 0 || st.status !== "All" || f.flags.some(([k]) => st[k]);
     btn.classList.toggle("on", st.open); btn.classList.toggle("act", dirty);
-    fw.querySelector(".fpop")?.remove(); if (st.open) fw.insertAdjacentHTML("beforeend", filterPop(kind, st));
+    showPop(fw, ".fpop", st.open, filterPop(kind, st));
   };
   fw.addEventListener("click", (e) => {
     const t = e.target;
@@ -558,6 +1159,46 @@ function wireFilter(kind, open, pick = 0) {
   document.addEventListener("pointerdown", (e) => { if (st.open && !fw.contains(e.target)) { st.open = false; apply(); } });
   apply();
 }
+// sortBtn(): the sort order as a text button in the toolbar. It opens the same quiet layer as View and Filter:
+// what to sort by (the current one checked), then which way. The wall reorders behind it, tiles gliding to their places.
+const SORTS = { "Recently read": ["Newest first", "Oldest first"], "Recently added": ["Newest first", "Oldest first"], Title: ["A to Z", "Z to A"],
+  "Unread chapters": ["Most first", "Fewest first"], "Last updated": ["Newest first", "Oldest first"] };
+const sortBtn = () => `<span class="so"><span class="sortlbl" data-sort title="Sort">Recently read${ico("caret")}</span></span>`;
+const sortPop = (st) => `<div class="layer vpop spop" role="dialog" aria-label="Sort">
+    <div class="vl">Sort by</div>
+    <div class="ol">${Object.keys(SORTS).map((k) => `<span data-k="${k}" class="${k === st.k ? "on" : ""}">${k}${k === st.k ? ico("check") : ""}</span>`).join("")}</div>
+    <div class="vsep"></div>
+    <div class="vl">Order</div>
+    ${trk("o", SORTS[st.k], SORTS[st.k][st.rev ? 1 : 0])}
+  </div>`;
+function wireSort(open) {
+  const so = document.querySelector(".so"), btn = so.querySelector("[data-sort]"), grid = document.querySelector(".grid");
+  const st = { k: "Recently read", rev: false, open: !!open };
+  const tiles = [...grid.children]; tiles.forEach((t, i) => (t.dataset.i = i));
+  const n = tiles.length, un = (t) => +(t.querySelector(".un")?.textContent || 0), ti = (t) => t.querySelector(".t")?.textContent || "";
+  const KEY = { "Recently read": (a, b) => a.dataset.i - b.dataset.i, "Recently added": (a, b) => (a.dataset.i * 7) % n - (b.dataset.i * 7) % n,
+    Title: (a, b) => ti(a).localeCompare(ti(b)), "Unread chapters": (a, b) => un(b) - un(a), "Last updated": (a, b) => (a.dataset.i * 5 + 3) % n - (b.dataset.i * 5 + 3) % n };
+  const order = () => {
+    grid.querySelectorAll(".tip").forEach((t) => t.remove()); grid.querySelectorAll(".tile.hov").forEach((t) => t.classList.remove("hov"));
+    const cur = [...grid.children], at = new Map(cur.map((t) => [t, t.getBoundingClientRect()]));
+    const next = [...cur].sort(KEY[st.k]); if (st.rev) next.reverse();
+    next.forEach((t) => grid.append(t));
+    next.forEach((t) => { const a = at.get(t), b = t.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+      if (dx || dy) t.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 360, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }); });
+  };
+  const apply = () => { btn.firstChild.textContent = st.k; btn.classList.toggle("on", st.open); showPop(so, ".spop", st.open, sortPop(st)); };
+  so.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-sort]")) st.open = !st.open;
+    else if (t.closest("[data-k]")) { const k = t.closest("[data-k]").dataset.k; if (k === st.k) return; st.k = k; st.rev = false; order(); }
+    else if (t.closest("[data-o]")) { const r = t.closest("[data-o]").dataset.o === SORTS[st.k][1]; if (r === st.rev) return; st.rev = r; order(); }
+    else return;
+    apply();
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { st.open = false; apply(); } });
+  document.addEventListener("pointerdown", (e) => { if (st.open && !so.contains(e.target)) { st.open = false; apply(); } });
+  apply();
+}
 function wireView(open) {
   const vw = document.querySelector(".vw"), btn = vw.querySelector("[data-view]"), grid = document.querySelector(".grid");
   const st = { mode: "grid", n: "Auto", prog: true, outl: false, open: !!open };
@@ -567,17 +1208,26 @@ function wireView(open) {
     const n = +st.n; grid.style.gridTemplateColumns = st.mode !== "list" && n ? `repeat(${n}, minmax(0, 1fr))` : "";
     grid.style.setProperty("--rowh", st.mode === "list" && n ? `${Math.round(5600 / n) / 10}px` : "");
     btn.innerHTML = ico(st.mode); btn.classList.toggle("on", st.open);
-    vw.querySelector(".vpop")?.remove(); if (st.open) vw.insertAdjacentHTML("beforeend", viewPop(st));
+    showPop(vw, ".vpop", st.open, viewPop(st));
   };
   vw.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[data-view]")) st.open = !st.open;
     else if (t.closest("[data-m]")) { const m = t.closest("[data-m]").dataset.m; if (m !== st.mode) { st.mode = m; st.n = "Auto"; } }
-    else if (t.closest("[data-n]")) st.n = t.closest("[data-n]").dataset.n;
     else if (t.closest("[data-t]")) { const k = t.closest("[data-t]").dataset.t; st[k] = !st[k]; }
     else return;
     apply();
   });
+  // the per-row rail: each change applies to the wall at once
+  const setN = (i) => { const o = nOpts(st), v = o[Math.max(0, Math.min(o.length - 1, i))]; if (v !== st.n) { st.n = v; apply(); } };
+  const at = () => nOpts(st).indexOf(st.n), fromX = (r, x) => { const b = r.getBoundingClientRect(); return Math.round(((x - b.left) / b.width) * (nOpts(st).length - 1)); };
+  vw.addEventListener("pointerdown", (e) => { const r = e.target.closest("[data-rng]"); if (!r) return; e.preventDefault(); r.focus(); r.setPointerCapture(e.pointerId); setN(fromX(r, e.clientX));
+    r.onpointermove = (m) => setN(fromX(r, m.clientX)); r.onpointerup = () => (r.onpointermove = null); });
+  let acc = 0;
+  vw.addEventListener("wheel", (e) => { const r = e.target.closest("[data-rng], .vl:has(.vv)"); if (!r) return; e.preventDefault();
+    acc += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX; if (Math.abs(acc) < 40) return; setN(at() + Math.sign(acc)); acc = 0; }, { passive: false });
+  vw.addEventListener("keydown", (e) => { if (!e.target.closest("[data-rng]")) return; const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (e.key === "Home" || e.key === "End") { e.preventDefault(); setN(e.key === "Home" ? 0 : 99); } else if (d) { e.preventDefault(); setN(at() + d); } });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { st.open = false; apply(); } });
   document.addEventListener("pointerdown", (e) => { if (st.open && !vw.contains(e.target)) { st.open = false; apply(); } });
   apply();

@@ -6,30 +6,15 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.opt { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
-.wt-i { font: italic 400 15px/20px var(--display); color: var(--ink-2); }
-/* tracking */
-.trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 50px; }
-.trk .lg { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; font: 600 12px/1 var(--ui); color: white; }
-.trk .t { font-weight: 500; }
-.trk .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
-.trk .c { display: flex; align-items: center; gap: 6px; }
-.trk .num { height: 30px; padding: 0 10px; border-radius: 8px; background: var(--hover); display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
-.trk .num span { color: var(--ink-3); font-weight: 400; }
-/* shelves */
-.dlg.shelves { width: 320px; }
-.shelf { display: flex; align-items: center; gap: 12px; height: 36px; }
-.shelf .n { margin-left: auto; font-size: 12px; color: var(--ink-3); }
-.newshelf { display: flex; align-items: center; gap: 8px; height: 36px; color: var(--ink-2); font-weight: 500; }
-.newshelf svg { width: 15px; height: 15px; }
-/* share */
-.dlg.share { width: 380px; }
-.qr { display: flex; gap: 18px; margin-top: 16px; align-items: center; }
-.qr .code { width: 104px; height: 104px; border-radius: 8px; background: oklch(0.95 0.012 300); padding: 9px; display: grid; grid-template-columns: repeat(11, 1fr); gap: 1px; flex: none; }
-.qr .code i { background: oklch(0.2 0.03 290); border-radius: 1px; }
-.qr .code i.o { background: transparent; }
-.qr .tx { color: var(--ink-2); font-size: 12px; }
-.qr .tx b { display: block; font: 600 20px/26px var(--ui); letter-spacing: 0.1em; color: var(--ink-1); margin: 4px 0 2px; }
+/* shelves: a popover from the work's Shelves button, applied as you pick */
+.anch { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.shm { width: 260px; }
+.shm .mi { gap: 12px; }
+.shm .mi b { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.shm .mi .ck { width: 15px; height: 15px; color: var(--accent); flex: none; margin-left: 10px; }
+.shm .mi .ck.no { visibility: hidden; }
+.shm .mi.add { color: var(--ink-2); } .shm .mi.add svg { width: 15px; height: 15px; }
+.shm .hint { font-size: 12px; color: var(--ink-3); padding: 4px 10px 6px; }
 </style>
 </head>
 <body>
@@ -38,43 +23,28 @@
 /*KIT*/
 let s = 7, code = "";
 for (let i = 0; i < 121; i++) { s = (s * 9301 + 49297) % 233280; const corner = (i % 11 < 3 && i < 33) || (i % 11 > 7 && i < 33) || (i % 11 < 3 && i > 87); code += `<i class="${corner ? "" : s / 233280 > 0.5 ? "" : "o"}"></i>`; }
+const BACK = SHELVES.Comics.concat([["Read with Sam", 6, "var(--ink-3)"]]);
+const shelfOn = ["Reading", "Read with Sam"];
 board(`
   <div class="stack">
-    <div><div class="cap">Confirm · S 400</div>
+    <div><div class="cap">Confirm · S 440</div>${dlgRemove()}</div>
+    <div><div class="cap">Share · S 440 · the bar is the time the code has left</div>
       <div class="layer dlg s">
-        <h2>Remove 3 works from your library?</h2>
-        <p class="lede">Progress is kept if you add them back.</p>
-        <div class="opt"><i class="chk on">${ico("check")}</i>Also delete 85 downloads · 2.4 GB</div>
-        <div class="foot"><span class="btn ghost">Cancel</span><span class="btn danger">Remove</span></div>
-      </div></div>
-    <div><div class="cap">Share · 380</div>
-      <div class="layer dlg share">
-        <h2>Share with another device</h2>
-        <div class="qr"><div class="code">${code}</div><div class="tx">Scan on your phone or enter<b>K7Q · 4MD</b>Expires in 4:52</div></div>
-        <div class="foot"><span class="btn ghost">Export file</span><span class="btn">Close</span></div>
+        <div class="hd"><div><h2>Share your library</h2><p class="lede">Shelves and progress, read once by a device on this network.</p></div></div>
+        <div class="qr"><div class="code">${code}</div><div class="tx">Scan with your phone, or enter<b>K7Q 4MD</b><div class="line"><i style="width:62%"></i></div><span class="exp">${ico("clock")}Expires in 4:52</span></div></div>
+        <div class="foot"><span class="btn ghost">${ico("drive")}Export file</span></div>
       </div></div>
   </div>
-  <div><div class="cap">Shelves · 320</div>
-    <div class="layer dlg shelves">
-      <h2>Add to shelves</h2>
-      <div class="wt-i" style="margin-top:2px">The Lantern Keeper</div>
-      <div style="margin-top:10px">
-        ${[["Reading", 24, 1], ["Favourites", 12, 1], ["Plan to read", 51], ["Completed", 67], ["On hold", 9]].map(([n, c, on]) => `<div class="shelf"><i class="chk ${on ? "on" : ""}">${ico("check")}</i>${n}<span class="n">${c}</span></div>`).join("")}
-        <div class="newshelf">${ico("plus")}New shelf</div>
+  <div><div class="cap">Shelves · popover · applies as you pick</div>
+    <div class="anch">
+      <span class="btn hov">${ico("folder")}Shelves${ico("caret")}</span>
+      <div class="layer rmenu shm">
+        ${BACK.map(([n, c, col], i) => `<div class="mi ${i === 2 ? "hov" : ""}"><b style="background:${col}"></b>${n}<span class="n">${c}</span><span class="ck ${shelfOn.includes(n) ? "" : "no"}">${ico("check")}</span></div>`).join("")}
+        <div class="sep"></div>
+        <div class="mi add">${ico("plus")}New shelf</div>
       </div>
-      <div class="foot"><span class="btn ghost">Cancel</span><span class="btn primary">Save</span></div>
     </div></div>
-  <div><div class="cap">Tracking · L 560</div>
-    <div class="layer dlg l">
-      <h2>Tracking</h2>
-      <p class="lede">Progress syncs when you finish a chapter.</p>
-      <div style="margin-top:10px">
-        <div class="trk"><span class="lg" style="background:oklch(0.45 0.1 245)">A</span><div><div class="t">AniList</div><div class="m">Synced 2 min ago</div></div><div class="c"><span class="select">Reading ${ico("caret")}</span><span class="num">88<span>/ 140</span></span><span class="num">8.5</span></div></div>
-        <div class="trk"><span class="lg" style="background:oklch(0.45 0.12 265)">M</span><div><div class="t">MyAnimeList</div><div class="m">Not linked</div></div><div class="c"><span class="btn">Find match</span></div></div>
-        <div class="trk"><span class="lg" style="background:oklch(0.5 0.1 30)">K</span><div><div class="t">Kitsu</div><div class="m">Signed out</div></div><div class="c"><span class="link">Sign in</span></div></div>
-      </div>
-      <div class="foot"><span class="btn">Done</span></div>
-    </div></div>`);
+  <div><div class="cap">Tracking · L 600 · values are text until you point at them</div>${dlgTracking()}</div>`);
 </script>
 </body>
 </html>

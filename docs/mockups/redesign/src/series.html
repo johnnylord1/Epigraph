@@ -13,7 +13,7 @@
 /* wide windows: details move to their own column instead of stretching the chapter rows */
 @container canvas (width >= 1500px) {
   .scroll { grid-template-columns: 300px minmax(0, 1fr) 300px; grid-template-rows: auto; grid-template-areas: "work chap about"; }
-  .about { padding-top: 4px; }
+  .about { padding-top: 6px; }
   .about .desc { margin-top: 14px; -webkit-line-clamp: 8; }
   .about .facts2 { display: grid; }
 }
@@ -24,14 +24,13 @@
 
 /* left: the work */
 .work .cover { width: clamp(160px, 13cqw, 224px); aspect-ratio: 2 / 3; }
-.work h1 { font-size: 30px; line-height: 34px; margin-top: 22px; }
+.work h1 { font-size: 34px; line-height: 38px; margin-top: 22px; }
 .work .by { margin-top: 4px; }
 .work .facts { margin-top: 12px; font-size: 12px; line-height: 18px; color: var(--ink-2); }
-.work .facts .src { display: inline-flex; align-items: center; gap: 6px; }
-.work .facts img.flag { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
-.work .acts { margin-top: 20px; }
-.work .acts .primary { width: 100%; justify-content: center; }
-.work .sub { display: flex; gap: 18px; margin-top: 14px; }
+.work .facts .src { white-space: nowrap; }
+.work { padding-bottom: 22px; }
+.work .sub { display: flex; gap: 18px; margin-top: 18px; }
+.work .rib { margin-top: 44px; }
 .work .sub .link { font-size: 12px; }
 .work .sub .link svg { width: 14px; height: 14px; }
 .about .desc { margin-top: 22px; color: var(--ink-2); line-height: 20px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -43,85 +42,128 @@
 .about .track .r { margin-left: auto; color: var(--ink-3); }
 
 /* right: chapters */
-.chap { min-width: 0; display: flex; flex-direction: column; padding-top: 4px; }
-.chead { display: flex; align-items: center; gap: 12px; height: 32px; }
-.chead .tools { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.chap { min-width: 0; display: flex; flex-direction: column; }
+.chead { display: flex; align-items: baseline; gap: 12px; height: 30px; }
+.chead .h2 { line-height: 30px; }
+.chead .meta { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* two quiet buttons: no resting fill, so their text sits on the same baseline as "Chapters" and its count.
+   The -10px margin pulls the padding out, so the caret ends on the column's right edge like "53 unread" */
+.chead .tools { margin-left: auto; margin-right: -10px; display: flex; align-items: baseline; gap: 2px; }
+.qb { position: relative; display: inline-block; height: 30px; line-height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+.qb:hover, .qb.hov { background: var(--hover); color: var(--ink-1); }
+.qb > svg { width: 14px; height: 14px; color: var(--ink-3); vertical-align: -3px; margin-right: 7px; }
+.qb > svg.cr { width: 12px; height: 12px; vertical-align: -2px; margin: 0 0 0 5px; }
+.qb.on { background: var(--hover); color: var(--ink-1); }
+/* the list's options: a titled window (shell .layer.titled) */
+.layer.cpop { top: 38px; right: 0; width: 300px; padding: 18px 18px 12px; cursor: default; color: var(--ink-1); font-weight: 400; white-space: normal; line-height: normal; animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: 92% 0; }
+.cpop .vl { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 0 0 8px; }
+.cpop .seg { display: flex; margin-bottom: 18px; }
+.cpop .seg span { flex: 1; justify-content: center; padding: 0; }
+.cpop .select { display: flex; width: 100%; justify-content: space-between; height: 32px; margin-bottom: 12px; }
+.cpop .vrow { font-size: 13px; color: var(--ink-1); }
 .prog { margin-top: 14px; display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink-3); }
 .prog .line { flex: 1; }
 .prog .un { color: var(--accent); font-weight: 500; }
 .rows { margin-top: 12px; }
-.row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 150px 92px 30px; align-items: center; column-gap: 16px; height: 40px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
+.row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 150px 92px 30px; align-items: center; column-gap: 16px; height: 42px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
 .row .pg { display: none; }
-.row .no { font-weight: 600; color: var(--ink-1); }
-.row .ti { font-weight: 500; }
-.row .sc, .row .dt, .row .pg { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .no { font-size: 13px; font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.row .ti { font-size: 14px; font-weight: 400; color: var(--ink-1); letter-spacing: -0.003em; }
+.row .sc, .row .dt, .row .pg { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .row .st { display: grid; place-items: center; color: var(--ink-3); font-size: 12px; }
 .row .st svg { width: 15px; height: 15px; }
 .row .st.ok { color: var(--mint); }
-.row.read .no, .row.read .ti { color: var(--ink-3); font-weight: 400; }
+.row.read .no, .row.read .ti { color: var(--ink-3); }
+.row.read .ti { color: oklch(0.62 0.012 290); }
 .row.cur { background: var(--accent-soft); }
 .row.cur .no { color: var(--accent); }
 .row.cur .sc { color: var(--accent); font-weight: 500; }
+/* where you are inside the current chapter: a hairline along the foot of its row */
+.row.cur { position: relative; }
+.row.cur .ti { color: var(--ink-1); font-weight: 500; }
+.row .rp { position: absolute; left: 10px; bottom: 0; height: 2px; width: calc((100% - 20px) * var(--p)); border-radius: 2px; background: var(--accent); opacity: 0.8; }
 .row.hov { background: var(--hover); }
 .row .new { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; margin-left: 8px; vertical-align: middle; }
 .row .pct { color: var(--mint); }
-@container canvas (width < 1100px) { .row { grid-template-columns: 44px minmax(0, 1fr) 84px 30px; } .row .sc { display: none; } .chead .select { display: none; } }
+@container canvas (width < 1100px) { .row { grid-template-columns: 44px minmax(0, 1fr) 84px 30px; } .row .sc { display: none; } .qb .lbl { display: none; } }
 @container canvas (width >= 1500px) { .row { grid-template-columns: 52px minmax(0, 1fr) 180px 72px 104px 30px; } .row .pg { display: block; } }
+/* no chapter names: "Chapter N" is the name, so the number column would only repeat it */
+.rows.nt .row .no { display: none; }
+.rows.nt .row { grid-template-columns: minmax(0, 1fr) 150px 92px 30px; }
+@container canvas (width < 1100px) { .rows.nt .row { grid-template-columns: minmax(0, 1fr) 84px 30px; } }
+@container canvas (width >= 1500px) { .rows.nt .row { grid-template-columns: minmax(0, 1fr) 180px 72px 104px 30px; } }
+.crumb .xt { margin-right: 6px; vertical-align: -3px; }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 /*KIT*/
+/* migrating variant: opened from a migration card; Back returns to the dialog as it was */
+const MIG = window.READER_OPEN === "migrating";
 const w = B.lantern;
+/* untitled variant: the source gives no chapter names, so the list drops its number column and the name is "Chapter N" */
+const NT = window.READER_OPEN === "untitled";
+/* unread variant: nothing read yet, so the ribbon names where the series starts */
+const UN = window.READER_OPEN === "unread" || window.READER_OPEN === "migrating";
 const T = ["The Bell Beneath the River", "Ash in the Lantern Glass", "A Map of Unlit Streets", "Where the Ferryman Waits", "Second Wick", "The Moth Choir", "Night Ledger", "Paper Boats", "The Long Corridor", "Salt on the Threshold", "Embers, Counted", "The Keeper's Debt", "Fog Over Tsukiji", "Small Mercies", "Lamp Oil", "The Drowned Square", "A Ledger of Flames", "Tidewater", "The Lamplighter's Oath", "Glass and Ember", "Quiet Canals", "First Light"];
 const rows = [];
 for (let n = 94, i = 0; n >= 73; n--, i++) {
-  const st = n === 92 ? "dling" : n <= 90 && n >= 84 ? "ok" : "";
-  rows.push({ n, t: T[i], sc: n > 90 ? "Lumen Scans" : "Moonrise Team", dt: n >= 93 ? (n === 94 ? "Today" : "Yesterday") : `Nov ${Math.max(1, 29 - (94 - n) * 2)}`, pg: 30 + ((n * 7) % 14), read: n < 88, cur: n === 88, fresh: n > 88, st, hov: n === 90 });
+  const no = MIG ? n + 52 : n;
+  const st = MIG ? "" : n === 92 ? "dling" : n <= 90 && n >= 84 ? "ok" : "";
+  rows.push({ n, no, t: T[i], sc: n > 90 ? "Lumen Scans" : "Moonrise Team", dt: n >= 93 ? (n === 94 ? "Today" : "Yesterday") : `Nov ${Math.max(1, 29 - (94 - n) * 2)}`, pg: 30 + ((n * 7) % 14), read: !UN && n < 88, cur: !UN && n === 88, fresh: !MIG && n > 88, st, hov: !MIG && n === 90 });
 }
+/* view variant: the list's one control, open */
+const CVW = window.READER_OPEN === "view";
+const chapMenu = `<div class="layer titled cpop" role="dialog" aria-label="Chapter list">
+  <div class="wh"><b>Chapter list</b><span class="r">Reset</span></div>
+  <div class="vl">Sort</div><span class="seg"><span class="on">Newest</span><span>Oldest</span><span>Upload date</span></span>
+  <div class="vl">Scanlator</div><span class="select">All scanlators${ico("caret")}</span>
+  <div class="vrow">Unread only${sw(false)}</div><div class="vrow">Downloaded only${sw(false)}</div><div class="vrow">Bookmarked only${sw(false)}</div>
+</div>`;
+/* read all / unread all: one button whose label follows the list (any unread -> Mark all read, else Mark all unread) */
+const allRead = false;
+const markAll = `<span class="qb" title="${allRead ? "Mark every chapter unread" : "Mark every chapter read"}">${ico("check")}<span class="lbl">${allRead ? "Mark all unread" : "Mark all read"}</span></span>`;
+const chapView = `<span class="qb ${CVW ? "on" : ""}" title="Sort and filter chapters">${ico("sort")}<span class="lbl">Newest first</span>${ico("caret").replace("<svg", '<svg class="cr"')}${CVW ? chapMenu : ""}</span>`;
 const status = (r) => r.st === "ok" ? `<span class="st ok">${ico("check")}</span>` : r.st === "dling" ? `<span class="st"><span class="pct">48%</span></span>` : `<span class="st">${r.hov ? ico("downloads") : ""}</span>`;
 
-frame({ full: true, back: true, crumb: "Library", glow: w[2], body: `
-  <section class="work">
+frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico("chev")}<span style="color:var(--ink-1)">${xt("Comick")}Comick</span>` : "Library", glow: w[2], over: window.READER_OPEN === "tracking" ? `<div class="scrim"></div>${dlgTracking("mid")}` : "", body: `
+  <section class="work lit" style="--hue:${w[3]}">
     ${cover(w)}
     <h1 class="wt">${w[0]}</h1>
     <div class="by serif-i">${w[1]}</div>
-    <div class="facts">Manga · Ongoing · 2019<br><span class="src">${flag("jp")}MangaDex</span></div>
-    <div class="acts">
-      <span class="btn primary lg">${ico("play")}Continue chapter 88</span>
-    </div>
-    <div class="sub"><span class="link acc">${ico("check")}In library</span><span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span><span class="link" style="margin-left:auto">${ico("more")}</span></div>
+    <div class="facts">Comics · Ongoing · 2019 · <span class="src">${MIG ? "Comick" : "MangaDex"}</span></div>
+    <div class="sub">${MIG ? `<span class="link">${ico("plus")}Add to library</span>` : `<span class="link acc">${ico("check")}In library</span>`}<span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span><span class="link" style="margin-left:auto">${ico("more")}</span></div>
+    <div class="rib">${UN
+      ? `<div class="ey">${MIG ? "On Comick · not in your library" : "Not started"}</div><div class="at">${NT ? "Chapter 1" : "Chapter 1 · The First Lamp"}</div><span class="go">Start reading${ico("arrow")}</span>`
+      : `<div class="ey">Where you stopped${NT ? " · page 12 of 34" : ""}</div><div class="at">${NT ? "Chapter 88" : "Chapter 88 · Night Ledger"}</div><span class="go">Continue reading${ico("arrow")}</span>`}</div>
   </section>
   <section class="about">
     <h2 class="h2">About</h2>
     <p class="desc">A lamplighter in a drowned city keeps a ledger of every flame she tends. When one of them refuses to go out, she follows its light into the districts the map forgot, and into the debts her mother left behind.</p>
     <div class="more">More</div>
     <div class="tags">Fantasy, Mystery, Slice of life, Seinen</div>
-    <div class="track">
+    ${MIG ? "" : `<div class="track">
       <div><span class="dot" style="background:var(--mint)"></span><b>AniList</b> Reading<span class="r">Score 8.5</span></div>
       <div><span class="dot" style="background:var(--ink-3)"></span><b>MyAnimeList</b><span class="r acc">Link</span></div>
-    </div>
-    <dl class="facts2"><dt>Status</dt><dd>Ongoing · weekly</dd><dt>Released</dt><dd>2019</dd><dt>Scanlators</dt><dd>Lumen Scans, Moonrise Team</dd><dt>Updated</dt><dd>Today</dd><dt>Added</dt><dd>March 2024</dd></dl>
+    </div>`}
+    <dl class="facts2"><dt>Status</dt><dd>Ongoing · weekly</dd><dt>Released</dt><dd>2019</dd><dt>Scanlators</dt><dd>Lumen Scans, Moonrise Team</dd><dt>Updated</dt><dd>Today</dd>${MIG ? "" : "<dt>Added</dt><dd>March 2024</dd>"}</dl>
   </section>
 
   <section class="chap">
     <div class="chead">
-      <h2 class="h2">Chapters</h2><span class="meta">140 · 12 downloaded</span>
-      <div class="tools">
-        <span class="select">All scanlators ${ico("caret")}</span>
-        <span class="ib">${ico("sort")}</span><span class="ib">${ico("filter")}</span><span class="ib">${ico("downloads")}</span><span class="ib">${ico("check")}</span>
-      </div>
+      <h2 class="h2">Chapters</h2><span class="meta">${MIG ? "146 chapters" : `140 · <span class="acc">6 new</span> · 12 downloaded`}</span>
+      <div class="tools">${markAll}${chapView}</div>
     </div>
-    <div class="prog"><span>62%</span><span class="line"><i style="width:62%"></i></span><span class="un">53 unread</span></div>
-    <div class="rows">
+    ${UN ? "" : `<div class="prog"><span>62%</span><span class="line"><i style="width:62%"></i></span><span class="un">53 unread</span></div>`}
+    <div class="rows${NT ? " nt" : ""}">
       ${rows.map((r) => `<div class="row ${r.read ? "read" : ""} ${r.cur ? "cur" : ""} ${r.hov ? "hov" : ""}">
-        <span class="no">${r.n}</span>
-        <span class="ti trunc">${r.t}${r.fresh ? `<i class="new"></i>` : ""}</span>
+        <span class="no">${r.no}</span>
+        <span class="ti trunc">${NT ? `Chapter ${r.no}` : r.t}${r.fresh ? `<i class="new"></i>` : ""}</span>
         <span class="sc">${r.cur ? "Continue · page 12" : r.sc}</span>
         <span class="pg">${r.pg} pages</span>
         <span class="dt">${r.dt}</span>
-        ${status(r)}
+        ${status(r)}${r.cur ? `<i class="rp" style="--p:0.4"></i>` : ""}
       </div>`).join("")}
     </div>
   </section>` });

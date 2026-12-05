@@ -8,39 +8,39 @@
 /*SHELL*/
 .board { overflow-y: auto; scrollbar-width: none; }
 /* key / value facts */
-.kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; row-gap: 0; margin-top: 14px; }
-.kv > span { min-height: 32px; display: flex; align-items: center; gap: 8px; }
-.kv .k { color: var(--ink-3); font-size: 12.5px; }
+.kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: 16px; row-gap: 0; margin-top: 20px; font-size: 14px; }
+.kv > span { min-height: 38px; display: flex; align-items: center; gap: 8px; }
+.kv .k { color: var(--ink-3); font-size: 13px; }
 .kv .v { font-weight: 500; font-variant-numeric: tabular-nums; }
-.kv .v .link { font-size: 12.5px; font-weight: 500; margin-left: auto; }
-.kv .v .dot { width: 7px; height: 7px; border-radius: 50%; }
+.kv .v .link { font-size: 13px; font-weight: 500; margin-left: auto; }
 .kv .v.amber { color: var(--amber); } .kv .v.mint { color: var(--mint); }
 .kv .v .m { font-weight: 400; color: var(--ink-3); }
 /* install steps: done, now, next */
-.steps { margin-top: 16px; }
-.steps > div { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 34px; color: var(--ink-3); }
+.steps { margin-top: 20px; font-size: 14px; }
+.steps > div { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 40px; color: var(--ink-3); }
 .steps > div > svg { width: 15px; height: 15px; }
 .steps .done { color: var(--ink-2); } .steps .done > svg { color: var(--mint); }
 .steps .now { color: var(--ink-1); font-weight: 500; }
 .steps .next i { width: 6px; height: 6px; border-radius: 50%; background: var(--track); justify-self: center; }
-.steps .m { font-size: 12px; color: var(--ink-3); font-weight: 400; }
-.bar { height: 2px; border-radius: 2px; background: var(--track); margin-top: 14px; overflow: hidden; }
+.steps .m { font-size: 13px; color: var(--ink-3); font-weight: 400; }
+.bar { height: 2px; border-radius: 2px; background: var(--track); margin-top: 18px; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 62%; background: var(--accent); border-radius: 2px; }
 .dlg .btn.off { opacity: 0.45; }
-.warn { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; color: var(--ink-2); }
-.warn svg { width: 16px; height: 16px; color: var(--rose); flex: none; margin-top: 2px; }
+.warn { display: flex; gap: 12px; align-items: flex-start; margin-top: 10px; color: var(--ink-2); font-size: 14px; line-height: 21px; }
+.warn svg { width: 16px; height: 16px; color: var(--rose); flex: none; margin-top: 3px; }
+.dlg .foot .note .link { font-size: 13px; }
 /* restore: one row per dependency, the decision on the right */
-.dgrp { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 18px 0 2px; display: flex; gap: 8px; }
+.dgrp { font-size: 13px; font-weight: 500; color: var(--ink-3); margin: 22px 0 4px; display: flex; gap: 8px; }
 .dgrp span { font-weight: 400; }
-.dep { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; min-height: 48px; }
-.dep img, .dep .ic { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; }
+.dep { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 56px; font-size: 14px; }
+.dep img, .dep .ic { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; }
 .dep .ic { display: grid; place-items: center; background: var(--hover); color: var(--ink-2); }
 .dep .ic svg { width: 15px; height: 15px; }
 .dep .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dep .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dep .m { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dep .m.rose { color: var(--rose); } .dep .m.amber { color: var(--amber); }
 .dep.off .t, .dep.off img { opacity: 0.5; }
-.dep .select { min-width: 136px; justify-content: space-between; }
+.dep .select { height: 34px; font-size: 14px; min-width: 150px; justify-content: space-between; }
 .dep .select.acc { color: var(--accent); }
 </style>
 </head>
@@ -58,7 +58,7 @@ const ic = (k) => `<span class="ic">${ico(k)}</span>`;
 const pick = (v, cls = "") => `<span class="select ${cls}">${v}${ico("caret")}</span>`;
 board(`
   <div class="stack">
-    <div><div class="cap">Suwayomi server · update available · M 480</div>
+    <div><div class="cap">Suwayomi server · update available · M 520</div>
       <div class="layer dlg m">
         <h2>Suwayomi server</h2>
         <p class="lede">Updates are manual. Epigraph saves a snapshot first and rolls back if the new version fails its health check.</p>
@@ -69,17 +69,17 @@ board(`
           ["Runtime", `Managed by Epigraph <span class="m">· Java 21</span>`],
           ["Last checked", `4 minutes ago`],
         ])}
-        <div class="foot"><span class="note"><span class="link" style="font-size:12px">Check again</span></span><span class="btn ghost">Close</span><span class="btn primary">Download update</span></div>
+        <div class="foot"><span class="note"><span class="link">Check again</span></span><span class="btn ghost">Later<span class="k">Esc</span></span><span class="btn primary">Download update<span class="k">Enter</span></span></div>
       </div></div>
-    <div><div class="cap">Update rolled back · S 400</div>
+    <div><div class="cap">Update rolled back · S 440</div>
       <div class="layer dlg s">
         <h2>Update rolled back</h2>
         <div class="warn">${ico("alert")}<span>v1.1.2 didn't pass its health check, so Epigraph restored v1.1.1 from the snapshot. Your library and downloads are untouched.</span></div>
-        <div class="foot"><span class="note"><span class="link" style="font-size:12px">Open log</span></span><span class="btn">Close</span></div>
+        <div class="foot"><span class="note"><span class="link">Open log</span></span></div>
       </div></div>
   </div>
   <div class="stack">
-    <div><div class="cap">Suwayomi server · installing · M 480</div>
+    <div><div class="cap">Suwayomi server · installing · M 520 · nothing to decide, so no buttons</div>
       <div class="layer dlg m">
         <h2>Updating Suwayomi to v1.1.2</h2>
         <p class="lede">Reading keeps working from downloads. Sources come back after the restart.</p>
@@ -90,17 +90,16 @@ board(`
           ${step("next", "Health check")}
         </div>
         <div class="bar"><i></i></div>
-        <div class="foot"><span class="note">About a minute left</span><span class="btn ghost">Hide</span></div>
+        <div class="foot"><span class="note">About a minute left</span></div>
       </div></div>
-    <div><div class="cap">Server you run yourself · S 400</div>
+    <div><div class="cap">Server you run yourself · S 440</div>
       <div class="layer dlg s">
         <h2>Suwayomi server</h2>
         ${kv([["Status", `<span class="dot" style="background:var(--mint)"></span>Connected`, "mint"], ["Address", `192.168.0.12:4567`], ["Version", `v1.1.1 <span class="m">r1535</span>`]])}
-        <p class="lede" style="margin-top:12px">This server isn't managed by Epigraph. Update it where it runs.</p>
-        <div class="foot"><span class="btn">Close</span></div>
+        <p class="lede" style="margin-top:16px">This server isn't managed by Epigraph. Update it where it runs.</p>
       </div></div>
   </div>
-  <div><div class="cap">Restore dependencies · L 560</div>
+  <div><div class="cap">Restore dependencies · L 600</div>
     <div class="layer dlg l">
       <h2>Install what this backup uses</h2>
       <p class="lede">Your backup reads from sources you don't have yet. Choose what to install; works from excluded sources stay in the library, unread.</p>
@@ -115,7 +114,7 @@ board(`
       ${dep(ext("tapas5"), "Tapas", "Kohi-den · 2 works", pick("Exclude"), "off")}
       <div class="dgrp">Plugins<span>1</span></div>
       ${dep(ic("puzzle"), "AniList sync", "Epigraph plugins · tracker", pick("Install"))}
-      <div class="foot"><span class="note">7 to install · 1 excluded</span><span class="btn ghost">Cancel</span><span class="btn primary">Restore</span></div>
+      <div class="foot"><span class="note">7 to install · 1 excluded</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn primary">Restore<span class="k">Enter</span></span></div>
     </div></div>
 `);
 </script>

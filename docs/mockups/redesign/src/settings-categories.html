@@ -12,8 +12,8 @@
 <div id="root"></div>
 <script>
 /*KIT*/
-const cat = ([n, c, tags, hov, def]) => `<div class="li ${hov ? "hov" : ""}">${ico("drag")}<span class="n">${n}</span><span class="m">${c}</span>${def ? `<span class="m acc">Default</span>` : ""}${tags ? `<span class="m">${tags}</span>` : ""}<span class="acts hv"><span class="link">Rename</span>${ico("more")}</span></div>`;
-const add = (ph) => `<div class="li"><span style="width:15px;display:grid;place-items:center;color:var(--ink-3)">${ico("plus")}</span><span class="m" style="font-size:13px">${ph}</span></div>`;
+const cat = ([n, c, tags, hov, def]) => `<div class="li ${hov ? "hov" : ""}" draggable="true">${ico("drag")}<span class="n">${n}</span><span class="m">${c}</span>${def ? `<span class="m acc">Default</span>` : ""}${tags ? `<span class="m">${tags}</span>` : ""}<span class="acts hv"><span class="link">Rename</span><span class="ib sm" data-more title="More">${ico("more")}</span></span></div>`;
+const add = (ph) => `<div class="li add">${ico("plus")}<input placeholder="${ph}" aria-label="${ph}" spellcheck="false"></div>`;
 spage("Categories", "Drag to reorder. The order here is the order of the Library's shelves.", `
 ${sgrp("Comics categories", `
   ${[["Reading", 24, "", 0, 1], ["Plan to read", 51], ["Weekly", 18, "", 1], ["Completed", 67, "Skipped by updates"], ["On hold", 9], ["Rereads", 6, "Hidden from Saved"]].map(cat).join("")}

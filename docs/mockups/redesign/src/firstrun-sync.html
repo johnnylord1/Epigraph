@@ -27,9 +27,12 @@
 /* wallpaper: the three sky colors, blurred and drifting; brighter while the code shows */
 .wp { position: absolute; inset: -25%; z-index: -1; filter: blur(calc(var(--ph) * 0.05)); opacity: 0.75; transition: opacity 1.2s, transform 1.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .wp i { position: absolute; border-radius: 50%; }
-.wp i:nth-child(1) { width: 70%; height: 45%; left: 20%; top: 8%; background: var(--fr-a, oklch(0.45 0.16 292)); animation: fr-drift1 14s ease-in-out infinite alternate; }
-.wp i:nth-child(2) { width: 60%; height: 40%; left: -5%; top: 50%; background: var(--fr-b, oklch(0.36 0.12 262)); animation: fr-drift2 18s ease-in-out infinite alternate; }
-.wp i:nth-child(3) { width: 50%; height: 35%; left: 45%; top: 62%; background: var(--fr-c, oklch(0.38 0.12 335)); animation: fr-drift3 12s ease-in-out infinite alternate; }
+.wp i:nth-child(1) { width: 70%; height: 45%; left: 20%; top: 8%; background: var(--fr-a, oklch(0.45 0.16 292)); animation: wp-d1 14s ease-in-out infinite alternate; }
+.wp i:nth-child(2) { width: 60%; height: 40%; left: -5%; top: 50%; background: var(--fr-b, oklch(0.36 0.12 262)); animation: wp-d2 18s ease-in-out infinite alternate; }
+.wp i:nth-child(3) { width: 50%; height: 35%; left: 45%; top: 62%; background: var(--fr-c, oklch(0.38 0.12 335)); animation: wp-d3 12s ease-in-out infinite alternate; }
+@keyframes wp-d1 { to { transform: translate(-14%, 10%) scale(1.18); } }
+@keyframes wp-d2 { to { transform: translate(18%, -12%) scale(0.9); } }
+@keyframes wp-d3 { to { transform: translate(-30%, -20%) scale(1.25); } }
 .sy[data-ph="code"] .wp { opacity: 1; transform: scale(1.15) rotate(-8deg); }
 .sy[data-ph="sync"] .wp { opacity: 0.45; }
 .scr::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 30%, oklch(1 0 0 / 0.16) 45%, transparent 60%); transform: translateX(-110%); }

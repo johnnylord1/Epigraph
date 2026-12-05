@@ -10,36 +10,37 @@
 
 .head { display: flex; align-items: flex-end; }
 .head .date { font-size: 12px; line-height: 16px; color: var(--ink-3); font-weight: 500; }
-.head h1 { font: 400 30px/38px var(--display); letter-spacing: -0.015em; margin-top: 4px; color: var(--ink-2); }
+.head h1 { font: 400 34px/42px var(--display); letter-spacing: -0.015em; margin-top: 4px; color: var(--ink-2); }
 .head h1 b { font-weight: 500; color: var(--ink-1); }
 .head h1 em { font-style: italic; color: var(--accent); }
 .head .acts { margin-left: auto; padding-bottom: 9px; }
 
 .g12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 32px; }
-.band { margin-top: 36px; align-items: stretch; }
+/* the page fills the window: sizes follow its height, and what is left spreads evenly between the four rows */
+.home { min-height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding-bottom: clamp(28px, 4.5vh, 56px); }
+.home > * + * { margin-top: clamp(28px, 4vh, 48px); }
+.band { align-items: stretch; }
 .band .cont { grid-column: 1 / 8; display: flex; gap: 26px; align-items: flex-end; }
 .band .habit { grid-column: 8 / 13; display: flex; flex-direction: column; justify-content: space-between; }
-.cont .cover { width: 128px; height: 192px; }
-.cont h2 { font-size: 28px; line-height: 32px; margin-top: 8px; }
+.cont .cover { height: clamp(192px, 28vh, 320px); width: auto; aspect-ratio: 2 / 3; }
+.cont h2 { font-size: 28px; line-height: 32px; }
 .cont .who { margin-top: 4px; }
-.cont .where { margin-top: 16px; font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 12px; white-space: nowrap; }
-.cont .where .line { width: 160px; }
-.cont .btn { margin-top: 18px; }
+.cont .rib { margin-top: 22px; }
 
 .nums { display: flex; justify-content: space-between; }
 .num .l { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: -2px; }
 .num b { display: block; white-space: nowrap; font: 600 24px/30px var(--ui); letter-spacing: -0.025em; margin-top: 4px; }
 .num b small { font: 400 12px/16px var(--ui); color: var(--ink-2); letter-spacing: 0; margin-left: 4px; }
 .num b small.up { color: var(--mint); }
-.cal { display: grid; grid-template-columns: 14px repeat(22, 1fr); grid-template-rows: repeat(7, 1fr); row-gap: 5px; align-items: center; justify-items: center; }
-.cal i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+.cal { display: grid; grid-template-columns: 14px repeat(22, 1fr); grid-template-rows: repeat(7, 1fr); row-gap: clamp(5px, 0.9vh, 10px); align-items: center; justify-items: center; }
+.cal i { width: clamp(9px, 1.1vh, 12px); height: clamp(9px, 1.1vh, 12px); border-radius: 50%; display: block; }
 .cal .dl { font-size: 10px; line-height: 10px; color: var(--ink-3); justify-self: start; }
 .cal i.today { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 3.5px var(--accent); }
 .calfoot { display: flex; justify-content: space-between; margin-top: 10px; padding-left: 14px; margin-bottom: -3px; font-size: 11px; line-height: 14px; color: var(--ink-3); }
 .calfoot .scale { display: inline-flex; align-items: center; gap: 4px; }
 .calfoot .scale i { width: 7px; height: 7px; border-radius: 50%; display: block; }
 
-.cols { margin-top: 48px; }
+.cols { }
 .cols > :nth-child(1) { grid-column: 1 / 5; }
 .cols > :nth-child(2) { grid-column: 5 / 8; }
 .cols > :nth-child(3) { grid-column: 8 / 13; }
@@ -53,10 +54,13 @@
 .items .left { flex: none; font: 600 14px/20px var(--ui); }
 .items .left small { font: 400 12px/16px var(--ui); color: var(--ink-3); margin-left: 4px; }
 .items .pct { flex: none; font-size: 12px; color: var(--ink-2); }
+.items.th > div { height: clamp(60px, 7.4vh, 78px); gap: 14px; }
+.items:not(.th) > div { height: clamp(52px, 6.6vh, 70px); }
+.items.th .cover { height: clamp(48px, 6vh, 62px); width: auto; aspect-ratio: 2 / 3; flex: none; }
 .items .line { position: absolute; left: 0; right: 0; bottom: 2px; }
 
 /* system status: one quiet row on the same columns as the lists above */
-.sys { margin-top: 40px; }
+.sys { }
 .sys > :nth-child(1) { grid-column: 1 / 5; }
 .sys > :nth-child(2) { grid-column: 5 / 8; }
 .sys > :nth-child(3) { grid-column: 8 / 13; }
@@ -64,6 +68,42 @@
 .sys .m { display: flex; align-items: center; gap: 8px; margin-top: 3px; padding-left: 14px; font-size: 12px; line-height: 16px; color: var(--ink-3); flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
 .sys .m span { white-space: nowrap; }
 .sys .m .link { font-size: 12px; margin-left: 2px; }
+
+/* feedback in place: the header action shows the library update while it runs, and its outcome after */
+.head .acts .link b { font-weight: 500; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.head .acts .link.run { position: relative; }
+.head .acts .link.run .hl { position: absolute; left: 22px; right: 0; bottom: -8px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.head .acts .link.run .hl i { display: block; height: 100%; background: var(--accent); }
+.head .acts .link.bad { color: var(--rose); }
+.head .acts .link .q { color: var(--ink-2); font-weight: 500; }
+
+/* Sync details: opened from the device row */
+.dlg.m.sy { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.sy .hd { display: flex; align-items: center; gap: 16px; }
+.sy .hd .ph { width: 44px; height: 44px; border-radius: 11px; display: grid; place-items: center; color: var(--ink-1); flex: none; background: linear-gradient(140deg, oklch(0.36 0.06 290), oklch(0.27 0.04 288)); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12); }
+.sy .hd .ph svg { width: 22px; height: 22px; }
+.sy .hd .m { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.sy .now { display: flex; align-items: baseline; margin-top: 24px; font-weight: 500; font-size: 14px; }
+.sy .now b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sy .now .r { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sy .now + .line { margin-top: 9px; }
+.sy .cats { margin-top: 14px; }
+.sy .c { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: 54px; font-size: 14px; }
+.sy .c .st { display: grid; place-items: center; }
+.sy .c .st svg { width: 15px; height: 15px; }
+.sy .c .st.ok { color: var(--mint); }
+.sy .c .st.wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); opacity: 0.6; }
+.sy .c .n { font-weight: 500; }
+.sy .c .d { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 1px; }
+.sy .c .v { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sy .c.wait .n { color: var(--ink-2); } .sy .c.wait .v { color: var(--ink-3); }
+.sy .ring { width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--track) 0); -webkit-mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); }
+.sy .lb { font-size: 13px; color: var(--ink-3); font-weight: 500; margin-top: 24px; margin-bottom: 4px; }
+.sy .ev { display: flex; align-items: center; gap: 12px; height: 36px; font-size: 14px; color: var(--ink-2); }
+.sy .ev svg { width: 14px; height: 14px; color: var(--ink-3); flex: none; }
+.sy .ev b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sy .ev span { white-space: nowrap; }
+.sy .ev .w { margin-left: auto; font-size: 13px; color: var(--ink-3); }
 </style>
 </head>
 <body>
@@ -92,24 +132,48 @@ const fresh = [[B.kingdom, 188, 28, "12 min ago"], [B.sword, 61, 17, "1 h ago"],
 const reading = [[B.orchard, 54, 96], [B.starling, 30, 47], [B.ash, 71, 80], [B.coyote, 9, 22]];
 const dls = [[B.salt, 19, 0.64], [B.starling, 47, 0.2], [B.coral, 80, 0]];
 
-frame({ active: "home", glow: lantern[2], body: `
+// feedback in place: READER_OPEN "working" (jobs running), "attention" (a failure and an app update), "sync" (Sync details open)
+const mode = window.READER_OPEN || "";
+const working = mode === "working" || mode === "sync", attn = mode === "attention";
+const act = working ? `<span class="link run">${ico("refresh")}Checking <b>96 of 142</b><span class="hl"><i style="width:68%"></i></span></span>`
+  : attn ? `<span class="link bad">${ico("alert")}3 didn't update<span class="q">&ensp;Review</span></span>`
+  : `<span class="link">${ico("refresh")}Check updates</span>`;
+// the sync in progress: 14 of 32 changes, by what it moves
+const CATS = [["ok", "Categories", "3 changed", "3 of 3"], [31, "Library and reading progress", "7 sent · 4 received so far", "11 of 18"], ["wait", "Trackers", "Scores and status", "7 waiting"], ["wait", "Extensions and repositories", "1 to install on this desktop", "4 waiting"], ["ok", "Settings", "Appearance and reader defaults stay per device", "No changes"]];
+const syncDlg = `<div class="scrim"></div>
+  <div class="layer dlg m sy" role="dialog" aria-label="Sync details">
+    <div class="hd"><span class="ph">${ico("phone")}</span><div><h2>Pixel 8</h2><div class="m"><span class="dot" style="background:var(--accent)"></span>Connected over the local network · 12 ms</div></div></div>
+    <div class="now">Syncing&ensp;<b>14 of 32</b>&ensp;changes<span class="r">About 20 s left</span></div>
+    <div class="line"><i style="width:44%"></i></div>
+    <div class="cats">${CATS.map(([st, n, d, v]) => `<div class="c ${st === "wait" ? "wait" : ""}"><span class="st ${st === "ok" ? "ok" : st === "wait" ? "wait" : ""}">${st === "ok" ? ico("check") : st === "wait" ? "<i></i>" : `<span class="ring" style="--p:${st}"></span>`}</span><div><div class="n">${n}</div><div class="d">${d}</div></div><span class="v">${v}</span></div>`).join("")}</div>
+    <div class="lb">Latest</div>
+    <div class="ev">${ico("book")}<b>The Lantern Keeper</b><span>read to chapter 88</span><span class="w">from this desktop</span></div>
+    <div class="ev">${ico("plus")}<b>Glass Coyote</b><span>added to Reading</span><span class="w">from Pixel 8</span></div>
+    <div class="ev">${ico("folder")}<b>Read with Sam</b><span>new category</span><span class="w">from Pixel 8</span></div>
+    <div class="foot"><span class="note">Last full sync 2 h ago</span><span class="btn ghost">Pause</span></div>
+  </div>`;
+
+frame({ active: "home", dusk: true, glow: lantern[2],
+  work: working ? { library: ["busy", "68%", 68], browse: ["busy", "65%", 65], sources: ["fresh", "2"], downloads: ["busy mint", "2 of 5", 40] }
+    : attn ? { library: ["bad", `${ico("alert")}3`], sources: ["fresh", "2"] } : undefined,
+  sync: working ? { m: "Syncing · 14 of 32", p: 44, dot: "var(--accent)", hov: mode === "sync" } : undefined,
+  update: attn, pip: attn ? "var(--rose)" : undefined,
+  over: mode === "sync" ? syncDlg : "", body: `<div class="home">
   <header class="head">
     <div>
       <div class="date">Tuesday, December 2</div>
       <h1><b>Good evening.</b> <em>41 new chapters</em> arrived across 12 series.</h1>
     </div>
-    <div class="acts"><span class="link">${ico("refresh")}Check updates</span></div>
+    <div class="acts">${act}</div>
   </header>
 
   <section class="g12 band">
-    <div class="cont">
+    <div class="cont lit" style="--hue:${lantern[3]}">
       ${cover(lantern)}
       <div>
-        <div class="eyebrow">Continue reading</div>
         <h2 class="wt">${lantern[0]}</h2>
         <div class="who serif-i">${lantern[1]}</div>
-        <div class="where"><span class="line"><i style="width:62%"></i></span>Chapter 88 of 140</div>
-        <span class="btn primary lg">${ico("play")}Resume</span>
+        <div class="rib"><div class="ey">Where you stopped · 88 of 140</div><div class="at">Chapter 88 · Night Ledger</div><span class="go">Continue reading${ico("arrow")}</span></div>
       </div>
     </div>
     <div class="habit">
@@ -126,11 +190,11 @@ frame({ active: "home", glow: lantern[2], body: `
   <section class="g12 cols">
     <div>
       <div class="h"><h3 class="h3">New chapters</h3><a>See all</a></div>
-      <div class="items">${fresh.map(([b, ch, n, when]) => `<div><div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch} · ${when}</div></div><span class="plus">+${n}</span></div>`).join("")}</div>
+      <div class="items th">${fresh.map(([b, ch, n, when]) => `<div>${cover(b)}<div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch} · ${when}</div></div><span class="plus">+${n}</span></div>`).join("")}</div>
     </div>
     <div>
       <div class="h"><h3 class="h3">In progress</h3><a>Library</a></div>
-      <div class="items">${reading.map(([b, r, t]) => `<div><div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${r + 1}</div></div><span class="left">${t - r}<small>left</small></span></div>`).join("")}</div>
+      <div class="items th">${reading.map(([b, r, t]) => `<div>${cover(b)}<div class="tx"><div class="t">${esc(b[0])}</div><div class="m">Chapter ${r + 1}</div></div><span class="left">${t - r}<small>left</small></span></div>`).join("")}</div>
     </div>
     <div>
       <div class="h"><h3 class="h3">Downloads</h3><a>Queue</a></div>
@@ -154,7 +218,7 @@ frame({ active: "home", glow: lantern[2], body: `
       <div class="v"><span class="dot" style="background:var(--mint)"></span>201 titles</div>
       <div class="m">142 comics · 59 books · backed up yesterday</div>
     </div>
-  </section>` });
+  </section></div>` });
 </script>
 </body>
 </html>

@@ -7,13 +7,13 @@
 <style>
 /*SHELL*/
 /* one filter line above the grid: the feed on the left, the catalog filters as quiet selects on the right */
-.dbar { display: flex; align-items: center; gap: 4px; margin-top: 26px; }
+.dbar { display: flex; align-items: center; gap: 4px; margin-top: 26px; margin-right: -8px; }
 .dbar .filt { margin-right: auto; }
 .fs { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border-radius: 7px; color: var(--ink-3); font-weight: 500; white-space: nowrap; }
 .fs b { font-weight: 500; color: var(--ink-1); }
 .fs b.acc { color: var(--accent); }
 .fs svg { width: 14px; height: 14px; color: var(--ink-3); }
-.fs.open { background: var(--hover); }
+.fs.open, .fs.open svg { color: var(--ink-1); }
 @container canvas (width < 1000px) { .fs > span:not(.keep) { display: none; } }
 .count { margin-top: 14px; font-size: 12px; color: var(--ink-3); }
 
@@ -23,42 +23,102 @@
 .grid .m { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grid .m.own { color: var(--accent); }
 
-/* genre picker: a popover under its select */
-.pop { top: 36px; right: 0; width: 264px; padding: 8px 6px 6px; color: var(--ink-1); font-weight: 400; }
-.pop .field { height: 32px; margin: 0 4px 6px; font-size: 12px; }
-.pop .gen { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); }
-.pop .gen.on { color: var(--ink-1); }
-.pop .gen.hov { background: var(--hover); }
-.pop .gen .n { margin-left: auto; font-size: 12px; color: var(--ink-3); }
-.pop .ft { display: flex; align-items: center; padding: 8px 10px 4px; font-size: 12px; color: var(--ink-3); }
-.pop .ft .link { margin-left: auto; font-size: 12px; }
+/* genre picker: a titled window of chips. One click includes a genre, a second excludes it, a third lets it go. */
+.gpop { top: 36px; right: -8px; width: 440px; padding: 18px 18px 14px; color: var(--ink-1); font-weight: 400; white-space: normal; cursor: default;
+  animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: 80% 0; }
+.gpop .wh em { margin-right: auto; }
+.gpop .field { height: 34px; margin-bottom: 12px; padding: 0; border-radius: 0; background: none; box-shadow: inset 0 -1px 0 oklch(0.95 0.012 300 / 0.1); }
+.gpop .field input { all: unset; flex: 1; min-width: 0; font-size: 13px; color: var(--ink-1); }
+.gpop .field input::placeholder { color: var(--ink-3); }
+.gpop .field:focus-within { box-shadow: inset 0 -1.5px 0 var(--accent); }
+.glist { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; padding-left: 19px; min-height: 30px; }
+.gch { display: flex; align-items: center; gap: 7px; height: 30px; font-size: 13px; color: var(--ink-2); white-space: nowrap; transition: color 0.15s; }
+.gch:hover { color: var(--ink-1); }
+.gch .bx { width: 12px; margin-left: -19px; margin-right: 0; flex: none; display: grid; place-items: center; }
+.gch .bx svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.gch .bx .mn { width: 8px; height: 1.8px; border-radius: 1px; background: currentColor; }
+.gch.inc { color: var(--accent); font-weight: 500; }
+.gch.exc { color: var(--rose); font-weight: 500; }
+.gnone { font-size: 12.5px; color: var(--ink-3); line-height: 30px; }
+.gft { display: flex; align-items: center; gap: 10px; }
+.gft .lb { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.gft .trk { gap: 18px; }
+.gft .hint { margin-left: auto; font-size: 11.5px; color: var(--ink-3); }
+.fs .neg { color: var(--rose); font-weight: 500; }
+.fs .neg i { font-style: normal; color: var(--ink-3); margin: 0 6px; }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 /*KIT*/
-const GEN = [["Mystery", 412, 1], ["Fantasy", 1240, 1], ["Drama", 980], ["Romance", 1410, 0, 1], ["Action", 1630], ["Slice of life", 620], ["Horror", 310], ["Sci-fi", 280]];
+const GEN = [["Action", 1630], ["Romance", 1410], ["Fantasy", 1240], ["Comedy", 1120], ["Drama", 980], ["Adventure", 860], ["Slice of life", 620], ["Mystery", 412],
+  ["Supernatural", 390], ["Horror", 310], ["Sci-fi", 280], ["Historical", 240], ["Sports", 190], ["Psychological", 170], ["Thriller", 160], ["Music", 64], ["Mecha", 58], ["Cooking", 41]];
+const GN = Object.fromEntries(GEN);
 const ITEMS = [B.veil, B.heron, B.map, B.lantern, B.moth, B.engine, B.coyote, B.lamp, B.ember, B.night, B.coral, B.starling, B.salt, B.orchard, B.sword, B.tide, B.kingdom, B.ash, B.veil, B.map, B.heron, B.moth, B.engine, B.coyote];
 const SRC = ["MangaDex", "Comick", "Asura Scans", "MangaDex", "Bato.to", "Tapas"];
 const fs = (label, value, cls = "", extra = "", keep = "") => `<span class="fs ${cls}"><span class="${keep}">${label}</span>${value}${ico("caret")}${extra}</span>`;
-const genres = `<div class="layer pop">
-  <div class="field">${ico("search")}Filter genres</div>
-  ${GEN.map(([g, n, on, hov]) => `<div class="gen ${on ? "on" : ""} ${hov ? "hov" : ""}"><span class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</span>${g}<span class="n">${n.toLocaleString("en")}</span></div>`).join("")}
-  <div class="ft">2 selected<span class="link acc">Clear</span></div>
-</div>`;
+const st = { g: { Mystery: 1, Fantasy: 1, Horror: -1 }, match: "Any", q: "", open: true };
+const picked = (v) => Object.keys(st.g).filter((k) => st.g[k] === v);
+function genresPop() {
+  const inc = picked(1), exc = picked(-1), q = st.q.trim().toLowerCase();
+  const shown = GEN.filter(([g]) => !q || g.toLowerCase().includes(q));
+  const head = inc.length || exc.length ? [inc.length && `${inc.length} included`, exc.length && `${exc.length} excluded`].filter(Boolean).join(", ") : "Any genre";
+  return `<div class="layer titled gpop" role="dialog" aria-label="Genres">
+    <div class="wh"><b>Genres</b><em>${head}</em>${inc.length || exc.length ? `<span class="r acc" data-clear>Clear</span>` : ""}</div>
+    <label class="field">${ico("search")}<input data-q placeholder="Find a genre" value="${esc(st.q)}"></label>
+    <div class="glist">${shown.length ? shown.map(([g, n]) => { const v = st.g[g] || 0;
+      return `<span class="gch ${v > 0 ? "inc" : v < 0 ? "exc" : ""}" data-g="${g}"><i class="bx">${v > 0 ? ico("check") : v < 0 ? `<s class="mn"></s>` : ""}</i>${g}</span>`; }).join("")
+      : `<span class="gnone">No genre matches “${esc(st.q)}”</span>`}</div>
+    <div class="vsep"></div>
+    <div class="gft"><span class="lb">Match</span>${trk("match", ["Any", "All"], st.match)}<span class="hint">Click twice to exclude</span></div>
+  </div>`;
+}
+function genresValue() {
+  const inc = picked(1), exc = picked(-1);
+  if (!inc.length && !exc.length) return "<b>Any</b>";
+  const i = inc.length > 2 ? `${inc[0]} +${inc.length - 1}` : inc.join(", ");
+  const e = exc.length ? `<span class="neg">${inc.length ? "<i>·</i>not " : "Not "}${exc.length > 1 ? `${exc.length} genres` : exc[0]}</span>` : "";
+  return `${i ? `<b class="acc">${i}</b>` : ""}${e}`;
+}
+function total() {
+  const inc = picked(1), exc = picked(-1);
+  let n = !inc.length ? 2310 : st.match === "Any" ? inc.reduce((a, g) => a + GN[g], 0) * 0.17 : (Math.min(...inc.map((g) => GN[g])) * 0.17) / inc.length;
+  n *= exc.reduce((a, g) => a * (1 - GN[g] / 3000), 1);
+  return Math.max(1, Math.round(n));
+}
 frame({ active: "browse", body: `
   ${browseHead("Discover")}
   <div class="dbar">
     <div class="filt"><span>All</span><span class="on">Popular</span><span>Latest</span></div>
     ${fs("Source", "<b>All sources</b>")}
     ${fs("Language", "<b>English</b>")}
-    ${fs("Genres", '<b class="acc">Mystery, Fantasy</b>', "open", genres)}
-    ${fs("Tracker", "<b>Off</b>", "", "", "keep")}
-    <span class="fs"><b>More</b>${ico("caret")}</span>
+    <span class="fs gfs open"><span>Genres</span><span class="gv">${genresValue()}</span>${ico("caret")}</span>
+    ${fs("Scores", "<b>AniList, MAL</b>", "", "", "keep")}
+    <span class="fs">${ico("sliders")}<b>More</b></span>
   </div>
-  <div class="count">284 titles from 6 sources</div>
-  <div class="grid">${ITEMS.map((b, i) => `<div>${cover(b)}<div class="t">${esc(b[0])}</div><div class="m ${i === 3 ? "own" : ""}">${i === 3 ? "In library" : `${SRC[i % 6]} · Ch. ${[112, 48, 230, 64, 19, 87][i % 6]}`}</div></div>`).join("")}</div>` });
+  <div class="count"></div>
+  <div class="grid">${ITEMS.map((b, i) => `<div>${cover(b, "", tband(i))}<div class="t">${esc(b[0])}</div><div class="m ${i === 3 ? "own" : ""}">${i === 3 ? "In library" : `${SRC[i % 6]} · Ch. ${[112, 48, 230, 64, 19, 87][i % 6]}`}</div></div>`).join("")}</div>` });
+const gfs = document.querySelector(".gfs");
+function apply() {
+  gfs.classList.toggle("open", st.open);
+  gfs.querySelector(".gv").innerHTML = genresValue();
+  document.querySelector(".count").textContent = `${total().toLocaleString("en")} titles from 6 sources`;
+  showPop(gfs, ".gpop", st.open, genresPop());
+}
+gfs.addEventListener("click", (e) => {
+  const t = e.target, pop = t.closest(".gpop");
+  if (!pop) st.open = !st.open;
+  else if (t.closest("[data-g]")) { const g = t.closest("[data-g]").dataset.g, v = st.g[g] || 0; st.g[g] = v === 0 ? 1 : v === 1 ? -1 : 0; if (!st.g[g]) delete st.g[g]; }
+  else if (t.closest("[data-match]")) st.match = t.closest("[data-match]").dataset.match;
+  else if (t.closest("[data-clear]")) st.g = {};
+  else return;
+  apply();
+});
+gfs.addEventListener("input", (e) => { if (e.target.matches("[data-q]")) { st.q = e.target.value; apply(); } });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { st.open = false; apply(); } });
+document.addEventListener("pointerdown", (e) => { if (st.open && !gfs.contains(e.target)) { st.open = false; apply(); } });
+apply();
 </script>
 </body>
 </html>

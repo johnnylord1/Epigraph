@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sources</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.bhead .tabs span { cursor: pointer; }
+.kind span { cursor: pointer; }
+.sub { display: flex; align-items: center; gap: 22px; margin-top: 24px; }
+.sub .field { width: 280px; height: 32px; margin-right: auto; }
+.label { font-size: 12px; color: var(--ink-3); font-weight: 500; margin: 28px 0 4px; display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.label .btn { margin-left: auto; height: 28px; line-height: 28px; padding: 0 12px; font-size: 12px; }
+@container canvas (width < 1000px) { .sub .field { width: 200px; } .sub .link span { display: none; } }
+.ext { display: grid; grid-template-columns: 34px minmax(0, 1fr) 130px 150px 150px; align-items: center; column-gap: 14px; height: 54px; padding: 0 10px; margin: 0 -10px; border-radius: 10px; }
+.ext.hov, .ext:hover { background: var(--hover); }
+.mono { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font: 600 14px/1 var(--ui); color: oklch(0.95 0.03 var(--h)); background: oklch(0.42 0.09 var(--h)); }
+.ext .t { font-weight: 500; }
+.ext .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; }
+.ext .lang { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-2); }
+.ext .lang img.flag { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
+/* many languages: a globe, never one country's flag */
+.ext .lang svg { width: 13px; height: 13px; color: var(--ink-3); }
+.ext .ver { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ext .ver svg { width: 12px; height: 12px; }
+.ext .ver b { color: var(--accent); font-weight: 500; }
+.ext .act { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.ext .act .btn { height: 28px; line-height: 28px; padding: 0 12px; font-size: 12px; }
+.ext .act .ib { opacity: 0; }
+.ext.hov .act .ib, .ext:hover .act .ib { opacity: 1; }
+.ext.off .t, .ext.off .mono { opacity: 0.5; }
+.ext .nsfw { color: var(--rose); font-size: 11px; margin-left: 6px; font-weight: 500; }
+@container canvas (width < 900px) { .ext { grid-template-columns: 34px minmax(0, 1fr) 110px 150px; } .ext .ver { display: none; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Sources: the extensions for each content type. Its own section in the sidebar, next to Browse.
+const mono = (n, h) => `<span class="mono" style="--h:${h}">${n[0]}</span>`;
+const SRC = {
+  Comics: {
+    up: [["Asura Scans", "kr", "Korean", 200, "1.4.12", "1.4.13", "4 sources"], ["Comick", "jp", "Multi", 150, "1.4.40", "1.4.42", "38 languages"]],
+    inst: [["MangaDex", "jp", "Multi", 290, "1.4.201", "43 languages", true, 1], ["Tapas", "us", "English", 40, "1.4.9", "1 source", true], ["Manga Plus", "jp", "Multi", 330, "1.4.30", "8 languages", false], ["Bato.to", "us", "Multi", 80, "1.4.55", "60 languages", true, 0, 1]],
+    avail: [["Webtoons", "kr", "Multi", 120, "1.4.24", "12 languages"], ["Flame Comics", "us", "English", 20, "1.4.8", "1 source"], ["Mangakakalot", "us", "English", 170, "1.4.31", "1 source"], ["Comikey", "jp", "Multi", 250, "1.4.6", "5 languages"], ["Tsuki", "fr", "French", 310, "1.4.3", "1 source"]],
+    n: [14, 2, 312],
+  },
+  Books: {
+    up: [["Royal Road", "us", "English", 20, "2.1.0", "2.1.1", "Web novels"]],
+    inst: [["Project Gutenberg", "us", "Multi", 140, "1.2.4", "Public domain", true, 1], ["Standard Ebooks", "us", "English", 60, "1.0.9", "Public domain", true], ["Scribble Hub", "us", "English", 300, "1.3.2", "Web novels", false]],
+    avail: [["Wuxiaworld", "cn", "English", 10, "1.1.7", "Translated novels"], ["Archive of Our Own", "us", "Multi", 350, "1.6.0", "Fan fiction"], ["NovelUpdates", "us", "English", 200, "1.0.4", "Directory"]],
+    n: [6, 1, 48],
+  },
+};
+const st = { kind: "Comics", tab: "Installed" };
+const row = (n, c, l, h, m, nsfw) => `${mono(n, h)}<div><div class="t">${n}${nsfw ? `<span class="nsfw">18+</span>` : ""}</div><div class="m">${m}</div></div><span class="lang">${l === "Multi" ? ico("globe") : flag(c)}${l}</span>`;
+const upRow = ([n, c, l, h, a, b, m]) => `<div class="ext">${row(n, c, l, h, m)}<span class="ver">${a}${ico("arrow")}<b>${b}</b></span><span class="act"><span class="btn">Update</span></span></div>`;
+const instRow = ([n, c, l, h, v, m, on, hov, nsfw]) => `<div class="ext ${hov ? "hov" : ""} ${on ? "" : "off"}">${row(n, c, l, h, m, nsfw)}<span class="ver">${v}</span><span class="act"><span class="ib sm" title="Extension settings">${ico("settings")}</span><span class="ib sm" title="Uninstall">${ico("trash")}</span><span class="sw ${on ? "on" : ""}" style="margin-left:8px"></span></span></div>`;
+const availRow = ([n, c, l, h, v, m]) => `<div class="ext">${row(n, c, l, h, m)}<span class="ver">${v}</span><span class="act"><span class="btn">Install</span></span></div>`;
+function render() {
+  const d = SRC[st.kind];
+  const kinds = ["Comics", "Books"].map((k) => `<span class="${k === st.kind ? "on" : ""}">${k}</span>`).join("");
+  const tabs = ["Installed", "Updates", "Available"].map((t, i) => `<span class="${t === st.tab ? "on" : ""}">${t}<b>${d.n[i]}</b></span>`).join("");
+  const updates = `<div class="label"><span class="dot" style="background:var(--amber)"></span>Updates available<span class="btn primary">${ico("refresh")}Update all</span></div>${d.up.map(upRow).join("")}`;
+  const list = st.tab === "Updates" ? updates
+    : st.tab === "Available" ? `<div class="label">From your repositories</div>${d.avail.map(availRow).join("")}`
+    : `${updates}<div class="label">Installed</div>${d.inst.map(instRow).join("")}`;
+  frame({ active: "sources", body: `
+  <div class="bhead"><div class="kind" role="tablist" aria-label="Content type">${kinds}</div><div class="tabs">${tabs}</div></div>
+  <div class="sub">
+    <div class="field">${ico("search")}Search ${st.kind === "Books" ? "book" : "comic"} sources</div>
+    <span class="link">${ico("link")}<span>Repositories</span></span><span class="link">${ico("import")}<span>Install APK</span></span>
+  </div>
+  ${list}` });
+}
+render();
+document.addEventListener("click", (e) => {
+  const k = e.target.closest(".kind > span"), t = e.target.closest(".bhead .tabs > span");
+  if (k) { st.kind = k.textContent.trim(); render(); }
+  else if (t) { st.tab = t.firstChild.textContent.trim(); render(); }
+});
+</script>
+</body>
+</html>

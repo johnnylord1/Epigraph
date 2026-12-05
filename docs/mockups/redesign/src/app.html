@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Epigraph · Prototype</title>
+<style>
+:root { --bg: #0c0b11; --ink: #ecebf3; --ink-2: #a9a6b8; --ink-3: #74718a; --line: #2a2836; --accent: #b7a6ff; --panel: #15141c; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/18px Inter, system-ui, sans-serif; overflow: hidden; }
+.box { position: fixed; inset: 0; overflow: hidden; }
+iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; transition: opacity .16s ease; }
+iframe.out { opacity: 0; }
+/* prototype tools: kept out of the app's way, bottom left */
+.pt { position: fixed; right: 14px; bottom: 14px; z-index: 5; display: flex; gap: 6px; opacity: 0; transition: opacity .2s; }
+.pt:hover, .pt.show { opacity: 1; }
+.pt button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 6px; background: rgba(21, 20, 28, .92); border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; }
+.pt button:hover { color: var(--ink); border-color: #3b3850; }
+.hint { position: fixed; left: 50%; bottom: 20px; translate: -50% 0; z-index: 6; padding: 9px 14px; border-radius: 8px; background: rgba(21, 20, 28, .96); border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; white-space: nowrap; transition: opacity .4s, translate .4s; }
+.hint b { color: var(--ink); font-weight: 500; }
+.hint.gone { opacity: 0; translate: -50% 8px; pointer-events: none; }
+.map { position: fixed; inset: 0; z-index: 8; display: none; background: rgba(8, 7, 12, .72); backdrop-filter: blur(6px); }
+.map.open { display: block; }
+.map .in { position: absolute; left: 0; top: 0; bottom: 0; width: min(420px, 100vw); overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 20px 20px 28px; box-sizing: border-box; }
+.map h2 { margin: 0 0 2px; font: 500 20px/26px Newsreader, Georgia, serif; }
+.map .sub { color: var(--ink-3); font-size: 12px; margin-bottom: 14px; }
+.map .acts { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+.map .acts button { all: unset; cursor: pointer; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; }
+.map .acts button:hover { color: var(--ink); }
+.map h3 { margin: 16px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.map a { display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; margin: 0 -8px; border-radius: 6px; color: var(--ink-2); text-decoration: none; cursor: pointer; }
+.map a:hover { background: #1d1c26; color: var(--ink); }
+.map a.on { color: var(--accent); }
+.map a small { margin-left: auto; color: var(--ink-3); font-size: 11px; white-space: nowrap; }
+.map .keys { margin-top: 20px; color: var(--ink-3); font-size: 12px; line-height: 20px; }
+.map kbd { font: 11px/16px Inter, system-ui, sans-serif; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div class="box"><iframe id="f" title="Epigraph"></iframe></div>
+<div class="pt" id="pt"><button id="mapBtn" title="Screen map (F2)">Screens · F2</button></div>
+<div class="hint gone" id="hint">Click around like in the real app · <b>F2</b> screen map · <b>Alt ←</b> back</div>
+<div class="map" id="map"><div class="in" id="mapIn"></div></div>
+<script>
+const P = /*PAGES*/{};
+const MAP = [
+  ["Launch", [["boot", "Profile loading"], ["boot-lock", "PIN lock"], ["boot-error", "Profile offline"]]],
+  ["First run", [["firstrun", "Welcome"], ["firstrun-theme", "Theme"], ["firstrun-begin", "Your data"], ["firstrun-sync", "Sync path"], ["firstrun-backup", "Restore path"],
+    ["firstrun-sources", "Sources"], ["firstrun-trackers", "Trackers"], ["firstrun-discover", "Add titles"], ["firstrun-done", "Ready"]]],
+  ["Sections", [["home", "Home"], ["library", "Library · Comics"], ["library-books", "Library · Books"], ["library-rail", "Sidebar collapsed"], ["library-display", "Library · View menu"],
+    ["library-filter", "Library · Filters"], ["library-sort", "Library · Sort"], ["browse", "Browse · Search"], ["browse-search", "Browse · results"], ["browse-preview", "Browse · quick preview"],
+    ["browse-discover", "Browse · Discover"], ["sources", "Sources"], ["downloads", "Downloads"]]],
+  ["Focus", [["series", "Comic detail"], ["book", "Book detail"], ["reader", "Reader · Comics"], ["reader-options", "Reader · options open"], ["reader-text", "Reader · Novels and books"]]],
+  ["Settings", ["general", "appearance", "keybinds", "reader", "library", "categories", "content", "tracking", "sync", "storage", "performance", "security", "about", "developer"]
+    .map((s) => ["settings-" + s, s[0].toUpperCase() + s.slice(1)])],
+  ["Layers", [["palette", "Command palette"], ["palette-results", "Palette · results"], ["migrate", "Migrate source"], ["migrate-results", "Migrate · results"],
+    ["dialogs", "Dialogs"], ["dialogs-more", "More dialogs"], ["dialogs-system", "Server and restore"], ["menus-toasts", "Menus, Activity, toasts"],
+    ["reader-panels", "Reader panels · Comics"], ["reader-panels-text", "Reader panels · text"], ["taste", "Taste insights"]]],
+  ["Reference", [["states", "Empty, error, loading"], ["controls", "Controls · states"]]],
+];
+const BOARDS = /^(dialogs|menus-toasts|reader-panels|taste|states|controls|migrate)/; // sheets shown on their own: Back is the way out
+const f = document.getElementById("f");
+const store = { get(k) { try { return localStorage.getItem("epProto." + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem("epProto." + k, v); } catch {} } };
+let setupDone = store.get("setup") === "1";
+let rail = null; // null = automatic (windows under 1180px collapse), true / false = the user's toggle
+let cur = null, back = [], fwd = [], lastLib = "library";
+
+// ---------- navigation ----------
+function show(id) {
+  if (!P[id]) return;
+  cur = id;
+  if (/^library(-books)?$/.test(id)) lastLib = id;
+  if (id === "library-filter") lastLib = "library-books";
+  f.classList.add("out");
+  setTimeout(() => { f.srcdoc = page(id); }, 120);
+  drawMap();
+}
+function go(id, how = "push") {
+  if (!P[id] || id === cur) return;
+  const fromSetup = cur && /^(boot|firstrun)/.test(cur);
+  if (fromSetup && !/^(boot|firstrun)/.test(id)) { // leaving launch or setup: the app starts a fresh history
+    if (/^firstrun/.test(cur)) { setupDone = true; store.set("setup", "1"); }
+    back = []; fwd = []; show(id); return;
+  }
+  if (how === "push" && cur && !/^boot/.test(cur)) { back.push(cur); fwd = []; }
+  show(id);
+}
+function goBack() {
+  if (!back.length) { if (cur !== "home" && !/^(boot|firstrun)/.test(cur)) show("home"); return; }
+  fwd.push(cur);
+  let id = back.pop();
+  // Back on a settings page leaves Settings, not the previous settings section
+  if (/^settings-/.test(cur)) while (/^settings-/.test(id) && back.length) id = back.pop();
+  if (/^settings-/.test(cur) && /^settings-/.test(id)) id = "home";
+  show(id);
+}
+function goFwd() { if (!fwd.length) return; back.push(cur); show(fwd.pop()); }
+function relaunch(fresh) {
+  if (fresh) { setupDone = false; store.set("setup", "0"); }
+  back = []; fwd = []; cur = null; show("boot");
+}
+
+// Embedded pages talk to the host only through postMessage, so the prototype also works where the host
+// cannot reach into its frame (sandboxed viewers, attachments). kit.js's goTo() sends { epGo }; the router
+// injected into every page sends { ep: "go" | "back" | "fwd" | "rail" | "key" }.
+addEventListener("message", (e) => {
+  if (e.source !== f.contentWindow || !e.data) return;
+  const d = e.data;
+  if (d.epGo) { let id = d.epGo; if (id === "home" && /^boot/.test(cur) && !setupDone) id = "firstrun"; go(id); return; }
+  if (d.ep === "go") go(d.id, d.how);
+  else if (d.ep === "back") goBack();
+  else if (d.ep === "fwd") goFwd();
+  else if (d.ep === "reload") show(cur);
+  else if (d.ep === "rail") rail = d.on;
+  else if (d.ep === "key") keys(d.k);
+});
+
+// router(C): runs inside each embedded page. C = { id, lastLib, back, fwd, rail }.
+// RULES: [page pattern, selector, target id | "@back" | "@fwd" | "@rail" | fn(el) -> one of those, or null to let the page handle it].
+function router(C) {
+  const send = (m) => parent.postMessage(m, "*");
+  const txt = (el) => (el.textContent || "").trim();
+  const books = /^library-(books|filter)$/.test(C.id);
+  const RULES = [
+    // window chrome
+    [/./, ".navbtns .ib:not(.tog)", (el) => ([...el.parentElement.querySelectorAll(".ib:not(.tog)")].indexOf(el) ? "@fwd" : "@back")],
+    [/./, ".navbtns .ib.tog", "@rail"],
+    [/./, ".side .back", "@back"],
+    [/./, ".side .search", "palette"],
+    [/./, ".tb .tbr .ib", "menus-toasts"],
+    [/^(?!dialogs)/, ".link.bad, .btn.danger", "dialogs"],
+    [/./, ".device .gear", "settings-general"],
+    [/./, ".side .device", "settings-sync"],
+    [/./, ".side .nav.sets a", (el) => "settings-" + txt(el).toLowerCase()],
+    [/./, ".side .nav.shelf a", (el) => { el.parentElement.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a === el)); return ""; }],
+    [/./, ".side .nav a", (el) => ({ Home: "home", Library: C.lastLib, Browse: "browse", Sources: "sources", Downloads: "downloads" })[txt(el).replace(/\d+$/, "").trim()] || null],
+    // Home
+    [/^home$/, ".cont .rib .go", "reader"],
+    [/^home$/, ".cont .cover, .cont h2", "series"],
+    [/^home$/, ".h a", (el) => (txt(el) === "Queue" ? "downloads" : "library")],
+    [/^home$/, ".items > div", (el) => (/Downloads/.test(txt(el.parentElement.previousElementSibling || el)) ? "downloads" : "series")],
+    [/^home$/, ".sys .link", "sources"],
+    // Library
+    [/^library/, ".kind > span", (el) => (/^Books/.test(txt(el)) ? "library-books" : "library")],
+    [/^library/, ".grid .tile, .grid .row", () => (books ? "book" : "series")],
+    [/^library/, ".hero .rib .go", () => (books ? "reader-text" : "reader")],
+    [/^library/, ".hero .rib .det, .hero .cover", () => (books ? "book" : "series")],
+    [/^library-books$/, ".tools .btn.ghost", "dialogs-more"],
+    [/^library/, ".hero .rib .ib", "menus-toasts"],
+    [/^library/, ".also .mini", (el) => (/Page \d/.test(txt(el)) ? "book" : "series")],
+    // Browse
+    [/^browse/, ".bhead .tabs > span", (el) => ({ Search: "browse", Discover: "browse-discover" })[txt(el)] || null],
+    [/^browse(-preview)?$/, ".bhead .q", "browse-search"],
+    [/^browse-search$/, ".bhead .q .x", "browse"],
+    [/^sources$/, ".ext .ib[title='Extension settings']", "dialogs-more"],
+    [/^sources$/, ".ext", (el, e) => (e.target.closest(".act, .btn, .sw, .ib") ? null : "dialogs-more")],
+    [/^browse-(search|discover)$/, ".cover", "browse-preview"],
+    [/^browse(-preview)?$/, "[data-q=details]", "series"],
+    [/^browse(-preview)?$/, ".qp-acts .btn:not([data-q])", "reader"],
+    // Detail and reader
+    [/^series(-unread|-untitled)?$/, ".rib .go, .rows .row", "reader"],
+    [/^(series|book)$/, ".sub .link", (el) => (/Tracking/.test(txt(el)) ? "dialogs" : /Download/.test(txt(el)) ? "menus-toasts" : !txt(el) ? (C.id === "series" ? "migrate" : "menus-toasts") : null)],
+    [/^book(-unread)?$/, ".rib .go, .rows .row", "reader-text"],
+    [/^reader/, ".top > .ib:first-child", "@back"],
+    [/^reader/, ".rp-foot .link", "settings-reader"],
+    [/^reader-panels/, ".rp-ch", () => (C.id === "reader-panels-text" ? "reader-text" : "reader")],
+    [/^reader/, ".rp-hd .link", "@reload"],
+    [/^reader(-options)?$/, ".bot .link", "@reload"],
+    // Downloads
+    [/^downloads$/, ".grp", "series"],
+    [/^downloads$/, ".dl", (el, e) => (e.target.closest(".act") ? null : "reader")],
+    // Palette
+    [/^palette/, ".scrim", "@back"],
+    [/^palette/, ".acts .btn.primary", "reader"],
+    [/^palette/, ".it", (el) => (/^Search “/.test(txt(el)) ? "browse-search" : null)],
+    [/^palette/, ".foot span", (el) => (/Search sources/.test(txt(el)) ? "browse-search" : null)],
+    [/^palette/, ".acts .btn, .it", "series"],
+    // Flows and reference boards
+    [/^migrate$/, ".foot .btn.primary", "migrate-results"],
+    [/^migrate$/, ".foot .btn.ghost", "@back"],
+    [/^migrate-results$/, ".r .btn.primary", "series"],
+    [/^migrate-results$/, ".r .btn.ghost", "@back"],
+    [/^(taste|dialogs|migrate$)/, ".scrim", "@back"],
+    [/^(menus-toasts|reader-panels)/, ".mi", (el) => (/^(Title )?[Dd]etails/.test(txt(el)) ? (C.id === "reader-panels-text" ? "book" : "series") : /^Resume chapter/.test(txt(el)) ? "reader" : null)],
+    [/^states$/, ".acts .btn, .acts .link", (el) => ({ "Browse sources": "sources", "Add a repository": "sources", "Search in Discover": "browse-discover" })[txt(el)] || null],
+    // Settings
+    [/^settings-developer$/, ".btn", (el) => (/^Show idle/.test(txt(el)) ? "boot-lock" : null)],
+    [/^settings-general$/, ".set", (el) => (/^Redo setup/.test(txt(el)) ? "firstrun" : null)],
+    // First run
+    [/^firstrun/, ".skip", "library"],
+  ];
+  const app = () => document.querySelector(".app:not(.full)");
+  const applyRail = (on) => { const a = app(); if (!a || on === null) return; a.classList.toggle("rail", on);
+    const t = a.querySelector(".ib.tog"); if (t) t.title = (on ? "Expand" : "Collapse") + " sidebar (Ctrl B)"; };
+  const toggleRail = () => { const a = app(); if (!a) return; C.rail = !a.classList.contains("rail"); applyRail(C.rail); send({ ep: "rail", on: C.rail }); };
+  const act = (to) => {
+    if (to === "@back") send({ ep: "back" }); else if (to === "@reload") send({ ep: "reload" }); else if (to === "@fwd") send({ ep: "fwd" }); else if (to === "@rail") toggleRail();
+    else if (to) send({ ep: "go", id: to, how: /^settings-/.test(C.id) && /^settings-/.test(to) ? "replace" : "push" });
+  };
+  document.addEventListener("click", (e) => {
+    for (const [pg, sel, to] of RULES) {
+      if (!pg.test(C.id)) continue;
+      const el = e.target.closest && e.target.closest(sel); if (!el) continue;
+      const t = typeof to === "function" ? to(el, e) : to;
+      if (t === null || t === undefined) continue;
+      e.preventDefault(); e.stopPropagation(); act(t); return;
+    }
+  }, true);
+  // Controls a page draws but does not wire still respond: switches flip, segments and tabs select, selects open a menu,
+  // action buttons move to their done state, dialogs and menus close, outside actions say where they would go.
+  // Runs only when the page's own handlers left the clicked control's group alone.
+  const VERBS = { "Add": "Added", "Connect": "Connected", "Update": "Updated", "Install": "Installed", "Update all": "All up to date",
+    "Pause all": "Resume all", "Resume all": "Pause all", "Back up": "Backed up", "Check updates": "Up to date", "Check for updates": "Up to date",
+    "Check again": "Up to date", "Retry failed": "Retrying…", "Clear finished": "Cleared", "Clear": "Cleared", "Mark all read": "All read",
+    "New profile": "Profile created", "Pair a device": "Waiting for a device…", "In library": "Add to library", "Add to library": "In library",
+    "Login": "Signed in", "Sign in": "Signed in", "Disconnect": "Disconnected", "Unpair": "Unpaired", "Refresh metrics": "Refreshed",
+    "Try again": "Trying again…", "Retry": "Retrying…", "Find match": "Matched", "Reset all": "Defaults restored", "Reset to 100%": "At 100%" };
+  const OUTSIDE = [[/^(Open folder|Open logs|Show file|Logs|Open log|Change)$/, "Opens in File Explorer"],
+    [/^(GitHub|Open in browser|Get API key|View changelog|Changelog|What’s a repository\?|Open again)$/, "Opens in your browser"],
+    [/^(Choose file|Install APK|Import a backup)$/, "Opens a file picker"]];
+  const OPTIONS = [["English", "Português (Brasil)", "Español", "日本語"], ["5 minutes", "15 minutes", "30 minutes", "1 hour", "Never"],
+    ["Default", "Lia", "Kids"], ["Auto", "4", "5", "6", "7", "8"], ["Continue reading", "Library", "Last shelf"],
+    ["Every 6 hours", "Every 12 hours", "Daily", "Weekly", "Never"], ["All", "EPUB", "PDF", "CBZ"], ["Any", "Unread", "Reading", "Finished"],
+    ["0 px", "4 px", "8 px", "16 px"], ["Fit height", "Fit width", "Fit screen", "Original size"], ["75%", "100%", "125%", "150%"],
+    ["2", "4", "6", "8"], ["1", "2", "3", "5"], ["Never", "On Wi-Fi", "Always"], ["Never", "After reading", "After 7 days", "After 30 days"],
+    ["Every 6 hours", "Daily", "Weekly", "Off"], ["30 s", "60 s", "2 min"], ["Stable", "Nightly"], ["Newsreader", "Literata", "Source Serif"],
+    ["Original", "Data saver"], ["Safe", "Safe, suggestive", "Everything"], ["Plan to read", "Reading", "Completed", "On hold", "Dropped"],
+    ["0.8×", "1×", "1.2×", "1.5×", "2×"], ["All scanlators", "Asura Scans", "Flame Comics"], ["Comics", "Books"]];
+  const GROUP = ".set, .seg, .tabs, .filt, .kind, .acts, .sub, .foot, .tools, .layer, .dl, .opt, .c, .r";
+  const label = (el) => { const n = [...el.childNodes].find((c) => c.nodeType === 3 && c.textContent.trim()); return n || null; };
+  const fade = (el) => { el.style.transition = "opacity .2s, scale .2s"; el.style.opacity = 0; el.style.scale = 0.97; el.style.pointerEvents = "none"; };
+  let toastT;
+  const toast = (msg) => {
+    let t = document.querySelector(".ep-toast");
+    if (!t) { t = document.createElement("div"); t.className = "layer ep-toast"; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.remove("ep-on"); void t.offsetWidth; t.classList.add("ep-on");
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("ep-on"), 1800);
+  };
+  // icons are compared as the browser serializes them
+  const NORM = {};
+  const norm = (k) => { if (!(k in NORM)) { const d = document.createElement("i"); d.innerHTML = typeof ico === "function" ? ico(k) : ""; NORM[k] = d.innerHTML; } return NORM[k]; };
+  const is = (el, k) => el.innerHTML === norm(k);
+  const gone = (el) => { fade(el); setTimeout(() => el.remove(), 220); };
+  // actions individual pages draw but do not wire
+  const pageAct = (t) => {
+    const ib = t.closest(".ib");
+    // Downloads: pause / resume a row, retry it, move it to the top, remove it
+    const d = ib && ib.closest(".dl .act");
+    if (d) { const r = ib.closest(".dl"), st = r.querySelector(".st"), sz = r.querySelector(".sz"), ln = r.querySelector(".line");
+      if (is(ib, "x")) gone(r);
+      else if (is(ib, "top")) { r.parentElement.prepend(r); r.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 }); ib.remove(); }
+      else if (is(ib, "refresh")) { ib.innerHTML = ico("pause"); st.textContent = "Retrying…"; r.classList.replace("fail", "run"); }
+      else if (is(ib, "pause")) { ib.innerHTML = ico("play"); ib.title = "Resume"; sz.dataset.o = sz.textContent; sz.textContent = "Paused"; if (ln) ln.style.opacity = 0.4; }
+      else if (is(ib, "play")) { ib.innerHTML = ico("pause"); ib.title = "Pause"; sz.textContent = sz.dataset.o || ""; if (ln) ln.style.opacity = ""; }
+      return true; }
+    // Sources: uninstall removes the row
+    if (t.closest(".ext .ib[title=Uninstall]")) { const r = t.closest(".ext"); toast(r.querySelector(".t").firstChild.textContent + " uninstalled"); gone(r); return true; }
+    // first run: a repository's menu
+    if (ib && ib.closest(".fr-row.repo")) { toast("Refresh · Copy link · Remove"); return true; }
+    // Sources: Repositories and Install APK
+    const sl = t.closest(".sub .link");
+    if (sl && C.id === "sources") { toast(/APK/.test(sl.textContent) ? "Opens a file picker for an .apk" : "Repositories: Keiyoushi, Suwayomi · Add a repository link"); return true; }
+    // list rows in settings: Rename edits in place, Remove and × drop the row
+    const li = t.closest(".li"), lk = t.closest(".li .acts .link");
+    if (lk && label(lk) && /^Rename$/.test(label(lk).textContent.trim())) {
+      const n = li.querySelector(".n"), was = n.textContent; n.contentEditable = "true"; n.focus(); getSelection().selectAllChildren(n);
+      const end = (ev) => { if (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== "Escape") return;
+        if (ev.type === "keydown") { ev.preventDefault(); if (ev.key === "Escape") n.textContent = was; }
+        if (!n.textContent.trim()) n.textContent = was;
+        n.contentEditable = "false"; n.removeEventListener("keydown", end); n.removeEventListener("blur", end); };
+      n.addEventListener("keydown", end); n.addEventListener("blur", end); return true; }
+    if (li && ((lk && /^Remove$/.test(lk.textContent.trim())) || (ib && is(ib, "x")))) { gone(li); return true; }
+    // a folder button opens the folder
+    if (ib && is(ib, "folder")) { toast("Opens in File Explorer"); return true; }
+    // read-aloud bar: step sentences, close
+    if (ib && ib.closest(".tts")) { const b = ib.closest(".tts").querySelector(".st");
+      if (is(ib, "x")) fade(ib.closest(".layer"));
+      else if (b && (is(ib, "prev") || is(ib, "next"))) b.innerHTML = b.innerHTML.replace(/sentence (\d+)/, (m, n) => "sentence " + Math.max(1, +n + (is(ib, "next") ? 1 : -1)));
+      else return false;
+      return true; }
+    // a dialog's own × closes it
+    if (ib && is(ib, "x") && ib.closest(".layer")) { fade(ib.closest(".layer")); return true; }
+    // Browse rails page through their titles
+    const nv = ib && ib.closest(".nav2");
+    if (nv) { const row = nv.closest(".rail").querySelector(".row"), cols = getComputedStyle(row).gridTemplateColumns.split(" ").length;
+      const back = ib.classList.contains("l"), off = +(row.dataset.off || 0);
+      if (back && !off) return true;
+      for (let i = 0; i < cols; i++) back ? row.prepend(row.lastElementChild) : row.append(row.firstElementChild);
+      row.dataset.off = back ? off - 1 : off + 1; nv.querySelector(".l").classList.toggle("dim", !+row.dataset.off);
+      row.animate([{ opacity: 0, translate: (back ? "-" : "") + "12px 0" }, { opacity: 1, translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+      return true; }
+    // chapter tools: sort flips the list, the others toggle
+    const tl = ib && ib.closest(".tools");
+    if (tl) { if (is(ib, "sort")) { const rows = document.querySelector(".rows"); if (rows) [...rows.children].reverse().forEach((c) => rows.append(c)); }
+      ib.classList.toggle("on"); return true; }
+    // reader panel chapter sort
+    if (ib && ib.closest(".rp-hd") && is(ib, "sort")) { const l = ib.closest(".rp-panel, .layer, body").querySelector(".rp-list"); if (l) [...l.children].reverse().forEach((c) => l.append(c)); ib.classList.toggle("on"); return true; }
+    return false;
+  };
+  let menu = null;
+  const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+  const openMenu = (sel) => {
+    const n = label(sel); if (!n) return false;
+    const now = n.textContent.trim(), list = OPTIONS.find((l) => l.includes(now)); if (!list) return false;
+    menu = document.createElement("div"); menu.className = "layer ep-menu";
+    const r = sel.getBoundingClientRect();
+    menu.style.left = Math.min(r.left, innerWidth - 220) + "px"; menu.style.top = (r.bottom + 6 + list.length * 32 + 12 > innerHeight ? r.top - 6 - list.length * 32 - 12 : r.bottom + 6) + "px";
+    menu.style.minWidth = Math.max(r.width, 160) + "px";
+    const ck = typeof ico === "function" ? ico("check") : "✓";
+    menu.innerHTML = list.map((o) => `<div class="ep-mi${o === now ? " on" : ""}">${o === now ? ck : "<i></i>"}<span>${o}</span></div>`).join("");
+    menu.addEventListener("click", (e) => {
+      e.stopPropagation(); const it = e.target.closest(".ep-mi"); if (!it) return;
+      n.textContent = it.textContent + (n.textContent.endsWith(" ") ? " " : ""); closeMenu();
+    });
+    document.body.appendChild(menu); return true;
+  };
+  // the keybinds page records a new shortcut: click a row, press the keys, Escape cancels
+  let rec = null;
+  const recStart = (row) => {
+    const keys = row.querySelectorAll(".kbdk"); if (!keys.length) return false;
+    if (rec) rec.box.innerHTML = rec.html;
+    const box = keys[0].parentElement; rec = { box, html: box.innerHTML };
+    box.innerHTML = '<span class="kbdk rec">Press keys…</span>'; return true;
+  };
+  let changed = false;
+  const mo = new MutationObserver(() => { changed = true; });
+  document.addEventListener("click", (e) => {
+    if (menu && !menu.contains(e.target)) closeMenu();
+    changed = false; mo.disconnect();
+    const g = e.target.closest && (e.target.closest(GROUP) || e.target.parentElement);
+    if (g) mo.observe(g, { subtree: true, childList: true, attributes: true, characterData: true });
+  }, true);
+  addEventListener("click", (e) => {
+    const t = e.target;
+    setTimeout(() => {
+      mo.disconnect(); if (changed || !t.closest || !t.isConnected) return;
+      const pick = t.closest(".seg > span, .tabs > span, .filt > span, .kind > span");
+      if (pick) { [...pick.parentElement.children].forEach((c) => c.classList.toggle("on", c === pick)); return; }
+      const sel = t.closest(".select"); if (sel) { openMenu(sel); return; }
+      const opt = t.closest(".opt"), oc = opt && opt.querySelector(".chk, .sw"); if (oc) { oc.classList.toggle("on"); return; }
+      if (C.id === "settings-keybinds" && t.closest(".set") && recStart(t.closest(".set"))) return;
+      // a click on a setting row whose only control is a select opens it
+      const srow = !t.closest(".btn, .link, .ib, .seg, .sw") && t.closest(".set");
+      if (srow && srow.querySelectorAll(".select").length === 1 && !srow.querySelector(".sw, .seg, .btn, .link")) { openMenu(srow.querySelector(".select")); return; }
+      const sw = t.closest(".sw") || (!t.closest(".select, .btn, .link, .ib, .seg") && t.closest(".set") && t.closest(".set").querySelectorAll(".sw").length === 1 && t.closest(".set").querySelector(".sw"));
+      if (sw) { sw.classList.toggle("on"); return; }
+      const pl = t.closest(".ib.pl");
+      if (pl) { const o = pl.dataset.o || (pl.dataset.o = pl.innerHTML), on = pl.classList.toggle("on"); if (typeof ico === "function") pl.innerHTML = on ? ico(o === norm("pause") ? "play" : "pause") : o; return; }
+      if (pageAct(t)) return;
+      const b = t.closest(".btn, .link, .mi, .toast .ib, .tts .ib");
+      if (!b) return;
+      const tn = label(b), word = tn ? tn.textContent.trim() : "";
+      const out = OUTSIDE.find(([re]) => re.test(word));
+      if (out) { toast(out[1]); return; }
+      if (VERBS[word] && !b.closest(".foot")) { tn.textContent = tn.textContent.replace(word, VERBS[word]); return; }
+      if (/^(Edit|Theme editor|Inspect|Open)$/.test(word)) { toast(word + " · not in the mockups yet"); return; }
+      // a choice in a dialog, menu or toast closes it
+      const lay = b.closest(".layer"); if (lay && (b.closest(".foot") || b.matches(".mi, .toast .ib, .toast .btn"))) fade(lay);
+    }, 0);
+  });
+  // keys the app owns; everything else stays with the page
+  addEventListener("keydown", (e) => {
+    if (rec) {
+      e.preventDefault(); e.stopPropagation();
+      if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+      const AR = { ArrowRight: "→", ArrowLeft: "←", ArrowUp: "↑", ArrowDown: "↓", " ": "Space" };
+      rec.box.innerHTML = e.key === "Escape" ? rec.html : [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", AR[e.key] || (e.key.length === 1 ? e.key.toUpperCase() : e.key)]
+        .filter(Boolean).map((k) => `<span class="kbdk">${k}</span>`).join("");
+      rec = null; return;
+    }
+    const k = (e.ctrlKey ? "Ctrl+" : "") + (e.altKey ? "Alt+" : "") + (e.key.length === 1 ? e.key.toLowerCase() : e.key);
+    const setup = /^(boot|firstrun)/.test(C.id);
+    const mine = k === "F2" || k === "Alt+ArrowLeft" || k === "Alt+ArrowRight" || (!setup && (k === "Ctrl+k" || k === "Ctrl+b"
+      || (k === "Escape" && /^(palette|dialogs|menus-toasts|reader-panels|taste|states|controls|migrate)/.test(C.id))
+      || (k === "Ctrl+Enter" && /^palette/.test(C.id))
+      || (C.id === "palette" && e.key.length === 1 && !e.ctrlKey && !e.altKey)));
+    if (!mine) return;
+    e.preventDefault(); e.stopPropagation();
+    if (k === "Ctrl+b") toggleRail(); else send({ ep: "key", k });
+  }, true);
+  // the title bar's Back / Forward show this history; things that lead somewhere get a pointer
+  addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll(".navbtns .ib:not(.tog)").forEach((b, i) => b.classList.toggle("dim", !(i ? C.fwd : C.back)));
+    const st = document.createElement("style");
+    st.textContent = ".side a, .side .search, .side .back, .device, .tile, .mini, .items > div, .h a, .row, .ext, .cover, .grp, .it, .set, .tabs > span, .kind > span, .bhead .q, .select, .sw, .seg > span, .filt > span, .opt, .mi, .btn, .link, .ib { cursor: pointer; }"
+      + "@keyframes ep-pop { from { opacity: 0; translate: 0 -4px } } .layer.ep-menu { position: fixed; z-index: 60; padding: 6px; animation: ep-pop .16s ease-out; font: 400 13px/18px var(--ui); }"
+      + ".ep-mi { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 8px; border-radius: 7px; color: var(--ink-1); font-size: 13px; white-space: nowrap; cursor: pointer; }"
+      + ".ep-mi:hover { background: var(--hover); } .ep-mi svg, .ep-mi i { width: 14px; height: 14px; flex: none; color: var(--accent); }"
+      + ".layer.ep-toast { animation: none; font: 400 13px/18px var(--ui); position: fixed; z-index: 60; left: 50%; bottom: 28px; padding: 10px 16px; font-size: 13px; color: var(--ink-1); translate: -50% 8px; opacity: 0; transition: opacity .2s, translate .2s; pointer-events: none; }"
+      + ".ep-toast.ep-on { opacity: 1; translate: -50% 0; } .n[contenteditable=true] { outline: none; box-shadow: 0 1px 0 var(--accent); cursor: text; }"
+      // a page with one wrapper (Settings) rises group by group; the reader, which has no scroll column, fades in
+      + "html:not(.re) .scroll > :only-child { animation: none; } html:not(.re) .scroll > :only-child > * { animation: sc-rise .6s cubic-bezier(.2,.8,.2,1) both; }"
+      + "html:not(.re) .scroll > :only-child > :nth-child(2) { animation-delay: .05s } html:not(.re) .scroll > :only-child > :nth-child(3) { animation-delay: .1s }"
+      + "html:not(.re) .scroll > :only-child > :nth-child(4) { animation-delay: .15s } html:not(.re) .scroll > :only-child > :nth-child(n+5) { animation-delay: .2s }"
+      + (/^reader/.test(C.id) ? "@keyframes ep-fade { from { opacity: 0 } } html:not(.re) body > * { animation: ep-fade .5s ease-out both; }" : "")
+      + "@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }";
+    document.head.appendChild(st);
+    // kit.js collapses the sidebar under 1180px; the user's own toggle wins
+    const keep = () => applyRail(C.rail);
+    keep(); requestAnimationFrame(() => requestAnimationFrame(keep)); setTimeout(keep, 60);
+    addEventListener("resize", () => setTimeout(keep, 0));
+    setTimeout(() => document.documentElement.classList.add("re"), 1100);
+  });
+  // like the real app, the launch screen moves on by itself once the profile is ready (a click or key skips the wait)
+  if (C.id === "boot") setTimeout(() => dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })), 5600);
+}
+// The router goes in just before the page's closing body tag, so it runs after the page built its window.
+function page(id) {
+  const C = { id, lastLib, back: back.length > 0, fwd: fwd.length > 0, rail };
+  const html = P[id], at = html.lastIndexOf("</body>");
+  const s = "<script>(" + router + ")(" + JSON.stringify(C) + ");<" + "/script>";
+  return at < 0 ? html + s : html.slice(0, at) + s + html.slice(at);
+}
+f.addEventListener("load", () => { fit(); requestAnimationFrame(() => f.classList.remove("out")); });
+
+// ---------- keys (from the app frame, or on the host itself) ----------
+function keys(k) {
+  if (k === "F2") { toggleMap(); return; }
+  if (mapEl.classList.contains("open")) { if (k === "Escape") toggleMap(false); return; }
+  if (k === "Alt+ArrowLeft") return goBack();
+  if (k === "Alt+ArrowRight") return goFwd();
+  if (/^(boot|firstrun)/.test(cur)) return;
+  if (k === "Ctrl+k") return go(/^palette/.test(cur) ? cur : "palette");
+  if (k === "Ctrl+Enter" && /^palette/.test(cur)) return go("browse-search", "replace");
+  if (k === "Escape" && (/^palette/.test(cur) || BOARDS.test(cur))) return goBack();
+  if (cur === "palette" && k.length === 1) return go("palette-results", "replace");
+}
+addEventListener("keydown", (e) => {
+  const k = (e.ctrlKey ? "Ctrl+" : "") + (e.altKey ? "Alt+" : "") + (e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  if (["F2", "Alt+ArrowLeft", "Alt+ArrowRight", "Ctrl+k", "Ctrl+Enter", "Escape"].includes(k)) { e.preventDefault(); keys(k); }
+});
+
+// ---------- screen map ----------
+const mapEl = document.getElementById("map"), mapIn = document.getElementById("mapIn");
+function drawMap() {
+  mapIn.innerHTML = `<h2>Epigraph prototype</h2><div class="sub">Jump to any screen. The app keeps its history.</div>
+    <div class="acts"><button data-a="relaunch">Relaunch app</button><button data-a="fresh">Start over (first run)</button></div>
+    ${MAP.map(([g, items]) => `<h3>${g}</h3>${items.filter(([id]) => P[id]).map(([id, t]) => `<a data-id="${id}" class="${id === cur ? "on" : ""}">${t}<small>${id}</small></a>`).join("")}`).join("")}
+    <div class="keys"><kbd>F2</kbd> this map · <kbd>Alt</kbd> <kbd>←</kbd> <kbd>→</kbd> back / forward · <kbd>Ctrl</kbd> <kbd>K</kbd> palette · <kbd>Ctrl</kbd> <kbd>B</kbd> sidebar · <kbd>Esc</kbd> close a layer</div>`;
+}
+function toggleMap(open = !mapEl.classList.contains("open")) { mapEl.classList.toggle("open", open); if (!open) f.focus(); }
+mapEl.addEventListener("click", (e) => {
+  if (e.target === mapEl) return toggleMap(false);
+  const a = e.target.closest("a[data-id]"); if (a) { toggleMap(false); go(a.dataset.id); return; }
+  const b = e.target.closest("button[data-a]"); if (b) { toggleMap(false); relaunch(b.dataset.a === "fresh"); }
+});
+document.getElementById("mapBtn").addEventListener("click", () => toggleMap());
+
+// ---------- fit: real size in a desktop window, a scaled 1280x800 window in narrow frames ----------
+function fit() {
+  const w = innerWidth, h = innerHeight;
+  if (w < 900) { const s = w / 1280; f.style.width = "1280px"; f.style.height = "800px"; f.style.transform = `scale(${s})`; f.style.top = Math.max(0, (h - 800 * s) / 2) + "px"; }
+  else { f.style.width = w + "px"; f.style.height = h + "px"; f.style.transform = "none"; f.style.top = "0"; }
+}
+addEventListener("resize", fit); fit();
+
+// ---------- start ----------
+const hint = document.getElementById("hint");
+if (store.get("hinted") !== "1") { setTimeout(() => hint.classList.remove("gone"), 1200); setTimeout(() => hint.classList.add("gone"), 9000); store.set("hinted", "1"); }
+const start = location.hash.slice(1);
+if (P[start]) { if (!/^(boot|firstrun)/.test(start)) { setupDone = true; } show(start); } else relaunch(false);
+</script>
+</body>
+</html>

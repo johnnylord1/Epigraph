@@ -52,7 +52,7 @@ const N = [["AniList", "AL", 245, 18, 22, "live"], ["MyAnimeList", "MAL", 265, 8
 const lines = N.map(([, , , x, y, s], i) => `<path id="l${i}" class="ln ${s}" d="M50 50 Q${(50 + x) / 2 + (i % 2 ? 8 : -8)} ${(50 + y) / 2 + (i % 2 ? -8 : 8)} ${x} ${y}"/>`).join("");
 const nodes = N.map(([n, a, h, x, y, s], i) => `<div class="node ${s}" style="left:${x}%;top:${y}%;--d:${i}">${tile(a, h)}<span>${n}</span></div>`).join("");
 firstRun({
-  step: 3,
+  step: 3, sky: "trackers",
   body: `<div class="fr-copy">
       <div class="fr-eye in" style="--d:0">Trackers</div>
       <h1 class="fr-h">${fx("Connect your trackers", 0, "fx-drop")}</h1>
@@ -62,7 +62,7 @@ firstRun({
       <div class="fr-row tall in" style="--d:4">${tile("MAL", 265)}<div><div class="t">MyAnimeList</div><div class="wait">Finish signing in to MyAnimeList in the login window. You will be connected automatically.<span class="link acc">Open again</span></div></div><span class="r"><span class="busy" style="display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-3)"><span class="spin"></span>Connecting…</span></span></div>
       <div class="fr-row in" style="--d:5">${tile("KT", 20)}<div><div class="t">Kitsu</div></div><span class="r"><span class="btn">Connect</span></span></div>
       <div class="fr-row in" style="--d:6">${tile("MU", 150)}<div><div class="t">MangaUpdates</div></div><span class="r"><span class="btn">Connect</span></span></div>
-      <div class="fr-lb in" style="--d:7">Books and novels</div>
+      <div class="fr-lb in" style="--d:7">Books progress</div>
       <div class="fr-row tall in" style="--d:8">${tile("HC", 300)}<div style="flex:1"><div class="t">Hardcover</div><div class="token"><span class="field sm">${ico("lock")}Paste your API token</span><span class="btn">Connect</span></div></div><span class="r" style="margin-top:2px"><span class="link acc">Get API key</span></span></div>
     </div>
     <div class="fr-vis"><div class="net">

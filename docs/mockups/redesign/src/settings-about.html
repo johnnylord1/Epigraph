@@ -6,32 +6,25 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.rel { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; column-gap: 16px; padding: 10px 0; align-items: baseline; }
-.rel .v { font-weight: 600; } .rel .t { color: var(--ink-2); } .rel .d { font-size: 12px; color: var(--ink-3); }
-.brandrow { display: flex; align-items: center; gap: 16px; margin-top: 22px; }
-.brandrow .mk { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), var(--accent-deep)); }
-.brandrow .n { font: 600 17px/22px var(--ui); } .brandrow .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 /*KIT*/
-const rel = (v, t, d) => `<div class="rel"><span class="v">${v}</span><span class="t">${t}</span><span class="d">${d}</span></div>`;
+const rel = (v, t, d) => srow(t, `Version ${v}`, `<span class="val">${d}</span>`);
 spage("About", "", `
-${sgrp("Current build", `
-  ${srow("Version", "", `<span class="mono">2.8.0</span>`)}
-  ${srow("Channel", "", sel("Stable"))}
-  ${srow("Platform", "", `<span class="mono">Windows 11 · x64</span>`)}
-  ${srow("Build mode", "", `<span class="mono">Release</span>`)}
-  ${srow("Links", "", `<span class="link">GitHub${ico("external")}</span><span class="link">Logs</span>`)}`)}
+${sgrp("This build", `
+  ${srow("Version", "", `<span class="val">2.8.0</span>`)}
+  ${srow("Channel", "Beta builds arrive about a week before Stable", sel("Stable"))}
+  ${srow("Platform", "", `<span class="val">Windows 11 · x64</span>`)}
+  ${srow("Build mode", "", `<span class="val">Release</span>`)}`)}
 ${sgrp("Release history", `
   ${rel("2.8.0", "Redesigned Browse and the command palette", "Nov 28")}
   ${rel("2.7.3", "Sync recovers after sleep", "Nov 12")}
   ${rel("2.7.2", "Faster Library refresh on large collections", "Nov 3")}
   ${rel("2.7.0", "Novel reader read-aloud", "Oct 21")}
-  <span class="link acc" style="margin-top:8px">Changelog${ico("external")}</span>`)}`,
-{ top: `<div class="brandrow"><span class="mk"></span><div><div class="n">Epigraph 2.8.0</div><div class="m"><span class="ok">You’re on the latest version</span> · checked 2 hours ago</div></div><span class="btn" style="margin-left:auto">Check for updates</span></div>` });
+  <div class="more"><span class="link acc">Changelog${ico("external")}</span></div>`)}`);
 </script>
 </body>
 </html>
