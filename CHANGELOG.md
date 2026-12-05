@@ -4,6 +4,16 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-05
+
+### Changed
+
+- Reduced Desktop memory usage during active use and while idle/minimized with zero visual or UX changes:
+  - Tuned the bundled Suwayomi JVM (`-Xms64m`, G1 periodic concurrent GC, tighter heap free ratios, string deduplication, `-XX:TieredStopAtLevel=1`, and bounded code cache) to lower active working set and release memory back to the OS when idle.
+  - Lowered Windows WebView2 memory target (`ICoreWebView2_19::SetMemoryUsageTargetLevel`) when minimized or hidden to tray and restored normal mode when shown.
+  - Automatically shut down the idle hidden novel runtime host after 60 seconds and stopped unnecessary background download status polling when no downloads are active.
+  - Bounded long-lived frontend caches (book object/data URLs, session cache, AniList lookup cache, reconciliation caches, and inactive image cache budget) and tuned Syncd's SQLite connection pool (`idle_timeout` + `PRAGMA shrink_memory` on WAL checkpoints).
+
 ## [1.0.5] - 2026-12-03
 
 ### Fixed
