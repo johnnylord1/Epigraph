@@ -11,7 +11,9 @@
 .dev > svg { width: 18px; height: 18px; color: var(--ink-2); }
 .dev .n { font-weight: 500; } .dev .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
 .dev .acts { display: flex; gap: 16px; font-size: 12px; } .dev .acts .link { font-size: 12px; }
-.dev:not(.hov):not(:hover):not(:focus-within) .acts.hv:not(.asking) { visibility: hidden; }
+.dev:not(.hov):not(:hover):not(:focus-within):not(:has(.open)) .acts.hv:not(.asking) { visibility: hidden; }
+.dev .ib { color: var(--ink-3); cursor: pointer; } .dev .ib:hover, .dev .ib.open { background: var(--hover); color: var(--ink-1); }
+.dev.paused .n { color: var(--ink-2); }
 </style>
 </head>
 <body>
@@ -19,7 +21,7 @@
 <script>
 /*KIT*/
 const dev = (icon, n, m, acts = "", hov) => `<div class="dev ${hov ? "hov" : ""}">${ico(icon)}<div><div class="n">${n}</div><div class="m">${m}</div></div><div class="acts ${acts && !hov ? "hv" : ""}">${acts}</div></div>`;
-const forget = `<span class="link" title="Stops sending data. The device stays trusted.">Unpair</span><span class="link bad">Forget</span>`;
+const forget = DEVMORE;
 spage("Sync", "Secure sync between this desktop and your other devices.", `
 ${sgrp("Devices", `
   ${dev("drive", "This desktop", "Windows 11")}

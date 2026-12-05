@@ -1605,6 +1605,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .smenu span { display: flex; align-items: center; justify-content: space-between; gap: 18px; height: 32px; padding: 0 10px; font-size: 13px; color: var(--ink-2); white-space: nowrap; cursor: pointer; transition: color 0.12s; }
 .smenu span:hover { color: var(--ink-1); }
 .smenu span.on { color: var(--accent); font-weight: 500; }
+.smenu span.bad, .smenu span.bad:hover { color: var(--rose); }
 .smenu svg { width: 14px; height: 14px; }
 /* Inspect / Theme editor: the theme's tokens, listed under the row */
 .tokens { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 24px; padding: 4px 0 14px 18px; font-size: 12px; color: var(--ink-2); animation: sst-up 0.3s both; }
@@ -2228,11 +2229,11 @@ const settle = (b, text) => { b.innerHTML = `${ico("check")}${text}`; b.classLis
 const now = () => new Date().toTimeString().slice(0, 5);
 
 // select menu: anchored under its select, closes on a pick, a click outside, Esc or scroll
-function openMenu(anchor, opts, cur, pick) {
+function openMenu(anchor, opts, cur, pick, bad = []) {
   closeMenu();
   const win = document.querySelector(".win"), r = anchor.getBoundingClientRect(), w = win.getBoundingClientRect(), k = w.width / win.offsetWidth;
   const m = document.createElement("div"); m.className = "layer smenu"; m.setAttribute("role", "listbox");
-  m.innerHTML = opts.map((o) => `<span role="option" data-o="${esc(o)}" class="${o === cur ? "on" : ""}">${o}${o === cur ? ico("check") : ""}</span>`).join("");
+  m.innerHTML = opts.map((o) => `<span role="option" data-o="${esc(o)}" class="${o === cur ? "on" : bad.includes(o) ? "bad" : ""}">${o}${o === cur ? ico("check") : ""}</span>`).join("");
   win.append(m);
   const top = (r.bottom - w.top) / k + 6, right = (w.right - r.right) / k - 4;
   m.style.top = Math.min(top, win.offsetHeight - m.offsetHeight - 12) + "px"; m.style.right = right + "px";
@@ -2357,6 +2358,8 @@ function wireSettings() {
     const th = t.closest(".th"); if (th) { app.querySelectorAll(".th").forEach((x) => { x.classList.toggle("on", x === th); x.querySelector(".n svg")?.remove(); }); th.querySelector(".n").insertAdjacentHTML("beforeend", ico("check")); changed(th); return; }
     const sw8 = t.closest(".accents i"); if (sw8) { app.querySelectorAll(".accents i").forEach((x) => x.classList.toggle("on", x === sw8)); const h = sw8.style.getPropertyValue("--h"); app.style.setProperty("--accent", `oklch(0.80 0.105 ${h})`); app.style.setProperty("--accent-soft", `oklch(0.80 0.105 ${h} / 0.14)`); app.style.setProperty("--accent-deep", `oklch(0.62 0.13 ${h})`); changed(); return; }
     if (t.closest("[data-x]")) { const li = rowOf(t); li.classList.add("bye"); setTimeout(() => { li.remove(); changed(); }, 220); return; }
+    if (t.closest("[data-dev]")) { const row = rowOf(t), b = t.closest("[data-dev]");
+      openMenu(b, [row.classList.contains("paused") ? "Resume sync" : "Pause sync", "Forget device"], "", (v) => sAct(b, row, v, app), ["Forget device"]); return; }
     if (t.closest("[data-more]")) { const li = rowOf(t), b = t.closest("[data-more]"); openMenu(b, ["Rename", "Set as default", "Delete"], "", (v) => {
       if (v === "Rename") li.querySelector(".link")?.click();
       if (v === "Set as default") { li.closest(".grp").querySelectorAll(".m.acc").forEach((m) => m.remove()); li.querySelector(".n + .m").insertAdjacentHTML("afterend", `<span class="m acc">Default</span>`); }
@@ -2407,9 +2410,9 @@ function sAct(b, row, l, app, resetKeys) {
   if (l === "Rename") { const n = row.querySelector(".n"), keep = n.textContent; n.contentEditable = "plaintext-only"; n.classList.add("editing"); n.focus(); getSelection().selectAllChildren(n);
     const done = (ok) => { n.contentEditable = "false"; n.classList.remove("editing"); if (!ok || !n.textContent.trim()) n.textContent = keep; changed(row); };
     n.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); n.onblur = null; done(true); } if (e.key === "Escape") { n.onblur = null; done(false); } }; n.onblur = () => done(true); return; }
-  if (l === "Unpair") { const m = row.querySelector(".m"); m.innerHTML = `<span class="dot" style="background:var(--ink-3)"></span>Unpaired · trust kept, nothing syncs`; b.textContent = "Resume"; changed(row); return; }
-  if (l === "Resume") { row.querySelector(".m").innerHTML = `<span class="dot" style="background:var(--mint)"></span>Synced just now`; b.textContent = "Unpair"; changed(row); return; }
-  if (l === "Forget") return ask(row, `Forget ${lbl(row)}? It will have to pair again`, "Forget", () => { row.classList.add("bye"); setTimeout(() => { row.remove(); changed(); }, 220); });
+  if (l === "Pause sync") { row.classList.add("paused"); row.querySelector(".m").innerHTML = `<span class="dot" style="background:var(--ink-3)"></span>Paused · still trusted`; changed(row); return; }
+  if (l === "Resume sync") { row.classList.remove("paused"); row.querySelector(".m").innerHTML = `<span class="dot" style="background:var(--mint)"></span>Synced just now`; changed(row); return; }
+  if (l === "Forget device") return ask(row, `Forget ${lbl(row)}? It will have to pair again`, "Forget", () => { row.classList.add("bye"); setTimeout(() => { row.remove(); changed(); }, 220); });
   if (l === "Pair a device") return pairDlg(app);
 }
 const svcCount = (grp) => { const m = grp.querySelector(".h3 .meta"); if (m) m.textContent = `${grp.querySelectorAll(".li.svc .m .dot").length} of 5`; };
@@ -2423,6 +2426,7 @@ function qr(seed = 7) {
 }
 // pairDlg: "Pair a device" opens the code in a dialog over the page. The code renews every 60 s; Esc, Cancel or a click
 // outside closes it. In the mockup the phone answers after a few seconds and joins the device list (stay: keep waiting).
+const DEVMORE = `<span class="ib sm" data-dev role="button" tabindex="0" aria-label="Device options" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }">${ico("more")}</span>`;
 function pairDlg(app, stay) {
   if (app.querySelector(".pairdlg")) return;
   const code = () => String(100000 + Math.floor(Math.random() * 899999)).replace(/(d{3})(d{3})/, "$1 $2");
@@ -2442,7 +2446,7 @@ function pairDlg(app, stay) {
   const win = stay ? 0 : setTimeout(() => {
     d.querySelector(".pm").innerHTML = `<span class="dot" style="background:var(--mint)"></span>Pixel 7a paired`;
     setTimeout(() => { close(); const add = app.querySelector(".dev.add");
-      add?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">Pixel 7a</div><div class="m"><span class="dot" style="background:var(--mint)"></span>Paired just now</div></div><div class="acts hv"><span class="link" title="Stops sending data. The device stays trusted.">Unpair</span><span class="link bad">Forget</span></div></div>`);
+      add?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">Pixel 7a</div><div class="m"><span class="dot" style="background:var(--mint)"></span>Paired just now</div></div><div class="acts hv">${DEVMORE}</div></div>`);
       changed(); }, 900);
   }, 7000);
 }
