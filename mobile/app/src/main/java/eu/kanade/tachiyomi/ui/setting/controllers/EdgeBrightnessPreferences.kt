@@ -19,11 +19,12 @@ import yokai.util.lang.getString
 internal fun PreferenceCategory.edgeBrightnessControls(
     readerPreferences: ReaderPreferences,
     activity: android.app.Activity?,
+    progressDockedOnSelectedEdge: () -> Boolean,
 ) {
     val textContext = context
     val detailRows = mutableListOf<Preference>()
     val enabled = readerPreferences.edgeBrightnessSwipe.get()
-    val previewRow = EdgeBrightnessPreviewPreference(textContext, readerPreferences).apply {
+    val previewRow = EdgeBrightnessPreviewPreference(textContext, readerPreferences, progressDockedOnSelectedEdge).apply {
         isVisible = enabled
         key = "${readerPreferences.edgeBrightnessSwipe.key()}_preview"
     }
@@ -60,16 +61,15 @@ internal fun PreferenceCategory.edgeBrightnessControls(
             min = range.first
             max = range.last
             seekBarIncrement = step
+            showSeekBarValue = true
             val display = snap(preference.get(), range, step)
             defaultValue = display
             value = display
-            summary = "$display%"
             isVisible = enabled
             onChange { value ->
                 val raw = value as Int
                 val normalized = snap(raw, range, step)
                 preference.set(normalized)
-                summary = "$normalized%"
                 previewRow.refreshPreview()
                 if (normalized != raw) {
                     this.value = normalized
@@ -121,6 +121,7 @@ internal fun PreferenceCategory.edgeBrightnessControls(
 private class EdgeBrightnessPreviewPreference(
     context: android.content.Context,
     private val preferences: ReaderPreferences,
+    private val progressDockedOnSelectedEdge: () -> Boolean,
 ) : Preference(context) {
     private var boundPreview: epigraph.reader.EdgeBrightnessPreviewView? = null
 
@@ -132,6 +133,7 @@ private class EdgeBrightnessPreviewPreference(
     fun refreshPreview() {
         val view = boundPreview
         if (view != null && view.isAttachedToWindow) {
+            view.progressDockedOnSelectedEdgeResolver = progressDockedOnSelectedEdge
             view.refresh(preferences.edgeBrightnessConfig())
         } else {
             notifyChanged()
@@ -142,6 +144,7 @@ private class EdgeBrightnessPreviewPreference(
         super.onBindViewHolder(holder)
         val preview = holder.findViewById(eu.kanade.tachiyomi.R.id.edge_brightness_preview) as? epigraph.reader.EdgeBrightnessPreviewView
         boundPreview = preview
+        preview?.progressDockedOnSelectedEdgeResolver = progressDockedOnSelectedEdge
         preview?.refresh(preferences.edgeBrightnessConfig())
     }
 }

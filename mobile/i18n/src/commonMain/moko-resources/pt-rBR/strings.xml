@@ -226,6 +226,7 @@
     <string name="edge_brightness_center">Centro</string>
     <string name="edge_brightness_bottom">Base</string>
     <string name="edge_brightness_preview_caption">Prévia · faixa ativa e percurso</string>
+    <string name="edge_brightness_preview_progress_overlap">Barra de progresso nesta borda</string>
     <string name="edge_brightness_preview_long_travel">%1$d%% da altura da tela</string>
     <string name="use_custom_color_filter">Usar filtro de cores personalizado</string>
     <string name="color_filter_blend_mode">Modo de mistura do filtro de cores</string>

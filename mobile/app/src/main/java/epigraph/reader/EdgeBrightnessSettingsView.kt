@@ -22,14 +22,16 @@ class EdgeBrightnessSettingsView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : LinearLayout(context, attrs) {
     var onConfigChanged: (() -> Unit)? = null
+    var progressDockedOnSelectedEdge: () -> Boolean = { false }
     private var boundPreferences: ReaderPreferences? = null
     private var previewView: EdgeBrightnessPreviewView? = null
     init {
         orientation = VERTICAL
     }
 
-    fun bind(preferences: ReaderPreferences) {
+    fun bind(preferences: ReaderPreferences, progressDockedOnSelectedEdge: () -> Boolean = this.progressDockedOnSelectedEdge) {
         boundPreferences = preferences
+        this.progressDockedOnSelectedEdge = progressDockedOnSelectedEdge
         removeAllViews()
         val details = LinearLayout(context).apply { orientation = VERTICAL }
         val toggle = MaterialSwitch(context).apply {
@@ -148,13 +150,16 @@ class EdgeBrightnessSettingsView @JvmOverloads constructor(
 
     private fun refreshPreview() {
         val prefs = boundPreferences ?: return
-        previewView?.refresh(EdgeBrightnessConfig(
-            widthPercent = prefs.edgeBrightnessWidthPercent.get(),
-            heightPercent = prefs.edgeBrightnessHeightPercent.get(),
-            verticalPosition = prefs.edgeBrightnessVerticalPosition.get(),
-            rangePercent = prefs.edgeBrightnessRangePercent.get(),
-            side = prefs.edgeBrightnessSide.get(),
-        ))
+        previewView?.apply {
+            progressDockedOnSelectedEdgeResolver = this@EdgeBrightnessSettingsView.progressDockedOnSelectedEdge
+            refresh(EdgeBrightnessConfig(
+                widthPercent = prefs.edgeBrightnessWidthPercent.get(),
+                heightPercent = prefs.edgeBrightnessHeightPercent.get(),
+                verticalPosition = prefs.edgeBrightnessVerticalPosition.get(),
+                rangePercent = prefs.edgeBrightnessRangePercent.get(),
+                side = prefs.edgeBrightnessSide.get(),
+            ))
+        }
         onConfigChanged?.invoke()
     }
 

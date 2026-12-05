@@ -493,6 +493,7 @@
     <string name="edge_brightness_center">Center</string>
     <string name="edge_brightness_bottom">Bottom</string>
     <string name="edge_brightness_preview_caption">Preview · active strip and travel distance</string>
+    <string name="edge_brightness_preview_progress_overlap">Progress bar on this edge</string>
     <string name="edge_brightness_preview_long_travel">%1$d%% of screen height</string>
     <string name="grayscale">Grayscale</string>
     <string name="pref_inverted_colors">Inverted</string>

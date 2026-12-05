@@ -3210,6 +3210,14 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         val currentBook = localBook ?: return
         val colors = ReaderThemeColors.book(this, bookChromeTheme(currentBook))
         readerBinding?.applyReaderTheme(colors)
+        readerBinding?.appBar?.let { bar ->
+            val hairlineHeight = (resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            val hairline = android.graphics.drawable.ColorDrawable(ColorUtils.setAlphaComponent(colors.foreground, 36))
+            val fill = android.graphics.drawable.ColorDrawable(colors.surface)
+            val background = android.graphics.drawable.LayerDrawable(arrayOf(hairline, fill))
+            background.setLayerInset(1, 0, 0, 0, hairlineHeight)
+            bar.background = background
+        }
         // The cutout strip left by hidden system bars shows the window, so it takes the page color.
         window.decorView.setBackgroundColor(colors.background)
         // System bars are part of the reader chrome as well. Keep their surface synchronized with

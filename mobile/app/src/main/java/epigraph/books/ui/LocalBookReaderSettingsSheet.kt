@@ -415,7 +415,15 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
             }
 
             Page.FILTER -> {
-                edgeBrightnessSettings.bind(readerPreferences)
+                edgeBrightnessSettings.bind(readerPreferences) {
+                    val formatKey = if (contentType == ContentType.EPUB) "epub" else "pdf"
+                    val progressEnabled = formatKey in commonPreferences.bookVerticalSeekbarFormats().get()
+                    epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                        progressEnabled,
+                        commonPreferences.readerVerticalSeekbarDockLeft().get(),
+                        readerPreferences.edgeBrightnessSide.get(),
+                    )
+                }
                 edgeBrightnessSettings.onConfigChanged = activity::refreshEdgeBrightnessOverlay
                 colorFilterEnabled.bindToPreference(bookPreferences.colorFilterEnabled) { onChanged() }
                 val channels = intArrayOf(

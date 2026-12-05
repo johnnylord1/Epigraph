@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.R as MaterialR
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -26,6 +28,16 @@ class EdgeBrightnessPreviewView @JvmOverloads constructor(
             field = value
             invalidate()
         }
+    var progressDockedOnSelectedEdgeResolver: (() -> Boolean)? = null
+        set(value) {
+            field = value
+            refresh(config)
+        }
+
+    private var simulatedBrightness: Int? = null
+    private var dragStartY = 0f
+    private var dragStartBrightness = 0
+    private var phoneScreenBounds: EdgeBrightnessRect? = null
 
     private val density = resources.displayMetrics.density
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -38,7 +50,45 @@ class EdgeBrightnessPreviewView @JvmOverloads constructor(
 
     fun refresh(value: EdgeBrightnessConfig) {
         config = value
+        progressDockedOnSelectedEdge = progressDockedOnSelectedEdgeResolver?.invoke() ?: progressDockedOnSelectedEdge
         invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val bounds = phoneScreenBounds ?: return false
+                if (!EdgeBrightnessPreviewInteraction.isTouchInsideScreen(event.x, event.y, bounds)) return false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                dragStartY = event.y
+                dragStartBrightness = simulatedBrightness ?: 50
+                simulatedBrightness = dragStartBrightness
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (simulatedBrightness == null) return false
+                val screenHeight = phoneScreenBounds?.let { (it.bottom - it.top).roundToInt() } ?: return false
+                simulatedBrightness = EdgeBrightnessPreviewInteraction.valueAfterDrag(
+                    config,
+                    dragStartBrightness,
+                    event.y - dragStartY,
+                    screenHeight,
+                )
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+            -> {
+                if (simulatedBrightness == null) return false
+                simulatedBrightness = null
+                parent?.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+                return true
+            }
+        }
+        return simulatedBrightness != null
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -71,11 +121,30 @@ class EdgeBrightnessPreviewView @JvmOverloads constructor(
         val phoneRight = phoneLeft + phoneW
         val phoneBottom = phoneTop + phoneH
         val phoneRadius = 7f * density
+        phoneScreenBounds = EdgeBrightnessRect(phoneLeft, phoneTop, phoneRight, phoneBottom)
 
         // Phone screen background & frame
         fillPaint.color = fg
         fillPaint.alpha = 14
         canvas.drawRoundRect(phoneLeft, phoneTop, phoneRight, phoneBottom, phoneRadius, phoneRadius, fillPaint)
+        simulatedBrightness?.let { value ->
+            fillPaint.color = if (value < 0) 0xff000000.toInt() else 0xffffffff.toInt()
+            fillPaint.alpha = if (value < 0) (abs(value) * 1.5f).roundToInt().coerceIn(0, 140) else (value * 0.7f).roundToInt().coerceIn(0, 120)
+            canvas.drawRoundRect(phoneLeft, phoneTop, phoneRight, phoneBottom, phoneRadius, phoneRadius, fillPaint)
+            val badge = if (value >= 0) "+$value%" else "$value%"
+            textPaint.isFakeBoldText = true
+            textPaint.textSize = 10f * density
+            val textWidth = textPaint.measureText(badge)
+            val pillW = textWidth + 8f * density
+            val pillH = 18f * density
+            val pillLeft = (phoneLeft + phoneRight - pillW) / 2f
+            val pillTop = (phoneTop + phoneBottom - pillH) / 2f
+            fillPaint.color = 0xcc14131a.toInt()
+            canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH, 6f * density, 6f * density, fillPaint)
+            textPaint.color = 0xffffffff.toInt()
+            textPaint.alpha = 255
+            canvas.drawText(badge, pillLeft + 4f * density, pillTop + 12.5f * density, textPaint)
+        }
         strokePaint.color = fg
         strokePaint.alpha = 110
         strokePaint.strokeWidth = 1.4f * density
@@ -158,6 +227,7 @@ class EdgeBrightnessPreviewView @JvmOverloads constructor(
         val reachValue = if (range > 100) context.getString(MR.strings.edge_brightness_preview_long_travel, range) else "$range%"
         val line2 = "${context.getString(MR.strings.edge_brightness_range)}: $reachValue"
         val line3 = context.getString(MR.strings.edge_brightness_preview_caption)
+        val overlapNote = if (progressDockedOnSelectedEdge) context.getString(MR.strings.edge_brightness_preview_progress_overlap) else null
 
         textPaint.isFakeBoldText = true
         textPaint.textSize = 13f * density
@@ -175,6 +245,12 @@ class EdgeBrightnessPreviewView @JvmOverloads constructor(
         textPaint.color = fg
         textPaint.alpha = 155
         canvas.drawText(line3, textX, phoneBottom - 6f * density, textPaint)
+        overlapNote?.let {
+            textPaint.textSize = 10f * density
+            textPaint.color = fg
+            textPaint.alpha = 190
+            canvas.drawText(it, textX, phoneBottom - 21f * density, textPaint)
+        }
     }
 
     private fun resolveColor(attr: Int, fallback: Int): Int {
@@ -185,6 +261,17 @@ class EdgeBrightnessPreviewView @JvmOverloads constructor(
             fallback
         }
     }
+}
+
+/** Pure interaction math for the mini preview; it never receives or writes a reader preference. */
+object EdgeBrightnessPreviewInteraction {
+    fun progressDockedOnSelectedEdge(progressEnabled: Boolean, dockLeft: Boolean, selectedSide: Int): Boolean =
+        progressEnabled && dockLeft == (selectedSide.coerceIn(0, 1) == 0)
+
+    fun isTouchInsideScreen(x: Float, y: Float, bounds: EdgeBrightnessRect): Boolean = bounds.contains(x, y)
+
+    fun valueAfterDrag(config: EdgeBrightnessConfig, anchor: Int, dy: Float, screenHeight: Int): Int =
+        config.applyDelta(anchor, config.valueDelta(dy, screenHeight))
 }
 
 /** Pixel-accurate, non-interactive reader overlay. Its host updates the panel clipping edge. */

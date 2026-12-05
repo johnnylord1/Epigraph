@@ -66,7 +66,18 @@ class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     override fun initGeneralPreferences() {
         activity = context as? ReaderActivity ?: return
-        binding.edgeBrightnessSettings.bind(readerPreferences)
+        binding.edgeBrightnessSettings.bind(readerPreferences) {
+            val progressEnabled = if (isNovelDomain()) {
+                preferences.novelVerticalSeekbar().get()
+            } else {
+                preferences.readerVerticalSeekbarModes().get().isNotEmpty()
+            }
+            epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                progressEnabled,
+                preferences.readerVerticalSeekbarDockLeft().get(),
+                readerPreferences.edgeBrightnessSide.get(),
+            )
+        }
         binding.edgeBrightnessSettings.onConfigChanged = { activity.refreshEdgeBrightnessOverlay() }
 
         colorFilterPref().changes()

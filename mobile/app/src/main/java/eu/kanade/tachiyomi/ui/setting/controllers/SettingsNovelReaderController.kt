@@ -232,17 +232,34 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                 defaultValue = readerPreferences.novelColorFilterMode.get()
                 onChange { value -> readerPreferences.novelColorFilterMode.set(value as Int); true }
             }
-            edgeBrightnessControls(readerPreferences, activity)
+            edgeBrightnessControls(readerPreferences, activity) {
+                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                    preferences.novelVerticalSeekbar().get(),
+                    preferences.readerVerticalSeekbarDockLeft().get(),
+                    readerPreferences.edgeBrightnessSide.get(),
+                )
+            }
+            val novelCustomBrightnessValue = readerPreferences.novelCustomBrightnessValue
             switchPreference {
                 bindTo(readerPreferences.novelCustomBrightness)
                 title = context.getString(MR.strings.use_custom_brightness)
+                defaultValue = readerPreferences.novelCustomBrightness.get()
+                isChecked = readerPreferences.novelCustomBrightness.get()
+                onChange { value ->
+                    val checked = value as Boolean
+                    screen.findPreference<androidx.preference.Preference>(novelCustomBrightnessValue.key())?.isVisible = checked
+                    readerPreferences.novelCustomBrightness.set(checked)
+                    true
+                }
             }
             seekBarPreference {
-                bindTo(readerPreferences.novelCustomBrightnessValue)
-                title = context.getString(MR.strings.use_custom_brightness)
+                bindTo(novelCustomBrightnessValue)
+                title = context.getString(R.string.epigraph_reader_brightness)
                 min = -75
                 max = 100
                 showSeekBarValue = true
+                defaultValue = novelCustomBrightnessValue.get()
+                isVisible = readerPreferences.novelCustomBrightness.get()
             }
             switchPreference {
                 bindTo(readerPreferences.novelGrayscale)

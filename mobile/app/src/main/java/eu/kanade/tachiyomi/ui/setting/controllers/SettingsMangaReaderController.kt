@@ -498,19 +498,35 @@ fun SettingsLegacyController.populateMangaReaderPreferences(screen: PreferenceSc
                 entryRange = context.resources.getStringArray(R.array.color_filter_modes).indices
                 defaultValue = 0
             }
-            edgeBrightnessControls(readerPreferences, activity)
+            edgeBrightnessControls(readerPreferences, activity) {
+                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                    preferences.readerVerticalSeekbarModes().get().isNotEmpty(),
+                    preferences.readerVerticalSeekbarDockLeft().get(),
+                    readerPreferences.edgeBrightnessSide.get(),
+                )
+            }
+            val customBrightness = preferences.customBrightness()
+            val customBrightnessValue = preferences.customBrightnessValue()
             switchPreference {
-                key = Keys.customBrightness
+                bindTo(customBrightness)
                 title = context.getString(MR.strings.use_custom_brightness)
-                defaultValue = false
+                defaultValue = customBrightness.get()
+                isChecked = customBrightness.get()
+                onChange { value ->
+                    val checked = value as Boolean
+                    screen.findPreference<androidx.preference.Preference>(customBrightnessValue.key())?.isVisible = checked
+                    customBrightness.set(checked)
+                    true
+                }
             }
             seekBarPreference {
-                key = Keys.customBrightnessValue
-                title = context.getString(MR.strings.use_custom_brightness)
+                bindTo(customBrightnessValue)
+                title = context.getString(R.string.epigraph_reader_brightness)
                 min = -75
                 max = 100
                 showSeekBarValue = true
-                setDefaultValue(0)
+                defaultValue = customBrightnessValue.get()
+                isVisible = customBrightness.get()
             }
             switchPreference {
                 bindTo(preferences.grayscale())

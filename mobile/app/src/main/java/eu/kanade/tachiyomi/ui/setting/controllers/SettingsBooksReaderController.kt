@@ -196,17 +196,34 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
                 defaultValue = bookPreferences.colorFilterMode.get()
                 onChange { value -> bookPreferences.colorFilterMode.set(value as Int); true }
             }
-            edgeBrightnessControls(readerPreferences, activity)
+            edgeBrightnessControls(readerPreferences, activity) {
+                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                    preferences.bookVerticalSeekbarFormats().get().isNotEmpty(),
+                    preferences.readerVerticalSeekbarDockLeft().get(),
+                    readerPreferences.edgeBrightnessSide.get(),
+                )
+            }
+            val bookCustomBrightnessValue = bookPreferences.customBrightnessValue
             switchPreference {
                 bindTo(bookPreferences.customBrightness)
                 title = context.getString(MR.strings.use_custom_brightness)
+                defaultValue = bookPreferences.customBrightness.get()
+                isChecked = bookPreferences.customBrightness.get()
+                onChange { value ->
+                    val checked = value as Boolean
+                    screen.findPreference<androidx.preference.Preference>(bookCustomBrightnessValue.key())?.isVisible = checked
+                    bookPreferences.customBrightness.set(checked)
+                    true
+                }
             }
             seekBarPreference {
-                bindTo(bookPreferences.customBrightnessValue)
-                title = context.getString(MR.strings.use_custom_brightness)
+                bindTo(bookCustomBrightnessValue)
+                title = context.getString(R.string.epigraph_reader_brightness)
                 min = -75
                 max = 100
                 showSeekBarValue = true
+                defaultValue = bookCustomBrightnessValue.get()
+                isVisible = bookPreferences.customBrightness.get()
             }
             switchPreference {
                 bindTo(bookPreferences.grayscale)
