@@ -92,6 +92,8 @@ import epigraph.contract.ContentType
 import epigraph.contract.ReaderLocator
 import epigraph.contract.withDocumentMetrics
 import epigraph.reader.EdgeBrightnessGesture
+import epigraph.reader.EdgeBrightnessZoneOverlay
+import epigraph.reader.edgeBrightnessRectIn
 import epigraph.reader.ReaderFooterLabel
 import epigraph.reader.settings.ReaderDomain
 import epigraph.reader.settings.ReaderSettingsCapabilities
@@ -575,6 +577,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
 
     override fun resetReaderSettingsToDefaults() {
         bookReaderPreferences.resetReaderSettingsToDefaults()
+        sharedReaderPreferences.resetEdgeBrightnessSettingsToDefaults()
         applyBookReaderSettings(reloadContent = true)
         // The panel's controls were bound to the old values.
         readerSettingsPanel?.selectedTab?.let { tab ->
@@ -674,7 +677,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         super.onSaveInstanceState(outState)
     }
 
-    /** Left-edge vertical drag adjusts the book brightness (Moon+ Reader style). */
+    /** Selected-edge vertical drag adjusts the book brightness (Moon+ Reader style). */
     private val edgeBrightnessGesture by lazy {
         EdgeBrightnessGesture(
             activity = this,
@@ -691,7 +694,55 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
                 bookReaderPreferences.customBrightnessValue.set(value)
                 bookReaderPreferences.customBrightness.set(true)
             },
+            config = sharedReaderPreferences::edgeBrightnessConfig,
+            excludedBounds = {
+                val chrome = readerBinding ?: return@EdgeBrightnessGesture null
+                val left = commonReaderPreferences.readerVerticalSeekbarDockLeft().get()
+                val sameEdge = left == (sharedReaderPreferences.edgeBrightnessSide.get() == 0)
+                if (sameEdge && chrome.readerNav.root.orientation == android.widget.LinearLayout.VERTICAL) {
+                    chrome.readerNav.pageSeekbar.edgeBrightnessRectIn(window.decorView)
+                } else null
+            },
         )
+    }
+
+    private var edgeBrightnessOverlay: EdgeBrightnessZoneOverlay? = null
+    private var edgeBrightnessFilterTabSelected = false
+
+    internal fun onEdgeBrightnessSettingsPageChanged(isFilterPage: Boolean) {
+        edgeBrightnessFilterTabSelected = isFilterPage
+        refreshEdgeBrightnessOverlay()
+    }
+
+    internal fun refreshEdgeBrightnessOverlay() {
+        val enabled = readerSettingsPanel != null && edgeBrightnessFilterTabSelected && sharedReaderPreferences.edgeBrightnessSwipe.get()
+        val decor = window.decorView as? ViewGroup ?: return
+        if (!enabled) {
+            edgeBrightnessOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            edgeBrightnessOverlay = null
+            return
+        }
+        val overlay = edgeBrightnessOverlay ?: EdgeBrightnessZoneOverlay(this).also {
+            edgeBrightnessOverlay = it
+            decor.addView(it, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val panel = readerSettingsPanel ?: return
+        val panelTop = IntArray(2).also(panel::getLocationOnScreen)[1]
+        val decorTop = IntArray(2).also(decor::getLocationOnScreen)[1]
+        if (panel.height == 0 || panelTop <= decorTop) {
+            panel.post { refreshEdgeBrightnessOverlay() }
+            return
+        }
+        val chrome = readerBinding ?: return
+        val left = commonReaderPreferences.readerVerticalSeekbarDockLeft().get()
+        val sameEdge = left == (sharedReaderPreferences.edgeBrightnessSide.get() == 0)
+        val excluded = if (sameEdge && chrome.readerNav.root.orientation == android.widget.LinearLayout.VERTICAL) {
+            chrome.readerNav.pageSeekbar.edgeBrightnessRectIn(decor)
+        } else {
+            null
+        }
+        overlay.update(sharedReaderPreferences.edgeBrightnessConfig(), (panelTop - decorTop).toFloat(), excluded)
+        overlay.bringToFront()
     }
 
     /** Observe content taps before EPUB WebView/PDF surfaces consume them. */
@@ -2931,8 +2982,10 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
             contentType = localBook.contentType,
             bookPreferences = bookReaderPreferences,
             commonPreferences = commonReaderPreferences,
+            readerPreferences = sharedReaderPreferences,
             onChanged = ::applyBookReaderSettings,
             onResetDefaults = ::confirmResetReaderSettings,
+            onPageChanged = { position -> onEdgeBrightnessSettingsPageChanged(position == 3) },
         )
         readerSettingsPanel = panel
 
@@ -2977,7 +3030,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         behavior.isHideable = false
         behavior.isDraggable = true
         readerSettingsCallback = object : BottomSheetBehavior.BottomSheetCallback() {
-            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
+            override fun onSlide(bottomSheet: View, slideOffset: Float) = refreshEdgeBrightnessOverlay()
 
             override fun onStateChanged(bottomSheet: View, newState: Int) {
                 if (newState == BottomSheetBehavior.STATE_COLLAPSED ||
@@ -3016,6 +3069,8 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         readerSettingsCallback = null
 
         root?.removeView(panel)
+        edgeBrightnessFilterTabSelected = false
+        refreshEdgeBrightnessOverlay()
         root?.backgroundTintList = ColorStateList.valueOf(
             ReaderThemeColors.book(this, bookChromeTheme()).surface,
         )

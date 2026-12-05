@@ -498,11 +498,7 @@ fun SettingsLegacyController.populateMangaReaderPreferences(screen: PreferenceSc
                 entryRange = context.resources.getStringArray(R.array.color_filter_modes).indices
                 defaultValue = 0
             }
-            switchPreference {
-                bindTo(readerPreferences.edgeBrightnessSwipe)
-                title = context.getString(MR.strings.edge_brightness_swipe)
-                summary = context.getString(MR.strings.edge_brightness_swipe_summary)
-            }
+            edgeBrightnessControls(readerPreferences, activity)
             switchPreference {
                 key = Keys.customBrightness
                 title = context.getString(MR.strings.use_custom_brightness)

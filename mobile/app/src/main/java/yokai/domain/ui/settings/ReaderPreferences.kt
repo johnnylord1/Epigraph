@@ -8,7 +8,14 @@ import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import epigraph.books.reader.mirroredTo
+import epigraph.reader.EdgeBrightnessConfig
 import yokai.i18n.MR
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 private val DEFAULT_NOVEL_REGEX_RULES: String by lazy {
     val rules = listOf(
@@ -177,11 +184,48 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     // Moon+ Reader style gesture: a vertical drag on the left edge adjusts brightness.
     // Shared by the manga, novel, EPUB and PDF readers.
     val edgeBrightnessSwipe: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_brightness_edge_swipe", true)
+    val edgeBrightnessWidthPercent: Preference<Int> = boundedInt("pref_reader_brightness_edge_width_percent", 100, 50..250)
+    val edgeBrightnessHeightPercent: Preference<Int> = boundedInt("pref_reader_brightness_edge_height_percent", 88, 30..100)
+    val edgeBrightnessVerticalPosition: Preference<Int> = boundedInt("pref_reader_brightness_edge_vertical_position", 1, 0..2)
+    val edgeBrightnessRangePercent: Preference<Int> = boundedInt("pref_reader_brightness_edge_range_percent", 80, 25..150)
+    val edgeBrightnessSide: Preference<Int> = boundedInt("pref_reader_brightness_edge_side", 0, 0..1)
+
+    fun edgeBrightnessConfig() = EdgeBrightnessConfig(
+        widthPercent = edgeBrightnessWidthPercent.get(),
+        heightPercent = edgeBrightnessHeightPercent.get(),
+        verticalPosition = edgeBrightnessVerticalPosition.get(),
+        rangePercent = edgeBrightnessRangePercent.get(),
+        side = edgeBrightnessSide.get(),
+    )
+
+    fun resetEdgeBrightnessSettingsToDefaults() {
+        edgeBrightnessSwipe.set(true)
+        edgeBrightnessWidthPercent.set(100)
+        edgeBrightnessHeightPercent.set(88)
+        edgeBrightnessVerticalPosition.set(1)
+        edgeBrightnessRangePercent.set(80)
+        edgeBrightnessSide.set(0)
+    }
 
     // Custom brightness for novel reader
     val novelCustomBrightness: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_custom_brightness", false).mirroredTo(
         preferenceStore.getBoolean("aethon_book_brightness_enabled", false),
     ) { it }
+
+    private fun boundedInt(key: String, default: Int, range: IntRange): Preference<Int> {
+        val raw = preferenceStore.getInt(key, default)
+        return object : Preference<Int> {
+            override fun key() = raw.key()
+            override fun get() = raw.get().coerceIn(range)
+            override fun set(value: Int) = raw.set(value.coerceIn(range))
+            override fun isSet() = raw.isSet()
+            override fun delete() = raw.delete()
+            override fun defaultValue() = default
+            override fun changes(): Flow<Int> = raw.changes().map { it.coerceIn(range) }
+            override fun stateIn(scope: CoroutineScope): StateFlow<Int> =
+                changes().stateIn(scope, SharingStarted.Eagerly, get())
+        }
+    }
 
     // Brightness value for novel reader (-75 to 100, 0 = system)
     val novelCustomBrightnessValue: Preference<Int> = preferenceStore.getInt("pref_novel_custom_brightness_value", 0).mirroredTo(
@@ -351,6 +395,7 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
      * are added to the same PreferenceStore.
      */
     fun resetNovelReaderSettingsToDefaults() {
+        resetEdgeBrightnessSettingsToDefaults()
         novelFontSize.set(16)
         novelFontFamily.set("sans-serif")
         novelTheme.set("app")

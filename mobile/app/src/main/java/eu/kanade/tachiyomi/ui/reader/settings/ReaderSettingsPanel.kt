@@ -34,6 +34,7 @@ class ReaderSettingsPanel(
     private val titles: List<StringResource>,
     private val onOpenGlobalSettings: () -> Unit,
     private val onResetDefaults: () -> Unit,
+    private val onPageChanged: (Int) -> Unit = {},
 ) : FrameLayout(context) {
 
     private val binding = TabbedBottomSheetBinding.inflate(LayoutInflater.from(context), this, true)
@@ -84,11 +85,13 @@ class ReaderSettingsPanel(
         binding.resetDefaults.contentDescription = context.getString(R.string.epigraph_reader_reset_defaults)
         binding.resetDefaults.setOnClickListener { onResetDefaults() }
         setNestedScrollState(0)
+        onPageChanged(0)
         views.filterIsInstance<ReaderFilterView>().forEach { it.setWindowBrightness() }
         binding.tabs.addOnTabSelectedListener(
             object : TabLayout.OnTabSelectedListener {
                 override fun onTabSelected(tab: TabLayout.Tab?) {
                     val position = tab?.position ?: 0
+                    onPageChanged(position)
                     binding.pager.currentPageView = views.getOrNull(position)
                     setNestedScrollState(position)
                     views.getOrNull(position)?.let { it as? ReaderFilterView }?.setWindowBrightness()
@@ -98,6 +101,7 @@ class ReaderSettingsPanel(
 
                 override fun onTabReselected(tab: TabLayout.Tab?) {
                     val position = tab?.position ?: 0
+                    onPageChanged(position)
                     binding.pager.currentPageView = views.getOrNull(position)
                     setNestedScrollState(position)
                     views.getOrNull(position)?.let { it as? ReaderFilterView }?.setWindowBrightness()

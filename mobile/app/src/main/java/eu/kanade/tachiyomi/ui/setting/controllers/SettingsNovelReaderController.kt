@@ -232,11 +232,7 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                 defaultValue = readerPreferences.novelColorFilterMode.get()
                 onChange { value -> readerPreferences.novelColorFilterMode.set(value as Int); true }
             }
-            switchPreference {
-                bindTo(readerPreferences.edgeBrightnessSwipe)
-                title = context.getString(MR.strings.edge_brightness_swipe)
-                summary = context.getString(MR.strings.edge_brightness_swipe_summary)
-            }
+            edgeBrightnessControls(readerPreferences, activity)
             switchPreference {
                 bindTo(readerPreferences.novelCustomBrightness)
                 title = context.getString(MR.strings.use_custom_brightness)

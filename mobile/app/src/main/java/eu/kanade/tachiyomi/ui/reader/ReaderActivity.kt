@@ -84,6 +84,8 @@ import com.google.android.material.transition.platform.MaterialContainerTransfor
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
 import epigraph.reader.EdgeBrightnessGesture
+import epigraph.reader.EdgeBrightnessZoneOverlay
+import epigraph.reader.edgeBrightnessRectIn
 import epigraph.reader.ReaderFooterLabel
 import epigraph.reader.settings.ReaderDomain
 import epigraph.reader.settings.ReaderSettingsCapabilities
@@ -1050,7 +1052,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     }
 
     /**
-     * Left-edge vertical drag adjusts brightness (Moon+ Reader style). Novels write their own
+     * Selected-edge vertical drag adjusts brightness (Moon+ Reader style). Novels write their own
      * brightness prefs; manga uses the shared reader ones. The prefs observers re-apply the
      * committed value, [applyReaderBrightness] previews it while the finger moves.
      */
@@ -1077,7 +1079,48 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                     preferences.customBrightness().set(true)
                 }
             },
+            config = readerPreferences::edgeBrightnessConfig,
+            excludedBounds = {
+                val left = preferences.readerVerticalSeekbarDockLeft().get()
+                if (readerNavVertical && left == (readerPreferences.edgeBrightnessSide.get() == 0)) {
+                    binding.readerNav.pageSeekbar.edgeBrightnessRectIn(window.decorView)
+                } else null
+            },
         )
+    }
+
+    private var edgeBrightnessOverlay: EdgeBrightnessZoneOverlay? = null
+    private var edgeBrightnessFilterTabSelected = false
+
+    internal fun onEdgeBrightnessSettingsPageChanged(isFilterPage: Boolean) {
+        edgeBrightnessFilterTabSelected = isFilterPage
+        refreshEdgeBrightnessOverlay()
+    }
+
+    internal fun refreshEdgeBrightnessOverlay() {
+        val enabled = readerSettingsPanel != null && edgeBrightnessFilterTabSelected && readerPreferences.edgeBrightnessSwipe.get()
+        val decor = window.decorView as? ViewGroup ?: return
+        if (!enabled) {
+            edgeBrightnessOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            edgeBrightnessOverlay = null
+            return
+        }
+        val overlay = edgeBrightnessOverlay ?: EdgeBrightnessZoneOverlay(this).also {
+            edgeBrightnessOverlay = it
+            decor.addView(it, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val panel = readerSettingsPanel ?: return
+        val panelTopOnScreen = IntArray(2).also(panel::getLocationOnScreen)[1]
+        val decorTopOnScreen = IntArray(2).also(decor::getLocationOnScreen)[1]
+        if (panel.height == 0 || panelTopOnScreen <= decorTopOnScreen) {
+            panel.post { refreshEdgeBrightnessOverlay() }
+            return
+        }
+        val left = preferences.readerVerticalSeekbarDockLeft().get()
+        val sameEdge = readerNavVertical && left == (readerPreferences.edgeBrightnessSide.get() == 0)
+        val excluded = if (sameEdge) binding.readerNav.pageSeekbar.edgeBrightnessRectIn(decor) else null
+        overlay.update(readerPreferences.edgeBrightnessConfig(), (panelTopOnScreen - decorTopOnScreen).toFloat(), excluded)
+        overlay.bringToFront()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -1230,6 +1273,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 openGlobalReaderSettings()
             },
             onResetDefaults = ::confirmResetReaderSettings,
+            onPageChanged = { position ->
+                onEdgeBrightnessSettingsPageChanged(views.getOrNull(position) is eu.kanade.tachiyomi.ui.reader.settings.ReaderFilterView)
+            },
         )
         readerSettingsHost = host
         readerSettingsPanel = panel
@@ -1274,7 +1320,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         behavior.isHideable = false
         behavior.isDraggable = true
         readerSettingsCallback = object : BottomSheetBehavior.BottomSheetCallback() {
-            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
+            override fun onSlide(bottomSheet: View, slideOffset: Float) = refreshEdgeBrightnessOverlay()
 
             override fun onStateChanged(bottomSheet: View, newState: Int) {
                 if (newState == BottomSheetBehavior.STATE_COLLAPSED ||
@@ -1329,6 +1375,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         readerSettingsCallback = null
 
         root.removeView(panel)
+        edgeBrightnessFilterTabSelected = false
+        refreshEdgeBrightnessOverlay()
         root.backgroundTintList = ColorStateList.valueOf(currentReaderThemeColors().surface)
         root.binding.chapterRecycler.apply {
             isVisible = true

@@ -5,25 +5,35 @@ import android.util.AttributeSet
 import android.view.Window
 import android.view.WindowManager
 import androidx.annotation.ColorInt
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.preference.Preference
@@ -56,6 +66,8 @@ class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     override fun initGeneralPreferences() {
         activity = context as? ReaderActivity ?: return
+        binding.edgeBrightnessSettings.bind(readerPreferences)
+        binding.edgeBrightnessSettings.onConfigChanged = { activity.refreshEdgeBrightnessOverlay() }
 
         colorFilterPref().changes()
             .onEach { setColorFilter(it) }
@@ -150,7 +162,7 @@ class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: Attrib
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp),
                     )
-                    Slider(
+                    CompactReaderSlider(
                         value = brightnessValue,
                         onValueChange = {
                             brightnessValue = it
@@ -292,7 +304,7 @@ private fun ColorSliderRow(
             },
             modifier = Modifier.width(20.dp),
         )
-        Slider(
+        CompactReaderSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = 0f..255f,
@@ -308,4 +320,71 @@ private fun ColorSliderRow(
             modifier = Modifier.width(36.dp),
         )
     }
+}
+
+@Composable
+private fun CompactReaderSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val colors = SliderDefaults.colors()
+    val layoutDirection = LocalLayoutDirection.current
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = modifier,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                colors = colors,
+                enabled = enabled,
+                thumbSize = DpSize(16.dp, 16.dp),
+            )
+        },
+        track = { sliderState ->
+            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                val centerY = size.height / 2
+                val fraction = sliderState.coercedValueAsFraction
+                val activeEnd = if (layoutDirection == LayoutDirection.Ltr) {
+                    size.width * fraction
+                } else {
+                    size.width * (1f - fraction)
+                }
+                val activeStart = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width
+                val inactiveEnd = if (layoutDirection == LayoutDirection.Ltr) size.width else 0f
+                val strokeWidth = 4.dp.toPx()
+                val activeColor = if (enabled) {
+                    colors.activeTrackColor
+                } else {
+                    colors.disabledActiveTrackColor
+                }
+                val inactiveColor = if (enabled) {
+                    colors.inactiveTrackColor
+                } else {
+                    colors.disabledInactiveTrackColor
+                }
+                drawLine(
+                    color = activeColor,
+                    start = Offset(activeStart, centerY),
+                    end = Offset(activeEnd, centerY),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = inactiveColor,
+                    start = Offset(activeEnd, centerY),
+                    end = Offset(inactiveEnd, centerY),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+        },
+    )
 }

@@ -40,7 +40,7 @@
         <item name="android:listDivider">@drawable/line_divider</item>
         <item name="colorControlHighlight">@color/rippleColorTachiyomi</item>
         <item name="actionModeStyle">@style/Widget.Tachiyomi.ActionMode</item>
-        <item name="materialSwitchStyle">@style/Widget.Material3.CompoundButton.MaterialSwitch</item>
+        <item name="materialSwitchStyle">@style/Widget.Tachiyomi.MaterialSwitch</item>
         <item name="materialCardViewOutlinedStyle">@style/Widget.Tachiyomi.CardView.Outlined</item>
         <item name="materialCardViewFilledStyle">@style/Widget.Tachiyomi.CardView.Filled</item>
         <item name="materialCardViewElevatedStyle">@style/Widget.Tachiyomi.CardView.Elevated</item>

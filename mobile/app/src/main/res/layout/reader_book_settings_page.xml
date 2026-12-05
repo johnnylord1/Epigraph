@@ -287,6 +287,11 @@
 
             <include android:id="@+id/brightness" layout="@layout/widget_novel_slider_float" />
 
+            <epigraph.reader.EdgeBrightnessSettingsView
+                android:id="@+id/edge_brightness_settings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/grayscale"
                 android:layout_width="match_parent"

@@ -1,4 +1,11 @@
 <resources>
+    <!-- MaterialSwitch drawables read these Material Components defaults for their intrinsic size. -->
+    <dimen name="m3_comp_switch_track_width">42dp</dimen>
+    <dimen name="m3_comp_switch_track_height">24dp</dimen>
+    <dimen name="mtrl_switch_track_width">42dp</dimen>
+    <dimen name="mtrl_switch_track_height">24dp</dimen>
+    <dimen name="mtrl_switch_thumb_size">20dp</dimen>
+
     <!-- Default screen margins, per the Android Design guidelines. -->
     <dimen name="space_between_cards">4dp</dimen>
     <dimen name="rounded_radius">12dp</dimen>

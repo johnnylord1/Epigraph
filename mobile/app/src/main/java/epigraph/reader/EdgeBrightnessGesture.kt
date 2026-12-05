@@ -13,9 +13,77 @@ import androidx.core.view.WindowInsetsCompat
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** User controlled geometry for the shared manga, novel and local-book brightness gesture. */
+data class EdgeBrightnessConfig(
+    val widthPercent: Int = 100,
+    val heightPercent: Int = 88,
+    val verticalPosition: Int = 1,
+    val rangePercent: Int = 80,
+    val side: Int = 0,
+) {
+    fun geometry(width: Int, height: Int, density: Float, topInset: Int = 0, bottomInset: Int = 0): EdgeBrightnessGeometry {
+        if (width <= 0 || height <= 0) return EdgeBrightnessGeometry(0f, 0f, 0f..0f, side.coerceIn(0, 1))
+        val edge = minOf(28f * density, width * 0.08f) * widthPercent.coerceIn(50, 250) / 100f
+        val edgeWidth = minOf(edge, width * 0.25f)
+        val safeTop = topInset.coerceIn(0, height)
+        val safeBottom = (height - bottomInset.coerceIn(0, height - safeTop)).coerceAtLeast(safeTop)
+        val available = (safeBottom - safeTop).toFloat()
+        val zoneHeight = (available * heightPercent.coerceIn(30, 100) / 100f).coerceIn(0f, available)
+        val top = when (verticalPosition.coerceIn(0, 2)) {
+            0 -> safeTop.toFloat()
+            2 -> safeBottom - zoneHeight
+            else -> safeTop + (available - zoneHeight) / 2f
+        }
+        return EdgeBrightnessGeometry(edgeWidth, width.toFloat() - edgeWidth, top..(top + zoneHeight), side.coerceIn(0, 1))
+    }
+
+    fun valueDelta(dy: Float, windowHeight: Int): Float =
+        if (windowHeight <= 0) 0f else -dy / travelSpanPx(windowHeight) * (MAX_VALUE - MIN_VALUE)
+
+    /** Pixel distance that sweeps the full brightness range; shared by gesture and previews. */
+    fun travelSpanPx(windowHeight: Int): Float =
+        windowHeight.coerceAtLeast(0) * rangePercent.coerceIn(25, 150) / 100f
+
+    fun applyDelta(anchor: Int, delta: Float): Int {
+        var value = (anchor + delta).roundToInt().coerceIn(MIN_VALUE, MAX_VALUE)
+        if (value == 0) value = if (delta >= 0f) 1 else -1
+        return value
+    }
+
+    companion object {
+        const val MIN_VALUE = -75
+        const val MAX_VALUE = 100
+    }
+}
+
+data class EdgeBrightnessRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    fun contains(x: Float, y: Float) = x >= left && x <= right && y >= top && y <= bottom
+}
+
+fun View.edgeBrightnessRectIn(root: View): EdgeBrightnessRect? {
+    if (width <= 0 || height <= 0) return null
+    val viewLocation = IntArray(2).also(::getLocationOnScreen)
+    val rootLocation = IntArray(2).also(root::getLocationOnScreen)
+    val left = (viewLocation[0] - rootLocation[0]).toFloat()
+    val top = (viewLocation[1] - rootLocation[1]).toFloat()
+    return EdgeBrightnessRect(left, top, left + width, top + height)
+}
+
+data class EdgeBrightnessGeometry(
+    val left: Float,
+    val right: Float,
+    val verticalRange: ClosedFloatingPointRange<Float>,
+    val side: Int,
+) {
+    fun contains(x: Float, y: Float, excluded: EdgeBrightnessRect? = null): Boolean {
+        val onEdge = if (side == 0) x <= left else x >= right
+        return onEdge && y in verticalRange && excluded?.contains(x, y) != true
+    }
+}
+
 /**
- * Moon+ Reader style brightness control: a vertical drag that starts on the left edge of the
- * screen raises (up) or lowers (down) the reader brightness.
+ * Moon+ Reader style brightness control: a vertical drag that starts on the selected screen edge
+ * raises (up) or lowers (down) the reader brightness.
  *
  * Values use the readers' shared brightness scale, -75..100 (negative values dim below the
  * panel minimum with a black overlay; 0 means "system brightness" and is skipped while
@@ -35,6 +103,8 @@ class EdgeBrightnessGesture(
     private val currentValue: () -> Int?,
     private val preview: (Int) -> Unit,
     private val commit: (Int) -> Unit,
+    private val config: () -> EdgeBrightnessConfig = { EdgeBrightnessConfig() },
+    private val excludedBounds: () -> EdgeBrightnessRect? = { null },
 ) {
     private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
@@ -47,6 +117,7 @@ class EdgeBrightnessGesture(
     private var anchorY = 0f
     private var anchorValue = 0
     private var lastValue = 0
+    private var downConfig = EdgeBrightnessConfig()
     private var indicator: BrightnessLevelView? = null
     private val hideIndicator = Runnable { indicator?.visibility = View.GONE }
 
@@ -59,7 +130,9 @@ class EdgeBrightnessGesture(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragging = false
-                tracking = startsInEdgeZone(event) && isEnabled()
+                downConfig = config().clamped()
+                val geometry = edgeGeometry()
+                tracking = geometry?.contains(event.x, event.y, excludedBounds()) == true && isEnabled()
                 if (tracking) {
                     downX = event.x
                     downY = event.y
@@ -118,24 +191,21 @@ class EdgeBrightnessGesture(
         return dragging
     }
 
-    private fun startsInEdgeZone(event: MotionEvent): Boolean {
+    private fun edgeGeometry(): EdgeBrightnessGeometry? {
         val root = activity.window.decorView
         val width = root.width
         val height = root.height
-        if (width <= 0 || height <= 0) return false
-        val edgeWidth = minOf(EDGE_WIDTH_DP * root.resources.displayMetrics.density, width * MAX_EDGE_FRACTION)
-        // Leave the status bar / notification shade and the gesture bar alone.
-        return event.x <= edgeWidth &&
-            event.y >= height * VERTICAL_EXCLUSION_FRACTION &&
-            event.y <= height * (1f - VERTICAL_EXCLUSION_FRACTION)
+        if (width <= 0 || height <= 0) return null
+        val bars = ViewCompat.getRootWindowInsets(root)?.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+        )
+        return downConfig.geometry(width, height, root.resources.displayMetrics.density, bars?.top ?: 0, bars?.bottom ?: 0)
     }
 
     private fun update(y: Float) {
         val height = activity.window.decorView.height.takeIf { it > 0 } ?: return
-        val delta = (anchorY - y) / (height * FULL_RANGE_HEIGHT_FRACTION) * (MAX_VALUE - MIN_VALUE)
-        var value = (anchorValue + delta).roundToInt().coerceIn(MIN_VALUE, MAX_VALUE)
-        // 0 would hand control back to the system brightness mid-drag and make the screen jump.
-        if (value == 0) value = if (delta >= 0f) 1 else -1
+        val delta = downConfig.valueDelta(y - anchorY, height)
+        val value = downConfig.applyDelta(anchorValue, delta)
         if (value == lastValue) return
         lastValue = value
         preview(value)
@@ -189,15 +259,16 @@ class EdgeBrightnessGesture(
         const val MIN_VALUE = -75
         const val MAX_VALUE = 100
 
-        /** Width of the touch strip along the left edge; capped on narrow windows. */
-        private const val EDGE_WIDTH_DP = 28f
-        private const val MAX_EDGE_FRACTION = 0.08f
-        private const val VERTICAL_EXCLUSION_FRACTION = 0.06f
         private const val DIRECTION_RATIO = 1.5f
-
-        /** Dragging this share of the screen height sweeps the whole -75..100 range. */
-        private const val FULL_RANGE_HEIGHT_FRACTION = 0.8f
         private const val INDICATOR_LINGER_MS = 700L
         private const val INDICATOR_BOTTOM_MARGIN_DP = 30f
     }
 }
+
+private fun EdgeBrightnessConfig.clamped() = copy(
+    widthPercent = widthPercent.coerceIn(50, 250),
+    heightPercent = heightPercent.coerceIn(30, 100),
+    verticalPosition = verticalPosition.coerceIn(0, 2),
+    rangePercent = rangePercent.coerceIn(25, 150),
+    side = side.coerceIn(0, 1),
+)

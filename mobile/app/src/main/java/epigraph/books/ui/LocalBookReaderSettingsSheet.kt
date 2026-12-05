@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import yokai.i18n.MR
 import yokai.util.lang.getString
+import yokai.domain.ui.settings.ReaderPreferences
 
 /**
  * EPUB/PDF settings use the same Epigraph contract as the manga and novel sheets:
@@ -49,6 +50,7 @@ class LocalBookReaderSettingsSheet(
     private val contentType: ContentType,
     private val bookPreferences: BookReaderPreferences,
     private val commonPreferences: PreferencesHelper,
+    private val readerPreferences: ReaderPreferences,
     private val onChanged: () -> Unit,
 ) : TabbedBottomSheetDialog(activity) {
     private val content = LocalBookReaderSettingsContent(
@@ -56,6 +58,7 @@ class LocalBookReaderSettingsSheet(
         contentType = contentType,
         bookPreferences = bookPreferences,
         commonPreferences = commonPreferences,
+        readerPreferences = readerPreferences,
         onChanged = onChanged,
     )
 
@@ -100,8 +103,10 @@ class LocalBookReaderSettingsPanel(
     contentType: ContentType,
     bookPreferences: BookReaderPreferences,
     commonPreferences: PreferencesHelper,
+    readerPreferences: ReaderPreferences,
     onChanged: () -> Unit,
     onResetDefaults: () -> Unit,
+    private val onPageChanged: (Int) -> Unit = {},
 ) : FrameLayout(context) {
 
     private val binding = TabbedBottomSheetBinding.inflate(LayoutInflater.from(context), this, true)
@@ -110,6 +115,7 @@ class LocalBookReaderSettingsPanel(
         contentType = contentType,
         bookPreferences = bookPreferences,
         commonPreferences = commonPreferences,
+        readerPreferences = readerPreferences,
         onChanged = onChanged,
     )
 
@@ -158,10 +164,12 @@ class LocalBookReaderSettingsPanel(
         binding.resetDefaults.contentDescription = context.getString(R.string.epigraph_reader_reset_defaults)
         binding.resetDefaults.setOnClickListener { onResetDefaults() }
         setNestedScrollState(0)
+        onPageChanged(0)
         binding.tabs.addOnTabSelectedListener(
             object : TabLayout.OnTabSelectedListener {
                 override fun onTabSelected(tab: TabLayout.Tab?) {
                     val position = tab?.position ?: 0
+                    onPageChanged(position)
                     binding.pager.currentPageView = content.views.getOrNull(position)
                     setNestedScrollState(position)
                 }
@@ -170,6 +178,7 @@ class LocalBookReaderSettingsPanel(
 
                 override fun onTabReselected(tab: TabLayout.Tab?) {
                     val position = tab?.position ?: 0
+                    onPageChanged(position)
                     binding.pager.currentPageView = content.views.getOrNull(position)
                     setNestedScrollState(position)
                 }
@@ -185,6 +194,7 @@ class LocalBookReaderSettingsPanel(
             binding.pager.setCurrentItem(position, false)
             binding.pager.currentPageView = content.views.getOrNull(position)
             setNestedScrollState(position)
+            onPageChanged(position)
         }
 
     private fun setNestedScrollState(position: Int) {
@@ -204,6 +214,7 @@ private class LocalBookReaderSettingsContent(
     contentType: ContentType,
     bookPreferences: BookReaderPreferences,
     commonPreferences: PreferencesHelper,
+    private val readerPreferences: ReaderPreferences,
     onChanged: () -> Unit,
 ) {
     val views: List<View>
@@ -228,6 +239,7 @@ private class LocalBookReaderSettingsContent(
             activity = activity,
             bookPreferences = bookPreferences,
             commonPreferences = commonPreferences,
+            readerPreferences = readerPreferences,
             onChanged = onChanged,
         )
         formatView.bind(
@@ -240,6 +252,7 @@ private class LocalBookReaderSettingsContent(
             activity = activity,
             bookPreferences = bookPreferences,
             commonPreferences = commonPreferences,
+            readerPreferences = readerPreferences,
             onChanged = onChanged,
         )
         navigationView.bind(
@@ -248,6 +261,7 @@ private class LocalBookReaderSettingsContent(
             activity = activity,
             bookPreferences = bookPreferences,
             commonPreferences = commonPreferences,
+            readerPreferences = readerPreferences,
             onChanged = onChanged,
         )
         filterView.bind(
@@ -256,6 +270,7 @@ private class LocalBookReaderSettingsContent(
             activity = activity,
             bookPreferences = bookPreferences,
             commonPreferences = commonPreferences,
+            readerPreferences = readerPreferences,
             onChanged = onChanged,
         )
         ttsView.bind(
@@ -264,6 +279,7 @@ private class LocalBookReaderSettingsContent(
             activity = activity,
             bookPreferences = bookPreferences,
             commonPreferences = commonPreferences,
+            readerPreferences = readerPreferences,
             onChanged = onChanged,
         )
 
@@ -308,6 +324,7 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
         activity: LocalBookReaderActivity,
         bookPreferences: BookReaderPreferences,
         commonPreferences: PreferencesHelper,
+        readerPreferences: ReaderPreferences,
         onChanged: () -> Unit,
     ) = with(binding) {
         generalGroup.isVisible = page == Page.GENERAL
@@ -398,6 +415,8 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
             }
 
             Page.FILTER -> {
+                edgeBrightnessSettings.bind(readerPreferences)
+                edgeBrightnessSettings.onConfigChanged = activity::refreshEdgeBrightnessOverlay
                 colorFilterEnabled.bindToPreference(bookPreferences.colorFilterEnabled) { onChanged() }
                 val channels = intArrayOf(
                     Color.alpha(bookPreferences.colorFilterValue.get()),
@@ -606,7 +625,12 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
         slider.valueFrom = from
         slider.valueTo = to
         slider.stepSize = step
-        slider.value = initial.coerceIn(from, to)
+        val clamped = initial.coerceIn(from, to)
+        slider.value = if (step > 0f) {
+            (from + ((clamped - from) / step).roundToInt() * step).coerceIn(from, to)
+        } else {
+            clamped
+        }
         fun render(value: Float) {
             this.value.text = valueLabel?.invoke(value) ?: if (suffix == "%") {
                 "${value.roundToInt()}$suffix"
