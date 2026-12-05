@@ -127,7 +127,7 @@ on its own, with the geometry paths.
 | First run · Sources | `firstrun-sources.html` | `onboarding/SetupWizard (sources)` | Awaiting feedback |
 | First run · Trackers | `firstrun-trackers.html` | `onboarding/SetupWizard (trackers)` | Awaiting feedback |
 | First run · Library (add titles) | `firstrun-discover.html` | `onboarding/SetupWizard (discover)` | Awaiting feedback |
-| First run · Sync | `firstrun-sync.html` | `onboarding/SetupWizard (sync), pairing` | Awaiting feedback |
+| First run · Sync | `firstrun-sync.html` | `onboarding/SetupWizard (sync), pairing` | Awaiting feedback. Aligned with the Android pairing (2026-12-05): QR + six-digit PIN, then the four-digit verification code with Deny / Pair |
 | First run · Restore backups | `firstrun-backup.html` | `onboarding/SetupWizard (backup)` | Awaiting feedback |
 | First run · Ready | `firstrun-done.html` | `onboarding/SetupWizard (done)` | Awaiting feedback |
 | Launch · opening a profile | `boot.html` | `App.svelte` boot / profile loading | Awaiting feedback |
