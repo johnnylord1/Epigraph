@@ -1536,6 +1536,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .sets-page .btn.primary { background: none; color: var(--accent); font-weight: 600; }
 .sets-page .btn.danger { background: none; color: var(--rose); }
 .sets-page .btn.ghost { color: var(--ink-2); }
+.sets-page .dlg .foot .btn.ghost:last-child { margin-right: 0; }
 .sy-d svg { width: 24px; height: 24px; padding: 0; background: none; color: var(--ink-2); }
 .sy-d { gap: 10px; }
 .sets-page .val { padding: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -1624,14 +1625,17 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .scrim.pscrim { animation: fade-in 0.2s both; }
 .scrim.pscrim.out, .pairdlg.out { animation: fade-in 0.18s reverse both; }
 .pairdlg { text-align: center; animation: fade-in 0.22s both; }
-.pairdlg.lit::before { left: 50%; top: -70px; margin-left: -130px; }
+.layer.dlg.pairdlg { background: var(--win-hair), var(--win-fill); }
+.pairdlg .vc { font: 600 40px/48px var(--ui); letter-spacing: 0.3em; padding-left: 0.3em; font-variant-numeric: tabular-nums; margin-top: 30px; }
+.pairdlg[data-v="ok"] .foot { justify-content: center; gap: 10px; }
+.pairdlg[data-v="ok"] .foot .btn { margin: 0; min-width: 112px; justify-content: center; }
+.pairdlg[data-v="ok"] .pn { margin-bottom: 6px; }
 .pairdlg .lede { max-width: 38ch; margin-left: auto; margin-right: auto; }
 .pqr { display: block; width: 156px; height: 156px; margin: 26px auto 0; fill: var(--ink-1); transition: opacity 0.25s; }
 .pairdlg .pc { font: 600 28px/34px var(--ui); letter-spacing: 0.16em; font-variant-numeric: tabular-nums; margin-top: 22px; padding-left: 0.16em; }
 .pairdlg .pn { font-size: 12.5px; color: var(--ink-3); margin-top: 4px; }
 .pairdlg .pn b { font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .pairdlg .foot { justify-content: space-between; margin-top: 28px; }
-.pairdlg .foot .btn.ghost:last-child { margin-right: -6px; }
 .pairdlg .foot .pm { display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
 .pairdlg .foot .pm .dot { margin-right: 8px; }
 /* Sync page: "Pair a device" closes the device list as one more quiet line */
@@ -1639,6 +1643,46 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .dev.add > svg { color: var(--accent); width: 16px; height: 16px; justify-self: center; stroke-width: 2.2; }
 .dev.add .link { grid-column: 2 / -1; justify-self: start; color: var(--accent); }
 .dev.new { animation: sst-up 0.35s both; }
+/* Sync details: the sidebar's compact window (Home) and the full one behind a device's Details */
+.sdet .hd { display: flex; align-items: center; gap: 14px; }
+.sdet .hd > svg { width: 22px; height: 22px; color: var(--ink-2); flex: none; }
+.sdet .hd .m { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.sdet .now { display: flex; align-items: baseline; margin-top: 24px; font-weight: 500; font-size: 14px; }
+.sdet .now b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sdet .now .r { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sdet .now + .line { margin-top: 9px; }
+.sdet .cats { margin-top: 14px; }
+.sdet .c { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: 54px; font-size: 14px; }
+.sdet .c .st { display: grid; place-items: center; }
+.sdet .c .st svg { width: 15px; height: 15px; }
+.sdet .c .st.ok { color: var(--mint); }
+.sdet .c .st.wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); opacity: 0.6; }
+.sdet .c .st.off i { width: 9px; height: 1.5px; border-radius: 1px; background: var(--ink-3); opacity: 0.7; }
+.sdet .c .n { font-weight: 500; }
+.sdet .c .d { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 1px; }
+.sdet .c .d:empty { display: none; }
+.sdet .c .v { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sdet .c.wait .n { color: var(--ink-2); } .sdet .c.wait .v, .sdet .c.off .v { color: var(--ink-3); } .sdet .c.off .n { color: var(--ink-3); font-weight: 400; }
+.sdet .ring { width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--track) 0); -webkit-mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); }
+.sdet .lb { font-size: 13px; color: var(--ink-3); font-weight: 500; margin-top: 24px; margin-bottom: 4px; }
+.sdet .ev { display: flex; align-items: center; gap: 12px; height: 36px; font-size: 14px; color: var(--ink-2); }
+.sdet .ev svg { width: 14px; height: 14px; color: var(--ink-3); flex: none; }
+.sdet .ev b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdet .ev span { white-space: nowrap; }
+.sdet .ev .w { margin-left: auto; font-size: 13px; color: var(--ink-3); }
+.sdet .foot .link { font-size: 14px; margin-right: 10px; }
+/* the full window: the compact one on the left, the pairing, connection and history on the right */
+.devdlg { width: 880px; padding: 30px 36px 26px; animation: fade-in 0.22s both; }
+.devdlg.out { animation: fade-in 0.18s reverse both; }
+.devdlg .cols { display: grid; grid-template-columns: minmax(0, 1fr) 270px; column-gap: 56px; }
+.devdlg .fx .lb:first-child { margin-top: 24px; }
+.devdlg .kv { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 30px; font-size: 13px; }
+.devdlg .kv > span:first-child { color: var(--ink-3); }
+.devdlg .kv b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.devdlg .kv .num { letter-spacing: 0.14em; }
+.devdlg .kv .fp { font-weight: 400; color: var(--ink-2); letter-spacing: 0.02em; }
+.devdlg .foot .link.bad { margin-right: auto; }
+.devdlg .foot .sask { margin-right: auto; }
 
 /* the finder in the settings sidebar: results replace the page list while you type */
 .side .search.find { gap: 10px; cursor: text; }
@@ -2369,10 +2413,11 @@ function sAct(b, row, l, app, resetKeys) {
   if (l === "Rename") { const n = row.querySelector(".n"), keep = n.textContent; n.contentEditable = "plaintext-only"; n.classList.add("editing"); n.focus(); getSelection().selectAllChildren(n);
     const done = (ok) => { n.contentEditable = "false"; n.classList.remove("editing"); if (!ok || !n.textContent.trim()) n.textContent = keep; changed(row); };
     n.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); n.onblur = null; done(true); } if (e.key === "Escape") { n.onblur = null; done(false); } }; n.onblur = () => done(true); return; }
-  if (l === "Pause sync") { row.classList.add("paused"); row.querySelector(".m").innerHTML = `<span class="dot" style="background:var(--ink-3)"></span>Paused · still trusted`; changed(row); return; }
-  if (l === "Resume sync") { row.classList.remove("paused"); row.querySelector(".m").innerHTML = `<span class="dot" style="background:var(--mint)"></span>Synced just now`; changed(row); return; }
+  if (l === "Pause sync") { row.classList.add("paused"); (row.querySelector(".st") || row.querySelector(".m")).innerHTML = `<span class="dot" style="background:var(--ink-3)"></span>Paused · still trusted`; changed(row); return; }
+  if (l === "Resume sync") { row.classList.remove("paused"); (row.querySelector(".st") || row.querySelector(".m")).innerHTML = `<span class="dot" style="background:var(--mint)"></span>Synced just now`; changed(row); return; }
   if (l === "Forget device") return ask(row, `Forget ${lbl(row)}? It will have to pair again`, "Forget", () => { row.classList.add("bye"); setTimeout(() => { row.remove(); changed(); }, 220); });
   if (l === "Pair a device") return pairDlg(app);
+  if (l === "Details" && row?.classList.contains("dev")) return devDlg(app, row);
 }
 const svcCount = (grp) => { const m = grp.querySelector(".h3 .meta"); if (m) m.textContent = `${grp.querySelectorAll(".li.svc .m .dot").length} of 5`; };
 // a stand-in pairing code: a seeded grid with the three finder corners
@@ -2386,28 +2431,91 @@ function qr(seed = 7) {
 // pairDlg: "Pair a device" opens the code in a dialog over the page. The code renews every 60 s; Esc, Cancel or a click
 // outside closes it. In the mockup the phone answers after a few seconds and joins the device list (stay: keep waiting).
 const DEVMORE = `<span class="ib sm" data-dev role="button" tabindex="0" aria-label="Device options" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.click(); }">${ico("more")}</span>`;
-function pairDlg(app, stay) {
+// a paired device's right side: its state, Details, and a quiet menu for pausing or forgetting it
+const devActs = (st) => `<span class="st">${st}</span><span class="link">Details</span>${DEVMORE}`;
+const dotc = (c) => `<span class="dot" style="background:var(--${c})"></span>`;
+// Pair a device: the desktop shows a QR and a six-digit PIN; when the phone claims it, both show a four-digit
+// verification code and the desktop approves. mode "pair" stays on the code, "approve" opens on the approval.
+function pairDlg(app, mode) {
   if (app.querySelector(".pairdlg")) return;
-  const code = () => String(100000 + Math.floor(Math.random() * 899999)).replace(/(d{3})(d{3})/, "$1 $2");
-  app.insertAdjacentHTML("beforeend", `<div class="scrim pscrim"></div><div class="layer dlg s lit mid pairdlg" role="dialog" aria-label="Pair a device">
-    <h2>Pair a device</h2>
-    <p class="lede">On the other device, open Epigraph › Settings › Sync › Pair with desktop, then scan this code.</p>
-    ${qr()}<div class="pc">482 913</div><div class="pn">Or type the code · a new one in <b data-cd>1:00</b></div>
-    <div class="foot"><span class="pm"><span class="spin"></span>Waiting for the other device…</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div></div>`);
-  const d = app.querySelector(".pairdlg"), sc = app.querySelector(".pscrim"), cd = d.querySelector("[data-cd]");
-  let left = 60, seed = 7;
-  const tick = setInterval(() => { left--; if (left < 0) { left = 60; seed += 13; d.querySelector(".pqr").outerHTML = qr(seed); d.querySelector(".pc").textContent = code(); }
-    cd.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; }, 1000);
+  const code = () => String(100000 + Math.floor(Math.random() * 900000)).replace(/(\d{3})(\d{3})/, "$1 $2");
+  const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  app.insertAdjacentHTML("beforeend", `<div class="scrim pscrim"></div><div class="layer dlg s mid pairdlg" role="dialog" aria-label="Pair a device"></div>`);
+  const d = app.querySelector(".pairdlg"), sc = app.querySelector(".pscrim");
+  let left = 60, seed = 7, pin = "482 913", win = 0;
+  const scan = (note) => { d.dataset.v = "scan"; d.innerHTML = `<h2>Pair a device</h2>
+    <p class="lede">On your phone, open Settings › Epigraph Core › Scan desktop QR code.</p>
+    ${qr(seed)}<div class="pc">${pin}</div><div class="pn">Or tap Pair with PIN and type this code · new in <b data-cd>${fmt(left)}</b></div>
+    <div class="foot"><span class="pm">${note || '<span class="spin"></span>Waiting for your phone…'}</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div>`;
+    clearTimeout(win); if (!mode) win = setTimeout(approve, 6000); };
+  const approve = () => { d.dataset.v = "ok"; d.innerHTML = `<h2>Pixel 7a wants to pair</h2>
+    <p class="lede">Check that your phone shows the same code.</p>
+    <div class="vc">4072</div><div class="pn">Android 14 · on your local network</div>
+    <div class="foot"><span class="btn ghost" data-deny>Deny</span><span class="btn primary" data-ok>Pair</span></div>`; };
+  const tick = setInterval(() => { if (d.dataset.v !== "scan") return; left--;
+    if (left < 0) { left = 60; seed += 13; pin = code(); d.querySelector(".pqr").outerHTML = qr(seed); d.querySelector(".pc").textContent = pin; }
+    d.querySelector("[data-cd]").textContent = fmt(left); }, 1000);
   const close = () => { clearInterval(tick); clearTimeout(win); removeEventListener("keydown", esc); d.classList.add("out"); sc.classList.add("out"); setTimeout(() => { d.remove(); sc.remove(); }, 180); };
   const esc = (e) => { if (e.key === "Escape") close(); };
   addEventListener("keydown", esc);
-  sc.onclick = close; d.onclick = (e) => { e.stopPropagation(); if (e.target.closest("[data-close]")) close(); };
-  const win = stay ? 0 : setTimeout(() => {
-    d.querySelector(".pm").innerHTML = `<span class="dot" style="background:var(--mint)"></span>Pixel 7a paired`;
-    setTimeout(() => { close(); const add = app.querySelector(".dev.add");
-      add?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">Pixel 7a</div><div class="m"><span class="dot" style="background:var(--mint)"></span>Paired just now</div></div><div class="acts hv">${DEVMORE}</div></div>`);
-      changed(); }, 900);
-  }, 7000);
+  sc.onclick = close;
+  d.onclick = (e) => { e.stopPropagation();
+    if (e.target.closest("[data-close]")) return close();
+    if (e.target.closest("[data-deny]")) { left = 60; seed += 13; pin = code(); return scan("Denied · nothing was shared"); }
+    if (e.target.closest("[data-ok]")) { d.querySelector(".foot").innerHTML = `<span class="pm">${dotc("mint")}Pixel 7a paired</span>`;
+      setTimeout(() => { close(); app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">Pixel 7a</div><div class="m">Android 14</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); } };
+  mode === "approve" ? approve() : scan();
+}
+// Sync details, one vocabulary in two sizes: the sidebar's compact window (Home) and the full window behind a
+// device's Details in Settings › Sync, which adds the pairing, the connection and the history.
+const SYNCCATS = [["ok", "Categories", "3 changed", "3 of 3"], [31, "Library and reading progress", "7 sent · 4 received so far", "11 of 18"], ["wait", "Trackers", "Scores and status", "7 waiting"], ["wait", "Extensions and repositories", "1 to install on this desktop", "4 waiting"], ["off", "Settings", "Off in What syncs", "Off"]];
+const syncCats = (cats) => `<div class="cats">${cats.map(([st, n, dd, v]) => `<div class="c ${typeof st === "number" ? "" : st}"><span class="st ${typeof st === "number" ? "" : st}">${st === "ok" ? ico("check") : typeof st === "number" ? `<span class="ring" style="--p:${st}"></span>` : "<i></i>"}</span><div><div class="n">${n}</div><div class="d">${dd}</div></div><span class="v">${v}</span></div>`).join("")}</div>`;
+const SYNCEVS = [["book", "The Lantern Keeper", "read to chapter 88", "from this desktop"], ["plus", "Glass Coyote", "added to Reading", "from Pixel 8"], ["folder", "Read with Sam", "new category", "from Pixel 8"]];
+const syncEvs = (evs) => evs.map(([i, n, s, w]) => `<div class="ev">${ico(i)}<b>${n}</b><span>${s}</span><span class="w">${w}</span></div>`).join("");
+const syncHd = (icon, n, meta) => `<div class="hd">${ico(icon)}<div><h2>${n}</h2><div class="m">${meta}</div></div></div>`;
+const DEVS = {
+  "Pixel 8": { ico: "phone", live: 1, rtt: "12 ms", model: "Pixel 8 · Android 15", app: "Epigraph 2.4.0", paired: "12 Nov 2026 at 09:41", vc: "4072", fp: "3FA2 91C4 · · · 52E8 7E0B", addr: "192.168.0.24:4777", last: "2 h ago", week: "1,284 changes",
+    evs: [...SYNCEVS, ["check", "Night Market Detective", "marked as read", "from Pixel 8"], ["refresh", "Coral Throne", "tracker score 8 → 9", "from this desktop"]] },
+  "Work laptop": { ico: "drive", seen: "3 days ago", model: "Windows 11", app: "Epigraph 2.3.1", paired: "3 Oct 2026 at 18:20", vc: "8815", fp: "C07D 1E59 · · · 0A3F 94B2", addr: "192.168.0.31:4777", last: "3 days ago", week: "None",
+    evs: [["book", "Hollow Orchard", "read to chapter 31", "from Work laptop"], ["tag", "Quiet Ones", "moved to Finished", "from Work laptop"]] },
+};
+const devInfo = (n) => DEVS[n] || { ico: "phone", live: 1, rtt: "9 ms", model: "Android 14", app: "Epigraph 2.4.0", paired: "Today at " + now(), vc: "4072", fp: "8B10 4C2E · · · F361 07AD", addr: "192.168.0.27:4777", last: "Just now", week: "342 titles", evs: [["import", "342 titles", "sent to " + n, "from this desktop"]] };
+function devDlg(app, row) {
+  if (!row || app.querySelector(".devdlg")) return;
+  const n = lbl(row), x = devInfo(n);
+  const on = (l) => { const r = [...app.querySelectorAll(".set")].find((s) => lbl(s) === l); return !r || !!r.querySelector(".sw.on"); };
+  app.insertAdjacentHTML("beforeend", `<div class="scrim pscrim"></div><div class="layer dlg mid sdet devdlg" role="dialog" aria-label="${n} details"></div>`);
+  const d = app.querySelector(".devdlg"), sc = d.previousElementSibling;
+  const render = () => {
+    const paused = row.classList.contains("paused"), live = x.live && !paused;
+    const meta = paused ? `${dotc("ink-3")}Paused · still trusted` : live ? `${dotc("mint")}Connected over the local network · ${x.rtt}` : `${dotc("amber")}Last seen ${x.seen}`;
+    const cats = SYNCCATS.map((c) => { const [st, l] = c;
+      if (!on(l)) return ["off", l, "Off in What syncs", "Off"];
+      if (l === "Settings") return live ? ["ok", l, "Appearance and reader defaults stay per device", "No changes"] : ["wait", l, "Appearance and reader defaults stay per device", "Waiting"];
+      return live ? (st === "off" ? ["ok", l, "", "No changes"] : c) : ["wait", l, c[2], st === "ok" ? "Up to date" : "Waiting"]; });
+    const now_ = live ? `<div class="now">Syncing&ensp;<b>14 of 32</b>&ensp;changes<span class="r">About 20 s left</span></div><div class="line"><i style="width:44%"></i></div>`
+      : `<div class="now">${paused ? "Paused" : "Not connected"}<span class="r">${paused ? "32 changes held until you resume" : "46 changes go when it's back"}</span></div><div class="line"></div>`;
+    const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+    d.innerHTML = `${syncHd(x.ico, n, meta)}
+      <div class="cols"><div>${now_}${syncCats(cats)}<div class="lb">Latest</div>${syncEvs(x.evs)}</div>
+      <div class="fx">
+        <div class="lb">Device</div>${kv("Model", x.model)}${kv("App", x.app)}
+        <div class="lb">Pairing</div>${kv("Paired", x.paired)}${kv("Verified with", `<span class="num">${x.vc}</span>`)}${kv("Certificate", `<span class="fp">${x.fp}</span>`)}${kv("Trust", "Until you forget it")}
+        <div class="lb">Connection</div>${kv("Route", "Local network")}${kv("Address", x.addr)}${kv("Encryption", "TLS 1.3 · pinned")}${kv("Latency", live ? x.rtt : "—")}
+        <div class="lb">History</div>${kv("Last full sync", x.last)}${kv("This week", x.week)}${kv("Conflicts", "None")}
+      </div></div>
+      <div class="foot"><span class="link bad" data-forget>Forget device</span><span class="btn ghost" data-pause>${paused ? "Resume sync" : "Pause sync"}</span></div>`;
+  };
+  const close = () => { removeEventListener("keydown", esc); d.classList.add("out"); sc.classList.add("out"); setTimeout(() => { d.remove(); sc.remove(); }, 180); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  addEventListener("keydown", esc); sc.onclick = close;
+  d.onclick = (e) => { e.stopPropagation(); const t = e.target;
+    if (t.closest("[data-close]")) return close();
+    if (t.closest("[data-pause]")) { sAct(t, row, row.classList.contains("paused") ? "Resume sync" : "Pause sync", app); return render(); }
+    if (t.closest("[data-forget]")) { d.querySelector(".foot").innerHTML = `<span class="sask">Forget ${n}? It will have to pair again<span class="link bad" data-yes>Forget</span><span class="link" data-no>Cancel</span></span>`; return; }
+    if (t.closest("[data-no]")) return render();
+    if (t.closest("[data-yes]")) { close(); row.classList.add("bye"); setTimeout(() => { row.remove(); changed(); }, 220); } };
+  render();
 }
 // drag to reorder: categories move by their handle, and the order is the shelves' order
 function wireDrag(app) {

@@ -10,8 +10,9 @@
 .dev.hov > svg { color: var(--ink-1); }
 .dev > svg { width: 18px; height: 18px; color: var(--ink-2); }
 .dev .n { font-weight: 500; } .dev .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
-.dev .acts { display: flex; gap: 16px; font-size: 12px; } .dev .acts .link { font-size: 12px; }
-.dev:not(.hov):not(:hover):not(:focus-within):not(:has(.open)) .acts.hv:not(.asking) { visibility: hidden; }
+.dev .acts { display: flex; align-items: center; gap: 8px; font-size: 12px; } .dev .acts .link { font-size: 12px; }
+.dev .st { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.dev .acts > .link { color: var(--ink-2); margin-left: 8px; } .dev .acts > .link:hover { color: var(--ink-1); }
 .dev .ib { color: var(--ink-3); cursor: pointer; } .dev .ib:hover, .dev .ib.open { background: var(--hover); color: var(--ink-1); }
 .dev.paused .n { color: var(--ink-2); }
 </style>
@@ -20,13 +21,12 @@
 <div id="root"></div>
 <script>
 /*KIT*/
-const dev = (icon, n, m, acts = "", hov) => `<div class="dev ${hov ? "hov" : ""}">${ico(icon)}<div><div class="n">${n}</div><div class="m">${m}</div></div><div class="acts ${acts && !hov ? "hv" : ""}">${acts}</div></div>`;
-const forget = DEVMORE;
+const dev = (icon, n, m, st) => `<div class="dev">${ico(icon)}<div><div class="n">${n}</div><div class="m">${m}</div></div><div class="acts">${st ? devActs(st) : ""}</div></div>`;
 spage("Sync", "Secure sync between this desktop and your other devices.", `
 ${sgrp("Devices", `
   ${dev("drive", "This desktop", "Windows 11")}
-  ${dev("phone", "Pixel 8", `<span class="dot" style="background:var(--mint)"></span>Synced just now`, forget, 1)}
-  ${dev("drive", "Work laptop", `<span class="dot" style="background:var(--amber)"></span>Last seen 3 days ago`, forget)}
+  ${dev("phone", "Pixel 8", "Android 15", `${dotc("mint")}Synced just now`)}
+  ${dev("drive", "Work laptop", "Windows 11", `${dotc("amber")}Last seen 3 days ago`)}
   <div class="dev add">${ico("plus")}<span class="link">Pair a device</span></div>`)}
 ${sgrp("What syncs", `
   ${srow("Library and reading progress", "", sw(1))}
@@ -36,7 +36,9 @@ ${sgrp("What syncs", `
   ${srow("Settings", "", sw(0))}`)}
 ${sgrp("Diagnostics", `
   ${srow("Replication check", "Today at 09:12 · no conflicts", `<span class="link">Open</span>`)}`)}`);
-if (window.READER_OPEN === "pair") pairDlg(document.querySelector(".app"), 1);
+const O = window.READER_OPEN, app = document.querySelector(".app");
+if (O === "pair" || O === "approve") pairDlg(app, O);
+if (O === "device") devDlg(app, [...app.querySelectorAll(".dev")].find((r) => lbl(r) === "Pixel 8"));
 </script>
 </body>
 </html>

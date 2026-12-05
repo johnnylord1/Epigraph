@@ -1529,6 +1529,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .sets-page .btn.primary { background: none; color: var(--accent); font-weight: 600; }
 .sets-page .btn.danger { background: none; color: var(--rose); }
 .sets-page .btn.ghost { color: var(--ink-2); }
+.sets-page .dlg .foot .btn.ghost:last-child { margin-right: 0; }
 .sy-d svg { width: 24px; height: 24px; padding: 0; background: none; color: var(--ink-2); }
 .sy-d { gap: 10px; }
 .sets-page .val { padding: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -1617,14 +1618,17 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .scrim.pscrim { animation: fade-in 0.2s both; }
 .scrim.pscrim.out, .pairdlg.out { animation: fade-in 0.18s reverse both; }
 .pairdlg { text-align: center; animation: fade-in 0.22s both; }
-.pairdlg.lit::before { left: 50%; top: -70px; margin-left: -130px; }
+.layer.dlg.pairdlg { background: var(--win-hair), var(--win-fill); }
+.pairdlg .vc { font: 600 40px/48px var(--ui); letter-spacing: 0.3em; padding-left: 0.3em; font-variant-numeric: tabular-nums; margin-top: 30px; }
+.pairdlg[data-v="ok"] .foot { justify-content: center; gap: 10px; }
+.pairdlg[data-v="ok"] .foot .btn { margin: 0; min-width: 112px; justify-content: center; }
+.pairdlg[data-v="ok"] .pn { margin-bottom: 6px; }
 .pairdlg .lede { max-width: 38ch; margin-left: auto; margin-right: auto; }
 .pqr { display: block; width: 156px; height: 156px; margin: 26px auto 0; fill: var(--ink-1); transition: opacity 0.25s; }
 .pairdlg .pc { font: 600 28px/34px var(--ui); letter-spacing: 0.16em; font-variant-numeric: tabular-nums; margin-top: 22px; padding-left: 0.16em; }
 .pairdlg .pn { font-size: 12.5px; color: var(--ink-3); margin-top: 4px; }
 .pairdlg .pn b { font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .pairdlg .foot { justify-content: space-between; margin-top: 28px; }
-.pairdlg .foot .btn.ghost:last-child { margin-right: -6px; }
 .pairdlg .foot .pm { display: flex; align-items: center; font-size: 13px; color: var(--ink-2); }
 .pairdlg .foot .pm .dot { margin-right: 8px; }
 /* Sync page: "Pair a device" closes the device list as one more quiet line */
@@ -1632,6 +1636,46 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .dev.add > svg { color: var(--accent); width: 16px; height: 16px; justify-self: center; stroke-width: 2.2; }
 .dev.add .link { grid-column: 2 / -1; justify-self: start; color: var(--accent); }
 .dev.new { animation: sst-up 0.35s both; }
+/* Sync details: the sidebar's compact window (Home) and the full one behind a device's Details */
+.sdet .hd { display: flex; align-items: center; gap: 14px; }
+.sdet .hd > svg { width: 22px; height: 22px; color: var(--ink-2); flex: none; }
+.sdet .hd .m { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.sdet .now { display: flex; align-items: baseline; margin-top: 24px; font-weight: 500; font-size: 14px; }
+.sdet .now b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sdet .now .r { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sdet .now + .line { margin-top: 9px; }
+.sdet .cats { margin-top: 14px; }
+.sdet .c { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: 54px; font-size: 14px; }
+.sdet .c .st { display: grid; place-items: center; }
+.sdet .c .st svg { width: 15px; height: 15px; }
+.sdet .c .st.ok { color: var(--mint); }
+.sdet .c .st.wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); opacity: 0.6; }
+.sdet .c .st.off i { width: 9px; height: 1.5px; border-radius: 1px; background: var(--ink-3); opacity: 0.7; }
+.sdet .c .n { font-weight: 500; }
+.sdet .c .d { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 1px; }
+.sdet .c .d:empty { display: none; }
+.sdet .c .v { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sdet .c.wait .n { color: var(--ink-2); } .sdet .c.wait .v, .sdet .c.off .v { color: var(--ink-3); } .sdet .c.off .n { color: var(--ink-3); font-weight: 400; }
+.sdet .ring { width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--track) 0); -webkit-mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); }
+.sdet .lb { font-size: 13px; color: var(--ink-3); font-weight: 500; margin-top: 24px; margin-bottom: 4px; }
+.sdet .ev { display: flex; align-items: center; gap: 12px; height: 36px; font-size: 14px; color: var(--ink-2); }
+.sdet .ev svg { width: 14px; height: 14px; color: var(--ink-3); flex: none; }
+.sdet .ev b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdet .ev span { white-space: nowrap; }
+.sdet .ev .w { margin-left: auto; font-size: 13px; color: var(--ink-3); }
+.sdet .foot .link { font-size: 14px; margin-right: 10px; }
+/* the full window: the compact one on the left, the pairing, connection and history on the right */
+.devdlg { width: 880px; padding: 30px 36px 26px; animation: fade-in 0.22s both; }
+.devdlg.out { animation: fade-in 0.18s reverse both; }
+.devdlg .cols { display: grid; grid-template-columns: minmax(0, 1fr) 270px; column-gap: 56px; }
+.devdlg .fx .lb:first-child { margin-top: 24px; }
+.devdlg .kv { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 30px; font-size: 13px; }
+.devdlg .kv > span:first-child { color: var(--ink-3); }
+.devdlg .kv b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.devdlg .kv .num { letter-spacing: 0.14em; }
+.devdlg .kv .fp { font-weight: 400; color: var(--ink-2); letter-spacing: 0.02em; }
+.devdlg .foot .link.bad { margin-right: auto; }
+.devdlg .foot .sask { margin-right: auto; }
 
 /* the finder in the settings sidebar: results replace the page list while you type */
 .side .search.find { gap: 10px; cursor: text; }

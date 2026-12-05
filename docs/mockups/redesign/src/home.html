@@ -77,33 +77,6 @@
 .head .acts .link.bad { color: var(--rose); }
 .head .acts .link .q { color: var(--ink-2); font-weight: 500; }
 
-/* Sync details: opened from the device row */
-.dlg.m.sy { left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.sy .hd { display: flex; align-items: center; gap: 16px; }
-.sy .hd .ph { width: 44px; height: 44px; border-radius: 11px; display: grid; place-items: center; color: var(--ink-1); flex: none; background: linear-gradient(140deg, oklch(0.36 0.06 290), oklch(0.27 0.04 288)); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12); }
-.sy .hd .ph svg { width: 22px; height: 22px; }
-.sy .hd .m { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
-.sy .now { display: flex; align-items: baseline; margin-top: 24px; font-weight: 500; font-size: 14px; }
-.sy .now b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.sy .now .r { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.sy .now + .line { margin-top: 9px; }
-.sy .cats { margin-top: 14px; }
-.sy .c { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: 54px; font-size: 14px; }
-.sy .c .st { display: grid; place-items: center; }
-.sy .c .st svg { width: 15px; height: 15px; }
-.sy .c .st.ok { color: var(--mint); }
-.sy .c .st.wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); opacity: 0.6; }
-.sy .c .n { font-weight: 500; }
-.sy .c .d { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 1px; }
-.sy .c .v { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.sy .c.wait .n { color: var(--ink-2); } .sy .c.wait .v { color: var(--ink-3); }
-.sy .ring { width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--track) 0); -webkit-mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); }
-.sy .lb { font-size: 13px; color: var(--ink-3); font-weight: 500; margin-top: 24px; margin-bottom: 4px; }
-.sy .ev { display: flex; align-items: center; gap: 12px; height: 36px; font-size: 14px; color: var(--ink-2); }
-.sy .ev svg { width: 14px; height: 14px; color: var(--ink-3); flex: none; }
-.sy .ev b { font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sy .ev span { white-space: nowrap; }
-.sy .ev .w { margin-left: auto; font-size: 13px; color: var(--ink-3); }
 </style>
 </head>
 <body>
@@ -138,19 +111,16 @@ const working = mode === "working" || mode === "sync", attn = mode === "attentio
 const act = working ? `<span class="link run">${ico("refresh")}Checking <b>96 of 142</b><span class="hl"><i style="width:68%"></i></span></span>`
   : attn ? `<span class="link bad">${ico("alert")}3 didn't update<span class="q">&ensp;Review</span></span>`
   : `<span class="link">${ico("refresh")}Check updates</span>`;
-// the sync in progress: 14 of 32 changes, by what it moves
-const CATS = [["ok", "Categories", "3 changed", "3 of 3"], [31, "Library and reading progress", "7 sent · 4 received so far", "11 of 18"], ["wait", "Trackers", "Scores and status", "7 waiting"], ["wait", "Extensions and repositories", "1 to install on this desktop", "4 waiting"], ["ok", "Settings", "Appearance and reader defaults stay per device", "No changes"]];
+// the sync in progress: 14 of 32 changes, by what it moves (the compact window; Settings › Sync › Details is the full one)
 const syncDlg = `<div class="scrim"></div>
-  <div class="layer dlg m sy" role="dialog" aria-label="Sync details">
-    <div class="hd"><span class="ph">${ico("phone")}</span><div><h2>Pixel 8</h2><div class="m"><span class="dot" style="background:var(--accent)"></span>Connected over the local network · 12 ms</div></div></div>
+  <div class="layer dlg m mid sdet" role="dialog" aria-label="Sync details">
+    ${syncHd("phone", "Pixel 8", `${dotc("mint")}Connected over the local network · 12 ms`)}
     <div class="now">Syncing&ensp;<b>14 of 32</b>&ensp;changes<span class="r">About 20 s left</span></div>
     <div class="line"><i style="width:44%"></i></div>
-    <div class="cats">${CATS.map(([st, n, d, v]) => `<div class="c ${st === "wait" ? "wait" : ""}"><span class="st ${st === "ok" ? "ok" : st === "wait" ? "wait" : ""}">${st === "ok" ? ico("check") : st === "wait" ? "<i></i>" : `<span class="ring" style="--p:${st}"></span>`}</span><div><div class="n">${n}</div><div class="d">${d}</div></div><span class="v">${v}</span></div>`).join("")}</div>
+    ${syncCats(SYNCCATS)}
     <div class="lb">Latest</div>
-    <div class="ev">${ico("book")}<b>The Lantern Keeper</b><span>read to chapter 88</span><span class="w">from this desktop</span></div>
-    <div class="ev">${ico("plus")}<b>Glass Coyote</b><span>added to Reading</span><span class="w">from Pixel 8</span></div>
-    <div class="ev">${ico("folder")}<b>Read with Sam</b><span>new category</span><span class="w">from Pixel 8</span></div>
-    <div class="foot"><span class="note">Last full sync 2 h ago</span><span class="btn ghost">Pause</span></div>
+    ${syncEvs(SYNCEVS)}
+    <div class="foot"><span class="note">Last full sync 2 h ago</span><span class="link" onclick="goTo('settings-sync-device')">All details</span><span class="btn ghost">Pause sync</span></div>
   </div>`;
 
 frame({ active: "home", dusk: true, glow: lantern[2],
