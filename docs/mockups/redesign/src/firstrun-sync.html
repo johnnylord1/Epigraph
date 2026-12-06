@@ -123,8 +123,7 @@ let VC = "418 207";
 const digits = () => [...VC].map((c, k) => c === " " ? `<span class="g"></span>` : `<span class="d" style="--k:${k > 3 ? k - 1 : k}">${c}</span>`).join("");
 const BEATS = {
   find: {
-    copy: `<div class="fr-eye in" style="--d:0">Sync</div>
-      <h1 class="fr-h">${fx("Scan this with your phone", 0, "fx-focus")}</h1>
+    copy: `<h1 class="fr-h">${fx("Scan this with your phone", 0, "fx-focus")}</h1>
       <p class="fr-lede in" style="--d:2">In Epigraph on your phone, open Settings › Epigraph Core › Scan desktop QR code.</p>
       <div class="pair"><span data-pick>${qr(11)}</span><div><div class="pin">${PIN}</div><div class="pm">Or tap Pair with PIN and type this code.</div></div></div>
       <div class="look in" style="--d:6"><span class="pulse"></span>Waiting for your phone</div>`,

@@ -128,7 +128,9 @@ function tile([b, r, t, dl, lang, src], i) {
 }
 // READER_OPEN "empty": a library with no works yet
 if (window.READER_OPEN === "empty") {
+  // nothing in the library: shelves and Recents count zero (no new chapters on works you do not have)
   Object.values(SHELVES).forEach((l) => l.forEach((x) => (x[1] = 0)));
+  Object.values(RECENTS).forEach((l) => l.forEach((x) => (x[2] = 0)));
   const way = (icon, t, m, link, cls = "") => `<div class="way ${cls}">${ico(icon)}<div class="t">${t}</div><div class="m">${m}</div><span class="link ${cls}">${link}</span></div>`;
   const POP = [[B.ember, "kr", "Asura Scans"], [B.veil, "jp", "Comick"], [B.kingdom, "jp", "MangaDex"], [B.tide, "kr", "Asura Scans"], [B.moth, "us", "Tapas"], [B.night, "jp", "MangaDex"], [B.lamp, "br", "MangaDex"], [B.heron, "gb", "Royal Road"], [B.engine, "fr", "Comick"]];
   frame({ active: "library", work: { downloads: ["", ""] }, sync: { none: true }, body: `<div class="empty">
@@ -146,7 +148,7 @@ if (window.READER_OPEN === "empty") {
     ${way("phone", "Sync with your phone", "Pair Epigraph on Android and its library, progress and sources arrive here.", "Pair a phone")}
   </div>
   <section class="pop">
-    <div class="rh"><h3 class="h3">Popular on your sources</h3><span class="meta">Add one to start</span><span class="link">See more in Browse</span></div>
+    <div class="rh"><h3 class="h3">Popular on your sources</h3><span class="meta">Add one to start</span></div>
     <div class="row">${POP.map(([b, lang, src], i) => `<div class="${i === 1 ? "hov" : i === 3 ? "in" : ""}"><div class="cw">${cover(b)}<span class="add">${i === 3 ? `${ico("check")}In library` : `${ico("plus")}Add`}</span></div><div class="t">${esc(b[0])}</div><div class="m">${flag(lang)}${src}</div></div>`).join("")}</div>
   </section>
 </div>` });

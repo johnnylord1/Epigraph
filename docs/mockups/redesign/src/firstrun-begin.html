@@ -100,7 +100,6 @@ firstRun({
   step: 1, one: true, cls: "begin",
   body: `<div class="bg">
     <div class="bg-head">
-      <div class="fr-eye in" style="--d:0">Your data</div>
       <h1 class="fr-h">${fx("How do you want to begin?", 0, "fx-drop")}</h1>
     </div>
     <div class="ring" role="radiogroup" aria-label="How to begin">${P.map((p, i) => `<div class="opt ${POS[i]}" data-k="${p.k}" role="radio" tabindex="0" aria-checked="${i === 1}"><div class="opt-in" style="--i:${i === 1 ? 0 : 1}">

@@ -346,15 +346,12 @@ const STAGE = {
   Content: () => {
     const adult = sv("Show adult content");
     return stb("What Browse shows", `<div class="mini cgrid">${WALL.slice(0, 8).map((b, i) => `<div class="${[2, 5].includes(i) || (!adult && i === 6) ? "hid" : ""}">${cover(b)}${[2, 5].includes(i) ? `<em>${ico("eye")}${i === 2 ? "body horror" : "gore"}</em>` : !adult && i === 6 ? `<em>${ico("eye")}18+</em>` : ""}</div>`).join("")}</div>`,
-      `Blocked tags and ${adult ? "nothing else" : "adult works"} are left out of Browse and Discover.`)
-      + stb("Languages", `<div class="langs"><span>${flag("us")}English<b>9</b></span><span>${flag("br")}Portuguese<b>4</b></span></div>`, "13 sources in these languages appear in Browse.");
+      `Blocked tags and ${adult ? "nothing else" : "adult works"} are left out of Browse and Discover.`);
   },
   Tracking: () => stb("The Lantern Keeper on your trackers", `<div class="trows">${[["al", "Chapter 92", "Reading", "84"], ["mal", "Chapter 92", "Reading", "8"], ["ki"], ["mu"]].map(([k, ch, s, sc], i) => `<div class="${ch ? "" : "off"}" style="animation-delay:${i * 60}ms"><i class="tlg" style="background:${TRK[k][1]}">${TRK[k][2]}</i><b>${TRK[k][0]}</b>${ch ? `<span>${ch} · ${s}</span><em>${sc}</em>` : `<span>Not linked</span>`}</div>`).join("")}</div>`)
     + stb("When you finish a chapter", `<div class="nx">${cover(B.lantern)}<div><span>The Lantern Keeper</span><b>Chapter 92 → 2 trackers</b></div>${sv("Update progress automatically") ? `<em class="ok">${ico("check")}Sent</em>` : `<em>Ask first</em>`}</div>`),
   Sync: () => {
-    const items = ["Library and reading progress", "Categories", "Trackers", "Extensions and repositories", "Settings"];
-    return stb("Connection", `<div class="mini syn"><span class="sy-d">${ico("drive")}<b>This desktop</b></span><span class="sy-l"><i></i><i></i><i></i><i class="r"></i><i class="r"></i></span><span class="sy-d">${ico("phone")}<b>Pixel 8</b></span><div class="sy-s"><span class="dot" style="background:var(--mint)"></span>Local network · 12 ms</div></div>`, "Both sides keep everything. The newest change wins.")
-      + stb("Going across", `<div class="ticks">${items.map((l) => { const on = sv(l); return `<span class="${on ? "" : "off"}">${on ? ico("check") : ico("x")}${l}</span>`; }).join("")}</div>`);
+    return stb("Connection", `<div class="mini syn"><span class="sy-d">${ico("drive")}<b>This desktop</b></span><span class="sy-l"><i></i><i></i><i></i><i class="r"></i><i class="r"></i></span><span class="sy-d">${ico("phone")}<b>Pixel 8</b></span><div class="sy-s"><span class="dot" style="background:var(--mint)"></span>Local network · 12 ms</div></div>`, "Both sides keep everything. The newest change wins.");
   },
   Performance: () => {
     const m = sv("Performance mode") || "Balanced", amp = { Eco: 5, Balanced: 9, Fast: 3 }[m];
@@ -371,7 +368,6 @@ const STAGE = {
       + stb("Reaching a protected source", `<div class="vroute">${hops.map(([k, t, d, on]) => `<div class="vr-n ${on ? "on" : ""}">${ico(k)}<div><b>${t}</b>${d ? `<span>${d}</span>` : ""}</div></div>`).join('<i class="vr-l"></i>')}</div>`);
   },
   Developer: () => stb("Log", `<div class="mini cons">${[["09:12:04", "info", "sync", "replicated 14 changes from Pixel 8"], ["09:12:05", "info", "library", "update check: 3 works have new chapters"], ["09:12:09", "warn", "source", "Asura Scans timed out, retry in 30 s"], ["09:12:11", "info", "reader", "preloaded 4 pages (2.1 MB)"], ["09:12:14", "info", "server", "idle, standby in 15 min"]].map(([t, l, s, m], i) => `<div style="animation-delay:${i * 0.5}s"><span>${t}</span><b class="${l}">${l}</b><em>${s}</em>${m}</div>`).join("")}<div class="cur"></div></div>`, "Debug build. Logs live in AppData\\Roaming\\Epigraph\\logs."),
-  About: () => stb("", `<div class="abh">${appIcon(52)}<div><b>Epigraph</b><span>Version 2.8.0 · ${sv("Channel") || "Stable"}</span></div></div><div class="ab-s" data-upd>${updLine()}</div><div class="ab-a"><span class="link acc" data-check>${UPD.s === "busy" ? "Checking…" : "Check for updates"}</span><span class="link" data-href="${LINKS.GitHub}">GitHub${ico("external")}</span></div>`),
   Keybinds: () => stb("Keyboard", `<div class="mini kb">${KB.map((r) => `<div>${r.map((k) => { const [l, w] = k.split(":w"); return `<span data-k="${l.trim()}" style="flex:${w ? w / 10 : 1}">${l}</span>`; }).join("")}</div>`).join("")}</div>`, "Bound keys are tinted. Point at a shortcut to find it here."),
 };
 // each preview block sits level with the group it belongs to: STAGE_G names that group, in block order
@@ -379,7 +375,7 @@ const STAGE_G = {
   General: ["Startup", "Notifications", "Discord Rich Presence"], get Reader() { const t = rtab(); return t === "novels" ? ["Appearance", "Read aloud"] : t === "books" ? ["EPUB", "PDF"] : ["Pages", "Chapters"]; }, Library: ["Display", "Library updates", "Comics to update"],
   Categories: ["Comics categories"], Content: ["Content filters", "Source languages"], Tracking: ["Connected services", "Sync behavior"],
   Sync: ["Devices", "What syncs"], Performance: ["Mode", "Session cache"], Security: ["App lock", "Local server", "FlareSolverr"],
-  Developer: ["Dev tools"], About: ["This build"], Keybinds: ["App"],
+  Developer: ["Dev tools"], Keybinds: ["App"],
 };
 function wireStage(name) {
   const sp = document.querySelector(".sp"), st = sp.querySelector(".sst");

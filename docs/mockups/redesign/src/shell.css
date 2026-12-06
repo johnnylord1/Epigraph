@@ -626,14 +626,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .cons .cur { width: 7px; height: 13px; margin-top: 4px; background: var(--accent); animation: sst-blink 1s steps(1) infinite; }
 @keyframes sst-log { 0% { opacity: 0; transform: translateY(4px); } 4%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @keyframes sst-blink { 50% { opacity: 0; } }
-/* about */
-.ab-m .mark { animation: sst-up 0.8s 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.ab-m .em-sheen { animation: em-sheen 1.6s 1s ease-in-out both; }
-.ab-n { font: 600 20px/26px var(--ui); letter-spacing: -0.02em; margin-top: 16px; }
-.ab-v { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
-.ab-s { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); margin-top: 16px; }
-.ab-a { display: flex; gap: 6px; margin-top: 18px; }
-.ab-a .btn { align-items: center; } .ab-a svg { width: 14px; height: 14px; }
 /* keybinds */
 .kb { padding: 12px; display: flex; flex-direction: column; gap: 4px; }
 .kb > div { display: flex; gap: 4px; }
@@ -1833,15 +1825,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 @keyframes vr-dash { to { background-position: 0 6px; } }
 
 /* About: the app's name beside its mark, left-aligned with the build rows; links as words */
-.abh { display: flex; align-items: center; gap: 16px; }
-.abh .mark { animation: sst-up 0.8s 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.abh b { display: block; font: 600 20px/26px var(--ui); letter-spacing: -0.02em; }
-.abh span { display: block; font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
-.sst .ab-s { justify-content: flex-start; margin-top: 22px; font-size: 12.5px; }
-.sst .ab-s .spin { width: 9px; height: 9px; margin: 0; border-width: 1.5px; }
-.sst .ab-a { gap: 24px; margin-top: 12px; }
-.sst .ab-a .link { font-size: 13px; cursor: pointer; }
-.sst .ab-a .link svg { width: 13px; height: 13px; }
 
 /* ---------- library toolbar windows (2026-12-05): Sort, Filter and View share one quiet layer ----------
    No title row: the button that opened it already names it. The layer's right edge sits on the button's,

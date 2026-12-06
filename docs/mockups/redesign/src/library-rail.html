@@ -10,11 +10,13 @@
 .hero { display: flex; gap: 32px; align-items: flex-end; }
 .hero .cover { width: 152px; height: 228px; }
 .hero .info { flex: 1; min-width: 0; padding-bottom: 4px; }
-.hero h1 { font-size: 38px; line-height: 42px; margin-top: 8px; }
+.hero h1 { font-size: 38px; line-height: 42px; }
 .hero .by { font: italic 400 16px/22px var(--display); color: var(--ink-2); margin-top: 6px; }
-.hero .where { margin-top: 18px; display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--ink-2); }
-.hero .where .line { width: 200px; }
-.actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+.hero .rib { margin-top: 22px; }
+.hero .rib .ft { display: flex; align-items: center; gap: 22px; margin-top: 12px; }
+.hero .rib .ft .go { margin-top: 0; }
+.hero .rib .det { margin-bottom: 9px; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.hero .rib .ib { margin: 0 0 9px -12px; }
 .also { width: clamp(240px, 24cqw, 320px); flex: none; align-self: flex-end; }
 .also .eyebrow { margin-bottom: 8px; }
 .mini { display: flex; gap: 12px; align-items: center; height: 62px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; }
@@ -82,11 +84,9 @@ frame({ active: "library", dusk: true, rail: true, tip: "Reading", glow: cur[2],
   <section class="hero lit" style="--hue:${cur[3]}">
     ${cover(cur)}
     <div class="info">
-      <div class="eyebrow">Continue reading</div>
       <h1 class="wt">${cur[0]}</h1>
       <div class="by">${cur[1]}</div>
-      <div class="where"><span class="line"><i style="width:62%"></i></span>Chapter 88 of 140</div>
-      <div class="actions"><span class="btn primary lg">${ico("play")}Resume</span><span class="btn lg">Details</span><span class="ib">${ico("more")}</span></div>
+      <div class="rib"><div class="ey">Where you stopped · 88 of 140</div><div class="at">Chapter 88 · Night Ledger</div><div class="ft"><span class="go">Continue reading${ico("arrow")}</span><span class="det">Details</span><span class="ib">${ico("more")}</span></div></div>
     </div>
     <div class="also">
       <div class="eyebrow">Also reading</div>
