@@ -4,11 +4,19 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-06
+
 ### Changed
 
-- Hardened pairing with certificate-bound PIN PAKE and a six-digit per-claim approval code shown on
-  current-version phone and desktop clients. Existing paired sessions keep working; outdated clients
-  receive update-required responses when they use the new claim or PIN routes.
+- Hardened pairing with certificate-bound PIN PAKE and a six-digit per-claim approval code shown on current-version phone and desktop clients. Existing paired sessions keep working; outdated clients receive update-required responses when they use the new claim or PIN routes.
+
+### Fixed
+
+- Eliminated continuous high Suwayomi JVM CPU usage, HikariCP pool exhaustion, lingering loopback `FinWait2` sockets, and unbounded `suwayomi-spawn-*.log` growth while reading in docked or detached reader windows:
+  - Aligned bundled Suwayomi JVM flags with official Suwayomi-Server G1GC tuning (`-Xms64m -Xmx1536m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=300000`, removing `-XX:TieredStopAtLevel=1`, `-XX:+UseStringDeduplication`, `-XX:ReservedCodeCacheSize=64m`, and 30s periodic GC) and avoided duplicate `JAVA_TOOL_OPTIONS`.
+  - Rotated `suwayomi-spawn-out.log` and `suwayomi-spawn-err.log` (4 MiB + 1 backup) and automatically reclaimed oversized legacy logs on startup.
+  - Raised heavy library GraphQL and Suwayomi proxy read timeouts to 60s, capped concurrent library cover fetches, deduplicated in-flight health probes, coalesced local progress mirror calls, and added exponential backoff to V4 baseline, catalog, projection, and extension capture retries.
+  - Silenced TTL/LRU/abort cache evictions, moved comic extension idle capture fallback from 15s to 10m, moved synced comic hydration to an on-demand priority queue (12 works/pass) paused during reading, switched `syncLandingWatch` to event-driven wakeups with a 60s idle fallback, stopped page-turn progress saves from triggering Home setup/extension reloads, and restricted background download polling to active `QUEUED`/`DOWNLOADING` items.
 
 ## [1.0.6] - 2026-12-05
 
