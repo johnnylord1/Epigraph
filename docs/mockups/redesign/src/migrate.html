@@ -48,25 +48,50 @@
 <div id="root"></div>
 <script>
 /*KIT*/
-const w = B.lantern;
+/* one dialog for every move: comics between sources (default), a novel between novel sources ("novel"),
+   and an imported book onto a novel source ("book", the app's BookToNovelModal: the book stays) */
+const MODE = window.READER_OPEN || "comics";
+const NOV = MODE === "novel", BK = MODE === "book";
+const w = NOV ? B.heron : BK ? B.salt : B.lantern;
 // every match across the installed extensions, best first: same title and most chapters
-const M = [
+// [cover, title, source, chapters, note, note colour, picked, pointer]
+const M = NOV ? [
+  [w, "The Heron Ledger", "Scribble Hub", 252, "4 more", "var(--mint)", 1],
+  [w, "The Heron Ledger", "NovelBin", 248, "Same", "var(--ink-3)", 0, 1],
+  [w, "The Heron Ledger", "Webnovel", 240, "8 fewer", "var(--amber)"],
+  [w, "Heron Ledger: Book One", "Light Novel Pub", 61, "187 fewer", "var(--amber)"],
+] : BK ? [
+  /* for a book the note says where reading resumes, and how sure that is */
+  [w, "Salt & Static", "Royal Road", 52, "Resumes at chapter 7", "var(--mint)", 1],
+  [w, "Salt & Static", "Scribble Hub", 52, "Resumes at chapter 7", "var(--mint)", 0, 1],
+  [w, "Salt and Static", "NovelBin", 49, "About chapter 8 · from 41% read", "var(--amber)"],
+  [w, "Salt & Static (Rewrite)", "Webnovel", 18, "From the start", "var(--ink-3)"],
+] : [
   [w, "The Lantern Keeper", "Comick", 146, "6 more", "var(--mint)", 1],
   [w, "The Lantern Keeper", "Bato.to", 140, "Same", "var(--ink-3)", 0, 1],
   [w, "The Lantern Keeper", "Comikey", 140, "Same", "var(--ink-3)"],
   [w, "The Lantern Keeper", "Manga Plus", 132, "8 fewer", "var(--amber)"],
   [w, "Lantern Keeper (Official)", "Asura Scans", 98, "42 fewer", "var(--amber)"],
 ];
+const head = NOV ? ["Move to Scribble Hub", `${xt("Royal Road")}248 chapters ${ico("arrow")} ${xt("Scribble Hub")}252 chapters · <em>4 more</em>`]
+  : BK ? ["Continue as a novel", `${ico("book")}EPUB · chapter 7 of 16 ${ico("arrow")} ${xt("Royal Road")}52 chapters · <em>resumes at chapter 7</em>`]
+  : ["Move to Comick", `${xt("MangaDex")}140 chapters ${ico("arrow")} ${xt("Comick")}146 chapters · <em>6 more</em>`];
+const scope = NOV || BK ? "All 6 novel sources" : "All 38 sources";
+const found = NOV ? `4 matches<span class="r"><span class="line"><i style="width:83%"></i></span>5 of 6 searched</span>`
+  : BK ? `4 matches<span class="r"><span class="line"><i style="width:100%"></i></span>6 of 6 searched</span>`
+  : `9 matches<span class="r"><span class="line"><i style="width:87%"></i></span>33 of 38 searched</span>`;
+const foot = BK ? `<span class="note">The book stays in your library</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn primary">Add novel<span class="k">Enter</span></span>`
+  : `<span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Move<span class="k">Enter</span></span>`;
 frame({ full: true, back: true, crumb: "Library", glow: w[2], body: `<div class="bg">${cover(w)}<h1 class="wt">${w[0]}</h1><div class="serif-i" style="margin-top:4px">${w[1]}</div></div>`,
   over: `<div class="scrim"></div>
   <div class="layer dlg mg lit mid" style="--hue:${w[3]}">
     <div class="mh"><div class="pr">${cover(w)}<span class="go">${ico("arrow")}</span>${cover(w)}</div>
-      <div style="min-width:0"><h2>Move to Comick</h2><div class="wt">${w[0]}</div>
-      <div class="pg">${xt("MangaDex")}140 chapters ${ico("arrow")} ${xt("Comick")}146 chapters · <em>6 more</em></div></div></div>
-    <div class="find"><span class="field">${ico("search")}<span class="v">The Lantern Keeper</span></span><span class="select">All 38 sources${ico("caret")}</span></div>
-    <div class="meta">9 matches<span class="r"><span class="line"><i style="width:87%"></i></span>33 of 38 searched</span></div>
-    <div class="list">${M.map(([b, t, s, n, d, col, on, hv]) => `<div class="mt ${on ? "on" : ""} ${hv ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${t}</div><div class="s">${xt(s)}${s}</div></div><div class="n">${n} chapters<small style="color:${col}">${d}</small></div><span class="rd">${on ? ico("check") : ""}</span></div>`).join("")}</div>
-    <div class="foot"><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Move<span class="k">Enter</span></span></div>
+      <div style="min-width:0"><h2>${head[0]}</h2><div class="wt">${w[0]}</div>
+      <div class="pg">${head[1]}</div></div></div>
+    <div class="find"><span class="field">${ico("search")}<span class="v">${w[0]}</span></span><span class="select">${scope}${ico("caret")}</span></div>
+    <div class="meta">${found}</div>
+    <div class="list">${M.map(([b, t, s, n, d, col, on, hv]) => `<div class="mt ${on ? "on" : ""} ${hv ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${esc(t)}</div><div class="s">${xt(s)}${s}</div></div><div class="n">${n} chapters<small style="color:${col}">${d}</small></div><span class="rd">${on ? ico("check") : ""}</span></div>`).join("")}</div>
+    <div class="foot">${foot}</div>
   </div>` });
 </script>
 </body>

@@ -1823,6 +1823,12 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .set .c .rng { width: 160px; margin: 0; }
 .set .c .rv { min-width: 30px; margin-left: 14px; text-align: right; font-size: 13px; font-weight: 500; color: var(--ink-1); font-variant-numeric: tabular-nums; }
 
+/* kagikakko: 「」 frame a line the app says out loud (the Home greeting). Japanese serif, light, in the quiet ink;
+   halt halves their full-width box, and the opening one hangs left so the words keep the column edge.
+   Quoted book text keeps its curly quotes: the brackets are upright and break an italic line. */
+.kk { font-family: "Noto Serif JP", "Yu Mincho", serif; font-weight: 300; font-style: normal; color: var(--ink-3); font-feature-settings: "halt"; }
+.kk.o { margin-left: -0.48em; }
+
 /* Welcome: a tilted wall of covers rises out of the dark, a light sweeps across it, then the mark blooms and the title rises. */
 .welcome .fr-main { place-items: center; text-align: center; padding-top: 0; }
 .persp { position: absolute; inset: 0; z-index: -1; perspective: 1400px; perspective-origin: 50% 30%; pointer-events: none; }
@@ -1931,7 +1937,7 @@ const ico = (k, vb = 24) => `<svg viewBox="0 0 ${vb} ${vb}" fill="none" stroke="
 const img = (seed, w = 400, h = 600) => `https://picsum.photos/seed/${seed}/${w}/${h}`;
 const flag = (c) => `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">`;
 // An extension's tile: its initial on its hue (the same hues as the Sources list)
-const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170 };
+const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170, "Royal Road": 20, "Scribble Hub": 300, NovelBin: 190, Webnovel: 110, "Light Novel Pub": 230 };
 const xt = (n) => `<span class="xt" style="--h:${XH[n] ?? 260}">${n[0]}</span>`;
 const esc = (s) => String(s).replace(/&/g, "&amp;");
 // title, author, image seed, tint hue

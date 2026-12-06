@@ -65,7 +65,7 @@ const ico = (k, vb = 24) => `<svg viewBox="0 0 ${vb} ${vb}" fill="none" stroke="
 const img = (seed, w = 400, h = 600) => `https://picsum.photos/seed/${seed}/${w}/${h}`;
 const flag = (c) => `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">`;
 // An extension's tile: its initial on its hue (the same hues as the Sources list)
-const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170 };
+const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170, "Royal Road": 20, "Scribble Hub": 300, NovelBin: 190, Webnovel: 110, "Light Novel Pub": 230 };
 const xt = (n) => `<span class="xt" style="--h:${XH[n] ?? 260}">${n[0]}</span>`;
 const esc = (s) => String(s).replace(/&/g, "&amp;");
 // title, author, image seed, tint hue

@@ -55,7 +55,15 @@
 const ent = (b, src, n, extra, pk) => `<div class="ent ${pk ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="s">${xt(src)}${src}</div><div class="n">${n} chapters${extra ? ` · ${extra}` : ""}</div></div></div>`;
 /* states: default = row menu open; idle; peek = pointer on a card; back = returned from the work's page, the search went on meanwhile */
 const ST = window.READER_OPEN || "menu";
-const R = [
+/* novels variant: the same dialog for web novels moving off Royal Road; the row menu stays closed */
+const NV = ST === "novels";
+const R = NV ? [
+  [ent(B.heron, "Royal Road", 248, "read 242"), ent(B.heron, "Scribble Hub", 252, `<em style="color:var(--mint)">4 more</em>`, true)],
+  [ent(B.ember, "Royal Road", 131, "read 128"), ent(B.ember, "Scribble Hub", 131, "same")],
+  [ent(B.night, "Royal Road", 96, "read 12"), ent(B.night, "NovelBin", 90, `<em style="color:var(--amber)">6 fewer</em>`)],
+  [ent(B.orchard, "Royal Road", 40, "read 0"), ent(B.coyote, "Webnovel", 44, `<em style="color:var(--amber)">other title</em>`)],
+  [ent(B.ash, "Royal Road", 58, "read 19"), `<div class="ent"><span class="ph">${ico("search")}</span><div><div class="n" style="margin:0;color:var(--rose)">Not on Scribble Hub or NovelBin</div></div></div>`, "skip"],
+] : [
   [ent(B.lantern, "MangaDex", 140, "read 88"), ent(B.lantern, "Comick", 146, `<em style="color:var(--mint)">6 more</em>`, ST === "peek")],
   [ent(B.kingdom, "MangaDex", 188, "read 160"), ent(B.kingdom, "Comick", 181, `<em style="color:var(--amber)">7 fewer</em>`), ST === "menu" ? "hov" : ""],
   [ent(B.night, "MangaDex", 133, "read 120"), ent(B.night, "Comick", 133, "same")],
@@ -70,11 +78,12 @@ const row = ([a, b, cls = ""]) => `<div class="mr ${cls}">${a}<span class="go">$
 frame({ active: "library", body: `<h1 class="h1">Library</h1><div class="lg">${Object.values(B).slice(0, 12).map((b) => cover(b)).join("")}</div>`,
   over: `<div class="scrim"></div>
   <div class="layer dlg mm mid">
-    <h2>Migrate 24 works from MangaDex</h2>
-    <div class="top"><span class="on">All<b>24</b></span><span>Matched<b>${ST === "back" ? 17 : 16}</b></span><span>Review<b>3</b></span><span>Not found<b>2</b></span>
-      <span class="prog"><span class="line"><i style="width:${ST === "back" ? 92 : 88}%"></i></span>${ST === "back" ? 22 : 21} of 24</span></div>
+    <h2>${NV ? "Migrate 7 novels from Royal Road" : "Migrate 24 works from MangaDex"}</h2>
+    <div class="top">${NV ? `<span class="on">All<b>7</b></span><span>Matched<b>4</b></span><span>Review<b>2</b></span><span>Not found<b>1</b></span>
+      <span class="prog"><span class="line"><i style="width:100%"></i></span>7 of 7</span>` : `<span class="on">All<b>24</b></span><span>Matched<b>${ST === "back" ? 17 : 16}</b></span><span>Review<b>3</b></span><span>Not found<b>2</b></span>
+      <span class="prog"><span class="line"><i style="width:${ST === "back" ? 92 : 88}%"></i></span>${ST === "back" ? 22 : 21} of 24</span>`}</div>
     <div class="rows">${R.map(row).join("")}</div>
-    <div class="foot" style="margin-top:18px"><span class="note">Progress, shelves and tracking come along</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Migrate ${ST === "back" ? 20 : 19}<span class="k">Enter</span></span></div>
+    <div class="foot" style="margin-top:18px"><span class="note">${NV ? "Progress, bookmarks and tracking come along" : "Progress, shelves and tracking come along"}</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Migrate ${NV ? 6 : ST === "back" ? 20 : 19}<span class="k">Enter</span></span></div>
   </div>` });
 </script>
 </body>

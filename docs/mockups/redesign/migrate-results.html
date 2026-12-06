@@ -1823,6 +1823,12 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .set .c .rng { width: 160px; margin: 0; }
 .set .c .rv { min-width: 30px; margin-left: 14px; text-align: right; font-size: 13px; font-weight: 500; color: var(--ink-1); font-variant-numeric: tabular-nums; }
 
+/* kagikakko: 「」 frame a line the app says out loud (the Home greeting). Japanese serif, light, in the quiet ink;
+   halt halves their full-width box, and the opening one hangs left so the words keep the column edge.
+   Quoted book text keeps its curly quotes: the brackets are upright and break an italic line. */
+.kk { font-family: "Noto Serif JP", "Yu Mincho", serif; font-weight: 300; font-style: normal; color: var(--ink-3); font-feature-settings: "halt"; }
+.kk.o { margin-left: -0.48em; }
+
 .lg { display: grid; grid-template-columns: repeat(auto-fill, 150px); gap: 28px 22px; margin-top: 26px; }
 .lg .cover { width: 150px; height: 225px; }
 /* mass migration: one work per row, the old entry > the new entry, each with its extension and chapters */
@@ -1934,7 +1940,7 @@ const ico = (k, vb = 24) => `<svg viewBox="0 0 ${vb} ${vb}" fill="none" stroke="
 const img = (seed, w = 400, h = 600) => `https://picsum.photos/seed/${seed}/${w}/${h}`;
 const flag = (c) => `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">`;
 // An extension's tile: its initial on its hue (the same hues as the Sources list)
-const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170 };
+const XH = { MangaDex: 290, Comick: 150, "Bato.to": 80, "Asura Scans": 200, Tapas: 40, "Manga Plus": 330, Webtoons: 120, Comikey: 250, "Flame Comics": 20, Mangakakalot: 170, "Royal Road": 20, "Scribble Hub": 300, NovelBin: 190, Webnovel: 110, "Light Novel Pub": 230 };
 const xt = (n) => `<span class="xt" style="--h:${XH[n] ?? 260}">${n[0]}</span>`;
 const esc = (s) => String(s).replace(/&/g, "&amp;");
 // title, author, image seed, tint hue
@@ -3261,7 +3267,15 @@ function wireView(open) {
 const ent = (b, src, n, extra, pk) => `<div class="ent ${pk ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="s">${xt(src)}${src}</div><div class="n">${n} chapters${extra ? ` · ${extra}` : ""}</div></div></div>`;
 /* states: default = row menu open; idle; peek = pointer on a card; back = returned from the work's page, the search went on meanwhile */
 const ST = window.READER_OPEN || "menu";
-const R = [
+/* novels variant: the same dialog for web novels moving off Royal Road; the row menu stays closed */
+const NV = ST === "novels";
+const R = NV ? [
+  [ent(B.heron, "Royal Road", 248, "read 242"), ent(B.heron, "Scribble Hub", 252, `<em style="color:var(--mint)">4 more</em>`, true)],
+  [ent(B.ember, "Royal Road", 131, "read 128"), ent(B.ember, "Scribble Hub", 131, "same")],
+  [ent(B.night, "Royal Road", 96, "read 12"), ent(B.night, "NovelBin", 90, `<em style="color:var(--amber)">6 fewer</em>`)],
+  [ent(B.orchard, "Royal Road", 40, "read 0"), ent(B.coyote, "Webnovel", 44, `<em style="color:var(--amber)">other title</em>`)],
+  [ent(B.ash, "Royal Road", 58, "read 19"), `<div class="ent"><span class="ph">${ico("search")}</span><div><div class="n" style="margin:0;color:var(--rose)">Not on Scribble Hub or NovelBin</div></div></div>`, "skip"],
+] : [
   [ent(B.lantern, "MangaDex", 140, "read 88"), ent(B.lantern, "Comick", 146, `<em style="color:var(--mint)">6 more</em>`, ST === "peek")],
   [ent(B.kingdom, "MangaDex", 188, "read 160"), ent(B.kingdom, "Comick", 181, `<em style="color:var(--amber)">7 fewer</em>`), ST === "menu" ? "hov" : ""],
   [ent(B.night, "MangaDex", 133, "read 120"), ent(B.night, "Comick", 133, "same")],
@@ -3276,11 +3290,12 @@ const row = ([a, b, cls = ""]) => `<div class="mr ${cls}">${a}<span class="go">$
 frame({ active: "library", body: `<h1 class="h1">Library</h1><div class="lg">${Object.values(B).slice(0, 12).map((b) => cover(b)).join("")}</div>`,
   over: `<div class="scrim"></div>
   <div class="layer dlg mm mid">
-    <h2>Migrate 24 works from MangaDex</h2>
-    <div class="top"><span class="on">All<b>24</b></span><span>Matched<b>${ST === "back" ? 17 : 16}</b></span><span>Review<b>3</b></span><span>Not found<b>2</b></span>
-      <span class="prog"><span class="line"><i style="width:${ST === "back" ? 92 : 88}%"></i></span>${ST === "back" ? 22 : 21} of 24</span></div>
+    <h2>${NV ? "Migrate 7 novels from Royal Road" : "Migrate 24 works from MangaDex"}</h2>
+    <div class="top">${NV ? `<span class="on">All<b>7</b></span><span>Matched<b>4</b></span><span>Review<b>2</b></span><span>Not found<b>1</b></span>
+      <span class="prog"><span class="line"><i style="width:100%"></i></span>7 of 7</span>` : `<span class="on">All<b>24</b></span><span>Matched<b>${ST === "back" ? 17 : 16}</b></span><span>Review<b>3</b></span><span>Not found<b>2</b></span>
+      <span class="prog"><span class="line"><i style="width:${ST === "back" ? 92 : 88}%"></i></span>${ST === "back" ? 22 : 21} of 24</span>`}</div>
     <div class="rows">${R.map(row).join("")}</div>
-    <div class="foot" style="margin-top:18px"><span class="note">Progress, shelves and tracking come along</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Migrate ${ST === "back" ? 20 : 19}<span class="k">Enter</span></span></div>
+    <div class="foot" style="margin-top:18px"><span class="note">${NV ? "Progress, bookmarks and tracking come along" : "Progress, shelves and tracking come along"}</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Migrate ${NV ? 6 : ST === "back" ? 20 : 19}<span class="k">Enter</span></span></div>
   </div>` });
 </script>
 </body>

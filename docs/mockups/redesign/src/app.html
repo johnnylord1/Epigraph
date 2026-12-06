@@ -52,7 +52,7 @@ const MAP = [
   ["Focus", [["series", "Comic detail"], ["book", "Book detail"], ["novel", "Novel detail"], ["reader", "Reader · Comics"], ["reader-options", "Reader · options open"], ["reader-text", "Reader · Novels and books"]]],
   ["Settings", ["general", "appearance", "keybinds", "reader", "library", "categories", "content", "tracking", "sync", "storage", "performance", "security", "about", "developer"]
     .map((s) => ["settings-" + s, s[0].toUpperCase() + s.slice(1)])],
-  ["Layers", [["palette", "Command palette"], ["palette-results", "Palette · results"], ["migrate", "Migrate source"], ["migrate-results", "Migrate · results"],
+  ["Layers", [["palette", "Command palette"], ["palette-results", "Palette · results"], ["migrate", "Migrate source"], ["migrate-results", "Migrate · results"], ["migrate-novel", "Migrate novel"], ["migrate-book", "Book to novel"], ["migrate-results-novels", "Migrate · novels"],
     ["dialogs", "Dialogs"], ["dialogs-more", "More dialogs"], ["dialogs-system", "Server and restore"], ["menus-toasts", "Menus, Activity, toasts"],
     ["reader-panels", "Reader panels · Comics"], ["reader-panels-text", "Reader panels · text"], ["taste", "Taste insights"]]],
   ["Reference", [["states", "Empty, error, loading"], ["controls", "Controls · states"]]],
@@ -158,10 +158,10 @@ function router(C) {
     [/^browse(-preview)?$/, ".qp-acts .btn:not([data-q])", "reader"],
     // Detail and reader
     [/^series(-unread|-untitled)?$/, ".rib .go, .rows .row", "reader"],
-    [/^(series|book)$/, ".sub .link", (el) => (/Tracking/.test(txt(el)) ? "dialogs" : /Download/.test(txt(el)) ? "menus-toasts" : !txt(el) ? (C.id === "series" ? "migrate" : "menus-toasts") : null)],
+    [/^(series|book)$/, ".sub .link", (el) => (/Tracking/.test(txt(el)) ? "dialogs" : /Download/.test(txt(el)) ? "menus-toasts" : !txt(el) ? (C.id === "series" ? "migrate" : "migrate-book") : null)],
     [/^book(-unread)?$/, ".rib .go, .rows .row", "reader-text"],
     [/^novel(-unread|-view)?$/, ".rib .go, .rows .row", "reader-text"],
-    [/^novel(-unread)?$/, ".sub .link", (el) => (/Tracking/.test(txt(el)) ? "dialogs" : /Download|^$/.test(txt(el)) ? "menus-toasts" : null)],
+    [/^novel(-unread)?$/, ".sub .link", (el) => (/Tracking/.test(txt(el)) ? "dialogs" : /Download/.test(txt(el)) ? "menus-toasts" : !txt(el) ? "migrate-novel" : null)],
     [/^novel$/, ".chead .qb", (el) => (/Newest/.test(txt(el)) ? "novel-view" : null)],
     [/^novel-view$/, ".chead .qb.on", "novel"],
     [/^reader/, ".top > .ib:first-child", "@back"],
@@ -181,9 +181,11 @@ function router(C) {
     // Flows and reference boards
     [/^migrate$/, ".foot .btn.primary", "migrate-results"],
     [/^migrate$/, ".foot .btn.ghost", "@back"],
+    [/^migrate-(novel|book)$/, ".foot .btn.primary", "novel"],
+    [/^migrate-(novel|book)$/, ".foot .btn.ghost", "@back"],
     [/^migrate-results$/, ".r .btn.primary", "series"],
     [/^migrate-results$/, ".r .btn.ghost", "@back"],
-    [/^(taste|dialogs|migrate$)/, ".scrim", "@back"],
+    [/^(taste|dialogs|migrate(-novel|-book)?$)/, ".scrim", "@back"],
     [/^(menus-toasts|reader-panels)/, ".mi", (el) => (/^(Title )?[Dd]etails/.test(txt(el)) ? (C.id === "reader-panels-text" ? "book" : "series") : /^Resume chapter/.test(txt(el)) ? "reader" : null)],
     [/^states$/, ".acts .btn, .acts .link", (el) => ({ "Browse sources": "sources", "Add a repository": "sources", "Search in Discover": "browse-discover" })[txt(el)] || null],
     // Settings
