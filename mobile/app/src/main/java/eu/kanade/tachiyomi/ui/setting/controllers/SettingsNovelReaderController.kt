@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.ui.setting.preferenceCategory
 import eu.kanade.tachiyomi.ui.setting.seekBarPreference
 import eu.kanade.tachiyomi.ui.setting.switchPreference
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.preference.changesIn
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
@@ -77,8 +78,10 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                     context.getString(MR.strings.novel_theme_dark),
                     context.getString(MR.strings.novel_theme_sepia),
                     context.getString(MR.strings.novel_theme_black),
+                    context.getString(MR.strings.novel_theme_grey),
+                    context.getString(MR.strings.novel_theme_custom),
                 )
-                entryValues = listOf("app", "light", "dark", "sepia", "black")
+                entryValues = listOf("app", "light", "dark", "sepia", "black", "grey", "custom")
             }
 
             // Same choices as the manga default orientation, stored separately; a per-novel
@@ -97,6 +100,57 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
             }
 
             switchPreference {
+                bindTo(readerPreferences.novelFullscreen)
+                titleRes = MR.strings.fullscreen
+            }
+
+            edgeBrightnessControls(readerPreferences, activity) {
+                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                    preferences.novelVerticalSeekbar().get(),
+                    preferences.readerVerticalSeekbarDockLeft().get(),
+                    readerPreferences.edgeBrightnessSide.get(),
+                )
+            }
+
+            val novelCustomBrightnessValue = readerPreferences.novelCustomBrightnessValue
+            switchPreference {
+                bindTo(readerPreferences.novelCustomBrightness)
+                title = context.getString(MR.strings.use_custom_brightness)
+                defaultValue = readerPreferences.novelCustomBrightness.get()
+                isChecked = readerPreferences.novelCustomBrightness.get()
+                onChange { value ->
+                    val checked = value as Boolean
+                    screen.findPreference<androidx.preference.Preference>(novelCustomBrightnessValue.key())?.isVisible = checked
+                    readerPreferences.novelCustomBrightness.set(checked)
+                    true
+                }
+            }
+            seekBarPreference {
+                bindTo(novelCustomBrightnessValue)
+                title = context.getString(R.string.epigraph_reader_brightness)
+                min = -75
+                max = 100
+                showSeekBarValue = true
+                defaultValue = novelCustomBrightnessValue.get()
+                isVisible = readerPreferences.novelCustomBrightness.get()
+            }
+
+            switchPreference {
+                bindTo(readerPreferences.novelHideChapterTitle)
+                titleRes = MR.strings.novel_hide_chapter_title
+            }
+
+            switchPreference {
+                bindTo(readerPreferences.novelForceTextLowercase)
+                titleRes = MR.strings.novel_force_lowercase
+            }
+
+            switchPreference {
+                bindTo(readerPreferences.enableEpubStyles)
+                titleRes = MR.strings.novel_enable_epub_styles
+            }
+
+            switchPreference {
                 bindTo(readerPreferences.novelBlockMedia)
                 titleRes = MR.strings.novel_block_media
                 summaryRes = MR.strings.novel_block_media_summary
@@ -110,7 +164,7 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                 bindTo(readerPreferences.novelFontSize)
                 titleRes = MR.strings.novel_font_size
                 min = 8
-                max = 32
+                max = 40
                 showSeekBarValue = true
             }
 
@@ -122,8 +176,19 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                     context.getString(MR.strings.novel_font_sans_serif),
                     context.getString(MR.strings.novel_font_serif),
                     context.getString(MR.strings.novel_font_monospace),
+                    context.getString(MR.strings.novel_font_georgia),
+                    context.getString(MR.strings.novel_font_times),
+                    context.getString(MR.strings.novel_font_arial),
                 )
-                entryValues = listOf("default", "sans-serif", "serif", "monospace")
+                entryValues = listOf(
+                    "default",
+                    "sans-serif",
+                    "serif",
+                    "monospace",
+                    "Georgia, serif",
+                    "Times New Roman, serif",
+                    "Arial, sans-serif",
+                )
             }
 
             switchPreference {
@@ -138,9 +203,10 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                 entries = listOf(
                     context.getString(MR.strings.novel_text_align_left),
                     context.getString(MR.strings.novel_text_align_center),
+                    context.getString(MR.strings.novel_text_align_right),
                     context.getString(MR.strings.novel_text_align_justify),
                 )
-                entryValues = listOf("left", "center", "justify")
+                entryValues = listOf("left", "center", "right", "justify")
             }
         }
 
@@ -148,19 +214,21 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
             titleRes = MR.strings.novel_formatting
 
             switchPreference {
-                bindTo(readerPreferences.novelHideChapterTitle)
-                titleRes = MR.strings.novel_hide_chapter_title
-            }
-
-            switchPreference {
-                bindTo(readerPreferences.novelForceTextLowercase)
-                titleRes = MR.strings.novel_force_lowercase
-            }
-
-            switchPreference {
                 bindTo(readerPreferences.novelAutoSplitText)
                 titleRes = MR.strings.novel_auto_split_text
                 summaryRes = MR.strings.novel_auto_split_text_summary
+            }
+
+            val autoSplitWordCount = seekBarPreference {
+                bindTo(readerPreferences.novelAutoSplitWordCount)
+                titleRes = MR.strings.novel_auto_split_word_count
+                min = 10
+                max = 200
+                showSeekBarValue = true
+                isVisible = readerPreferences.novelAutoSplitText.get()
+            }
+            readerPreferences.novelAutoSplitText.changesIn(viewScope) {
+                autoSplitWordCount.isVisible = it
             }
         }
 
@@ -232,35 +300,6 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                 defaultValue = readerPreferences.novelColorFilterMode.get()
                 onChange { value -> readerPreferences.novelColorFilterMode.set(value as Int); true }
             }
-            edgeBrightnessControls(readerPreferences, activity) {
-                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
-                    preferences.novelVerticalSeekbar().get(),
-                    preferences.readerVerticalSeekbarDockLeft().get(),
-                    readerPreferences.edgeBrightnessSide.get(),
-                )
-            }
-            val novelCustomBrightnessValue = readerPreferences.novelCustomBrightnessValue
-            switchPreference {
-                bindTo(readerPreferences.novelCustomBrightness)
-                title = context.getString(MR.strings.use_custom_brightness)
-                defaultValue = readerPreferences.novelCustomBrightness.get()
-                isChecked = readerPreferences.novelCustomBrightness.get()
-                onChange { value ->
-                    val checked = value as Boolean
-                    screen.findPreference<androidx.preference.Preference>(novelCustomBrightnessValue.key())?.isVisible = checked
-                    readerPreferences.novelCustomBrightness.set(checked)
-                    true
-                }
-            }
-            seekBarPreference {
-                bindTo(novelCustomBrightnessValue)
-                title = context.getString(R.string.epigraph_reader_brightness)
-                min = -75
-                max = 100
-                showSeekBarValue = true
-                defaultValue = novelCustomBrightnessValue.get()
-                isVisible = readerPreferences.novelCustomBrightness.get()
-            }
             switchPreference {
                 bindTo(readerPreferences.novelGrayscale)
                 title = context.getString(MR.strings.grayscale)
@@ -278,17 +317,8 @@ fun SettingsLegacyController.populateNovelReaderPreferences(screen: PreferenceSc
                 bindTo(readerPreferences.novelAutoScrollSpeed)
                 titleRes = MR.strings.novel_auto_scroll_speed
                 min = 1
-                max = 10
+                max = 50
                 showSeekBarValue = true
-            }
-        }
-
-        preferenceCategory {
-            titleRes = MR.strings.novel_content
-
-            switchPreference {
-                bindTo(readerPreferences.enableEpubStyles)
-                titleRes = MR.strings.novel_enable_epub_styles
             }
         }
 

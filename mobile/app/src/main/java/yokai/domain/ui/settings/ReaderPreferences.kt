@@ -97,7 +97,7 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     // region Novel
     val novelFontSize: Preference<Int> = preferenceStore.getInt("pref_novel_font_size", 16).mirroredTo(
         preferenceStore.getFloat("aethon_epub_font_scale", 1.0f),
-    ) { (it / 16f).coerceIn(0.75f, 2.0f) }
+    ) { (it / 16f).coerceIn(0.5f, 2.5f) }
     val novelFontFamily: Preference<String> = preferenceStore.getString("pref_novel_font_family", "sans-serif").mirroredTo(
         preferenceStore.getString("aethon_epub_font_family", "sans-serif"),
     ) { family -> when (family.lowercase()) {

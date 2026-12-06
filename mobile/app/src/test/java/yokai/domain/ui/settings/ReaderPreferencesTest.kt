@@ -2,6 +2,7 @@ package yokai.domain.ui.settings
 
 import eu.kanade.tachiyomi.core.preference.InMemoryPreferenceStore
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -50,5 +51,41 @@ class ReaderPreferencesTest {
         assertEquals(1, preferences.edgeBrightnessVerticalPosition.get())
         assertEquals(80, preferences.edgeBrightnessRangePercent.get())
         assertEquals(0, preferences.edgeBrightnessSide.get())
+    }
+
+    @Test
+    fun `novel display keys and aligned values remain persisted`() {
+        val preferences = ReaderPreferences(InMemoryPreferenceStore())
+
+        preferences.novelFullscreen.set(false)
+        preferences.novelCustomBrightness.set(true)
+        preferences.novelCustomBrightnessValue.set(-35)
+        preferences.edgeBrightnessSwipe.set(false)
+        preferences.edgeBrightnessSide.set(1)
+        preferences.novelFontSize.set(40)
+        preferences.novelFontFamily.set("Georgia, serif")
+        preferences.novelTextAlign.set("right")
+        preferences.novelTheme.set("custom")
+        preferences.novelFontColor.set(0xFF123456.toInt())
+        preferences.novelBackgroundColor.set(0xFF654321.toInt())
+        preferences.novelAutoScrollSpeed.set(50)
+
+        assertEquals("pref_novel_fullscreen", preferences.novelFullscreen.key())
+        assertEquals("pref_novel_custom_brightness", preferences.novelCustomBrightness.key())
+        assertEquals("pref_novel_custom_brightness_value", preferences.novelCustomBrightnessValue.key())
+        assertEquals("pref_reader_brightness_edge_swipe", preferences.edgeBrightnessSwipe.key())
+        assertEquals("pref_reader_brightness_edge_side", preferences.edgeBrightnessSide.key())
+        assertFalse(preferences.novelFullscreen.get())
+        assertTrue(preferences.novelCustomBrightness.get())
+        assertEquals(-35, preferences.novelCustomBrightnessValue.get())
+        assertFalse(preferences.edgeBrightnessSwipe.get())
+        assertEquals(1, preferences.edgeBrightnessSide.get())
+        assertEquals(40, preferences.novelFontSize.get())
+        assertEquals("Georgia, serif", preferences.novelFontFamily.get())
+        assertEquals("right", preferences.novelTextAlign.get())
+        assertEquals("custom", preferences.novelTheme.get())
+        assertEquals(0xFF123456.toInt(), preferences.novelFontColor.get())
+        assertEquals(0xFF654321.toInt(), preferences.novelBackgroundColor.get())
+        assertEquals(50, preferences.novelAutoScrollSpeed.get())
     }
 }

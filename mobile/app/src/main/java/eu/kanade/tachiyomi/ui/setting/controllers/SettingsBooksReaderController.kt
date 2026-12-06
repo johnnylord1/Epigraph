@@ -35,7 +35,7 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
     val readerPreferences: ReaderPreferences = get()
     screen.apply {
         preferenceCategory {
-            titleRes = MR.strings.general
+            titleRes = MR.strings.display
             intListPreference(activity) {
                 isPersistent = false
                 titleRes = MR.strings.default_orientation
@@ -77,11 +77,40 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
                 bindTo(bookPreferences.showPageNumber)
                 titleRes = MR.strings.show_page_number
             }
+            edgeBrightnessControls(readerPreferences, activity) {
+                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                    preferences.bookVerticalSeekbarFormats().get().isNotEmpty(),
+                    preferences.readerVerticalSeekbarDockLeft().get(),
+                    readerPreferences.edgeBrightnessSide.get(),
+                )
+            }
+            val bookCustomBrightnessValue = bookPreferences.customBrightnessValue
+            switchPreference {
+                bindTo(bookPreferences.customBrightness)
+                title = context.getString(MR.strings.use_custom_brightness)
+                defaultValue = bookPreferences.customBrightness.get()
+                isChecked = bookPreferences.customBrightness.get()
+                onChange { value ->
+                    val checked = value as Boolean
+                    screen.findPreference<androidx.preference.Preference>(bookCustomBrightnessValue.key())?.isVisible = checked
+                    bookPreferences.customBrightness.set(checked)
+                    true
+                }
+            }
+            seekBarPreference {
+                bindTo(bookCustomBrightnessValue)
+                title = context.getString(R.string.epigraph_reader_brightness)
+                min = -75
+                max = 100
+                showSeekBarValue = true
+                defaultValue = bookCustomBrightnessValue.get()
+                isVisible = bookPreferences.customBrightness.get()
+            }
         }
 
         preferenceCategory {
             title = context.getString(R.string.epigraph_epub)
-            floatSeekBar(bookPreferences.epubFontScale, context.getString(MR.strings.novel_font_size), 75, 200, 100f)
+            floatSeekBar(bookPreferences.epubFontScale, context.getString(MR.strings.novel_font_size), 50, 250, 100f)
             floatSeekBar(bookPreferences.epubLineHeight, context.getString(MR.strings.novel_line_height), 110, 300, 100f)
             floatSeekBar(bookPreferences.epubParagraphSpacing, context.getString(R.string.epigraph_reader_paragraph_spacing), 0, 300, 100f)
             seekBarPreference {
@@ -101,24 +130,14 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
             listPreference(activity) {
                 bindTo(bookPreferences.epubTextAlign)
                 titleRes = MR.strings.novel_text_align
-                entries = listOf("Left", "Justified", "Center")
-                entryValues = listOf("left", "justified", "center")
+                entries = listOf("Left", "Justified", "Center", context.getString(MR.strings.right))
+                entryValues = listOf("left", "justified", "center", "right")
             }
             listPreference(activity) {
                 bindTo(bookPreferences.epubTheme)
                 titleRes = MR.strings.novel_reader_theme
-                entries = listOf("System", "Light", "Dark", "Sepia", "OLED")
-                entryValues = listOf("system", "light", "dark", "sepia", "oled")
-            }
-            listPreference(activity) {
-                bindTo(bookPreferences.epubFlow)
-                title = "Flow"
-                entries = listOf("Scroll", "Paginated")
-                entryValues = listOf("scroll", "paginated")
-            }
-            switchPreference {
-                bindTo(bookPreferences.epubAnimateTransitions)
-                titleRes = MR.strings.animate_page_transitions
+                entries = listOf("System", "Light", "Dark", "Sepia", "OLED", context.getString(MR.strings.gray_background))
+                entryValues = listOf("system", "light", "dark", "sepia", "oled", "grey")
             }
         }
 
@@ -153,6 +172,21 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
             switchPreference {
                 bindTo(bookPreferences.volumeKeysInverted)
                 titleRes = MR.strings.invert_volume_keys
+            }
+            listPreference(activity) {
+                bindTo(bookPreferences.epubFlow)
+                title = "Flow"
+                entries = listOf("Scroll", "Paginated")
+                entryValues = listOf("scroll", "paginated")
+            }
+            switchPreference {
+                bindTo(bookPreferences.epubAnimateTransitions)
+                titleRes = MR.strings.animate_page_transitions
+            }
+            switchPreference {
+                key = Keys.alwaysShowChapterTransition
+                titleRes = MR.strings.always_show_chapter_transition
+                defaultValue = true
             }
             multiSelectListPreferenceMat(activity) {
                 key = Keys.bookVerticalSeekbarFormats
@@ -195,35 +229,6 @@ fun SettingsLegacyController.populateBooksReaderPreferences(screen: PreferenceSc
                 entryRange = context.resources.getStringArray(R.array.color_filter_modes).indices
                 defaultValue = bookPreferences.colorFilterMode.get()
                 onChange { value -> bookPreferences.colorFilterMode.set(value as Int); true }
-            }
-            edgeBrightnessControls(readerPreferences, activity) {
-                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
-                    preferences.bookVerticalSeekbarFormats().get().isNotEmpty(),
-                    preferences.readerVerticalSeekbarDockLeft().get(),
-                    readerPreferences.edgeBrightnessSide.get(),
-                )
-            }
-            val bookCustomBrightnessValue = bookPreferences.customBrightnessValue
-            switchPreference {
-                bindTo(bookPreferences.customBrightness)
-                title = context.getString(MR.strings.use_custom_brightness)
-                defaultValue = bookPreferences.customBrightness.get()
-                isChecked = bookPreferences.customBrightness.get()
-                onChange { value ->
-                    val checked = value as Boolean
-                    screen.findPreference<androidx.preference.Preference>(bookCustomBrightnessValue.key())?.isVisible = checked
-                    bookPreferences.customBrightness.set(checked)
-                    true
-                }
-            }
-            seekBarPreference {
-                bindTo(bookCustomBrightnessValue)
-                title = context.getString(R.string.epigraph_reader_brightness)
-                min = -75
-                max = 100
-                showSeekBarValue = true
-                defaultValue = bookCustomBrightnessValue.get()
-                isVisible = bookPreferences.customBrightness.get()
             }
             switchPreference {
                 bindTo(bookPreferences.grayscale)

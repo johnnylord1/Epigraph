@@ -707,15 +707,15 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
     }
 
     private var edgeBrightnessOverlay: EdgeBrightnessZoneOverlay? = null
-    private var edgeBrightnessFilterTabSelected = false
+    private var edgeBrightnessDisplayTabSelected = false
 
-    internal fun onEdgeBrightnessSettingsPageChanged(isFilterPage: Boolean) {
-        edgeBrightnessFilterTabSelected = isFilterPage
+    internal fun onEdgeBrightnessSettingsPageChanged(isDisplayPage: Boolean) {
+        edgeBrightnessDisplayTabSelected = isDisplayPage
         refreshEdgeBrightnessOverlay()
     }
 
     internal fun refreshEdgeBrightnessOverlay() {
-        val enabled = readerSettingsPanel != null && edgeBrightnessFilterTabSelected && sharedReaderPreferences.edgeBrightnessSwipe.get()
+        val enabled = readerSettingsPanel != null && edgeBrightnessDisplayTabSelected && sharedReaderPreferences.edgeBrightnessSwipe.get()
         val decor = window.decorView as? ViewGroup ?: return
         if (!enabled) {
             edgeBrightnessOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
@@ -2985,7 +2985,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
             readerPreferences = sharedReaderPreferences,
             onChanged = ::applyBookReaderSettings,
             onResetDefaults = ::confirmResetReaderSettings,
-            onPageChanged = { position -> onEdgeBrightnessSettingsPageChanged(position == 3) },
+            onPageChanged = { position -> onEdgeBrightnessSettingsPageChanged(position == 0) },
         )
         readerSettingsPanel = panel
 
@@ -3069,7 +3069,7 @@ class LocalBookReaderActivity : AppCompatActivity(), ReaderSettingsHost {
         readerSettingsCallback = null
 
         root?.removeView(panel)
-        edgeBrightnessFilterTabSelected = false
+        edgeBrightnessDisplayTabSelected = false
         refreshEdgeBrightnessOverlay()
         root?.backgroundTintList = ColorStateList.valueOf(
             ReaderThemeColors.book(this, bookChromeTheme()).surface,

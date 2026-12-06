@@ -114,6 +114,19 @@
             android:id="@+id/brightness_value"
             layout="@layout/widget_novel_slider_int" />
 
+        <epigraph.reader.EdgeBrightnessSettingsView
+            android:id="@+id/edge_brightness_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/fullscreen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/fullscreen"
+            android:textColor="?attr/colorOnBackground" />
+
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/keep_screen_on"
             android:layout_width="match_parent"

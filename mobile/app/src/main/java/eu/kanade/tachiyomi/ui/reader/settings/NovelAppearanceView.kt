@@ -82,9 +82,15 @@ class NovelAppearanceView @JvmOverloads constructor(context: Context, attrs: Att
 
             hideChapterTitle.bindToPreference(readerPreferences.novelHideChapterTitle)
             forceLowercase.bindToPreference(readerPreferences.novelForceTextLowercase)
+            fullscreen.bindToPreference(readerPreferences.novelFullscreen)
             // Novel-specific brightness (verbatim tsundoku keys). The viewer applies the value
             // to the activity window and restores system brightness on exit.
-            customBrightness.bindToPreference(readerPreferences.novelCustomBrightness)
+            customBrightness.bindBrightnessSlider(
+                brightnessValue.root,
+                readerPreferences.novelCustomBrightness.get(),
+            ) {
+                readerPreferences.novelCustomBrightness.set(it)
+            }
             keepScreenOn.bindToPreference(readerPreferences.novelKeepScreenOn)
             blockMedia.bindToPreference(readerPreferences.novelBlockMedia)
             showRawHtml.bindToPreference(readerPreferences.novelShowRawHtml)
@@ -96,6 +102,14 @@ class NovelAppearanceView @JvmOverloads constructor(context: Context, attrs: Att
             // reader's privileged JS bridge (AGENTS.md security rule), so they are always stripped.
             // Let source/EPUB CSS win — skips Epigraph's !important overrides + font force.
             sourceCssPriority.bindToPreference(readerPreferences.novelSourceCssPriority)
+            edgeBrightnessSettings.bind(readerPreferences) {
+                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                    preferences.novelVerticalSeekbar().get(),
+                    preferences.readerVerticalSeekbarDockLeft().get(),
+                    readerPreferences.edgeBrightnessSide.get(),
+                )
+            }
+            edgeBrightnessSettings.onConfigChanged = (context as eu.kanade.tachiyomi.ui.reader.ReaderActivity)::refreshEdgeBrightnessOverlay
             // Content cleanup: normalize fancy/fullwidth Unicode + strip ads/links.
             textNormalize.bindToPreference(readerPreferences.novelTextNormalize)
             textAggressiveCleanup.bindToPreference(readerPreferences.novelTextAggressiveCleanup)

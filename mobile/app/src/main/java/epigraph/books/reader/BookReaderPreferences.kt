@@ -27,7 +27,7 @@ class BookReaderPreferences(private val store: PreferenceStore) {
 
     val epubFontScale = store.getFloat("aethon_epub_font_scale", 1.0f).mirroredTo(
         store.getInt("pref_novel_font_size", 16),
-    ) { (it * 16f).roundToInt().coerceIn(10, 40) }
+    ) { (it * 16f).roundToInt().coerceIn(8, 40) }
     val epubLineHeight = store.getFloat("aethon_epub_line_height", 1.6f).mirroredTo(
         store.getFloat("pref_novel_line_height", 1.6f),
     ) { it }

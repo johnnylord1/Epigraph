@@ -185,6 +185,69 @@ fun SettingsLegacyController.populateMangaReaderPreferences(screen: PreferenceSc
                 titleRes = MR.strings.show_page_number
                 defaultValue = true
             }
+            switchPreference {
+                key = Keys.alwaysShowChapterTransition
+                titleRes = MR.strings.always_show_chapter_transition
+                summaryRes = MR.strings.if_disabled_transition_will_skip
+                defaultValue = true
+            }
+
+            multiSelectListPreferenceMat(activity) {
+                key = Keys.readerVerticalSeekbarModes
+                title = context.getString(R.string.reader_vertical_progress_modes)
+                val modes = ReadingModeType.entries.filter { it != ReadingModeType.DEFAULT && it != ReadingModeType.NOVEL }
+                entriesRes = modes.map { it.stringRes }.toTypedArray()
+                entryValues = modes.map { it.prefValue.toString() }
+                defaultValue = modes.map { it.prefValue.toString() }
+                allSelectionRes = MR.strings.display_options
+            }
+            seekBarPreference {
+                key = Keys.readerVerticalSeekbarHeightPercent
+                title = context.getString(R.string.reader_vertical_progress_height)
+                min = 60
+                max = 100
+                seekBarIncrement = 5
+                showSeekBarValue = true
+                setDefaultValue(65)
+                preferences.readerVerticalSeekbarModes().changesIn(viewScope) { isVisible = it.isNotEmpty() }
+            }
+            switchPreference {
+                key = Keys.readerVerticalSeekbarDockLeft
+                title = context.getString(R.string.reader_vertical_progress_place_left)
+                defaultValue = false
+                preferences.readerVerticalSeekbarModes().changesIn(viewScope) { isVisible = it.isNotEmpty() }
+            }
+
+            edgeBrightnessControls(readerPreferences, activity) {
+                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                    preferences.readerVerticalSeekbarModes().get().isNotEmpty(),
+                    preferences.readerVerticalSeekbarDockLeft().get(),
+                    readerPreferences.edgeBrightnessSide.get(),
+                )
+            }
+            val customBrightness = preferences.customBrightness()
+            val customBrightnessValue = preferences.customBrightnessValue()
+            switchPreference {
+                bindTo(customBrightness)
+                title = context.getString(MR.strings.use_custom_brightness)
+                defaultValue = customBrightness.get()
+                isChecked = customBrightness.get()
+                onChange { value ->
+                    val checked = value as Boolean
+                    screen.findPreference<androidx.preference.Preference>(customBrightnessValue.key())?.isVisible = checked
+                    customBrightness.set(checked)
+                    true
+                }
+            }
+            seekBarPreference {
+                bindTo(customBrightnessValue)
+                title = context.getString(R.string.epigraph_reader_brightness)
+                min = -75
+                max = 100
+                showSeekBarValue = true
+                defaultValue = customBrightnessValue.get()
+                isVisible = customBrightness.get()
+            }
         }
 
         preferenceCategory {
@@ -203,12 +266,6 @@ fun SettingsLegacyController.populateMangaReaderPreferences(screen: PreferenceSc
             switchPreference {
                 bindTo(preferences.skipDupe())
                 titleRes = MR.strings.skip_dupe_chapters
-            }
-            switchPreference {
-                key = Keys.alwaysShowChapterTransition
-                titleRes = MR.strings.always_show_chapter_transition
-                summaryRes = MR.strings.if_disabled_transition_will_skip
-                defaultValue = true
             }
         }
 
@@ -438,31 +495,6 @@ fun SettingsLegacyController.populateMangaReaderPreferences(screen: PreferenceSc
                 preferences.readWithVolumeKeys().changesIn(viewScope) { isVisible = it }
             }
 
-            multiSelectListPreferenceMat(activity) {
-                key = Keys.readerVerticalSeekbarModes
-                title = context.getString(R.string.reader_vertical_progress_modes)
-                val modes = ReadingModeType.entries.filter { it != ReadingModeType.DEFAULT && it != ReadingModeType.NOVEL }
-                entriesRes = modes.map { it.stringRes }.toTypedArray()
-                entryValues = modes.map { it.prefValue.toString() }
-                defaultValue = modes.map { it.prefValue.toString() }
-                allSelectionRes = MR.strings.display_options
-            }
-            seekBarPreference {
-                key = Keys.readerVerticalSeekbarHeightPercent
-                title = context.getString(R.string.reader_vertical_progress_height)
-                min = 60
-                max = 100
-                seekBarIncrement = 5
-                showSeekBarValue = true
-                setDefaultValue(65)
-                preferences.readerVerticalSeekbarModes().changesIn(viewScope) { isVisible = it.isNotEmpty() }
-            }
-            switchPreference {
-                key = Keys.readerVerticalSeekbarDockLeft
-                title = context.getString(R.string.reader_vertical_progress_place_left)
-                defaultValue = false
-                preferences.readerVerticalSeekbarModes().changesIn(viewScope) { isVisible = it.isNotEmpty() }
-            }
         }
 
         preferenceCategory {
@@ -497,36 +529,6 @@ fun SettingsLegacyController.populateMangaReaderPreferences(screen: PreferenceSc
                 entries = context.resources.getStringArray(R.array.color_filter_modes).toList()
                 entryRange = context.resources.getStringArray(R.array.color_filter_modes).indices
                 defaultValue = 0
-            }
-            edgeBrightnessControls(readerPreferences, activity) {
-                epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
-                    preferences.readerVerticalSeekbarModes().get().isNotEmpty(),
-                    preferences.readerVerticalSeekbarDockLeft().get(),
-                    readerPreferences.edgeBrightnessSide.get(),
-                )
-            }
-            val customBrightness = preferences.customBrightness()
-            val customBrightnessValue = preferences.customBrightnessValue()
-            switchPreference {
-                bindTo(customBrightness)
-                title = context.getString(MR.strings.use_custom_brightness)
-                defaultValue = customBrightness.get()
-                isChecked = customBrightness.get()
-                onChange { value ->
-                    val checked = value as Boolean
-                    screen.findPreference<androidx.preference.Preference>(customBrightnessValue.key())?.isVisible = checked
-                    customBrightness.set(checked)
-                    true
-                }
-            }
-            seekBarPreference {
-                bindTo(customBrightnessValue)
-                title = context.getString(R.string.epigraph_reader_brightness)
-                min = -75
-                max = 100
-                showSeekBarValue = true
-                defaultValue = customBrightnessValue.get()
-                isVisible = customBrightness.get()
             }
             switchPreference {
                 bindTo(preferences.grayscale())

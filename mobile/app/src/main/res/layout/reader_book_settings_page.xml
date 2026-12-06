@@ -56,6 +56,20 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:text="@string/epigraph_reader_show_position" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/custom_brightness"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="@string/epigraph_reader_use_brightness" />
+
+            <include android:id="@+id/brightness" layout="@layout/widget_novel_slider_float" />
+
+            <epigraph.reader.EdgeBrightnessSettingsView
+                android:id="@+id/edge_brightness_settings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
         </LinearLayout>
 
         <LinearLayout
@@ -277,20 +291,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 app:title="@string/epigraph_reader_filter_mode" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/custom_brightness"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="@string/epigraph_reader_use_brightness" />
-
-            <include android:id="@+id/brightness" layout="@layout/widget_novel_slider_float" />
-
-            <epigraph.reader.EdgeBrightnessSettingsView
-                android:id="@+id/edge_brightness_settings"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/grayscale"

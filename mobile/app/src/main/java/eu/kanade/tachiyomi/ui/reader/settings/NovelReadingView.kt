@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.settings
 
 import android.content.Context
 import android.util.AttributeSet
+import androidx.core.view.isVisible
 import eu.kanade.tachiyomi.data.database.models.orientationType
 import eu.kanade.tachiyomi.databinding.ReaderNovelReadingBinding
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
@@ -45,6 +46,7 @@ class NovelReadingView @JvmOverloads constructor(context: Context, attrs: Attrib
 
             // Font family
             val fontEntries = listOf(
+                "default" to context.getString(MR.strings.novel_font_default),
                 "sans-serif" to context.getString(MR.strings.novel_font_sans_serif),
                 "serif" to context.getString(MR.strings.novel_font_serif),
                 "monospace" to context.getString(MR.strings.novel_font_monospace),
@@ -79,7 +81,7 @@ class NovelReadingView @JvmOverloads constructor(context: Context, attrs: Attrib
             }
 
             // Slider rows — see widget_novel_slider_int / widget_novel_slider_float.
-            bindIntSlider(fontSize, MR.strings.novel_font_size, 10, 40, readerPreferences.novelFontSize.get()) {
+            bindIntSlider(fontSize, MR.strings.novel_font_size, 8, 40, readerPreferences.novelFontSize.get()) {
                 readerPreferences.novelFontSize.set(it)
             }
             bindFloatSlider(lineHeight, MR.strings.novel_line_height, 10, 30, readerPreferences.novelLineHeight.get()) {
@@ -106,9 +108,12 @@ class NovelReadingView @JvmOverloads constructor(context: Context, attrs: Attrib
             bindIntSlider(autoSplitWordCount, MR.strings.novel_auto_split_word_count, 10, 200, readerPreferences.novelAutoSplitWordCount.get()) {
                 readerPreferences.novelAutoSplitWordCount.set(it)
             }
+            autoSplitWordCount.root.isVisible = readerPreferences.novelAutoSplitText.get()
 
             useOriginalFonts.bindToPreference(readerPreferences.novelUseOriginalFonts)
-            autoSplitText.bindToPreference(readerPreferences.novelAutoSplitText)
+            autoSplitText.bindToPreference(readerPreferences.novelAutoSplitText) {
+                autoSplitWordCount.root.isVisible = it
+            }
         }
     }
 }

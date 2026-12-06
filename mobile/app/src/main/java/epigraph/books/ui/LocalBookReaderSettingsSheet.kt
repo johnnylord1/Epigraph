@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.databinding.ReaderBookSettingsPageBinding
 import eu.kanade.tachiyomi.databinding.TabbedBottomSheetBinding
 import eu.kanade.tachiyomi.databinding.WidgetNovelSliderFloatBinding
 import eu.kanade.tachiyomi.util.bindToPreference
+import eu.kanade.tachiyomi.ui.reader.settings.bindBrightnessSlider
 import eu.kanade.tachiyomi.widget.TabbedBottomSheetDialog
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
@@ -291,7 +292,7 @@ private class LocalBookReaderSettingsContent(
             add(ttsView)
         }
         titles = buildList {
-            add(MR.strings.general)
+            add(MR.strings.display)
             // "Paged" is the manga viewer's mode label. Books expose document/page controls
             // instead, so keep the PDF tab honest and consistent with its section.
             add(if (contentType == ContentType.EPUB) MR.strings.novel_text else MR.strings.reader_pages)
@@ -347,6 +348,23 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
                 fullscreen.bindToPreference(bookPreferences.fullscreen) { onChanged() }
                 keepScreenOn.bindToPreference(bookPreferences.keepScreenOn) { onChanged() }
                 showPosition.bindToPreference(bookPreferences.showPageNumber) { onChanged() }
+                customBrightness.bindBrightnessSlider(brightness.root, bookPreferences.customBrightness.get()) {
+                    bookPreferences.customBrightness.set(it)
+                    onChanged()
+                }
+                bindSlider(brightness, context.getString(R.string.epigraph_reader_brightness), bookPreferences.customBrightnessValue.get().toFloat(), -75f, 100f, 1f, "") {
+                    bookPreferences.customBrightnessValue.set(it.roundToInt()); onChanged()
+                }
+                edgeBrightnessSettings.bind(readerPreferences) {
+                    val formatKey = if (contentType == ContentType.EPUB) "epub" else "pdf"
+                    val progressEnabled = formatKey in commonPreferences.bookVerticalSeekbarFormats().get()
+                    epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                        progressEnabled,
+                        commonPreferences.readerVerticalSeekbarDockLeft().get(),
+                        readerPreferences.edgeBrightnessSide.get(),
+                    )
+                }
+                edgeBrightnessSettings.onConfigChanged = activity::refreshEdgeBrightnessOverlay
             }
 
             Page.EPUB -> bindTextSettings(bookPreferences, onChanged)
@@ -415,16 +433,6 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
             }
 
             Page.FILTER -> {
-                edgeBrightnessSettings.bind(readerPreferences) {
-                    val formatKey = if (contentType == ContentType.EPUB) "epub" else "pdf"
-                    val progressEnabled = formatKey in commonPreferences.bookVerticalSeekbarFormats().get()
-                    epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
-                        progressEnabled,
-                        commonPreferences.readerVerticalSeekbarDockLeft().get(),
-                        readerPreferences.edgeBrightnessSide.get(),
-                    )
-                }
-                edgeBrightnessSettings.onConfigChanged = activity::refreshEdgeBrightnessOverlay
                 colorFilterEnabled.bindToPreference(bookPreferences.colorFilterEnabled) { onChanged() }
                 val channels = intArrayOf(
                     Color.alpha(bookPreferences.colorFilterValue.get()),
@@ -451,10 +459,6 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
                     bookPreferences.colorFilterMode::set,
                     onChanged,
                 )
-                customBrightness.bindToPreference(bookPreferences.customBrightness) { onChanged() }
-                bindSlider(brightness, context.getString(R.string.epigraph_reader_brightness), bookPreferences.customBrightnessValue.get().toFloat(), -75f, 100f, 1f, "") {
-                    bookPreferences.customBrightnessValue.set(it.roundToInt()); onChanged()
-                }
                 grayscale.bindToPreference(bookPreferences.grayscale) { onChanged() }
                 inverted.bindToPreference(bookPreferences.invertedColors) { onChanged() }
             }
@@ -569,9 +573,9 @@ class LocalBookReaderSettingsView @JvmOverloads constructor(
     /** Typography shared by EPUB and reflowed PDF text, as on the desktop. */
     private fun bindTextSettings(bookPreferences: BookReaderPreferences, onChanged: () -> Unit) = with(binding) {
         bindSpinner(fontFamily, listOf(context.getString(MR.strings.book_reader_font_serif), context.getString(MR.strings.book_reader_font_sans), context.getString(MR.strings.book_reader_font_mono)), listOf("serif", "sans-serif", "monospace"), bookPreferences.epubFontFamily.get(), bookPreferences.epubFontFamily::set, onChanged)
-        bindSpinner(textAlignment, listOf(context.getString(MR.strings.left), context.getString(MR.strings.book_reader_align_justified), context.getString(MR.strings.center)), listOf("left", "justified", "center"), bookPreferences.epubTextAlign.get(), bookPreferences.epubTextAlign::set, onChanged)
+        bindSpinner(textAlignment, listOf(context.getString(MR.strings.left), context.getString(MR.strings.book_reader_align_justified), context.getString(MR.strings.center), context.getString(MR.strings.right)), listOf("left", "justified", "center", "right"), bookPreferences.epubTextAlign.get(), bookPreferences.epubTextAlign::set, onChanged)
         bindSpinner(epubTheme, listOf(context.getString(MR.strings.book_reader_theme_system), context.getString(MR.strings.book_reader_theme_light), context.getString(MR.strings.dark), context.getString(MR.strings.book_reader_theme_sepia), context.getString(MR.strings.book_reader_theme_oled), context.getString(MR.strings.gray_background)), listOf("system", "light", "dark", "sepia", "oled", "grey"), bookPreferences.epubTheme.get(), bookPreferences.epubTheme::set, onChanged)
-        bindSlider(fontSize, context.getString(R.string.epigraph_reader_font_size), bookPreferences.epubFontScale.get() * 100f, 75f, 200f, 5f, "%") {
+        bindSlider(fontSize, context.getString(R.string.epigraph_reader_font_size), bookPreferences.epubFontScale.get() * 100f, 50f, 250f, 5f, "%") {
             bookPreferences.epubFontScale.set(it / 100f); onChanged()
         }
         bindSlider(lineSpacing, context.getString(R.string.epigraph_reader_line_spacing), bookPreferences.epubLineHeight.get() * 100f, 110f, 300f, 5f, "%") {

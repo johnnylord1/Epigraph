@@ -29,6 +29,25 @@ class BookReaderPreferencesTest {
     }
 
     @Test
+    fun `novel font size range mirrors without clamping values from 8 through 40`() {
+        val store = MemoryPreferenceStore()
+        val books = BookReaderPreferences(store)
+        val novels = ReaderPreferences(store)
+
+        novels.novelFontSize.set(8)
+        assertEquals(0.5f, books.epubFontScale.get())
+
+        novels.novelFontSize.set(40)
+        assertEquals(2.5f, books.epubFontScale.get())
+
+        books.epubFontScale.set(0.5f)
+        assertEquals(8, novels.novelFontSize.get())
+
+        books.epubFontScale.set(2.5f)
+        assertEquals(40, novels.novelFontSize.get())
+    }
+
+    @Test
     fun `novel and book appearance controls and tts share persisted values`() {
         val store = MemoryPreferenceStore()
         val books = BookReaderPreferences(store)

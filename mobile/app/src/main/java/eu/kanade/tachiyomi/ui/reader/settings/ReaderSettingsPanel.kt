@@ -86,7 +86,6 @@ class ReaderSettingsPanel(
         binding.resetDefaults.setOnClickListener { onResetDefaults() }
         setNestedScrollState(0)
         onPageChanged(0)
-        views.filterIsInstance<ReaderFilterView>().forEach { it.setWindowBrightness() }
         binding.tabs.addOnTabSelectedListener(
             object : TabLayout.OnTabSelectedListener {
                 override fun onTabSelected(tab: TabLayout.Tab?) {
@@ -94,7 +93,6 @@ class ReaderSettingsPanel(
                     onPageChanged(position)
                     binding.pager.currentPageView = views.getOrNull(position)
                     setNestedScrollState(position)
-                    views.getOrNull(position)?.let { it as? ReaderFilterView }?.setWindowBrightness()
                 }
 
                 override fun onTabUnselected(tab: TabLayout.Tab?) = Unit
@@ -104,7 +102,6 @@ class ReaderSettingsPanel(
                     onPageChanged(position)
                     binding.pager.currentPageView = views.getOrNull(position)
                     setNestedScrollState(position)
-                    views.getOrNull(position)?.let { it as? ReaderFilterView }?.setWindowBrightness()
                 }
             },
         )

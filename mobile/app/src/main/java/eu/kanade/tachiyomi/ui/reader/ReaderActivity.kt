@@ -1090,15 +1090,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     }
 
     private var edgeBrightnessOverlay: EdgeBrightnessZoneOverlay? = null
-    private var edgeBrightnessFilterTabSelected = false
+    private var edgeBrightnessDisplayTabSelected = false
 
-    internal fun onEdgeBrightnessSettingsPageChanged(isFilterPage: Boolean) {
-        edgeBrightnessFilterTabSelected = isFilterPage
+    internal fun onEdgeBrightnessSettingsPageChanged(isDisplayPage: Boolean) {
+        edgeBrightnessDisplayTabSelected = isDisplayPage
         refreshEdgeBrightnessOverlay()
     }
 
     internal fun refreshEdgeBrightnessOverlay() {
-        val enabled = readerSettingsPanel != null && edgeBrightnessFilterTabSelected && readerPreferences.edgeBrightnessSwipe.get()
+        val enabled = readerSettingsPanel != null && edgeBrightnessDisplayTabSelected && readerPreferences.edgeBrightnessSwipe.get()
         val decor = window.decorView as? ViewGroup ?: return
         if (!enabled) {
             edgeBrightnessOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
@@ -1258,11 +1258,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             }
         }
 
-        // The filter view normally points at the dialog window. In embedded mode the reader
-        // activity is the real host, so brightness previews must target this window instead.
-        views.filterIsInstance<eu.kanade.tachiyomi.ui.reader.settings.ReaderFilterView>()
-            .forEach { it.window = window }
-
         val panel = ReaderSettingsPanel(
             context = this,
             activity = this,
@@ -1274,7 +1269,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             },
             onResetDefaults = ::confirmResetReaderSettings,
             onPageChanged = { position ->
-                onEdgeBrightnessSettingsPageChanged(views.getOrNull(position) is eu.kanade.tachiyomi.ui.reader.settings.ReaderFilterView)
+                val page = views.getOrNull(position)
+                onEdgeBrightnessSettingsPageChanged(
+                    page is eu.kanade.tachiyomi.ui.reader.settings.ReaderGeneralView ||
+                        page is eu.kanade.tachiyomi.ui.reader.settings.NovelAppearanceView,
+                )
             },
         )
         readerSettingsHost = host
@@ -1375,7 +1374,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         readerSettingsCallback = null
 
         root.removeView(panel)
-        edgeBrightnessFilterTabSelected = false
+        edgeBrightnessDisplayTabSelected = false
         refreshEdgeBrightnessOverlay()
         root.backgroundTintList = ColorStateList.valueOf(currentReaderThemeColors().surface)
         root.binding.chapterRecycler.apply {

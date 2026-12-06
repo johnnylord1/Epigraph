@@ -61,7 +61,6 @@ class TabbedNovelReaderSettingsSheet(
         appearanceView.activity = readerActivity
         controlsView.activity = readerActivity
         filterView.activity = readerActivity
-        filterView.window = window
         translationView.activity = readerActivity
         ttsView.activity = readerActivity
 

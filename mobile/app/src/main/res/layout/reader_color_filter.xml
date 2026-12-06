@@ -68,39 +68,13 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="@id/spinner_end" />
 
-        <!-- Brightness -->
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/custom_brightness"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/use_custom_brightness"
-            app:layout_constraintTop_toBottomOf="@id/color_filter_mode" />
-
-        <!-- Brightness slider via Compose -->
-
-        <androidx.compose.ui.platform.ComposeView
-            android:id="@+id/brightness_slider_compose"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/custom_brightness" />
-
-        <epigraph.reader.EdgeBrightnessSettingsView
-            android:id="@+id/edge_brightness_settings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:layout_constraintTop_toBottomOf="@id/brightness_slider_compose" />
-
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/grayscale"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="@string/grayscale"
-            app:layout_constraintTop_toBottomOf="@id/edge_brightness_settings" />
+            app:layout_constraintTop_toBottomOf="@id/color_filter_mode" />
 
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/inverted_colors"

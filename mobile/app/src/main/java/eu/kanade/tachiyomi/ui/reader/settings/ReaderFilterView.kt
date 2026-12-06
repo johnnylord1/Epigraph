@@ -2,8 +2,6 @@ package eu.kanade.tachiyomi.ui.reader.settings
 
 import android.content.Context
 import android.util.AttributeSet
-import android.view.Window
-import android.view.WindowManager
 import androidx.annotation.ColorInt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -31,17 +28,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.preference.Preference
 import eu.kanade.tachiyomi.databinding.ReaderColorFilterBinding
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.util.bindToPreference
 import eu.kanade.tachiyomi.widget.BaseReaderSettingsView
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -51,35 +45,17 @@ import yokai.presentation.theme.YokaiTheme
 class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     BaseReaderSettingsView<ReaderColorFilterBinding>(context, attrs) {
 
-    var window: Window? = null
-
     // Compose state — recomposition triggers when these change
     private var colorAlpha by mutableFloatStateOf(0f)
     private var colorRed by mutableFloatStateOf(0f)
     private var colorGreen by mutableFloatStateOf(0f)
     private var colorBlue by mutableFloatStateOf(0f)
     private var filterEnabled by mutableStateOf(false)
-    private var brightnessValue by mutableFloatStateOf(0f)
-    private var brightnessEnabled by mutableStateOf(false)
 
     override fun inflateBinding() = ReaderColorFilterBinding.bind(this)
 
     override fun initGeneralPreferences() {
         activity = context as? ReaderActivity ?: return
-        binding.edgeBrightnessSettings.bind(readerPreferences) {
-            val progressEnabled = if (isNovelDomain()) {
-                preferences.novelVerticalSeekbar().get()
-            } else {
-                preferences.readerVerticalSeekbarModes().get().isNotEmpty()
-            }
-            epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
-                progressEnabled,
-                preferences.readerVerticalSeekbarDockLeft().get(),
-                readerPreferences.edgeBrightnessSide.get(),
-            )
-        }
-        binding.edgeBrightnessSettings.onConfigChanged = { activity.refreshEdgeBrightnessOverlay() }
-
         colorFilterPref().changes()
             .onEach { setColorFilter(it) }
             .launchIn(activity.scope)
@@ -88,27 +64,16 @@ class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: Attrib
             .onEach { setColorFilter(colorFilterPref().get()) }
             .launchIn(activity.scope)
 
-        customBrightnessPref().changes()
-            .onEach { setCustomBrightness(it) }
-            .launchIn(activity.scope)
-
         binding.grayscale.bindToPreference(grayscalePref())
         binding.invertedColors.bindToPreference(invertedColorsPref())
 
         // Set initial values
         setValues(colorFilterValuePref().get())
-        brightnessValue = customBrightnessValuePref().get().toFloat()
         filterEnabled = colorFilterPref().get()
-        brightnessEnabled = customBrightnessPref().get()
 
         binding.switchColorFilter.isChecked = filterEnabled
         binding.switchColorFilter.setOnCheckedChangeListener { _, isChecked ->
             colorFilterPref().set(isChecked)
-        }
-
-        binding.customBrightness.isChecked = brightnessEnabled
-        binding.customBrightness.setOnCheckedChangeListener { _, isChecked ->
-            customBrightnessPref().set(isChecked)
         }
 
         binding.colorFilterMode.bindToPreference(colorFilterModePref())
@@ -157,43 +122,6 @@ class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: Attrib
                 }
             }
         }
-
-        // Brightness slider — Compose
-        binding.brightnessSliderCompose.setContent {
-            YokaiTheme {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_brightness_day_24dp),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    CompactReaderSlider(
-                        value = brightnessValue,
-                        onValueChange = {
-                            brightnessValue = it
-                            customBrightnessValuePref().set(it.roundToInt())
-                        },
-                        valueRange = -75f..100f,
-                        enabled = brightnessEnabled,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp),
-                    )
-                    Text(
-                        text = brightnessValue.roundToInt().toString(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(36.dp),
-                    )
-                }
-            }
-        }
     }
 
     private fun setColorFilter(enabled: Boolean) {
@@ -203,38 +131,6 @@ class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: Attrib
                 .sample(100)
                 .onEach { setColorFilterValue(it) }
                 .launchIn(activity.scope)
-        }
-    }
-
-    private fun setCustomBrightness(enabled: Boolean) {
-        brightnessEnabled = enabled
-        if (enabled) {
-            customBrightnessValuePref().changes()
-                .sample(100)
-                .onEach { setCustomBrightnessValue(it) }
-                .launchIn(activity.scope)
-        } else {
-            setCustomBrightnessValue(0, true)
-        }
-    }
-
-    fun setWindowBrightness() {
-        setCustomBrightnessValue(
-            customBrightnessValuePref().get(),
-            !customBrightnessPref().get(),
-        )
-    }
-
-    private fun setCustomBrightnessValue(value: Int, isDisabled: Boolean = false) {
-        if (!isDisabled) {
-            brightnessValue = value.toFloat()
-            window?.attributes = window?.attributes?.apply {
-                screenBrightness = max(0.01f, value / 100f)
-            }
-        } else {
-            window?.attributes = window?.attributes?.apply {
-                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            }
         }
     }
 
@@ -265,12 +161,6 @@ class ReaderFilterView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     private fun colorFilterModePref(): Preference<Int> =
         if (isNovelDomain()) readerPreferences.novelColorFilterMode else preferences.colorFilterMode()
-
-    private fun customBrightnessPref(): Preference<Boolean> =
-        if (isNovelDomain()) readerPreferences.novelCustomBrightness else preferences.customBrightness()
-
-    private fun customBrightnessValuePref(): Preference<Int> =
-        if (isNovelDomain()) readerPreferences.novelCustomBrightnessValue else preferences.customBrightnessValue()
 
     private fun grayscalePref(): Preference<Boolean> =
         if (isNovelDomain()) readerPreferences.novelGrayscale else preferences.grayscale()
@@ -334,7 +224,7 @@ private fun ColorSliderRow(
 }
 
 @Composable
-private fun CompactReaderSlider(
+internal fun CompactReaderSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
