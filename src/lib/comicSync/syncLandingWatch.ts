@@ -1,7 +1,10 @@
 import { syncdGetSyncProgressIfRunning, type SyncdLandedWorks, type SyncdSyncProgress } from "../syncdDesktop";
 
-/** How often this window checks whether synced changes reached Suwayomi. */
+/** How often this window checks while changes are actively arriving or without event wakes. */
 const SYNC_LANDING_INTERVAL_MS = 5_000;
+
+/** Idle safety fallback interval when event-driven wake subscriptions are active. */
+export const SYNC_LANDING_IDLE_FALLBACK_MS = 60_000;
 
 /** While changes keep landing, how often they are shown; each reload reads the whole library. */
 export const SYNC_LIVE_RELOAD_INTERVAL_MS = 20_000;
@@ -121,6 +124,13 @@ export interface SyncLandingHandlers {
   arriving: (progress: SyncdSyncProgress | null) => boolean;
   /** Told when that changes; once they stop, only after everything that landed was read. */
   onArriving: (arriving: boolean) => void;
+  /**
+   * Optional event-driven wake subscription (e.g., syncd replication/library events + window focus).
+   * When supplied, idle checks back off to `idlePollIntervalMs` (default 60s) and wake immediately
+   * whenever `wake()` is invoked, switching back to the fast 5s cadence only while sync is active.
+   */
+  subscribeWake?: (wake: () => void) => (() => void) | Promise<() => void>;
+  idlePollIntervalMs?: number;
 }
 
 export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void {
@@ -130,8 +140,28 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
   let stopped = false, running = false, wasArriving = false, reconcile = false, startedReading = false;
   let lastLibraryAt: number | null = null, lastWorksAt: number | null = null, lastCatalogAt: number | null = null;
   let libraryGapMs = 0, worksGapMs = 0, retryAt = 0, consecutiveFailures = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let wakePending = false;
+  let wakeUnlisten: (() => void) | null = null;
+  const hasEventWake = typeof handlers.subscribeWake === "function";
+  const idleIntervalMs = handlers.idlePollIntervalMs ?? SYNC_LANDING_IDLE_FALLBACK_MS;
   const elapsed = (since: number | null, intervalMs: number, gapMs: number) =>
     since === null || Date.now() - since >= Math.max(intervalMs, gapMs);
+
+  const nextDelayMs = () => {
+    if (!hasEventWake) return SYNC_LANDING_INTERVAL_MS;
+    const active = wasArriving || !works.settled() || works.catalogChanged();
+    return active ? SYNC_LANDING_INTERVAL_MS : idleIntervalMs;
+  };
+
+  const scheduleNext = (delayMs = nextDelayMs()) => {
+    if (stopped) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      void tick();
+    }, delayMs);
+  };
 
   const read = async (progress: SyncdSyncProgress | null, urgent: boolean, forced: boolean) => {
     const progressOnly = !!progress && progress.pendingProjections > 0
@@ -168,8 +198,13 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
   };
 
   const tick = async () => {
-    if (stopped || running) return;
+    if (stopped) return;
+    if (running) {
+      wakePending = true;
+      return;
+    }
     running = true;
+    wakePending = false;
     try {
       // The first reading says where changes count from, so it does not wait for the window: what
       // lands while it stays hidden is read once it is shown.
@@ -214,13 +249,45 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
       console.warn("Could not read the library after synced changes:", error);
     } finally {
       running = false;
+      if (!stopped) {
+        if (wakePending) {
+          wakePending = false;
+          scheduleNext(0);
+        } else {
+          scheduleNext();
+        }
+      }
     }
   };
 
-  const timer = setInterval(() => void tick(), SYNC_LANDING_INTERVAL_MS);
+  if (handlers.subscribeWake) {
+    const wake = () => {
+      if (stopped) return;
+      if (running) {
+        wakePending = true;
+        return;
+      }
+      scheduleNext(0);
+    };
+    void Promise.resolve(handlers.subscribeWake(wake))
+      .then((unlisten) => {
+        if (stopped) {
+          unlisten();
+        } else {
+          wakeUnlisten = unlisten;
+        }
+      })
+      .catch((error) => console.warn("Synced change wake subscription failed:", error));
+  }
+
   void tick();
   return () => {
     stopped = true;
-    clearInterval(timer);
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    wakeUnlisten?.();
+    wakeUnlisten = null;
   };
 }

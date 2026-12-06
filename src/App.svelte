@@ -906,15 +906,26 @@
 
   let syncedComicHydrationRunning = false;
   let syncedComicHydrationPending = false;
+  let syncedComicHydrationChunkTimer: ReturnType<typeof setTimeout> | null = null;
+  const SYNCED_COMIC_HYDRATION_MAX_WORKS_PER_PASS = 12;
+  const SYNCED_COMIC_HYDRATION_CHUNK_PAUSE_MS = 2_500;
   function shouldPauseSyncedComicHydration() {
     return Boolean(store.activeChapter) || store.openDetachedReaderCount > 0 || pageHidden;
   }
 
-  async function hydrateSyncedComicsFromLocalSources() {
+  function clearSyncedComicHydrationChunkTimer() {
+    if (syncedComicHydrationChunkTimer !== null) {
+      clearTimeout(syncedComicHydrationChunkTimer);
+      syncedComicHydrationChunkTimer = null;
+    }
+  }
+
+  async function hydrateSyncedComicsFromLocalSources(priorityId?: number) {
     const profileId = store.runtimeResolvedLocalProfileId;
     const serverUrl = store.runtimeServerUrl;
     if (!profileId || !serverUrl) return;
     if (shouldPauseSyncedComicHydration()) return;
+    clearSyncedComicHydrationChunkTimer();
     const scope = { profileId, serverUrl };
     const scopeKey = `${profileId}::${serverUrl}`;
     const isScopeCurrent = () => store.runtimeResolvedLocalProfileId === profileId
@@ -936,9 +947,10 @@
     const hydratedPatches = new Map<number, (typeof store.libraryMangaSnapshot)[number]>();
     let loadLibrarySnapshotFn: ((scope: { profileId: string; serverUrl: string }) => ReturnType<typeof import("./lib/library/snapshot").loadLibrarySnapshot>) | null = null;
     let saveLibrarySnapshotFn: typeof import("./lib/library/snapshot").saveLibrarySnapshot | null = null;
+    let remainingAfterPass = 0;
     try {
       const [
-        { hydrateSyncedWorks },
+        { hydrateSyncedWorks, prioritizeSyncedWorkHydration },
         { getManagedSourceRuntime },
         { fetchSourceMangaDetails, fetchSourceMangaChapters },
         { loadLibrarySnapshot, saveLibrarySnapshot },
@@ -948,6 +960,7 @@
         import("./lib/manga/runtime/sourceOperations"),
         import("./lib/library/snapshot"),
       ]);
+      if (priorityId) prioritizeSyncedWorkHydration(priorityId);
       loadLibrarySnapshotFn = loadLibrarySnapshot;
       saveLibrarySnapshotFn = saveLibrarySnapshot;
       if (!isCurrent()) return;
@@ -955,15 +968,18 @@
       const sources = await runtime.listSources();
       if (!isCurrent()) return;
       const sourceIds = new Set(sources.map((source) => source.id));
-      const { hydrated } = await hydrateSyncedWorks([...store.libraryMangaSnapshot], sourceIds, {
+      const { hydrated, remaining } = await hydrateSyncedWorks([...store.libraryMangaSnapshot], sourceIds, {
         scopeKey,
         isCurrent,
+        priorityIds: store.activeManga?.id ? [store.activeManga.id] : undefined,
+        maxWorksPerPass: SYNCED_COMIC_HYDRATION_MAX_WORKS_PER_PASS,
         fetchManga: async (id, sourceId) => (await fetchSourceMangaDetails({ id, sourceId })).fetchManga.manga,
         fetchChapters: async (id, sourceId) => { await fetchSourceMangaChapters({ mangaId: id, sourceId }); },
         onManga: (details) => {
           hydratedPatches.set(details.id, details);
         },
       });
+      remainingAfterPass = remaining;
       if (hydratedPatches.size > 0 && isScopeCurrent()) {
         const next = store.libraryMangaSnapshot.map((manga) => {
           const details = hydratedPatches.get(manga.id);
@@ -998,11 +1014,17 @@
         if (saved) saveLibrarySnapshotFn(scope, { ...saved, mangas: next, updatedAt: undefined });
       }
       syncedComicHydrationRunning = false;
-      if (syncedComicHydrationPending && !shouldPauseSyncedComicHydration()) {
+      if (shouldPauseSyncedComicHydration()) {
+        syncedComicHydrationPending = false;
+        clearSyncedComicHydrationChunkTimer();
+      } else if (syncedComicHydrationPending) {
         syncedComicHydrationPending = false;
         queueMicrotask(() => void hydrateSyncedComicsFromLocalSources());
-      } else if (shouldPauseSyncedComicHydration()) {
-        syncedComicHydrationPending = false;
+      } else if (remainingAfterPass > 0 && isCurrent()) {
+        syncedComicHydrationChunkTimer = setTimeout(() => {
+          syncedComicHydrationChunkTimer = null;
+          void hydrateSyncedComicsFromLocalSources();
+        }, SYNCED_COMIC_HYDRATION_CHUNK_PAUSE_MS);
       }
     }
   }
@@ -1012,13 +1034,17 @@
     store.contentSetupVersion;
     store.activeChapter;
     store.openDetachedReaderCount;
+    const activeMangaId = store.activeManga?.id;
     pageHidden;
+    if (shouldPauseSyncedComicHydration()) {
+      clearSyncedComicHydrationChunkTimer();
+      return;
+    }
     if (
       store.libraryBootstrapStatus === "ready"
       && store.libraryMangaSnapshot.length > 0
-      && !shouldPauseSyncedComicHydration()
     ) {
-      void hydrateSyncedComicsFromLocalSources();
+      void hydrateSyncedComicsFromLocalSources(activeMangaId);
     }
   });
 
@@ -3361,6 +3387,29 @@
         },
         arriving: createLibraryArrivalTracker(),
         onArriving: setLibraryWorksArriving,
+        // Wake on demand from syncd replication/comic events or when returning focus to the main
+        // window; while completely idle, drop from 5s polling to the 60s safety fallback.
+        subscribeWake: async (wake) => {
+          const { listenSyncdComicLibraryChanged, listenSyncdReplicationState } = await import("./lib/syncdDesktop");
+          const [unlistenComic, unlistenRepl] = await Promise.all([
+            listenSyncdComicLibraryChanged((payload) => {
+              if (payload.replicated) wake();
+            }),
+            listenSyncdReplicationState(() => wake()),
+          ]);
+          const onFocus = () => wake();
+          const onVisibility = () => {
+            if (!document.hidden) wake();
+          };
+          window.addEventListener("focus", onFocus);
+          document.addEventListener("visibilitychange", onVisibility);
+          return () => {
+            unlistenComic();
+            unlistenRepl();
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisibility);
+          };
+        },
       }))
       .then((started) => {
         if (disposed) started();

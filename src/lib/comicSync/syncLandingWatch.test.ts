@@ -214,7 +214,11 @@ describe("startSyncLandingWatch", () => {
     },
   });
 
-  function watch(arriving: () => boolean = () => false, hidden = false) {
+  function watch(
+    arriving: (progress?: { pendingProjections?: number } | null) => boolean = () => false,
+    hidden = false,
+    extra: Partial<Parameters<typeof startSyncLandingWatch>[0]> = {},
+  ) {
     const handlers = {
       isPaused: vi.fn(() => hidden),
       profileId: vi.fn(() => "p" as string | null),
@@ -223,6 +227,7 @@ describe("startSyncLandingWatch", () => {
       catalogChanged: vi.fn(),
       arriving: vi.fn(arriving),
       onArriving: vi.fn(),
+      ...extra,
     };
     return { handlers, stop: startSyncLandingWatch(handlers) };
   }
@@ -492,6 +497,74 @@ describe("startSyncLandingWatch", () => {
     await check();
     expect(progress).toHaveBeenCalledTimes(1);
     expect(handlers.readWorks).not.toHaveBeenCalled();
+  });
+
+  it("uses slow idle fallback and wakes immediately on event when subscribeWake is supplied", async () => {
+    const progress = readings(reading(10), reading(11, [42]), reading(11));
+    let triggerWake: (() => void) | null = null;
+    const unlisten = vi.fn();
+    const { handlers, stop } = watch(() => false, false, {
+      idlePollIntervalMs: 60_000,
+      subscribeWake: (wake) => {
+        triggerWake = wake;
+        return unlisten;
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(progress).toHaveBeenCalledTimes(1);
+
+    // Stay completely quiet across multiple 5s intervals while idle.
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(progress).toHaveBeenCalledTimes(1);
+
+    // An event wakes immediately without waiting for the 60s fallback.
+    triggerWake?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(progress).toHaveBeenCalledTimes(2);
+    expect(handlers.readWorks.mock.calls).toEqual([[[42]]]);
+
+    // Safety fallback still fires after 60s of idle.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(progress).toHaveBeenCalledTimes(3);
+
+    stop();
+    expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps fast 5s checks while changes are arriving even when subscribeWake is active", async () => {
+    const progress = readings(
+      reading(10, [], { pendingProjections: 0 }),
+      reading(11, [7], { pendingProjections: 2 }),
+      reading(12, [8], { pendingProjections: 0 }),
+      reading(12, [], { pendingProjections: 0 }),
+    );
+    let triggerWake: (() => void) | null = null;
+    const { handlers, stop } = watch((p) => (p?.pendingProjections ?? 0) > 0, false, {
+      idlePollIntervalMs: 60_000,
+      subscribeWake: (wake) => {
+        triggerWake = wake;
+        return () => {};
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(progress).toHaveBeenCalledTimes(1);
+
+    // Event wakes the watch when an arrival starts.
+    triggerWake?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(progress).toHaveBeenCalledTimes(2);
+    expect(handlers.readWorks.mock.calls).toEqual([[[7]]]);
+
+    // While arriving, fast 5s checks keep running without needing another wake event.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(progress).toHaveBeenCalledTimes(3);
+    expect(handlers.readWorks.mock.calls).toEqual([[[7]], [[8]]]);
+
+    // Once settled, drops back to 60s idle fallback (no poll at +20s).
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(progress).toHaveBeenCalledTimes(3);
+
+    stop();
   });
 });
 
