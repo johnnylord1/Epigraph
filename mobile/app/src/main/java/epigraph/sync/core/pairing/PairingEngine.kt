@@ -39,15 +39,22 @@ interface PairingTransport {
 }
 
 /**
- * `POST /v1/pairing/pin/resolve`: exchanges the six-digit PIN shown by a discovered host for the
- * same bootstrap payload its QR carries. Must be pinned to the fingerprint the host advertised.
+ * `POST /v1/pairing/pin/start` and `/pin/confirm`: the SRP-6a exchange that turns the six-digit PIN
+ * shown by a discovered host into the same bootstrap payload its QR carries, without sending the
+ * PIN. Both requests must be pinned to the fingerprint the host advertised.
  */
-fun interface PairingPinTransport {
-    suspend fun resolvePin(
+interface PairingPinTransport {
+    suspend fun startPin(
         endpoint: SyncdEndpoint,
         tlsCertSha256: String,
-        pin: String,
-    ): BootstrapPayloadResponse
+        request: PairingPinStartRequest,
+    ): PairingPinStartResponse
+
+    suspend fun confirmPin(
+        endpoint: SyncdEndpoint,
+        tlsCertSha256: String,
+        request: PairingPinConfirmRequest,
+    ): PairingPinConfirmResponse
 }
 
 enum class PairingErrorCode {
@@ -76,6 +83,12 @@ enum class PairingErrorCode {
 
     /** No Epigraph desktop answered on the local network. */
     HOST_NOT_FOUND,
+
+    /** The desktop predates PIN key exchange; it must be updated (the QR code still works). */
+    HOST_UPGRADE_REQUIRED,
+
+    /** The host already shows the code of an earlier claim from this phone; start pairing again. */
+    VERIFICATION_MISMATCH,
 }
 
 data class PairingError(
@@ -102,7 +115,11 @@ object PairingTransportErrorMapper {
             "PAIRING_SESSION_INVALID_STATUS" -> PairingErrorCode.INVALID_SESSION_STATUS
             "PROTOCOL_VERSION_MISMATCH" -> PairingErrorCode.PROTOCOL_MISMATCH
             "CLIENT_VERSION_TOO_OLD" -> PairingErrorCode.CLIENT_UPGRADE_REQUIRED
-            "PAIRING_PIN_NOT_FOUND" -> PairingErrorCode.PIN_NOT_FOUND
+            "PAIRING_PIN_NOT_FOUND",
+            "PAIRING_PIN_NO_SESSION",
+            "PAIRING_PIN_ATTEMPT_NOT_FOUND",
+            -> PairingErrorCode.PIN_NOT_FOUND
+            "PAIRING_VERIFICATION_MISMATCH" -> PairingErrorCode.VERIFICATION_MISMATCH
             "PAIRING_PIN_LOCKED" -> PairingErrorCode.PIN_LOCKED
             else -> when (httpStatus) {
                 401 -> PairingErrorCode.UNAUTHORIZED
@@ -120,7 +137,15 @@ object PairingTransportErrorMapper {
 sealed interface PairingState {
     data object ValidatingBundle : PairingState
     data class Claiming(val sessionId: String) : PairingState
-    data class AwaitingDesktopApproval(val sessionId: String, val expiresAtMs: Long) : PairingState
+    /**
+     * [verificationCode] is the six-digit code of this claim, which the desktop shows next to
+     * Pair; null only for a desktop that predates per-claim codes.
+     */
+    data class AwaitingDesktopApproval(
+        val sessionId: String,
+        val expiresAtMs: Long,
+        val verificationCode: String? = null,
+    ) : PairingState
     data class ApprovalObserved(val sessionId: String) : PairingState
     data class ExchangingToken(val sessionId: String) : PairingState
     data class Paired(val session: PairedCoreSession) : PairingState
@@ -212,8 +237,32 @@ class EpigraphCorePairingEngine(
                     .sorted(),
             )
             onState(PairingState.Claiming(bundle.pairingSessionId))
-            val firstClaim = transport.claim(validated.endpoint, bundle.tlsCertSha256, request)
-            validateClaimResponse(firstClaim, bundle, request)?.let { return fail(it, onState) }
+            // Commit-reveal: the phone commits to its nonce before it learns the host nonce, so
+            // neither side can steer the code both screens show.
+            val verification = ClaimVerificationSecret()
+            val committing = request.copy(verificationCommitment = verification.commitmentHex)
+            val committed = transport.claim(validated.endpoint, bundle.tlsCertSha256, committing)
+            validateClaimResponse(committed, bundle, committing)?.let { return fail(it, onState) }
+            var verificationCode: String? = null
+            var claiming = committing
+            val firstClaim = if (committed.status == PairingClaimStatus.AWAITING_VERIFICATION) {
+                val hostNonce = committed.hostNonce
+                    ?.let { PairingCrypto.fromHexExact(it, PairingCrypto.CLAIM_NONCE_LEN) }
+                    ?: return fail(PairingError(PairingErrorCode.INVALID_RESPONSE), onState)
+                verificationCode = verification.verificationCode(
+                    fingerprint = bundle.tlsCertSha256,
+                    sessionId = bundle.pairingSessionId,
+                    deviceId = committing.deviceId,
+                    hostNonce = hostNonce,
+                )
+                claiming = committing.copy(verificationNonce = verification.nonceHex)
+                transport.claim(validated.endpoint, bundle.tlsCertSha256, claiming).also { revealed ->
+                    validateClaimResponse(revealed, bundle, claiming)?.let { return fail(it, onState) }
+                }
+            } else {
+                // A desktop that predates per-claim codes ignores the commitment.
+                committed
+            }
 
             when (firstClaim.status) {
                 PairingClaimStatus.APPROVED ->
@@ -221,9 +270,17 @@ class EpigraphCorePairingEngine(
                 PairingClaimStatus.REJECTED ->
                     return rejected(bundle.pairingSessionId, onState)
                 PairingClaimStatus.PENDING_APPROVAL -> Unit
+                PairingClaimStatus.AWAITING_VERIFICATION ->
+                    return fail(PairingError(PairingErrorCode.INVALID_RESPONSE), onState)
             }
 
-            onState(PairingState.AwaitingDesktopApproval(bundle.pairingSessionId, bundle.expiresAtMs))
+            onState(
+                PairingState.AwaitingDesktopApproval(
+                    bundle.pairingSessionId,
+                    bundle.expiresAtMs,
+                    verificationCode,
+                ),
+            )
             val remainingMs = bundle.expiresAtMs - clock.nowMs()
             if (remainingMs <= 0) return expired(bundle.pairingSessionId, onState)
             val terminalEvent = try {
@@ -261,13 +318,15 @@ class EpigraphCorePairingEngine(
             onState(PairingState.ApprovalObserved(bundle.pairingSessionId))
             if (isExpired(bundle.expiresAtMs)) return expired(bundle.pairingSessionId, onState)
             onState(PairingState.ExchangingToken(bundle.pairingSessionId))
-            val finalClaim = transport.claim(validated.endpoint, bundle.tlsCertSha256, request)
-            validateClaimResponse(finalClaim, bundle, request)?.let { return fail(it, onState) }
+            // The same commitment and nonce: the host only hands the token to the claim it showed.
+            val finalClaim = transport.claim(validated.endpoint, bundle.tlsCertSha256, claiming)
+            validateClaimResponse(finalClaim, bundle, claiming)?.let { return fail(it, onState) }
             return when (finalClaim.status) {
                 PairingClaimStatus.APPROVED -> acceptApproved(finalClaim, validated, onState)
                 PairingClaimStatus.REJECTED -> rejected(bundle.pairingSessionId, onState)
-                PairingClaimStatus.PENDING_APPROVAL ->
-                    fail(PairingError(PairingErrorCode.INVALID_RESPONSE), onState)
+                PairingClaimStatus.PENDING_APPROVAL,
+                PairingClaimStatus.AWAITING_VERIFICATION,
+                -> fail(PairingError(PairingErrorCode.INVALID_RESPONSE), onState)
             }
         } catch (error: PairingTransportException) {
             return fail(error.error, onState)
@@ -322,6 +381,10 @@ class EpigraphCorePairingEngine(
             return PairingError(PairingErrorCode.INVALID_RESPONSE)
         }
         when (response.status) {
+            PairingClaimStatus.AWAITING_VERIFICATION ->
+                if (response.token != null || request.verificationNonce != null) {
+                    return PairingError(PairingErrorCode.INVALID_RESPONSE)
+                }
             PairingClaimStatus.PENDING_APPROVAL,
             PairingClaimStatus.REJECTED,
             -> if (response.token != null) return PairingError(PairingErrorCode.INVALID_RESPONSE)

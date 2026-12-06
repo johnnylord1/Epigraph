@@ -120,7 +120,7 @@ class EpigraphCorePairingControllerTest {
     }
 
     @Test
-    fun `PIN pairing shows the host verification code and maps desktop failures`() = runTest {
+    fun `PIN pairing runs the PAKE, names the desktop and maps desktop failures`() = runTest {
         val fingerprint = "a".repeat(64)
         val host = DiscoveredCoreHost(
             instanceName = "epigraph-syncd-a",
@@ -155,10 +155,7 @@ class EpigraphCorePairingControllerTest {
             pinResolver = resolver,
         )
         val resolver = PairingPinResolver(
-            PairingPinTransport { _, _, _ ->
-                pinFailure?.let { throw PairingTransportException(PairingError(it)) }
-                payload
-            },
+            FakePinHost(pin = "377299", fingerprint = fingerprint, failure = { pinFailure }) { payload },
         )
 
         val locked = controller(resolver)
@@ -173,7 +170,6 @@ class EpigraphCorePairingControllerTest {
                 serverId = "server-a",
                 profileId = "main",
                 expiresAtMs = 99_999,
-                verificationCode = "4341",
                 desktopName = "DESKTOP-EPIGRAPH",
             ),
             accepted.state.value,

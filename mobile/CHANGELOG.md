@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changes
+- PIN pairing now proves the shared key against the desktop's TLS certificate fingerprint before
+  the phone accepts the bootstrap bundle. Current clients show the same six-digit per-claim code on
+  the phone and desktop before approval.
+- PIN pairing reports when the desktop needs an update; QR pairing remains available with older
+  desktops.
+
 ## [1.10.4] - 2026-12-04
 
 ### Changes

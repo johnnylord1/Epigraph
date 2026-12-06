@@ -1,12 +1,14 @@
 package epigraph.sync.core.pairing.transport
 
 import co.touchlab.kermit.Logger
-import epigraph.sync.core.pairing.BootstrapPayloadResponse
 import epigraph.sync.core.pairing.PairingClaimRequest
 import epigraph.sync.core.pairing.PairingClaimResponse
 import epigraph.sync.core.pairing.PairingError
 import epigraph.sync.core.pairing.PairingErrorCode
-import epigraph.sync.core.pairing.PairingPinResolveRequest
+import epigraph.sync.core.pairing.PairingPinConfirmRequest
+import epigraph.sync.core.pairing.PairingPinConfirmResponse
+import epigraph.sync.core.pairing.PairingPinStartRequest
+import epigraph.sync.core.pairing.PairingPinStartResponse
 import epigraph.sync.core.pairing.PairingPinTransport
 import epigraph.sync.core.pairing.PairingStatusEvent
 import epigraph.sync.core.pairing.PairingStatusSubscription
@@ -23,6 +25,7 @@ import javax.net.ssl.SSLPeerUnverifiedException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -83,16 +86,44 @@ class OkHttpPairingTransport internal constructor(
         }
     }
 
-    override suspend fun resolvePin(
+    override suspend fun startPin(
         endpoint: SyncdEndpoint,
         tlsCertSha256: String,
-        pin: String,
-    ): BootstrapPayloadResponse {
-        val body = json.encodeToString(PairingPinResolveRequest.serializer(), PairingPinResolveRequest(pin))
-            .toRequestBody(JSON_MEDIA_TYPE)
+        request: PairingPinStartRequest,
+    ): PairingPinStartResponse = postPin(
+        endpoint = endpoint,
+        path = endpoint.pinStartPath,
+        tlsCertSha256 = tlsCertSha256,
+        body = json.encodeToString(PairingPinStartRequest.serializer(), request),
+        responseSerializer = PairingPinStartResponse.serializer(),
+        // The first request reaches a route a desktop without PIN key exchange does not have.
+        routeMissingMeansOutdatedHost = true,
+    )
+
+    override suspend fun confirmPin(
+        endpoint: SyncdEndpoint,
+        tlsCertSha256: String,
+        request: PairingPinConfirmRequest,
+    ): PairingPinConfirmResponse = postPin(
+        endpoint = endpoint,
+        path = endpoint.pinConfirmPath,
+        tlsCertSha256 = tlsCertSha256,
+        body = json.encodeToString(PairingPinConfirmRequest.serializer(), request),
+        responseSerializer = PairingPinConfirmResponse.serializer(),
+        routeMissingMeansOutdatedHost = false,
+    )
+
+    private suspend fun <T> postPin(
+        endpoint: SyncdEndpoint,
+        path: String,
+        tlsCertSha256: String,
+        body: String,
+        responseSerializer: KSerializer<T>,
+        routeMissingMeansOutdatedHost: Boolean,
+    ): T {
         val httpRequest = Request.Builder()
-            .url(endpointUrl(endpoint, endpoint.pinResolvePath))
-            .post(body)
+            .url(endpointUrl(endpoint, path))
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
             .header("Accept", "application/json")
             .build()
 
@@ -100,13 +131,18 @@ class OkHttpPairingTransport internal constructor(
             return pinnedClient(tlsCertSha256).newCall(httpRequest).await().use { response ->
                 val responseBody = response.readBoundedBody()
                 if (!response.isSuccessful) {
-                    if (response.code == 400) {
-                        throw PairingTransportException(PairingError(PairingErrorCode.PIN_INVALID))
+                    val coreCode = coreErrorCode(responseBody)
+                    if (
+                        routeMissingMeansOutdatedHost &&
+                        coreCode == null &&
+                        (response.code == 404 || response.code == 405)
+                    ) {
+                        throw PairingTransportException(PairingError(PairingErrorCode.HOST_UPGRADE_REQUIRED))
                     }
-                    throw mappedCoreFailure(response.code, responseBody)
+                    throw PairingTransportException(PairingTransportErrorMapper.fromCore(response.code, coreCode))
                 }
                 try {
-                    json.decodeFromString(BootstrapPayloadResponse.serializer(), responseBody)
+                    json.decodeFromString(responseSerializer, responseBody)
                 } catch (_: SerializationException) {
                     throw invalidResponse()
                 } catch (_: IllegalArgumentException) {
@@ -199,12 +235,12 @@ class OkHttpPairingTransport internal constructor(
         awaitClose { socket.cancel() }
     }
 
-    private fun mappedCoreFailure(statusCode: Int, body: String): PairingTransportException {
-        val coreCode = runCatching {
-            json.decodeFromString(CoreErrorEnvelope.serializer(), body).error.code
-        }.getOrNull()
-        return PairingTransportException(PairingTransportErrorMapper.fromCore(statusCode, coreCode))
-    }
+    private fun mappedCoreFailure(statusCode: Int, body: String): PairingTransportException =
+        PairingTransportException(PairingTransportErrorMapper.fromCore(statusCode, coreErrorCode(body)))
+
+    private fun coreErrorCode(body: String): String? = runCatching {
+        json.decodeFromString(CoreErrorEnvelope.serializer(), body).error.code
+    }.getOrNull()
 
     private fun liveStatusUrl(subscription: PairingStatusSubscription) =
         // OkHttp's WebSocket API accepts an HTTPS request URL and performs a secure upgrade.

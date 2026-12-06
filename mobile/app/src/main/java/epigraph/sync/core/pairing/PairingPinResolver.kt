@@ -15,9 +15,6 @@ data class DiscoveredCoreHost(
     val tlsCertSha256: String,
     val origins: List<String>,
 ) {
-    /** Four digits the desktop shows next to its PIN; lets the user pick the right computer. */
-    val verificationCode: String get() = pairingVerificationCode(tlsCertSha256)
-
     companion object {
         private val SHA_256 = Regex("[0-9a-fA-F]{64}")
         private val SERVER_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,255}")
@@ -54,8 +51,8 @@ data class DiscoveredCoreHost(
 
         /**
          * The desktop registers the same server under the current and the legacy service type; one
-         * server id with one fingerprint is one host. A conflicting fingerprint is kept separate so
-         * the user sees both and the verification code tells them apart.
+         * server id with one fingerprint is one host. A conflicting fingerprint is kept separate:
+         * the PIN key exchange only completes with the host that holds the advertised certificate.
          */
         fun merge(hosts: List<DiscoveredCoreHost>): List<DiscoveredCoreHost> =
             hosts.groupBy { it.serverId to it.tlsCertSha256 }
@@ -143,10 +140,12 @@ object CoreHostAddress {
 /**
  * Turns the PIN typed on the phone into the same bootstrap bundle the desktop QR carries.
  *
- * Mirrors the desktop `syncd_resolve_pairing_pin`: the request is pinned to the advertised
- * fingerprint, each advertised origin is tried in order on network failures only, and the returned
- * payload must name that same certificate. The bundle then goes through the regular
- * [BootstrapBundleParser] and claim flow, so the desktop still has to approve the device.
+ * Mirrors the desktop `syncd_resolve_pairing_pin`. The PIN never crosses the network: the phone and
+ * the host run SRP-6a ([PairingCrypto]) and prove the shared key with confirmations bound to the
+ * advertised certificate fingerprint, which every request is also pinned to. The phone trusts the
+ * payload only after the host's proof verifies, and the payload must name that same certificate.
+ * Each advertised origin is tried in order on network failures only. The bundle then goes through
+ * the regular [BootstrapBundleParser] and claim flow, so the desktop still has to approve the device.
  */
 class PairingPinResolver(
     private val transport: PairingPinTransport,
@@ -156,7 +155,7 @@ class PairingPinResolver(
         var lastNetworkFailure: PairingTransportException? = null
         for (origin in host.origins) {
             val payload = try {
-                transport.resolvePin(SyncdEndpoint(origin), host.tlsCertSha256, pin)
+                exchange(SyncdEndpoint(origin), host.tlsCertSha256, pin)
             } catch (failure: PairingTransportException) {
                 if (failure.error.code == PairingErrorCode.NETWORK) {
                     lastNetworkFailure = failure
@@ -175,9 +174,48 @@ class PairingPinResolver(
         throw lastNetworkFailure ?: pinFailure(PairingErrorCode.HOST_NOT_FOUND)
     }
 
+    private suspend fun exchange(
+        endpoint: SyncdEndpoint,
+        pinnedFingerprint: String,
+        pin: String,
+    ): BootstrapPayloadResponse {
+        val client = PinPakeClient()
+        val started = transport.startPin(
+            endpoint,
+            pinnedFingerprint,
+            PairingPinStartRequest(
+                clientPublic = client.publicHex,
+                clientVersion = EPIGRAPH_SYNCD_CLIENT_VERSION,
+                clientProtocolVersion = EPIGRAPH_SYNCD_PROTOCOL_VERSION,
+            ),
+        )
+        val salt = PairingCrypto.fromHex(started.salt)?.takeIf { it.isNotEmpty() }
+            ?: throw pinFailure(PairingErrorCode.INVALID_RESPONSE)
+        val hostPublic = PairingCrypto.parsePinPakePublic(started.hostPublic)
+            ?: throw pinFailure(PairingErrorCode.INVALID_RESPONSE)
+        val keys = client.finish(pin, pinnedFingerprint, salt, hostPublic)
+            ?: throw pinFailure(PairingErrorCode.INVALID_RESPONSE)
+        val confirmed = transport.confirmPin(
+            endpoint,
+            pinnedFingerprint,
+            PairingPinConfirmRequest(
+                pakeId = started.pakeId,
+                clientProof = PairingCrypto.toHex(keys.clientProof()),
+            ),
+        )
+        // A host that answers without knowing the PIN (or for another certificate) cannot prove it.
+        val hostProof = PairingCrypto.fromHexExact(confirmed.hostProof, HOST_PROOF_BYTES)
+        if (hostProof == null || !keys.verifyHostProof(hostProof)) {
+            throw pinFailure(PairingErrorCode.INVALID_RESPONSE)
+        }
+        return confirmed.bootstrap
+    }
+
     private fun pinFailure(code: PairingErrorCode) = PairingTransportException(PairingError(code))
 
     private companion object {
+        const val HOST_PROOF_BYTES = 32
+
         // Every key is emitted so the bundle matches the parser's strict v2 (+deviceName) field set.
         val BUNDLE_JSON = Json {
             encodeDefaults = true

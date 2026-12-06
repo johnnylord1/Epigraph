@@ -4,6 +4,8 @@ import epigraph.sync.core.pairing.PairingClaimRequest
 import epigraph.sync.core.pairing.PairingClaimStatus
 import epigraph.sync.core.pairing.PairingDevice
 import epigraph.sync.core.pairing.PairingErrorCode
+import epigraph.sync.core.pairing.PairingPinConfirmRequest
+import epigraph.sync.core.pairing.PairingPinStartRequest
 import epigraph.sync.core.pairing.PairingPlatform
 import epigraph.sync.core.pairing.PairingStatusEventType
 import epigraph.sync.core.pairing.PairingStatusSubscription
@@ -199,39 +201,77 @@ class OkHttpPairingTransportTest {
     }
 
     @Test
-    fun `pin resolve posts exact route and maps desktop PIN errors`() = runTest {
+    fun `PIN key exchange posts exact routes and maps desktop PIN errors`() = runTest {
+        val bodies = mutableListOf<Pair<String, String>>()
         val interceptor = RecordingInterceptor { request ->
             val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
             assertEquals("POST", request.method)
-            assertEquals("/v1/pairing/pin/resolve", request.url.encodedPath)
-            assertEquals("""{"pin":"377299"}""", body)
-            response(request, 200, PIN_PAYLOAD)
+            bodies += request.url.encodedPath to body
+            when (request.url.encodedPath) {
+                "/v1/pairing/pin/start" -> response(request, 200, PIN_START)
+                "/v1/pairing/pin/confirm" -> response(request, 200, """{"hostProof":"${"cd".repeat(32)}","bootstrap":$PIN_PAYLOAD}""")
+                else -> error("unexpected route ${request.url.encodedPath}")
+            }
         }
+        val transport = transportWith(interceptor)
+        val clientPublic = "01".repeat(256)
 
-        val payload = transportWith(interceptor).resolvePin(ENDPOINT, FINGERPRINT, "377299")
+        val started = transport.startPin(
+            ENDPOINT,
+            FINGERPRINT,
+            PairingPinStartRequest(clientPublic = clientPublic, clientVersion = "1.0.6", clientProtocolVersion = 1),
+        )
+        val confirmed = transport.confirmPin(
+            ENDPOINT,
+            FINGERPRINT,
+            PairingPinConfirmRequest(pakeId = started.pakeId, clientProof = "ef".repeat(32)),
+        )
 
+        assertEquals("pake-1", started.pakeId)
+        assertEquals("00".repeat(16), started.salt)
+        assertEquals(
+            listOf(
+                "/v1/pairing/pin/start" to
+                    """{"clientPublic":"$clientPublic","clientVersion":"1.0.6","clientProtocolVersion":1}""",
+                "/v1/pairing/pin/confirm" to """{"pakeId":"pake-1","clientProof":"${"ef".repeat(32)}"}""",
+            ),
+            bodies,
+        )
+        assertEquals("cd".repeat(32), confirmed.hostProof)
+        val payload = confirmed.bootstrap
         assertEquals("DESKTOP-EPIGRAPH", payload.deviceName)
         assertEquals("server-a", payload.serverId)
         assertEquals(2, payload.schemaVersion)
         assertEquals("https://192.168.1.20:9443/v1/pairing/claim", payload.claimUrl)
 
-        suspend fun failureFor(status: Int, body: String): PairingErrorCode = try {
-            transportWith(RecordingInterceptor { request -> response(request, status, body) })
-                .resolvePin(ENDPOINT, FINGERPRINT, "000000")
-            error("PIN resolve should fail")
+        suspend fun failureFor(status: Int, body: String, confirm: Boolean = false): PairingErrorCode = try {
+            val failing = transportWith(RecordingInterceptor { request -> response(request, status, body) })
+            if (confirm) {
+                failing.confirmPin(ENDPOINT, FINGERPRINT, PairingPinConfirmRequest("pake-1", "ef".repeat(32)))
+            } else {
+                failing.startPin(ENDPOINT, FINGERPRINT, PairingPinStartRequest(clientPublic, "1.0.6", 1))
+            }
+            error("PIN exchange should fail")
         } catch (failure: PairingTransportException) {
             failure.error.code
         }
+        val wrongPin = """{"error":{"code":"PAIRING_PIN_NOT_FOUND","message":"x","retryable":false}}"""
+        assertEquals(PairingErrorCode.PIN_NOT_FOUND, failureFor(404, wrongPin, confirm = true))
         assertEquals(
             PairingErrorCode.PIN_NOT_FOUND,
-            failureFor(404, """{"error":{"code":"PAIRING_PIN_NOT_FOUND","message":"x","retryable":false}}"""),
+            failureFor(404, """{"error":{"code":"PAIRING_PIN_NO_SESSION","message":"x","retryable":false}}"""),
         )
         assertEquals(
             PairingErrorCode.PIN_LOCKED,
-            failureFor(409, """{"error":{"code":"PAIRING_PIN_LOCKED","message":"x","retryable":true}}"""),
+            failureFor(409, """{"error":{"code":"PAIRING_PIN_LOCKED","message":"x","retryable":true}}""", confirm = true),
         )
-        assertEquals(PairingErrorCode.PIN_INVALID, failureFor(400, """{"error":{"code":"BAD_REQUEST"}}"""))
+        // A desktop from before the key exchange has no start route at all.
+        assertEquals(PairingErrorCode.HOST_UPGRADE_REQUIRED, failureFor(404, ""))
+        assertEquals(PairingErrorCode.HOST_UPGRADE_REQUIRED, failureFor(405, "Method Not Allowed"))
+        assertEquals(PairingErrorCode.SESSION_NOT_FOUND, failureFor(404, "", confirm = true))
+        assertEquals(PairingErrorCode.INVALID_RESPONSE, failureFor(400, """{"error":{"code":"BAD_REQUEST"}}"""))
         assertEquals(PairingErrorCode.INVALID_RESPONSE, failureFor(200, "{}"))
+        assertEquals(PairingErrorCode.INVALID_RESPONSE, failureFor(200, "{}", confirm = true))
     }
 
     @Test
@@ -414,6 +454,8 @@ class OkHttpPairingTransportTest {
         """.trimIndent()
 
         // serde camelCase shape of syncd `models.rs` BootstrapPayloadResponse.
+        val PIN_START = """{"pakeId":"pake-1","salt":"${"00".repeat(16)}","hostPublic":"${"02".repeat(256)}"}"""
+
         val PIN_PAYLOAD = """
             {
               "schemaVersion":2,

@@ -28,12 +28,38 @@ data class SyncdBootstrapBundle(
     val deviceName: String? = null,
 )
 
+/** First message of a PIN pairing run (SRP-6a, see [PairingCrypto]); the PIN itself is never sent. */
 @Serializable
-data class PairingPinResolveRequest(
-    val pin: String,
-) {
-    override fun toString(): String = "PairingPinResolveRequest(pin=<redacted>)"
-}
+data class PairingPinStartRequest(
+    /** Phone public value A: hex of PAD(A), 512 digits. */
+    val clientPublic: String,
+    val clientVersion: String,
+    val clientProtocolVersion: Int,
+)
+
+@Serializable
+data class PairingPinStartResponse(
+    val pakeId: String,
+    /** 32 hex digits. */
+    val salt: String,
+    /** Host public value B: hex of PAD(B), 512 digits. */
+    val hostPublic: String,
+)
+
+@Serializable
+data class PairingPinConfirmRequest(
+    val pakeId: String,
+    /** Key confirmation M1, 64 hex digits. */
+    val clientProof: String,
+)
+
+/** [bootstrap] is trusted only after [hostProof] verifies. */
+@Serializable
+data class PairingPinConfirmResponse(
+    /** Key confirmation M2, 64 hex digits. */
+    val hostProof: String,
+    val bootstrap: BootstrapPayloadResponse,
+)
 
 @Serializable
 data class BootstrapSessionCreateRequest(
@@ -84,10 +110,21 @@ data class PairingClaimRequest(
     val clientVersion: String,
     val clientProtocolVersion: Int,
     val requestedScopes: List<String>? = null,
+    /**
+     * SHA-256 commitment to the phone nonce (64 hex digits). Current hosts require it and answer
+     * `awaiting_verification` with their own nonce; hosts that predate it ignore the field.
+     */
+    val verificationCommitment: String? = null,
+    /** The phone nonce, revealed once the host nonce is known (64 hex digits). */
+    val verificationNonce: String? = null,
 )
 
 @Serializable
 enum class PairingClaimStatus {
+    /** The host stored the commitment and returned its nonce; the phone must reveal its own. */
+    @SerialName("awaiting_verification")
+    AWAITING_VERIFICATION,
+
     @SerialName("pending_approval")
     PENDING_APPROVAL,
 
@@ -138,6 +175,8 @@ data class PairingClaimResponse(
     val claimedDeviceId: String? = null,
     val expiresAtMs: Long,
     val token: PairingTokenResponse? = null,
+    /** Host nonce (64 hex digits), returned with [PairingClaimStatus.AWAITING_VERIFICATION]. */
+    val hostNonce: String? = null,
 )
 
 @Serializable
@@ -210,7 +249,8 @@ data class PairingStatusSubscription(
 /** A normalized HTTPS origin. Paths are supplied separately by [PairingTransport]. */
 class SyncdEndpoint internal constructor(val origin: String) {
     val claimPath: String = "/v1/pairing/claim"
-    val pinResolvePath: String = "/v1/pairing/pin/resolve"
+    val pinStartPath: String = "/v1/pairing/pin/start"
+    val pinConfirmPath: String = "/v1/pairing/pin/confirm"
     val webSocketOrigin: String = "wss://${origin.removePrefix("https://")}"
 
     fun liveStatusPath(sessionId: String): String =
