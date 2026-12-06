@@ -3253,6 +3253,93 @@
   --component-tracking-tab-font-family: "Manrope", "Inter", system-ui, sans-serif;
   --component-tracking-tab-icon-border-radius: 2px;
   --component-tracking-to-opacity: 1;
+
+  /* ── Epigraph Redesign semantic layer (--ep-*) ── */
+  --ep-bg-base: oklch(0.145 0.016 287);
+  --ep-bg-canvas: oklch(0.185 0.016 287);
+  --ep-bg-lift: oklch(0.235 0.019 287);
+  --ep-bg-overlay: oklch(0.225 0.019 287);
+  --ep-ink-1: oklch(0.95 0.012 300);
+  --ep-ink-2: oklch(0.95 0.012 300 / 0.68);
+  --ep-ink-3: oklch(0.95 0.012 300 / 0.5);
+  --ep-line: oklch(0.95 0.012 300 / 0.07);
+  --ep-hover: oklch(0.95 0.012 300 / 0.055);
+  --ep-pressed: oklch(0.95 0.012 300 / 0.09);
+  --ep-track: oklch(1 0 0 / 0.09);
+  --ep-accent: oklch(0.80 0.105 293);
+  --ep-accent-deep: oklch(0.70 0.14 290);
+  --ep-accent-soft: color-mix(in oklch, oklch(0.80 0.105 293) 14%, transparent);
+  --ep-on-accent: oklch(0.20 0.05 287);
+  --ep-ok: oklch(0.80 0.09 160);
+  --ep-warn: oklch(0.83 0.09 75);
+  --ep-danger: oklch(0.74 0.11 0);
+  --ep-danger-soft: color-mix(in oklch, oklch(0.74 0.11 0) 16%, transparent);
+  --ep-on-danger: oklch(0.20 0.05 0);
+  --ep-shadow-cover: 0 1px 2px oklch(0 0 0 / 0.35), 0 8px 24px -6px oklch(0 0 0 / 0.55);
+  --ep-shadow-overlay: 0 0 0 1px oklch(1 0 0 / 0.06), 0 24px 64px -12px oklch(0 0 0 / 0.7), 0 4px 12px oklch(0 0 0 / 0.3);
+  --ep-win-fill: linear-gradient(180deg, oklch(0.225 0.019 287), oklch(0.205 0.016 287));
+  --ep-win-frost: oklch(0.185 0.016 287 / 0.92);
+  --ep-win-hair: linear-gradient(90deg, transparent 8%, color-mix(in oklch, oklch(0.80 0.105 293) 50%, transparent) 50%, transparent 92%) top / 100% 1px no-repeat;
+  --ep-win-stars: radial-gradient(circle, color-mix(in oklch, oklch(0.96 0.025 287) 50%, transparent) 0 0.9px, transparent 1.4px) right 64px top 7px / 4px 4px no-repeat, radial-gradient(circle, color-mix(in oklch, oklch(0.96 0.025 287) 30%, transparent) 0 0.7px, transparent 1.2px) right 112px top 11px / 4px 4px no-repeat, radial-gradient(circle, color-mix(in oklch, oklch(0.88 0.07 287 / 0.8) 70%, transparent) 0 1px, transparent 1.6px) right 146px top 5px / 5px 5px no-repeat;
+  --ep-win-shadow: inset 0 1px 0 oklch(1 0 0 / 0.055), 0 0 0 1px oklch(1 0 0 / 0.06), 0 28px 72px -22px oklch(0 0 0 / 0.75), 0 8px 24px -10px oklch(0 0 0 / 0.5);
+  --ep-star: oklch(0.96 0.025 287);
+  --ep-star-glow: oklch(0.88 0.07 287 / 0.8);
+  --ep-sky-wash: radial-gradient(70% 55% at -10% 108%, color-mix(in oklch, oklch(0.265 0.048 287) 40%, transparent), transparent 70%), radial-gradient(45% 50% at 108% -12%, color-mix(in oklch, oklch(0.265 0.048 287) 32%, transparent), transparent 70%);
+  --ep-sky-opacity: 0.7;
+  --ep-canvas-glow: radial-gradient(110% 80% at 82% -6%, color-mix(in oklch, oklch(0.295 0.064 287) 62%, transparent), transparent 60%), radial-gradient(60% 50% at -6% 104%, color-mix(in oklch, oklch(0.235 0.032 287) 45%, transparent), transparent 70%);
+  --ep-canvas-rim: inset 0 1px 0 oklch(1 0 0 / 0.045);
+  --ep-lit-shadow: 0 1px 2px oklch(0 0 0 / 0.35), 0 8px 24px -6px oklch(0 0 0 / 0.55), 0 24px 48px -16px color-mix(in oklch, oklch(0.80 0.105 293) 40%, transparent);
+  --ep-lit-title: linear-gradient(100deg, color-mix(in oklch, oklch(0.80 0.105 293) 32%, oklch(0.95 0.012 300)) 0%, oklch(0.95 0.012 300) 80%);
+  --ep-scrim: oklch(0.09 0.012 287 / 0.64);
+  --ep-cal-0: oklch(1 0 0 / 0.07);
+  --ep-cal-1: color-mix(in oklch, oklch(0.80 0.105 293) 30%, transparent);
+  --ep-cal-2: color-mix(in oklch, oklch(0.80 0.105 293) 60%, transparent);
+  --ep-cal-3: oklch(0.80 0.105 293);
+  --ep-cover-ring: oklch(1 0 0 / 0.08);
+
+  /* Typography, radius, and motion for redesigned surfaces */
+  --ep-font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --ep-font-display: "Newsreader", "Literata", Georgia, serif;
+  --ep-font-kagikakko: "Noto Serif JP", "Yu Mincho", serif;
+  --ep-font-greeting: "Shippori Mincho", "Yu Mincho", "Newsreader", Georgia, serif;
+  --ep-font-mono: "Cascadia Mono", Consolas, "DM Mono", monospace;
+  --ep-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ep-radius-sm: 6px;
+  --ep-radius-md: 8px;
+  --ep-radius-lg: 10px;
+  --ep-radius-layer: 12px;
+  --ep-radius-sheet: 14px;
+  --ep-radius-cover: 6px;
+  --ep-z-canvas: 2;
+  --ep-tb-h: 44px;
+  --ep-side-w: 236px;
+  --ep-rail-w: 64px;
+  --ep-caption-w: 46px;
+  --ep-ib-size: 30px;
+  --ep-rail-item: 40px;
+  --ep-canvas-gap: 8px;
+  --ep-rib-pad: 20px;
+  --ep-rib-detail-size: 17px;
+  --ep-rib-go-size: 19.5px;
+  --ep-rib-go-gap: 12px;
+  --ep-glow-blend: screen;
+  --ep-glow-opacity: 0.34;
+}
+
+@media (max-width: 960px), (max-height: 680px) {
+  :root {
+    --ep-tb-h: 36px;
+    --ep-side-w: 204px;
+    --ep-rail-w: 52px;
+    --ep-caption-w: 38px;
+    --ep-ib-size: 26px;
+    --ep-rail-item: 34px;
+    --ep-canvas-gap: 6px;
+    --ep-rib-pad: 14px;
+    --ep-rib-detail-size: 14px;
+    --ep-rib-go-size: 15.5px;
+    --ep-rib-go-gap: 8px;
+  }
 }
 
 /* ─────────────────────────────────────────────

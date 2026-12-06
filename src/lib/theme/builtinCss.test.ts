@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   BUILTIN_THEMES,
+  EP_THEME_TOKEN_KEYS,
   HUD_THEME_TOKEN_KEYS,
   THEME_MOTION_PROPERTY_KEYS,
   THEME_TOKEN_KEYS,
@@ -31,7 +32,7 @@ describe("generated builtin theme CSS", () => {
     const css = renderBuiltinThemesCss();
     const expectedDeclarations =
       BUILTIN_THEMES.length
-      * (THEME_TOKEN_KEYS.length + HUD_THEME_TOKEN_KEYS.length + THEME_MOTION_PROPERTY_KEYS.length);
+      * (THEME_TOKEN_KEYS.length + HUD_THEME_TOKEN_KEYS.length + EP_THEME_TOKEN_KEYS.length + THEME_MOTION_PROPERTY_KEYS.length);
 
     expect(Array.from(css.matchAll(/^\s+--[\w-]+:/gm))).toHaveLength(expectedDeclarations);
     for (const { id } of BUILTIN_THEMES) {

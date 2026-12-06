@@ -102,8 +102,8 @@
   .window-controls-inline--titlebar .window-controls-inline__btn {
     display: grid;
     place-items: center;
-    width: 46px;
-    min-width: 46px;
-    height: 44px;
+    width: var(--ep-caption-w, 46px);
+    min-width: var(--ep-caption-w, 46px);
+    height: var(--ep-tb-h, 44px);
   }
 </style>

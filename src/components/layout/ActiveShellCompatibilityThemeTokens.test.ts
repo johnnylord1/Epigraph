@@ -7,8 +7,8 @@ const FILES = [
   "src/components/layout/Layout.svelte",
   "src/components/layout/WindowControlsInline.svelte",
 ];
-const TOKEN_PATTERN = /--component-(?:layout-main|window-inline)-[A-Za-z0-9_-]+/g;
-const TOKEN_DEFINITION_PATTERN = /--component-(?:layout-main|window-inline)-[A-Za-z0-9_-]+(?=\s*:)/g;
+const TOKEN_PATTERN = /--component-window-inline-[A-Za-z0-9_-]+/g;
+const TOKEN_DEFINITION_PATTERN = /--component-window-inline-[A-Za-z0-9_-]+(?=\s*:)/g;
 const STYLE_BLOCK_PATTERN = /<style[^>]*>([\s\S]*?)<\/style>/g;
 const DIRECT_THEME_PATTERN = /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|oklch\(|color-mix\(|(?:radial|linear|conic)-gradient\(|--n-/;
 const VISUAL_PROPERTY_PATTERN = /^\s*(border-radius|transition|transform)\s*:\s*([^;]+);/gm;
@@ -26,7 +26,7 @@ describe("active shell compatibility tokens", () => {
     const components = FILES.map(readProjectFile).join("\n");
     const consumed = uniqueMatches(components, TOKEN_PATTERN);
 
-    expect(consumed).toHaveLength(8);
+    expect(consumed).toHaveLength(7);
     expect(uniqueMatches(readProjectFile("src/styles/tokens.css"), TOKEN_DEFINITION_PATTERN)).toEqual(consumed);
     expect(uniqueMatches(readProjectFile("src/styles/nocturne-theme.css"), TOKEN_DEFINITION_PATTERN)).toEqual(consumed);
   });
@@ -47,7 +47,7 @@ describe("active shell compatibility tokens", () => {
   it("covers the shell and every active inline window-control host", () => {
     expect(readProjectFile("src/App.svelte")).toContain("<Layout");
     for (const host of [
-      "src/components/pages/Home.svelte",
+      "src/components/layout/ShellTitleBar.svelte",
       "src/components/pages/BrowseV3.svelte",
       "src/components/pages/Downloads.svelte",
       "src/components/settings/Settings.svelte",

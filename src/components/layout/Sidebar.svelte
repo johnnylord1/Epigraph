@@ -1,42 +1,149 @@
 <script lang="ts">
-  import { _ } from "../../lib/i18n/runtime";
-  import splashMark from "../../assets/epigraph-splash-mark.png";
-  import { store, setNavPage, setSettingsOpen, openHomeDashboard } from "../../store/state.svelte";
-  import type { NavPage } from "../../store/state.svelte";
   import { flushSync } from "svelte";
+  import {
+    Books,
+    ClockCounterClockwise,
+    Compass,
+    DownloadSimple,
+    GearSix,
+    House,
+    MagnifyingGlass,
+    PuzzlePiece,
+    Sparkle,
+    WarningCircle,
+  } from "phosphor-svelte";
+  import { _ } from "../../lib/i18n/runtime";
+  import { normalizeCategories } from "../../lib/library/categories";
+  import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
+  import { presentBook } from "../../lib/books/presentation";
   import { swapPage } from "../../lib/motion/motion";
+  import {
+    store,
+    openBookReader,
+    openMangaDetail,
+    openSearchBrowseFeatured,
+    openSearchPalette,
+    openSearchSources,
+    setLibraryFilter,
+    setNavPage,
+    setSettingsOpen,
+    updateSettings,
+  } from "../../store/state.svelte";
+  import type { NavPage } from "../../store/state.svelte";
+  import Cover from "../ui/Cover.svelte";
 
-  const MAIN_TABS: Array<{ id: Exclude<NavPage, "settings">; labelKey: string }> = [
-    { id: "home", labelKey: "shell.navigation.home" },
-    { id: "library", labelKey: "shell.navigation.library" },
-    { id: "search", labelKey: "shell.navigation.browse" },
-    { id: "downloads", labelKey: "shell.navigation.downloads" },
-  ];
-  const SIDEBAR_ICONS: Record<Exclude<NavPage, "settings"> | "settings", { idle: string; active: string }> = {
-    home: { idle: "home", active: "roofing" },
-    library: { idle: "book_2", active: "menu_book" },
-    search: { idle: "explore", active: "travel_explore" },
-    downloads: { idle: "download", active: "cloud_download" },
-    settings: { idle: "settings", active: "admin_panel_settings" },
-  };
-
-  function sidebarIcon(id: Exclude<NavPage, "settings"> | "settings") {
-    return shownNav === id ? SIDEBAR_ICONS[id].active : SIDEBAR_ICONS[id].idle;
+  interface Props {
+    rail?: boolean;
   }
 
-  const activeDownloadCount = $derived(
-    store.activeDownloads.filter((item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state).length,
+  let { rail = false }: Props = $props();
+
+  const isMac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+  const searchShortcut = isMac ? "⌘ K" : "Ctrl K";
+  const settingsShortcut = isMac ? "⌘ ," : "Ctrl ,";
+
+  type SidebarTabId = "home" | "library" | "search" | "sources" | "downloads";
+
+  const MAIN_TABS: Array<{ id: SidebarTabId; labelKey: string; fallback: string }> = [
+    { id: "home", labelKey: "shell.navigation.home", fallback: "Home" },
+    { id: "library", labelKey: "shell.navigation.library", fallback: "Library" },
+    { id: "search", labelKey: "shell.navigation.browse", fallback: "Browse" },
+    { id: "sources", labelKey: "home.sections.sources", fallback: "Sources" },
+    { id: "downloads", labelKey: "shell.navigation.downloads", fallback: "Downloads" },
+  ];
+
+  let pendingNav = $state<NavPage | null>(null);
+  let activeSearchView = $state<"browse" | "sources">("browse");
+  const shownNav = $derived(pendingNav ?? store.navPage);
+  const activeTabId = $derived.by((): SidebarTabId | "settings" => {
+    if (shownNav === "search") {
+      if (store.searchTabHint === "sources" || activeSearchView === "sources") return "sources";
+      return "search";
+    }
+    return shownNav;
+  });
+
+  const libraryCount = $derived(store.libraryMangaSnapshot.length + store.books.length);
+  const activeDownloads = $derived(
+    store.activeDownloads.filter((item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state),
   );
+  const activeDownloadCount = $derived(activeDownloads.length);
   const failedDownloadCount = $derived(
     store.activeDownloads.filter((item) => item.state === "ERROR").length,
   );
   const hasDownloadActivity = $derived(activeDownloadCount > 0);
   const hasDownloadError = $derived(!hasDownloadActivity && failedDownloadCount > 0);
+  const downloadProgressPct = $derived.by(() => {
+    if (!hasDownloadActivity) return 0;
+    const total = activeDownloads.reduce((sum, item) => sum + (Number(item.progress) || 0), 0);
+    return Math.max(8, Math.min(100, Math.round((total / activeDownloads.length) * 100)));
+  });
 
-  // The pressed destination lights up in the click's frame; the page swap (a heavy render) waits for
-  // that frame to paint, so the highlight glides instead of jumping after the render.
-  let pendingNav = $state<NavPage | null>(null);
-  const shownNav = $derived(pendingNav ?? store.navPage);
+  const libraryUpdateBusy = $derived(Boolean(store.libraryUpdateInFlight));
+  const libraryUpdateIssues = $derived(
+    (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
+  );
+  const libraryUpdateIssueCount = $derived(libraryUpdateIssues.length);
+
+  const categories = $derived(
+    normalizeCategories(store.categories).filter((cat) => cat.id !== 0 && !store.settings.hiddenCategoryIds?.includes(cat.id)),
+  );
+
+  interface RecentSidebarItem {
+    key: string;
+    kind: "comic" | "book";
+    title: string;
+    subtitle: string;
+    coverUrl: string;
+    unread: number;
+    readAt: number;
+    mangaId?: number;
+    bookId?: string;
+  }
+
+  const recentlyRead = $derived.by((): RecentSidebarItem[] => {
+    const items: RecentSidebarItem[] = [];
+    const seenManga = new Set<number>();
+    for (const entry of store.history ?? []) {
+      if (seenManga.has(entry.mangaId)) continue;
+      seenManga.add(entry.mangaId);
+      const manga = store.libraryMangaSnapshot.find((m) => m.id === entry.mangaId);
+      items.push({
+        key: `m:${entry.mangaId}`,
+        kind: "comic",
+        title: entry.mangaTitle,
+        subtitle: entry.chapterName,
+        coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl, {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        }),
+        unread: manga?.unreadCount ?? 0,
+        readAt: entry.readAt,
+        mangaId: entry.mangaId,
+      });
+      if (items.length >= 6) break;
+    }
+
+    const progressById = new Map(store.bookProgress.map((p) => [p.bookId, p] as const));
+    for (const book of store.books) {
+      const progress = progressById.get(book.id);
+      if (!progress || !progress.lastReadAt) continue;
+      const presented = presentBook(book, progress);
+      items.push({
+        key: `b:${book.id}`,
+        kind: "book",
+        title: presented.title,
+        subtitle: presented.progressSummary,
+        coverUrl: presented.coverSrc ?? "",
+        unread: 0,
+        readAt: progress.lastReadAt,
+        bookId: book.id,
+      });
+    }
+
+    return items.sort((a, b) => b.readAt - a.readAt).slice(0, 3);
+  });
 
   function commitNav(id: NavPage, commit: () => void) {
     if (pendingNav === id || (pendingNav === null && store.navPage === id)) {
@@ -51,86 +158,565 @@
     });
   }
 
-  function navigate(id: Exclude<NavPage, "settings">) {
+  function navigate(id: SidebarTabId) {
+    if (id === "sources") {
+      activeSearchView = "sources";
+      commitNav("search", () => openSearchSources("browse"));
+      return;
+    }
+    if (id === "search") {
+      activeSearchView = "browse";
+      commitNav("search", () => openSearchBrowseFeatured());
+      return;
+    }
     commitNav(id, () => setNavPage(id));
   }
 
-  function goHome() {
-    openHomeDashboard();
+  function openRecent(item: RecentSidebarItem) {
+    if (item.kind === "book" && item.bookId) {
+      openBookReader(item.bookId);
+      return;
+    }
+    if (item.mangaId) {
+      const manga = store.libraryMangaSnapshot.find((m) => m.id === item.mangaId);
+      openMangaDetail(manga ?? ({ id: item.mangaId, title: item.title, thumbnailUrl: item.coverUrl } as any));
+    }
   }
 
-  // One highlight travels between the main destinations instead of each button toggling its own
-  // background; it hides while Settings (in the footer) is the active page.
-  let navElement = $state<HTMLElement>();
-  let indicatorOffset = $state<number | null>(null);
-  $effect(() => {
-    const page = shownNav;
-    const nav = navElement;
-    if (!nav) return;
-    const measure = () => {
-      const active = nav.querySelector<HTMLElement>(`.n-sidebar-btn[data-nav-id="${page}"]`);
-      indicatorOffset = active ? active.offsetTop : null;
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(nav);
-    return () => observer.disconnect();
-  });
+  function openShelf(categoryId: number) {
+    const idStr = String(categoryId);
+    setLibraryFilter(store.libraryFilter === idStr ? "library" : idStr);
+    if (store.navPage !== "library") setNavPage("library");
+  }
+
+  function openLibrarySorted(mode: "latestFetched" | "recentlyRead") {
+    updateSettings({
+      libraryTabSort: {
+        ...store.settings.libraryTabSort,
+        library: { mode, dir: "desc" },
+      },
+    });
+    setLibraryFilter("library");
+    if (store.navPage !== "library") setNavPage("library");
+  }
+
+  function shelfSwatchClass(index: number): string {
+    const tones = ["accent", "ok", "warn", "danger"] as const;
+    return `ep-shelf-dot--${tones[index % tones.length]}`;
+  }
+
+  function tabCount(id: SidebarTabId): string {
+    if (id === "library") {
+      if (libraryUpdateBusy) return "…";
+      if (libraryUpdateIssueCount > 0) return String(libraryUpdateIssueCount);
+      return "";
+    }
+    if (id === "downloads") {
+      if (hasDownloadActivity) return String(activeDownloadCount);
+      if (hasDownloadError) return "!";
+      return "";
+    }
+    return "";
+  }
 </script>
 
-<aside class="n-sidebar" aria-label={$_("shell.navigation.primary")}>
+<aside class="ep-side" class:is-rail={rail} aria-label={$_("shell.navigation.primary")}>
   <button
-    class="n-sidebar__brand"
     type="button"
-    title={$_("shell.navigation.home")}
-    aria-label={$_("shell.navigation.goHome")}
-    onclick={goHome}
+    class="ep-side__search"
+    title={`${$_("home.searchPlaceholder")} (${searchShortcut})`}
+    aria-label={$_("home.searchPlaceholder")}
+    onclick={() => openSearchPalette("global")}
   >
-    <img src={splashMark} alt={$_("shell.navigation.logoAlt")} />
+    <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
+    {#if !rail}
+      <span class="ep-trunc">{$_("shell_search")}</span>
+      <kbd>{searchShortcut}</kbd>
+    {/if}
   </button>
 
-  <nav class="n-sidebar__nav" aria-label={$_("shell.navigation.primary")} bind:this={navElement}>
-    <span
-      class="n-sidebar__indicator"
-      class:is-hidden={indicatorOffset === null}
-      style:transform={`translateY(${indicatorOffset ?? 0}px)`}
-      aria-hidden="true"
-    ></span>
-    {#each MAIN_TABS as tab}
-    <button
-      class="n-sidebar-btn"
-      class:is-active={shownNav === tab.id}
-      class:download-active={tab.id === "downloads" && hasDownloadActivity}
-      class:download-error={tab.id === "downloads" && hasDownloadError}
-      data-nav-id={tab.id}
-      data-ripple="off"
-      data-tooltip={$_(tab.labelKey)}
-      type="button"
-        aria-label={$_(tab.labelKey)}
+  <nav class="ep-side__nav" aria-label={$_("shell.navigation.primary")}>
+    {#each MAIN_TABS as tab (tab.id)}
+      {@const count = tabCount(tab.id)}
+      {@const isActive = activeTabId === tab.id}
+      {@const isDlBusy = tab.id === "downloads" && hasDownloadActivity}
+      {@const isDlErr = tab.id === "downloads" && hasDownloadError}
+      {@const isLibBusy = tab.id === "library" && libraryUpdateBusy}
+      {@const isLibErr = tab.id === "library" && !libraryUpdateBusy && libraryUpdateIssueCount > 0}
+      {@const label = $_(tab.labelKey) === tab.labelKey ? tab.fallback : $_(tab.labelKey)}
+      <button
+        type="button"
+        class="ep-side__item"
+        class:is-active={isActive}
+        class:is-busy={isDlBusy || isLibBusy}
+        class:is-ok={isDlBusy}
+        class:is-bad={isDlErr || isLibErr}
+        data-nav-id={tab.id}
+        aria-label={label}
+        aria-current={isActive ? "page" : undefined}
         onclick={() => navigate(tab.id)}
       >
-        <span class="n-icon material-symbols-outlined" aria-hidden="true">{sidebarIcon(tab.id)}</span>
-        {#if tab.id === "downloads" && hasDownloadActivity}
-          <span class="n-sidebar-badge">{activeDownloadCount}</span>
-        {:else if tab.id === "downloads" && hasDownloadError}
-          <span class="n-sidebar-badge n-sidebar-badge--error">!</span>
+        <span class="ep-side__ic" aria-hidden="true">
+          {#if tab.id === "home"}
+            <House size={18} weight="regular" />
+          {:else if tab.id === "library"}
+            <Books size={18} weight="regular" />
+          {:else if tab.id === "search"}
+            <Compass size={18} weight="regular" />
+          {:else if tab.id === "sources"}
+            <PuzzlePiece size={18} weight="regular" />
+          {:else}
+            <DownloadSimple size={18} weight="regular" />
+          {/if}
+        </span>
+        {#if !rail}
+          <span class="ep-side__label ep-trunc">{label}</span>
+        {/if}
+        {#if count}
+          <span class="ep-side__count" class:is-corner={rail}>
+            {#if (isLibErr || isDlErr) && !rail}
+              <WarningCircle size={13} weight="fill" aria-hidden="true" />
+            {/if}
+            {count}
+          </span>
+        {/if}
+        {#if isDlBusy}
+          <span class="ep-side__hl" aria-hidden="true">
+            <i style:width={`${downloadProgressPct}%`}></i>
+          </span>
+        {:else if isLibBusy}
+          <span class="ep-side__hl ep-side__hl--indeterminate" aria-hidden="true">
+            <i></i>
+          </span>
+        {/if}
+        {#if rail}
+          <span class="ep-side__fly" role="tooltip">
+            {label}
+            {#if count}<em>{count}</em>{/if}
+          </span>
         {/if}
       </button>
     {/each}
   </nav>
 
-  <div class="n-sidebar__footer">
+  {#if !rail}
+    {#if shownNav === "library"}
+      <div class="ep-side__sec">{$_("shell_recents")}</div>
+      <div class="ep-side__nav ep-side__shelf">
+        <button
+          type="button"
+          class="ep-side__item ep-side__item--sm"
+          onclick={() => openLibrarySorted("latestFetched")}
+        >
+          <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
+            <Sparkle size={16} weight="regular" />
+          </span>
+          <span class="ep-side__label ep-trunc">{$_("activity.tabs.updates")}</span>
+        </button>
+        <button
+          type="button"
+          class="ep-side__item ep-side__item--sm"
+          onclick={() => openLibrarySorted("recentlyRead")}
+        >
+          <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
+            <ClockCounterClockwise size={16} weight="regular" />
+          </span>
+          <span class="ep-side__label ep-trunc">{$_("activity.tabs.history")}</span>
+        </button>
+      </div>
+
+      {#if categories.length > 0}
+        <div class="ep-side__sec">{$_("shell_shelves")}</div>
+        <div class="ep-side__nav ep-side__shelf">
+          {#each categories.slice(0, 5) as cat, index (cat.id)}
+            {@const active = store.libraryFilter === String(cat.id)}
+            <button
+              type="button"
+              class="ep-side__item ep-side__item--sm"
+              class:is-active={active}
+              onclick={() => openShelf(cat.id)}
+            >
+              <span class={`ep-shelf-dot ${shelfSwatchClass(index)}`} aria-hidden="true"></span>
+              <span class="ep-side__label ep-trunc">{cat.name}</span>
+              {#if cat.mangas?.nodes?.length}
+                <span class="ep-side__count">{cat.mangas.nodes.length}</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {:else if shownNav !== "home" && recentlyRead.length > 0}
+      <div class="ep-side__sec">{$_("shell_recentlyRead")}</div>
+      <div class="ep-side__recent">
+        {#each recentlyRead as item (item.key)}
+          <button
+            type="button"
+            class="ep-side__recent-row"
+            onclick={() => openRecent(item)}
+          >
+            <Cover src={item.coverUrl} alt={item.title} size="sm" className="ep-side__recent-cover" />
+            <div class="ep-side__recent-tx">
+              <div class="ep-side__recent-t ep-trunc">{item.title}</div>
+              <div class="ep-side__recent-m">
+                <span class="ep-trunc">{item.subtitle}</span>
+                {#if item.unread > 0}
+                  <strong> · {item.unread}</strong>
+                {/if}
+              </div>
+            </div>
+          </button>
+        {/each}
+      </div>
+    {/if}
+  {/if}
+
+  <div class="ep-side__foot">
     <button
-      class="n-sidebar-btn"
+      type="button"
+      class="ep-side__item"
       class:is-active={shownNav === "settings"}
       data-nav-id="settings"
-      data-tooltip={$_("shell.navigation.settings")}
-      type="button"
+      title={`${$_("shell.navigation.settings")} (${settingsShortcut})`}
       aria-label={$_("shell.navigation.settings")}
+      aria-current={shownNav === "settings" ? "page" : undefined}
       onclick={() => commitNav("settings", () => setSettingsOpen(true))}
     >
-      <span class="n-icon material-symbols-outlined" aria-hidden="true">{sidebarIcon("settings")}</span>
+      <span class="ep-side__ic" aria-hidden="true">
+        <GearSix size={18} weight="regular" />
+      </span>
+      {#if !rail}
+        <span class="ep-side__label ep-trunc">{$_("shell.navigation.settings")}</span>
+      {:else}
+        <span class="ep-side__fly" role="tooltip">{$_("shell.navigation.settings")}</span>
+      {/if}
     </button>
   </div>
 </aside>
+
+<style>
+  .ep-side {
+    grid-column: 1;
+    grid-row: 2;
+    position: relative;
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 14px 16px;
+    min-height: 0;
+    background: transparent;
+    color: var(--ep-ink-1);
+    user-select: none;
+  }
+
+  .ep-side.is-rail {
+    padding: 4px 8px 10px;
+    align-items: center;
+  }
+
+  .ep-side__search {
+    height: 38px;
+    border-radius: var(--ep-radius-lg);
+    background: var(--ep-hover);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 12px 0 13px;
+    white-space: nowrap;
+    color: var(--ep-ink-3);
+    margin-bottom: 24px;
+    flex: none;
+    transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+  }
+
+  .ep-side__search:hover {
+    background: var(--ep-pressed);
+    color: var(--ep-ink-2);
+  }
+
+  .ep-side__search kbd {
+    margin-left: auto;
+    font-family: var(--ep-font-ui);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
+    color: var(--ep-ink-3);
+    flex: none;
+  }
+
+  .ep-side.is-rail .ep-side__search {
+    width: var(--ep-rail-item);
+    height: calc(var(--ep-rail-item) - 4px);
+    padding: 0;
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+
+  .ep-side__nav {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .ep-side.is-rail .ep-side__nav {
+    gap: 2px;
+  }
+
+  .ep-side__item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: var(--ep-radius-lg);
+    color: var(--ep-ink-2);
+    font-size: 13.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    text-align: left;
+    transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+  }
+
+  .ep-side__item:hover {
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
+  }
+
+  .ep-side__item.is-active {
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
+  }
+
+  .ep-side__item.is-active .ep-side__ic {
+    color: var(--ep-accent);
+  }
+
+  .ep-side__item--sm {
+    height: 36px;
+    font-weight: 400;
+    font-size: 13px;
+  }
+
+  .ep-side.is-rail .ep-side__item {
+    width: var(--ep-rail-item);
+    height: var(--ep-rail-item);
+    padding: 0;
+    justify-content: center;
+  }
+
+  @media (max-width: 960px), (max-height: 680px) {
+    .ep-side.is-rail .ep-side__ic :global(svg) {
+      width: 16px;
+      height: 16px;
+    }
+
+    .ep-side.is-rail .ep-side__search :global(svg) {
+      width: 14px;
+      height: 14px;
+    }
+  }
+
+  .ep-side__ic {
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: inherit;
+    transition: color 140ms var(--ep-ease-out);
+  }
+
+  .ep-side__ic--quiet {
+    color: var(--ep-ink-3);
+    margin: 0 1px;
+  }
+
+  .ep-side__label {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ep-side__count {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ep-ink-3);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .ep-side__item.is-ok .ep-side__count {
+    color: var(--ep-ok);
+  }
+
+  .ep-side__item.is-bad .ep-side__count {
+    color: var(--ep-danger);
+  }
+
+  .ep-side__count.is-corner {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    margin: 0;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 12px;
+  }
+
+  .ep-side__hl {
+    position: absolute;
+    left: 44px;
+    right: 12px;
+    bottom: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ep-track);
+    overflow: hidden;
+  }
+
+  .ep-side.is-rail .ep-side__hl {
+    left: 9px;
+    right: 9px;
+  }
+
+  .ep-side__hl i {
+    display: block;
+    height: 100%;
+    background: var(--ep-accent);
+    transition: width 200ms var(--ep-ease-out);
+  }
+
+  .ep-side__item.is-ok .ep-side__hl i {
+    background: var(--ep-ok);
+  }
+
+  .ep-side__hl--indeterminate i {
+    width: 38%;
+    animation: ep-side-sweep 1200ms var(--ep-ease-out) infinite;
+  }
+
+  @keyframes ep-side-sweep {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(270%); }
+  }
+
+  .ep-side__sec {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--ep-ink-3);
+    padding: 0 12px 0 14px;
+    margin: 30px 0 8px;
+  }
+
+  .ep-shelf-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 3px;
+    flex: none;
+    margin: 0 5px;
+    background: var(--ep-accent);
+  }
+
+  .ep-shelf-dot--ok { background: var(--ep-ok); }
+  .ep-shelf-dot--warn { background: var(--ep-warn); }
+  .ep-shelf-dot--danger { background: var(--ep-danger); }
+
+  .ep-side__recent {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ep-side__recent-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 50px;
+    padding: 0 12px;
+    border-radius: var(--ep-radius-lg);
+    min-width: 0;
+    text-align: left;
+    transition: background-color 140ms var(--ep-ease-out);
+  }
+
+  .ep-side__recent-row:hover {
+    background: var(--ep-hover);
+  }
+
+  .ep-side__recent-row :global(.ep-side__recent-cover) {
+    width: 24px;
+    height: 36px;
+    margin-left: -3px;
+    border-radius: 3px;
+  }
+
+  .ep-side__recent-tx {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .ep-side__recent-t {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--ep-ink-1);
+  }
+
+  .ep-side__recent-m {
+    display: flex;
+    align-items: baseline;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ep-ink-3);
+    margin-top: 1px;
+    min-width: 0;
+  }
+
+  .ep-side__recent-m strong {
+    flex: none;
+    font-weight: 500;
+    color: var(--ep-accent);
+  }
+
+  .ep-side__foot {
+    margin-top: auto;
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ep-side__fly {
+    position: absolute;
+    left: 50px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 40;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-bg-overlay);
+    box-shadow: var(--ep-shadow-overlay);
+    color: var(--ep-ink-1);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .ep-side__fly em {
+    font-style: normal;
+    color: var(--ep-ink-3);
+  }
+
+  .ep-side.is-rail .ep-side__item:hover .ep-side__fly,
+  .ep-side.is-rail .ep-side__item:focus-visible .ep-side__fly {
+    display: flex;
+  }
+</style>

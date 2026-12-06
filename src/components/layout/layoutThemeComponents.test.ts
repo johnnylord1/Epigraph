@@ -56,7 +56,7 @@ describe("layout theme components", () => {
 
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Library" })).toBeTruthy();
-    expect(document.querySelector(".n-sidebar-btn.is-active")).toBeTruthy();
+    expect(document.querySelector(".ep-side__item.is-active")).toBeTruthy();
   });
 
   test("renders the tokenized window controls", () => {

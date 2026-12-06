@@ -1,0 +1,595 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { Bell, CaretLeft, CaretRight, DeviceMobile, SidebarSimple, Sparkle } from "phosphor-svelte";
+  import { _ } from "../../lib/i18n/runtime";
+  import { invoke } from "../../lib/bridge";
+  import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
+  import { groupReadingSessions } from "../../lib/history/sessions";
+  import {
+    syncdGetSyncProgressIfRunning,
+    syncdListPairedDevicesIfRunning,
+    type SyncdPairedDeviceView,
+    type SyncdSyncProgress,
+  } from "../../lib/syncdDesktop";
+  import {
+    store,
+    closeActivityPanel,
+    openActivityPanel,
+    openHomeDashboard,
+    setRuntimeSettingsTab,
+    setSettingsOpen,
+  } from "../../store/state.svelte";
+  import EpigraphMark from "../ui/EpigraphMark.svelte";
+  import TitleBarNotice from "../ui/TitleBarNotice.svelte";
+  import WindowControlsInline from "./WindowControlsInline.svelte";
+
+  interface Props {
+    rail?: boolean;
+    fullScreen?: boolean;
+    breadcrumb?: string;
+    canGoBack?: boolean;
+    canGoForward?: boolean;
+    onToggleRail?: () => void;
+    onBack?: () => void;
+    onForward?: () => void;
+    onBellOpen?: (seenBeforeAt: number, anchorRight: number) => void;
+  }
+
+  let {
+    rail = false,
+    fullScreen = false,
+    breadcrumb = "",
+    canGoBack = false,
+    canGoForward = false,
+    onToggleRail,
+    onBack,
+    onForward,
+    onBellOpen,
+  }: Props = $props();
+
+  const ACTIVITY_SEEN_STORAGE_KEY = "epigraph.home.activity.lastSeenReadAt";
+  const ACTIVITY_SEEN_EVENT = "epigraph:activity-seen";
+
+  const interactiveSelector = [
+    "button",
+    "a",
+    "input",
+    "select",
+    "textarea",
+    "label",
+    "[role='button']",
+    "[data-no-window-drag]",
+    ".window-controls-inline",
+  ].join(",");
+
+  let bellButton = $state<HTMLButtonElement>();
+  let headerEl = $state<HTMLElement>();
+  let lastActivitySeenAt = $state(0);
+  let bellWiggling = $state(false);
+  let pairedDevices = $state<SyncdPairedDeviceView[]>([]);
+  let syncProgress = $state<SyncdSyncProgress | null>(null);
+
+  const primaryPairedDevice = $derived.by(() => {
+    if (pairedDevices.length === 0) return null;
+    const active = pairedDevices.find((d) => !d.inactive);
+    return active ?? pairedDevices[0];
+  });
+
+  const syncPendingCount = $derived(
+    (syncProgress?.pendingProjections ?? 0) + (syncProgress?.pendingUploads ?? 0),
+  );
+
+  const syncState = $derived.by((): {
+    mode: "none" | "synced" | "syncing" | "inactive";
+    title: string;
+    subtitle: string;
+  } => {
+    const dev = primaryPairedDevice;
+    if (!dev) {
+      return {
+        mode: "none",
+        title: $_("shell_syncNoDevice"),
+        subtitle: $_("shell_syncPairDevice"),
+      };
+    }
+    if (dev.inactive) {
+      return {
+        mode: "inactive",
+        title: dev.deviceName,
+        subtitle: $_("shell_syncInactive"),
+      };
+    }
+    if (syncPendingCount > 0) {
+      return {
+        mode: "syncing",
+        title: dev.deviceName,
+        subtitle: $_("shell_syncSyncing"),
+      };
+    }
+    return {
+      mode: "synced",
+      title: dev.deviceName,
+      subtitle: $_("shell_syncSynced"),
+    };
+  });
+
+  const appUpdateReady = $derived(
+    store.toasts.some((toast) => toast.id === "app-update-install" && toast.kind === "success"),
+  );
+
+  const historyEntries = $derived(store.history ?? []);
+  const updateNotifications = $derived((store.libraryUpdateNotifications ?? []).filter((e) => store.matchesRuntimeProfile(e)));
+  const updateIssues = $derived((store.libraryUpdateIssues ?? []).filter((e) => store.matchesRuntimeProfile(e)));
+  const systemNotifications = $derived((store.systemNotifications ?? []).filter((e) => store.matchesRuntimeProfile(e)));
+  const activitySeenStorageKey = $derived(`${ACTIVITY_SEEN_STORAGE_KEY}:${store.runtimeResolvedLocalProfileId ?? "pending"}`);
+
+  const latestActivityAt = $derived(Math.max(
+    historyEntries.reduce((latest, entry) => Math.max(latest, Number(entry.readAt) || 0), 0),
+    updateNotifications.reduce((latest, entry) => Math.max(latest, Number(entry.createdAt) || 0), 0),
+    updateIssues.reduce((latest, entry) => Math.max(latest, Number(entry.createdAt) || 0), 0),
+    systemNotifications.reduce((latest, entry) => Math.max(latest, Number(entry.createdAt) || 0), 0),
+  ));
+
+  const newIssueCount = $derived.by(() => {
+    const groups = new Set<string>();
+    for (const issue of updateIssues) {
+      if ((Number(issue.createdAt) || 0) <= lastActivitySeenAt) continue;
+      groups.add(`${issue.runId}:${issue.contentKind}:${issue.sourceId}:${issue.extensionName}`);
+    }
+    return groups.size;
+  });
+
+  const newSessionCount = $derived(groupReadingSessions(
+    historyEntries.filter((entry) => (Number(entry.readAt) || 0) > lastActivitySeenAt),
+    (entry) => entry.mangaId,
+    (entry) => Number(entry.readAt) || 0,
+  ).length);
+
+  const newActivityCount = $derived(
+    newSessionCount
+    + updateNotifications.filter((entry) => (Number(entry.createdAt) || 0) > lastActivitySeenAt).length
+    + newIssueCount
+    + systemNotifications.filter((entry) => (Number(entry.createdAt) || 0) > lastActivitySeenAt).length,
+  );
+
+  const hasIssuePip = $derived(newIssueCount > 0 || updateIssues.length > 0);
+
+  $effect(() => {
+    const key = activitySeenStorageKey;
+    const profileResolved = Boolean(store.runtimeResolvedLocalProfileId);
+    let stored: number | null = null;
+    try {
+      const raw = localStorage.getItem(key);
+      stored = raw === null ? null : Number(raw);
+    } catch {
+      stored = null;
+    }
+    if (stored !== null && Number.isFinite(stored)) {
+      lastActivitySeenAt = stored;
+      return;
+    }
+    lastActivitySeenAt = profileResolved ? Date.now() : 0;
+    if (!profileResolved) return;
+    try {
+      localStorage.setItem(key, String(lastActivitySeenAt));
+    } catch {}
+  });
+
+  onMount(() => {
+    const syncSeen = (event: Event) => {
+      const seenAt = Number((event as CustomEvent<number>).detail);
+      if (Number.isFinite(seenAt)) lastActivitySeenAt = Math.max(lastActivitySeenAt, seenAt);
+    };
+    window.addEventListener(ACTIVITY_SEEN_EVENT, syncSeen);
+
+    let cancelled = false;
+    const refreshSync = () => {
+      void Promise.all([
+        syncdListPairedDevicesIfRunning().catch(() => [] as SyncdPairedDeviceView[]),
+        syncdGetSyncProgressIfRunning().catch(() => null),
+      ]).then(([devices, progress]) => {
+        if (cancelled) return;
+        pairedDevices = devices;
+        syncProgress = progress;
+      });
+    };
+    refreshSync();
+    const syncTimer = window.setInterval(refreshSync, 20000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(syncTimer);
+      window.removeEventListener(ACTIVITY_SEEN_EVENT, syncSeen);
+    };
+  });
+
+  function markActivitySeen() {
+    if (latestActivityAt <= 0) return;
+    lastActivitySeenAt = latestActivityAt;
+    try {
+      localStorage.setItem(activitySeenStorageKey, String(latestActivityAt));
+    } catch {}
+    window.dispatchEvent(new CustomEvent<number>(ACTIVITY_SEEN_EVENT, { detail: latestActivityAt }));
+  }
+
+  function toggleActivity() {
+    if (store.activityPanelOpen) {
+      closeActivityPanel();
+      return;
+    }
+    bellWiggling = true;
+    window.setTimeout(() => { bellWiggling = false; }, 240);
+    const previousSeen = lastActivitySeenAt;
+    let anchorRight = 152;
+    if (bellButton && headerEl) {
+      const hRect = headerEl.getBoundingClientRect();
+      const bRect = bellButton.getBoundingClientRect();
+      anchorRight = Math.max(8, Math.round(hRect.right - bRect.right - 6));
+    }
+    onBellOpen?.(previousSeen, anchorRight);
+    openActivityPanel(store.navPage);
+    markActivitySeen();
+  }
+
+  function openSyncSettings() {
+    setSettingsOpen(true);
+    setRuntimeSettingsTab("security");
+  }
+
+  function restartToUpdate() {
+    void invoke("restart_app").catch(() => {});
+  }
+
+  function handleMouseDown(event: MouseEvent) {
+    handleWindowDragMouseDown(event, interactiveSelector);
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions: desktop frameless title bar drag region -->
+<header
+  class="ep-tb"
+  class:is-rail={rail}
+  class:is-full={fullScreen}
+  data-tauri-drag-region
+  onmousedown={handleMouseDown}
+  bind:this={headerEl}
+>
+  {#if !fullScreen}
+    <button
+      type="button"
+      class="ep-tb__brand"
+      title={$_("shell.navigation.home")}
+      aria-label={$_("shell.navigation.goHome")}
+      onclick={() => openHomeDashboard()}
+      data-no-window-drag
+    >
+      <EpigraphMark size={22} />
+      {#if !rail}
+        <span class="ep-tb__wordmark">Epigraph</span>
+      {/if}
+    </button>
+  {/if}
+
+  <div class="ep-tb__nav" data-no-window-drag>
+    {#if !fullScreen}
+      <button
+        type="button"
+        class="ep-ib"
+        class:is-active={rail}
+        title={`${$_("shell_toggleSidebar")} (Ctrl+B)`}
+        aria-label={$_("shell_toggleSidebar")}
+        aria-pressed={rail}
+        onclick={() => onToggleRail?.()}
+      >
+        <SidebarSimple size={17} weight="regular" aria-hidden="true" />
+      </button>
+    {/if}
+    <button
+      type="button"
+      class="ep-ib"
+      disabled={!canGoBack}
+      title={$_("shell_back")}
+      aria-label={$_("shell_back")}
+      onclick={() => onBack?.()}
+    >
+      <CaretLeft size={16} weight="regular" aria-hidden="true" />
+    </button>
+    <button
+      type="button"
+      class="ep-ib"
+      disabled={!canGoForward}
+      title={$_("shell_forward")}
+      aria-label={$_("shell_forward")}
+      onclick={() => onForward?.()}
+    >
+      <CaretRight size={16} weight="regular" aria-hidden="true" />
+    </button>
+    {#if fullScreen && breadcrumb}
+      <span class="ep-tb__crumb ep-trunc">{breadcrumb}</span>
+    {/if}
+  </div>
+
+  <TitleBarNotice />
+
+  <div class="ep-tb__right" data-no-window-drag>
+    {#if appUpdateReady}
+      <button type="button" class="ep-tb__upd" onclick={restartToUpdate}>
+        <Sparkle size={14} weight="regular" aria-hidden="true" />
+        <span>{$_("shell_restartToUpdate")}</span>
+      </button>
+    {/if}
+
+    {#if !fullScreen}
+      <button
+        type="button"
+        class="ep-ib ep-tb__sync"
+        class:is-syncing={syncState.mode === "syncing"}
+        title={`${syncState.title} · ${syncState.subtitle}`}
+        aria-label={$_("shell_sync")}
+        onclick={openSyncSettings}
+      >
+        <DeviceMobile size={16} weight="regular" aria-hidden="true" />
+        {#if syncState.mode !== "none"}
+          <span
+            class="ep-dot ep-tb__sync-dot"
+            class:ep-dot--ok={syncState.mode === "synced"}
+            class:ep-dot--accent={syncState.mode === "syncing"}
+            class:ep-dot--danger={syncState.mode === "inactive"}
+            aria-hidden="true"
+          ></span>
+        {/if}
+        {#if syncState.mode === "syncing"}
+          <span class="ep-tb__sync-hl" aria-hidden="true"><i></i></span>
+        {/if}
+        <span class="ep-tb__sfly" role="tooltip">
+          <strong>{syncState.title}</strong>
+          <span>{syncState.subtitle}</span>
+        </span>
+      </button>
+    {/if}
+
+    <button
+      bind:this={bellButton}
+      type="button"
+      class="ep-ib ep-tb__bell"
+      class:is-active={store.activityPanelOpen}
+      class:is-ding={bellWiggling}
+      data-activity-bell
+      title={$_("ui_recentActivity")}
+      aria-label={newActivityCount > 0 ? $_("activity.buttonLabelNew", { count: newActivityCount }) : $_("ui_recentActivity")}
+      aria-expanded={store.activityPanelOpen}
+      onclick={toggleActivity}
+    >
+      <Bell size={17} weight={store.activityPanelOpen ? "fill" : "regular"} aria-hidden="true" />
+      {#if newActivityCount > 0 || hasIssuePip}
+        <span
+          class="ep-tb__pip"
+          class:ep-tb__pip--danger={hasIssuePip}
+          aria-hidden="true"
+        ></span>
+      {/if}
+    </button>
+
+    <div class="ep-tb__caption">
+      <WindowControlsInline variant="titlebar" />
+    </div>
+  </div>
+</header>
+
+<style>
+  .ep-tb {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    height: var(--ep-tb-h);
+    display: flex;
+    align-items: center;
+    position: relative;
+    z-index: 25;
+    background: transparent;
+    color: var(--ep-ink-1);
+    user-select: none;
+  }
+
+  .ep-tb__brand {
+    width: var(--ep-side-w);
+    height: var(--ep-tb-h);
+    padding-left: 27px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex: none;
+    color: var(--ep-ink-1);
+    text-align: left;
+  }
+
+  .ep-tb.is-rail .ep-tb__brand {
+    width: var(--ep-rail-w);
+    padding-left: 0;
+    justify-content: center;
+  }
+
+  .ep-tb__wordmark {
+    font-family: var(--ep-font-ui);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: -0.005em;
+  }
+
+  .ep-tb__nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 4px;
+  }
+
+  .ep-tb.is-rail .ep-tb__nav {
+    margin-left: 0;
+  }
+
+  .ep-tb.is-full .ep-tb__nav {
+    margin-left: 12px;
+  }
+
+  .ep-tb__crumb {
+    margin-left: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ep-ink-2);
+    max-width: 220px;
+  }
+
+  .ep-tb__upd {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--ep-ib-size, 30px);
+    padding: 0 10px;
+    margin-right: 4px;
+    border-radius: var(--ep-radius-md);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ep-accent);
+    white-space: nowrap;
+    transition: background-color 140ms var(--ep-ease-out);
+  }
+
+  .ep-tb__upd:hover {
+    background: var(--ep-hover);
+  }
+
+  .ep-tb__sync-hl {
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    bottom: 3px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ep-track);
+    overflow: hidden;
+  }
+
+  .ep-tb__sync-hl i {
+    display: block;
+    width: 45%;
+    height: 100%;
+    background: var(--ep-accent);
+    animation: ep-sync-sweep 1200ms var(--ep-ease-out) infinite;
+  }
+
+  @keyframes ep-sync-sweep {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(240%); }
+  }
+
+  .ep-tb__bell.is-ding :global(svg) {
+    transform-origin: top center;
+    animation: ep-bell-ding 220ms var(--ep-ease-out);
+  }
+
+  @keyframes ep-bell-ding {
+    0% { transform: rotate(0deg); }
+    30% { transform: rotate(12deg); }
+    65% { transform: rotate(-9deg); }
+    100% { transform: rotate(0deg); }
+  }
+
+  .ep-tb__right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .ep-tb__sync {
+    position: relative;
+  }
+
+  .ep-tb__sync-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    box-shadow: 0 0 0 2px var(--ep-bg-base);
+  }
+
+  .ep-tb__sfly {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 8px);
+    right: -4px;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 11px;
+    border-radius: 9px;
+    background: var(--ep-bg-overlay);
+    box-shadow: var(--ep-shadow-overlay);
+    white-space: nowrap;
+    text-align: left;
+    pointer-events: none;
+  }
+
+  .ep-tb__sfly strong {
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--ep-ink-1);
+  }
+
+  .ep-tb__sfly span {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ep-ink-2);
+  }
+
+  .ep-tb__sync:hover .ep-tb__sfly,
+  .ep-tb__sync:focus-visible .ep-tb__sfly {
+    display: flex;
+  }
+
+  .ep-tb__pip {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ep-accent);
+    box-shadow: 0 0 0 2px var(--ep-bg-base);
+  }
+
+  .ep-tb__pip--danger {
+    background: var(--ep-danger);
+  }
+
+  .ep-tb__caption {
+    margin-left: 8px;
+    display: flex;
+    align-items: center;
+    height: var(--ep-tb-h);
+  }
+
+  @media (max-width: 960px), (max-height: 680px) {
+    .ep-tb__brand :global(img),
+    .ep-tb__brand :global(svg) {
+      width: 19px;
+      height: 19px;
+    }
+
+    .ep-tb__nav :global(svg),
+    .ep-tb__right .ep-ib :global(svg) {
+      width: 15px;
+      height: 15px;
+    }
+
+    .ep-tb__sync-dot,
+    .ep-tb__pip {
+      top: 4px;
+      right: 4px;
+    }
+
+    .ep-tb__caption {
+      margin-left: 4px;
+    }
+  }
+</style>

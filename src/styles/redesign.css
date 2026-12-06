@@ -1,0 +1,335 @@
+/* Shared boxless primitives and shell chrome for the Epigraph Desktop redesign.
+   All colors resolve through --ep-* semantic tokens (zero direct color literals). */
+
+.ep-shell {
+  color: var(--ep-ink-1);
+  background: var(--ep-bg-base);
+  font-family: var(--ep-font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.003em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="light"],
+:root[data-theme="mist"],
+:root[data-theme="sepia"],
+:root[data-theme="light-contrast"] {
+  --ep-glow-blend: normal;
+  --ep-glow-opacity: 0.16;
+}
+
+.ep-shell button,
+.ep-shell [role="button"],
+.ep-shell [role="tab"] {
+  cursor: default;
+}
+
+.ep-shell input,
+.ep-shell textarea,
+.ep-shell [contenteditable="true"] {
+  cursor: text;
+  user-select: text;
+}
+
+/* Typography utilities */
+.ep-h1 {
+  font-family: var(--ep-font-ui);
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 30px;
+  letter-spacing: -0.022em;
+  color: var(--ep-ink-1);
+}
+
+.ep-h2 {
+  font-family: var(--ep-font-ui);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.015em;
+  color: var(--ep-ink-1);
+}
+
+.ep-h3 {
+  font-family: var(--ep-font-ui);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  color: var(--ep-ink-1);
+}
+
+/* Display serif reserved for work titles, author names, and the Home greeting */
+.ep-work-title {
+  font-family: var(--ep-font-display);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--ep-ink-1);
+}
+
+.ep-author-italic {
+  font-family: var(--ep-font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ep-ink-2);
+}
+
+.ep-eyebrow {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ep-ink-3);
+}
+
+.ep-meta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ep-ink-2);
+}
+
+.ep-trunc {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Kagikakko: Japanese corner brackets framing spoken Home greeting */
+.ep-kk {
+  font-family: var(--ep-font-kagikakko);
+  font-weight: 300;
+  font-style: normal;
+  color: var(--ep-ink-3);
+  font-feature-settings: "halt";
+}
+
+.ep-kk--open {
+  margin-left: -0.48em;
+}
+
+.ep-kkw {
+  font-family: var(--ep-font-greeting);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ep-ink-1);
+}
+
+/* Controls: quiet rectangles with soft corners, never pills or circles */
+.ep-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--ep-radius-md);
+  font-family: var(--ep-font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ep-ink-1);
+  background: var(--ep-hover);
+  white-space: nowrap;
+  flex: none;
+  transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+}
+
+.ep-btn:hover {
+  background: var(--ep-pressed);
+}
+
+.ep-btn:focus-visible,
+.ep-link:focus-visible {
+  outline: 1.5px solid var(--ep-accent);
+  outline-offset: 2px;
+}
+
+.ep-ib:focus-visible {
+  outline: 1.5px solid var(--ep-accent);
+  outline-offset: 0;
+}
+
+.ep-btn--primary {
+  background: var(--ep-accent);
+  color: var(--ep-on-accent);
+  font-weight: 600;
+}
+
+.ep-btn--primary:hover {
+  background: var(--ep-accent-deep);
+}
+
+.ep-btn--ghost {
+  background: transparent;
+  color: var(--ep-ink-2);
+}
+
+.ep-btn--ghost:hover {
+  background: var(--ep-hover);
+  color: var(--ep-ink-1);
+}
+
+.ep-btn--danger {
+  background: var(--ep-danger-soft);
+  color: var(--ep-danger);
+}
+
+.ep-btn--lg {
+  height: 38px;
+  padding: 0 18px 0 16px;
+  font-size: 13.5px;
+  gap: 10px;
+  border-radius: 9px;
+}
+
+.ep-ib {
+  position: relative;
+  width: var(--ep-ib-size, 30px);
+  height: var(--ep-ib-size, 30px);
+  display: grid;
+  place-items: center;
+  border-radius: var(--ep-radius-md);
+  color: var(--ep-ink-2);
+  background: transparent;
+  flex: none;
+  transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+}
+
+.ep-ib:hover,
+.ep-ib.is-active {
+  background: var(--ep-hover);
+  color: var(--ep-ink-1);
+}
+
+.ep-ib:active {
+  background: var(--ep-pressed);
+}
+
+.ep-ib--sm {
+  width: 26px;
+  height: 26px;
+}
+
+.ep-ib:disabled {
+  color: var(--ep-ink-3);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.ep-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ep-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: transparent;
+  border-radius: var(--ep-radius-sm);
+  transition: color 140ms var(--ep-ease-out);
+}
+
+.ep-link:hover {
+  color: var(--ep-ink-1);
+}
+
+.ep-link--accent {
+  color: var(--ep-accent);
+}
+
+.ep-link--accent:hover {
+  color: var(--ep-ink-1);
+}
+
+.ep-link--danger {
+  color: var(--ep-danger);
+}
+
+/* Status dot (6px circle, one of the five explicit round exceptions in DESIGN.md) */
+.ep-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+  background: var(--ep-ink-3);
+}
+
+.ep-dot--ok { background: var(--ep-ok); }
+.ep-dot--warn { background: var(--ep-warn); }
+.ep-dot--danger { background: var(--ep-danger); }
+.ep-dot--accent { background: var(--ep-accent); }
+
+/* 2px hairline progress track */
+.ep-line {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ep-track);
+  overflow: hidden;
+}
+
+.ep-line__fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ep-accent);
+  transition: width 200ms var(--ep-ease-out);
+}
+
+.ep-line--ok .ep-line__fill { background: var(--ep-ok); }
+.ep-line--warn .ep-line__fill { background: var(--ep-warn); }
+.ep-line--danger .ep-line__fill { background: var(--ep-danger); }
+
+/* Floating window layer: one calm surface for popovers, menus, dialogs */
+.ep-layer {
+  position: absolute;
+  z-index: 30;
+  border-radius: var(--ep-radius-layer);
+  background: var(--ep-win-hair), var(--ep-win-fill);
+  box-shadow: var(--ep-win-shadow);
+  color: var(--ep-ink-1);
+}
+
+.ep-layer--titled {
+  border-radius: var(--ep-radius-sheet);
+  background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
+}
+
+.ep-layer--frost {
+  background: var(--ep-win-hair), var(--ep-win-frost);
+  backdrop-filter: blur(30px) saturate(1.25);
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+}
+
+.ep-layer--titled.ep-layer--frost {
+  background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-frost);
+}
+
+.ep-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--ep-scrim);
+  backdrop-filter: blur(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ep-shell *,
+  .ep-shell *::before,
+  .ep-shell *::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
+}
+
+html[data-epigraph-reduced-motion="true"] .ep-shell *,
+html[data-epigraph-reduced-motion="true"] .ep-shell *::before,
+html[data-epigraph-reduced-motion="true"] .ep-shell *::after {
+  transition-duration: 1ms !important;
+  animation-duration: 1ms !important;
+}

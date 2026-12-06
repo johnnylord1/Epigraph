@@ -339,7 +339,6 @@ describe("final derived theme gate", () => {
       "--component-sidebar-bg",
       "--component-settings-card-bg",
       "--component-detail-layer-bg",
-      "--component-home-card-bg",
       "--component-activity-center-bg",
       "--component-downloads-summary-bg",
       "--component-library-card-list-bg",

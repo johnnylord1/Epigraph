@@ -52,6 +52,7 @@
     isProgressToastActive,
     LIBRARY_UPDATE_TOAST_ID,
     openBookReader,
+    openSearchPalette,
     replaceBooksState,
     replaceBooksStateFromDisk,
     updateSettings,
@@ -3517,16 +3518,19 @@
     }
   }
 
-  // Ctrl+K (Cmd+K on macOS) jumps to the search field of the page on screen.
+  // Ctrl+K (Cmd+K on macOS) opens the command/search palette, or focuses an active inline search field.
   function handleSearchShortcut(e: KeyboardEvent) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
     if (hasActiveReaderCommandScope() || document.querySelector('[aria-modal="true"]')) return;
     const input = [...document.querySelectorAll<HTMLInputElement>(".n-search__input")]
       .find((field) => field.getClientRects().length > 0 && !field.closest("[inert]"));
-    if (!input) return;
     e.preventDefault();
-    input.focus();
-    input.select();
+    if (input) {
+      input.focus();
+      input.select();
+      return;
+    }
+    openSearchPalette("global");
   }
 
   async function exitFullscreen() {
@@ -3764,7 +3768,7 @@
           onImported={onShareImportCompleted}
         />
       {/if}
-      {#if ToasterComponent}
+      {#if ToasterComponent && (activeReaderChapter || store.activeBookReaderId || store.activeNovelReader || firstRunOpen)}
         {@const ToasterView = ToasterComponent}
         <ToasterView />
       {/if}
@@ -3791,17 +3795,16 @@
 <style>
   .dev-build-badge {
     position: fixed;
-    left: 10px;
-    bottom: 10px;
+    left: 16px;
+    bottom: 2px;
     z-index: 2147483000;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--color-warning);
-    color: var(--color-surface);
-    font: 700 11px/16px system-ui, sans-serif;
+    padding: 0 5px;
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-3);
+    font: 600 9px/12px var(--ep-font-ui);
     letter-spacing: 0.08em;
     pointer-events: none;
-    opacity: 0.9;
+    opacity: 0.45;
   }
 
   .root {

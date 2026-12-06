@@ -1,17 +1,34 @@
 <script lang="ts">
-  import { appliedAppLanguage, translate } from "../../lib/i18n/runtime";
-  import { flushSync, onMount } from "svelte";
-  import { _ } from "../../lib/i18n/runtime";
+  import { onMount } from "svelte";
+  import { ArrowsClockwise, WarningCircle } from "phosphor-svelte";
+  import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
+  import { formatRelativeTime } from "../../lib/i18n/format";
   import { gql } from "../../lib/client";
-  import { GET_LIBRARY, GET_CATEGORIES_SUMMARY, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES, GET_TRACKERS, GET_EXTENSIONS } from "../../lib/queries";
+  import {
+    GET_CATEGORIES_SUMMARY,
+    GET_DOWNLOAD_STATUS,
+    GET_EXTENSIONS,
+    GET_LIBRARY,
+    GET_LIBRARY_TRACKING_SUMMARY,
+    GET_SOURCES,
+    GET_TRACKERS,
+  } from "../../lib/queries";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "../../lib/cache";
-  import { buildCompletedLibraryIds, collectTrackedChapterTotalsByMangaId, collectTrackedCompletedMangaIds, collectTrackedMangaIds, type TrackerCompletionTracker } from "../../lib/library/completion";
+  import {
+    buildCompletedLibraryIds,
+    collectTrackedChapterTotalsByMangaId,
+    collectTrackedCompletedMangaIds,
+    collectTrackedMangaIds,
+    type TrackerCompletionTracker,
+  } from "../../lib/library/completion";
   import { isCompletedCategory, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
   import { presentBook } from "../../lib/books/presentation";
   import { isBookFinished, isBookInProgress } from "../../lib/books/progress";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { fetchSyncedComicHistory } from "../../lib/history/syncedComicHistory";
+  import { summarizeReadingWeek } from "../../lib/history/week";
+  import { summarizeArchive } from "../../lib/history/archive";
   import {
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
@@ -23,53 +40,40 @@
   import { loadNovelRepositoryState } from "../../lib/novels/repositoryState";
   import { novelRestoreRuntimeState } from "../../lib/backup/novelsRestoreProvisioning";
   import {
-    loadTrackingProviderInventory,
     loadNativeTrackedTitleKeys,
+    loadTrackingProviderInventory,
     TRACKING_PROVIDER_STATE_EVENTS,
   } from "../../lib/tracking/providerInventory";
+  import { detectSetupState, type SetupState } from "../../lib/setupState";
+  import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
   import {
     store,
-    openReader,
-    openBookReader,
-    setActiveBookId,
-    setPreviewManga,
-    setActiveNovelDetail,
-    setNavPage,
-    setLibraryFilter,
-    setLibrarySection,
-    addToast,
-    openSearchSources,
-    openHomeDashboard,
-    setCategories,
-    setLibraryMangaSnapshot,
-    engageSearch,
-    disengageSearch,
-    openSearchPalette,
-    setSearchQuery,
-    updateSettings,
-    setSettingsOpen,
-    setRuntimeSettingsTab,
     mergeSyncedHistory,
+    openActivityPanel,
+    openBookReader,
+    openMangaDetail,
+    openReader,
+    openSearchSources,
+    setActiveBookId,
+    setActiveDownloads,
+    setActiveNovelDetail,
+    setCategories,
+    setLibraryFilter,
+    setLibraryMangaSnapshot,
+    setLibrarySection,
+    setNavPage,
+    setRuntimeSettingsTab,
+    setSettingsOpen,
+    updateSettings,
   } from "../../store/state.svelte";
   import type { HistoryEntry, LibrarySortDir, LibrarySortMode } from "../../store/state.svelte";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
-  import type { Manga, Category, Source, Tracker, Extension } from "../../lib/types";
-  import { summarizeReadingWeek } from "../../lib/history/week";
-  import { countUnstartedNovels, summarizeArchive } from "../../lib/history/archive";
-  import RecentActivity from "../layout/RecentActivity.svelte";
-  import AppTopbar from "../layout/AppTopbar.svelte";
-  import ActivityButton from "../layout/ActivityButton.svelte";
-  import WindowControlsInline from "../layout/WindowControlsInline.svelte";
-  import { detectSetupState, type SetupState } from "../../lib/setupState";
-  import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
-  import { formatRelativeTime } from "../../lib/i18n/format";
-
-  function timeAgo(ts: number): string {
-    return formatRelativeTime(ts);
-  }
+  import type { Category, DownloadStatus, Extension, Manga, Source, Tracker } from "../../lib/types";
+  import Cover from "../ui/Cover.svelte";
+  import ContinueRibbon from "../ui/ContinueRibbon.svelte";
 
   function formatReadTime(mins: number): string {
-    if (mins < 1) return `${Math.round(mins * 60)}s`;
+    if (mins < 1) return "0m";
     if (mins < 60) return `${Math.round(mins)}m`;
     const h = Math.floor(mins / 60);
     const r = Math.round(mins % 60);
@@ -79,77 +83,863 @@
     return rh === 0 ? `${d}d` : `${d}d ${rh}h`;
   }
 
-  function formatHomeSourceName(source: Source): string {
-    const raw = (source.name || source.displayName || "").trim();
-    if (!raw) return "";
-    return raw
-      .replace(/\s*\([A-Z0-9-]{2,10}\)\s*$/, "")
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2");
-  }
-
-  function formatHomeSourceMeta(source: Source): string {
-    const parts: string[] = [];
-    if (source.id === "0") {
-      parts.push("LOCAL");
-    } else if (source.lang) {
-      parts.push(source.lang.toUpperCase());
-    }
-    if (source.isNsfw) {
-      parts.push("NSFW");
-    }
-    return parts.join(" � ");
-  }
-
-  function normalizeExtensionSourceKey(name: string): string {
-    return name
-      .replace(/\s*\([A-Z0-9-]{2,10}\)\s*$/, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-  }
-
-  let homeSearch = $state("");
-  let trackedCompletedIds: Set<number> = $state(new Set());
-  let trackedMangaIds: Set<number> = $state(new Set());
-  let trackedChapterTotalsByMangaId: Map<number, number> = $state(new Map());
-  let loadingLibrary = $state(true);
-  let setupState: SetupState | null = $state(null);
-  let loadLibraryRequest: Promise<void> | null = null;
-  // The cache hands back the same arrays until it refetches. Applying them again would deep-compare the
-  // whole library and rebuild the tracking sets on every return to Home, right under its entrance.
-  let appliedLibrary: { mangas: unknown; snapshot: unknown; trackingSummary: unknown } | null = null;
-  let loadHomeMetaRequest: Promise<void> | null = null;
-  let setupStateController: AbortController | null = null;
-  let componentActive = true;
-  let scheduledHomeMetaLoad: number | null = null;
-  let homeSources: Source[] = $state([]);
-  let homeTrackers: Tracker[] = $state([]);
+  let trackedCompletedIds = $state<Set<number>>(new Set());
+  let trackedMangaIds = $state<Set<number>>(new Set());
+  let trackedChapterTotalsByMangaId = $state<Map<number, number>>(new Map());
+  let setupState = $state<SetupState | null>(null);
+  let homeSources = $state<Source[]>([]);
+  let homeTrackers = $state<Tracker[]>([]);
+  let homeExtensions = $state<Extension[]>([]);
   let trackingProviderVersion = $state(0);
-  let homeExtensions: Extension[] = $state([]);
+  let novelLibraryState = $state<PersistedNovelLibraryState | null>(null);
+  let novelSourceCount = $state(0);
+  let homeRootEl = $state<HTMLDivElement>();
+  let homeScrollEl = $state<HTMLDivElement>();
+  let featuredCoverBtnEl = $state<HTMLButtonElement>();
+  let glowBox = $state<{ left: number; top: number; width: number; height: number } | null>(null);
+
+  $effect(() => {
+    const root = homeRootEl;
+    const scroll = homeScrollEl;
+    const coverBtn = featuredCoverBtnEl;
+    void featuredWork?.id;
+    if (!root || !scroll || !coverBtn) {
+      glowBox = null;
+      return;
+    }
+    const place = () => {
+      const c = root.getBoundingClientRect();
+      const r = coverBtn.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+      // Hug the featured cover: up to 56px past each side (clamped >= 20px from canvas edge), 28px above/below.
+      const xPad = Math.max(0, Math.min(56, r.left - c.left - 20));
+      glowBox = {
+        left: Math.round(r.left - c.left - xPad),
+        top: Math.round(r.top - c.top - 28),
+        width: Math.round(r.width + 2 * xPad),
+        height: Math.round(r.height + 56),
+      };
+    };
+    place();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
+    ro?.observe(root);
+    ro?.observe(coverBtn);
+    scroll.addEventListener("scroll", place, { passive: true });
+    return () => {
+      ro?.disconnect();
+      scroll.removeEventListener("scroll", place);
+    };
+  });
+
+  let loadLibraryRequest: Promise<void> | null = null;
+  let loadHomeMetaRequest: Promise<void> | null = null;
+  let appliedLibrary: { mangas: unknown; snapshot: unknown; trackingSummary: unknown } | null = null;
+  let setupStateController: AbortController | null = null;
+  let scheduledHomeMetaLoad: number | null = null;
+  let componentActive = true;
+
   const libraryManga = $derived(store.libraryMangaSnapshot);
   const libraryBooks = $derived(store.books);
-  const bookProgressById = $derived(new Map(store.bookProgress.map((progress) => [progress.bookId, progress] as const)));
+  const bookProgressById = $derived(new Map(store.bookProgress.map((p) => [p.bookId, p] as const)));
 
-  function submitHomeSearch() {
-    const query = homeSearch.trim();
-    if (!query) return;
-    openSearchPalette("home", query);
+  onMount(() => {
+    const handleServerReady = () => {
+      void loadLibrary();
+      scheduleHomeMetaLoad();
+      void refreshSetupState();
+    };
+    window.addEventListener(SERVER_READY_EVENT, handleServerReady);
+    const unsubLibrary = cache.subscribe(CACHE_KEYS.LIBRARY, () => void loadLibrary());
+    const unsubTracking = cache.subscribe(CACHE_KEYS.LIBRARY_TRACKING_SUMMARY, () => void loadLibrary());
+    const unsubSources = cache.subscribe(CACHE_KEYS.SOURCES, () => void loadHomeMeta());
+    const unsubTrackers = cache.subscribe(CACHE_KEYS.TRACKERS, () => void loadHomeMeta());
+    const onTrackingChanged = () => { trackingProviderVersion += 1; };
+    for (const eventName of TRACKING_PROVIDER_STATE_EVENTS) {
+      window.addEventListener(eventName, onTrackingChanged);
+    }
+    return () => {
+      componentActive = false;
+      setupStateController?.abort();
+      cancelScheduledHomeMetaLoad();
+      window.removeEventListener(SERVER_READY_EVENT, handleServerReady);
+      unsubLibrary();
+      unsubTracking();
+      unsubSources();
+      unsubTrackers();
+      for (const eventName of TRACKING_PROVIDER_STATE_EVENTS) {
+        window.removeEventListener(eventName, onTrackingChanged);
+      }
+    };
+  });
+
+  $effect(() => {
+    if (store.navPage !== "home") return;
+    store.contentSetupVersion;
+    void loadLibrary();
+    if (store.runtimeServerUrl) void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
+    scheduleHomeMetaLoad();
+    void refreshSetupState();
+  });
+
+  $effect(() => {
+    const sessionId = store.readerSessionId;
+    if (sessionId === 0) return;
+    cache.clear(CACHE_KEYS.LIBRARY);
+    void loadLibrary();
+  });
+
+  $effect(() => {
+    const scope = { profileId: store.runtimeResolvedLocalProfileId, serverUrl: store.runtimeServerUrl };
+    store.contentSetupVersion;
+    store.activeNovelReader;
+    void loadNovelLibraryState(scope).then((state) => { novelLibraryState = state; }).catch(() => {});
+    void loadNovelRepositoryState(scope)
+      .then((state) => { novelSourceCount = novelRestoreRuntimeState(state).installedPluginIds.length; })
+      .catch(() => { novelSourceCount = 0; });
+  });
+
+  async function refreshSetupState() {
+    setupStateController?.abort();
+    const controller = new AbortController();
+    setupStateController = controller;
+    try {
+      const next = await detectSetupState(store.settings, controller.signal);
+      if (componentActive && setupStateController === controller) setupState = next;
+    } catch {
+      // Non-fatal in Home status row.
+    } finally {
+      if (setupStateController === controller) setupStateController = null;
+    }
   }
 
-  function handleHomeSearchInput(value: string) {
-    setSearchQuery(value);
-    homeSearch = value;
-    if (value.trim()) openSearchPalette("home", value);
+  function cancelScheduledHomeMetaLoad() {
+    if (scheduledHomeMetaLoad === null) return;
+    const idleWindow = window as Window & { cancelIdleCallback?: (handle: number) => void };
+    if (idleWindow.cancelIdleCallback) idleWindow.cancelIdleCallback(scheduledHomeMetaLoad);
+    else window.clearTimeout(scheduledHomeMetaLoad);
+    scheduledHomeMetaLoad = null;
   }
 
-  function openLibraryWithSort(sortMode: LibrarySortMode, sortDir: LibrarySortDir) {
+  function scheduleHomeMetaLoad() {
+    if (loadHomeMetaRequest || scheduledHomeMetaLoad !== null || store.navPage !== "home") return;
+    const run = () => {
+      scheduledHomeMetaLoad = null;
+      void loadHomeMeta();
+    };
+    const idleWindow = window as Window & { requestIdleCallback?: (cb: IdleRequestCallback, opts?: IdleRequestOptions) => number };
+    if (idleWindow.requestIdleCallback) scheduledHomeMetaLoad = idleWindow.requestIdleCallback(run, { timeout: 1200 });
+    else scheduledHomeMetaLoad = window.setTimeout(run, 120);
+  }
+
+  function loadHomeMeta() {
+    if (loadHomeMetaRequest) return loadHomeMetaRequest;
+    cancelScheduledHomeMetaLoad();
+    loadHomeMetaRequest = Promise.all([
+      cache.get(
+        CACHE_KEYS.SOURCES,
+        () => gql<{ sources: { nodes: Source[] } }>(GET_SOURCES).then((d) => d.sources.nodes),
+        DEFAULT_TTL_MS,
+        CACHE_GROUPS.SOURCES,
+      ).catch(() => []),
+      cache.get(
+        "home_extensions",
+        () => gql<{ extensions: { nodes: Extension[] } }>(GET_EXTENSIONS).then((d) => d.extensions.nodes),
+        DEFAULT_TTL_MS,
+        CACHE_GROUPS.SOURCES,
+      ).catch(() => []),
+      cache.get(
+        CACHE_KEYS.TRACKERS,
+        () => gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS).then((d) => d.trackers.nodes),
+        DEFAULT_TTL_MS,
+      ).catch(() => []),
+      gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
+        .then((d) => d.downloadStatus?.queue ?? [])
+        .catch(() => []),
+    ])
+      .then(([sources, extensions, trackers, queue]) => {
+        if (!componentActive) return;
+        homeSources = sources.filter((source) => !shouldHideSource(source, store.settings));
+        homeExtensions = extensions;
+        homeTrackers = trackers;
+        if (store.activeDownloads.length === 0 && queue.length > 0) {
+          setActiveDownloads(queue.map((item) => ({
+            chapterId: item.chapter.id,
+            mangaId: item.chapter.mangaId,
+            progress: item.progress,
+            state: item.state,
+          })));
+        }
+      })
+      .finally(() => { loadHomeMetaRequest = null; });
+    return loadHomeMetaRequest;
+  }
+
+  function loadLibrary() {
+    if (loadLibraryRequest) return loadLibraryRequest;
+    const libraryP = cache.get(
+      CACHE_KEYS.LIBRARY,
+      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY).then((d) => d.mangas.nodes),
+      DEFAULT_TTL_MS,
+      CACHE_GROUPS.LIBRARY,
+    );
+    const categoriesP = cache.get(
+      CACHE_KEYS.CATEGORIES,
+      () => gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY).then((d) => normalizeCategories(d.categories.nodes)),
+      DEFAULT_TTL_MS,
+      CACHE_GROUPS.LIBRARY,
+    ).catch(() => store.categories);
+    const trackingSummaryP = cache.get(
+      CACHE_KEYS.LIBRARY_TRACKING_SUMMARY,
+      () => gql<{ trackers: { nodes: TrackerCompletionTracker[] } }>(GET_LIBRARY_TRACKING_SUMMARY).then((d) => d.trackers.nodes),
+      DEFAULT_TTL_MS,
+      CACHE_GROUPS.LIBRARY,
+    ).catch(() => []);
+
+    let appliedMangas: Manga[] | null = null;
+    loadLibraryRequest = libraryP
+      .then((mangas) => {
+        if (!componentActive) return;
+        if (!appliedLibrary || appliedLibrary.mangas !== mangas || appliedLibrary.snapshot !== store.libraryMangaSnapshot) {
+          const prevCount = new Map(store.libraryMangaSnapshot.map((m) => [m.id, m.chapterCount]));
+          setLibraryMangaSnapshot(mangas.map((m: any) => ({
+            ...m,
+            chapterCount: m.chapters?.totalCount ?? m.chapterCount ?? prevCount.get(m.id) ?? 0,
+          })));
+        }
+        appliedMangas = mangas;
+        return Promise.all([categoriesP, trackingSummaryP] as const);
+      })
+      .then((rest) => {
+        if (!componentActive || !rest || !appliedMangas) return;
+        const [categories, trackingSummary] = rest;
+        setCategories(normalizeCategories(categories));
+        if (appliedLibrary?.trackingSummary !== trackingSummary) {
+          trackedCompletedIds = collectTrackedCompletedMangaIds(trackingSummary);
+          trackedMangaIds = collectTrackedMangaIds(trackingSummary);
+          trackedChapterTotalsByMangaId = collectTrackedChapterTotalsByMangaId(trackingSummary);
+        }
+        appliedLibrary = { mangas: appliedMangas, snapshot: store.libraryMangaSnapshot, trackingSummary };
+        scheduleHomeMetaLoad();
+      })
+      .catch(() => {})
+      .finally(() => { loadLibraryRequest = null; });
+    return loadLibraryRequest;
+  }
+
+  // ── Header greeting & date ──
+  const formattedDate = $derived.by(() => {
+    const locale = appliedAppLanguage() || undefined;
+    try {
+      const raw = new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
+      return raw.charAt(0).toUpperCase() + raw.slice(1);
+    } catch {
+      return new Date().toDateString();
+    }
+  });
+
+  const greetingLine = $derived.by(() => {
+    const hour = new Date().getHours();
+    if (hour < 12) return $_("home_greeting_morning");
+    if (hour < 18) return $_("home_greeting_afternoon");
+    return $_("home_greeting_evening");
+  });
+
+  const unreadChapterTotal = $derived(
+    libraryManga.reduce((sum, manga) => sum + Math.max(0, manga.unreadCount ?? 0), 0),
+  );
+  const unreadSeriesCount = $derived(
+    libraryManga.filter((manga) => (manga.unreadCount ?? 0) > 0).length,
+  );
+
+  const updateIssues = $derived(
+    (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
+  );
+  const updateNotifications = $derived(
+    (store.libraryUpdateNotifications ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
+  );
+  const isCheckingUpdates = $derived(Boolean(store.libraryUpdateInFlight));
+
+  // ── Featured work ("Continue reading") ──
+  const novelHistory = $derived(novelLibraryState ? getNovelReadingHistory(novelLibraryState) : []);
+  const latestNovelReads = $derived.by(() => {
+    const map = new Map<string, NovelReadingHistoryItem>();
+    for (const item of novelHistory) {
+      if (!map.has(item.novel.id)) map.set(item.novel.id, item);
+    }
+    return [...map.values()];
+  });
+
+  interface FeaturedWork {
+    kind: "manga" | "book" | "novel";
+    id: string;
+    title: string;
+    author: string;
+    coverUrl: string;
+    eyebrow: string;
+    chapterLabel: string;
+    actionLabel: string;
+    ts: number;
+    manga?: Manga;
+    historyEntry?: HistoryEntry;
+    book?: BookEntry;
+    bookProgress?: BookProgress;
+    novelId?: string;
+  }
+
+  const featuredWork = $derived.by((): FeaturedWork | null => {
+    const candidates: FeaturedWork[] = [];
+
+    const seenManga = new Set<number>();
+    for (const entry of store.history ?? []) {
+      if (seenManga.has(entry.mangaId)) continue;
+      seenManga.add(entry.mangaId);
+      const manga = libraryManga.find((m) => m.id === entry.mangaId);
+      if (!manga) continue;
+      const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
+      const read = total > 0 ? Math.max(0, total - (manga.unreadCount ?? 0)) : 0;
+      candidates.push({
+        kind: "manga",
+        id: `m:${manga.id}`,
+        title: manga.title,
+        author: manga.author || manga.artist || "",
+        coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        }),
+        eyebrow: total > 0
+          ? $_("home_whereYouStoppedProgress", { values: { read, total } })
+          : $_("home_whereYouStopped"),
+        chapterLabel: entry.chapterName || "",
+        actionLabel: $_("home_continueReading"),
+        ts: entry.readAt,
+        manga,
+        historyEntry: entry,
+      });
+      if (candidates.length >= 4) break;
+    }
+
+    for (const book of libraryBooks) {
+      const progress = bookProgressById.get(book.id);
+      if (!progress || !isBookInProgress(progress)) continue;
+      const presented = presentBook(book, progress);
+      candidates.push({
+        kind: "book",
+        id: `b:${book.id}`,
+        title: presented.title,
+        author: presented.authorLabel || "",
+        coverUrl: presented.coverSrc ?? "",
+        eyebrow: `${$_("home_whereYouStopped")} · ${Math.round(presented.readPercent * 100)}%`,
+        chapterLabel: presented.progressSummary || presented.title,
+        actionLabel: $_("home_continueReading"),
+        ts: progress.lastReadAt || book.updatedAt || book.createdAt,
+        book,
+        bookProgress: progress,
+      });
+    }
+
+    for (const item of latestNovelReads.slice(0, 3)) {
+      const chapters = novelLibraryState ? getNovelLibraryChapters(novelLibraryState, item.novel.id) : [];
+      const read = chapters.filter((ch) => !ch.unread).length;
+      candidates.push({
+        kind: "novel",
+        id: `n:${item.novel.id}`,
+        title: item.novel.title,
+        author: item.novel.author || "",
+        coverUrl: item.novel.coverUrl
+          ? resolveMangaCoverUrl(item.novel.coverUrl, {
+              context: "home",
+              persistence: "persistent",
+              cacheGeneration: store.libraryCoverCacheGeneration,
+            })
+          : "",
+        eyebrow: chapters.length > 0
+          ? $_("home_whereYouStoppedProgress", { values: { read, total: chapters.length } })
+          : $_("home_whereYouStopped"),
+        chapterLabel: item.entry.chapterTitle || "",
+        actionLabel: $_("home_continueReading"),
+        ts: item.entry.readAt,
+        novelId: item.novel.id,
+      });
+    }
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => b.ts - a.ts);
+      return candidates[0];
+    }
+
+    // Fallback when library has works but no reading history yet
+    const firstManga = libraryManga.find((m) => (m.unreadCount ?? 0) > 0) ?? libraryManga[0];
+    if (firstManga) {
+      const total = firstManga.chapterCount ?? firstManga.chapters?.totalCount ?? 0;
+      const read = total > 0 ? Math.max(0, total - (firstManga.unreadCount ?? 0)) : 0;
+      return {
+        kind: "manga",
+        id: `m:${firstManga.id}`,
+        title: firstManga.title,
+        author: firstManga.author || firstManga.artist || "",
+        coverUrl: resolveMangaCoverUrl(firstManga.thumbnailUrl, {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        }),
+        eyebrow: total > 0
+          ? $_("home_inLibraryProgress", { values: { read, total } })
+          : $_("home_inYourLibrary"),
+        chapterLabel: firstManga.unreadCount ? $_("home_summary_newMany", { values: { count: firstManga.unreadCount } }) : "",
+        actionLabel: $_("home_startReading"),
+        ts: 0,
+        manga: firstManga,
+      };
+    }
+
+    return null;
+  });
+
+  // ── Reading habit stats + 22-week dot calendar ──
+  function weekStartMs(): number {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 6);
+    return start.getTime();
+  }
+
+  const thisWeekReading = $derived(summarizeReadingWeek(store.readLog ?? [], store.history, weekStartMs()));
+  const thisWeekChapterCount = $derived(thisWeekReading.chapterCount);
+  const thisWeekMinutes = $derived(thisWeekReading.minutes);
+  const prevWeekMinutes = $derived.by(() => {
+    const endMs = weekStartMs();
+    const startMs = endMs - 7 * 24 * 60 * 60 * 1000;
+    const prevLog = (store.readLog ?? []).filter((entry) => entry.readAt >= startMs && entry.readAt < endMs);
+    const prevHist = (store.history ?? []).filter((entry) => entry.readAt >= startMs && entry.readAt < endMs);
+    return summarizeReadingWeek(prevLog, prevHist, startMs).minutes;
+  });
+  const readingTimeDeltaPct = $derived.by(() => {
+    if (prevWeekMinutes < 10 || thisWeekMinutes <= prevWeekMinutes) return null;
+    const pct = Math.round(((thisWeekMinutes - prevWeekMinutes) / prevWeekMinutes) * 100);
+    return pct >= 5 && pct <= 999 ? pct : null;
+  });
+  const libraryUpdatePercent = $derived.by(() => {
+    const progressToast = store.toasts.find((toast) => toast.id === "library-update-progress");
+    const pct = progressToast?.progress?.percent;
+    return typeof pct === "number" && Number.isFinite(pct) ? Math.max(4, Math.min(100, Math.round(pct))) : null;
+  });
+
+  function dayKey(ts: number): string {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  const dailyCounts = $derived.by(() => {
+    const counts = new Map<string, number>();
+    const bump = (ts: number) => {
+      if (!ts || !Number.isFinite(ts)) return;
+      const key = dayKey(ts);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    };
+    const log = store.readLog ?? [];
+    if (log.length > 0) {
+      for (const entry of log) bump(entry.readAt);
+    } else {
+      for (const entry of store.history ?? []) bump(entry.readAt);
+    }
+    for (const progress of store.bookProgress) {
+      if (progress.lastReadAt) bump(progress.lastReadAt);
+    }
+    return counts;
+  });
+
+  const readingStreakDays = $derived.by(() => {
+    let streak = 0;
+    const cursor = new Date();
+    cursor.setHours(0, 0, 0, 0);
+    // Allow today or yesterday as streak start so morning doesn't zero yesterday's streak.
+    if (!dailyCounts.get(dayKey(cursor.getTime()))) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (dailyCounts.get(dayKey(cursor.getTime()))) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+      if (streak > 365) break;
+    }
+    return streak;
+  });
+
+  const calendarGrid = $derived.by(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayDow = (today.getDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+    const totalWeeks = 22;
+    const startMonday = new Date(today);
+    startMonday.setDate(today.getDate() - todayDow - (totalWeeks - 1) * 7);
+
+    const rows: Array<{
+      label: string;
+      cells: Array<{ key: string; level: number | null; isToday: boolean; count: number }>;
+    }> = [];
+    const locale = appliedAppLanguage() || undefined;
+    const dayLabels = [0, 1, 2, 3, 4, 5, 6].map((d) => {
+      if (d !== 0 && d !== 2 && d !== 4) return "";
+      const refMonday = new Date(2024, 0, 1 + d); // 2024-01-01 is Monday
+      try {
+        return new Intl.DateTimeFormat(locale, { weekday: "narrow" }).format(refMonday).toUpperCase();
+      } catch {
+        return d === 0 ? "M" : d === 2 ? "W" : "F";
+      }
+    });
+
+    for (let d = 0; d < 7; d += 1) {
+      const cells: Array<{ key: string; level: number | null; isToday: boolean; count: number }> = [];
+      for (let w = 0; w < totalWeeks; w += 1) {
+        const cellDate = new Date(startMonday);
+        cellDate.setDate(startMonday.getDate() + w * 7 + d);
+        if (cellDate.getTime() > today.getTime()) {
+          cells.push({ key: `${w}:${d}`, level: null, isToday: false, count: 0 });
+          continue;
+        }
+        const count = dailyCounts.get(dayKey(cellDate.getTime())) ?? 0;
+        const level = count === 0 ? 0 : count < 3 ? 1 : count < 6 ? 2 : 3;
+        const isToday = w === totalWeeks - 1 && d === todayDow;
+        cells.push({ key: `${w}:${d}`, level, isToday, count });
+      }
+      rows.push({ label: dayLabels[d], cells });
+    }
+
+    const monthMarks = [0, 10, 21].map((w) => {
+      const dt = new Date(startMonday);
+      dt.setDate(startMonday.getDate() + w * 7);
+      try {
+        const name = new Intl.DateTimeFormat(locale, { month: "long" }).format(dt);
+        return name.charAt(0).toUpperCase() + name.slice(1);
+      } catch {
+        return "";
+      }
+    });
+
+    return { rows, monthMarks };
+  });
+
+  // ── Band 2: New chapters, In progress, Downloads ──
+  interface FreshRow {
+    key: string;
+    title: string;
+    subtitle: string;
+    delta: number;
+    coverUrl: string;
+    manga?: Manga;
+    mangaId?: number;
+  }
+
+  const freshRows = $derived.by((): FreshRow[] => {
+    const out: FreshRow[] = [];
+    const seen = new Set<number>();
+
+    for (const notif of updateNotifications) {
+      if (notif.mangaId) seen.add(notif.mangaId);
+      const manga = notif.mangaId ? libraryManga.find((m) => m.id === notif.mangaId) : undefined;
+      out.push({
+        key: `u:${notif.id}`,
+        title: notif.mangaTitle,
+        subtitle: `${notif.chapterTitles?.[0] || notif.sourceName || "Updated"} · ${formatRelativeTime(notif.createdAt)}`,
+        delta: Math.max(1, notif.chapterDelta),
+        coverUrl: resolveMangaCoverUrl(notif.thumbnailUrl || manga?.thumbnailUrl || "", {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        }),
+        manga,
+        mangaId: notif.mangaId,
+      });
+      if (out.length >= 4) return out;
+    }
+
+    const unreadMangas = [...libraryManga]
+      .filter((m) => (m.unreadCount ?? 0) > 0 && !seen.has(m.id))
+      .sort((a, b) => (b.unreadCount ?? 0) - (a.unreadCount ?? 0));
+
+    for (const manga of unreadMangas) {
+      const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
+      out.push({
+        key: `m:${manga.id}`,
+        title: manga.title,
+        subtitle: total > 0 ? `Chapter ${total} · ${manga.source?.displayName || manga.source?.name || "Library"}` : `${manga.unreadCount} unread`,
+        delta: manga.unreadCount ?? 0,
+        coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        }),
+        manga,
+        mangaId: manga.id,
+      });
+      if (out.length >= 4) break;
+    }
+    return out;
+  });
+
+  interface InProgressRow {
+    key: string;
+    kind: "manga" | "book";
+    title: string;
+    subtitle: string;
+    remaining: string;
+    remainingUnit: string;
+    coverUrl: string;
+    manga?: Manga;
+    historyEntry?: HistoryEntry;
+    book?: BookEntry;
+  }
+
+  const inProgressRows = $derived.by((): InProgressRow[] => {
+    const rows: InProgressRow[] = [];
+    const seenManga = new Set<number>();
+
+    for (const entry of store.history ?? []) {
+      if (seenManga.has(entry.mangaId)) continue;
+      seenManga.add(entry.mangaId);
+      const manga = libraryManga.find((m) => m.id === entry.mangaId);
+      if (!manga) continue;
+      if (featuredWork?.kind === "manga" && featuredWork.manga?.id === manga.id && libraryManga.length > 4) continue;
+      const unread = manga.unreadCount ?? 0;
+      rows.push({
+        key: `hm:${manga.id}`,
+        kind: "manga",
+        title: manga.title,
+        subtitle: entry.chapterName || "In progress",
+        remaining: unread > 0 ? String(unread) : "0",
+        remainingUnit: $_("home_leftUnit"),
+        coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
+          context: "home",
+          persistence: "persistent",
+          cacheGeneration: store.libraryCoverCacheGeneration,
+        }),
+        manga,
+        historyEntry: entry,
+      });
+      if (rows.length >= 4) break;
+    }
+
+    if (rows.length < 4) {
+      for (const book of libraryBooks) {
+        const progress = bookProgressById.get(book.id);
+        if (!progress || !isBookInProgress(progress)) continue;
+        if (featuredWork?.kind === "book" && featuredWork.book?.id === book.id) continue;
+        const presented = presentBook(book, progress);
+        const pctLeft = Math.max(1, 100 - Math.round(presented.readPercent * 100));
+        rows.push({
+          key: `hb:${book.id}`,
+          kind: "book",
+          title: presented.title,
+          subtitle: presented.authorLabel || "Book",
+          remaining: `${pctLeft}%`,
+          remainingUnit: $_("home_leftUnit"),
+          coverUrl: presented.coverSrc ?? "",
+          book,
+        });
+        if (rows.length >= 4) break;
+      }
+    }
+
+    if (rows.length < 4) {
+      for (const manga of libraryManga) {
+        if (seenManga.has(manga.id)) continue;
+        if (featuredWork?.kind === "manga" && featuredWork.manga?.id === manga.id) continue;
+        const unread = manga.unreadCount ?? 0;
+        const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
+        if (unread <= 0 || unread >= total) continue;
+        seenManga.add(manga.id);
+        rows.push({
+          key: `lm:${manga.id}`,
+          kind: "manga",
+          title: manga.title,
+          subtitle: `Chapter ${total - unread + 1}`,
+          remaining: String(unread),
+          remainingUnit: $_("home_leftUnit"),
+          coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
+            context: "home",
+            persistence: "persistent",
+            cacheGeneration: store.libraryCoverCacheGeneration,
+          }),
+          manga,
+        });
+        if (rows.length >= 4) break;
+      }
+    }
+
+    return rows;
+  });
+
+  const downloadRows = $derived(
+    store.activeDownloads.slice(0, 3).map((item, idx) => {
+      const pct = Math.round(Math.max(0, Math.min(1, Number(item.progress) || 0)) * 100);
+      const isError = item.state === "ERROR";
+      const isDownloading = item.state === "DOWNLOADING";
+      const manga = libraryManga.find((m) => m.id === item.mangaId);
+      const title = manga?.title || "Chapter download";
+      const subtitle = isError
+        ? $_("home_downloadFailedDetail")
+        : isDownloading
+          ? $_("home_downloadingChapter")
+          : $_("home_downloadQueuedDetail");
+      return {
+        key: `${item.chapterId ?? idx}:${item.mangaId}`,
+        title,
+        subtitle,
+        percent: pct,
+        statusLabel: isError ? $_("home_statusFailed") : isDownloading ? `${pct}%` : $_("home_statusQueued"),
+        isError,
+        isDownloading,
+      };
+    }),
+  );
+
+  // ── Band 3: Quiet system status row ──
+  const completedCategory = $derived(normalizeCategories(store.categories).find(isCompletedCategory) ?? null);
+  const finishedIds = $derived(
+    buildCompletedLibraryIds(
+      libraryManga,
+      completedCategory?.mangas?.nodes ?? [],
+      trackedCompletedIds,
+      trackedChapterTotalsByMangaId,
+    ),
+  );
+  const completedBooksCount = $derived(
+    libraryBooks.filter((b) => isBookFinished(bookProgressById.get(b.id))).length,
+  );
+  const archive = $derived(summarizeArchive({
+    manga: libraryManga,
+    finishedMangaIds: finishedIds,
+    bookCount: libraryBooks.length,
+    finishedBookCount: completedBooksCount,
+    novels: novelLibraryState,
+    loggedChaptersRead: store.readingStats.totalChaptersRead,
+  }));
+
+  const dedupedSources = $derived(
+    dedupeSources(homeSources, preferredSourceLanguage(store.settings.preferredExtensionLang, appliedAppLanguage())),
+  );
+  const comicSourceCount = $derived.by(() => {
+    if (homeSources.length > 0) return dedupedSources.length;
+    const count = setupState && "usableSourceCount" in setupState ? setupState.usableSourceCount : null;
+    return count ?? 0;
+  });
+  const totalSourceCount = $derived(comicSourceCount + novelSourceCount);
+  const updatableExtensionsCount = $derived(homeExtensions.filter((e) => e.hasUpdate).length);
+
+  const displayTrackers = $derived.by(() => {
+    trackingProviderVersion;
+    return loadTrackingProviderInventory(homeTrackers, {
+      profileId: store.runtimeResolvedLocalProfileId,
+      serverUrl: store.runtimeServerUrl,
+    });
+  });
+  const connectedTrackers = $derived(displayTrackers.filter((t) => t.isLoggedIn));
+  const trackedTitleCount = $derived.by(() => {
+    trackingProviderVersion;
+    const nativeKeys = loadNativeTrackedTitleKeys({
+      profileId: store.runtimeResolvedLocalProfileId,
+      serverUrl: store.runtimeServerUrl,
+    });
+    return trackedMangaIds.size + nativeKeys.length;
+  });
+  const novelCount = $derived(novelLibraryState?.entries.length ?? 0);
+
+  // ── Actions ──
+  async function resumeMangaEntry(entry: HistoryEntry, manga?: Manga) {
+    try {
+      const data = await gql<{ chapters: { nodes: any[] } }>(
+        `query($mangaId:LongString!){ chapters(condition:{mangaId:$mangaId}){ nodes { id mangaId chapterNumber sourceOrder url name isRead uploadDate pageCount pagesFetched scanlator sourceId } } }`,
+        { mangaId: entry.mangaId },
+      );
+      const chapters = [...data.chapters.nodes].sort((a, b) => a.sourceOrder - b.sourceOrder);
+      const lastIndex = chapters.findIndex((c) => c.id === entry.chapterId);
+      const last = chapters[lastIndex] ?? chapters[0];
+      const target = last?.isRead
+        ? chapters.slice(lastIndex + 1).find((c) => !c.isRead) ?? last
+        : last;
+      if (target) {
+        openReader(target, chapters as any, (manga ?? {
+          id: entry.mangaId,
+          title: entry.mangaTitle,
+          thumbnailUrl: entry.thumbnailUrl,
+        }) as any);
+        return;
+      }
+    } catch {
+      // Fallback to detail page.
+    }
+    openMangaDetail((manga ?? { id: entry.mangaId, title: entry.mangaTitle, thumbnailUrl: entry.thumbnailUrl }) as any);
+  }
+
+  function openFeatured(item: FeaturedWork) {
+    if (item.kind === "book" && item.book) {
+      setActiveBookId(item.book.id);
+      openBookReader(item.book.id);
+      return;
+    }
+    if (item.kind === "novel" && item.novelId && novelLibraryState) {
+      const novel = novelLibraryState.entries.find((n) => n.id === item.novelId);
+      if (novel) {
+        setActiveNovelDetail({
+          novel: buildNovelDetailRecordFromLibrary(novel, getNovelLibraryChapters(novelLibraryState, novel.id)),
+          inLibrary: true,
+        });
+      }
+      return;
+    }
+    if (item.historyEntry) {
+      void resumeMangaEntry(item.historyEntry, item.manga);
+      return;
+    }
+    if (item.manga) openMangaDetail(item.manga);
+  }
+
+  function openFeaturedDetail(item: FeaturedWork) {
+    if (item.kind === "book" && item.book) {
+      setActiveBookId(item.book.id);
+      return;
+    }
+    if (item.kind === "novel" && item.novelId && novelLibraryState) {
+      const novel = novelLibraryState.entries.find((n) => n.id === item.novelId);
+      if (novel) {
+        setActiveNovelDetail({
+          novel: buildNovelDetailRecordFromLibrary(novel, getNovelLibraryChapters(novelLibraryState, novel.id)),
+          inLibrary: true,
+        });
+      }
+      return;
+    }
+    if (item.manga) openMangaDetail(item.manga);
+  }
+
+  function openFreshRow(row: FreshRow) {
+    if (row.manga) {
+      openMangaDetail(row.manga);
+      return;
+    }
+    if (row.mangaId) {
+      openMangaDetail({ id: row.mangaId, title: row.title, thumbnailUrl: row.coverUrl } as any);
+    }
+  }
+
+  function openInProgressRow(row: InProgressRow) {
+    if (row.kind === "book" && row.book) {
+      setActiveBookId(row.book.id);
+      openBookReader(row.book.id);
+      return;
+    }
+    if (row.historyEntry) {
+      void resumeMangaEntry(row.historyEntry, row.manga);
+      return;
+    }
+    if (row.manga) openMangaDetail(row.manga);
+  }
+
+  function openLibrarySorted(sortMode: LibrarySortMode, sortDir: LibrarySortDir) {
     updateSettings({
       libraryTabSort: {
         ...store.settings.libraryTabSort,
-        library: {
-          mode: sortMode,
-          dir: sortDir,
-        },
+        library: { mode: sortMode, dir: sortDir },
       },
       libraryTabStatus: {
         ...store.settings.libraryTabStatus,
@@ -161,2157 +951,901 @@
     setNavPage("library");
   }
 
-  function openCheckUpdates() {
-    if (titlesWithUnreadCount > 0 && titlesWithUnreadCount >= booksInProgressCount) {
-      openLibraryWithSort("unreadCount", "desc");
+  function handleCheckUpdates() {
+    if (isCheckingUpdates) return;
+    if (updateIssues.length > 0) {
+      openActivityPanel("home");
       return;
     }
-    if (booksInProgressCount > 0) {
-      updateSettings({
-        booksLibraryUi: {
-          ...store.settings.booksLibraryUi,
-          statusFilter: "in_progress",
-          sortMode: "recentlyRead",
-          sortDir: "desc",
-        },
-      });
-      setLibrarySection("books");
-      setNavPage("library");
-      return;
-    }
-    openLibraryWithSort("unreadCount", "desc");
+    openLibrarySorted("unreadCount", "desc");
   }
-
-  function openPlanToRead() {
-    if (booksToReadCount > 0 && booksToReadCount >= mangaToReadCount) {
-      updateSettings({
-        booksLibraryUi: {
-          ...store.settings.booksLibraryUi,
-          statusFilter: "unopened",
-          sortMode: "recentlyAdded",
-          sortDir: "desc",
-        },
-      });
-      setLibrarySection("books");
-      setNavPage("library");
-      return;
-    }
-
-    openLibraryWithSort("unreadCount", "desc");
-  }
-
-  function handleHomeSearchFocus() {
-    if (store.isSearchFocusRestoreInProgress) return;
-    engageSearch();
-  }
-
-  function handleHomeSearchBlur() {
-    disengageSearch();
-  }
-
-  $effect(() => {
-    if (store.searchContext === "home" && homeSearch !== store.searchQuery) {
-      homeSearch = store.searchQuery;
-    }
-  });
-
-  function activityReturnLabel() {
-    if (store.homePanelReturnPage === "library") return $_("home.activity.backToLibrary");
-    if (store.homePanelReturnPage === "search") return $_("home.activity.backToBrowse");
-    if (store.homePanelReturnPage === "downloads") return $_("home.activity.backToDownloads");
-    if (store.homePanelReturnPage === "settings") return $_("home.activity.backToSettings");
-    return $_("home.activity.backToHome");
-  }
-
-  function closeActivityPanel() {
-    const returnPage = store.homePanelReturnPage;
-    if (returnPage && returnPage !== "home") {
-      openHomeDashboard();
-      window.setTimeout(() => setNavPage(returnPage), 0);
-      return;
-    }
-    openHomeDashboard();
-  }
-
-  function activityBackAction(node: HTMLButtonElement) {
-    const handleClick = (event: MouseEvent) => {
-      event.preventDefault();
-      flushSync(closeActivityPanel);
-    };
-    node.addEventListener("click", handleClick);
-    return {
-      destroy() {
-        node.removeEventListener("click", handleClick);
-      },
-    };
-  }
-
-  onMount(() => {
-    const handleServerReady = () => {
-      void loadLibrary();
-      scheduleHomeMetaLoad();
-      void refreshSetupState();
-    };
-    window.addEventListener(SERVER_READY_EVENT, handleServerReady);
-    const unsubLibrary = cache.subscribe(CACHE_KEYS.LIBRARY, () => loadLibrary());
-    const unsubTracking = cache.subscribe(CACHE_KEYS.LIBRARY_TRACKING_SUMMARY, () => loadLibrary());
-    const unsubSources = cache.subscribe(CACHE_KEYS.SOURCES, () => loadHomeMeta());
-    const unsubTrackers = cache.subscribe(CACHE_KEYS.TRACKERS, () => loadHomeMeta());
-    const handleTrackingProviderStateChanged = () => {
-      trackingProviderVersion += 1;
-    };
-    for (const eventName of TRACKING_PROVIDER_STATE_EVENTS) {
-      window.addEventListener(eventName, handleTrackingProviderStateChanged);
-    }
-    return () => {
-      componentActive = false;
-      setupStateController?.abort();
-      setupStateController = null;
-      document.body.classList.remove("epigraph-home-search-engaged");
-      cancelScheduledHomeMetaLoad();
-      window.removeEventListener(SERVER_READY_EVENT, handleServerReady);
-      unsubLibrary();
-      unsubTracking();
-      unsubSources();
-      unsubTrackers();
-      for (const eventName of TRACKING_PROVIDER_STATE_EVENTS) {
-        window.removeEventListener(eventName, handleTrackingProviderStateChanged);
-      }
-    };
-  });
-
-  $effect(() => {
-    if (store.navPage !== "home") return;
-    store.contentSetupVersion;
-    void loadLibrary();
-    // Continue reading also covers chapters read on paired devices.
-    if (store.runtimeServerUrl) void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
-    scheduleHomeMetaLoad();
-    void refreshSetupState();
-  });
-
-  async function refreshSetupState() {
-    setupStateController?.abort();
-    const controller = new AbortController();
-    setupStateController = controller;
-    try {
-      const nextSetupState = await detectSetupState(store.settings, controller.signal);
-      if (componentActive && setupStateController === controller) {
-        setupState = nextSetupState;
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) console.error(error);
-    } finally {
-      if (setupStateController === controller) setupStateController = null;
-    }
-  }
-
-  function loadCategoriesSnapshot() {
-    return cache.get(
-      CACHE_KEYS.CATEGORIES,
-      () => gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY).then((d) => normalizeCategories(d.categories.nodes)),
-      DEFAULT_TTL_MS,
-      CACHE_GROUPS.LIBRARY,
-    );
-  }
-
-  function loadLibraryTrackingSummary() {
-    return cache.get(
-      CACHE_KEYS.LIBRARY_TRACKING_SUMMARY,
-      () => gql<{ trackers: { nodes: TrackerCompletionTracker[] } }>(GET_LIBRARY_TRACKING_SUMMARY).then((d) => d.trackers.nodes),
-      DEFAULT_TTL_MS,
-      CACHE_GROUPS.LIBRARY,
-    );
-  }
-
-  function loadSourcesSnapshot() {
-    return cache.get(
-      CACHE_KEYS.SOURCES,
-      () => gql<{ sources: { nodes: Source[] } }>(GET_SOURCES).then((d) => d.sources.nodes),
-      DEFAULT_TTL_MS,
-      CACHE_GROUPS.SOURCES,
-    );
-  }
-
-  function loadTrackersSnapshot() {
-    return cache.get(
-      CACHE_KEYS.TRACKERS,
-      () => gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS).then((d) => d.trackers.nodes),
-      DEFAULT_TTL_MS,
-    );
-  }
-
-  function loadExtensionsSnapshot() {
-    return cache.get(
-      "home_extensions",
-      () => gql<{ extensions: { nodes: Extension[] } }>(GET_EXTENSIONS).then((d) => d.extensions.nodes),
-      DEFAULT_TTL_MS,
-      CACHE_GROUPS.SOURCES,
-    );
-  }
-
-  function cancelScheduledHomeMetaLoad() {
-    if (scheduledHomeMetaLoad === null) return;
-    const idleWindow = window as Window & { cancelIdleCallback?: (handle: number) => void };
-    if (idleWindow.cancelIdleCallback) {
-      idleWindow.cancelIdleCallback(scheduledHomeMetaLoad);
-    } else {
-      window.clearTimeout(scheduledHomeMetaLoad);
-    }
-    scheduledHomeMetaLoad = null;
-  }
-
-  function scheduleHomeMetaLoad() {
-    if (loadHomeMetaRequest || scheduledHomeMetaLoad !== null || store.navPage !== "home") return;
-    const run = () => {
-      scheduledHomeMetaLoad = null;
-      void loadHomeMeta();
-    };
-    const idleWindow = window as Window & { requestIdleCallback?: (callback: IdleRequestCallback, opts?: IdleRequestOptions) => number };
-    if (idleWindow.requestIdleCallback) {
-      scheduledHomeMetaLoad = idleWindow.requestIdleCallback(
-        () => run(),
-        { timeout: 1200 },
-      );
-      return;
-    }
-    scheduledHomeMetaLoad = window.setTimeout(run, 120);
-  }
-
-  function loadHomeMeta() {
-    if (loadHomeMetaRequest) {
-      return loadHomeMetaRequest;
-    }
-
-    cancelScheduledHomeMetaLoad();
-    loadHomeMetaRequest = Promise.all([
-      loadSourcesSnapshot().catch((error) => {
-        console.error(error);
-        return [];
-      }),
-      loadExtensionsSnapshot().catch((error) => {
-        console.error(error);
-        return [];
-      }),
-      loadTrackersSnapshot().catch((error) => {
-        console.error(error);
-        return [];
-      }),
-    ])
-      .then(([sources, extensions, trackers]) => {
-        if (!componentActive) return;
-        homeSources = sources.filter((source) => !shouldHideSource(source, store.settings));
-        homeExtensions = extensions;
-        homeTrackers = trackers;
-      })
-      .catch(console.error)
-      .finally(() => {
-        loadHomeMetaRequest = null;
-      });
-
-    return loadHomeMetaRequest;
-  }
-
-  function loadLibrary() {
-    if (loadLibraryRequest) {
-      return loadLibraryRequest;
-    }
-
-    const libraryP = cache.get(
-      CACHE_KEYS.LIBRARY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY).then((d) => d.mangas.nodes),
-      DEFAULT_TTL_MS,
-      CACHE_GROUPS.LIBRARY,
-    );
-
-    const categoriesP = loadCategoriesSnapshot().catch((error) => {
-      console.error(error);
-      return store.categories;
-    });
-    const trackingSummaryP = loadLibraryTrackingSummary().catch((error) => {
-      console.error(error);
-      return [];
-    });
-
-    // The works show as soon as they arrive; categories and tracking fill in after them.
-    let appliedMangas: Manga[] | null = null;
-    loadLibraryRequest = libraryP
-      .then((mangas) => {
-        if (!componentActive) return;
-        if (!appliedLibrary || appliedLibrary.mangas !== mangas || appliedLibrary.snapshot !== store.libraryMangaSnapshot) {
-          const previousChapterCountById = new Map(store.libraryMangaSnapshot.map((manga) => [manga.id, manga.chapterCount]));
-          setLibraryMangaSnapshot(mangas.map((manga: any) => ({
-            ...manga,
-            chapterCount: manga.chapters?.totalCount ?? manga.chapterCount ?? previousChapterCountById.get(manga.id) ?? 0,
-          })));
-        }
-        appliedMangas = mangas;
-        loadingLibrary = false;
-        return Promise.all([categoriesP, trackingSummaryP] as const);
-      })
-      .then((rest) => {
-        if (!componentActive || !rest || !appliedMangas) return;
-        const [categories, trackingSummary] = rest;
-        const mangas = appliedMangas;
-        setCategories(normalizeCategories(categories));
-        if (appliedLibrary?.trackingSummary !== trackingSummary) {
-          trackedCompletedIds = collectTrackedCompletedMangaIds(trackingSummary);
-          trackedMangaIds = collectTrackedMangaIds(trackingSummary);
-          trackedChapterTotalsByMangaId = collectTrackedChapterTotalsByMangaId(trackingSummary);
-        }
-        appliedLibrary = { mangas, snapshot: store.libraryMangaSnapshot, trackingSummary };
-        scheduleHomeMetaLoad();
-      })
-      .catch(console.error)
-      .finally(() => {
-        if (componentActive) loadingLibrary = false;
-        loadLibraryRequest = null;
-      });
-
-    return loadLibraryRequest;
-  }
-
-  $effect(() => {
-    const sessionId = store.readerSessionId;
-    if (sessionId === 0) return;
-    cache.clear(CACHE_KEYS.LIBRARY);
-    loadingLibrary = true;
-    void loadLibrary();
-  });
-
-  let novelLibraryState: PersistedNovelLibraryState | null = $state(null);
-  $effect(() => {
-    const scope = { profileId: store.runtimeResolvedLocalProfileId, serverUrl: store.runtimeServerUrl };
-    store.contentSetupVersion;
-    store.activeNovelReader;
-    void loadNovelLibraryState(scope).then((state) => { novelLibraryState = state; });
-    // Novel plugins are sources too; without them a novels-only setup reads as "no sources".
-    void loadNovelRepositoryState(scope)
-      .then((state) => { novelSourceCount = novelRestoreRuntimeState(state).installedPluginIds.length; })
-      .catch(() => { novelSourceCount = 0; });
-  });
-  let novelSourceCount = $state(0);
-  const novelHistory = $derived(novelLibraryState ? getNovelReadingHistory(novelLibraryState) : []);
-  // One item per novel: its newest chapter, plus how many other chapters of it were read.
-  const latestNovelReads = $derived((() => {
-    const latest = new Map<string, { item: NovelReadingHistoryItem; count: number }>();
-    for (const item of novelHistory) {
-      const seen = latest.get(item.novel.id);
-      if (seen) seen.count += 1;
-      else latest.set(item.novel.id, { item, count: 1 });
-    }
-    return [...latest.values()];
-  })());
-
-  function novelCoverUrl(item: NovelReadingHistoryItem): string {
-    return item.novel.coverUrl
-      ? resolveMangaCoverUrl(item.novel.coverUrl, {
-          context: "home",
-          persistence: "persistent",
-          cacheGeneration: store.libraryCoverCacheGeneration,
-        })
-      : "";
-  }
-
-  function novelMetric(item: NovelReadingHistoryItem): { value: string; label: string; percent: number } {
-    const chapters = novelLibraryState ? getNovelLibraryChapters(novelLibraryState, item.novel.id) : [];
-    if (chapters.length > 0) {
-      const read = chapters.filter((chapter) => !chapter.unread).length;
-      return {
-        value: String(read),
-        label: translate("library.card.ofChapters", { count: chapters.length }),
-        percent: Math.round((read / chapters.length) * 100),
-      };
-    }
-    return { value: item.entry.chapterTitle?.match(/(\d+(?:\.\d+)?)/)?.[1] ?? "", label: "", percent: 0 };
-  }
-
-  const continueReading = $derived((() => {
-    const seen = new Set<number>();
-    const out: HistoryEntry[] = [];
-    for (const entry of store.history) {
-      if (seen.has(entry.mangaId)) continue;
-      seen.add(entry.mangaId);
-      out.push(entry);
-      if (out.length >= 10) break;
-    }
-    return out;
-  })());
-
-  type HomeContinueDisplayCard =
-    | {
-        kind: "manga";
-        ts: number;
-        eyebrow: string;
-        title: string;
-        subtitle: string;
-        metricValue: string;
-        metricLabel: string;
-        coverUrl: string;
-        progressPct: number;
-        entry: HistoryEntry;
-        manga: Manga;
-        book: null;
-        progress: null;
-      }
-    | {
-        kind: "book";
-        ts: number;
-        eyebrow: string;
-        title: string;
-        subtitle: string;
-        metricValue: string;
-        metricLabel: string;
-        coverUrl: string;
-        progressPct: number;
-        entry: null;
-        manga: null;
-        book: BookEntry;
-        progress: BookProgress;
-      }
-    | {
-        kind: "novel";
-        ts: number;
-        eyebrow: string;
-        title: string;
-        subtitle: string;
-        metricValue: string;
-        metricLabel: string;
-        coverUrl: string;
-        progressPct: number;
-        entry: null;
-        manga: null;
-        book: null;
-        progress: null;
-        novelId: string;
-      };
-
-  const continueCards = $derived((() => {
-    const mangaCards = continueReading
-      .map((entry) => {
-        const manga = libraryManga.find((candidate) => candidate.id === entry.mangaId) ?? null;
-        if (!manga) return null;
-        const metric = extractMetricValue(entry, manga, "");
-        return {
-          kind: "manga" as const,
-          ts: entry.readAt,
-          eyebrow: translate("ui_inProgress"),
-          title: entry.mangaTitle,
-          subtitle: entry.chapterName || (manga.author ?? ""),
-          metricValue: metric.value,
-          metricLabel: metric.label,
-          coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl, {
-            context: "home",
-            persistence: "persistent",
-            cacheGeneration: store.libraryCoverCacheGeneration,
-          }),
-          progressPct: metric.percent,
-          entry,
-          manga,
-          book: null,
-          progress: null,
-        } satisfies HomeContinueDisplayCard;
-      })
-      .filter((item): item is Extract<HomeContinueDisplayCard, { kind: "manga" }> => Boolean(item));
-
-    const bookCards = libraryBooks
-      .map((book) => {
-        const progress = bookProgressById.get(book.id);
-        if (!progress || !isBookInProgress(progress)) return null;
-        const presented = presentBook(book, progress);
-        return {
-          kind: "book" as const,
-          ts: progress.lastReadAt || book.updatedAt || book.createdAt,
-          eyebrow: presented.readPercent >= 0.8 ? translate("home_continue_resume") : translate("ui_inProgress"),
-          title: presented.title,
-          subtitle: presented.authorLabel,
-          metricValue: presented.progressValueLabel,
-          metricLabel: presented.progressTotalLabel,
-          coverUrl: presented.coverSrc ?? "",
-          progressPct: Math.round(presented.readPercent * 100),
-          entry: null,
-          manga: null,
-          book,
-          progress: progress!,
-        } satisfies HomeContinueDisplayCard;
-      })
-      .filter((item): item is Extract<HomeContinueDisplayCard, { kind: "book" }> => Boolean(item));
-
-    const novelCards = latestNovelReads.slice(0, 10).map(({ item }) => {
-      const metric = novelMetric(item);
-      return {
-        kind: "novel" as const,
-        ts: item.entry.readAt,
-        eyebrow: translate("ui_inProgress"),
-        title: item.novel.title,
-        subtitle: item.entry.chapterTitle || (item.novel.author ?? ""),
-        metricValue: metric.value,
-        metricLabel: metric.label,
-        coverUrl: novelCoverUrl(item),
-        progressPct: metric.percent,
-        entry: null,
-        manga: null,
-        book: null,
-        progress: null,
-        novelId: item.novel.id,
-      } satisfies HomeContinueDisplayCard;
-    });
-
-    return [...mangaCards, ...bookCards, ...novelCards]
-      .sort((a, b) => b.ts - a.ts)
-      .slice(0, 3);
-  })());
-  const continueDisplayCards: HomeContinueDisplayCard[] = $derived(continueCards);
-
-  type HomeRecentUpdateRow =
-    | {
-        kind: "manga";
-        ts: number;
-        title: string;
-        subtitle: string;
-        meta: string;
-        coverUrl: string;
-        manga: Manga | null;
-        book: null;
-        progress: null;
-        entry: HistoryEntry | null;
-        extraCount: number;
-      }
-    | {
-        kind: "book";
-        ts: number;
-        title: string;
-        subtitle: string;
-        meta: string;
-        coverUrl: string;
-        manga: null;
-        book: BookEntry;
-        progress: BookProgress;
-        entry: null;
-        extraCount: number;
-      }
-    | {
-        kind: "novel";
-        ts: number;
-        title: string;
-        subtitle: string;
-        meta: string;
-        coverUrl: string;
-        manga: null;
-        book: null;
-        progress: null;
-        entry: null;
-        extraCount: number;
-        novelId: string;
-      };
-
-  const recentUpdates = $derived((() => {
-    // One row per title: the newest chapter, plus how many other chapters of it were read.
-    const latestByManga = new Map<HistoryEntry["mangaId"], { entry: HistoryEntry; count: number }>();
-    for (const real of store.history) {
-      const seen = latestByManga.get(real.mangaId);
-      if (seen) seen.count += 1;
-      else latestByManga.set(real.mangaId, { entry: real, count: 1 });
-    }
-    const mangaRows = [...latestByManga.values()].slice(0, 4).map(({ entry: real, count }) => ({
-      kind: "manga" as const,
-      ts: real.readAt,
-      title: real.mangaTitle,
-      subtitle: real.chapterName,
-      meta: timeAgo(real.readAt),
-      coverUrl: resolveMangaCoverUrl(real, {
-        context: "home",
-        persistence: "persistent",
-        cacheGeneration: store.libraryCoverCacheGeneration,
-      }),
-      manga: libraryManga.find((candidate) => candidate.id === real.mangaId) ?? null,
-      book: null,
-      progress: null,
-      entry: real,
-      extraCount: count - 1,
-    } satisfies HomeRecentUpdateRow));
-
-    const bookRows = libraryBooks
-      .map((book) => {
-        const progress = bookProgressById.get(book.id);
-        if (!progress || (progress.progressPercent ?? 0) <= 0) return null;
-        const presented = presentBook(book, progress);
-        return {
-          kind: "book" as const,
-          ts: progress.lastReadAt,
-          title: presented.title,
-          subtitle: presented.progressSummary,
-          meta: timeAgo(progress.lastReadAt),
-          coverUrl: presented.coverSrc ?? "",
-          manga: null,
-          book,
-          progress: progress ?? null,
-          entry: null,
-          extraCount: 0,
-        } satisfies HomeRecentUpdateRow;
-      })
-      .filter((item): item is Extract<HomeRecentUpdateRow, { kind: "book" }> => Boolean(item));
-
-    const novelRows = latestNovelReads.slice(0, 4).map(({ item, count }) => ({
-      kind: "novel" as const,
-      ts: item.entry.readAt,
-      title: item.novel.title,
-      subtitle: item.entry.chapterTitle ?? "",
-      meta: timeAgo(item.entry.readAt),
-      coverUrl: novelCoverUrl(item),
-      manga: null,
-      book: null,
-      progress: null,
-      entry: null,
-      extraCount: count - 1,
-      novelId: item.novel.id,
-    } satisfies HomeRecentUpdateRow));
-
-    return [...mangaRows, ...bookRows, ...novelRows]
-      .sort((a, b) => b.ts - a.ts)
-      .slice(0, 4);
-  })());
-  const recentUpdateDisplayRows = $derived(recentUpdates);
-  const completedCategory = $derived(normalizeCategories(store.categories).find(isCompletedCategory) ?? null);
-  const finishedIds = $derived(
-    buildCompletedLibraryIds(
-      libraryManga,
-      completedCategory?.mangas?.nodes ?? [],
-      trackedCompletedIds,
-      trackedChapterTotalsByMangaId,
-    ),
-  );
-  const completedManga = $derived(libraryManga.filter((manga) => finishedIds.has(manga.id)).slice(0, 3));
-  const completedBooks = $derived(
-    libraryBooks.filter((book) => {
-      const progress = bookProgressById.get(book.id);
-      return isBookFinished(progress);
-    }),
-  );
-  const stats = $derived(store.readingStats);
-  // "This week" is the last seven days, today included.
-  function weekStartMs(): number {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - 6);
-    return start.getTime();
-  }
-  const thisWeekReading = $derived(summarizeReadingWeek(store.readLog ?? [], store.history, weekStartMs()));
-  const thisWeekChapterCount = $derived(thisWeekReading.chapterCount);
-  const thisWeekMinutes = $derived(thisWeekReading.minutes);
-  const thisWeekSeriesCount = $derived.by(() => {
-    const startMs = weekStartMs();
-    const unique = new Set<string>();
-    for (const entry of store.history) {
-      if (entry.readAt >= startMs) {
-        unique.add(`m:${entry.mangaId}`);
-      }
-    }
-    for (const progress of store.bookProgress) {
-      if (progress.lastReadAt >= startMs) {
-        unique.add(`b:${progress.bookId}`);
-      }
-    }
-    return unique.size;
-  });
-  const weeklyActivity = $derived((() => {
-    const days = Array.from({ length: 7 }, (_, index) => {
-      const day = new Date();
-      day.setHours(0, 0, 0, 0);
-      day.setDate(day.getDate() - (6 - index));
-      return day.getTime();
-    });
-    const counts = days.map(() => 0);
-    for (const entry of store.history) {
-      const stamp = new Date(entry.readAt);
-      stamp.setHours(0, 0, 0, 0);
-      const idx = days.indexOf(stamp.getTime());
-      if (idx >= 0) counts[idx] += 1;
-    }
-    for (const progress of store.bookProgress) {
-      if (!progress.lastReadAt) continue;
-      const stamp = new Date(progress.lastReadAt);
-      stamp.setHours(0, 0, 0, 0);
-      const idx = days.indexOf(stamp.getTime());
-      if (idx >= 0) counts[idx] += 1;
-    }
-    const max = Math.max(...counts, 1);
-    const weekdayLabels = [translate("ui_sun"), translate("ui_mon"), translate("ui_tue"), translate("ui_wed"), translate("ui_thu"), translate("ui_fri"), translate("ui_sat")];
-    return counts.map((count, index) => ({
-      label: weekdayLabels[new Date(days[index]).getDay()],
-      height: `${Math.max(14, Math.round((count / max) * 100))}%`,
-      isToday: index === 6,
-    }));
-  })());
-
-  // Read chapters out of the chapters the library knows about; without a total, show the chapter number alone.
-  function extractMetricValue(entry: HistoryEntry, manga: Manga | null, fallback: string): { value: string; label: string; percent: number } {
-    const total = manga?.chapterCount ?? 0;
-    if (total > 0) {
-      const read = Math.min(total, Math.max(0, total - (manga?.unreadCount ?? 0)));
-      return {
-        value: String(read),
-        label: translate("library.card.ofChapters", { count: total }),
-        percent: Math.round((read / total) * 100),
-      };
-    }
-    const numeric = entry.chapterName.match(/(\d+(?:\.\d+)?)/)?.[1] ?? fallback;
-    return { value: numeric, label: "", percent: 0 };
-  }
-
-  type HomeFinishedRow =
-    | { kind: "manga"; title: string; subtitle: string; meta: string; coverUrl: string; manga: Manga | null; book: null; progress: null }
-    | { kind: "book"; title: string; subtitle: string; meta: string; coverUrl: string; manga: null; book: BookEntry; progress: BookProgress };
-
-  const finishedDisplayRows = $derived((() => {
-    const mangaRows = completedManga.map((real) => ({
-      kind: "manga" as const,
-      title: real.title,
-      subtitle: real.chapterCount === 1 ? translate("preview_chapterCountOne") : translate("home.chapterCount", { count: real.chapterCount ?? 0 }),
-      meta: translate("home.done"),
-      coverUrl: resolveMangaCoverUrl(real, {
-        context: "home",
-        persistence: "persistent",
-        cacheGeneration: store.libraryCoverCacheGeneration,
-      }),
-      manga: real,
-      book: null,
-      progress: null,
-    } satisfies HomeFinishedRow));
-
-    const bookRows = libraryBooks
-      .map((book) => {
-        const progress = bookProgressById.get(book.id);
-        if (!progress || !isBookFinished(progress)) return null;
-        const presented = presentBook(book, progress);
-        return {
-          kind: "book" as const,
-          title: presented.title,
-          subtitle: presented.progressSummary,
-          meta: translate("home.done"),
-          coverUrl: presented.coverSrc ?? "",
-          manga: null,
-          book,
-          progress,
-        } satisfies HomeFinishedRow;
-      })
-      .filter((item): item is Extract<HomeFinishedRow, { kind: "book" }> => Boolean(item));
-
-    return [...mangaRows, ...bookRows].slice(0, 2);
-  })());
-
-  const archive = $derived(summarizeArchive({
-    manga: libraryManga,
-    finishedMangaIds: finishedIds,
-    bookCount: libraryBooks.length,
-    finishedBookCount: completedBooks.length,
-    novels: novelLibraryState,
-    loggedChaptersRead: stats.totalChaptersRead,
-  }));
-  const archiveFinishedCount = $derived(archive.finished);
-  const archiveTotalCount = $derived(archive.titles);
-  const archiveCompletionRatio = $derived(
-    archiveTotalCount > 0 ? Math.round((archiveFinishedCount / archiveTotalCount) * 100) : 0,
-  );
-  type HomeSourceDisplay = {
-    source: Source;
-    extension: Extension | null;
-    state: "online" | "slow" | "offline" | "neutral";
-  };
-
-  /* One entry per extension, in the reader's language, so the count matches the extensions the
-     First Run summary reported instead of counting every language of a multi-language extension. */
-  const dedupedHomeSources = $derived(
-    dedupeSources(homeSources, preferredSourceLanguage(store.settings.preferredExtensionLang, appliedAppLanguage())),
-  );
-  const visibleHomeSources = $derived((() => {
-    const deduped = dedupedHomeSources;
-    const extensionsByKey = new Map(
-      homeExtensions.map((extension) => {
-        const key = `${normalizeExtensionSourceKey(extension.name)}::${(extension.lang || "").toLowerCase()}`;
-        return [key, extension] as const;
-      }),
-    );
-
-    return deduped.slice(0, 4).map((source) => {
-      const baseKey = normalizeExtensionSourceKey(source.name || source.displayName || source.id);
-      const langKey = (source.lang || "").toLowerCase();
-      const extension =
-        extensionsByKey.get(`${baseKey}::${langKey}`) ??
-        extensionsByKey.get(`${baseKey}::all`) ??
-        [...extensionsByKey.entries()].find(([key]) => key.startsWith(`${baseKey}::`))?.[1] ??
-        null;
-
-      const state: HomeSourceDisplay["state"] =
-        source.id === "0"
-          ? "neutral"
-          : !extension
-            ? "offline"
-            : extension.isObsolete
-              ? "offline"
-              : extension.hasUpdate
-                ? "slow"
-                : extension.isInstalled
-                  ? "online"
-                  : "offline";
-
-      return { source, extension, state } satisfies HomeSourceDisplay;
-    });
-  })());
-  const displayTrackers = $derived.by(() => {
-    trackingProviderVersion;
-    return loadTrackingProviderInventory(homeTrackers, {
-      profileId: store.runtimeResolvedLocalProfileId,
-      serverUrl: store.runtimeServerUrl,
-    });
-  });
-  const trackedTitleCount = $derived.by(() => {
-    trackingProviderVersion;
-    const nativeKeys = loadNativeTrackedTitleKeys({
-      profileId: store.runtimeResolvedLocalProfileId,
-      serverUrl: store.runtimeServerUrl,
-    });
-    return trackedMangaIds.size + nativeKeys.length;
-  });
-  const connectedTrackers = $derived(displayTrackers.filter((tracker) => tracker.isLoggedIn));
 
   function openTrackingSettings() {
     setSettingsOpen(true);
     setRuntimeSettingsTab("tracking");
   }
-
-  const activeDownloadCount = $derived(store.activeDownloads.filter((item) => item.state === "DOWNLOADING").length);
-  const queuedDownloadCount = $derived(store.activeDownloads.filter((item) => item.state === "QUEUED").length);
-  const pausedDownloadCount = $derived(store.activeDownloads.filter((item) => item.state === "PAUSED").length);
-  const comicSourceReadyCount = $derived.by(() => {
-    if (homeSources.length > 0) return dedupedHomeSources.length;
-    const count = setupState && "usableSourceCount" in setupState ? setupState.usableSourceCount : null;
-    return count ?? visibleHomeSources.length;
-  });
-  const sourceReadyCount = $derived(comicSourceReadyCount + novelSourceCount);
-  const hiddenHomeSourceCount = $derived(
-    Math.max(dedupedHomeSources.length, comicSourceReadyCount) - visibleHomeSources.length,
-  );
-  const browseSourcesSummary = $derived(
-    sourceReadyCount > 0
-      ? $_("home.quick.sourcesReady", { values: { count: sourceReadyCount } })
-      : $_("home.quick.noSourcesReady"),
-  );
-  const titlesWithUnreadCount = $derived(
-    libraryManga.filter((manga) => (manga.unreadCount ?? 0) > 0).length,
-  );
-  const booksInProgressCount = $derived(
-    libraryBooks.filter((book) => {
-      const progress = bookProgressById.get(book.id);
-      return isBookInProgress(progress);
-    }).length,
-  );
-  const booksToReadCount = $derived(
-    libraryBooks.filter((book) => {
-      const progress = bookProgressById.get(book.id);
-      return !progress || progress.progressPercent <= 0;
-    }).length,
-  );
-  const checkUpdatesSummary = $derived(
-    titlesWithUnreadCount + booksInProgressCount > 0
-      ? titlesWithUnreadCount + booksInProgressCount === 1
-        ? $_("home.quick.unreadTitle")
-        : $_("home.quick.unreadTitles", { values: { count: titlesWithUnreadCount + booksInProgressCount } })
-      : $_("home.quick.libraryUpToDate"),
-  );
-  const startedMangaIds = $derived(new Set(store.history.map((entry) => entry.mangaId)));
-  const mangaToReadCount = $derived(
-    libraryManga.filter((manga) => !startedMangaIds.has(manga.id) && !finishedIds.has(manga.id)).length,
-  );
-  const novelsToReadCount = $derived(
-    countUnstartedNovels(novelLibraryState, new Set(novelHistory.map((item) => item.novel.id))),
-  );
-  const planToReadCount = $derived(
-    mangaToReadCount + booksToReadCount + novelsToReadCount,
-  );
-  const planToReadSummary = $derived(
-    planToReadCount > 0
-      ? planToReadCount === 1 ? $_("home.quick.titleWaiting") : $_("home.quick.titlesWaiting", { values: { count: planToReadCount } })
-      : $_("home.quick.nothingQueued"),
-  );
-  const downloadSummary = $derived(
-    activeDownloadCount || queuedDownloadCount || pausedDownloadCount
-      ? [
-          activeDownloadCount ? $_("home.quick.downloadActive", { values: { count: activeDownloadCount } }) : "",
-          queuedDownloadCount ? $_("home.quick.downloadQueued", { values: { count: queuedDownloadCount } }) : "",
-          pausedDownloadCount ? $_("home.quick.downloadPaused", { values: { count: pausedDownloadCount } }) : "",
-        ].filter(Boolean).join(" � ")
-      : "",
-  );
-
-  async function resumeEntry(entry: HistoryEntry) {
-    try {
-      const data = await gql<{ chapters: { nodes: any[] } }>(
-        `query($mangaId:LongString!){ chapters(condition:{mangaId:$mangaId}){ nodes { id mangaId chapterNumber sourceOrder url name isRead uploadDate pageCount pagesFetched scanlator sourceId } } }`,
-        { mangaId: entry.mangaId },
-      );
-      const chapters = [...data.chapters.nodes].sort((a, b) => a.sourceOrder - b.sourceOrder);
-      const lastIndex = chapters.findIndex((candidate) => candidate.id === entry.chapterId);
-      const last = chapters[lastIndex] ?? chapters[0];
-      // Like the phone, a finished chapter resumes at the next unread one after it.
-      const chapter = last?.isRead
-        ? chapters.slice(lastIndex + 1).find((candidate) => !candidate.isRead) ?? last
-        : last;
-      if (chapter) {
-        const mangaContext = {
-          id: entry.mangaId,
-          title: entry.mangaTitle,
-          thumbnailUrl: entry.thumbnailUrl,
-        } as any;
-        openReader(chapter, chapters as any, mangaContext);
-      }
-    } catch {
-      store.activeManga = {
-        id: entry.mangaId,
-        title: entry.mangaTitle,
-        thumbnailUrl: entry.thumbnailUrl,
-      } as any;
-    }
-  }
-
-  function openBookEntry(book: BookEntry, progress: BookProgress) {
-    void progress;
-    setActiveBookId(book.id);
-    openBookReader(book.id);
-  }
-
-  function openNovelEntry(novelId: string) {
-    const state = novelLibraryState;
-    const novel = state?.entries.find((candidate) => candidate.id === novelId);
-    if (!state || !novel) return;
-    setActiveNovelDetail({
-      novel: buildNovelDetailRecordFromLibrary(novel, getNovelLibraryChapters(state, novel.id)),
-      inLibrary: true,
-    });
-  }
-
-  function openContinueItem(item: HomeContinueDisplayCard) {
-    if (item.kind === "novel") {
-      openNovelEntry(item.novelId);
-      return;
-    }
-    if (item.kind === "manga" && item.manga) {
-      setPreviewManga(item.manga);
-      return;
-    }
-    if (item.kind === "book" && item.book && item.progress) {
-      openBookEntry(item.book, item.progress);
-    }
-  }
-
-  function openRecentItem(row: HomeRecentUpdateRow) {
-    if (row.kind === "novel") {
-      openNovelEntry(row.novelId);
-      return;
-    }
-    if (row.kind === "manga" && row.entry) {
-      void resumeEntry(row.entry);
-      return;
-    }
-    if (row.kind === "book" && row.book && row.progress) {
-      openBookEntry(row.book, row.progress);
-    }
-  }
-
-  function openFinishedItem(row: HomeFinishedRow) {
-    if (row.kind === "manga" && row.manga) {
-      setPreviewManga(row.manga);
-      return;
-    }
-    if (row.kind === "book" && row.book && row.progress) {
-      openBookEntry(row.book, row.progress);
-    }
-  }
-
 </script>
 
-<div class="root n-page-shell home-nocturne">
-  <AppTopbar className="home-topbar">
-    {#snippet center()}
-      <div class="n-search" data-component="search-bar">
-        <span class="n-search__icon material-symbols-outlined" aria-hidden="true">search</span>
-        <input
-          class="n-search__input"
-          type="text"
-          role="combobox"
-          aria-expanded={store.searchOpen}
-          aria-controls="epigraph-search-results"
-          aria-activedescendant={store.searchOpen ? store.searchActiveResultId ?? undefined : undefined}
-          aria-autocomplete="list"
-          placeholder={$_("home.searchPlaceholder")}
-          value={homeSearch}
-          onfocus={handleHomeSearchFocus}
-          onclick={handleHomeSearchFocus}
-          oninput={(event) => handleHomeSearchInput((event.currentTarget as HTMLInputElement).value)}
-          onblur={handleHomeSearchBlur}
-          onkeydown={(event) => event.key === "Enter" && submitHomeSearch()}
-        />
-      </div>
-    {/snippet}
-    {#snippet right()}
-      <ActivityButton />
-      <button class="n-icon-btn" type="button" title={$_("shell.navigation.downloads")} aria-label={$_("shell.navigation.downloads")} onclick={() => setNavPage("downloads")}>
-        <span class="material-symbols-outlined" aria-hidden="true">download</span>
-      </button>
-      <WindowControlsInline />
-    {/snippet}
-  </AppTopbar>
+<div class="ep-home-root" bind:this={homeRootEl}>
+  {#if featuredWork?.coverUrl && glowBox}
+    <div
+      class="ep-home-glow"
+      style:background-image={`url("${featuredWork.coverUrl.replace(/"/g, '\\"')}")`}
+      style:left={`${glowBox.left}px`}
+      style:top={`${glowBox.top}px`}
+      style:width={`${glowBox.width}px`}
+      style:height={`${glowBox.height}px`}
+      aria-hidden="true"
+    ></div>
+  {/if}
 
-  <div class="body n-content">
-    {#if store.homePanelHint === "history"}
-      <div class="home-history-view">
-        <div class="home-history-view__header">
-          <button class="home-history-back" type="button" use:activityBackAction>
-            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
-            {activityReturnLabel()}
-          </button>
+  <div class="ep-home-scroll" bind:this={homeScrollEl}>
+    <div class="ep-home">
+      <header class="ep-head">
+        <div class="ep-head__copy">
+          <div class="ep-head__date">{formattedDate}</div>
+          <h1 class="ep-head__title">
+            <strong class="ep-kkw">
+              <span class="ep-kk ep-kk--open">「</span>{greetingLine}<span class="ep-kk">」</span>
+            </strong>
+            {#if unreadChapterTotal > 0}
+              {" "}<em>
+                {unreadChapterTotal === 1
+                  ? $_("home_summary_newOne")
+                  : $_("home_summary_newMany", { values: { count: unreadChapterTotal } })}
+              </em>
+              {" "}{$_("home_summary_across", { values: { series: unreadSeriesCount } })}
+            {:else if archive.titles > 0}
+              {" "}{$_("home_summary_caughtUp")}
+            {:else}
+              {" "}{$_("home_summary_empty")}
+            {/if}
+          </h1>
         </div>
-        <div class="home-history-view__content">
-          <RecentActivity />
-        </div>
-      </div>
-    {:else}
-      <div class="home-dashboard">
-        <section class="home-section">
-          <div class="home-section__header">
-            <h2 class="home-section__title">{$_("home.continue.title")}</h2>
-            <button class="home-link-btn" type="button" onclick={() => setNavPage("library")}>
-              {$_("home.continue.viewLibrary")}
+
+        <div class="ep-head__acts">
+          {#if isCheckingUpdates}
+            <span class="ep-link ep-head__run" aria-live="polite">
+              <ArrowsClockwise size={15} weight="regular" class="ep-spin" aria-hidden="true" />
+              <span>{$_("home_checkingUpdates")}</span>
+              <span class="ep-head__hl" class:is-det={libraryUpdatePercent !== null} aria-hidden="true">
+                <i style:width={libraryUpdatePercent !== null ? `${libraryUpdatePercent}%` : undefined}></i>
+              </span>
+            </span>
+          {:else if updateIssues.length > 0}
+            <button type="button" class="ep-link ep-link--danger" onclick={handleCheckUpdates}>
+              <WarningCircle size={15} weight="regular" aria-hidden="true" />
+              <span>{$_("home_didNotUpdate", { values: { count: updateIssues.length } })}</span>
+              <span class="ep-head__review">{$_("home_review")}</span>
             </button>
-          </div>
-          {#if continueDisplayCards.length === 0}
-            <div class="home-empty">
-              <span class="home-empty__icon material-symbols-outlined" aria-hidden="true">auto_stories</span>
-              <div class="home-empty__copy">
-                <strong>{$_("home.continue.emptyTitle")}</strong>
-                <small>{$_("home.continue.emptyBody")}</small>
-              </div>
-              <button class="n-btn n-btn-ghost n-btn--sm" type="button" onclick={() => openSearchSources("browse")}>
-                {$_("home.continue.explore")}
-                <span class="material-symbols-outlined home-empty__arrow" aria-hidden="true">arrow_forward</span>
-              </button>
+          {:else}
+            <button type="button" class="ep-link" onclick={handleCheckUpdates}>
+              <ArrowsClockwise size={15} weight="regular" aria-hidden="true" />
+              <span>{$_("home_checkUpdates")}</span>
+            </button>
+          {/if}
+        </div>
+      </header>
+
+      <section class="ep-g12 ep-band" aria-label={$_("home.continue.title")}>
+        <div class="ep-cont">
+          {#if featuredWork}
+            <button
+              bind:this={featuredCoverBtnEl}
+              type="button"
+              class="ep-cont__cover-btn"
+              aria-label={featuredWork.title}
+              onclick={() => openFeaturedDetail(featuredWork)}
+            >
+              <Cover
+                src={featuredWork.coverUrl}
+                alt={featuredWork.title}
+                size="hero"
+                className="ep-cont__cover"
+              />
+            </button>
+            <div class="ep-cont__meta">
+              <h2 class="ep-work-title ep-cont__title">{featuredWork.title}</h2>
+              {#if featuredWork.author}
+                <div class="ep-author-italic ep-cont__who">{featuredWork.author}</div>
+              {/if}
+              <ContinueRibbon
+                eyebrow={featuredWork.eyebrow}
+                detail={featuredWork.chapterLabel}
+                actionLabel={featuredWork.actionLabel}
+                onAction={() => openFeatured(featuredWork)}
+                className="ep-cont__rib"
+              />
             </div>
           {:else}
-          <div class="home-continue-grid" data-count={continueDisplayCards.length}>
-            {#each continueDisplayCards as item, index (index)}
-              <article class="home-card home-continue-card">
-                <button
-                  class="home-continue-card__cover"
-                  class:home-continue-card__cover--blank={!item.coverUrl}
-                  type="button"
-                  aria-label={item.coverUrl ? undefined : item.title}
-                  onclick={() => openContinueItem(item)}
-                >
-                  {#if item.coverUrl}
-                    <img src={item.coverUrl} alt={`${item.title} cover`} loading="lazy" decoding="async" />
-                  {:else}
-                    <span class="material-symbols-outlined home-continue-card__cover-icon" aria-hidden="true">
-                      {item.kind === "book" ? "menu_book" : "auto_stories"}
-                    </span>
-                  {/if}
-                  <div class="home-continue-card__progress-track">
-                    <div class="home-continue-card__progress-fill" style={`width:${item.progressPct}%;`}></div>
-                  </div>
-                </button>
-                <div class="home-continue-card__body">
-                  <div class="home-continue-card__copy">
-                    <span class="home-card__eyebrow">{item.eyebrow}</span>
-                    <h3>{item.title}</h3>
-                    <p>{item.subtitle}</p>
-                  </div>
-                  <div>
-                    <div class="home-continue-card__metrics">
-                      <span>{item.metricValue}</span>
-                      <small>{item.metricLabel}</small>
-                    </div>
-                    <button
-                      class="n-btn n-btn-primary n-btn--md home-primary-btn home-resume-btn"
-                      type="button"
-                      onclick={() => openContinueItem(item)}
-                    >
-                      <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-                      <span>{$_("home.continue.resume")}</span>
-                    </button>
-                  </div>
-                </div>
-              </article>
-            {/each}
-          </div>
+            <div class="ep-cont__empty">
+              <h2 class="ep-work-title ep-cont__title">{$_("home.continue.emptyTitle")}</h2>
+              <p class="ep-cont__empty-body">{$_("home.continue.emptyBody")}</p>
+              <button type="button" class="ep-btn ep-btn--primary" onclick={() => openSearchSources("browse")}>
+                {$_("home.continue.explore")}
+              </button>
+            </div>
           {/if}
-        </section>
+        </div>
 
-        <section class="home-quick-actions">
-          <button class="home-quick-action" type="button" onclick={() => openSearchSources("browse")}>
-            <span class="material-symbols-outlined" aria-hidden="true">explore</span>
-            <div>
-              <strong>{$_("home.quick.browseSources")}</strong>
-              <small>{browseSourcesSummary}</small>
+        <div class="ep-habit" aria-label={$_("home.sections.thisWeek")}>
+          <div class="ep-nums">
+            <div class="ep-num">
+              <div class="ep-num__label">{$_("home_thisWeek")}</div>
+              <strong class="ep-num__val">
+                {thisWeekChapterCount}<small>{$_("home.metrics.chapters").toLowerCase()}</small>
+              </strong>
             </div>
-          </button>
-          <button class="home-quick-action" type="button" onclick={() => setNavPage("downloads")}>
-            <span class="material-symbols-outlined" aria-hidden="true">download</span>
-            <div>
-              <strong>{$_("shell.navigation.downloads")}</strong>
-              <small>{downloadSummary}</small>
+            <div class="ep-num">
+              <div class="ep-num__label">{$_("home_readingTime")}</div>
+              <strong class="ep-num__val">
+                {formatReadTime(thisWeekMinutes)}{#if readingTimeDeltaPct !== null}<small class="ep-num__up">+{readingTimeDeltaPct}%</small>{/if}
+              </strong>
             </div>
-          </button>
-          <button class="home-quick-action" type="button" onclick={openCheckUpdates}>
-            <span class="material-symbols-outlined" aria-hidden="true">sync</span>
-            <div>
-              <strong>{$_("home.quick.checkUpdates")}</strong>
-              <small>{checkUpdatesSummary}</small>
+            <div class="ep-num">
+              <div class="ep-num__label">{$_("home_streak")}</div>
+              <strong class="ep-num__val">
+                {readingStreakDays}<small>{readingStreakDays === 1 ? $_("home_dayOne") : $_("home_dayMany")}</small>
+              </strong>
             </div>
-          </button>
-          <button class="home-quick-action" type="button" onclick={openPlanToRead}>
-            <span class="material-symbols-outlined" aria-hidden="true">bookmark_border</span>
-            <div>
-              <strong>{$_("home.quick.planToRead")}</strong>
-              <small>{planToReadSummary}</small>
-            </div>
-          </button>
-        </section>
-
-        <div class="home-main-grid">
-          <section class="home-column home-updates">
-            <div class="home-column__header">
-              <h2 class="home-column__title">
-                <span class="material-symbols-outlined" aria-hidden="true">notifications_active</span>
-                {$_("home.sections.recentUpdates")}
-              </h2>
-            </div>
-            <div class="home-updates-list">
-            {#if recentUpdateDisplayRows.length > 0}
-                {#each recentUpdateDisplayRows as row, index (index)}
-                  <button
-                    class="home-update-row home-finished-row--card"
-                    type="button"
-                    onclick={() => openRecentItem(row)}
-                  >
-                    {#if row.coverUrl}
-                      <img class="home-update-row__thumb" src={row.coverUrl} alt={row.title} loading="lazy" decoding="async" />
-                    {:else}
-                      <span class="home-thumb--blank material-symbols-outlined" aria-hidden="true">{row.kind === "book" ? "menu_book" : "auto_stories"}</span>
-                    {/if}
-                    <div class="home-update-row__copy">
-                      <strong>{row.title}</strong>
-                      <span>
-                        {row.subtitle}
-                        {#if row.extraCount > 0}
-                          <em class="home-update-row__more">{$_("home.updates.moreChapters", { values: { count: row.extraCount } })}</em>
-                        {/if}
-                      </span>
-                    </div>
-                    <small>{row.meta}</small>
-                  </button>
-                {/each}
-              {:else}
-                <p class="home-empty-line">{$_("home.updates.empty")}</p>
-              {/if}
-            </div>
-          </section>
-
-          <div class="home-column home-middle-stack">
-            <section>
-              <div class="home-column__header">
-                <h2 class="home-column__title">
-                  <span class="material-symbols-outlined" aria-hidden="true">bar_chart</span>
-                  {$_("home.sections.thisWeek")}
-                </h2>
-              </div>
-              <div class="home-card home-week-card">
-                <div class="home-week-card__stats">
-                  <div>
-                    <strong>{thisWeekChapterCount}</strong>
-                    <small>{$_("home.metrics.chapters")}</small>
-                  </div>
-                  <div>
-                    <strong>{formatReadTime(thisWeekMinutes)}</strong>
-                    <small>{$_("home.metrics.readTime")}</small>
-                  </div>
-                <div>
-                    <strong>{thisWeekSeriesCount}</strong>
-                    <small>{$_("home.metrics.series")}</small>
-                  </div>
-                </div>
-                <div class="home-week-card__bars">
-                  {#each weeklyActivity as day}
-                    <div class="home-week-card__bar-slot">
-                      <div class="home-week-card__bar" class:is-today={day.isToday} style={`height:${day.height};`}></div>
-                      <span>{day.label}</span>
-                    </div>
-                  {/each}
-                </div>
-              </div>
-            </section>
-
-            <section>
-              <div class="home-column__header">
-                <h2 class="home-column__title">
-                  <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-                  {$_("home.sections.recentlyFinished")}
-                </h2>
-              </div>
-              <div class="home-finished-list">
-                {#if finishedDisplayRows.length > 0}
-                {#each finishedDisplayRows as row, index (index)}
-                  <button
-                    class="home-finished-row home-finished-row--card"
-                    type="button"
-                    onclick={() => openFinishedItem(row)}
-                  >
-                    {#if row.coverUrl}
-                      <img src={row.coverUrl} alt={row.title} loading="lazy" decoding="async" />
-                    {:else}
-                      <span class="home-thumb--blank material-symbols-outlined" aria-hidden="true">{row.kind === "book" ? "menu_book" : "auto_stories"}</span>
-                    {/if}
-                    <div class="home-finished-row__copy">
-                      <strong>{row.title}</strong>
-                        <span>{row.subtitle}</span>
-                      </div>
-                      <span class="home-finished-row__tag">{row.meta}</span>
-                    </button>
-                  {/each}
-                {:else}
-                  <p class="home-empty-line">{$_("home.finished.empty")}</p>
-                {/if}
-              </div>
-            </section>
           </div>
 
-          <aside class="home-column home-side-stack">
-            <section class="home-card home-side-card">
-              <h3 class="home-side-card__title">{$_("home.sections.archive")}</h3>
-              <div class="home-side-card__metric">
-                <strong>{archive.chaptersRead}</strong>
-                <small>{$_("home.metrics.chaptersRead")}</small>
-              </div>
-              <div class="home-side-card__separator"></div>
-              <div class="home-side-card__progress">
-                <div class="home-side-card__progress-head">
-                  <span>{$_("home.metrics.completeCount", { values: { count: archiveFinishedCount } })}</span>
-                  <small>{archiveCompletionRatio}%</small>
-                </div>
-                <div class="home-side-card__progress-track">
-                  <div class="home-side-card__progress-fill" style={`width:${archiveCompletionRatio}%;`}></div>
-                </div>
-              </div>
-              <div class="home-side-card__split">
-                <div>
-                  <strong>{archiveTotalCount}</strong>
-                  <small>{archiveTotalCount === 1 ? $_("home.metrics.titleOne") : $_("home.metrics.titles")}</small>
-                </div>
-                <div>
-                  <strong>{sourceReadyCount}</strong>
-                  <small>{sourceReadyCount === 1 ? $_("home.metrics.sourceOne") : $_("home.metrics.sources")}</small>
-                </div>
-              </div>
-            </section>
-
-            <section class="home-card home-side-card">
-              <div class="home-side-card__head">
-                <h3 class="home-side-card__title">{$_("home.sections.sources")}</h3>
-                {#if hiddenHomeSourceCount > 0}
-                  <button class="home-link-btn" type="button" onclick={() => openSearchSources("browse")}>
-                    {$_("home.sources.viewAll")}
-                  </button>
-                {/if}
-              </div>
-              {#if visibleHomeSources.length > 0}
-                <ul class="home-source-list">
-                  {#each visibleHomeSources as item (item.source.id)}
-                    <li>
-                      <span class={`home-status-dot is-${item.state}`}></span>
-                      <span class="home-source-list__name">{formatHomeSourceName(item.source)}</span>
-                      <small>{formatHomeSourceMeta(item.source)}</small>
-                    </li>
-                  {/each}
-                </ul>
-              {:else}
-                <div class="home-side-card__blank"></div>
-              {/if}
-            </section>
-
-            <section class="home-card home-side-card">
-              <h3 class="home-side-card__title">{$_("home.sections.tracking")}</h3>
-              {#if connectedTrackers.length > 0}
-                <ul class="home-tracking-list">
-                  {#each connectedTrackers as tracker (tracker.id)}
-                    <li>
-                      <span>{tracker.name}</span>
-                      <small class="is-synced">{$_("home.tracking.connected")}</small>
-                    </li>
-                  {/each}
-                  {#if trackedTitleCount > 0}
-                    <li>
-                      <span>{$_("home.tracking.trackedTitles")}</span>
-                      <small class="is-synced">{$_("home.tracking.syncedCount", { values: { count: trackedTitleCount } })}</small>
-                    </li>
+          <div class="ep-cal-wrap">
+            <div class="ep-cal" role="img" aria-label="22-week reading habit calendar">
+              {#each calendarGrid.rows as row}
+                <span class="ep-cal__dl" aria-hidden="true">{row.label}</span>
+                {#each row.cells as cell (cell.key)}
+                  {#if cell.level === null}
+                    <span class="ep-cal__blank" aria-hidden="true"></span>
+                  {:else}
+                    <i
+                      class={`ep-cal__dot ep-cal__dot--${cell.level}`}
+                      class:is-today={cell.isToday}
+                      title={cell.count > 0 ? `${cell.count} read` : "No reading"}
+                    ></i>
                   {/if}
-                </ul>
-              {:else if displayTrackers.length > 0}
-                <div class="home-side-card__cta">
-                  <p>{$_("home.tracking.emptyBody")}</p>
-                  <button class="n-btn n-btn-ghost n-btn--sm" type="button" onclick={openTrackingSettings}>
-                    {$_("home.tracking.connect")}
-                    <span class="material-symbols-outlined home-empty__arrow" aria-hidden="true">arrow_forward</span>
-                  </button>
-                </div>
-              {:else}
-                <div class="home-side-card__blank"></div>
-              {/if}
-            </section>
-          </aside>
+                {/each}
+              {/each}
+            </div>
+            <div class="ep-calfoot">
+              {#each calendarGrid.monthMarks as month}
+                <span>{month}</span>
+              {/each}
+              <span class="ep-calfoot__scale">
+                {$_("home_calendarLess")}
+                <i class="ep-cal__dot ep-cal__dot--0"></i>
+                <i class="ep-cal__dot ep-cal__dot--1"></i>
+                <i class="ep-cal__dot ep-cal__dot--2"></i>
+                <i class="ep-cal__dot ep-cal__dot--3"></i>
+                {$_("home_calendarMore")}
+              </span>
+            </div>
+          </div>
         </div>
-      </div>
-    {/if}
+      </section>
+
+      <section class="ep-g12 ep-cols">
+        <div class="ep-col ep-col--1">
+          <div class="ep-col__head">
+            <h3 class="ep-h3">{$_("home_newChapters")}</h3>
+            <button type="button" class="ep-col__more" onclick={() => openLibrarySorted("unreadCount", "desc")}>
+              {$_("home_seeAll")}
+            </button>
+          </div>
+          {#if freshRows.length > 0}
+            <div class="ep-items ep-items--th">
+              {#each freshRows as row (row.key)}
+                <button type="button" class="ep-item" onclick={() => openFreshRow(row)}>
+                  <Cover src={row.coverUrl} alt={row.title} size="sm" className="ep-item__cover" />
+                  <div class="ep-item__tx">
+                    <div class="ep-item__t ep-trunc">{row.title}</div>
+                    <div class="ep-item__m ep-trunc">{row.subtitle}</div>
+                  </div>
+                  <span class="ep-item__plus">+{row.delta}</span>
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <p class="ep-empty-note">{$_("home.updates.empty")}</p>
+          {/if}
+        </div>
+
+        <div class="ep-col ep-col--2">
+          <div class="ep-col__head">
+            <h3 class="ep-h3">{$_("home_inProgress")}</h3>
+            <button type="button" class="ep-col__more" onclick={() => setNavPage("library")}>
+              {$_("shell.navigation.library")}
+            </button>
+          </div>
+          {#if inProgressRows.length > 0}
+            <div class="ep-items ep-items--th">
+              {#each inProgressRows as row (row.key)}
+                <button type="button" class="ep-item" onclick={() => openInProgressRow(row)}>
+                  <Cover src={row.coverUrl} alt={row.title} size="sm" className="ep-item__cover" />
+                  <div class="ep-item__tx">
+                    <div class="ep-item__t ep-trunc">{row.title}</div>
+                    <div class="ep-item__m ep-trunc">{row.subtitle}</div>
+                  </div>
+                  <span class="ep-item__left">
+                    {row.remaining}<small>{row.remainingUnit}</small>
+                  </span>
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <p class="ep-empty-note">{$_("home_nothingInProgress")}</p>
+          {/if}
+        </div>
+
+        <div class="ep-col ep-col--3">
+          <div class="ep-col__head">
+            <h3 class="ep-h3">{$_("shell.navigation.downloads")}</h3>
+            <button type="button" class="ep-col__more" onclick={() => setNavPage("downloads")}>
+              {$_("home_queue")}
+            </button>
+          </div>
+          {#if downloadRows.length > 0}
+            <div class="ep-items">
+              {#each downloadRows as dl (dl.key)}
+                <button type="button" class="ep-item" onclick={() => setNavPage("downloads")}>
+                  <div class="ep-item__tx">
+                    <div class="ep-item__t ep-trunc">{dl.title}</div>
+                    <div class="ep-item__m ep-trunc">{dl.subtitle}</div>
+                  </div>
+                  <span class="ep-item__pct" class:is-danger={dl.isError}>{dl.statusLabel}</span>
+                  {#if dl.isDownloading || dl.percent > 0}
+                    <div class="ep-line ep-item__line" class:ep-line--ok={!dl.isError} class:ep-line--danger={dl.isError}>
+                      <span class="ep-line__fill" style:width={`${dl.percent}%`}></span>
+                    </div>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <p class="ep-empty-note">{$_("home_noActiveDownloads")}</p>
+          {/if}
+        </div>
+      </section>
+
+      <section class="ep-g12 ep-sys" aria-label="System status">
+        <div class="ep-sys__col ep-sys__col--1">
+          <div class="ep-eyebrow">{$_("home.sections.sources")}</div>
+          <div class="ep-sys__v">
+            <span class="ep-dot" class:ep-dot--ok={totalSourceCount > 0} class:ep-dot--warn={totalSourceCount === 0} aria-hidden="true"></span>
+            <span>
+              {totalSourceCount === 0
+                ? $_("home_noSourcesInstalled")
+                : totalSourceCount === 1
+                  ? $_("home_sourcesReadyOne")
+                  : $_("home_sourcesReadyMany", { values: { count: totalSourceCount } })}
+            </span>
+          </div>
+          <div class="ep-sys__m">
+            {#if updatableExtensionsCount > 0}
+              <span>
+                {updatableExtensionsCount === 1
+                  ? $_("home_extensionsCanUpdateOne")
+                  : $_("home_extensionsCanUpdateMany", { values: { count: updatableExtensionsCount } })}
+              </span>
+              <button type="button" class="ep-link ep-link--accent" onclick={() => openSearchSources("extensions")}>
+                {$_("home_updateAction")}
+              </button>
+            {:else}
+              <button type="button" class="ep-link" onclick={() => openSearchSources("browse")}>
+                {$_("home_browseSources")}
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        <div class="ep-sys__col ep-sys__col--2">
+          <div class="ep-eyebrow">{$_("home.sections.tracking")}</div>
+          <div class="ep-sys__v">
+            <span class="ep-dot" class:ep-dot--ok={connectedTrackers.length > 0} aria-hidden="true"></span>
+            <span>
+              {connectedTrackers.length > 0
+                ? (trackedTitleCount === 1
+                  ? $_("home_titlesTrackedOne")
+                  : $_("home_titlesTrackedMany", { values: { count: trackedTitleCount } }))
+                : $_("home_notConnected")}
+            </span>
+          </div>
+          <div class="ep-sys__m">
+            {#if connectedTrackers.length > 0}
+              <span>{connectedTrackers.map((t) => t.name).join(" · ")}</span>
+            {:else}
+              <button type="button" class="ep-link ep-link--accent" onclick={openTrackingSettings}>
+                {$_("home.tracking.connect")}
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        <div class="ep-sys__col ep-sys__col--3">
+          <div class="ep-eyebrow">{$_("shell.navigation.library")}</div>
+          <div class="ep-sys__v">
+            <span class="ep-dot ep-dot--ok" aria-hidden="true"></span>
+            <span>
+              {archive.titles === 1
+                ? $_("home_titlesCountOne")
+                : $_("home_titlesCountMany", { values: { count: archive.titles } })}
+            </span>
+          </div>
+          <div class="ep-sys__m">
+            <span>{$_("home_libraryBreakdown", { values: { comics: libraryManga.length, books: libraryBooks.length + novelCount } })}</span>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 </div>
 
 <style>
-  .root {
-    display: flex;
-    flex-direction: column;
+  .ep-home-root {
+    position: relative;
     height: 100%;
+    min-height: 0;
     overflow: hidden;
   }
 
-  .home-nocturne {
-    background: transparent;
+  .ep-home-glow {
+    position: absolute;
+    background-size: cover;
+    background-position: center;
+    filter: blur(70px) saturate(1.25);
+    opacity: var(--ep-glow-opacity, 0.34);
+    mix-blend-mode: var(--ep-glow-blend, screen);
+    pointer-events: none;
+    -webkit-mask-image: radial-gradient(closest-side, var(--ep-ink-1) 35%, transparent);
+    mask-image: radial-gradient(closest-side, var(--ep-ink-1) 35%, transparent);
   }
 
-  .home-continue-card__cover--blank {
-    display: grid;
-    place-items: center;
-    color: var(--component-home-quiet-fg);
-  }
-
-  .home-continue-card__cover-icon {
-    font-size: calc(34px * var(--component-home-scale));
-  }
-
-  .body {
-    flex: 1;
-    min-height: 0;
+  .ep-home-scroll {
+    position: relative;
+    z-index: 1;
+    height: 100%;
     overflow-y: auto;
     overflow-x: hidden;
+    padding: clamp(16px, 2.8vh, 28px) clamp(18px, 3.4cqw, 48px) 0;
+    scrollbar-width: none;
   }
 
-  .home-dashboard {
-    width: min(1600px, 100%);
-    margin: 0 auto;
-    padding: var(--app-shell-block-pad) var(--app-shell-inline-pad) calc(46px * var(--component-home-scale));
+  .ep-home-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ep-home {
+    min-height: 100%;
     display: flex;
     flex-direction: column;
-    gap: var(--app-shell-section-gap);
+    justify-content: space-between;
+    padding-bottom: clamp(14px, 2.8vh, 42px);
   }
 
-  .home-section,
-  .home-column {
+  .ep-home > * + * {
+    margin-top: clamp(12px, 2.5vh, 36px);
+  }
+
+  /* Header */
+  .ep-head {
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(12px, 1.8cqw, 20px);
+  }
+
+  .ep-head__copy {
     min-width: 0;
   }
 
-  .home-section__header,
-  .home-column__header {
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: calc(18px * var(--component-home-scale));
+  .ep-head__date {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--ep-ink-3);
   }
 
-  .home-section__title,
-  .home-column__title {
-    margin: 0;
-    display: inline-flex;
-    align-items: center;
-    gap: calc(8px * var(--component-home-scale));
-    font-size: calc(20px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    color: var(--component-home-fg);
-  }
-  .home-link-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: calc(32px * var(--component-home-scale));
-    padding: 0 calc(14px * var(--component-home-scale));
-    border-radius: var(--component-home-thumb-radius);
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--component-home-accent-fg);
-    font-size: calc(12px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-    cursor: pointer;
-    transition: var(--component-home-link-transition);
+  .ep-head__title {
+    font-family: var(--ep-font-display);
+    font-weight: 400;
+    font-size: clamp(19px, 2.8cqw, 34px);
+    line-height: 1.22;
+    letter-spacing: -0.015em;
+    margin-top: 3px;
+    color: var(--ep-ink-2);
   }
 
-  .home-link-btn:hover {
-    color: var(--component-home-link-hover-fg);
-    border-color: var(--component-home-link-hover-border);
-    background: var(--component-home-link-hover-bg);
-    box-shadow: var(--component-home-link-hover-shadow);
+  .ep-head__title em {
+    font-style: italic;
+    color: var(--ep-accent);
   }
 
-  .home-link-btn:active {
-    transform: var(--component-home-link-active-transform);
+  .ep-head__acts {
+    margin-left: auto;
+    padding-bottom: 8px;
+    flex: none;
   }
 
-  .home-card {
+  .ep-head__run {
     position: relative;
-    overflow: hidden;
+    color: var(--ep-ink-1);
   }
 
-  .home-card__eyebrow {
-    display: block;
-    margin-bottom: 8px;
-    color: var(--component-home-accent-fg);
-    font-size: calc(11.5px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .home-continue-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: calc(24px * var(--component-home-scale));
-  }
-
-  /* Fewer than three titles in progress: size the cards to what exists instead of leaving empty columns. */
-  .home-continue-grid[data-count="1"] {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: calc(560px * var(--component-home-scale));
-  }
-
-  @media (min-width: 1181px) {
-    .home-continue-grid[data-count="2"] {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .home-continue-card {
-    display: flex;
-    gap: calc(20px * var(--component-home-scale));
-    padding: calc(20px * var(--component-home-scale));
-    min-height: calc(192px * var(--component-home-scale));
-    width: 100%;
-    border-radius: var(--component-home-card-radius);
-    border: 1px solid var(--component-home-border);
-    background: var(--component-home-card-bg);
-    transition: var(--component-home-card-transition);
-  }
-
-  .home-continue-card:hover {
-    transform: var(--component-home-card-hover-transform);
-    box-shadow: var(--component-home-card-hover-shadow);
-  }
-
-  .home-continue-card__cover {
-    position: relative;
-    width: clamp(calc(82px * var(--component-home-scale)), 28%, calc(112px * var(--component-home-scale)));
-    min-width: clamp(calc(82px * var(--component-home-scale)), 28%, calc(112px * var(--component-home-scale)));
-    height: auto;
-    aspect-ratio: 0.7;
-    padding: 0;
-    border: none;
-    border-radius: var(--component-home-control-radius);
-    overflow: hidden;
-    background: var(--component-home-cover-bg);
-    cursor: pointer;
-  }
-
-  .home-continue-card__cover img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: var(--component-home-cover-transition);
-  }
-
-  .home-continue-card:hover .home-continue-card__cover img {
-    transform: var(--component-home-cover-hover-transform);
-  }
-
-  .home-continue-card__progress-track {
+  .ep-head__hl {
     position: absolute;
-    left: 0;
+    left: 22px;
     right: 0;
-    bottom: 0;
-    height: calc(5px * var(--component-home-scale));
-    background: var(--component-home-progress-track-bg);
+    bottom: -8px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ep-track);
+    overflow: hidden;
   }
 
-  .home-continue-card__progress-fill {
+  .ep-head__hl i {
+    display: block;
+    width: 40%;
     height: 100%;
-    background: var(--component-home-progress-fill-bg);
+    background: var(--ep-accent);
+    animation: ep-home-sweep 1200ms var(--ep-ease-out) infinite;
   }
 
-  .home-continue-card__body {
+  .ep-head__hl.is-det i {
+    animation: none;
+    transition: width 200ms var(--ep-ease-out);
+  }
+
+  @keyframes ep-home-sweep {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(260%); }
+  }
+
+  .ep-head__review {
+    color: var(--ep-ink-2);
+    margin-left: 4px;
+  }
+
+  :global(.ep-spin) {
+    animation: ep-spin 1.1s linear infinite;
+  }
+
+  @keyframes ep-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* 12-column editorial grid */
+  .ep-g12 {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: clamp(16px, 2.6cqw, 32px);
+  }
+
+  /* Band 1: Featured + Habit */
+  .ep-band {
+    align-items: stretch;
+  }
+
+  .ep-cont {
+    grid-column: 1 / 8;
     display: flex;
-    flex: 1;
+    gap: clamp(14px, 2.2cqw, 26px);
+    align-items: flex-end;
     min-width: 0;
+  }
+
+  .ep-cont__cover-btn {
+    padding: 0;
+    flex: none;
+    border-radius: var(--ep-radius-cover);
+  }
+
+  .ep-cont__cover-btn:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 4px;
+  }
+
+  .ep-cont__cover-btn :global(.ep-cont__cover) {
+    height: clamp(128px, 25vh, 276px);
+    width: auto;
+    aspect-ratio: 2 / 3;
+    box-shadow: var(--ep-lit-shadow);
+  }
+
+  .ep-cont__meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .ep-cont__title {
+    width: fit-content;
+    max-width: 100%;
+    font-size: clamp(17px, 2.2cqw, 28px);
+    line-height: 1.15;
+    background: var(--ep-lit-title);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ep-cont__who {
+    margin-top: 3px;
+  }
+
+  .ep-cont :global(.ep-cont__rib) {
+    margin-top: clamp(10px, 2vh, 22px);
+  }
+
+  .ep-cont__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 16px 0;
+  }
+
+  .ep-cont__empty-body {
+    color: var(--ep-ink-2);
+    max-width: 44ch;
+  }
+
+  /* Habit + 22-week dot calendar */
+  .ep-habit {
+    grid-column: 8 / 13;
+    display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: calc(16px * var(--component-home-scale));
-  }
-
-  .home-continue-card__copy h3 {
-    margin: 0 0 6px;
-    color: var(--component-home-fg);
-    font-size: calc(17px * var(--component-home-scale));
-    font-weight: 800;
-    line-height: 1.2;
-  }
-
-  .home-continue-card__copy p {
-    margin: 0;
-    color: var(--component-home-muted-fg);
-    font-size: calc(12px * var(--component-home-scale));
-    line-height: 1.4;
-  }
-
-  .home-continue-card__metrics {
-    display: flex;
-    align-items: baseline;
-    gap: calc(6px * var(--component-home-scale));
-    margin-bottom: calc(12px * var(--component-home-scale));
-  }
-
-  .home-continue-card__metrics span {
-    color: var(--component-home-strong-accent-fg);
-    font-size: calc(24px * var(--component-home-scale));
-    font-weight: 800;
-    line-height: 1;
-  }
-
-  .home-continue-card__metrics small {
-    color: var(--component-home-subtle-fg);
-    font-size: calc(11.5px * var(--component-home-scale));
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .home-primary-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: calc(8px * var(--component-home-scale));
-    width: 100%;
-    min-height: calc(40px * var(--component-home-scale));
-    padding: 0 calc(24px * var(--component-home-scale));
-    border: none;
-    border-radius: var(--component-home-control-radius);
-    background: var(--component-home-primary-bg);
-    color: var(--component-home-on-accent);
-    font-size: calc(12px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-    box-shadow: var(--component-home-primary-shadow);
-    transition: var(--component-home-primary-transition);
-  }
-
-  .home-primary-btn:hover:not(:disabled) {
-    filter: var(--component-home-primary-hover-filter);
-    box-shadow: var(--component-home-primary-hover-shadow);
-    transform: var(--component-home-primary-hover-transform);
-  }
-
-  .home-primary-btn:active:not(:disabled) {
-    transform: var(--component-home-primary-active-transform);
-    box-shadow: var(--component-home-primary-active-shadow);
-  }
-
-  .home-secondary-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: calc(8px * var(--component-home-scale));
-    min-height: calc(40px * var(--component-home-scale));
-    padding: 0 calc(20px * var(--component-home-scale));
-    border-radius: var(--component-home-control-radius);
-    background: var(--component-home-control-bg);
-    color: var(--component-home-secondary-fg);
-    border: 1px solid var(--component-home-control-border);
-    transition: var(--component-home-control-transition);
-  }
-
-  .home-secondary-btn:hover:not(:disabled) {
-    background: var(--component-home-control-hover-bg);
-    color: var(--component-home-fg);
-    border-color: var(--component-home-border-hover);
-    transform: var(--component-home-secondary-hover-transform);
-    box-shadow: var(--component-home-secondary-shadow-hover);
-  }
-
-  .home-secondary-btn:active:not(:disabled) {
-    transform: var(--component-home-secondary-active-transform);
-  }
-
-  .home-quick-actions {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: calc(12px * var(--component-home-scale));
-  }
-
-  .home-quick-action {
-    display: flex;
-    align-items: center;
-    gap: calc(14px * var(--component-home-scale));
-    padding: calc(16px * var(--component-home-scale));
-    border-radius: var(--component-home-control-radius);
-    border: 1px solid var(--component-home-border);
-    background: var(--component-home-panel-bg);
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-    width: 100%;
-    transition: var(--component-home-quick-transition);
-  }
-
-  .home-quick-action:hover {
-    background: var(--component-home-card-bg);
-    transform: var(--component-home-quick-hover-transform);
-  }
-
-  .home-quick-action .material-symbols-outlined {
-    color: var(--component-home-icon-fg);
-    font-size: calc(22px * var(--component-home-scale));
-  }
-
-  .home-quick-action strong {
-    display: block;
-    margin-bottom: 2px;
-    color: var(--component-home-fg);
-    font-size: calc(12px * var(--component-home-scale));
-    font-weight: 800;
-  }
-
-  .home-quick-action small {
-    color: var(--component-home-meta-fg);
-    font-size: calc(11.5px * var(--component-home-scale));
-  }
-
-  .home-main-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(calc(260px * var(--component-home-scale)), calc(280px * var(--component-home-scale)));
-    gap: calc(30px * var(--component-home-scale));
-    align-items: start;
-  }
-
-  .home-middle-stack,
-  .home-side-stack {
-    display: flex;
-    flex-direction: column;
-    gap: calc(24px * var(--component-home-scale));
-  }
-
-  .home-updates-card,
-  .home-week-card,
-  .home-finished-card,
-  .home-side-card {
-    padding: calc(16px * var(--component-home-scale));
-    border-radius: var(--component-home-control-radius);
-    border: 1px solid var(--component-home-border);
-    background: var(--component-home-panel-bg);
-  }
-
-  .home-updates-list,
-  .home-finished-list {
-    display: flex;
-    flex-direction: column;
-    gap: calc(8px * var(--component-home-scale));
-  }
-
-  .home-update-row,
-  .home-finished-row {
-    display: flex;
-    align-items: center;
-    gap: calc(12px * var(--component-home-scale));
-    width: 100%;
-    padding: calc(12px * var(--component-home-scale));
-    background: transparent;
-    border: none;
-    border-radius: var(--component-home-control-radius);
-    text-align: left;
-    cursor: pointer;
-    transition: var(--component-home-row-transition);
-  }
-
-  .home-update-row:hover,
-  .home-finished-row:hover {
-    background: var(--component-home-row-hover-bg);
-  }
-
-  .home-finished-row--card {
-    border: 1px solid var(--component-home-border);
-    background: var(--component-home-panel-bg);
-    min-height: calc(80px * var(--component-home-scale));
-  }
-
-  .home-update-row__thumb,
-  .home-finished-row img {
-    width: calc(40px * var(--component-home-scale));
-    height: calc(56px * var(--component-home-scale));
-    border-radius: var(--component-home-thumb-radius);
-    object-fit: cover;
-    background: var(--component-home-cover-bg);
-    flex-shrink: 0;
-  }
-
-  .home-update-row__copy,
-  .home-finished-row__copy {
-    display: flex;
+    gap: clamp(10px, 1.8vh, 20px);
     min-width: 0;
-    flex: 1;
-    flex-direction: column;
+  }
+
+  .ep-nums {
+    display: flex;
+    justify-content: space-between;
+    gap: clamp(8px, 1.4cqw, 16px);
+  }
+
+  .ep-num__label {
+    font-size: clamp(11px, 1.1cqw, 12px);
+    line-height: 15px;
+    color: var(--ep-ink-3);
+  }
+
+  .ep-num__val {
+    display: block;
+    white-space: nowrap;
+    font-family: var(--ep-font-ui);
+    font-weight: 600;
+    font-size: clamp(16px, 2.1cqw, 24px);
+    line-height: 1.25;
+    letter-spacing: -0.025em;
+    color: var(--ep-ink-1);
+    margin-top: 3px;
+  }
+
+  .ep-num__val small {
+    font-weight: 400;
+    font-size: clamp(11px, 1.1cqw, 12px);
+    line-height: 15px;
+    color: var(--ep-ink-2);
+    letter-spacing: 0;
+    margin-left: 3px;
+  }
+
+  .ep-num__val small.ep-num__up {
+    color: var(--ep-ok);
+    font-weight: 500;
+  }
+
+  .ep-cal {
+    display: grid;
+    grid-template-columns: 12px repeat(22, 1fr);
+    grid-template-rows: repeat(7, 1fr);
+    row-gap: clamp(4px, 0.85vh, 10px);
+    align-items: center;
+    justify-items: center;
+  }
+
+  .ep-cal__dl {
+    font-size: 9.5px;
+    line-height: 10px;
+    color: var(--ep-ink-3);
+    justify-self: start;
+  }
+
+  .ep-cal__dot {
+    width: clamp(6px, 1.05vh, 11px);
+    height: clamp(6px, 1.05vh, 11px);
+    border-radius: 50%;
+    display: block;
+    background: var(--ep-cal-0);
+  }
+
+  .ep-cal__dot--1 { background: var(--ep-cal-1); }
+  .ep-cal__dot--2 { background: var(--ep-cal-2); }
+  .ep-cal__dot--3 { background: var(--ep-cal-3); }
+
+  .ep-cal__dot.is-today {
+    box-shadow: 0 0 0 2px var(--ep-bg-canvas), 0 0 0 3.5px var(--ep-accent);
+  }
+
+  .ep-calfoot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+    padding-left: 14px;
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--ep-ink-3);
+  }
+
+  .ep-calfoot__scale {
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
   }
 
-  .home-update-row__copy strong,
-  .home-finished-row__copy strong {
-    color: var(--component-home-fg);
-    font-size: calc(12px * var(--component-home-scale));
-    font-weight: 800;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .ep-calfoot__scale .ep-cal__dot {
+    width: 7px;
+    height: 7px;
   }
 
-  .home-update-row__copy span,
-  .home-finished-row__copy span {
-    color: var(--component-home-subtle-fg);
-    font-size: calc(11px * var(--component-home-scale));
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .home-thumb--blank {
-    display: grid;
-    place-items: center;
-    width: calc(40px * var(--component-home-scale));
-    height: calc(56px * var(--component-home-scale));
-    border-radius: var(--component-home-thumb-radius);
-    background: var(--component-home-cover-bg);
-    color: var(--component-home-quiet-fg);
-    font-size: calc(20px * var(--component-home-scale));
-    flex-shrink: 0;
-  }
-
-  .home-update-row__more {
-    margin-left: calc(6px * var(--component-home-scale));
-    color: var(--component-home-accent-fg);
-    font-style: normal;
-    font-weight: 700;
-  }
-
-  .home-update-row small {
-    color: var(--component-home-faint-fg);
-    font-size: calc(11px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-    flex-shrink: 0;
-  }
-
-  .home-week-card__stats {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: calc(18px * var(--component-home-scale));
-    margin-bottom: calc(18px * var(--component-home-scale));
-  }
-
-  .home-week-card__stats strong {
-    display: block;
-    color: var(--component-home-fg);
-    font-size: calc(22px * var(--component-home-scale));
-    font-weight: 300;
-    line-height: 1;
-  }
-
-  .home-week-card__stats small {
-    color: var(--component-home-label-fg);
-    font-size: calc(11px * var(--component-home-scale));
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .home-week-card__bars {
-    display: flex;
-    align-items: end;
-    gap: calc(8px * var(--component-home-scale));
-    height: calc(70px * var(--component-home-scale));
-  }
-
-  .home-week-card__bar-slot {
-    display: flex;
-    flex: 1;
+  /* Band 2: 3 boxless columns */
+  .ep-col {
     min-width: 0;
-    flex-direction: column;
-    align-items: center;
-    gap: calc(6px * var(--component-home-scale));
-    justify-content: end;
-    height: 100%;
   }
 
-  .home-week-card__bar {
+  .ep-col--1 { grid-column: 1 / 5; }
+  .ep-col--2 { grid-column: 5 / 9; }
+  .ep-col--3 { grid-column: 9 / 13; }
+
+  .ep-col__head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .ep-col__more {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ep-ink-3);
+    transition: color 140ms var(--ep-ease-out);
+  }
+
+  .ep-col__more:hover {
+    color: var(--ep-ink-1);
+  }
+
+  .ep-items {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ep-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: clamp(9px, 1.2cqw, 14px);
     width: 100%;
-    border-radius: var(--component-home-chart-bar-radius);
-    background: var(--component-home-chart-bar-bg);
-    min-height: calc(12px * var(--component-home-scale));
+    height: clamp(40px, 6vh, 64px);
+    padding: 0 8px;
+    margin: 0 -8px;
+    border-radius: var(--ep-radius-md);
+    text-align: left;
+    transition: background-color 140ms var(--ep-ease-out);
   }
 
-  .home-week-card__bar.is-today {
-    background: var(--component-home-progress-fill-bg);
+  .ep-items--th .ep-item {
+    height: clamp(42px, 6.2vh, 66px);
   }
 
-  .home-week-card__bar-slot span {
-    color: var(--component-home-chart-label-fg);
-    font-size: calc(8px * var(--component-home-scale));
-    letter-spacing: 0;
-    text-transform: none;
+  .ep-item:hover {
+    background: var(--ep-hover);
   }
 
-  .home-finished-row__tag {
-    color: var(--component-home-tag-fg);
-    font-size: calc(11px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-    flex-shrink: 0;
+  .ep-item:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: -2px;
   }
 
-  .home-side-card {
-    display: flex;
-    flex-direction: column;
-    gap: calc(14px * var(--component-home-scale));
-    min-height: 0;
+  .ep-item :global(.ep-item__cover) {
+    height: clamp(32px, 5vh, 54px);
+    width: auto;
+    aspect-ratio: 2 / 3;
   }
 
-  .home-side-card__title {
-    margin: 0;
-    color: var(--component-home-quiet-fg);
-    font-size: calc(11.5px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .home-side-card__metric strong {
-    display: block;
-    color: var(--component-home-fg);
-    font-size: calc(30px * var(--component-home-scale));
-    font-weight: 300;
-    line-height: 1;
-    letter-spacing: -0.03em;
-  }
-
-  .home-side-card__metric small,
-  .home-side-card__body,
-  .home-side-card__split small {
-    color: var(--component-home-quiet-fg);
-    font-size: calc(11.5px * var(--component-home-scale));
-    line-height: 1.5;
-  }
-
-  .home-side-card__body {
-    margin: 0;
-  }
-
-  .home-side-card__separator {
-    height: 1px;
-    background: var(--component-home-divider-bg);
-  }
-
-  .home-side-card__progress-head,
-  .home-side-card__split {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(12px * var(--component-home-scale));
-  }
-  .home-side-card__split strong,
-  .home-side-card__progress-head span {
-    color: var(--component-home-fg);
-    font-size: calc(16px * var(--component-home-scale));
-    font-weight: 300;
-  }
-
-  .home-side-card__progress-head small {
-    color: var(--component-home-faint-fg);
-    font-size: calc(11px * var(--component-home-scale));
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .home-side-card__progress-track {
-    height: calc(5px * var(--component-home-scale));
-    overflow: hidden;
-    border-radius: var(--component-home-pill-radius);
-    background: var(--component-home-side-progress-track-bg);
-  }
-
-  .home-side-card__progress-fill {
-    height: 100%;
-    border-radius: inherit;
-    background: var(--component-home-progress-fill-bg);
-  }
-
-  .home-source-list,
-  .home-tracking-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: calc(10px * var(--component-home-scale));
-  }
-
-  .home-source-list li,
-  .home-tracking-list li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(10px * var(--component-home-scale));
-    color: var(--component-home-fg);
-    font-size: calc(11px * var(--component-home-scale));
-  }
-
-  .home-source-list__name,
-  .home-tracking-list li span {
+  .ep-item__tx {
     flex: 1;
     min-width: 0;
-    overflow-wrap: anywhere;
   }
 
-  .home-source-list li small,
-  .home-tracking-list li small {
-    flex-shrink: 0;
-    color: var(--component-home-source-meta-fg);
-    font-size: calc(11px * var(--component-home-scale));
+  .ep-item__t {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--ep-ink-1);
   }
 
-  .home-tracking-list .is-synced {
-    color: var(--component-home-tag-fg);
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
+  .ep-item__m {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ep-ink-3);
+    margin-top: 2px;
   }
 
-  /* Nothing to continue yet: one calm line with a way forward instead of empty cards. */
-  .home-empty {
-    display: flex;
-    align-items: center;
-    gap: calc(16px * var(--component-home-scale));
-    padding: calc(18px * var(--component-home-scale)) calc(20px * var(--component-home-scale));
-    border-radius: var(--component-home-card-radius);
-    background: var(--component-home-panel-bg);
-  }
-
-  .home-empty__icon {
-    display: grid;
-    place-items: center;
+  .ep-item__plus {
     flex: none;
-    width: calc(44px * var(--component-home-scale));
-    height: calc(44px * var(--component-home-scale));
-    border-radius: var(--component-home-pill-radius);
-    background: var(--component-home-row-hover-bg);
-    color: var(--component-home-accent-fg);
-    font-size: calc(22px * var(--component-home-scale));
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--ep-accent);
   }
 
-  .home-empty__copy {
-    display: grid;
-    flex: 1;
+  .ep-item__left {
+    flex: none;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--ep-ink-1);
+  }
+
+  .ep-item__left small {
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--ep-ink-3);
+    margin-left: 4px;
+  }
+
+  .ep-item__pct {
+    flex: none;
+    font-size: 12px;
+    color: var(--ep-ink-2);
+  }
+
+  .ep-item__pct.is-danger {
+    color: var(--ep-danger);
+  }
+
+  .ep-item__line {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 4px;
+  }
+
+  .ep-empty-note {
+    font-size: 12.5px;
+    color: var(--ep-ink-3);
+    padding: 12px 0;
+  }
+
+  /* Band 3: Quiet system status row */
+  .ep-sys__col {
     min-width: 0;
-    gap: calc(3px * var(--component-home-scale));
   }
 
-  .home-empty__copy strong {
-    color: var(--component-home-fg);
-    font-size: calc(15px * var(--component-home-scale));
-    font-weight: 700;
-  }
+  .ep-sys__col--1 { grid-column: 1 / 5; }
+  .ep-sys__col--2 { grid-column: 5 / 9; }
+  .ep-sys__col--3 { grid-column: 9 / 13; }
 
-  .home-empty__copy small {
-    color: var(--component-home-muted-fg);
-    font-size: calc(12.5px * var(--component-home-scale));
-    line-height: 1.45;
-  }
-
-  .home-empty__arrow {
-    font-size: calc(16px * var(--component-home-scale));
-  }
-
-  .home-empty-line {
-    margin: 0;
-    padding: calc(12px * var(--component-home-scale)) calc(4px * var(--component-home-scale));
-    color: var(--component-home-subtle-fg);
-    font-size: calc(13px * var(--component-home-scale));
-  }
-
-  .home-side-card__blank {
-    min-height: calc(88px * var(--component-home-scale));
-  }
-
-  .home-side-card__head {
+  .ep-sys__v {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(12px * var(--component-home-scale));
-  }
-
-  .home-side-card__head .home-link-btn {
-    min-height: 0;
-    padding: 0;
-  }
-
-  .home-side-card__cta {
-    display: grid;
-    justify-items: start;
-    gap: calc(12px * var(--component-home-scale));
-  }
-
-  .home-side-card__cta p {
-    margin: 0;
-    color: var(--component-home-tracking-muted-fg);
-    font-size: calc(12.5px * var(--component-home-scale));
-    line-height: 1.45;
-  }
-
-  .home-resume-btn .material-symbols-outlined {
-    font-size: calc(15px * var(--component-home-scale));
-    font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20;
-    line-height: 1;
-  }
-
-  .home-history-view {
-    display: flex;
-    min-height: 100%;
-    flex-direction: column;
-    padding: calc(24px * var(--component-home-scale)) calc(28px * var(--component-home-scale));
-    gap: calc(20px * var(--component-home-scale));
-  }
-
-  .home-history-view__content {
-    min-height: 0;
-    border-radius: var(--component-home-control-radius);
-    border: 0;
-    background: transparent;
-    overflow: hidden;
-  }
-
-  .home-history-back {
-    display: inline-flex;
     align-items: center;
     gap: 8px;
-    border: 1px solid var(--component-home-history-border);
-    border-radius: var(--component-home-pill-radius);
-    background: var(--component-home-history-control-bg);
-    color: var(--component-home-history-fg);
-    font-size: calc(11px * var(--component-home-scale));
-    letter-spacing: 0;
-    text-transform: none;
-    padding: calc(10px * var(--component-home-scale)) calc(16px * var(--component-home-scale));
-    cursor: pointer;
+    margin-top: 6px;
+    font-weight: 500;
+    color: var(--ep-ink-1);
+    white-space: nowrap;
   }
 
-  .home-history-back:hover {
-    color: var(--component-home-fg);
+  .ep-sys__m {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    margin-top: 3px;
+    padding-left: 14px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ep-ink-3);
   }
 
-  @media (max-width: 1440px) {
-    .home-main-grid {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .ep-sys__m .ep-link {
+    font-size: 12px;
+  }
+
+  /* Compact proportions on smaller desktop windows (e.g. 800x600 = ~742x558 canvas) */
+  @media (max-width: 960px), (max-height: 680px) {
+    .ep-cont__cover-btn :global(.ep-cont__cover) {
+      height: clamp(118px, 21vh, 148px);
     }
 
-    .home-side-stack {
+    .ep-head__acts {
+      padding-bottom: 3px;
+    }
+
+    .ep-calfoot {
+      margin-top: 6px;
+      font-size: 10px;
+    }
+
+    .ep-item__t {
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .ep-item__m {
+      font-size: 11px;
+      line-height: 14px;
+    }
+
+    .ep-item__plus,
+    .ep-item__left {
+      font-size: 12.5px;
+      line-height: 16px;
+    }
+
+    .ep-item__left small,
+    .ep-item__pct {
+      font-size: 11px;
+    }
+
+    .ep-item__tx {
+      padding-bottom: 3px;
+    }
+
+    .ep-item__line {
+      bottom: 1px;
+    }
+
+    .ep-sys__v {
+      margin-top: 4px;
+      font-size: 12px;
+    }
+
+    .ep-sys__m {
+      font-size: 11px;
+    }
+  }
+
+  /* Only stack bands on ultra-narrow viewports below 640px canvas width */
+  @container canvas (width < 640px) {
+    .ep-head {
+      flex-wrap: wrap;
+      row-gap: 8px;
+    }
+
+    .ep-head__acts {
+      margin-left: 0;
+      padding-bottom: 0;
+    }
+
+    .ep-band {
+      row-gap: 18px;
+    }
+
+    .ep-cont,
+    .ep-habit {
       grid-column: 1 / -1;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 1180px) {
-    .home-continue-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .home-quick-actions {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .ep-cols {
+      row-gap: 18px;
     }
 
-    .home-main-grid,
-    .home-side-stack {
-      grid-template-columns: 1fr;
+    .ep-col--1,
+    .ep-col--2,
+    .ep-col--3,
+    .ep-sys__col--1,
+    .ep-sys__col--2,
+    .ep-sys__col--3 {
+      grid-column: 1 / -1;
     }
-  }
-
-  @media (max-width: 520px) {
-    .home-continue-grid,
-    .home-quick-actions {
-      grid-template-columns: 1fr;
-      justify-items: stretch;
-    }
-
-    .home-continue-card,
-    .home-quick-action {
-      width: 100%;
-    }
-
-    .home-resume-btn {
-      width: auto;
-      min-width: calc(220px * var(--component-home-scale));
-      align-self: flex-start;
-    }
-  }
-
-  @media (max-width: 460px) {
-    .home-continue-card {
-      flex-direction: column;
-    }
-
-    .home-continue-card__cover {
-      width: min(44%, calc(132px * var(--component-home-scale)));
-      min-width: min(44%, calc(132px * var(--component-home-scale)));
-    }
-
-    .home-resume-btn {
-      width: 100%;
-      min-width: 0;
-      align-self: stretch;
-    }
-  }
-
-  .home-status-dot {
-    width: calc(6px * var(--component-home-scale));
-    height: calc(6px * var(--component-home-scale));
-    border-radius: var(--component-home-pill-radius);
-    flex-shrink: 0;
-  }
-
-  .home-status-dot.is-online {
-    background: var(--component-home-status-online-bg);
-  }
-
-  .home-status-dot.is-slow {
-    background: var(--component-home-status-slow-bg);
-  }
-
-  .home-status-dot.is-offline {
-    background: var(--component-home-status-offline-bg);
-  }
-
-  .home-status-dot.is-neutral {
-    background: var(--component-home-status-neutral-bg);
   }
 </style>

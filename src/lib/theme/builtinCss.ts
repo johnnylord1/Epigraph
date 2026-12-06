@@ -1,6 +1,7 @@
 import {
   BUILTIN_THEMES,
   BUILTIN_THEME_CONTRACTS,
+  EP_THEME_TOKEN_KEYS,
   HUD_THEME_TOKEN_KEYS,
   THEME_MOTION_PROPERTY_KEYS,
   THEME_MOTION_VARS,
@@ -16,6 +17,7 @@ export function renderBuiltinThemesCss(): string {
     const declarations = [
       ...THEME_TOKEN_KEYS.map((key) => `  --${key}: ${contract.tokens[key]};`),
       ...HUD_THEME_TOKEN_KEYS.map((key) => `  --${key}: ${contract.hud[key]};`),
+      ...EP_THEME_TOKEN_KEYS.map((key) => `  --${key}: ${contract.ep[key]};`),
       ...THEME_MOTION_PROPERTY_KEYS.map(
         (key) => `  ${key}: ${THEME_MOTION_VARS[contract.motion][key]};`,
       ),

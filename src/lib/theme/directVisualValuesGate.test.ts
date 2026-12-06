@@ -27,7 +27,7 @@ const ALLOWLIST: Record<string, AllowlistEntry> = {
   "src/lib/library/shareImage.ts": { count: 13, status: "Active exception", reason: "Canvas-rendered share collage PNG asset." },
   "src/lib/splashBackground.ts": { count: 11, status: "Active exception", reason: "Canvas-rendered splash asset." },
   "src/lib/syncdQr.ts": { count: 2, status: "Active exception", reason: "Runtime-generated QR SVG asset." },
-  "src/lib/theme/contract.ts": { count: 297, status: "Active exception", reason: "Exact builtin authoring contracts, semantic state palettes, and registry swatches." },
+  "src/lib/theme/contract.ts": { count: 607, status: "Active exception", reason: "Exact builtin authoring contracts, semantic state palettes, --ep-* oklch layer, and registry swatches." },
 };
 
 const MIGRATED_TOKEN_CONSUMERS: Record<string, string> = {

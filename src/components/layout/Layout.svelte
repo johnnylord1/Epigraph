@@ -1,11 +1,23 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { _ } from "../../lib/i18n/runtime";
-  import { hadPersistedStoreAtStartup, store } from "../../store/state.svelte";
+  import {
+    hadPersistedStoreAtStartup,
+    openSearchBrowseFeatured,
+    openSearchSources,
+    setNavPage,
+    setSettingsOpen,
+    store,
+    updateSettings,
+  } from "../../store/state.svelte";
   import type { EpigraphRestorePlan } from "../../lib/backup/epigraphRestorePlanner";
   import type { BackupLaunchIntent } from "../../lib/backup/backupRollout";
   import Sidebar from "./Sidebar.svelte";
+  import ShellTitleBar from "./ShellTitleBar.svelte";
+  import ActivityPopover from "./ActivityPopover.svelte";
+  import SkyField from "../ui/SkyField.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
+  import { isEditableKeyboardTarget } from "../../lib/keybinds";
   import { peekPersistedBookEntry } from "../../lib/books/libraryState";
   import type { NavPage } from "../../store/state.svelte";
   import { FIRST_RUN_COMPLETED_EVENT, FIRST_RUN_REOPENED_EVENT, readFirstRunPathChosen, readFirstRunPending as readFirstRunMarker, readFirstRunReopenedByUser, writeCompletedFirstRunMarker } from "../../lib/firstRun";
@@ -174,6 +186,82 @@
   const navPage = $derived(store.navPage);
   const readerActive = $derived(!!store.activeChapter || !!store.activeBookReaderId || !!store.activeNovelReader);
 
+  // Responsive sidebar rail: remembers explicit user choice; defaults collapsed below 1180px.
+  let viewportNarrow = $state(typeof window !== "undefined" ? window.innerWidth < 1180 : false);
+  let manualRailChoice = $state<boolean | null>(null);
+  const sidebarRail = $derived(
+    manualRailChoice !== null
+      ? manualRailChoice
+      : store.settings.compactSidebar || viewportNarrow,
+  );
+
+  function toggleSidebarRail() {
+    const next = !sidebarRail;
+    manualRailChoice = next;
+    updateSettings({ compactSidebar: next });
+  }
+
+  // Lightweight navigation history for TitleBar Back / Forward controls.
+  let navHistory = $state<NavPage[]>([untrack(() => store.navPage)]);
+  let navHistoryIndex = $state(0);
+  let navigatingFromHistory = false;
+
+  $effect(() => {
+    const page = navPage;
+    if (navigatingFromHistory) {
+      navigatingFromHistory = false;
+      return;
+    }
+    if (navHistory[navHistoryIndex] === page) return;
+    navHistory = [...navHistory.slice(0, navHistoryIndex + 1), page].slice(-24);
+    navHistoryIndex = navHistory.length - 1;
+  });
+
+  const hasDetailLayer = $derived(
+    navPage !== "settings"
+      && navPage !== "downloads"
+      && !readerActive
+      && (Boolean(store.activeManga) || Boolean(store.activeNovelDetail) || hasActiveBook),
+  );
+  const canGoBack = $derived(hasDetailLayer || navHistoryIndex > 0);
+  const canGoForward = $derived(!hasDetailLayer && navHistoryIndex < navHistory.length - 1);
+  const detailBreadcrumb = $derived.by(() => {
+    if (!hasDetailLayer) return "";
+    if (navPage === "home") return $_("shell.navigation.home");
+    if (navPage === "library") return $_("shell.navigation.library");
+    if (navPage === "search") return $_("shell.navigation.browse");
+    if (navPage === "downloads") return $_("shell.navigation.downloads");
+    return "";
+  });
+
+  function handleNavBack() {
+    if (hasDetailLayer) {
+      store.activeManga = null;
+      store.activeNovelDetail = null;
+      store.activeBookId = null;
+      return;
+    }
+    if (navHistoryIndex <= 0) return;
+    navHistoryIndex -= 1;
+    navigatingFromHistory = true;
+    setNavPage(navHistory[navHistoryIndex]);
+  }
+
+  function handleNavForward() {
+    if (navHistoryIndex >= navHistory.length - 1) return;
+    navHistoryIndex += 1;
+    navigatingFromHistory = true;
+    setNavPage(navHistory[navHistoryIndex]);
+  }
+
+  let activitySeenBeforeOpen = $state(0);
+  let activityAnchorRight = $state(152);
+
+  function handleBellOpen(seenBeforeAt: number, anchorRight: number) {
+    activitySeenBeforeOpen = seenBeforeAt;
+    activityAnchorRight = anchorRight;
+  }
+
   type PageKey = NavPage;
   type DetailKey = "book" | "novel" | "series";
   type PageModule = { default: any };
@@ -270,22 +358,6 @@
   });
   let detailError = $state<string | null>(null);
   let detailLoadRequestId = 0;
-  let ActivityOverlayComponent = $state<any>(null);
-  let activityOverlayPromise: Promise<any> | null = null;
-  let activityOverlayError = $state<string | null>(null);
-
-  function ensureActivityOverlay() {
-    activityOverlayError = null;
-    activityOverlayPromise ??= import("./ActivityOverlay.svelte")
-      .then((module) => module.default)
-      .catch((error) => {
-        activityOverlayPromise = null;
-        activityOverlayError = error instanceof Error ? error.message : String(error);
-        console.error("Failed to load the activity overlay:", error);
-        return null;
-      });
-    return activityOverlayPromise;
-  }
 
   function getCachedComponent<Key extends string>(
     cache: Map<Key, Promise<any>>,
@@ -374,14 +446,6 @@
   }
 
   $effect(() => {
-    if (store.activityPanelOpen && !ActivityOverlayComponent && !activityOverlayError) {
-      void ensureActivityOverlay().then((component) => {
-        ActivityOverlayComponent = component;
-      });
-    }
-  });
-
-  $effect(() => {
     const nextPage = navPage;
     void loadPage(nextPage);
   });
@@ -430,6 +494,44 @@
   });
 
   onMount(() => {
+    const onResize = () => {
+      viewportNarrow = window.innerWidth < 1180;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (readerActive || isEditableKeyboardTarget(event.target)) return;
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && !event.altKey && !event.shiftKey) {
+        const key = event.key.toLowerCase();
+        if (key === "b") {
+          event.preventDefault();
+          toggleSidebarRail();
+          return;
+        }
+        if (key === ",") {
+          event.preventDefault();
+          setSettingsOpen(true);
+          return;
+        }
+        if (key === "1") { event.preventDefault(); setNavPage("home"); return; }
+        if (key === "2") { event.preventDefault(); setNavPage("library"); return; }
+        if (key === "3") { event.preventDefault(); openSearchBrowseFeatured(); return; }
+        if (key === "4") { event.preventDefault(); openSearchSources("browse"); return; }
+        if (key === "5") { event.preventDefault(); setNavPage("downloads"); return; }
+      }
+      if (event.altKey && !mod && !event.shiftKey) {
+        if (event.key === "ArrowLeft" && canGoBack) {
+          event.preventDefault();
+          handleNavBack();
+          return;
+        }
+        if (event.key === "ArrowRight" && canGoForward) {
+          event.preventDefault();
+          handleNavForward();
+        }
+      }
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("keydown", onKeyDown);
     const syncFirstRunPending = () => {
       firstRunLaunchCheck = false;
       firstRunPending = readFirstRunPending();
@@ -460,6 +562,8 @@
       }
     }, 2500);
     return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", onKeyDown);
       window.clearTimeout(preloadTimer);
       window.removeEventListener(FIRST_RUN_COMPLETED_EVENT, syncFirstRunPending);
       window.removeEventListener(FIRST_RUN_REOPENED_EVENT, syncFirstRunPending);
@@ -514,9 +618,30 @@
     {@render detailSurface()}
   </div>
 {:else}
-<div class="root epigraph-app-shell" use:arriveAfterFirstRun>
-  <Sidebar />
-  <div class="main" class:main--settings={navPage === "settings"} bind:this={mainElement}>
+<div
+  class="root epigraph-app-shell ep-shell"
+  class:is-rail={sidebarRail}
+  class:is-full={hasDetailLayer}
+  use:arriveAfterFirstRun
+>
+  {#if !hasDetailLayer}
+    <SkyField count={70} seed={21} />
+  {/if}
+  <ShellTitleBar
+    rail={sidebarRail}
+    fullScreen={hasDetailLayer}
+    breadcrumb={detailBreadcrumb}
+    {canGoBack}
+    {canGoForward}
+    onToggleRail={toggleSidebarRail}
+    onBack={handleNavBack}
+    onForward={handleNavForward}
+    onBellOpen={handleBellOpen}
+  />
+  {#if !hasDetailLayer}
+    <Sidebar rail={sidebarRail} />
+  {/if}
+  <div class="main ep-canvas" class:main--settings={navPage === "settings"} bind:this={mainElement}>
     {#each KEEP_ALIVE_PAGES as key (key)}
       {#if keptPages[key]}
         {@const KeptPage = keptPages[key]}
@@ -607,37 +732,14 @@
     {/if}
 
     {@render detailSurface()}
-
-    {#if store.activityPanelOpen && !readerActive}
-      {#if ActivityOverlayComponent}
-        {@const ActivityOverlayView = ActivityOverlayComponent}
-        <ActivityOverlayView />
-      {:else if activityOverlayError}
-        <div class="activity-overlay-pending">
-          <NocturneState
-            layout="center"
-            tone="danger"
-            icon="warning"
-            eyebrow={$_("shell.pageState.status")}
-            title={$_("shell.pageState.failedTitle")}
-            body={$_("shell.pageState.failedBody")}
-            actions={[{
-              label: $_("shell.pageState.retry"),
-              kind: "primary",
-              icon: "retry",
-              onClick: () => void ensureActivityOverlay().then((component) => {
-                if (component) ActivityOverlayComponent = component;
-              }),
-            }]}
-          />
-        </div>
-      {:else}
-        <div class="activity-overlay-pending" aria-busy="true" aria-live="polite">
-          <NocturneState layout="center" tone="info" icon="info" eyebrow={$_("ui_recentActivity")} title={$_("ui_loading")} />
-        </div>
-      {/if}
-    {/if}
   </div>
+
+  {#if store.activityPanelOpen && !readerActive}
+    <ActivityPopover
+      seenBeforeAt={activitySeenBeforeOpen}
+      anchorRight={activityAnchorRight}
+    />
+  {/if}
 </div>
 {/if}
 
@@ -650,36 +752,56 @@
   .root {
     position: relative;
     height: 100%;
-    background: var(--component-app-bg);
+    display: grid;
+    grid-template-columns: var(--ep-side-w) minmax(0, 1fr);
+    grid-template-rows: var(--ep-tb-h) minmax(0, 1fr);
+    background: var(--ep-bg-base);
     overflow: hidden;
   }
 
-  .activity-overlay-pending {
-    position: absolute;
-    inset: 0;
-    z-index: var(--component-activity-overlay-z-index);
-    display: grid;
-    place-items: center;
-    background: var(--component-activity-overlay-bg);
-    backdrop-filter: var(--component-activity-overlay-blur);
+  .root.is-rail {
+    grid-template-columns: var(--ep-rail-w) minmax(0, 1fr);
+  }
+
+  .root.is-full {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .main {
+    grid-column: 2;
+    grid-row: 2;
+    container: canvas / inline-size;
     position: relative;
     display: flex;
     flex-direction: column;
-    height: 100%;
+    height: auto;
     min-width: 0;
     min-height: 0;
-    margin-left: var(--component-layout-main-sidebar-offset);
-    overflow-x: hidden;
-    overflow-y: auto;
-    background: var(--component-app-bg);
+    margin: 0 var(--ep-canvas-gap) var(--ep-canvas-gap) 0;
+    border-radius: var(--ep-radius-sheet);
+    overflow: hidden;
+    background: var(--ep-canvas-glow), var(--ep-bg-canvas);
+    box-shadow: var(--ep-canvas-rim);
     overscroll-behavior: contain;
+    z-index: var(--ep-z-canvas);
+  }
+
+  .root.is-full .main {
+    grid-column: 1;
+    grid-row: 2;
+    margin: 0;
+    border-radius: var(--component-layout-main-radius, 0);
+    background: var(--ep-bg-base);
+  }
+
+  /* Legacy pages not yet migrated in Phase 4 still render their own inline window controls and bell;
+     ShellTitleBar owns them persistently across the window so nothing duplicates during transition. */
+  .main :global(.window-controls-inline),
+  .main :global(.n-topbar .activity-btn) {
+    display: none;
   }
 
   .main--settings {
-    background: var(--component-app-bg);
     isolation: isolate;
   }
 

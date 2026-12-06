@@ -215,8 +215,8 @@ describe("exhaustive component theme inventory", () => {
   test("classifies every definition without inferring dead tokens", () => {
     expect(inventory.entries).toHaveLength(2614);
     expect(scoped).toHaveLength(2614);
-    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(2580);
-    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(34);
+    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(2510);
+    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(104);
     expect(inventory.entries.every(({ status }) => ["Active", "Legacy"].includes(status))).toBe(true);
     expect(inventory.entries.some(({ status }) => (status as string) === "Dead")).toBe(false);
   });
@@ -241,11 +241,17 @@ describe("exhaustive component theme inventory", () => {
     const unconsumed = legacy.filter(({ consumption }) => consumption === "none");
     const dynamic = scoped.filter(({ consumption }) => consumption === "dynamic");
 
-    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2563);
+    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2493);
     expect(active.filter(({ consumption }) => consumption === "dynamic")).toHaveLength(1);
     expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(16);
     expect(legacyOnly).toHaveLength(0);
-    expect(unconsumed.map(({ token }) => token).sort()).toEqual([
+    // Home (69) and layout-main-sidebar-offset (1) migrated to --ep-* in Phase 2 and await Phase 5 cleanup.
+    const nonMigratedUnconsumed = unconsumed
+      .map(({ token }) => token)
+      .filter((token) => !token.startsWith("--component-home-") && token !== "--component-layout-main-sidebar-offset")
+      .sort();
+    expect(unconsumed).toHaveLength(104);
+    expect(nonMigratedUnconsumed).toEqual([
       "--component-settings-overlay-blur",
       "--component-toast-accent-inset",
       "--component-toast-accent-width",
