@@ -198,7 +198,7 @@ function frame(o) {
     <div class="brand"${o.full ? ' style="width:auto"' : ""}>${appIcon(22)}${o.full ? "" : "Epigraph"}</div>
     <div class="navbtns">${o.full ? "" : `<span class="ib tog" title="${o.rail ? "Expand" : "Collapse"} sidebar (Ctrl B)">${ico("sidebar")}</span>`}<span class="ib ${o.back ? "" : "dim"}"${typeof o.back === "string" ? ` data-go="${o.back}"` : ""} title="Back (Alt ←)">${ico("back")}</span>${o.full ? "" : `<span class="ib dim">${ico("fwd")}</span>`}</div>
     ${o.crumb ? `<div class="crumb">${o.crumb}</div>` : ""}
-    <div class="tbr">${o.tbr || ""}${o.update ? `<span class="upd">${ico("sparkle")}Restart to update</span>` : ""}${o.full ? "" : syncInd(o.sync)}<span class="ib ${o.bell === "on" ? "on" : ""}">${ico("bell")}<i class="pip"${o.pip ? ` style="background:${o.pip}"` : ""}></i></span></div>
+    <div class="tbr">${o.tbr || ""}${o.update ? `<span class="upd">${ico("sparkle")}Restart to update</span>` : ""}${o.full ? "" : syncInd(o.sync)}<span class="ib ${o.bell === "on" ? "on" : ""}" data-bell role="button" aria-haspopup="dialog" aria-expanded="false" title="Activity">${ico("bell")}<i class="pip"${o.pip ? ` style="background:${o.pip}"` : ""}></i></span></div>
     ${o.notice ? notice(o.notice) : ""}
     <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
   </div>
@@ -221,6 +221,7 @@ function frame(o) {
     new ResizeObserver(place).observe(cv); cv.querySelector(".scroll").addEventListener("scroll", place, { passive: true }); place();
   }
   if (o.active === "settings") wireSettings();
+  wireActivity();
   themePreview();
 }
 
@@ -1845,6 +1846,122 @@ function wireRefresh(open) {
     else if (e.key.toLowerCase() === "r" && e.ctrlKey) { e.preventDefault(); if (!app.querySelector("[data-rdlg]") && !rw.querySelector(".rrun")) show(); }
   });
   if (open === "dialog") show(); else if (open === "run") run(96);
+}
+
+// ---------- Activity (the bell) ----------
+// The bell opens Activity: a titled layer anchored under it, sized to its content, over whatever screen is open.
+// Mirrors the app's RecentActivity: tabs All · Updates · History · System; per-tab Clear with a second-click confirm;
+// sources that failed an update grouped with their ways out; reading sessions by day with Resume; system events.
+// Opening marks everything read (the pip goes). Esc or a click outside closes it.
+// READER_OPEN "activity" opens it on load; "activity:updates" / ":history" / ":system" pick the tab.
+const ACT = {
+  upd: [[B.kingdom, 28, "12 min ago"], [B.night, 2, "1 h ago"], [B.ash, 1, "3 h ago"]],
+  issue: { n: 3, src: "Asura Scans", why: "Cloudflare asked for a browser check", works: "Veil of Lanterns, Ember Protocol, Lamplight Saints" },
+  hist: [[B.lantern, "Chapters 86–88", "Today", "40 min ago", 3], [B.night, "Chapter 41", "Today", "2 h ago"],
+    [B.salt, "Chapter 12", "Yesterday", "Yesterday, 22:10"], [B.heron, "Part Two, 4", "Yesterday", "Yesterday, 08:35", 2],
+    [B.coral, "Chapters 17–19", "Monday", "Monday, 21:40", 3]],
+  sys: [["phone", "", "Synced with Pixel 8", "14 progress changes", "20 min ago"], ["downloads", "", "Downloads finished", "Kingdom of Small Hours · 5 chapters", "1 h ago"],
+    ["puzzle", "", "2 extensions can update", "Asura Scans, Comick", "Yesterday"], ["check", "mint", "Background sync is on", "Library checks run every 12 hours", "Monday"]],
+};
+const ACT_TABS = [["all", "All"], ["updates", "Updates"], ["history", "History"], ["system", "System"]];
+const actCount = (t) => t === "updates" ? ACT.upd.length + (ACT.issue ? 1 : 0) : t === "history" ? ACT.hist.length : t === "system" ? ACT.sys.length : actCount("updates") + actCount("history") + actCount("system");
+const actX = (k, i) => `<span class="ib sm ax" data-adis="${k}:${i}" title="Dismiss">${ico("x")}</span>`;
+function actUpdates(hov) {
+  const iss = ACT.issue ? `<div class="ev bad" data-arow="issue"><span class="ic">${ico("alert")}</span><div>
+    <div class="t">${ACT.issue.n} titles could not update from ${ACT.issue.src}.</div><div class="m">${ACT.issue.why} · ${ACT.issue.works}</div>
+    <div class="acts"><span class="link acc">Start FlareSolverr</span><span class="link" data-aretry>Retry source</span><span class="link">Open source</span></div></div>${actX("issue", 0)}</div>` : "";
+  const ups = ACT.upd.map(([b, n, t], i) => `<div class="ev${hov && i === 0 ? " hov" : ""}" data-arow>${cover(b)}<div><div class="t">${b[0]} <span class="new">+${n}</span></div><div class="m">New chapter${n > 1 ? "s" : ""} · ${t}</div></div>${actX("upd", i)}</div>`).join("");
+  return iss || ups ? iss + ups : `<p class="aempty">No new chapter updates.</p>`;
+}
+function actHistory(byDay, n = 99) {
+  if (!ACT.hist.length) return `<p class="aempty">No reading history yet.<span>Chapters you read will appear here.</span></p>`;
+  let day = "";
+  return ACT.hist.slice(0, n).map(([b, ch, d, t, c], i) => `${byDay && d !== day ? `<div class="day">${(day = d)}</div>` : ""}<div class="ev hs" data-arow>${cover(b, "", c ? `<span class="cnt">${c}</span>` : "")}<div><div class="t">${b[0]}</div><div class="m">${ch} · ${byDay ? t.replace(/^(Yesterday|Monday), /, "") : t}</div></div><span class="link acc rs">${ico("play")}Resume</span></div>`).join("");
+}
+function actSystem() {
+  if (!ACT.sys.length) return `<p class="aempty">No system events.</p>`;
+  return ACT.sys.map(([ic, c, t, m, w], i) => `<div class="ev" data-arow><span class="ic"${c ? ` style="color:var(--${c})"` : ""}>${ico(ic)}</span><div><div class="t">${t}</div><div class="m">${m} · ${w}</div></div>${actX("sys", i)}</div>`).join("");
+}
+function actList(tab, hov) {
+  if (tab === "updates") return actUpdates(hov);
+  if (tab === "history") return actHistory(true);
+  if (tab === "system") return actSystem();
+  const sec = (l, k, html) => `<div class="asec">${l}<em>${actCount(k)}</em></div>${html}`;
+  return sec("Updates", "updates", actUpdates(hov)) + sec("History", "history", actHistory(false, 3)) + sec("System", "system", actSystem());
+}
+const actTabs = (tab) => ACT_TABS.map(([k, l]) => `<span class="${k === tab ? "on" : ""}" data-atab="${k}" role="tab" aria-selected="${k === tab}">${l}${actCount(k) ? `<b>${actCount(k)}</b>` : ""}</span>`).join("");
+const actHasItems = (tab) => actCount(tab) > 0;
+// actPanel(tab, cls): the whole layer. The board in menus-toasts.html shows it in place; the bell floats it (cls "act").
+function actPanel(tab = "all", cls = "", hov = false) {
+  return `<div class="layer titled actp ${cls}" role="dialog" aria-label="Activity" data-tab="${tab}">
+    <div class="wh"><b>Activity</b><span class="r${actHasItems(tab) ? "" : " off"}" data-aclr>Clear</span></div>
+    <div class="atabs" role="tablist" aria-label="Notification filters">${actTabs(tab)}</div>
+    <div class="alist"><div class="ai">${actList(tab, hov)}</div></div>
+    <div class="afoot">Your latest reads and updates. Older notifications clear themselves.</div>
+  </div>`;
+}
+const actMore = (l) => requestAnimationFrame(() => l.classList.toggle("more", l.clientHeight > 0 && l.scrollTop + l.clientHeight < l.scrollHeight - 2));
+// one set of handlers for every panel on the page; each repaints from ACT
+function wireActivityPanels() {
+  if (window.__actWired) return; window.__actWired = true;
+  document.querySelectorAll(".actp .alist").forEach(actMore);
+  document.addEventListener("scroll", (e) => { if (e.target.classList?.contains("alist")) actMore(e.target); }, true);
+  const paint = (p, dir = 0) => {
+    const tab = p.dataset.tab, l = p.querySelector(".alist");
+    p.querySelector(".atabs").innerHTML = actTabs(tab);
+    const c = p.querySelector("[data-aclr]"); c.textContent = "Clear"; c.classList.remove("bad"); c.classList.toggle("off", !actHasItems(tab));
+    l.innerHTML = `<div class="ai${dir ? (dir > 0 ? " fwd" : " bwd") : ""}">${actList(tab)}</div>`; actMore(l);
+  };
+  const all = () => document.querySelectorAll(".actp").forEach((p) => paint(p));
+  document.addEventListener("click", (e) => {
+    const p = e.target.closest(".actp"); if (!p) return;
+    const tb = e.target.closest("[data-atab]");
+    if (tb && tb.dataset.atab !== p.dataset.tab) {
+      const ks = ACT_TABS.map((x) => x[0]), dir = ks.indexOf(tb.dataset.atab) > ks.indexOf(p.dataset.tab) ? 1 : -1;
+      p.dataset.tab = tb.dataset.atab; paint(p, dir); return;
+    }
+    const d = e.target.closest("[data-adis]");
+    if (d) {
+      const [k, i] = d.dataset.adis.split(":"), row = d.closest(".ev");
+      row.style.height = row.offsetHeight + "px"; row.offsetHeight; row.classList.add("gone");
+      setTimeout(() => { if (k === "issue") ACT.issue = null; else ACT[k].splice(+i, 1); all(); }, 200);
+      return;
+    }
+    if (e.target.closest("[data-aretry]")) {
+      const row = e.target.closest(".ev"); row.querySelector(".acts").innerHTML = `<span class="retry"><span class="spin"></span>Retrying ${ACT.issue.src}…</span>`;
+      setTimeout(() => { ACT.issue = null; ACT.upd.unshift([B.veil, 4, "just now"]); all(); }, 1600);
+      return;
+    }
+    const c = e.target.closest("[data-aclr]:not(.off)");
+    if (c) {
+      if (!c.classList.contains("bad")) { c.textContent = "Click again to confirm"; c.classList.add("bad"); clearTimeout(c._t); c._t = setTimeout(() => { c.textContent = "Clear"; c.classList.remove("bad"); }, 3000); return; }
+      const t = p.dataset.tab;
+      if (t === "all" || t === "updates") { ACT.upd = []; ACT.issue = null; }
+      if (t === "all" || t === "history") ACT.hist = [];
+      if (t === "all" || t === "system") ACT.sys = [];
+      all();
+    }
+  });
+}
+// wireActivity(): the bell toggles the floating panel
+function wireActivity() {
+  const app = document.querySelector(".app"), bell = app && app.querySelector("[data-bell]"); if (!bell) return;
+  wireActivityPanels();
+  const close = () => { const p = app.querySelector(".actp.act"); if (!p) return; bell.classList.remove("on"); p.classList.add("bye"); setTimeout(() => p.remove(), 140); };
+  const open = (tab = "all") => {
+    if (app.querySelector(".actp.act:not(.bye)")) return;
+    app.insertAdjacentHTML("beforeend", actPanel(tab, "act"));
+    const p = app.querySelector(".actp.act:not(.bye)"), a = app.getBoundingClientRect(), r = bell.getBoundingClientRect();
+    p.style.right = Math.max(8, a.right - r.right - 6) + "px"; actMore(p.querySelector(".alist"));
+    bell.classList.add("on"); bell.querySelector(".pip")?.remove(); bell.setAttribute("aria-expanded", "true");
+  };
+  bell.addEventListener("click", () => app.querySelector(".actp.act:not(.bye)") ? close() : open());
+  // "3 couldn't be checked" after a library refresh opens Activity on Updates
+  app.addEventListener("click", (e) => { if (e.target.closest(".rdone .link")) { e.stopPropagation(); close(); setTimeout(() => open("updates"), 0); } });
+  document.addEventListener("mousedown", (e) => { if (!e.target.closest(".actp.act, [data-bell]")) close(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  const o = String(window.READER_OPEN || "");
+  if (o.startsWith("activity")) open(o.split(":")[1] || "all");
 }
 
 // ---------- theme preview ----------

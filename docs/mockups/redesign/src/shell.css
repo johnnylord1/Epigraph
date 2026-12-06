@@ -2094,3 +2094,65 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .refresh.quiet .noask-note { display: block; }
 .refresh .btn.primary.off { opacity: 0.4; }
 .rscrim { animation: fade-in 0.2s both; }
+
+/* Activity: the bell's panel. A titled layer under the bell, sized to its content (the list scrolls past ~620px).
+   Quiet text tabs with counts, one Clear that asks for a second click, rows without frames. */
+.actp { width: 392px; display: flex; flex-direction: column; padding: 18px 8px 8px; }
+.actp .wh { padding: 0 10px; margin-bottom: 12px; }
+.actp .wh .r { transition: color .16s; }
+.actp .wh .r:hover { color: var(--ink-1); }
+.actp .wh .r.off { opacity: 0; pointer-events: none; }
+.actp .wh .r.bad { color: var(--rose); }
+.atabs { display: flex; gap: 18px; padding: 0 10px; margin-bottom: 6px; font-size: 13px; box-shadow: inset 0 -1px oklch(1 0 0 / 0.06); }
+.atabs span { position: relative; padding-bottom: 9px; color: var(--ink-3); font-weight: 500; cursor: default; transition: color .16s; }
+.atabs span:hover { color: var(--ink-1); }
+.atabs span b { font-weight: 500; font-size: 11.5px; margin-left: 5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.atabs span.on { color: var(--ink-1); }
+.atabs span.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); animation: at-in .18s ease-out; }
+@keyframes at-in { from { transform: scaleX(0.4); opacity: 0; } }
+.alist { overflow: auto; min-height: 0; flex: 1; padding-top: 2px; scrollbar-width: thin; }
+/* more below: the list's last 28px fade, so a cut row reads as more, not as broken */
+.alist.more { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.alist > .ai.fwd { animation: al-in .18s cubic-bezier(.2,.8,.2,1); --dx: 10px; }
+.alist > .ai.bwd { animation: al-in .18s cubic-bezier(.2,.8,.2,1); --dx: -10px; }
+@keyframes al-in { from { opacity: 0; transform: translateX(var(--dx)); } }
+.asec { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 500; color: var(--ink-3); padding: 12px 10px 3px; }
+.asec em { font-style: normal; font-size: 11.5px; opacity: .8; }
+.actp .day { font-size: 12px; color: var(--ink-3); font-weight: 500; padding: 12px 10px 3px; }
+.aempty { margin: 0; font-size: 13px; color: var(--ink-3); padding: 6px 10px 8px; line-height: 19px; }
+.aempty span { display: block; }
+.afoot { font-size: 11.5px; line-height: 16px; color: var(--ink-3); padding: 10px 10px 4px; opacity: .85; text-wrap: balance; }
+/* rows: cover or glyph, the title with what is new in accent, the when in ink 3; Dismiss or Resume on hover */
+.ev { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; cursor: default; overflow: hidden; transition: height .2s cubic-bezier(.2,.8,.2,1), padding .2s, opacity .16s; }
+.ev:hover, .ev.hov { background: var(--hover); }
+.ev.gone { height: 0 !important; padding-top: 0; padding-bottom: 0; opacity: 0; }
+.ev .cover { width: 28px; height: 42px; border-radius: 3px; }
+.ev .cover .cnt { position: absolute; right: -3px; bottom: -3px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; font-size: 10px; font-weight: 600; line-height: 15px; text-align: center; color: var(--ink-1); background: var(--base); box-shadow: 0 0 0 1px oklch(1 0 0 / 0.12); }
+.ev .ic { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); align-self: start; }
+.ev .ic svg { width: 17px; height: 17px; }
+.ev .t { font-weight: 500; color: var(--ink-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev .t .new { color: var(--accent); }
+.ev .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev .pr { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ink-3); }
+.ev .pr .line { flex: 1; }
+.ev .ax, .ev .rs { opacity: 0; transition: opacity .12s; }
+.ev:hover .ax, .ev.hov .ax, .ev:hover .rs, .ev.hov .rs { opacity: 1; }
+.ev .ax { position: absolute; top: 6px; right: 6px; color: var(--ink-3); }
+.ev .ax:hover { color: var(--ink-1); }
+.ev .rs { font-size: 12.5px; gap: 5px; } .ev .rs svg { width: 11px; height: 11px; }
+/* a source that failed: rose glyph, the reason, then its ways out as text links */
+.ev.bad { align-items: start; grid-template-columns: 28px minmax(0, 1fr); }
+.ev.bad .ic { color: var(--rose); }
+.ev.bad .t, .ev.bad .m { white-space: normal; }
+.ev .acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12.5px; }
+.ev .acts .link:hover { color: var(--ink-1); } .ev .acts .link.acc:hover { color: oklch(0.88 0.08 293); }
+.ev .retry { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.ev .retry .spin { width: 11px; height: 11px; border-radius: 50%; border-width: 1.5px; }
+/* floating from the bell */
+.actp.act { top: 46px; max-height: min(640px, calc(100% - 62px)); animation: act-in .18s cubic-bezier(.2,.8,.2,1) both; }
+/* no scale on the way in: the masked list would keep the scaled-down raster */
+@keyframes act-in { from { opacity: 0; transform: translateY(-4px); } }
+.actp.act.bye { animation: act-out .14s ease-in both; pointer-events: none; }
+@keyframes act-out { to { opacity: 0; transform: translateY(-4px); } }
+[data-bell] { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .actp.act, .alist > .ai, .atabs span.on::after { animation: none; } .ev { transition: none; } }

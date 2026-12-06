@@ -6,21 +6,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
-.actv { width: 340px; }
-/* activity */
-.actv { padding: 18px 8px 8px; }
-.actv .wh { padding: 0 10px; margin-bottom: 8px; }
-.ev { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; padding: 9px 10px; border-radius: 8px; }
-.ev.hov { background: var(--hover); }
-.ev .cover { width: 28px; height: 42px; border-radius: 3px; }
-.ev .ic { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-2); }
-.ev .ic svg { width: 17px; height: 17px; }
-.ev .t { font-weight: 500; }
-.ev .t .new { color: var(--accent); }
-.ev .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
-.ev .pr { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ink-3); }
-.ev .pr .line { flex: 1; }
-.actv .day { font-size: 12px; color: var(--ink-3); font-weight: 500; padding: 10px 10px 2px; }
 </style>
 </head>
 <body>
@@ -50,15 +35,7 @@ board(`
     </div>
     <div>
       <div class="cap">Activity · from the bell</div>
-      <div class="layer titled actv">
-        <div class="wh"><b>Activity</b><span class="r acc">Mark all read</span></div>
-        <div class="ev hov">${cover(B.kingdom)}<div><div class="t">Kingdom of Small Hours <span class="new">+28</span></div><div class="m">New chapters · 12 min ago</div></div></div>
-        <div class="ev">${cover(B.night)}<div><div class="t">Night Market Detective <span class="new">+2</span></div><div class="m">New chapters · 1 h ago</div></div></div>
-        <div class="ev"><span class="ic">${ico("refresh")}</span><div><div class="t">Updating library</div><div class="m">96 of 142 works checked</div><div class="pr"><span class="line"><i style="width:68%"></i></span>68%</div></div></div>
-        <div class="day">Yesterday</div>
-        <div class="ev"><span class="ic">${ico("puzzle")}</span><div><div class="t">2 extensions can update</div><div class="m">Asura Scans, Comick</div></div></div>
-        <div class="ev"><span class="ic">${ico("phone")}</span><div><div class="t">Synced with Pixel 8</div><div class="m">14 progress changes</div></div></div>
-      </div>
+      ${actPanel("all", "", true)}
     </div>
     <div>
       <div class="cap" style="width:640px">Title bar notices · only when the place it happened is gone</div>
@@ -73,6 +50,7 @@ board(`
     </div>
     </div>
 `);
+wireActivityPanels();
 </script>
 </body>
 </html>
