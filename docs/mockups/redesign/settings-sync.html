@@ -52,7 +52,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
   font: 400 13px/18px var(--ui); letter-spacing: -0.003em; font-variant-numeric: tabular-nums; cursor: default; -webkit-font-smoothing: antialiased; }
 .app { position: relative; height: 100%; display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); }
 .app.full { grid-template-columns: minmax(0, 1fr); }
-.ambient { position: absolute; inset: -120px auto auto 120px; width: 900px; height: 520px; background-size: cover; background-position: center; filter: blur(90px) saturate(1.4); opacity: 0.18; pointer-events: none; }
 
 /* title bar */
 .tb { grid-column: 1 / -1; display: flex; align-items: center; position: relative; z-index: 2; }
@@ -1509,7 +1508,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 /* the pool hugs the lit cover (kit.js places it: 56px past each side, 28px above and below); only its faint edge leaks */
 .app.dusk .canvas .glow { inset: 0 auto auto 0; width: 300px; height: 340px; opacity: 0.32; transform: none; filter: blur(70px) saturate(1.25);
   -webkit-mask: radial-gradient(closest-side, #000 35%, transparent); mask: radial-gradient(closest-side, #000 35%, transparent); }
-.app.dusk .ambient { opacity: 0.12; }
 /* the work in focus sits in its own light: a cast shadow in the cover's hue */
 .app.dusk .lit .cover { box-shadow: var(--cover-shadow), 0 24px 48px -16px oklch(0.6 0.12 var(--hue) / 0.42); }
 /* only the featured work's title catches its cover's light: a faint tint that fades into the normal ink */
@@ -2293,7 +2291,7 @@ function frame(o) {
   const g = o.glow ? img(o.glow, 200, 300) : null;
   const html = `
   ${o.full ? "" : `<div class="sky">${stars(70, 21)}</div>`}
-  ${g && o.ambient !== false && !o.full ? `<div class="ambient" style="background-image:url(${g})"></div>` : ""}
+  ${/* no cover wash behind the window: it lit the sidebar; the cover light stays inside the canvas */ ""}
   <div class="tb">
     <div class="brand"${o.full ? ' style="width:auto"' : ""}>${appIcon(22)}${o.full ? "" : "Epigraph"}</div>
     <div class="navbtns">${o.full ? "" : `<span class="ib tog" title="${o.rail ? "Expand" : "Collapse"} sidebar (Ctrl B)">${ico("sidebar")}</span>`}<span class="ib ${o.back ? "" : "dim"}"${typeof o.back === "string" ? ` data-go="${o.back}"` : ""} title="Back (Alt ←)">${ico("back")}</span>${o.full ? "" : `<span class="ib dim">${ico("fwd")}</span>`}</div>

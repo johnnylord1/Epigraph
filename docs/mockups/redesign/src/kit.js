@@ -191,7 +191,7 @@ function frame(o) {
   const g = o.glow ? img(o.glow, 200, 300) : null;
   const html = `
   ${o.full ? "" : `<div class="sky">${stars(70, 21)}</div>`}
-  ${g && o.ambient !== false && !o.full ? `<div class="ambient" style="background-image:url(${g})"></div>` : ""}
+  ${/* no cover wash behind the window: it lit the sidebar; the cover light stays inside the canvas */ ""}
   <div class="tb">
     <div class="brand"${o.full ? ' style="width:auto"' : ""}>${appIcon(22)}${o.full ? "" : "Epigraph"}</div>
     <div class="navbtns">${o.full ? "" : `<span class="ib tog" title="${o.rail ? "Expand" : "Collapse"} sidebar (Ctrl B)">${ico("sidebar")}</span>`}<span class="ib ${o.back ? "" : "dim"}"${typeof o.back === "string" ? ` data-go="${o.back}"` : ""} title="Back (Alt ←)">${ico("back")}</span>${o.full ? "" : `<span class="ib dim">${ico("fwd")}</span>`}</div>
