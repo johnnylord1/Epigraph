@@ -13,23 +13,22 @@
 <div id="root"></div>
 <script>
 /*KIT*/
-spage("Reader", "Defaults for each reader. A work can override them from its reader menu.", `
+spage("Reader", "Defaults for each reader. Changes made from inside a reader are saved here too.", `
 ${sgrp("Layout", `
-  ${srow("Page style", "", segc(["Single", "Double", "Longstrip"], "Single"))}
+  ${srow("Page style", "How chapters open by default", segc(["Single", "Double", "Longstrip"], "Single"))}
   ${srow("Reading direction", "", segc(["Left to right", "Right to left"], "Right to left"))}
-  ${srow("Page gap", "Space between pages in Longstrip", sel("8 px"))}
-  ${srow("Overlay bars", "Show the top and bottom bars over the page", sw(1))}`)}
-${sgrp("Fit and zoom", `
-  ${srow("Default fit mode", "", sel("Fit height"))}
-  ${srow("Default zoom", "", sel("100%"))}
-  ${srow("Optimize contrast", "Sharpen faded scans", sw(0))}
-  ${srow("Pages to preload", "", sel("4"))}`)}
+  ${srow("Page gap", "Keep a slim spacer between pages", sw(1))}
+  ${srow("Overlay bars", "Keep the top and bottom bars over the page", sw(1))}`)}
 ${sgrp("Behavior", `
-  ${srow("Auto next chapter", "Keep reading when a chapter ends", sw(1))}
-  ${srow("Mark read on next", "", sw(1))}
-  ${srow("Auto-bookmark", "Bookmark the page you leave on", sw(0))}`)}
-${sgrp("Page color", `
-  ${srow("Background", "Dims only this reader", segc(["Page", "Slate", "Forest", "Warm"], "Slate"))}`)}`,
+  ${srow("Auto next chapter", "Continue by itself when a chapter ends", sw(1))}
+  ${srow("Mark read on next", "Mark the chapter read when you skip ahead", sw(1))}
+  ${srow("Auto-bookmark", "Save your last page as you read", sw(1))}`)}
+${sgrp("Fit and zoom", `
+  ${srow("Default fit mode", "", sel("Width"))}
+  ${srow("Default zoom", "", sel("100%"))}
+  ${srow("Optimize contrast", "Lift faint panels and low-contrast scans", sw(0))}
+  ${srow("Pages to preload", "Upcoming pages kept ready for faster turns", sel("2"))}
+  ${srow("Brightness", "Dims only this reader", sel("100%"))}`)}`,
 { top: `<div class="filt rtabs"><span class="on">Comics reader</span><span>Novel reader</span><span>Book reader (EPUB and PDF)</span></div>` });
 </script>
 </body>

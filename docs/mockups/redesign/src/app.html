@@ -169,8 +169,7 @@ function router(C) {
     [/^reader-panels/, ".rp-ch", () => (C.id === "reader-panels-text" ? "reader-text" : "reader")],
     [/^reader/, ".rp-hd .link", "@reload"],
     [/^reader(-options|-calm)?$/, ".bot .link", (el) => (/89/.test(txt(el)) ? "reader-end" : "@reload")],
-    [/^reader-end$/, ".end .btn.primary, .bot .link", "reader"],
-    [/^reader-end$/, ".end .acts .link", "series"],
+    [/^reader-end$/, ".end .btn.primary", "reader"],
     // Downloads
     [/^downloads$/, ".grp", "series"],
     [/^downloads$/, ".dl", (el, e) => (e.target.closest(".act") ? null : "reader")],

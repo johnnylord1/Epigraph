@@ -7,16 +7,18 @@
 <style>
 /*SHELL*/
 /* Novels and EPUBs. The text column is the page; controls float at the edges and fade while reading.
-   Reading text follows the reader's font setting (serif by default); the controls stay in the UI face. */
+   Reading text follows the reader's Font setting (Georgia by default); the controls stay in the UI face. */
 .rd { position: absolute; inset: 0; background: oklch(0.165 0.012 287); overflow: hidden; }
 .text { position: absolute; inset: 0; overflow: hidden; padding: 92px 24px 0; }
-.col { max-width: 620px; margin: 0 auto; font: 400 18px/31px var(--display); color: oklch(0.93 0.012 300 / 0.9); letter-spacing: 0.002em; }
+.col { max-width: 620px; margin: 0 auto; font: 400 18px/1.75 Georgia, serif; color: oklch(0.93 0.012 300 / 0.9); letter-spacing: 0.002em; }
 .col .eyebrow { font-family: var(--ui); }
 .col h1 { font: 500 30px/36px var(--display); letter-spacing: -0.015em; color: var(--ink-1); margin: 8px 0 30px; }
 .col p { text-indent: 1.6em; } .col p.first { text-indent: 0; }
 .col p + p { margin-top: 2px; }
-/* the sentence being read aloud */
-.col mark { background: var(--accent-soft); color: var(--ink-1); border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 1px 2px; margin: 0 -2px; }
+/* read aloud goes by paragraph: the one being read stays in full ink while the rest of the page steps back, no highlight box */
+.col p { transition: opacity 0.4s ease; }
+.col.aloud p:not(.now) { opacity: 0.5; }
+.col p.now { color: var(--ink-1); }
 
 .top { position: absolute; inset: 0 0 auto 0; height: 84px; padding: 7px 0 0 12px; display: flex; align-items: flex-start; gap: 10px;
   background: linear-gradient(oklch(0.165 0.012 287), oklch(0.165 0.012 287 / 0.85) 50%, transparent); }
@@ -32,7 +34,7 @@
 .top .ib.on { background: oklch(1 0 0 / 0.12); }
 
 /* the foot: progress, and while read aloud runs its controls join the same line. No player box: icons in the quiet ink,
-   pause in accent, the sentence count and speed as text, close on the right. A scrim keeps the text from running under it. */
+   pause in accent, the paragraph count and speed as text, close on the right. A scrim keeps the text from running under it. */
 .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; display: flex; align-items: center; gap: 14px; padding: 14px 20px 0; font-size: 12px; color: var(--ink-3);
   background: linear-gradient(transparent, oklch(0.165 0.012 287 / 0.9) 45%, oklch(0.165 0.012 287)); }
 .prog .line { flex: 1; }
@@ -55,16 +57,16 @@
 const w = B.salt;
 const P = [
   "The receiver had been warm for an hour before Lia noticed the station. It sat between two numbers that should not have held anything, a narrow band she had swept a hundred times while testing valves for the harbour master.",
-  "At first it was only weather: wind over an open microphone, the slap of water on a hull. Then a woman cleared her throat, close enough that Lia leaned back from the speaker. <mark>“This is Station Nine, on the evening tide, with the names for Thursday.”</mark>",
+  "At first it was only weather: wind over an open microphone, the slap of water on a hull. Then a woman cleared her throat, close enough that Lia leaned back from the speaker. “This is Station Nine, on the evening tide, with the names for Thursday.”",
   "She reached for the dial and stopped. Nobody had broadcast from the island since the cable came, and Station Nine had been a ruin on the north cliff for longer than she had been alive. The voice read four names slowly, the way you read to someone writing them down.",
   "The third was the ferryman’s. The fourth was hers.",
   "Outside, the gulls had gone quiet. Lia turned the volume down until the voice was a thread, then wrote the names on the back of a repair ticket, because her hands needed something to do and because she already knew she would want to check them against the ferry manifest in the morning.",
 ];
 document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd">
-  <div class="text"><div class="col">
+  <div class="text"><div class="col aloud">
     <div class="eyebrow">Chapter 7</div>
     <h1>Salt in the Receiver</h1>
-    ${P.map((t, i) => `<p class="${i ? "" : "first"}">${t}</p>`).join("")}
+    ${P.map((t, i) => `<p class="${i ? "" : "first"} ${i === 1 ? "now" : ""}">${t}</p>`).join("")}
   </div></div>
   <div class="top">
     <span class="ib">${ico("back")}</span>
@@ -76,7 +78,7 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
   </div>
   ${READER_PANELS.text.replace('class="layer ', 'class="layer open ')}
   <div class="prog">
-    <span class="say"><span class="ib sm">${ico("prev")}</span><span class="ib sm pl">${ico("pause")}</span><span class="ib sm">${ico("next")}</span><span class="st"><b>Reading aloud</b> · sentence 6 of 41</span><span class="sp">1.2×</span></span>
+    <span class="say"><span class="ib sm">${ico("prev")}</span><span class="ib sm pl">${ico("pause")}</span><span class="ib sm">${ico("next")}</span><span class="st"><b>Reading aloud</b> · paragraph 6 of 41</span><span class="sp">1.2×</span></span>
     <span class="line"><i style="width:41%"></i></span>
     <span class="left"><b>41%</b> · 12 min left in chapter</span><span class="ib sm x">${ico("x")}</span>
   </div>

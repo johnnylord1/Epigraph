@@ -40,22 +40,16 @@
 .bot .pn { font-size: 12px; color: var(--ink-2); white-space: nowrap; min-width: 56px; text-align: right; }
 .bot .pn b { color: var(--ink-1); font-weight: 600; }
 
-/* the end of a chapter: the last page sinks into a blur and the next chapter is offered in the middle, no box */
+/* The end of a chapter, in the paged styles only (Single, Double, Fade). Turning past the last page lands on this quiet
+   beat; one more turn, Enter or the button opens the next chapter. In Strip the next chapter continues below. No box, no cover. */
 .end { position: absolute; inset: 0; display: grid; place-items: center; }
-.end .ghost { position: absolute; inset: -40px; background-size: cover; background-position: center; filter: grayscale(1) blur(56px) brightness(0.45); opacity: 0.22; }
-.end .in { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.end .in { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .end .was { font-size: 12px; color: var(--ink-3); }
-.end .was b { font-weight: 500; color: var(--ink-2); }
-.end .upn { display: flex; align-items: center; gap: 18px; margin-top: 30px; text-align: left; }
-.end .upn .cover { width: 64px; aspect-ratio: 2 / 3; flex: none; }
-.end .upn .ey { font-size: 12px; color: var(--ink-3); }
-.end .upn .t { margin-top: 3px; font-size: 18px; line-height: 24px; font-weight: 500; color: var(--ink-1); letter-spacing: -0.01em; }
-.end .upn .m { margin-top: 3px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
-.end .upn .m .ok { color: var(--mint); }
-.end .acts { margin-top: 30px; display: flex; align-items: center; gap: 22px; }
-.end .acts .link { font-size: 13px; color: var(--ink-2); }
-.end .auto { margin-top: 16px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.end .auto .line { width: 96px; }
+.end .t { margin-top: 8px; font-size: 20px; line-height: 26px; font-weight: 500; color: var(--ink-1); letter-spacing: -0.01em; }
+.end .btn { margin-top: 28px; }
+/* with Auto next chapter on, a hairline fills under the button and the chapter opens by itself */
+.end .auto { margin-top: 16px; width: 120px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.end .auto .line { width: 100%; }
 .end .auto .line i { animation: end-count 5s linear both; }
 @keyframes end-count { from { width: 0; } to { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .end .auto .line i { animation: none; width: 60%; } }
@@ -73,11 +67,11 @@ const PANEL = READER_PANELS[OPEN] ? OPEN : "";
 // variants: "end" shows the chapter's end, "calm" opens with the controls already faded (reading)
 const END = OPEN === "end";
 const total = 38, at = END ? total : 12, pct = (at / total) * 100;
-const nextUp = `<div class="end"><span class="ghost" style="background-image:url(https://picsum.photos/seed/pagea38/800/1200)"></span><div class="in">
-    <div class="was">End of <b>chapter 88</b> · Night Ledger</div>
-    <div class="upn">${cover(w)}<div><div class="ey">Up next</div><div class="t">Chapter 89 · Lamplighters</div><div class="m">34 pages · <span class="ok">Downloaded</span></div></div></div>
-    <div class="acts"><span class="btn primary">Read chapter 89${ico("arrow")}</span><span class="link">Back to details</span></div>
-    <div class="auto"><span class="line"><i></i></span><span>Opens by itself in 5 s</span><span class="link" style="font-size:12px">Stay here</span></div>
+const nextUp = `<div class="end"><div class="in">
+    <div class="was">End of chapter 88</div>
+    <div class="t">Chapter 89 · Lamplighters</div>
+    <span class="btn primary">Continue${ico("arrow")}</span>
+    <div class="auto"><span class="line"><i></i></span><span>Next chapter in 5 s</span></div>
   </div></div>`;
 document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd ${OPEN === "calm" ? "calm" : ""}">
   ${END ? nextUp : `<div class="pages">${page("pagea12")}${page("pagea13")}</div>`}
@@ -89,12 +83,12 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
       <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
     </div>
   </div>
-  <div class="bot">
+  ${END ? "" : `<div class="bot">
     <span class="link">${ico("back")}Chapter 87</span>
-    <div class="scrub"><div class="track"></div><div class="fill" style="width:${pct}%"></div><span class="knob" style="left:${pct}%"></span>${END ? "" : `<span class="tip" style="left:${pct}%">${at}</span>`}</div>
+    <div class="scrub"><div class="track"></div><div class="fill" style="width:${pct}%"></div><span class="knob" style="left:${pct}%"></span><span class="tip" style="left:${pct}%">${at}</span></div>
     <span class="pn"><b>${at}</b> / ${total}</span>
     <span class="link">Chapter 89${ico("fwd")}</span>
-  </div>
+  </div>`}
   <i class="hair" style="width:${pct}%"></i>
   ${PANEL ? READER_PANELS[PANEL].replace('class="layer ', 'class="layer open ') : ""}
 </div></div></div>`;

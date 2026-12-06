@@ -18,7 +18,7 @@
 /*KIT*/
 const col = (...items) => `<div class="stack">${items.map(([c, h]) => `<div><div class="cap">${c}</div>${h}</div>`).join("")}</div>`;
 board(
-  col(["Comics · Options, single page", READER_PANELS.options], ["Comics · Image", READER_PANELS.image]) +
+  col(["Comics · Options, single page", READER_PANELS.options], ["Comics · View", READER_PANELS.image]) +
   col(["Comics · Options, double page", comicOptions("double")], ["Comics · Options, long strip", comicOptions("strip")]) +
   col(["Comics · Chapters", READER_PANELS.chapters], ["More", READER_PANELS.more])
 );
