@@ -2023,39 +2023,40 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .bg { padding: 24px 0 0 8px; }
 .bg .cover { width: 160px; height: 240px; }
 .bg h1 { font-size: 30px; line-height: 34px; margin-top: 22px; }
-.dlg.mg { width: 720px; }
-/* header: cover A > cover B, then what the move means */
-.mh { display: flex; align-items: center; gap: 26px; }
-.mh .pr { position: relative; display: flex; align-items: center; gap: 10px; flex: none; }
-.mh .pr .cover { width: 76px; height: 114px; border-radius: 7px; }
-.mh .pr .cover:first-child { width: 64px; height: 96px; opacity: 0.55; }
-.mh .pr .go { position: absolute; left: 64px; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -8px; z-index: 2; border-radius: 50%; display: grid; place-items: center; background: oklch(0.25 0.02 289); color: var(--accent); box-shadow: 0 0 0 3px oklch(0.222 0.02 289); }
-.mh .pr .go svg { width: 13px; height: 13px; }
-.mh .wt { font: 400 18px/24px var(--display); color: var(--ink-2); margin-top: 2px; }
-.mh .pg { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.mh .pg > svg { width: 12px; height: 12px; }
-.mh .pg em { font-style: normal; font-weight: 500; color: var(--mint); }
-/* finding the target among dozens of extensions: a search, a source filter, one ranked list */
-.find { display: flex; gap: 8px; margin-top: 26px; }
+/* one work: the mass dialog's look (900px, its title, its old > new row, its cards), plus the list to pick from */
+.dlg.mg { width: 900px; max-height: calc(100% - 72px); display: flex; flex-direction: column; }
+/* the move itself, as a mass row: the entry now > the one picked below */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr); align-items: center; column-gap: 24px; margin-top: 22px; }
+.ent { display: flex; align-items: center; gap: 22px; min-width: 0; }
+.ent .cover { width: 100px; height: 150px; border-radius: 8px; flex: none; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.ent .t { font: 500 20px/26px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ent .s { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.ent .s > svg { width: 15px; height: 15px; color: var(--ink-3); }
+.ent .n { margin-top: 5px; font-size: 14px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ent .n em { font-style: normal; font-weight: 500; }
+.go { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); background: oklch(1 0 0 / 0.05); }
+.go svg { width: 14px; height: 14px; }
+/* finding the target among dozens of extensions: a search, a source filter, then the mass dialog's plain-word progress */
+.find { display: flex; gap: 8px; margin-top: 28px; }
 .find .field { flex: 1; height: 38px; }
 .find .select { height: 38px; padding: 0 10px 0 12px; }
-.meta { display: flex; align-items: center; margin: 16px 0 6px; font-size: 13px; color: var(--ink-3); }
-.meta .r { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.meta .line { width: 80px; }
-.list { height: 392px; overflow: hidden; margin: 0 -14px; padding: 0 14px; -webkit-mask-image: linear-gradient(#000 84%, transparent); mask-image: linear-gradient(#000 84%, transparent); }
-.mt { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 22px; align-items: center; column-gap: 22px; padding: 10px 14px; margin: 0 -14px 4px; border-radius: 12px; }
-.mt .cover { width: 64px; height: 96px; border-radius: 6px; }
-.mt .cover { cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
-/* the card opens the work's page; the round mark on the right picks the target */
-.mt.pk .cover { transform: translateY(-2px) scale(1.04); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.55), 0 12px 26px oklch(0 0 0 / 0.45); }
+.top { display: flex; align-items: baseline; gap: 22px; margin-top: 16px; font-size: 13px; color: var(--ink-3); }
+.top span b { font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.top span.on { color: var(--ink-1); font-weight: 500; }
+.top span.on b { color: var(--ink-3); }
+.top .prog { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.top .prog .line { width: 96px; }
+/* the matches: the same cards a little smaller, separated by air; the round mark on the right picks */
+.list { flex: 1; min-height: 0; overflow: hidden; margin: 10px -16px 0; padding: 0 16px; -webkit-mask-image: linear-gradient(#000 84%, transparent); mask-image: linear-gradient(#000 84%, transparent); }
+.mt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 24px; padding: 12px 16px; margin: 0 -16px 4px; border-radius: 14px; }
+.mt .ent .cover { width: 72px; height: 108px; border-radius: 7px; }
+.mt .ent .s { margin-top: 8px; }
+/* a click on a card opens the work's page; Back returns to this dialog as it was */
+.mt.pk .cover { transform: translateY(-3px) scale(1.03); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.55), 0 14px 30px oklch(0 0 0 / 0.45); }
+.mt.pk .t, .mt.on .t { color: oklch(0.98 0.01 290); }
 .mt .rd { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px oklch(1 0 0 / 0.22); display: grid; place-items: center; }
 .mt.on .rd { background: var(--accent); box-shadow: none; color: oklch(0.2 0.03 290); }
 .mt.on .rd svg { width: 12px; height: 12px; stroke-width: 2.6; }
-.mt.on .t { color: oklch(0.98 0.01 290); }
-.mt .t { font: 500 18px/24px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mt .s { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
-.mt .n { text-align: right; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.mt .n small { display: block; font-size: 13px; font-weight: 500; margin-top: 3px; }
 </style>
 <script>window.READER_OPEN = "book";</script>
 </head>
@@ -3650,45 +3651,50 @@ function wireView(open) {
 const MODE = window.READER_OPEN || "comics";
 const NOV = MODE === "novel", BK = MODE === "book";
 const w = NOV ? B.heron : BK ? B.salt : B.lantern;
+const ent = (b, src, n, pk) => `<div class="ent">${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="s">${src}</div><div class="n">${n}</div></div></div>`;
+const em = (t, c) => `<em style="color:${c}">${t}</em>`;
 // every match across the installed extensions, best first: same title and most chapters
-// [cover, title, source, chapters, note, note colour, picked, pointer]
+// [title, source, chapters, note, note colour, picked, pointer]
 const M = NOV ? [
-  [w, "The Heron Ledger", "Scribble Hub", 252, "4 more", "var(--mint)", 1],
-  [w, "The Heron Ledger", "NovelBin", 248, "Same", "var(--ink-3)", 0, 1],
-  [w, "The Heron Ledger", "Webnovel", 240, "8 fewer", "var(--amber)"],
-  [w, "Heron Ledger: Book One", "Light Novel Pub", 61, "187 fewer", "var(--amber)"],
+  ["The Heron Ledger", "Scribble Hub", 252, "4 more", "var(--mint)", 1],
+  ["The Heron Ledger", "NovelBin", 248, "same", "", 0, 1],
+  ["The Heron Ledger", "Webnovel", 240, "8 fewer", "var(--amber)"],
+  ["Heron Ledger: Book One", "Light Novel Pub", 61, "187 fewer", "var(--amber)"],
 ] : BK ? [
   /* for a book the note says where reading resumes, and how sure that is */
-  [w, "Salt & Static", "Royal Road", 52, "Resumes at chapter 7", "var(--mint)", 1],
-  [w, "Salt & Static", "Scribble Hub", 52, "Resumes at chapter 7", "var(--mint)", 0, 1],
-  [w, "Salt and Static", "NovelBin", 49, "About chapter 8 · from 41% read", "var(--amber)"],
-  [w, "Salt & Static (Rewrite)", "Webnovel", 18, "From the start", "var(--ink-3)"],
+  ["Salt & Static", "Royal Road", 52, "resumes at chapter 7", "var(--mint)", 1],
+  ["Salt & Static", "Scribble Hub", 52, "resumes at chapter 7", "var(--mint)", 0, 1],
+  ["Salt and Static", "NovelBin", 49, "about chapter 8 · from 41% read", "var(--amber)"],
+  ["Salt & Static (Rewrite)", "Webnovel", 18, "from the start", ""],
 ] : [
-  [w, "The Lantern Keeper", "Comick", 146, "6 more", "var(--mint)", 1],
-  [w, "The Lantern Keeper", "Bato.to", 140, "Same", "var(--ink-3)", 0, 1],
-  [w, "The Lantern Keeper", "Comikey", 140, "Same", "var(--ink-3)"],
-  [w, "The Lantern Keeper", "Manga Plus", 132, "8 fewer", "var(--amber)"],
-  [w, "Lantern Keeper (Official)", "Asura Scans", 98, "42 fewer", "var(--amber)"],
+  ["The Lantern Keeper", "Comick", 146, "6 more", "var(--mint)", 1],
+  ["The Lantern Keeper", "Bato.to", 140, "same", "", 0, 1],
+  ["The Lantern Keeper", "Comikey", 140, "same", ""],
+  ["The Lantern Keeper", "Manga Plus", 132, "8 fewer", "var(--amber)"],
+  ["Lantern Keeper (Official)", "Asura Scans", 98, "42 fewer", "var(--amber)"],
 ];
-const head = NOV ? ["Move to Scribble Hub", `${xt("Royal Road")}248 chapters ${ico("arrow")} ${xt("Scribble Hub")}252 chapters · <em>4 more</em>`]
-  : BK ? ["Continue as a novel", `${ico("book")}EPUB · chapter 7 of 16 ${ico("arrow")} ${xt("Royal Road")}52 chapters · <em>resumes at chapter 7</em>`]
-  : ["Move to Comick", `${xt("MangaDex")}140 chapters ${ico("arrow")} ${xt("Comick")}146 chapters · <em>6 more</em>`];
+const note = (d, c) => c ? em(d, c) : d;
+const pick = M.find((m) => m[5]);
+const from = NOV ? ent(w, `${xt("Royal Road")}Royal Road`, "248 chapters · read 242")
+  : BK ? ent(w, `${ico("book")}EPUB`, "16 chapters · read 7")
+  : ent(w, `${xt("MangaDex")}MangaDex`, "140 chapters · read 88");
+const to = ent([pick[0], ...w.slice(1)], `${xt(pick[1])}${pick[1]}`, `${pick[2]} chapters · ${note(pick[3], pick[4])}`);
+const title = NOV ? "Migrate The Heron Ledger from Royal Road" : BK ? "Continue Salt &amp; Static as a novel" : "Migrate The Lantern Keeper from MangaDex";
 const scope = NOV || BK ? "All 6 novel sources" : "All 38 sources";
-const found = NOV ? `4 matches<span class="r"><span class="line"><i style="width:83%"></i></span>5 of 6 searched</span>`
-  : BK ? `4 matches<span class="r"><span class="line"><i style="width:100%"></i></span>6 of 6 searched</span>`
-  : `9 matches<span class="r"><span class="line"><i style="width:87%"></i></span>33 of 38 searched</span>`;
+const filt = NOV ? `<span class="on">All<b>4</b></span><span>Same title<b>3</b></span><span>More chapters<b>1</b></span><span class="prog"><span class="line"><i style="width:83%"></i></span>5 of 6 searched</span>`
+  : BK ? `<span class="on">All<b>4</b></span><span>Same title<b>2</b></span><span>Resumes exactly<b>2</b></span><span class="prog"><span class="line"><i style="width:100%"></i></span>6 of 6 searched</span>`
+  : `<span class="on">All<b>9</b></span><span>Same title<b>7</b></span><span>More chapters<b>1</b></span><span class="prog"><span class="line"><i style="width:87%"></i></span>33 of 38 searched</span>`;
 const foot = BK ? `<span class="note">The book stays in your library</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn primary">Add novel<span class="k">Enter</span></span>`
-  : `<span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Move<span class="k">Enter</span></span>`;
+  : `<span class="note">${NOV ? "Progress, bookmarks and tracking come along" : "Progress, shelves and tracking come along"}</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Migrate<span class="k">Enter</span></span>`;
 frame({ full: true, back: true, crumb: "Library", glow: w[2], body: `<div class="bg">${cover(w)}<h1 class="wt">${w[0]}</h1><div class="serif-i" style="margin-top:4px">${w[1]}</div></div>`,
   over: `<div class="scrim"></div>
-  <div class="layer dlg mg lit mid" style="--hue:${w[3]}">
-    <div class="mh"><div class="pr">${cover(w)}<span class="go">${ico("arrow")}</span>${cover(w)}</div>
-      <div style="min-width:0"><h2>${head[0]}</h2><div class="wt">${w[0]}</div>
-      <div class="pg">${head[1]}</div></div></div>
+  <div class="layer dlg mg mid" style="--hue:${w[3]}">
+    <h2>${title}</h2>
+    <div class="pair">${from}<span class="go">${ico("arrow")}</span>${to}</div>
     <div class="find"><span class="field">${ico("search")}<span class="v">${w[0]}</span></span><span class="select">${scope}${ico("caret")}</span></div>
-    <div class="meta">${found}</div>
-    <div class="list">${M.map(([b, t, s, n, d, col, on, hv]) => `<div class="mt ${on ? "on" : ""} ${hv ? "pk" : ""}">${cover(b)}<div style="min-width:0"><div class="t">${esc(t)}</div><div class="s">${xt(s)}${s}</div></div><div class="n">${n} chapters<small style="color:${col}">${d}</small></div><span class="rd">${on ? ico("check") : ""}</span></div>`).join("")}</div>
-    <div class="foot">${foot}</div>
+    <div class="top">${filt}</div>
+    <div class="list">${M.map(([t, s, n, d, col, on, hv]) => `<div class="mt ${on ? "on" : ""} ${hv ? "pk" : ""}">${ent([t, ...w.slice(1)], `${xt(s)}${s}`, `${n} chapters · ${note(d, col)}`)}<span class="rd">${on ? ico("check") : ""}</span></div>`).join("")}</div>
+    <div class="foot" style="margin-top:18px">${foot}</div>
   </div>` });
 </script>
 </body>
