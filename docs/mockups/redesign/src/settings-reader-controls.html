@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Reader · On-screen controls</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.rtabs { margin-top: 18px; }
+.sp .set.hide { display: none; }
+/* top bar rows: a grip, the button's own icon, its name; drag to reorder */
+.sp .set.tbb { cursor: grab; }
+.sp .set.tbb .l svg { width: 15px; height: 15px; flex: none; }
+.sp .set.tbb .l .grip { color: var(--ink-3); opacity: 0; transition: opacity 0.15s; margin-left: -4px; }
+.sp .set.tbb:hover .l .grip { opacity: 1; }
+.sp .set.tbb .l .bi { color: var(--ink-2); }
+.sp .set.tbb.off .l { color: var(--ink-3); font-weight: 400; }
+.sp .set.tbb.drag { opacity: 0.4; }
+.sp .set.tbb.fixed { cursor: default; }
+.sp .set.tbb.fixed .c { font-size: 12px; color: var(--ink-3); }
+
+/* the preview: a reader window in miniature, its controls where the rows put them */
+.osc { position: relative; height: 232px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.07), 0 18px 40px -22px oklch(0 0 0 / 0.8); font-family: var(--ui); }
+.osc .ot { position: absolute; inset: 0 0 auto; height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 10px; color: var(--ink-2); }
+.osc .ot .tt { flex: 1; min-width: 0; font: 500 10.5px/1 var(--display); color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.osc .ot svg { width: 11px; height: 11px; flex: none; }
+.osc .ot .nw { animation: sst-up 0.3s both; color: var(--accent); }
+.osc .ob { position: absolute; left: 50%; top: 40px; width: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; }
+.osc .ob i { height: 4px; border-radius: 2px; background: currentColor; opacity: 0.22; }
+.osc .ob i.now { opacity: 0.6; }
+.osc .oc { position: absolute; left: 50%; top: 28px; bottom: 0; transform: translateX(-50%); aspect-ratio: 2 / 3; background-size: cover; background-position: center; opacity: 0.9; }
+/* progress: a line with its numbers, along the bottom or the top, or upright at a side */
+.osc .op { position: absolute; display: flex; align-items: center; gap: 8px; font-size: 9px; color: var(--ink-2); font-variant-numeric: tabular-nums; transition: all 0.25s; }
+.osc .op .ln { position: relative; flex: 1; height: 2px; border-radius: 1px; background: oklch(1 0 0 / 0.12); }
+.osc .op .ln b { position: absolute; inset: 0 auto 0 0; width: 46%; border-radius: 1px; background: var(--accent); }
+.osc .op.bottom { left: 14px; right: 14px; bottom: 9px; }
+.osc .op.top { left: 14px; right: 14px; top: 32px; }
+.osc .op.side { flex-direction: column; width: 18px; top: 50%; transform: translateY(-50%); gap: 5px; }
+.osc .op.side .ln { width: 2px; height: auto; flex: 1; }
+.osc .op.side .ln b { inset: 0 0 auto; width: auto; height: 46%; }
+.osc .hl { position: absolute; left: 0; bottom: 0; height: 1px; width: 46%; background: var(--accent); opacity: 0.7; }
+/* the brightness edge slider: a short upright track with a sun-like knob */
+.osc .obr { position: absolute; width: 14px; height: 30%; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: all 0.25s; }
+.osc .obr .tr { position: relative; flex: 1; width: 2px; border-radius: 1px; background: oklch(1 0 0 / 0.14); }
+.osc .obr .tr b { position: absolute; inset: auto 0 0; height: 70%; border-radius: 1px; background: oklch(0.95 0.02 90 / 0.8); }
+.osc .obr .tr em { position: absolute; left: 50%; bottom: 70%; width: 8px; height: 8px; margin: 0 0 -4px -4px; border-radius: 50%; background: oklch(0.95 0.02 90); }
+.osc .obr .sun { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1.5px oklch(0.95 0.02 90 / 0.7); }
+.osc .obr.hover { opacity: 0.45; }
+.osc .osb { position: absolute; top: 30px; bottom: 6px; border-radius: 3px; transition: all 0.25s; }
+.osc .osb b { position: absolute; left: 0; right: 0; top: 34%; height: 22%; border-radius: 3px; background: oklch(1 0 0 / 0.3); }
+.osc .osb i { position: absolute; left: -2px; right: -2px; height: 1px; background: oklch(1 0 0 / 0.35); }
+/* the read-aloud bar: transport and where it is */
+.osc .oa { position: absolute; display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 10px; border-radius: 11px; font-size: 9px; color: var(--ink-2); background: oklch(0.24 0.016 287 / 0.92); box-shadow: 0 6px 18px -8px oklch(0 0 0 / 0.8); transition: all 0.25s; white-space: nowrap; }
+.osc .oa svg { width: 9px; height: 9px; color: var(--ink-1); }
+.osc .oa b { color: var(--ink-1); font-weight: 600; }
+.osc .oa.bottom { left: 50%; transform: translateX(-50%); bottom: 26px; }
+.osc .oa.top { left: 50%; transform: translateX(-50%); top: 34px; }
+.osc .oa.corner { right: 14px; bottom: 26px; }
+.osc .oa.top ~ .op.top { top: 62px; }
+/* the top bar, larger: its buttons in their order */
+.otb { display: flex; align-items: flex-start; gap: 18px; padding: 4px 2px 0; }
+.otb span { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 11px; color: var(--ink-3); animation: sst-up 0.3s both; }
+.otb svg { width: 17px; height: 17px; color: var(--ink-1); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Settings · Reader · On-screen controls: where each reader puts its progress, the brightness edge slider, the
+// scrollbar and the read-aloud bar, and which buttons the top bar keeps in what order (the mobile app's slider,
+// edge-brightness and bottom-button options, 2026-12-06). One tab per reader, like Settings · Reader.
+const TABS = [["comics", "Comics"], ["novels", "Novels"], ["books", "Books"]];
+let cur = TABS.some(([k]) => k === window.READER_OPEN) ? window.READER_OPEN : "comics";
+const BACKS = { comics: "settings-reader", novels: "settings-reader-novels", books: "settings-reader-books" };
+// rows that only matter for one choice above them: data-when="Label:Value" or "Label:!Value"
+const when = (row, w) => row.replace('<div class="set ', `<div data-when="${w}" class="set `);
+// [icon, name, shown]; More is always last and holds whatever is hidden
+const BTN = {
+  comics: [["list", "Chapters", 1], ["sliders", "Reader and view", 1], ["pin", "Bookmark", 0], ["downloads", "Download chapters", 0], ["external", "Own window", 0]],
+  novels: [["list", "Chapters", 1], ["type", "Text, reading and voice", 1], ["speaker", "Read aloud", 0], ["play", "Auto-scroll", 0], ["globe", "Translate", 0], ["pin", "Bookmark", 0]],
+  books: [["list", "Contents", 1], ["type", "Text, layout, reading and voice", 1], ["speaker", "Read aloud", 0], ["search", "Search in book", 0], ["pin", "Bookmark", 0]],
+};
+const tbRow = ([i, n, on]) => `<div class="set tbb ${on ? "" : "off"}" draggable="true" data-i="${i}"><div style="min-width:0"><div class="l"><span class="grip">${ico("drag")}</span><span class="bi">${ico(i)}</span>${n}</div></div><div class="c">${sw(on)}</div></div>`;
+const groupsFor = (t) => {
+  const text = t !== "comics";
+  return sgrp("Progress", `
+    ${srow("Progress", "", segc(["Bottom", "Top", "Side", "Off"], "Bottom"))}
+    ${when(srow("Side", "", segc(["Left", "Right"], "Right"), "sub"), "Progress:Side")}
+    ${when(srow("Length", "", segc(["Half", "Full"], "Full"), "sub"), "Progress:Side")}
+    ${when(srow("Numbers", text ? "Percent and time left in the chapter" : "Page and page count", sw(1)), "Progress:!Off")}
+    ${srow("Line while hidden", "A hairline stays at the bottom when the bars fade", sw(1))}`)
+  + sgrp("Brightness", `
+    ${srow("Edge slider", "Drag along an edge of the window to dim the page, without opening a panel", sw(1))}
+    ${srow("Edge", "", segc(["Left", "Right"], "Left"), "sub")}
+    ${srow("Place", "", segc(["Top", "Middle", "Bottom"], "Middle"), "sub")}
+    ${srow("Show", "", segc(["On hover", "Always"], "On hover"), "sub")}
+    ${srow("Shift + wheel", "Dims and brightens anywhere on the page", sw(1))}`)
+  + sgrp("Scrollbar", `
+    ${srow("Scrollbar", "", segc(["Off", "Left", "Right"], "Right"))}
+    ${when(srow("Width", "", segc(["Thin", "Wide"], "Thin"), "sub"), "Scrollbar:!Off")}
+    ${when(srow("Chapter marks", "A tick where each loaded chapter starts", sw(1), "sub"), "Scrollbar:!Off")}`, text ? "" : "Long strip only")
+  + (text ? sgrp("Read aloud bar", `
+    ${srow("Place", "", segc(["Bottom", "Top", "Corner"], "Bottom"))}
+    ${srow("Stays while reading", "Stays on screen when the other bars fade", sw(1))}`) : "")
+  + sgrp("Top bar", BTN[t].map(tbRow).join("") + `<div class="set tbb fixed"><div style="min-width:0"><div class="l"><span class="grip"></span><span class="bi">${ico("more")}</span>More</div></div><div class="c">Always last</div></div>`,
+    "", "Drag to change the order. A hidden button moves into More.");
+};
+
+// ---------- preview ----------
+const SAMPLE = { comics: ["The Lantern Keeper", B.lantern], novels: ["Salt in the Receiver"], books: ["Starling Avenue"] };
+const shown = () => [...document.querySelectorAll(".set.tbb:not(.fixed)")].filter((r) => r.querySelector(".sw.on")).map((r) => r.dataset.i);
+let lastShown = [];
+STAGE["On-screen controls"] = () => {
+  const t = rtab(), text = t !== "comics", [bg, fg] = text ? [THEMES[4][2], THEMES[4][3]] : ["oklch(0.08 0 0)", "oklch(0.9 0 0)"];
+  const prog = sv("Progress") || "Bottom", pside = (sv("Side") || "Right").toLowerCase(), plen = sv("Length") === "Half" ? 46 : 78;
+  const edge = sv("Edge slider"), eside = (sv("Edge") || "Left").toLowerCase(), place = sv("Place") || "Middle";
+  const sb = sv("Scrollbar") || "Right", ap = text ? groupVal("Read aloud bar", "Place") : "";
+  // what sits along each side, outermost first, so nothing overlaps
+  const lanes = { left: 6, right: 6 }, take = (s, w) => { const x = lanes[s]; lanes[s] += w + 4; return x; };
+  const sbHtml = sb !== "Off" ? (() => { const s = sb.toLowerCase(), w = sv("Width") === "Wide" ? 5 : 3, x = take(s, w);
+    return `<span class="osb" style="${s}:${x}px;width:${w}px;background:oklch(1 0 0 / 0.06)"><b></b>${sv("Chapter marks") ? `<i style="top:22%"></i><i style="top:71%"></i>` : ""}</span>`; })() : "";
+  const pHtml = prog === "Off" ? "" : prog === "Side"
+    ? `<span class="op side" style="${pside}:${take(pside, 18)}px;height:${plen}%">${sv("Numbers") ? `<span>46</span>` : ""}<span class="ln"><b></b></span></span>`
+    : `<span class="op ${prog.toLowerCase()}"><span class="ln"><b></b></span>${sv("Numbers") ? `<span>${text ? "46% · 14 min left" : "12 / 38"}</span>` : ""}</span>`;
+  const bHtml = edge ? `<span class="obr ${sv("Show") === "Always" ? "" : "hover"}" style="${eside}:${take(eside, 14)}px;${place === "Top" ? "top:36px" : place === "Bottom" ? "bottom:30px" : "top:50%;transform:translateY(-50%)"}"><span class="sun"></span><span class="tr"><b></b><em></em></span></span>` : "";
+  const aHtml = ap ? `<span class="oa ${ap.toLowerCase()}">${ico("pause")}${ap === "Corner" ? "<b>6</b> / 41" : `Paragraph <b>6</b> / 41 · 1.2×`}</span>` : "";
+  const now = shown(), fresh = now.filter((i) => !lastShown.includes(i)); lastShown = now;
+  const btns = now.map((i) => `<span class="${fresh.includes(i) && fresh.length < now.length ? "nw" : ""}" style="display:inline-flex">${ico(i)}</span>`).join("");
+  const body = text ? `<div class="ob">${[92, 100, 96, 70, 0, 100, 94, 98, 60, 0, 97, 88].map((w, i) => w ? `<i class="${ap && i >= 5 && i <= 8 ? "now" : ""}" style="width:${w}%"></i>` : `<span style="height:4px"></span>`).join("")}</div>`
+    : `<span class="oc" style="background-image:url(${img(SAMPLE.comics[1][2], 240, 360)})"></span>`;
+  const win = `<div class="osc" style="background:${bg};color:${fg}">${body}
+    <div class="ot">${ico("back")}<span class="tt">${SAMPLE[t][0]}</span>${btns}${ico("more")}</div>
+    ${aHtml}${pHtml}${sbHtml}${bHtml}${sv("Line while hidden") && prog !== "Bottom" ? `<i class="hl"></i>` : ""}</div>`;
+  const where = [prog === "Off" ? "No progress" : prog === "Side" ? `Progress up the ${pside} side` : `Progress at the ${prog.toLowerCase()}`,
+    edge ? `brightness on the ${eside} edge${sv("Show") === "Always" ? "" : " on hover"}` : "", sb !== "Off" ? `scrollbar ${sb.toLowerCase()}` : "", ap ? `read aloud ${ap === "Corner" ? "in the corner" : "at the " + ap.toLowerCase()}` : ""].filter(Boolean);
+  const names = Object.fromEntries(BTN[t].map(([i, n]) => [i, n]));
+  return stb("While reading", win, where.join(" · ") + ".")
+    + stb("Top bar", `<div class="otb">${now.map((i) => `<span>${ico(i)}${names[i].split(",")[0]}</span>`).join("")}<span>${ico("more")}More</span></div>`, `${now.length} ${now.length === 1 ? "button" : "buttons"} and More. The window's own buttons stay at the far right.`);
+};
+STAGE_G["On-screen controls"] = ["Progress", "Top bar"];
+// a row's value inside one named group (two groups both have a "Place" row on other pages; here only one does)
+function groupVal(g, l) {
+  const grp = [...document.querySelectorAll(".sp .grp")].find((x) => x.querySelector(".h3")?.firstChild?.textContent.trim() === g);
+  const row = grp && [...grp.querySelectorAll(".set")].find((r) => lbl(r) === l);
+  return row ? row.querySelector(".seg .on")?.textContent.trim() : "";
+}
+// Place appears in Brightness and Read aloud bar: read the brightness one by its group too
+const sv0 = sv; sv = (l) => l === "Place" ? groupVal("Brightness", "Place") : sv0(l);
+
+spage("On-screen controls", "Where the bars sit while you read, and what the top bar keeps.", groupsFor(cur), {
+  back: [BACKS[cur], "Reader"], setting: "Reader",
+  top: `<div class="filt rtabs" role="tablist">${TABS.map(([k, l]) => `<span data-tab="${k}" class="${k === cur ? "on" : ""}">${l}</span>`).join("")}</div>` });
+
+const groups = document.querySelector(".sp .groups"), kept = {};
+// rows with data-when fold unless the row they hang on has that value
+const whens = () => groups.querySelectorAll("[data-when]").forEach((r) => {
+  const [l, v] = r.dataset.when.split(":"), not = v.startsWith("!"), val = sv(l);
+  r.classList.toggle("hide", not ? val === v.slice(1) : val !== v);
+});
+// a top-bar row dims while its button is hidden
+const tbState = () => groups.querySelectorAll(".set.tbb:not(.fixed)").forEach((r) => r.classList.toggle("off", !r.querySelector(".sw.on")));
+document.addEventListener("setting", () => { whens(); tbState(); });
+document.querySelector(".rtabs").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tab]"); if (!t || t.dataset.tab === cur) return;
+  kept[cur] = groups.innerHTML; cur = t.dataset.tab; groups.innerHTML = kept[cur] || groupsFor(cur);
+  document.querySelector(".sback").dataset.go = BACKS[cur]; lastShown = [];
+  deps(document); whens(); changed(null);
+});
+// drag a top-bar row to move its button; More stays last
+let drag = null;
+groups.addEventListener("dragstart", (e) => { drag = e.target.closest(".set.tbb:not(.fixed)"); if (!drag) return; drag.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; });
+groups.addEventListener("dragover", (e) => {
+  const over = e.target.closest(".set.tbb"); if (!drag || !over || over === drag || over.parentElement !== drag.parentElement) return;
+  e.preventDefault(); const r = over.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2 && !over.classList.contains("fixed");
+  over[after ? "after" : "before"](drag);
+});
+groups.addEventListener("dragend", () => { if (drag) { drag.classList.remove("drag"); drag = null; changed(null); } });
+whens(); lastShown = shown();
+</script>
+</body>
+</html>

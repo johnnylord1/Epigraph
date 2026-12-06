@@ -3057,23 +3057,7 @@ const rpWidth = (v) => `<span class="rp-wd">${rpNum(v)}${rpSeg(["Full"], "")}</s
 const RP_STOP = '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill="currentColor"/></svg>';
 const rpTip = (row, tip) => row.replace('<div class="rp-row', `<div title="${tip}" class="rp-row`);
 
-// Comics: the page style, then direction and fit, then the page's own switches. The quiet label at the head says
-// whether these apply to every title or only this one (the app keeps reader prefs per title); clicking it flips.
 const rpScope = (one = false) => `<span class="rp-scope ${one ? "on" : ""}" data-scope title="Keep these settings for this title only">${one ? "This title" : "All titles"}</span>`;
-const comicOptions = (mode = "single") => rpPanel(
-  rpHd("Reader", "", rpScope()),
-  rpTiles([["single", "Single"], ["double", "Double"], ["strip", "Strip"], ["fade", "Fade"]], mode, "", "data-mode") +
-  rpGroup(
-    (mode === "strip" ? "" : rpRow("Direction", rpSeg(["Left to right", "Right to left"], "Right to left"))) +
-    rpRow("Fit", rpSeg(["Width", "Height", "Screen", "1:1"], "Width"))) +
-  rpGroup(
-    (mode === "double" ? rpTip(rpSw("Spread offset", true), "Shift pairs by one page so spreads line up") + rpTip(rpSw("Swap pages", false), "Put the right page on the left") : "") +
-    (mode === "single" ? rpTip(rpSw("Split wide pages", true), "Show a two-page spread as two pages") : "") +
-    (mode === "strip" ? rpTip(rpSw("Page gap", true), "A slim spacer between pages") + rpTip(rpRow("Side padding", rpNum("10%")), "Room on both sides of the column") : "") +
-    rpTip(rpSw("Crop borders", false), "Trim the white or black edges of scans") +
-    rpTip(rpSw("Optimize contrast", false), "Lift faint panels and low-contrast scans")),
-  rpFoot("All reader settings")
-);
 
 // [number, title, meta, state]: state "now", "read" or "dl" (downloaded)
 const CH = [
@@ -3135,69 +3119,110 @@ const THEMES = [
 // swatches, then one quiet line: the theme's name at the left, Custom colors at the right
 const rpThemes = (on = "nocturne") => `<div class="rp-thset"><div class="rp-themes n9">${THEMES.map(([k, l, bg, fg]) => `<span class="rp-th ${k === on ? "on" : ""}" data-rtheme="${k}" title="${l}"><span class="sw-box" style="background:${bg};color:${fg}">Aa</span></span>`).join("")}</div>
   <div class="rp-thline"><b>${THEMES.find((t) => t[0] === on)[1]}</b><span class="link">Custom colors</span></div></div>`;
-// Novels (and EPUB or reflowed PDF text): the page theme, then the type (font and size on one line), then the column.
-const textPanel = (layoutRows) => rpPanel(
-  rpHd("Text", "", `<span class="link" style="font-size:12px">Reset</span>`),
-  rpThemes() +
-  rpGroup(
-    `<div class="rp-row rp-type"><span class="rp-pick-btn" style="font-family:Georgia,serif;font-size:15px">Georgia${ico("caret")}</span>${rpNum("18", "az")}</div>` +
-    rpRow("Line height", rpNum("1.75")) +
-    rpTip(rpRow("Paragraphs", rpNum("1 em")), "Space between paragraphs")) +
-  rpGroup(layoutRows),
-  rpFoot("All reader settings")
-);
-
-// Novels keep a single settings button: the Aa panel carries the mobile reader sheet's tabs, cut to what changes
-// while reading (2026-12-06). Text: a saved style, the page theme, the type, the column. Reading: auto-scroll,
-// brightness, translation, the next chapter. Voice: read aloud. Everything rarer stays in Settings · Reader.
+// One settings button per reader (2026-12-06): each reader's options are one panel with quiet tabs in its head, cut
+// to what changes while reading. Novels: Text · Reading · Voice. Books: Text · Layout · Reading · Voice (a PDF swaps
+// Text and Layout for Page). Comics: Reader · View. Everything rarer stays in Settings · Reader.
+const RP_TABSETS = {
+  novel: [["text", "Text"], ["reading", "Reading"], ["voice", "Voice"]],
+  book: [["text", "Text"], ["layout", "Layout"], ["reading", "Reading"], ["voice", "Voice"]],
+  pdf: [["layout", "Page"], ["reading", "Reading"], ["voice", "Voice"]],
+  comic: [["reader", "Reader"], ["view", "View"]],
+};
+const rpTabHd = (set, on, act = "", attrs = "") =>
+  `<div class="rp-hd rp-tabbed"><span class="rp-tabs" data-rset="${set}" ${attrs}>${RP_TABSETS[set].map(([k, l]) => `<span class="rp-tab ${k === on ? "on" : ""}" data-rtab="${k}">${l}</span>`).join("")}</span><span class="rp-act">${act}</span></div>`;
+const RP_RESET = `<span class="link" style="font-size:12px">Reset</span>`;
+const RP_PLAYING = `<span class="dot" style="background:var(--mint)"></span><span style="color:var(--mint)">Playing</span>`;
+const rpQuiet = (t) => `<span style="color:var(--ink-3);font-size:12px">${t}</span>`;
 const RP_PRESETS = [["Night", "nocturne", "Georgia", "18"], ["Paper", "light", "Literata", "19"], ["Sepia long reads", "sepia", "Georgia", "20"], ["Compact", "dark", "Inter", "16"]];
-const rpTabs = (on) => [["text", "Text"], ["reading", "Reading"], ["voice", "Voice"]].map(([k, l]) => `<span class="rp-tab ${k === on ? "on" : ""}" data-rtab="${k}">${l}</span>`).join("");
 const rpPreset = (on = "Night") => rpRow("Style", `<span class="rp-pick-btn" data-preset><span class="v">${on}</span>${ico("caret")}</span>`);
 const rpPresetMenu = (on) => `<div class="rmenu rp-menu">${RP_PRESETS.map(([n]) => `<div class="mi ${n === on ? "cur" : ""}" data-pre="${n}">${n}${n === on ? ico("check") : ""}</div>`).join("")}<div class="sep"></div><div class="mi">Save current as a style…</div><div class="mi">Manage styles…</div></div>`;
 const rpPick = (v) => `<span class="rp-pick-btn"><span class="v">${v}</span>${ico("caret")}</span>`;
+// the pieces the tabbed panels share
+const rpType = () => rpGroup(
+  `<div class="rp-row rp-type"><span class="rp-pick-btn" style="font-family:Georgia,serif;font-size:15px"><span class="v">Georgia</span>${ico("caret")}</span>${rpNum("18", "az")}</div>` +
+  rpRow("Line height", rpNum("1.75")) +
+  rpTip(rpRow("Paragraphs", rpNum("1 em")), "Space between paragraphs"));
+const rpColumn = (extra = "") => rpGroup(rpRow("Align", rpSeg(["Left", "Center", "Right", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px")) +
+  rpTip(rpRow("Margins", rpNum("16 px")), "Space at the sides of the column") + extra);
+const rpAutoScroll = (tip = "") => rpGroup(rpTip(`<div class="rp-row"><div class="k-wrap"><div class="k">Auto-scroll</div></div><span class="rp-go"><span class="kb" data-as>Space</span><span class="ib pl" data-autoscroll title="Start or stop">${ico("play")}</span></span></div>`, tip || "Space starts and stops it")) +
+  rpSlider("Speed", "Medium", 50);
+const rpVoice = (next = "Keep reading into the next chapter") =>
+  `<div class="rp-trans"><span class="ib pl">${ico("pause")}</span><span class="ib">${RP_STOP}</span><span class="ib">${ico("prev")}</span><span class="ib">${ico("next")}</span><span class="rp-st">Paragraph <b>6</b> / 41</span></div>` +
+  rpSlider("Speed", "1.2×", 35) + rpSlider("Pitch", "Normal", 50, true) +
+  rpGroup(rpRow("Paragraph", rpSeg(["Dim", "Highlight", "Underline"], "Dim")) +
+    rpTip(rpSw("Keep in view", true), "Scroll so the paragraph being read stays on screen") +
+    rpTip(rpSw("Next chapter", true), next)) +
+  `<div class="rp-voice"><span class="v-ico">${ico("speaker")}</span><div><div class="v-name">Microsoft Francisca</div><div class="v-meta">Portuguese (Brazil) · from Windows</div></div><span class="v-car">${ico("caret")}</span></div>`;
+
+// Novels: Text (a saved style, the page theme, the type, the column), Reading (auto-scroll, brightness, translation,
+// the next chapter), Voice (read aloud).
 const novelPanel = (tab = "text") => {
-  const act = tab === "text" ? `<span class="link" style="font-size:12px">Reset</span>`
-    : tab === "voice" ? `<span class="dot" style="background:var(--mint)"></span><span style="color:var(--mint)">Playing</span>` : "";
   const body = {
-    text: rpGroup(rpPreset()) + rpThemes() +
-      rpGroup(
-        `<div class="rp-row rp-type"><span class="rp-pick-btn" style="font-family:Georgia,serif;font-size:15px"><span class="v">Georgia</span>${ico("caret")}</span>${rpNum("18", "az")}</div>` +
-        rpRow("Line height", rpNum("1.75")) +
-        rpTip(rpRow("Paragraphs", rpNum("1 em")), "Space between paragraphs")) +
-      rpGroup(rpRow("Align", rpSeg(["Left", "Center", "Right", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px")) +
-        rpTip(rpRow("Margins", rpNum("16 px")), "Space at the sides of the column") + rpTip(rpSw("Indent", false), "Indent the first line of each paragraph")),
-    reading:
-      rpGroup(`<div class="rp-row"><div class="k-wrap"><div class="k">Auto-scroll</div></div><span class="rp-go"><span class="kb" data-as>Space</span><span class="ib pl" data-autoscroll title="Start or stop">${ico("play")}</span></span></div>`) +
-      rpSlider("Speed", "Medium", 50) +
-      rpSlider("Brightness", "100%", 100) +
+    text: rpGroup(rpPreset()) + rpThemes() + rpType() + rpColumn(rpTip(rpSw("Indent", false), "Indent the first line of each paragraph")),
+    reading: rpAutoScroll() + rpSlider("Brightness", "100%", 100) +
       rpGroup(rpTip(rpSw("Translate", true), "Translate each chapter as it opens") + rpRow("Into", rpPick("Português (Brasil)")) + rpRow("Engine", rpPick("Google Translate"))) +
       rpGroup(rpTip(rpSw("Auto next chapter", true), "Open the next chapter when you reach the end") + rpTip(rpRow("Load next at", rpSeg(["80%", "90%", "95%", "100%"], "95%")), "How far into a chapter the next one starts loading")),
-    voice:
-      `<div class="rp-trans"><span class="ib pl">${ico("pause")}</span><span class="ib">${RP_STOP}</span><span class="ib">${ico("prev")}</span><span class="ib">${ico("next")}</span><span class="rp-st">Paragraph <b>6</b> / 41</span></div>` +
-      rpSlider("Speed", "1.2×", 35) + rpSlider("Pitch", "Normal", 50, true) +
-      rpGroup(rpRow("Paragraph", rpSeg(["Dim", "Highlight", "Underline"], "Dim")) +
-        rpTip(rpSw("Keep in view", true), "Scroll so the paragraph being read stays on screen") +
-        rpTip(rpSw("Next chapter", true), "Keep reading into the next chapter")) +
-      `<div class="rp-voice"><span class="v-ico">${ico("speaker")}</span><div><div class="v-name">Microsoft Francisca</div><div class="v-meta">Portuguese (Brazil) · from Windows</div></div><span class="v-car">${ico("caret")}</span></div>`,
+    voice: rpVoice(),
   }[tab];
-  return rpPanel(`<div class="rp-hd rp-tabbed"><span class="rp-tabs">${rpTabs(tab)}</span><span class="rp-act">${act}</span></div>`, body, rpFoot("All reader settings"), "rp-novel");
+  return rpPanel(rpTabHd("novel", tab, tab === "text" ? RP_RESET : tab === "voice" ? RP_PLAYING : ""), body, rpFoot("All reader settings"), "rp-novel");
 };
+// Books: the same Text and Voice; Layout holds how the EPUB flows and its column; a PDF's Page tab holds fit, zoom,
+// flow, dark pages and Reflow. Reading: auto-scroll, brightness, the page number and page turns.
+const bookPanel = (tab = "text", pdf = false) => {
+  const body = {
+    text: rpGroup(rpPreset()) + rpThemes() + rpType(),
+    layout: pdf
+      ? rpGroup(rpTip(rpSw("Reflow", false), "Rewrap the text so it reads like an EPUB") + rpTip(rpSw("Dark PDF", true), "Invert pages for night reading")) +
+        rpGroup(rpRow("Fit", rpSeg(["Width", "Height", "Page", "Actual"], "Width")) + rpRow("Zoom", rpNum("100%")) +
+          rpRow("Flow", rpSeg(["Page", "Scroll", "Sideways"], "Page")) + rpTip(rpSw("Two pages", false), "Facing pages, like an open book"))
+      : rpTiles([["paged", "Page", "Turn pages"], ["scroll", "Scroll", "Continuous"]], "paged", "cols-2") +
+        rpColumn() +
+        rpGroup(rpTip(rpSw("Book styles", true), "Keep the book's own CSS: drop caps, small caps, centered headings") + rpTip(rpSw("Two pages", false), "Facing pages in a wide window")),
+    reading: rpAutoScroll("In Scroll flow; in Page flow it turns pages on a timer") + rpSlider("Brightness", "100%", 100) +
+      rpGroup(rpSw("Page number", true) + rpSw("Animate page turns", true)),
+    voice: rpVoice("Keep reading into the book's next chapter"),
+  }[tab];
+  const act = tab === "text" ? RP_RESET : tab === "voice" ? RP_PLAYING : tab === "layout" ? rpQuiet(pdf ? "248 pages" : "EPUB") : "";
+  return rpPanel(rpTabHd(pdf ? "pdf" : "book", tab, act), body, rpFoot("All reader settings"), "rp-novel");
+};
+// Comics: Reader (the page style, then direction and fit, then the page's own switches; the quiet label at the head
+// says whether these apply to every title or only this one, and a click flips it) and View (the app's View popover:
+// zoom and brightness, both also on the wheel, then background and filters).
+const comicPanel = (tab = "reader", mode = "single") => {
+  const body = tab === "view"
+    ? rpSlider("Zoom", "100%", 100) + rpSlider("Brightness", "80%", 75) +
+      rpGroup(
+        rpRow("Background", `<span class="rp-bg">${[["black", "Black"], ["gray", "Gray"], ["white", "White"], ["auto", "Auto: follows the page edges"]].map(([k, t]) => `<i class="${k} ${k === "black" ? "on" : ""}" title="${t}"></i>`).join("")}</span>`) +
+        rpTip(rpRow("Filter", rpSeg(["Off", "Gray", "Invert", "Sepia"], "Off")), "Tint the pages without touching the bars") +
+        rpTip(rpSw("Custom tint", false), "Lay a color of your own over the pages")) +
+      `<div class="rp-note">Ctrl + wheel zooms · Shift + wheel dims</div>`
+    : rpTiles([["single", "Single"], ["double", "Double"], ["strip", "Strip"], ["fade", "Fade"]], mode, "", "data-mode") +
+      rpGroup(
+        (mode === "strip" ? "" : rpRow("Direction", rpSeg(["Left to right", "Right to left"], "Right to left"))) +
+        rpRow("Fit", rpSeg(["Width", "Height", "Screen", "1:1"], "Width"))) +
+      rpGroup(
+        (mode === "double" ? rpTip(rpSw("Spread offset", true), "Shift pairs by one page so spreads line up") + rpTip(rpSw("Swap pages", false), "Put the right page on the left") : "") +
+        (mode === "single" ? rpTip(rpSw("Split wide pages", true), "Show a two-page spread as two pages") : "") +
+        (mode === "strip" ? rpTip(rpSw("Page gap", true), "A slim spacer between pages") + rpTip(rpRow("Side padding", rpNum("10%")), "Room on both sides of the column") : "") +
+        rpTip(rpSw("Crop borders", false), "Trim the white or black edges of scans") +
+        rpTip(rpSw("Optimize contrast", false), "Lift faint panels and low-contrast scans"));
+  return rpPanel(rpTabHd("comic", tab, tab === "view" ? RP_RESET : rpScope(), `data-rmode="${mode}"`), body, rpFoot("All reader settings"), "rp-comic");
+};
+const comicOptions = (mode = "single") => comicPanel("reader", mode);
+// a tab click rebuilds its own panel with that tab open
+const RP_BUILD = { novel: (t) => novelPanel(t), book: (t) => bookPanel(t), pdf: (t) => bookPanel(t, true), comic: (t, el) => comicPanel(t, el.dataset.rmode) };
 
 const READER_PANELS = {
   novel: novelPanel("text"),
   novelReading: novelPanel("reading"),
   novelVoice: novelPanel("voice"),
-  options: comicOptions("single"),
-  // the app's View popover: zoom and brightness, both also on the wheel
-  image: rpPanel(
-    rpHd("View", "", `<span class="link" style="font-size:12px">Reset</span>`),
-    rpSlider("Zoom", "100%", 100) + rpSlider("Brightness", "80%", 75) +
-    rpGroup(
-      rpRow("Background", `<span class="rp-bg">${[["black", "Black"], ["gray", "Gray"], ["white", "White"], ["auto", "Auto: follows the page edges"]].map(([k, t]) => `<i class="${k} ${k === "black" ? "on" : ""}" title="${t}"></i>`).join("")}</span>`) +
-      rpTip(rpRow("Filter", rpSeg(["Off", "Gray", "Invert", "Sepia"], "Off")), "Tint the pages without touching the bars") +
-      rpTip(rpSw("Custom tint", false), "Lay a color of your own over the pages")) +
-    `<div class="rp-note">Ctrl + wheel zooms · Shift + wheel dims</div>`
-  ),
+  options: comicPanel("reader"),
+  view: comicPanel("view"),
+  book: bookPanel("text"),
+  bookLayout: bookPanel("layout"),
+  bookReading: bookPanel("reading"),
+  bookVoice: bookPanel("voice"),
+  pdf: bookPanel("layout", true),
   more: `<div class="layer frost rmenu">
     ${[["pin", "Bookmark chapter"], ["downloads", "Download chapters…"], ["external", "Open in its own window"]].map(([i, t]) => `<div class="mi">${ico(i)}${t}</div>`).join("")}
     <div class="sep"></div>
@@ -3207,35 +3232,6 @@ const READER_PANELS = {
   novelChapters: chPanel(CH_N, "7 / 10", "4 unread"),
   contents: contentsPanel(),
   contentsPdf: contentsPanel(true),
-  text: textPanel(rpRow("Align", rpSeg(["Left", "Center", "Right", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px")) + rpTip(rpSw("Indent", false), "Indent the first line of each paragraph")),
-  // the app's Text to speech panel: transport and where it is, then speed and voice
-  aloud: rpPanel(
-    rpHd("Read aloud", "", `<span class="dot" style="background:var(--mint)"></span><span style="color:var(--mint)">Playing</span>`),
-    `<div class="rp-trans"><span class="ib pl">${ico("pause")}</span><span class="ib">${RP_STOP}</span><span class="ib">${ico("prev")}</span><span class="ib">${ico("next")}</span><span class="rp-st">Paragraph <b>6</b> / 41</span></div>` +
-    rpSlider("Speed", "1.2×", 35) + rpSlider("Pitch", "Normal", 50, true) +
-    rpGroup(rpRow("Paragraph", rpSeg(["Dim", "Highlight", "Underline"], "Dim"))) +
-    `<div class="rp-voice"><span class="v-ico">${ico("speaker")}</span><div><div class="v-name">Microsoft Francisca</div><div class="v-meta">Portuguese (Brazil) · from Windows</div></div><span class="v-car">${ico("caret")}</span></div>`
-  ),
-  // EPUB: how the book flows, then the column (the Text panel holds theme and type)
-  epub: rpPanel(
-    rpHd("Layout", "EPUB"),
-    rpTiles([["paged", "Page", "Turn pages"], ["scroll", "Scroll", "Continuous"]], "paged", "cols-2") +
-    rpGroup(rpRow("Align", rpSeg(["Left", "Center", "Right", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px")) + rpTip(rpSw("Book styles", true), "Keep the book's own CSS: drop caps, small caps, centered headings")),
-    rpFoot("All reader settings")
-  ),
-  // PDF as pages; Reflow turns it into text that takes the Text panel, with Clean background in place of Dark PDF
-  pdf: rpPanel(
-    rpHd("PDF", "248 pages"),
-    rpGroup(
-      rpTip(rpSw("Reflow", false), "Rewrap the text so it reads like an EPUB") +
-      rpTip(rpSw("Dark PDF", true), "Invert pages for night reading")) +
-    rpGroup(
-      rpRow("Fit", rpSeg(["Width", "Height", "Page", "Actual"], "Width")) +
-      rpRow("Zoom", rpNum("100%")) +
-      rpRow("Flow", rpSeg(["Page", "Scroll", "Sideways"], "Page")) +
-      rpTip(rpSw("Two pages", false), "Facing pages, like an open book")),
-    rpFoot("All reader settings")
-  ),
 };
 
 // Position a floating reader inspector cleanly on the right edge (out of the page/text column's way).
@@ -3291,13 +3287,13 @@ function wireReaderPanels(initial) {
       return;
     }
     const modeTile = e.target.closest("[data-mode]");
-    if (modeTile && current === "options") {
-      mount("options", comicOptions(modeTile.dataset.mode));
+    if (modeTile && modeTile.closest(".rp")) {
+      mount(current, comicPanel("reader", modeTile.dataset.mode));
       return;
     }
-    // the novel panel's tabs swap the body in place; the style menu applies a saved style to the whole panel
+    // a panel's tabs rebuild it with that tab open; the style menu applies a saved style to the whole panel
     const tb = e.target.closest("[data-rtab]");
-    if (tb) { mount(current, novelPanel(tb.dataset.rtab)); return; }
+    if (tb) { const set = tb.closest("[data-rset]"); mount(current, RP_BUILD[set.dataset.rset](tb.dataset.rtab, set)); return; }
     const openMenu = rd.querySelector(".rp-menu");
     const pre = e.target.closest("[data-pre]");
     if (pre) {
@@ -3320,6 +3316,8 @@ function wireReaderPanels(initial) {
       const named = th.closest(".rp-thset")?.querySelector(".rp-thline b"); if (named) named.textContent = th.title;
       return;
     }
+    const tile = e.target.closest(".rp-tile[data-tile]");
+    if (tile) { tile.parentElement.querySelectorAll(".rp-tile").forEach((x) => x.classList.toggle("on", x === tile)); return; }
     const sc = e.target.closest("[data-scope]");
     if (sc) { const one = !sc.classList.contains("on"); sc.classList.toggle("on", one); sc.textContent = one ? "This title" : "All titles"; return; }
     const bg = e.target.closest(".rp-bg > i");

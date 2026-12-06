@@ -105,7 +105,8 @@ ${sgrp("While reading", `
   ${srow("Keep the screen awake", "", sw(1))}
   ${srow("Open in full screen", "", sw(0))}
   ${srow("Page menu on right-click", "Save, copy or set the page under the mouse as cover", sw(1))}
-  ${srow("Folder per title", "Saved pages go into a folder named after the title", sw(1), "sub")}`)}`,
+  ${srow("Folder per title", "Saved pages go into a folder named after the title", sw(1), "sub")}
+  ${gorow("On-screen controls", "Where progress, brightness and the scrollbar sit; the top bar's buttons", "", "settings-reader-controls")}`)}`,
 
   novels: `
 ${sgrp("Appearance", `
@@ -144,8 +145,6 @@ ${sgrp("Text cleanup", `
 ${sgrp("Scrolling", `
   ${srow("Auto-scroll", "Space starts and stops it", srng(["Off", "Slow", "Medium", "Fast"], "Off"))}
   ${srow("Click to scroll", "Click the lower half for the next screen, the upper half to go back", sw(0))}
-  ${srow("Scrollbar", "", segc(["Off", "Left", "Right"], "Right"))}
-  ${srow("Progress line", "", sw(1))}
   ${srow("Select text", "", sw(1))}`)}
 ${sgrp("Chapters", `
   ${srow("Auto next chapter", "", sw(1))}
@@ -161,7 +160,8 @@ ${sgrp("While reading", `
   ${srow("Double-click", "", sel("Show or hide bars"))}
   ${srow("Right-click", "", sel("Nothing"))}
   ${srow("Keep the screen awake", "", sw(1))}
-  ${srow("Open in full screen", "", sw(0))}`)}
+  ${srow("Open in full screen", "", sw(0))}
+  ${gorow("On-screen controls", "Where progress, brightness, the scrollbar and read aloud sit; the top bar's buttons", "", "settings-reader-controls-novels")}`)}
 ${sgrp("Read aloud", `
   ${srow("Voice", "", sel("Microsoft Francisca"))}
   ${srow("Speed", "", srng(["0.75×", "1×", "1.2×", "1.5×", "2×"], "1.2×"))}
@@ -226,7 +226,8 @@ ${sgrp("While reading", `
   ${srow("Double-click", "", sel("Show or hide bars"))}
   ${srow("Right-click", "", sel("Nothing"))}
   ${srow("Keep the screen awake", "", sw(1))}
-  ${srow("Open in full screen", "", sw(0))}`)}
+  ${srow("Open in full screen", "", sw(0))}
+  ${gorow("On-screen controls", "Where progress, brightness, the scrollbar and read aloud sit; the top bar's buttons", "", "settings-reader-controls-books")}`)}
 ${sgrp("Read aloud", `
   ${srow("Voice", "", sel("Microsoft Francisca"))}
   ${srow("Speed", "", srng(["0.75×", "1×", "1.2×", "1.5×", "2×"], "1×"))}
