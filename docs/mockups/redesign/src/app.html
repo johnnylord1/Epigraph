@@ -51,7 +51,7 @@ const MAP = [
     ["browse-discover", "Browse · Discover"], ["sources", "Sources"], ["downloads", "Downloads"]]],
   ["Focus", [["series", "Comic detail"], ["book", "Book detail"], ["novel", "Novel detail"], ["reader", "Reader · Comics"], ["reader-options", "Reader · options open"], ["reader-calm", "Reader · reading"], ["reader-end", "Reader · chapter end"], ["reader-strip", "Reader · long strip"], ["reader-text", "Reader · Novels and books"]]],
   ["Settings", ["general", "appearance", "keybinds", "reader", "library", "categories", "content", "tracking", "sync", "storage", "performance", "security", "about", "developer"]
-    .map((s) => ["settings-" + s, s[0].toUpperCase() + s.slice(1)])],
+    .map((s) => ["settings-" + s, s[0].toUpperCase() + s.slice(1)]).concat([["settings-reader-novels", "Reader · Novels"], ["settings-reader-books", "Reader · Books"]])],
   ["Layers", [["palette", "Command palette"], ["palette-results", "Palette · results"], ["migrate", "Migrate source"], ["migrate-results", "Migrate · results"], ["migrate-novel", "Migrate novel"], ["migrate-book", "Book to novel"], ["migrate-results-novels", "Migrate · novels"],
     ["dialogs", "Dialogs"], ["dialogs-more", "More dialogs"], ["dialogs-system", "Server and restore"], ["menus-toasts", "Menus, Activity, toasts"],
     ["reader-panels", "Reader panels · Comics"], ["reader-panels-text", "Reader panels · text"], ["taste", "Taste insights"]]],
@@ -165,7 +165,7 @@ function router(C) {
     [/^novel$/, ".chead .qb", (el) => (/Newest/.test(txt(el)) ? "novel-view" : null)],
     [/^novel-view$/, ".chead .qb.on", "novel"],
     [/^reader/, ".top > .ib:first-child", "@back"],
-    [/^reader/, ".rp-foot .link", "settings-reader"],
+    [/^reader/, ".rp-foot .link", (el) => (/text/.test(C.id) ? (el.closest(".rp").querySelector(".rp-themes, .rp-sl") ? "settings-reader-novels" : "settings-reader-books") : "settings-reader")],
     [/^reader-panels/, ".rp-ch", () => (C.id === "reader-panels-text" ? "reader-text" : "reader")],
     [/^reader/, ".rp-hd .link", "@reload"],
     [/^reader(-options|-calm)?$/, ".bot .link", (el) => (/89/.test(txt(el)) ? "reader-end" : "@reload")],

@@ -55,16 +55,21 @@
 @media (prefers-reduced-motion: reduce) { .end .auto .line i { animation: none; width: 60%; } }
 
 /* Long strip: one column of pages scrolled with the wheel, fit to width under the zoom setting, an 8px gap with Page gap on.
-   With Auto next chapter on, the next chapter is appended below; between them sits one quiet title, no box and no rule.
+   With Auto next chapter on, the next chapter is appended below. Between them sits a quiet two-step title, no box and
+   no rule: the chapter that just ended (dimmer, smaller), a small arrow, then the one that begins.
    The top bar names the chapter in view and the scrubber follows the scroll; scrolling lets the bars step away. */
 .lstrip { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
 .lstrip::-webkit-scrollbar { display: none; }
 .lstrip .col { width: min(720px, 60%); margin: 0 auto; padding-bottom: 96px; display: flex; flex-direction: column; gap: 8px; }
 .spg { aspect-ratio: 2 / 3; position: relative; overflow: hidden; background: oklch(0.92 0 0); }
 .spg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.15) brightness(1.05); }
-.chm { padding: 96px 0 104px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.chm { padding: 88px 0 96px; display: flex; flex-direction: column; align-items: center; gap: 22px; text-align: center; }
+.chm > div { display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .chm .n { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .chm .t { font-size: 18px; line-height: 24px; font-weight: 500; letter-spacing: -0.01em; color: var(--ink-1); }
+.chm .was .t { font-size: 15px; line-height: 20px; color: var(--ink-2); }
+.chm .ar { color: var(--ink-3); opacity: 0.7; }
+.chm .ar svg { width: 16px; height: 16px; }
 </style>
 </head>
 <body>
@@ -85,7 +90,11 @@ const total = 38, at = END ? total : STRIP ? 37 : 12, pct = (at / total) * 100;
 const spg = (ch, n) => `<div class="spg" data-ch="${ch}" data-n="${n}"><img src="https://picsum.photos/seed/strip${ch}p${n}/800/1200" alt=""></div>`;
 const strip = `<div class="lstrip"><div class="col">
     ${[33, 34, 35, 36, 37, 38].map((n) => spg(88, n)).join("")}
-    <div class="chm" data-ch="89" data-n="1"><span class="n">Chapter 89</span><span class="t">Lamplighters</span></div>
+    <div class="chm">
+      <div class="was" data-ch="88" data-n="38"><span class="n">Finished · Chapter 88</span><span class="t">Night Ledger</span></div>
+      <span class="ar">${ico("caret")}</span>
+      <div class="nxt" data-ch="89" data-n="1"><span class="n">Next · Chapter 89</span><span class="t">Lamplighters</span></div>
+    </div>
     ${[1, 2, 3, 4].map((n) => spg(89, n)).join("")}
   </div></div>`;
 const nextUp = `<div class="end"><div class="in">
@@ -132,7 +141,7 @@ if (STRIP) {
     links[0].lastChild.textContent = `Chapter ${ch - 1}`; links[1].firstChild.textContent = `Chapter ${ch + 1}`;
   };
   const seam = ls.querySelector(".chm");
-  ls.scrollTop = seam.offsetTop - ls.clientHeight * 0.42;
+  ls.scrollTop = seam.offsetTop + seam.offsetHeight / 2 - ls.clientHeight * 0.5;
   follow();
   let quiet, armed = false;
   setTimeout(() => { armed = true; }, 300);
