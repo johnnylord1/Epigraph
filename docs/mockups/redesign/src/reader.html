@@ -53,6 +53,18 @@
 .end .auto .line i { animation: end-count 5s linear both; }
 @keyframes end-count { from { width: 0; } to { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .end .auto .line i { animation: none; width: 60%; } }
+
+/* Long strip: one column of pages scrolled with the wheel, fit to width under the zoom setting, an 8px gap with Page gap on.
+   With Auto next chapter on, the next chapter is appended below; between them sits one quiet title, no box and no rule.
+   The top bar names the chapter in view and the scrubber follows the scroll; scrolling lets the bars step away. */
+.lstrip { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+.lstrip::-webkit-scrollbar { display: none; }
+.lstrip .col { width: min(720px, 60%); margin: 0 auto; padding-bottom: 96px; display: flex; flex-direction: column; gap: 8px; }
+.spg { aspect-ratio: 2 / 3; position: relative; overflow: hidden; background: oklch(0.92 0 0); }
+.spg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.15) brightness(1.05); }
+.chm { padding: 96px 0 104px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.chm .n { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.chm .t { font-size: 18px; line-height: 24px; font-weight: 500; letter-spacing: -0.01em; color: var(--ink-1); }
 </style>
 </head>
 <body>
@@ -66,7 +78,16 @@ const OPEN = window.READER_OPEN || "";
 const PANEL = READER_PANELS[OPEN] ? OPEN : "";
 // variants: "end" shows the chapter's end, "calm" opens with the controls already faded (reading)
 const END = OPEN === "end";
-const total = 38, at = END ? total : 12, pct = (at / total) * 100;
+// "strip" shows the long strip at the seam between chapter 88 and 89
+const STRIP = OPEN === "strip";
+if (STRIP) READER_PANELS.options = comicOptions("strip");
+const total = 38, at = END ? total : STRIP ? 37 : 12, pct = (at / total) * 100;
+const spg = (ch, n) => `<div class="spg" data-ch="${ch}" data-n="${n}"><img src="https://picsum.photos/seed/strip${ch}p${n}/800/1200" alt=""></div>`;
+const strip = `<div class="lstrip"><div class="col">
+    ${[33, 34, 35, 36, 37, 38].map((n) => spg(88, n)).join("")}
+    <div class="chm" data-ch="89" data-n="1"><span class="n">Chapter 89</span><span class="t">Lamplighters</span></div>
+    ${[1, 2, 3, 4].map((n) => spg(89, n)).join("")}
+  </div></div>`;
 const nextUp = `<div class="end"><div class="in">
     <div class="was">End of chapter 88</div>
     <div class="t">Chapter 89 · Lamplighters</div>
@@ -74,7 +95,7 @@ const nextUp = `<div class="end"><div class="in">
     <div class="auto"><span class="line"><i></i></span><span>Next chapter in 5 s</span></div>
   </div></div>`;
 document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd ${OPEN === "calm" ? "calm" : ""}">
-  ${END ? nextUp : `<div class="pages">${page("pagea12")}${page("pagea13")}</div>`}
+  ${END ? nextUp : STRIP ? strip : `<div class="pages">${page("pagea12")}${page("pagea13")}</div>`}
   <div class="top">
     <span class="ib">${ico("back")}</span>
     <div class="ttl"><span class="w">${w[0]}</span><span class="c">Chapter 88 · Night Ledger</span></div>
@@ -93,6 +114,35 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
   ${PANEL ? READER_PANELS[PANEL].replace('class="layer ', 'class="layer open ') : ""}
 </div></div></div>`;
 wireReaderPanels(PANEL);
+if (STRIP) {
+  // open at the seam: the end of chapter 88 above, its title and the first page of 89 below
+  const ls = document.querySelector(".lstrip"), rd = document.querySelector(".rd");
+  const ttl = rd.querySelector(".top .ttl .c"), pn = rd.querySelector(".bot .pn"), fill = rd.querySelector(".scrub .fill"),
+    knob = rd.querySelector(".scrub .knob"), tip = rd.querySelector(".scrub .tip"), hair = rd.querySelector(".hair"),
+    links = rd.querySelectorAll(".bot .link");
+  const NAMES = { 88: ["Night Ledger", 38], 89: ["Lamplighters", 34] };
+  const follow = () => {
+    const mid = ls.scrollTop + ls.clientHeight * 0.33;
+    let cur = ls.querySelector("[data-n]");
+    ls.querySelectorAll("[data-n]").forEach((el) => { if (el.offsetTop <= mid) cur = el; });
+    const ch = +cur.dataset.ch, n = +cur.dataset.n, [name, of] = NAMES[ch], p = (n / of) * 100 + "%";
+    ttl.textContent = `Chapter ${ch} · ${name}`;
+    pn.innerHTML = `<b>${n}</b> / ${of}`;
+    fill.style.width = p; knob.style.left = p; tip.style.left = p; tip.textContent = n; hair.style.width = p;
+    links[0].lastChild.textContent = `Chapter ${ch - 1}`; links[1].firstChild.textContent = `Chapter ${ch + 1}`;
+  };
+  const seam = ls.querySelector(".chm");
+  ls.scrollTop = seam.offsetTop - ls.clientHeight * 0.42;
+  follow();
+  let quiet, armed = false;
+  setTimeout(() => { armed = true; }, 300);
+  ls.addEventListener("scroll", () => {
+    follow();
+    if (!armed) return;
+    // reading by scroll: the bars step away, as on a page turn
+    clearTimeout(quiet); quiet = setTimeout(() => { if (!rd.querySelector(":scope > .layer.open")) rd.classList.add("calm"); }, 120);
+  }, { passive: true });
+}
 </script>
 </body>
 </html>

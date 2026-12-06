@@ -105,11 +105,12 @@ on its own, with the geometry paths.
 | Novel detail · not started | `novel-unread.html` | `pages/NovelDetail.svelte` | Awaiting feedback |
 | Novel detail · chapter list options | `novel-view.html` | `pages/NovelDetail.svelte` | Awaiting feedback |
 | Novel reader · typography and TTS | `reader-text.html` | `reader/NovelReader, ReaderTypography, TTS` | Awaiting feedback. Read aloud joins the progress line, no player box; reads by paragraph, others dim; Text panel = app options (2026-12-06) |
-| Reader · Options open | `reader-options.html` | `reader/ReaderSettings popover` | Awaiting feedback. Options follow the app: Reading, Display, Behavior (2026-12-06) |
+| Reader · Options open | `reader-options.html` | `reader/ReaderSettings popover` | Awaiting feedback. Options follow the app; hierarchy pass: tiles, plain rows, whitespace groups, no headings or hint lines, Preload and Downloads moved to Settings (2026-12-06) |
 | Reader · reading | `reader-calm.html` | `reader/Reader.svelte`, `ReaderHud` | Bars faded while reading; only a progress hairline (user, 2026-12-06), awaiting feedback |
+| Reader · long strip | `reader-strip.html` | `reader/Reader.svelte` (longstrip, auto next chapter) | New (user, 2026-12-06): the next chapter is appended below with one quiet title; the bar follows the chapter in view. Awaiting feedback |
 | Reader · chapter end | `reader-end.html` | `reader/Reader.svelte` (chapter end) | Paged styles only, not Strip (user, 2026-12-06). Decluttered: was, next title, Continue, 5 s line; no cover or bottom bar. Awaiting feedback |
-| Reader panels · Comics | `reader-panels.html` | `reader/ReaderSettings, ImageFilters, ChapterList, ReaderMenu` | Awaiting feedback. Panels and More menu are frosted sheets: no hairline, stars or ring; Reader, View (zoom, brightness) and More follow the app (2026-12-06) |
-| Reader panels · Novels and books | `reader-panels-text.html` | `reader/ReaderTypography, TTS, PdfOptions, EpubLayout` | Awaiting feedback. Nine app themes, app TTS, PDF reflow and EPUB flow (2026-12-06) |
+| Reader panels · Comics | `reader-panels.html` | `reader/ReaderSettings, ImageFilters, ChapterList, ReaderMenu` | Awaiting feedback. Panels and More menu are frosted sheets: no hairline, stars or ring; Reader, View (zoom, brightness) and More follow the app; hierarchy pass with single, double and long strip options (2026-12-06) |
+| Reader panels · Novels and books | `reader-panels-text.html` | `reader/ReaderTypography, TTS, PdfOptions, EpubLayout` | Awaiting feedback. Nine app themes, app TTS, PDF reflow and EPUB flow; hierarchy pass: theme name under the swatches, A − 18 + A size, hints as tooltips (2026-12-06) |
 | Command palette · results | `palette-results.html` | `search/SearchPalette.svelte (query)` | Awaiting feedback |
 | Taste insights | `taste.html` | `recommendations insights modal` | Reworked to the dialog pilot 2026-12-05, awaiting feedback |
 | More dialogs | `dialogs-more.html` | `ImportModal, RefreshModal, BookAsNovel, ExtensionSettingsPanel` | Reworked to the dialog pilot 2026-12-05, awaiting feedback |

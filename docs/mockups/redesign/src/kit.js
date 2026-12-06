@@ -947,27 +947,30 @@ const rpFoot = (left = "All reader settings", right = "") =>
 const rpPanel = (hd, body, foot = "", cls = "") =>
   `<div class="layer titled frost rp ${cls}">${hd}<div class="rp-body">${body}</div>${foot}</div>`;
 
-// Reader settings panels follow the real app's options and groups (Reader.svelte, NovelReader.svelte, BookReader.svelte,
-// TtsControls.svelte). The app shows them as a drill-in list; here each group is a section of one inspector.
-const rpNum = (v) => `<span class="rp-num"><span class="b">−</span><b>${v}</b><span class="b">+</span></span>`;
+// Reader settings panels carry the real app's options (Reader.svelte, NovelReader.svelte, BookReader.svelte,
+// TtsControls.svelte), sorted by how often they change while reading (2026-12-06):
+//   1. the one big choice as pictures (page style, page theme, flow)
+//   2. plain rows: a 13px ink-2 label, the control at the right, no hint lines (the hint is the row's tooltip)
+//   3. groups split by whitespace only, no section headings
+// Rarely changed options (preload, auto next, bookmarks) live only in Settings · Reader; a row that only applies
+// to one style appears only in that style.
+const rpGroup = (rows) => `<div class="rp-rows">${rows}</div>`;
+const rpNum = (v, cls = "") => `<span class="rp-num ${cls}"><span class="b">−</span><b>${v}</b><span class="b">+</span></span>`;
 const rpWidth = (v) => `<span class="rp-wd">${rpNum(v)}${rpSeg(["Full"], "")}</span>`;
 const RP_STOP = '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill="currentColor"/></svg>';
+const rpTip = (row, tip) => row.replace('<div class="rp-row', `<div title="${tip}" class="rp-row`);
 
-// Comics: Reading (style, direction), Display (fit, contrast, and the style's own switch), Behavior (preload, downloads).
+// Comics: the page style, then direction and fit, then the style's own switch and contrast.
 const comicOptions = (mode = "single") => rpPanel(
   rpHd("Reader"),
-  rpSec("Reading", rpTiles([["single", "Single"], ["double", "Double"], ["strip", "Strip"], ["fade", "Fade"]], mode, "", "data-mode") +
-    `<div class="rp-rows">` + rpRow("Direction", rpSeg(["LTR", "RTL"], "RTL")) + `</div>`) +
-  rpSec("Display", `<div class="rp-rows">` +
-    rpRow("Fit", rpSeg(["Width", "Height", "Screen", "1:1"], "Width")) +
-    rpSw("Optimize contrast", false, "Lift faint panels and low-contrast scans") +
-    (mode === "double" ? rpSw("Spread offset", true, "Shift pairs by one page so spreads line up") : "") +
-    (mode === "strip" ? rpSw("Page gap", true, "A slim spacer between pages") : "") +
-  `</div>`) +
-  rpSec("Behavior", `<div class="rp-rows">` +
-    rpRow("Preload pages", rpNum("2"), "Upcoming pages kept ready") +
-    rpRow("Downloads", `<span class="link" style="font-size:12px">Open manager</span>`) +
-  `</div>`),
+  rpTiles([["single", "Single"], ["double", "Double"], ["strip", "Strip"], ["fade", "Fade"]], mode, "", "data-mode") +
+  rpGroup(
+    (mode === "strip" ? "" : rpRow("Direction", rpSeg(["Left to right", "Right to left"], "Right to left"))) +
+    rpRow("Fit", rpSeg(["Width", "Height", "Screen", "1:1"], "Width"))) +
+  rpGroup(
+    (mode === "double" ? rpTip(rpSw("Spread offset", true), "Shift pairs by one page so spreads line up") : "") +
+    (mode === "strip" ? rpTip(rpSw("Page gap", true), "A slim spacer between pages") : "") +
+    rpTip(rpSw("Optimize contrast", false), "Lift faint panels and low-contrast scans")),
   rpFoot("All reader settings")
 );
 
@@ -994,19 +997,17 @@ const THEMES = [
   ["nord", "Nord", "oklch(0.31 0.028 255)", "oklch(0.92 0.015 230)"],
   ["warm", "Warm", "oklch(0.23 0.025 50)", "oklch(0.9 0.03 75)"],
 ];
-const rpThemes = (on = "nocturne") => `<div class="rp-themes n9">${THEMES.map(([k, l, bg, fg]) => `<span class="rp-th ${k === on ? "on" : ""}" data-rtheme="${k}" title="${l}"><span class="sw-box" style="background:${bg};color:${fg}">Aa</span></span>`).join("")}</div>`;
-// Novels (and EPUB or reflowed PDF text): Appearance, Typography, Layout.
+// swatches, then one quiet line: the theme's name at the left, Custom colors at the right
+const rpThemes = (on = "nocturne") => `<div class="rp-thset"><div class="rp-themes n9">${THEMES.map(([k, l, bg, fg]) => `<span class="rp-th ${k === on ? "on" : ""}" data-rtheme="${k}" title="${l}"><span class="sw-box" style="background:${bg};color:${fg}">Aa</span></span>`).join("")}</div>
+  <div class="rp-thline"><b>${THEMES.find((t) => t[0] === on)[1]}</b><span class="link">Custom colors</span></div></div>`;
+// Novels (and EPUB or reflowed PDF text): the page theme, then the type (font and size on one line), then the column.
 const textPanel = (layoutRows) => rpPanel(
   rpHd("Text", "", `<span class="link" style="font-size:12px">Reset</span>`),
-  rpSec("Appearance", rpThemes() + `<div class="rp-rows">` +
-    rpRow("Custom colors", `<span class="rp-dots"><span><i style="background:oklch(0.93 0.012 300)"></i>Text</span><span><i style="background:oklch(0.175 0.015 287)"></i>Paper</span></span>`) +
-  `</div>`, "Nocturne") +
-  rpSec("Typography", `<div class="rp-rows">` +
-    rpRow("Font", `<span class="rp-pick-btn" style="font-family:Georgia,serif;font-size:14px">Georgia${ico("caret")}</span>`) +
-    rpRow("Size", rpNum("18 px")) +
-    rpRow("Line height", rpNum("1.75")) +
-  `</div>`) +
-  rpSec("Layout", `<div class="rp-rows">` + layoutRows + `</div>`),
+  rpThemes() +
+  rpGroup(
+    `<div class="rp-row rp-type"><span class="rp-pick-btn" style="font-family:Georgia,serif;font-size:15px">Georgia${ico("caret")}</span>${rpNum("18", "az")}</div>` +
+    rpRow("Line height", rpNum("1.75"))) +
+  rpGroup(layoutRows),
   rpFoot("All reader settings")
 );
 
@@ -1016,7 +1017,7 @@ const READER_PANELS = {
   image: rpPanel(
     rpHd("View", "", `<span class="link" style="font-size:12px">Reset</span>`),
     rpSlider("Zoom", "100%", 100) + rpSlider("Brightness", "80%", 75) +
-    `<div class="rp-note">Ctrl + wheel zooms, Shift + wheel dims. Brightness dims only this reader.</div>`
+    `<div class="rp-note">Ctrl + wheel zooms · Shift + wheel dims</div>`
   ),
   more: `<div class="layer frost rmenu">
     ${[["pin", "Bookmark chapter"], ["downloads", "Download chapters…"], ["external", "Open in its own window"]].map(([i, t]) => `<div class="mi">${ico(i)}${t}</div>`).join("")}
@@ -1030,32 +1031,30 @@ const READER_PANELS = {
     ${rpFoot("Jump to current", "3 unread")}
   </div>`,
   text: textPanel(rpRow("Align", rpSeg(["Left", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px"))),
-  // the app's Text to speech panel: transport, speed, voice, where it is
+  // the app's Text to speech panel: transport and where it is, then speed and voice
   aloud: rpPanel(
     rpHd("Read aloud", "", `<span class="dot" style="background:var(--mint)"></span><span style="color:var(--mint)">Playing</span>`),
     `<div class="rp-trans"><span class="ib pl">${ico("pause")}</span><span class="ib">${RP_STOP}</span><span class="ib">${ico("prev")}</span><span class="ib">${ico("next")}</span><span class="rp-st">Paragraph <b>6</b> / 41</span></div>` +
     rpSlider("Speed", "1.2×", 35) +
-    rpSec("Voice", `<div class="rp-voice"><span class="v-ico">${ico("speaker")}</span><div><div class="v-name">Microsoft Francisca</div><div class="v-meta">Portuguese (Brazil) · from Windows</div></div><span class="v-car">${ico("caret")}</span></div>`)
+    `<div class="rp-voice"><span class="v-ico">${ico("speaker")}</span><div><div class="v-name">Microsoft Francisca</div><div class="v-meta">Portuguese (Brazil) · from Windows</div></div><span class="v-car">${ico("caret")}</span></div>`
   ),
-  // EPUB: the Text panel's appearance and type, plus how the book flows
+  // EPUB: how the book flows, then the column (the Text panel holds theme and type)
   epub: rpPanel(
     rpHd("Layout", "EPUB"),
-    rpSec("Flow", rpTiles([["paged", "Page", "Turn pages"], ["scroll", "Scroll", "Continuous"]], "paged", "cols-2")) +
-    rpSec("Column", `<div class="rp-rows">` + rpRow("Align", rpSeg(["Left", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px")) + `</div>`),
+    rpTiles([["paged", "Page", "Turn pages"], ["scroll", "Scroll", "Continuous"]], "paged", "cols-2") +
+    rpGroup(rpRow("Align", rpSeg(["Left", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px"))),
     rpFoot("All reader settings")
   ),
   // PDF as pages; Reflow turns it into text that takes the Text panel, with Clean background in place of Dark PDF
   pdf: rpPanel(
     rpHd("PDF", "248 pages"),
-    rpSec("Pages", `<div class="rp-rows">` +
-      rpSw("Reflow", false, "Rewrap the text so it reads like an EPUB") +
-      rpSw("Dark PDF", true, "Invert pages for night reading") +
-    `</div>`) +
-    rpSec("Display", `<div class="rp-rows">` +
+    rpGroup(
+      rpTip(rpSw("Reflow", false), "Rewrap the text so it reads like an EPUB") +
+      rpTip(rpSw("Dark PDF", true), "Invert pages for night reading")) +
+    rpGroup(
       rpRow("Fit", rpSeg(["Width", "Page", "Actual"], "Width")) +
       rpRow("Zoom", rpNum("100%")) +
-      rpRow("Flow", rpSeg(["Page", "Scroll"], "Page")) +
-    `</div>`),
+      rpRow("Flow", rpSeg(["Page", "Scroll"], "Page"))),
     rpFoot("All reader settings")
   ),
 };
@@ -1112,7 +1111,7 @@ function wireReaderPanels(initial) {
     const th = e.target.closest("[data-rtheme]");
     if (th) {
       th.parentElement.querySelectorAll(".rp-th").forEach((x) => x.classList.toggle("on", x === th));
-      const named = th.closest(".rp-sec")?.querySelector(".rp-sec-h b"); if (named) named.textContent = th.title;
+      const named = th.closest(".rp-thset")?.querySelector(".rp-thline b"); if (named) named.textContent = th.title;
       return;
     }
     const seg = e.target.closest(".rp-seg > span");
