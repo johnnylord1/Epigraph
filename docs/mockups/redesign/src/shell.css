@@ -27,10 +27,13 @@
   --win-fill: linear-gradient(180deg, oklch(0.225 0.02 289), oklch(0.205 0.017 287));
   --win-frost: oklch(0.19 0.017 287 / 0.92);
   --win-hair: linear-gradient(90deg, transparent 8%, oklch(0.82 0.09 293 / 0.5) 50%, transparent 92%) top / 100% 1px no-repeat;
+  /* the star colour follows the theme: a near-white on dark themes, a deeper hue-tinted ink on light ones (themeTokens) */
+  --star: oklch(0.97 0.02 290);
+  --star-glow: oklch(0.9 0.06 293 / 0.8);
   --win-stars:
-    radial-gradient(circle, oklch(0.96 0.02 295 / 0.5) 0 0.9px, transparent 1.4px) right 64px top 7px / 4px 4px no-repeat,
-    radial-gradient(circle, oklch(0.96 0.02 295 / 0.3) 0 0.7px, transparent 1.2px) right 112px top 11px / 4px 4px no-repeat,
-    radial-gradient(circle, oklch(0.9 0.06 293 / 0.55) 0 1px, transparent 1.6px) right 146px top 5px / 5px 5px no-repeat;
+    radial-gradient(circle, color-mix(in oklch, var(--star) 50%, transparent) 0 0.9px, transparent 1.4px) right 64px top 7px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--star) 30%, transparent) 0 0.7px, transparent 1.2px) right 112px top 11px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--star-glow) 70%, transparent) 0 1px, transparent 1.6px) right 146px top 5px / 5px 5px no-repeat;
   --win-shadow: inset 0 1px 0 oklch(1 0 0 / 0.055), 0 0 0 1px oklch(1 0 0 / 0.06), 0 28px 72px -22px oklch(0 0 0 / 0.75), 0 8px 24px -10px oklch(0 0 0 / 0.5);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -46,7 +49,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 
 /* title bar */
 .tb { grid-column: 1 / -1; display: flex; align-items: center; position: relative; z-index: 2; }
-.brand { width: 236px; padding-left: 22px; display: flex; align-items: center; gap: 9px; font: 600 13px/18px var(--ui); letter-spacing: -0.005em; }
+.brand { width: 236px; padding-left: 27px; display: flex; align-items: center; gap: 14px; font: 600 13px/18px var(--ui); letter-spacing: -0.005em; }
 .mark { display: block; flex: none; --em-groove: oklch(0.1 0.03 285 / 0.4); }
 .mark .em-line { stroke: var(--em-line, oklch(0.12 0.03 285 / 0.65)); }
 .mark .em-groove { fill: var(--em-groove); stroke: var(--em-groove); }
@@ -75,6 +78,8 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .side { position: relative; z-index: 2; display: flex; flex-direction: column; padding: 8px 14px 16px; min-height: 0; }
 .search { height: 38px; border-radius: 10px; background: var(--hover); display: flex; align-items: center; gap: 10px; padding: 0 12px; white-space: nowrap; color: var(--ink-3); margin-bottom: 24px; }
 .search svg { width: 15px; height: 15px; flex: none; }
+.side .search:not(.find) { padding-left: 13px; gap: 16px; }
+.side .sec { padding-left: 14px; }
 .search kbd { margin-left: auto; font: 500 11px/14px var(--ui); color: var(--ink-3); }
 .nav { display: flex; flex-direction: column; gap: 3px; }
 .nav a { white-space: nowrap; display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); font-weight: 500; font-size: 13.5px; }
@@ -87,19 +92,55 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .sec { font: 500 12px/16px var(--ui); color: var(--ink-3); padding: 0 12px; margin: 34px 0 10px; }
 .shelf a { height: 36px; font-weight: 400; }
 .shelf a b { width: 8px; height: 8px; border-radius: 3px; flex: none; margin: 0 5px; }
-.device { margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 12px 0 12px 12px; border-radius: 10px; }
-.device svg { width: 18px; height: 18px; color: var(--ink-2); }
-.device .ph { position: relative; display: grid; flex: none; }
-.device .ph .dot { position: absolute; top: -1px; right: -2px; box-shadow: 0 0 0 2px var(--base); }
-.app.rail .side .device .ph .dot { top: 7px; right: 10px; }
+/* Library folders: Updates and History are built in, the rest are saved filters. A folder or shelf
+   that is open reads like the current nav row; clicking it again shows the whole library */
+.shelf a { cursor: pointer; transition: background 0.15s, color 0.15s; }
+.shelf a:hover { color: var(--ink-1); }
+.shelf a.on { color: var(--ink-1); background: var(--hover); font-weight: 500; }
+.shelf.views a svg { width: 16px; height: 16px; margin: 0 1px; color: var(--ink-3); transition: color 0.15s; }
+.shelf.views a:hover svg { color: var(--ink-2); }
+.shelf.views a.on svg { color: var(--accent); }
+/* group head: the name, then + (add one) and the lock (drag-to-reorder on or off), both quiet until hovered */
+.sec.sh { display: flex; align-items: center; gap: 2px; }
+.sec.sh span { margin-right: auto; }
+.sec.sh i { display: grid; place-items: center; width: 22px; height: 22px; margin: -3px 0; border-radius: 6px; color: var(--ink-3); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.sec.sh i:hover { background: var(--hover); color: var(--ink-1); }
+.sec.sh i svg { width: 13px; height: 13px; }
+.sec.sh i[data-lock] { margin-right: -7.5px; }
+.sec.sh.locked i[data-lock] { color: var(--accent); }
+/* 4 rows, then "N more" unfolds the rest */
+.nav.shelf:not(.open) > a.over { display: none; }
+.nav.shelf > a.more { color: var(--ink-3); }
+.nav.shelf > a.more:hover { color: var(--ink-1); }
+.nav.shelf > a.more svg { width: 16px; height: 16px; margin: 0 1px; transition: rotate 0.2s; }
+.nav.shelf.open > a.more svg { rotate: 180deg; }
+/* drag to reorder (unless locked): the row lifts and follows the pointer */
+.nav.shelf { user-select: none; }
+.nav.shelf.dragging > a { cursor: grabbing; }
+.nav.shelf > a.drag { position: relative; z-index: 3; background: var(--overlay); color: var(--ink-1); box-shadow: var(--overlay-shadow); transition: none; }
+.nav.shelf > a.naming { background: none; }
+.nav.shelf > a.naming input { flex: 1; min-width: 0; height: 26px; background: none; border: 0; border-bottom: 1px solid var(--accent); outline: 0; color: var(--ink-1); font: inherit; font-weight: 400; padding: 0; user-select: text; }
+.nav.shelf > a.naming input::placeholder { color: var(--ink-3); }
+.nav.shelf > a.born { animation: f-born 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes f-born { from { opacity: 0; translate: 0 -6px; } }
+.app.rail .side .shelf.views a svg { width: 18px; height: 18px; }
+.app.rail .side .shelf > a.naming { display: none; }
+/* a recent orders the wall by time, so the sort label steps aside while one is open (its name takes that place) */
+.libhead.rec .so { display: none; }
+.side .nav.foot { margin-top: auto; }
+/* sync in the title bar, left of the bell: a phone with a status dot; a hairline under it while it syncs. Hover names
+   the device and its state in a small card under it; a click opens Sync details (the icon stays lit while it is open) */
+.tsync .dot { position: absolute; top: 6px; right: 7px; box-shadow: 0 0 0 2px var(--base); }
+.tsync .hl { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.tsync .hl i { display: block; height: 100%; background: var(--accent); }
+.tsync .sfly { position: absolute; z-index: 30; top: calc(100% + 8px); right: -4px; display: none; flex-direction: column; gap: 2px; padding: 8px 11px; border-radius: 9px; background: var(--overlay); box-shadow: var(--overlay-shadow); white-space: nowrap; text-align: left; pointer-events: none; }
+.tsync .sfly b { font: 500 12.5px/16px var(--ui); color: var(--ink-1); }
+.tsync .sfly .m { font: 400 12px/16px var(--ui); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tsync:hover .sfly { display: flex; }
 /* sidebar text never wraps: a translation that runs long ends in an ellipsis (full text in the tooltip) */
-.side .nav a > span:not(.n), .side .search > span, .device > div, .device .t, .device .m { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.device > div { flex: 1; }
+.side .nav a > span:not(.n), .side .search > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search kbd { flex: none; }
-.device .gear { margin-left: auto; width: 28px; }
 .side .gap { height: 16px; }
-.device .t { font-weight: 500; }
-.device .m { font-size: 12px; line-height: 16px; color: var(--ink-2); }
 /* feedback in place: background work shows on the nav item it belongs to; its count becomes the progress and a
    hairline runs under the label. A failure turns the count rose. Nothing floats over the screen (no toasts). */
 .nav a.busy, .nav a.bad { position: relative; }
@@ -111,19 +152,14 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .nav a.bad .n svg { width: 13px; height: 13px; }
 .app.rail .side .nav a .hl { left: 9px; right: 9px; bottom: 4px; }
 .app.rail .side .nav a.bad .n { color: var(--rose); } .app.rail .side .nav a.bad .n svg { display: none; }
-/* the device row opens Sync details; while syncing it says what moves and how far along it is */
-.device { cursor: pointer; }
-.device.hov { background: var(--hover); }
-.device > div { position: relative; }
-.device.busy .m { color: var(--ink-1); font-variant-numeric: tabular-nums; }
-.device .hl { display: block; height: 2px; margin-top: 6px; border-radius: 2px; background: var(--track); overflow: hidden; }
-.device .hl i { display: block; height: 100%; background: var(--accent); }
-.app.rail .side .device .hl { display: none; }
 /* title bar: an app update waits beside the bell as a text action until you restart */
 /* recently read: the sidebar's lower half on every page but the Library (which lists its shelves there) */
 .recent a { display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 12px; border-radius: 10px; min-width: 0; }
 .recent a.hov { background: var(--hover); }
 .recent .cover { width: 24px; height: 36px; border-radius: 3px; }
+/* the cover sits on the nav icon column (centre 35) and the text on the label column (58) */
+.recent a { gap: 11px; }
+.recent a > .cover { margin-left: -3px; flex: none; }
 .recent .t { font-size: 13px; font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recent .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 1px; white-space: nowrap; }
 .recent .m b { font-weight: 500; color: var(--accent); }
@@ -148,12 +184,12 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .upd svg { width: 14px; height: 14px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex: none; }
 /* settings mode: the sidebar becomes the section list */
-.back { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; color: var(--ink-2); font-weight: 500; margin-bottom: 8px; }
-.back svg { width: 16px; height: 16px; }
-.side .stitle { font: 600 20px/26px var(--ui); letter-spacing: -0.02em; padding: 0 12px; margin: 2px 0 14px; }
+.back { display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 12px; color: var(--ink-2); font-weight: 500; margin-bottom: 8px; }
+.back svg { width: 16px; height: 16px; margin: 0 1px; flex: none; }
+.side .stitle { font: 600 20px/26px var(--ui); letter-spacing: -0.02em; padding: 0 12px 0 14px; margin: 2px 0 14px; }
 .nav.sets { gap: 1px; }
-.nav.sets a { height: 34px; font-weight: 400; gap: 12px; font-size: 13px; }
-.nav.sets a svg { width: 16px; height: 16px; }
+.nav.sets a { height: 34px; font-weight: 400; gap: 14px; font-size: 13px; }
+.nav.sets a svg { width: 16px; height: 16px; margin: 0 1px; }
 .side .sec.tight { margin-top: 16px; }
 
 /* canvas: one floating sheet */
@@ -254,7 +290,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .bhead { display: grid; grid-template-columns: auto 1fr; align-items: end; column-gap: 24px; row-gap: 12px; }
 .bhead .kind { grid-row: 1; }
 .kind { display: flex; gap: 18px; flex: none; }
-.kind span { font: 600 24px/30px var(--ui); letter-spacing: -0.022em; color: var(--ink-3); }
+.kind span { display: flex; align-items: center; font: 600 24px/30px var(--ui); letter-spacing: -0.022em; color: var(--ink-3); }
 .kind span.on { color: var(--ink-1); }
 .bhead .tabs { grid-row: 2; grid-column: 1 / -1; gap: 22px; box-shadow: inset 0 -1px var(--line); }
 .bhead .tabs span { font-size: 13px; line-height: 18px; color: var(--ink-3); }
@@ -316,11 +352,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .app.rail .side .sec { visibility: hidden; height: 0; margin: 22px 0 0; }
 .app.rail .side .shelf a { height: 32px; }
 .app.rail .side .shelf a b { width: 10px; height: 10px; margin: 0; }
-.app.rail .side .device { flex-direction: column; gap: 4px; padding: 0; }
-.app.rail .side .device > div { display: none; }
-.app.rail .side .device .ph { width: 40px; height: 36px; display: grid; place-items: center; border-radius: 10px; }
-.app.rail .side .device .ph .dot { display: block; }
-.app.rail .side .device .gear { margin: 0; width: 40px; height: 36px; }
+.app.rail .side .nav.foot a { height: 36px; }
 .app.rail .side .back { width: 40px; height: 36px; padding: 0; justify-content: center; margin-bottom: 6px; }
 .app.rail .side .back span, .app.rail .side .stitle { display: none; }
 .app.rail .side .nav.sets a { height: 34px; }
@@ -1265,16 +1297,16 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .stars { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; container-type: size; }
 .st-l { position: absolute; inset: -3%; }
 .stars i, .stars b { position: absolute; display: block; translate: calc(var(--mx, 0) * var(--p) * -1px) calc(var(--my, 0) * var(--p) * -1px); transition: translate 1.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.stars i { width: var(--s); height: var(--s); border-radius: 50%; background: oklch(0.97 0.02 290); opacity: var(--o); --p: 10;
+.stars i { width: var(--s); height: var(--s); border-radius: 50%; background: var(--star); opacity: var(--o); --p: 10;
   animation: st-tw var(--t) var(--w) ease-in-out infinite alternate; }
-.stars i.d1 { --p: 22; } .stars i.d2 { --p: 40; box-shadow: 0 0 6px oklch(0.9 0.06 293 / 0.8); }
+.stars i.d1 { --p: 22; } .stars i.d2 { --p: 40; box-shadow: 0 0 6px var(--star-glow); }
 @keyframes st-tw { 0% { opacity: var(--o); } 60% { opacity: calc(var(--o) * 0.25); } 100% { opacity: var(--o); scale: 1.3; } }
-.stars b { --p: 55; width: calc(14px * var(--k)); height: calc(14px * var(--k)); margin: calc(-7px * var(--k)); color: oklch(0.96 0.03 293); filter: drop-shadow(0 0 6px oklch(0.85 0.1 293 / 0.9));
+.stars b { --p: 55; width: calc(14px * var(--k)); height: calc(14px * var(--k)); margin: calc(-7px * var(--k)); color: var(--star); filter: drop-shadow(0 0 6px var(--star-glow));
   animation: st-spark var(--t) var(--w) ease-in-out infinite; }
 .stars b svg { width: 100%; height: 100%; fill: currentColor; display: block; }
 @keyframes st-spark { 0%, 100% { opacity: 0.2; scale: 0.55; rotate: 0deg; } 50% { opacity: 1; scale: 1; rotate: 45deg; } }
 .stars .shoot { position: absolute; left: 70%; top: 8%; width: 150px; height: 1.5px; border-radius: 1px; opacity: 0; rotate: 155deg; transform-origin: 0 50%;
-  background: linear-gradient(90deg, oklch(0.97 0.03 293), transparent); animation: st-shoot 11s 3s cubic-bezier(0.3, 0, 0.6, 1) infinite; }
+  background: linear-gradient(90deg, var(--star), transparent); animation: st-shoot 11s 3s cubic-bezier(0.3, 0, 0.6, 1) infinite; }
 .stars .shoot.s2 { left: 28%; top: 20%; rotate: 160deg; width: 110px; animation-duration: 17s; animation-delay: 9s; }
 @keyframes st-shoot { 0% { opacity: 0; transform: translateX(0) scaleX(0.2); } 2% { opacity: 1; } 7% { opacity: 0; transform: translateX(420px) scaleX(1); } 100% { opacity: 0; transform: translateX(420px); } }
 .stars.dim { opacity: 0.55; }
@@ -1379,6 +1411,18 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .fw .ib.act::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px var(--canvas); }
 .fw .ib { position: relative; }
 .fpop { width: 288px; }
+/* a new folder's rules: the Filter menu says which folder it is filling */
+.fpop .fed { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 14px; }
+.fpop .fed svg { width: 15px; height: 15px; color: var(--accent); flex: none; }
+.fpop .fed b { color: var(--ink-1); font-weight: 500; }
+/* the open folder or shelf, beside the Comics / Books tabs: its name, how the wall is ordered, × for the whole library */
+.fsel { display: flex; align-items: center; gap: 8px; margin-right: 10px; font: 500 12.5px/18px var(--ui); color: var(--ink-1); min-width: 0; white-space: nowrap; }
+.fsel:empty { display: none; }
+.fsel em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--ink-3); }
+.fsel i { align-self: center; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--ink-3); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.fsel i:hover { background: var(--hover); color: var(--ink-1); }
+.fsel i svg { width: 13px; height: 13px; }
+.fsel > span { animation: f-born 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .fpop .wh em { margin-right: auto; }
 .fpop .fl { display: flex; flex-direction: column; margin: 0 0 16px; }
 .fpop .fl > span { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0; color: var(--ink-2); cursor: default; transition: background 0.15s, color 0.15s; }
@@ -1407,6 +1451,23 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .grid.v-list .cap { margin: 0; grid-template-columns: minmax(0, 1fr) auto; }
 .grid.v-list .quick, .grid.v-list .tip { display: none; }
 .grid.v-list .pbar { display: none; }
+/* compact is titles only, in a recent too (the day rail above says when) */
+.grid.v-compact[data-mode] .cap .who { display: none; }
+/* the timeline (Recents): one dense wall, a day rail above every tile. The day's first tile names it; the hairline
+   runs across the gaps to the day's last tile, so a short day shares its row with the next one. In List the
+   name becomes a heading over the day's first row. */
+.grid.tl .dl { display: flex; align-items: center; gap: 10px; height: 16px; margin-bottom: 12px; font: 500 12px/16px var(--ui); color: var(--ink-2); white-space: nowrap; }
+.grid.tl .dl b { font-weight: 500; }
+.grid.tl .dl::after { content: ""; flex: 1; height: 1px; background: var(--line); margin-right: -24px; }
+.grid.tl.v-compact .dl::after { margin-right: -14px; }
+.grid.tl .tile.ge .dl::after, .grid.tl .tile.re .dl::after { margin-right: 0; }
+.grid.tl:not(.v-list) .tile.nr .dl { display: none; }
+.grid.v-list.tl .tile { position: relative; }
+.grid.v-list.tl .tile:not(.g0) .dl { display: none; }
+.grid.v-list.tl .tile.g0 { margin-top: 48px; }
+.grid.v-list.tl .tile.g0:first-child { margin-top: 30px; }
+.grid.v-list.tl .dl { position: absolute; left: 8px; right: 8px; top: -26px; margin: 0; }
+.grid.v-list.tl .dl::after { margin-right: 0; }
 .grid.no-prog .pbar { display: none; }
 .grid.outl .cover { outline: 1px solid oklch(0.95 0.012 300 / 0.22); outline-offset: -1px; }
 
@@ -1426,21 +1487,23 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
    The canvas is a sheet laid over it. PILOT dusk: a deeper sheen and the current cover lighting it as a pool. */
 .app .sky { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .app .sky::before { content: ""; position: absolute; inset: 0;
-  background: radial-gradient(70% 55% at -10% 108%, oklch(0.27 0.05 290 / 0.4), transparent 70%),
-              radial-gradient(45% 50% at 108% -12%, oklch(0.26 0.045 275 / 0.32), transparent 70%); }
+  background: radial-gradient(70% 55% at -10% 108%, color-mix(in oklch, var(--wash, oklch(0.27 0.05 290)) 40%, transparent), transparent 70%),
+              radial-gradient(45% 50% at 108% -12%, color-mix(in oklch, var(--wash, oklch(0.26 0.045 275)) 32%, transparent), transparent 70%); }
 /* the sheet answers the sidebar's low wash, so a plain screen (Settings) does not leave the sidebar alone in colour */
-.app:not(.full) .canvas { background: radial-gradient(120% 70% at 75% 0%, oklch(0.27 0.06 290 / 0.55), transparent 60%),
-  radial-gradient(60% 50% at -6% 104%, oklch(0.24 0.04 290 / 0.45), transparent 70%), var(--canvas); }
+.app:not(.full) .canvas { background: radial-gradient(120% 70% at 75% 0%, color-mix(in oklch, var(--wash, oklch(0.27 0.06 290)) 55%, transparent), transparent 60%),
+  radial-gradient(60% 50% at -6% 104%, color-mix(in oklch, var(--wash-2, oklch(0.24 0.04 290)) 45%, transparent), transparent 70%), var(--canvas); }
 .app .sky .stars { z-index: 0; opacity: 0.7; }
+:root[data-tone=light] .app .sky .stars { opacity: 1; }
 .app .sky .stars b { filter: none; scale: 0.7; }
 .app .sky .stars i.d2 { box-shadow: none; }
 .app .sky .shoot { display: none; }
-.app.dusk .canvas { background: radial-gradient(110% 80% at 82% -6%, oklch(0.3 0.08 290 / 0.62), transparent 60%),
-  radial-gradient(60% 50% at -6% 104%, oklch(0.24 0.04 290 / 0.45), transparent 70%), var(--canvas);
+.app.dusk .canvas { background: radial-gradient(110% 80% at 82% -6%, color-mix(in oklch, var(--wash-hi, oklch(0.3 0.08 290)) 62%, transparent), transparent 60%),
+  radial-gradient(60% 50% at -6% 104%, color-mix(in oklch, var(--wash-2, oklch(0.24 0.04 290)) 45%, transparent), transparent 70%), var(--canvas);
   box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.045); }
-.app.dusk.full .canvas { background: radial-gradient(90% 70% at 100% -10%, oklch(0.27 0.07 290 / 0.5), transparent 60%), var(--base); box-shadow: none; }
+.app.dusk.full .canvas { background: radial-gradient(90% 70% at 100% -10%, color-mix(in oklch, var(--wash, oklch(0.27 0.07 290)) 50%, transparent), transparent 60%), var(--base); box-shadow: none; }
 /* cover light as a pool behind the work, not a flat band across the top */
-.app.dusk .canvas .glow { inset: -80px auto auto -4%; width: 52%; height: 480px; opacity: 0.28; transform: none; filter: blur(70px) saturate(1.25);
+/* the pool stays on the cover column: it fades out before the title, so no light sits behind the text */
+.app.dusk .canvas .glow { inset: -80px auto auto 2px; width: 240px; height: 480px; opacity: 0.28; transform: none; filter: blur(70px) saturate(1.25);
   -webkit-mask: radial-gradient(closest-side, #000 35%, transparent); mask: radial-gradient(closest-side, #000 35%, transparent); }
 .app.dusk.full .canvas .glow { inset: -110px auto auto -6%; width: 38%; height: 640px; }
 .app.dusk .ambient { opacity: 0.12; }
@@ -1728,7 +1791,9 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .devdlg .foot .sask { margin-right: auto; }
 
 /* the finder in the settings sidebar: results replace the page list while you type */
-.side .search.find { gap: 10px; cursor: text; }
+.side .search.find { padding-left: 1.5px; gap: 15.5px; cursor: text; }
+/* the device menu's dots end on the same right edge as the row's links */
+.dev .acts [data-dev] { margin-right: -8px; }
 .side .search.find:focus-within { box-shadow: inset 0 -1.5px 0 var(--accent); }
 .side.finding .snav { display: none; }
 .sres { display: flex; flex-direction: column; }

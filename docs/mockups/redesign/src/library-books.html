@@ -31,7 +31,7 @@
 .libhead { display: flex; align-items: baseline; gap: 28px; margin-top: 40px; }
 /* sort label and Add files on the Comics/Books baseline; the icon buttons centre on that line and the
    -6px margin puts the last icon's ink on the grid's right edge */
-.tools { margin-left: auto; margin-right: -6px; display: flex; align-items: baseline; gap: 2px; }
+.tools { margin-left: auto; margin-right: -9px; display: flex; align-items: center; height: 30px; gap: 2px; }
 .tools > .fw, .tools > .vw { align-self: center; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
@@ -58,6 +58,13 @@
 .cap .counts.pc { color: var(--ink-3); font-weight: 500; }
 .cap .counts.done { color: var(--mint); font-weight: 500; }
 @container canvas (width < 1000px) { .libhead .btn.ghost { display: none; } }
+.cap .who.wu, .cap .who.wr, .grid[data-mode=upd] .cap .who.wd, .grid[data-mode=his] .cap .who.wd { display: none; }
+.grid[data-mode=upd] .cap .who.wu, .grid[data-mode=his] .cap .who.wr { display: flex; }
+.grid.v-compact[data-mode] .cap .who.wu, .grid.v-compact[data-mode] .cap .who.wr { display: none; }
+.cap .who .nw { color: var(--accent); font-weight: 500; flex: none; }
+.grid[data-mode=upd] .cap .counts .un { display: none; } /* "N new" already says it */
+.grid > [hidden] { display: none !important; }
+/* a recent lays the wall out in time: a day divider spans the row above each day's works */
 .tip b { font-weight: 600; } .tip .un { color: var(--accent); } .tip .dl { color: var(--mint); }
 </style>
 </head>
@@ -72,14 +79,21 @@ const S = [
   [B.orchard, 0, "Scribble Hub", 0], [B.coral, 88, "EPUB"], [B.lamp, 0, "PDF"], [B.ash, 32, "Scribble Hub", 5],
   [B.tide, 0, "EPUB"], [B.kingdom, 56, "EPUB"], [B.veil, 0, "PDF"], [B.sword, 100, "EPUB"], [B.night, 12, "Royal Road", 1], [B.lantern, 0, "EPUB"],
 ];
+// folders: new chapters [index, when] newest first; history [index, when] last read first; shelf per index
+const NEW = [[5, "2h ago"], [11, "Yesterday"], [16, "Yesterday"], [1, "3 days ago"]];
+const HIS = [[0, "1h ago"], [5, "3h ago"], [3, "Yesterday"], [11, "Yesterday"], [16, "2 days ago"], [13, "Last week"], [9, "Last week"], [7, "2 weeks ago"], [2, "Last month"], [6, "In March"], [15, "In January"]];
+const SH = ["Reading", "To read", "Finished", "Reference", "To read", "Reading", "Finished", "Reading", "To read", "Reading", "Reference", "Reading", "To read", "Reading", "To read", "Finished", "Reading", "To read"];
 const cur = B.salt;
 const also = [[B.ember, "Chapter 41", "3 new"], [B.moth, "Page 62 of 340", ""], [B.ash, "Chapter 19", "5 new"]];
 function tile([b, pct, from, un], i) {
+  const nu = NEW.findIndex((x) => x[0] === i), hs = HIS.findIndex((x) => x[0] === i), web = !/^(EPUB|PDF)$/.test(from);
+  const data = `data-src="${web ? "From sources" : from}" data-r="${pct}" data-t="100" data-dl="${web ? 0 : 1}" data-nw="${nu < 0 ? 0 : un}" data-up="${nu}" data-hs="${hs}" data-uw="${nu < 0 ? "" : NEW[nu][1]}" data-hw="${hs < 0 ? "" : HIS[hs][1]}" data-sh="${SH[i]}"`;
+  const alt = `${nu < 0 ? "" : `<div class="who wu"><span class="nw">${un} new</span><span class="sep">·</span><span class="au">${NEW[nu][1]}</span></div>`}${hs < 0 ? "" : `<div class="who wr"><span class="au">${pct}% read</span><span class="sep">·</span><span class="src">${HIS[hs][1]}</span></div>`}`;
   const prog = pct > 0 && pct < 100 ? `<span class="pbar"><i style="width:${pct}%"></i></span>` : "";
   const right = un ? `<span class="counts"><span class="un">${un}</span></span>` : pct === 100 ? `<span class="counts done">Read</span>` : pct ? `<span class="counts pc">${pct}%</span>` : "<span></span>";
-  return `<div class="tile ${i === 2 ? "hov" : ""}"><div class="cw">${cover(b)}${prog}<span class="quick">${ico("book")}</span></div>
+  return `<div class="tile ${i === 2 ? "hov" : ""}" ${data}><div class="cw">${cover(b)}${prog}<span class="quick">${ico("book")}</span></div>
     <div class="cap"><div class="t">${esc(b[0])}</div>${right}
-    <div class="who"><span class="au">${b[1]}</span><span class="sep">·</span><span class="src">${from}</span></div></div></div>`;
+    <div class="who wd"><span class="au">${b[1]}</span><span class="sep">·</span><span class="src">${from}</span></div>${alt}</div></div>`;
 }
 frame({ active: "library", dusk: true, kind: "Books", glow: cur[2], body: `
   <section class="hero lit" style="--hue:${cur[3]}">
@@ -102,6 +116,7 @@ frame({ active: "library", dusk: true, kind: "Books", glow: cur[2], body: `
 wireSort(window.READER_OPEN === "sort");
 wireView(window.READER_OPEN === "display");
 wireFilter("Books", window.READER_OPEN === "filter");
+wireFolders("Books");
 </script>
 </body>
 </html>

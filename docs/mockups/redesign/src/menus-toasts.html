@@ -69,7 +69,7 @@ board(`
         [{ text: "Moved 12 works to Reading", act: "Undo", kbd: "Ctrl Z", cd: 85 }, "Bulk actions: the selection is gone once they finish."],
         [{ text: "Couldn't save the backup <span class=\"q\">· disk is full</span>", cls: "bad", icon: "alert", act: "Retry", x: true }, "Failures stay until dismissed. Rose, with the reason and one way out."],
       ].map(([n, why]) => `<div class="tbx">Epigraph<span class="bell">${ico("bell")}</span>${notice(n)}</div><div class="why">${why}</div>`).join("")}
-      <div class="why" style="margin-top:4px">Everything else reports where it happens: library updates on Library, analysis on Browse, downloads on Downloads, sync on the device row, extension updates on Sources, app updates as Restart to update. Nothing stacks in a corner.</div>
+      <div class="why" style="margin-top:4px">Everything else reports where it happens: library updates on Library, analysis on Browse, downloads on Downloads, sync on the phone in the title bar, extension updates on Sources, app updates as Restart to update. Nothing stacks in a corner.</div>
     </div>
     </div>
 `);

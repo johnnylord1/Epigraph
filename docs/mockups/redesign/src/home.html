@@ -212,7 +212,7 @@ app.addEventListener("click", (e) => {
   app.querySelectorAll(".sdet, .sdet ~ .scrim, .scrim").forEach((x) => { if (!x.classList.contains("pscrim")) x.remove(); });
   const row = document.createElement("div"); row.className = "dev inactive";
   row.innerHTML = `<div class="n">Galaxy Tab S7</div><div class="m">Android 13 · unused for 41 days</div><span class="acts"></span>`;
-  row.onpaired = () => { const dv = app.querySelector(".device"); dv.classList.remove("hov");
+  row.onpaired = () => { const dv = app.querySelector(".tsync"); dv.classList.remove("hov");
     dv.querySelector(".dot").style.background = "var(--mint)"; dv.querySelector(".m").textContent = "Paired again just now"; };
   pairDlg(app, undefined, row);
 });

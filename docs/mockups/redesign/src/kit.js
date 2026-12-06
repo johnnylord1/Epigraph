@@ -1,7 +1,7 @@
 // Shared mockup kit: icons, sample works, cover, and the window frame.
 const I = {
   home: '<path d="M4.5 10.5L12 4.5l7.5 6V19a1 1 0 0 1-1 1h-4v-5.5h-5V20h-4a1 1 0 0 1-1-1z"/>',
-  library: '<path d="M5 4.5h3.5v15H5zM10.5 4.5H14v15h-3.5zM15.6 6l3.3-.9 3.3 13.9-3.3.9z"/>',
+  library: '<path d="M3.4 4.5h3.5v15H3.4zM8.9 4.5h3.5v15H8.9zM14 6l3.3-.9 3.3 13.9-3.3.9z"/>',
   browse: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   downloads: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -35,6 +35,7 @@ const I = {
   drive: '<path d="M4 13.5l2.5-8h11l2.5 8M4 13.5h16V19H4zM16.5 16.3h.5"/>',
   sliders: '<path d="M5 7h9M18 7h1M5 17h3M12 17h7M16 5v4M10 15v4"/>',
   lock: '<path d="M6.5 10.5h11V20h-11zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  unlock: '<path d="M6.5 10.5h11V20h-11zM8.5 10.5V6.5a3.5 3.5 0 0 1 6.6-1.6"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.4"/>',
   wrench: '<path d="M14.5 4.5a4.5 4.5 0 0 0-4.2 6.1L4.5 16.4 7.6 19.5l5.8-5.8a4.5 4.5 0 0 0 6.1-4.2l-2.7 2.7-2.9-.4-.4-2.9z"/>',
   swap: '<path d="M5 8.5h13M14.5 5l3.5 3.5-3.5 3.5M19 15.5H6M9.5 12L6 15.5 9.5 19"/>',
@@ -117,9 +118,19 @@ const band = (trk, v) => {
 const NAV = [["home", "Home"], ["library", "Library"], ["browse", "Browse"], ["sources", "Sources"], ["downloads", "Downloads", "3"]];
 // Shelves belong to one content type: the sidebar lists them only on the Library page, for the open tab (Comics or Books).
 const SHELVES = {
-  Comics: [["Reading", 24, "var(--accent)"], ["Plan to read", 42, "var(--amber)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"]],
+  Comics: [["Reading", 24, "var(--accent)"], ["Plan to read", 42, "var(--amber)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"], ["Favorites", 12, "oklch(0.74 0.11 230)"], ["Dropped", 5, "oklch(0.62 0.02 287)"]],
   Books: [["Reading", 3, "var(--accent)"], ["To read", 28, "var(--amber)"], ["Finished", 22, "var(--mint)"], ["Reference", 6, "var(--rose)"]],
 };
+// Recents, above the shelves (the Updates and History tabs of Mihon and the Android app): automatic views the app keeps,
+// never filled by hand. A click lays the wall out in time order with day dividers. The user may add their own (a rule
+// from the Filter menu, latest activity first). Shelves are the opposite: the works the user put there, in the wall's order.
+// [icon, label, count]
+const RECENTS = {
+  Comics: [["refresh", "Updates", 6], ["clock", "History"]],
+  Books: [["refresh", "Updates", 4], ["clock", "History"]],
+};
+// a sidebar group head: its name, + to add one, and the lock that stops drag-to-reorder
+const secHead = (t, k, add) => `<div class="sec sh" data-sec="${k}"><span>${t}</span><i data-add title="${add}">${ico("plus")}</i><i data-lock title="Lock the order">${ico("unlock")}</i></div>`;
 const SETTINGS = [
   ["App", [["settings", "General"], ["palette", "Appearance"], ["keyboard", "Keybinds"]]],
   ["Reading", [["book", "Reader"], ["image", "Library"], ["folder", "Categories"]]],
@@ -134,7 +145,7 @@ const RECENT = [[B.lantern, 88, 0], [B.kingdom, 161, 28], [B.orchard, 55, 0], [B
 // kind: the Library tab that is open (Comics or Books); its shelves show only while the Library is open
 // o.work: background work shown on the nav item it belongs to, { key: [classes, count html, progress %] }
 //   (library update on Library, library analysis on Browse, extension updates on Sources, downloads on Downloads)
-// o.sync: the paired device's state, { m: line, p: progress %, dot: color }; the device row opens Sync details
+// o.sync: the paired device's state, { n: name, m: line, p: progress %, dot: color, none, hov }; shown in the title bar (syncInd)
 // The settings sidebar ends with the app itself: mark, name and version, the update state as one quiet line (click it
 // to check again, the result answers in place), and the GitHub repository. Same card on every settings page.
 const sbrand = () => `<div class="sbrand">${appIcon(26)}<div><b>Epigraph<em>2.8.0</em></b><span class="su" data-upd title="Check for updates">${updLine()}</span></div><span class="ib" data-href="${LINKS.GitHub}" title="Epigraph on GitHub">${GH}</span></div>`;
@@ -154,17 +165,21 @@ function sidebar(active, setting, tip, kind = "Comics", o = {}) {
   return `<aside class="side">
     <div class="search">${ico("search")}<span>Search</span><kbd>Ctrl K</kbd></div>
     <nav class="nav">${NAV.map(([k, l, n]) => { const [wc = "", wn, wp] = (o.work || {})[k] || []; const c = wn ?? n; return `<a class="${k === active ? "on" : ""}${hov(l)} ${wc}">${ico(k)}<span>${l}</span>${c ? `<span class="n${wc.includes("fresh") ? " fresh" : ""}">${c}</span>` : ""}${wp != null ? `<span class="hl"><i style="width:${wp}%"></i></span>` : ""}${fly(l, n ? `${n} active` : "")}</a>`; }).join("")}</nav>
-    ${active === "library" ? `<div class="sec">Shelves</div>
-    <nav class="nav shelf">${SHELVES[kind].map(([l, n, c]) => `<a class="${hov(l).trim()}"><b style="background:${c}"></b><span>${l}</span><span class="n">${n}</span>${fly(l, n)}</a>`).join("")}</nav>` : ""}
+    ${active === "library" ? `${secHead("Recents", "rec", "New recent")}
+    <nav class="nav shelf views" data-sec="rec">${RECENTS[kind].map(([k, l, n]) => `<a class="${hov(l).trim()}" data-f="${esc(l)}">${ico(k)}<span>${esc(l)}</span>${n ? `<span class="n${k === "refresh" ? " fresh" : ""}">${n}</span>` : ""}${fly(l, n)}</a>`).join("")}</nav>
+    ${secHead("Shelves", "shelf", "New shelf")}
+    <nav class="nav shelf" data-sec="shelf">${SHELVES[kind].map(([l, n, c]) => `<a class="${hov(l).trim()}" data-shelf="${esc(l)}"><b style="background:${c}"></b><span>${l}</span><span class="n">${n}</span>${fly(l, n)}</a>`).join("")}</nav>` : ""}
     ${active !== "library" && !o.norecent ? `<div class="sec">Recently read</div>
     <nav class="recent">${RECENT.map(([b, ch, n], i) => `<a class="${i === o.recentHov ? "hov" : ""}">${cover(b)}<div><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch}${n ? ` · <b>${n} new</b>` : ""}</div></div></a>`).join("")}</nav>` : ""}
-    ${device(o.sync)}
+    <nav class="nav foot"><a class="${hov("Settings").trim()}" title="Settings (Ctrl ,)">${ico("settings")}<span>Settings</span>${fly("Settings")}</a></nav>
   </aside>`;
 }
 // title bar notice: { icon, cls, text, act, kbd, cd (undo time left %), x }
 const notice = (n) => `<div class="notice ${n.cls || ""}">${ico(n.icon || "check")}<span>${n.text}</span>${n.act ? `<span class="act">${n.act}${n.kbd ? `<kbd>${n.kbd}</kbd>` : ""}</span>` : ""}${n.x ? `<span class="x">${ico("x")}</span>` : ""}${n.cd != null ? `<span class="cd"><i style="width:${n.cd}%"></i></span>` : ""}</div>`;
-// the paired device at the sidebar's foot: its sync state, a hairline while it syncs; clicking it opens Sync details
-const device = (y = {}) => `<div class="device ${y.p != null ? "busy" : ""} ${y.hov ? "hov" : ""}" title="Sync details"><span class="ph">${ico("phone")}${y.none ? "" : `<i class="dot" style="background:${y.dot || "var(--mint)"}"></i>`}</span><div><div class="t">${y.none ? "No device paired" : y.n || "Pixel 8"}</div><div class="m">${y.m || (y.none ? "Pair a phone" : "Synced just now")}</div>${y.p != null ? `<span class="hl"><i style="width:${y.p}%"></i></span>` : ""}</div><span class="ib gear" title="Settings">${ico("settings")}</span></div>`;
+// sync lives in the title bar, left of the bell (Settings keeps the sidebar's foot to itself): a phone with a status dot,
+// mint when synced, accent with a hairline under it while syncing, rose when the phone went inactive, no dot when nothing
+// is paired. Hovering names the device and its state; clicking opens Sync details.
+const syncInd = (y = {}) => `<span class="ib tsync ${y.p != null ? "busy" : ""} ${y.hov ? "hov" : ""}" aria-label="Sync">${ico("phone")}${y.none ? "" : `<i class="dot" style="background:${y.dot || "var(--mint)"}"></i>`}${y.p != null ? `<span class="hl"><i style="width:${y.p}%"></i></span>` : ""}<span class="sfly"><b>${y.none ? "No device paired" : y.n || "Pixel 8"}</b><span class="m">${y.m || (y.none ? "Pair a phone" : "Synced just now")}</span></span></span>`;
 
 // Every screen with the sidebar keeps a dim, slowly twinkling night sky on the window base, around the canvas.
 // dusk (pilot): cover light as a pool behind the work and a deeper canvas sheen.
@@ -182,7 +197,7 @@ function frame(o) {
     <div class="brand"${o.full ? ' style="width:auto"' : ""}>${appIcon(22)}${o.full ? "" : "Epigraph"}</div>
     <div class="navbtns">${o.full ? "" : `<span class="ib tog" title="${o.rail ? "Expand" : "Collapse"} sidebar (Ctrl B)">${ico("sidebar")}</span>`}<span class="ib ${o.back ? "" : "dim"}">${ico("back")}</span>${o.full ? "" : `<span class="ib dim">${ico("fwd")}</span>`}</div>
     ${o.crumb ? `<div class="crumb">${o.crumb}</div>` : ""}
-    <div class="tbr">${o.tbr || ""}${o.update ? `<span class="upd">${ico("sparkle")}Restart to update</span>` : ""}<span class="ib ${o.bell === "on" ? "on" : ""}">${ico("bell")}<i class="pip"${o.pip ? ` style="background:${o.pip}"` : ""}></i></span></div>
+    <div class="tbr">${o.tbr || ""}${o.update ? `<span class="upd">${ico("sparkle")}Restart to update</span>` : ""}${o.full ? "" : syncInd(o.sync)}<span class="ib ${o.bell === "on" ? "on" : ""}">${ico("bell")}<i class="pip"${o.pip ? ` style="background:${o.pip}"` : ""}></i></span></div>
     ${o.notice ? notice(o.notice) : ""}
     <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
   </div>
@@ -1476,7 +1491,8 @@ function filterPop(kind, st) {
   const f = FILTERS[kind], [title, items] = f.list;
   const dirty = st.pick !== 0 || st.status !== "All" || f.flags.some(([k]) => st[k]);
   return `<div class="layer vpop fpop" role="dialog" aria-label="Filter">
-    <div class="vl vh">${title}<em>${filterCount(f, st)} shown</em>${dirty ? `<span class="r" data-reset>Reset</span>` : ""}</div>
+    ${st.edit ? `<div class="vl fed">${ico("folder")}<span>What goes in <b>${st.edit}</b></span></div>` : ""}
+    <div class="vl vh">${title}<em>${st.edit ? st.shown ?? 0 : filterCount(f, st)} shown</em>${dirty ? `<span class="r" data-reset>Reset</span>` : ""}</div>
     <div class="fl">${items.map(([l, n, m], i) => `<span data-p="${i}" class="${i === st.pick ? "on" : ""}">${fmark(l, m)}${l}<b>${n}</b></span>`).join("")}</div>
     <div class="vl">Status</div>
     ${trk("s", STATUS, st.status)}
@@ -1489,11 +1505,16 @@ function wireFilter(kind, open, pick = 0) {
   const fw = document.querySelector(".fw"), btn = fw.querySelector("[data-filter]"), f = FILTERS[kind];
   const blank = () => ({ pick: 0, status: "All", ...Object.fromEntries(f.flags.map(([k]) => [k, false])) });
   const st = { ...blank(), pick, open: !!open };
+  // a new folder opens this menu on its rules ("libfilter:edit"); every change lays the wall out again ("libfilter")
   const apply = () => {
     const dirty = st.pick !== 0 || st.status !== "All" || f.flags.some(([k]) => st[k]);
-    btn.classList.toggle("on", st.open); btn.classList.toggle("act", dirty);
+    if (st.edit) document.dispatchEvent(new CustomEvent("libfilter", { detail: { ...st } }));
+    btn.classList.toggle("on", st.open); btn.classList.toggle("act", dirty && !st.edit);
     showPop(fw, ".fpop", st.open, filterPop(kind, st));
+    if (!st.open && st.edit) Object.assign(st, blank(), { edit: null, shown: null });
   };
+  document.addEventListener("libfilter:edit", (e) => { Object.assign(st, blank(), { edit: e.detail, open: true }); apply(); });
+  document.addEventListener("libfilter:shown", (e) => { st.shown = e.detail; const em = fw.querySelector(".fpop .vh em"); if (em) em.textContent = e.detail + " shown"; });
   fw.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[data-filter]")) st.open = !st.open;
@@ -1507,6 +1528,158 @@ function wireFilter(kind, open, pick = 0) {
   addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { st.open = false; apply(); } });
   document.addEventListener("pointerdown", (e) => { if (st.open && !fw.contains(e.target)) { st.open = false; apply(); } });
   apply();
+}
+// wireFolders(kind): the Library sidebar's Recents and Shelves lay the wall out again. Tiles carry their facts as data
+// (src, r read, t total, dl, nw new chapters, up update order, uw / hw when updated / last read, hs history order, sh shelf).
+// A recent is automatic and about time: Updates keeps works with new chapters, newest first; History keeps works you have
+// opened, last read first; one the user adds keeps what its rule matches, latest activity first. The wall goes into time
+// order under day dividers (Today, Yesterday, This week, Earlier) and the sort label steps aside. A shelf is the user's own
+// set: it only filters, in the wall's current order. Works that leave fade out, the rest glide and newcomers rise in.
+// A second click on the open one, or the × beside the tabs, brings the whole library back. Each group shows 4 rows and
+// then "N more"; rows reorder by dragging unless the group's lock is closed.
+function wireFolders(kind) {
+  const side = document.querySelector(".side"), grid = document.querySelector(".grid"), head = document.querySelector(".libhead .kind");
+  if (!side || !grid || !head) return;
+  const lib = head.closest(".libhead"), navs = [...side.querySelectorAll(".nav.shelf[data-sec]")];
+  const tiles = [...grid.querySelectorAll(".tile")]; tiles.forEach((t, i) => (t.dataset.i = i));
+  const SRC = FILTERS[kind].list[1].map((x) => x[0]);
+  const ruleOf = (st) => (t) => { const d = t.dataset, r = +d.r, n = +d.t;
+    if (st.pick && d.src !== SRC[st.pick]) return false;
+    if (st.status === "Unread" && r > 0) return false; if (st.status === "Reading" && !(r > 0 && r < n)) return false; if (st.status === "Read" && r < n) return false;
+    if (st.dl && !+d.dl) return false; if (st.fresh && !+d.nw) return false; return true; };
+  const day = (w) => (!w ? "Earlier" : /min|h ago|^Today|^Now/.test(w) ? "Today" : /^Yesterday/.test(w) ? "Yesterday" : /days? ago/.test(w) ? "This week" : "Earlier");
+  const byI = (a, b) => a.dataset.i - b.dataset.i, byHis = (a, b) => (+a.dataset.hs < 0) - (+b.dataset.hs < 0) || a.dataset.hs - b.dataset.hs || byI(a, b);
+  // [keep, order, caption mode, when, how it is ordered]
+  const BUILT = { Updates: [(t) => +t.dataset.nw > 0, (a, b) => a.dataset.up - b.dataset.up, "upd", (t) => t.dataset.uw, "newest first"],
+    History: [(t) => +t.dataset.r > 0, byHis, "his", (t) => t.dataset.hw, "last read first"] };
+  const rules = new Map();
+  let cur = null, quiet = 0;
+  // what is open names itself on the right, beside the tools (a recent takes the sort label's place)
+  const sel = document.createElement("span"); sel.className = "fsel"; lib.querySelector(".tools").prepend(sel);
+  // the timeline: tiles stay in one dense wall; a day rail runs above them, named at each day's first tile
+  // re: the last tile of a row (its hairline stops at its edge); nr: a row where no day starts drops its rail
+  const edges = () => {
+    const rows = []; [...grid.children].filter((t) => t.classList.contains("tile") && !t.hidden).forEach((t) => {
+      const r = rows[rows.length - 1]; if (r && r[0].offsetTop === t.offsetTop) r.push(t); else rows.push([t]); });
+    rows.forEach((r) => { const lone = !r.some((t) => t.classList.contains("g0")); r.forEach((t, i) => { t.classList.toggle("re", i === r.length - 1); t.classList.toggle("nr", lone); }); });
+  };
+  new ResizeObserver(() => grid.classList.contains("tl") && edges()).observe(grid);
+  document.addEventListener("libview", () => grid.classList.contains("tl") && edges());
+  const lay = (keep, sort, mode, when) => {
+    grid.querySelectorAll(".tip").forEach((t) => t.remove()); grid.querySelectorAll(".tile.hov").forEach((t) => t.classList.remove("hov"));
+    const shown = tiles.filter((t) => !t.hidden), at = new Map(shown.map((t) => [t, t.getBoundingClientRect()]));
+    const next = tiles.filter(keep).sort(sort), out = shown.filter((t) => !next.includes(t));
+    const settle = () => {
+      out.forEach((t) => t.getAnimations().forEach((a) => a.cancel())); grid.querySelectorAll(".dl").forEach((d) => d.remove());
+      tiles.forEach((t) => (t.hidden = !next.includes(t))); grid.dataset.mode = mode; grid.classList.toggle("tl", !!when);
+      [...next, ...tiles.filter((t) => !next.includes(t))].forEach((t) => grid.append(t));
+      if (when) {
+        const g = next.map((t) => day(when(t)));
+        next.forEach((t, i) => { t.classList.toggle("g0", g[i] !== g[i - 1]); t.classList.toggle("ge", g[i] !== g[i + 1]);
+          t.insertAdjacentHTML("afterbegin", `<span class="dl">${g[i] !== g[i - 1] ? `<b>${g[i]}</b>` : ""}</span>`); });
+        edges(); grid.querySelectorAll(".dl").forEach((d) => d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 80, fill: "backwards" }));
+      }
+      let k = 0;
+      next.forEach((t) => { const a = at.get(t), b = t.getBoundingClientRect();
+        if (a) { const dx = a.left - b.left, dy = a.top - b.top; if (dx || dy) t.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }); }
+        else t.animate([{ opacity: 0, transform: "translateY(12px) scale(0.97)" }, { opacity: 1, transform: "none" }], { duration: 340, delay: 60 + 22 * k++, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "backwards" }); });
+    };
+    if (out.length) { out.forEach((t) => t.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(0.96)" }], { duration: 160, easing: "ease-in", fill: "forwards" })); setTimeout(settle, 150); } else settle();
+    return next.length;
+  };
+  const rowsOf = (nav) => [...nav.children].filter((x) => x.tagName === "A" && !x.classList.contains("more"));
+  // 4 rows, then "N more" that unfolds the rest in place ("Show less" folds them back)
+  const cap = (nav) => {
+    const rows = rowsOf(nav), x = rows.length - 4; rows.forEach((r, i) => r.classList.toggle("over", i >= 4));
+    let m = nav.querySelector(".more");
+    if (x > 0 && !m) { nav.insertAdjacentHTML("beforeend", `<a class="more" data-more>${ico("caret")}<span></span></a>`); m = nav.querySelector(".more"); }
+    if (x <= 0) { m?.remove(); nav.classList.remove("open"); return; }
+    m.querySelector("span").textContent = m.title = nav.classList.contains("open") ? "Show less" : `${x} more`;
+  };
+  navs.forEach(cap);
+  const mark = (a) => navs.forEach((nav) => rowsOf(nav).forEach((x) => x.classList.toggle("on", x === a)));
+  const open = (a) => {
+    const l = a?.dataset.f || a?.dataset.shelf;
+    if (!a || l === cur) { cur = null; mark(null); sel.innerHTML = ""; lib.classList.remove("rec"); lay(() => true, byI, "", null); return; }
+    cur = l; mark(a);
+    if (a.classList.contains("over")) { a.parentElement.classList.add("open"); cap(a.parentElement); }
+    if (a.dataset.f) {
+      const [keep, sort, mode, when, how] = BUILT[l] || [ruleOf(rules.get(l)), byHis, "", (t) => t.dataset.hw, "latest first"];
+      lib.classList.add("rec"); const n = lay(keep, sort, mode, when);
+      sel.innerHTML = `<span>${a.querySelector("span").textContent}</span><em>${how}</em><i title="Show the whole library">${ico("x")}</i>`;
+      return n;
+    }
+    lib.classList.remove("rec"); const n = lay((t) => t.dataset.sh === l, byI, "", null);
+    sel.innerHTML = `<span>${a.querySelector("span").textContent}</span><em>${n} ${n === 1 ? "work" : "works"}</em><i title="Show the whole library">${ico("x")}</i>`;
+    return n;
+  };
+  sel.addEventListener("click", (e) => { if (e.target.closest("i")) open(null); });
+  // + in a group head: name it in place. A new recent then opens the Filter menu on its rule; a new shelf waits, empty
+  const clean = (v) => v.replace(/[<>&"]/g, "").trim().slice(0, 40);
+  const add = (nav) => {
+    if (nav.querySelector(".naming")) return nav.querySelector(".naming input").focus();
+    const rec = nav.dataset.sec === "rec";
+    nav.insertAdjacentHTML("beforeend", `<a class="naming">${rec ? ico("filter") : `<b style="background:var(--ink-3)"></b>`}<span><input placeholder="${rec ? "Name the recent" : "Name the shelf"}" aria-label="Name" spellcheck="false"></span></a>`);
+    const row = nav.lastElementChild, inp = row.querySelector("input"); nav.classList.add("open"); nav.append(...nav.querySelectorAll(".more")); inp.focus();
+    const done = (keep) => {
+      if (!row.isConnected) return; const v = clean(inp.value); row.remove(); cap(nav);
+      if (!keep || !v || rowsOf(nav).some((x) => (x.dataset.f || x.dataset.shelf) === v)) return;
+      const html = rec ? `<a data-f="${v}" class="born">${ico("filter")}<span>${v}</span><span class="n">${tiles.length}</span></a>`
+        : `<a data-shelf="${v}" class="born"><b style="background:oklch(0.72 0.09 ${(v.length * 47) % 360})"></b><span>${v}</span><span class="n">0</span></a>`;
+      const m = nav.querySelector(".more"); m ? m.insertAdjacentHTML("beforebegin", html) : nav.insertAdjacentHTML("beforeend", html); cap(nav);
+      if (!rec) return;
+      rules.set(v, { pick: 0, status: "All" }); open(rowsOf(nav).find((x) => x.dataset.f === v));
+      document.dispatchEvent(new CustomEvent("libfilter:edit", { detail: v }));
+      document.dispatchEvent(new CustomEvent("libfilter:shown", { detail: tiles.length }));
+    };
+    inp.addEventListener("keydown", (k) => { if (k.key === "Enter") done(true); if (k.key === "Escape") { k.stopPropagation(); done(false); } });
+    inp.addEventListener("blur", () => setTimeout(() => done(!!clean(inp.value)), 0));
+  };
+  side.addEventListener("click", (e) => {
+    const h = e.target.closest(".sec.sh"), nav = h && navs.find((n) => n.dataset.sec === h.dataset.sec);
+    if (h && e.target.closest("[data-add]")) return add(nav);
+    if (h && e.target.closest("[data-lock]")) {
+      const lk = h.classList.toggle("locked"), i = h.querySelector("[data-lock]");
+      nav.classList.toggle("locked", lk); i.innerHTML = ico(lk ? "lock" : "unlock"); i.title = lk ? "Unlock the order" : "Lock the order"; return;
+    }
+    if (Date.now() < quiet) return;
+    const m = e.target.closest(".nav.shelf .more"); if (m) { m.parentElement.classList.toggle("open"); return cap(m.parentElement); }
+    const a = e.target.closest(".nav.shelf a[data-f], .nav.shelf a[data-shelf]"); if (a) open(a);
+  });
+  // drag to reorder: the row lifts and follows the pointer, its neighbours glide out of the way
+  let d = null;
+  side.addEventListener("pointerdown", (e) => {
+    const a = e.target.closest(".nav.shelf > a"); if (!a || e.button || a.matches(".more, .naming") || a.parentElement.classList.contains("locked")) return;
+    const r = a.getBoundingClientRect(); d = { a, nav: a.parentElement, y0: e.clientY, off: e.clientY - r.top, k: r.top - a.offsetTop, on: false };
+  });
+  addEventListener("pointermove", (e) => {
+    if (!d) return;
+    if (!d.on) { if (Math.abs(e.clientY - d.y0) < 5) return; d.on = true; d.a.classList.add("drag"); d.nav.classList.add("dragging"); d.a.querySelector(".fly")?.remove(); }
+    const top = e.clientY - d.off, others = rowsOf(d.nav).filter((x) => x !== d.a && (d.nav.classList.contains("open") || !x.classList.contains("over")));
+    const idx = others.filter((x) => { const r = x.getBoundingClientRect(); return r.top + r.height / 2 < top + d.a.offsetHeight / 2; }).length;
+    const now = others.filter((x) => x.compareDocumentPosition(d.a) & Node.DOCUMENT_POSITION_FOLLOWING).length;
+    if (idx !== now) {
+      const at = new Map(others.map((x) => [x, x.getBoundingClientRect().top]));
+      others[idx] ? others[idx].before(d.a) : others[others.length - 1].after(d.a);
+      others.forEach((x) => { const dy = at.get(x) - x.getBoundingClientRect().top; if (dy) x.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }); });
+    }
+    d.a.style.transform = `translateY(${top - (d.a.offsetTop + d.k)}px)`;
+  });
+  addEventListener("pointerup", () => {
+    if (!d) return; const { a, nav, on } = d; d = null; if (!on) return;
+    quiet = Date.now() + 80;
+    a.animate([{ transform: a.style.transform }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+    a.style.transform = ""; a.classList.remove("drag"); nav.classList.remove("dragging"); cap(nav);
+  });
+  // the Filter menu editing a new recent: its choices become the rule, the wall follows
+  document.addEventListener("libfilter", (e) => {
+    const st = e.detail, a = [...side.querySelectorAll("a[data-f]")].find((x) => x.dataset.f === st.edit); if (!a) return;
+    rules.set(st.edit, { pick: st.pick, status: st.status, dl: st.dl, fresh: st.fresh });
+    cur = null; const n = open(a); a.querySelector(".n").textContent = n;
+    document.dispatchEvent(new CustomEvent("libfilter:shown", { detail: n }));
+  });
+  const want = /^(folder|shelf):(.+)$/.exec(window.READER_OPEN || "");
+  if (want) setTimeout(() => open(side.querySelector(`[data-f="${want[2]}"], [data-shelf="${want[2]}"]`)), 0);
 }
 // sortBtn(): the sort order as a text button in the toolbar. It opens the same quiet layer as View and Filter:
 // what to sort by (the current one checked), then which way. The wall reorders behind it, tiles gliding to their places.
@@ -1557,7 +1730,7 @@ function wireView(open) {
     const n = +st.n; grid.style.gridTemplateColumns = st.mode !== "list" && n ? `repeat(${n}, minmax(0, 1fr))` : "";
     grid.style.setProperty("--rowh", st.mode === "list" && n ? `${Math.round(5600 / n) / 10}px` : "");
     btn.innerHTML = ico(st.mode); btn.classList.toggle("on", st.open);
-    showPop(vw, ".vpop", st.open, viewPop(st));
+    showPop(vw, ".vpop", st.open, viewPop(st)); document.dispatchEvent(new Event("libview"));
   };
   vw.addEventListener("click", (e) => {
     const t = e.target;
@@ -1610,6 +1783,13 @@ function themeTokens([k, h, c, a]) {
     "--accent": a, "--accent-deep": a, "--accent-soft": `color-mix(in oklch, ${a} ${lite ? 12 : 14}%, transparent)`, "--on-accent": lite ? "oklch(0.99 0 0)" : `oklch(0.2 0.05 ${h})`,
     "--win-fill": lite ? `linear-gradient(180deg, oklch(1 0 0), ${lay(0.985)})` : `linear-gradient(180deg, ${lay(L[3], c2)}, ${lay(L[3] - 0.02)})`, "--win-frost": `oklch(${L[1]} ${c} ${h} / 0.92)`,
     "--win-hair": `linear-gradient(90deg, transparent 8%, color-mix(in oklch, ${a} 50%, transparent) 50%, transparent 92%) top / 100% 1px no-repeat`,
+    // stars: dark themes keep a near-white tinted by the hue; light ones draw them in a deeper hue ink so they still show
+    "--star": lite ? `oklch(0.52 ${Math.max(c * 6, 0.09).toFixed(3)} ${h})` : `oklch(0.96 0.025 ${h})`,
+    "--star-glow": lite ? `oklch(0.6 0.1 ${h} / 0.35)` : `oklch(0.88 0.07 ${h} / 0.8)`,
+    // the sky and sheet washes: the theme's own hue (light themes get a soft tint, not a dark haze)
+    "--wash": lite ? `color-mix(in oklch, ${a} 16%, ${lay(L[0])})` : lay(L[0] + 0.12, Math.max(c * 3, 0.03)),
+    "--wash-hi": lite ? `color-mix(in oklch, ${a} 22%, ${lay(L[1])})` : lay(L[0] + 0.15, Math.max(c * 4, 0.04)),
+    "--wash-2": lite ? `color-mix(in oklch, ${a} 10%, ${lay(L[0])})` : lay(L[0] + 0.09, Math.max(c * 2, 0.02)),
     "--mint": lite ? "oklch(0.52 0.11 160)" : null, "--amber": lite ? "oklch(0.58 0.12 65)" : null,
     "--win-shadow": lite ? "0 0 0 1px oklch(0 0 0 / 0.08), 0 24px 60px -24px oklch(0 0 0 / 0.3)" : null,
   };

@@ -8,7 +8,7 @@
 /*SHELL*/
 /* pilot: no toasts. Feedback shows where the thing happened. Background work shows on the place it belongs to:
    library update on Library, library analysis on Browse, extension updates on Sources, downloads on Downloads,
-   sync on the device, an app update in the title bar. Anything that needs attention stays until handled and is in Activity. */
+   sync on the phone in the title bar, an app update beside it. Anything that needs attention stays until handled and is in Activity. */
 .board { gap: 36px 44px; flex-wrap: nowrap; }
 .col { display: flex; flex-direction: column; gap: 26px; flex: none; }
 .cap { font-size: 12px; color: var(--ink-3); font-weight: 500; margin-bottom: 10px; }
@@ -114,11 +114,11 @@ const NAVS = [["home", "Home"], ["library", "Library"], ["browse", "Browse"], ["
 // win(state, bar): state maps a nav key to [classes, count html, progress %]
 const win = (state, bar = "") => `<div class="mwin"><div class="app">
   <div class="tb"><div class="brand">${appIcon(22)}Epigraph</div><div class="navbtns"><span class="ib">${ico("sidebar")}</span><span class="ib dim">${ico("back")}</span></div>
-    <div class="tbr">${bar}<span class="ib">${ico("bell")}<i class="pip" ${state.pip ? `style="background:${state.pip}"` : ""}></i></span></div></div>
+    <div class="tbr">${bar}${syncInd({ dot: state.sync, m: state.syncm, p: state.syncp })}<span class="ib">${ico("bell")}<i class="pip" ${state.pip ? `style="background:${state.pip}"` : ""}></i></span></div></div>
   <aside class="side">
     <div class="search">${ico("search")}<span>Search</span><kbd>Ctrl K</kbd></div>
     <nav class="nav">${NAVS.map(([k, l], i) => { const [c, n, p] = state[k] || ["", ""]; return `<a class="${i === 0 ? "on " : ""}${c}">${ico(k)}<span>${l}</span>${n ? `<span class="n ${c.includes("fresh") ? "fresh" : ""}">${n}</span>` : ""}${p ? `<span class="hl"><i style="width:${p}%"></i></span>` : ""}</a>`; }).join("")}</nav>
-    <div class="device"><span class="ph">${ico("phone")}<i class="dot" style="background:${state.sync || "var(--mint)"}"></i></span><div><div class="t">Pixel 8</div><div class="m">${state.syncm || "Synced just now"}</div></div><span class="ib gear">${ico("settings")}</span></div>
+    <nav class="nav foot"><a>${ico("settings")}<span>Settings</span></a></nav>
   </aside>
   <main class="canvas"></main>
 </div></div>`;
@@ -128,8 +128,8 @@ board(`
   <div class="col">
     <div>
       <div class="cap">Working · <b>each job on the place it belongs to</b></div>
-      ${win({ library: ["busy", "68%", 68], browse: ["busy", "65%", 65], sources: ["fresh", "2"], downloads: ["busy mint", "2 of 5", 40], syncm: "Syncing now", sync: "var(--accent)" })}
-      <div class="note">Library update on Library, library analysis on Browse (its recommendations), extension updates on Sources, downloads on Downloads, sync on the device.</div>
+      ${win({ library: ["busy", "68%", 68], browse: ["busy", "65%", 65], sources: ["fresh", "2"], downloads: ["busy mint", "2 of 5", 40], syncm: "Syncing · 14 of 32", sync: "var(--accent)", syncp: 44 })}
+      <div class="note">Library update on Library, library analysis on Browse (its recommendations), extension updates on Sources, downloads on Downloads, sync on the phone in the title bar.</div>
     </div>
     <div>
       <div class="cap">Needs attention · <b>stays until handled</b></div>
