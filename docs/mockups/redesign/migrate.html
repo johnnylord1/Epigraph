@@ -2023,40 +2023,43 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .bg { padding: 24px 0 0 8px; }
 .bg .cover { width: 160px; height: 240px; }
 .bg h1 { font-size: 30px; line-height: 34px; margin-top: 22px; }
-/* one work: the mass dialog's look (900px, its title, its old > new row, its cards), plus the list to pick from */
+/* one work: the mass dialog's look (900px, its title, its old > new row), then every match at a glance */
 .dlg.mg { width: 900px; max-height: calc(100% - 72px); display: flex; flex-direction: column; }
 /* the move itself, as a mass row: the entry now > the one picked below */
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr); align-items: center; column-gap: 24px; margin-top: 22px; }
 .ent { display: flex; align-items: center; gap: 22px; min-width: 0; }
-.ent .cover { width: 100px; height: 150px; border-radius: 8px; flex: none; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.ent .cover { width: 88px; height: 132px; border-radius: 8px; flex: none; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
 .ent .t { font: 500 20px/26px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ent .s { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .ent .s > svg { width: 15px; height: 15px; color: var(--ink-3); }
 .ent .n { margin-top: 5px; font-size: 14px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ent .n em { font-style: normal; font-weight: 500; }
+.ent .n em, .mt em { font-style: normal; font-weight: 500; }
 .go { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); background: oklch(1 0 0 / 0.05); }
 .go svg { width: 14px; height: 14px; }
-/* finding the target among dozens of extensions: a search, a source filter, then the mass dialog's plain-word progress */
-.find { display: flex; gap: 8px; margin-top: 28px; }
-.find .field { flex: 1; height: 38px; }
-.find .select { height: 38px; padding: 0 10px 0 12px; }
-.top { display: flex; align-items: baseline; gap: 22px; margin-top: 16px; font-size: 13px; color: var(--ink-3); }
+/* one field finds the target among dozens of extensions; the source scope sits inside it, at its end */
+.find { margin-top: 30px; }
+.find .field { height: 40px; padding: 0 12px 0 14px; }
+.find .in { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.find .in svg { width: 12px; height: 12px; color: var(--ink-3); }
+/* the mass dialog's plain-word filters, the search progress on the right */
+.top { display: flex; align-items: baseline; gap: 22px; margin-top: 18px; font-size: 13px; color: var(--ink-3); }
 .top span b { font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .top span.on { color: var(--ink-1); font-weight: 500; }
 .top span.on b { color: var(--ink-3); }
 .top .prog { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .top .prog .line { width: 96px; }
-/* the matches: the same cards a little smaller, separated by air; the round mark on the right picks */
-/* the matches in two columns: the round mark sits right before each card, nothing to cross */
-.list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; row-gap: 4px; margin: 14px -12px 0; overflow: hidden; min-height: 0; }
-.mt { display: flex; align-items: center; gap: 16px; min-width: 0; padding: 10px 12px; border-radius: 14px; }
-.mt .ent { gap: 18px; }
-.mt .ent .cover { width: 72px; height: 108px; border-radius: 7px; }
-.mt .ent .s { margin-top: 8px; }
-.mt .ent .t { font-size: 19px; }
+/* every match at a glance, best first, three to a row; the work is known, so each card leads with its source
+   and names the title only when it differs; the round mark sits right before the cover */
+.list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; row-gap: 6px; margin: 12px -12px 0; min-height: 0; overflow: hidden; }
+.mt { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 10px 12px; border-radius: 14px; }
+.mt .cover { width: 56px; height: 84px; border-radius: 6px; flex: none; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.mt .tx { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mt .src { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt .alt { font: italic 400 14px/18px var(--display); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt .n { font-size: 13px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* a click on a card opens the work's page; Back returns to this dialog as it was */
-.mt.pk .cover { transform: translateY(-3px) scale(1.03); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.55), 0 14px 30px oklch(0 0 0 / 0.45); }
-.mt.pk .t, .mt.on .t { color: oklch(0.98 0.01 290); }
+.mt.pk .cover { transform: translateY(-3px) scale(1.04); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.55), 0 12px 26px oklch(0 0 0 / 0.45); }
+.mt.on .cover { box-shadow: 0 0 0 2px color-mix(in oklch, var(--accent) 75%, transparent), 0 10px 24px oklch(0 0 0 / 0.4); }
 .mt .rd { flex: none; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px oklch(1 0 0 / 0.22); display: grid; place-items: center; }
 .mt.on .rd { background: var(--accent); box-shadow: none; color: oklch(0.2 0.03 290); }
 .mt.on .rd svg { width: 12px; height: 12px; stroke-width: 2.6; }
@@ -3653,28 +3656,35 @@ function wireView(open) {
 const MODE = window.READER_OPEN || "comics";
 const NOV = MODE === "novel", BK = MODE === "book";
 const w = NOV ? B.heron : BK ? B.salt : B.lantern;
-const ent = (b, src, n, pk) => `<div class="ent">${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="s">${src}</div><div class="n">${n}</div></div></div>`;
+const ent = (b, src, n) => `<div class="ent">${cover(b)}<div style="min-width:0"><div class="t">${esc(b[0])}</div><div class="s">${src}</div><div class="n">${n}</div></div></div>`;
 const em = (t, c) => `<em style="color:${c}">${t}</em>`;
-// every match across the installed extensions, best first: same title and most chapters
+// every match across the installed extensions, best first: same title, then most chapters
 // [title, source, chapters, note, note colour, picked, pointer]
 const M = NOV ? [
   ["The Heron Ledger", "Scribble Hub", 252, "4 more", "var(--mint)", 1],
   ["The Heron Ledger", "NovelBin", 248, "same", "", 0, 1],
+  ["The Heron Ledger", "ReadNovelFull", 248, "same", ""],
+  ["The Heron Ledger", "FreeWebNovel", 246, "2 fewer", "var(--amber)"],
   ["The Heron Ledger", "Webnovel", 240, "8 fewer", "var(--amber)"],
   ["Heron Ledger: Book One", "Light Novel Pub", 61, "187 fewer", "var(--amber)"],
 ] : BK ? [
   /* for a book the note says where reading resumes, and how sure that is */
   ["Salt & Static", "Royal Road", 52, "resumes at chapter 7", "var(--mint)", 1],
   ["Salt & Static", "Scribble Hub", 52, "resumes at chapter 7", "var(--mint)", 0, 1],
-  ["Salt and Static", "NovelBin", 49, "about chapter 8 · from 41% read", "var(--amber)"],
+  ["Salt & Static", "FreeWebNovel", 52, "resumes at chapter 7", "var(--mint)"],
+  ["Salt & Static", "ReadNovelFull", 50, "about chapter 7", "var(--amber)"],
+  ["Salt and Static", "NovelBin", 49, "about chapter 8", "var(--amber)"],
   ["Salt & Static (Rewrite)", "Webnovel", 18, "from the start", ""],
 ] : [
   ["The Lantern Keeper", "Comick", 146, "6 more", "var(--mint)", 1],
+  ["The Lantern Keeper", "Tapas", 146, "6 more", "var(--mint)"],
   ["The Lantern Keeper", "Bato.to", 140, "same", "", 0, 1],
   ["The Lantern Keeper", "Comikey", 140, "same", ""],
+  ["The Lantern Keeper", "Flame Comics", 140, "same", ""],
+  ["The Lantern Keeper", "Mangakakalot", 139, "1 fewer", "var(--amber)"],
   ["The Lantern Keeper", "Manga Plus", 132, "8 fewer", "var(--amber)"],
   ["Lantern Keeper (Official)", "Asura Scans", 98, "42 fewer", "var(--amber)"],
-  ["The Lantern Keeper", "MangaKakalot", 139, "1 fewer", "var(--amber)"],
+  ["The Lantern Keeper [Remastered]", "Webtoons", 70, "70 fewer", "var(--amber)"],
 ];
 const note = (d, c) => c ? em(d, c) : d;
 const pick = M.find((m) => m[5]);
@@ -3683,10 +3693,14 @@ const from = NOV ? ent(w, `${xt("Royal Road")}Royal Road`, "248 chapters · read
   : ent(w, `${xt("MangaDex")}MangaDex`, "140 chapters · read 88");
 const to = ent([pick[0], ...w.slice(1)], `${xt(pick[1])}${pick[1]}`, `${pick[2]} chapters · ${note(pick[3], pick[4])}`);
 const title = NOV ? "Migrate The Heron Ledger from Royal Road" : BK ? "Continue Salt &amp; Static as a novel" : "Migrate The Lantern Keeper from MangaDex";
-const scope = NOV || BK ? "All 6 novel sources" : "All 38 sources";
-const filt = NOV ? `<span class="on">All<b>4</b></span><span>Same title<b>3</b></span><span>More chapters<b>1</b></span><span class="prog"><span class="line"><i style="width:83%"></i></span>5 of 6 searched</span>`
-  : BK ? `<span class="on">All<b>4</b></span><span>Same title<b>2</b></span><span>Resumes exactly<b>2</b></span><span class="prog"><span class="line"><i style="width:100%"></i></span>6 of 6 searched</span>`
-  : `<span class="on">All<b>9</b></span><span>Same title<b>7</b></span><span>More chapters<b>1</b></span><span class="prog"><span class="line"><i style="width:87%"></i></span>33 of 38 searched</span>`;
+const scope = NOV || BK ? "All 8 novel sources" : "All 38 sources";
+const filt = NOV ? `<span class="on">All<b>6</b></span><span>Same title<b>5</b></span><span>More chapters<b>1</b></span><span class="prog"><span class="line"><i style="width:88%"></i></span>7 of 8 searched</span>`
+  : BK ? `<span class="on">All<b>6</b></span><span>Same title<b>4</b></span><span>Resumes exactly<b>3</b></span><span class="prog"><span class="line"><i style="width:100%"></i></span>8 of 8 searched</span>`
+  : `<span class="on">All<b>9</b></span><span>Same title<b>7</b></span><span>More chapters<b>2</b></span><span class="prog"><span class="line"><i style="width:87%"></i></span>33 of 38 searched</span>`;
+/* a book's note is long, so it takes its own line; a chapter difference rides on the count */
+const card = ([t, s, n, d, col, on, hv]) => `<div class="mt ${on ? "on" : ""} ${hv ? "pk" : ""}"><span class="rd">${on ? ico("check") : ""}</span>${cover([t, ...w.slice(1)])}<div class="tx">
+  <div class="src">${xt(s)}${s}</div>${t !== w[0] ? `<div class="alt">${esc(t)}</div>` : ""}
+  ${BK ? `<div class="n">${n} chapters</div><div class="n">${note(d, col)}</div>` : `<div class="n">${n} chapters · ${note(d, col)}</div>`}</div></div>`;
 const foot = BK ? `<span class="note">The book stays in your library</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn primary">Add novel<span class="k">Enter</span></span>`
   : `<span class="note">${NOV ? "Progress, bookmarks and tracking come along" : "Progress, shelves and tracking come along"}</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn ghost">Keep both</span><span class="btn primary">Migrate<span class="k">Enter</span></span>`;
 frame({ full: true, back: true, crumb: "Library", glow: w[2], body: `<div class="bg">${cover(w)}<h1 class="wt">${w[0]}</h1><div class="serif-i" style="margin-top:4px">${w[1]}</div></div>`,
@@ -3694,10 +3708,10 @@ frame({ full: true, back: true, crumb: "Library", glow: w[2], body: `<div class=
   <div class="layer dlg mg mid" style="--hue:${w[3]}">
     <h2>${title}</h2>
     <div class="pair">${from}<span class="go">${ico("arrow")}</span>${to}</div>
-    <div class="find"><span class="field">${ico("search")}<span class="v">${w[0]}</span></span><span class="select">${scope}${ico("caret")}</span></div>
+    <div class="find"><span class="field">${ico("search")}<span class="v">${w[0]}</span><span class="in">${scope}${ico("caret")}</span></span></div>
     <div class="top">${filt}</div>
-    <div class="list">${M.map(([t, s, n, d, col, on, hv]) => `<div class="mt ${on ? "on" : ""} ${hv ? "pk" : ""}"><span class="rd">${on ? ico("check") : ""}</span>${ent([t, ...w.slice(1)], `${xt(s)}${s}`, `${n} chapters · ${note(d, col)}`)}</div>`).join("")}</div>
-    <div class="foot" style="margin-top:18px">${foot}</div>
+    <div class="list">${M.map(card).join("")}</div>
+    <div class="foot" style="margin-top:20px">${foot}</div>
   </div>` });
 </script>
 </body>
