@@ -164,7 +164,7 @@ document.addEventListener("setting", () => { whens(); tbState(); });
 document.querySelector(".rtabs").addEventListener("click", (e) => {
   const t = e.target.closest("[data-tab]"); if (!t || t.dataset.tab === cur) return;
   kept[cur] = groups.innerHTML; cur = t.dataset.tab; groups.innerHTML = kept[cur] || groupsFor(cur);
-  document.querySelector(".sback").dataset.go = BACKS[cur]; lastShown = [];
+  document.querySelector(".navbtns [data-go]").dataset.go = BACKS[cur]; lastShown = [];
   deps(document); whens(); changed(null);
 });
 // drag a top-bar row to move its button; More stays last

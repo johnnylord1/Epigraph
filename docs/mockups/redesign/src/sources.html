@@ -62,10 +62,10 @@ const availRow = ([n, c, l, h, v, m]) => `<div class="ext">${row(n, c, l, h, m)}
 function render() {
   const d = SRC[st.kind];
   const kinds = ["Comics", "Books"].map((k) => `<span class="${k === st.kind ? "on" : ""}">${k}</span>`).join("");
-  const tabs = ["Installed", "Updates", "Available"].map((t, i) => `<span class="${t === st.tab ? "on" : ""}">${t}<b>${d.n[i]}</b></span>`).join("");
+  // pending updates sit at the top of Installed (with Update all), so they get no tab of their own
+  const tabs = [["Installed", 0], ["Available", 2]].map(([t, i]) => `<span class="${t === st.tab ? "on" : ""}">${t}<b>${d.n[i]}</b></span>`).join("");
   const updates = `<div class="label"><span class="dot" style="background:var(--amber)"></span>Updates available<span class="btn primary">${ico("refresh")}Update all</span></div>${d.up.map(upRow).join("")}`;
-  const list = st.tab === "Updates" ? updates
-    : st.tab === "Available" ? `<div class="label">From your repositories</div>${d.avail.map(availRow).join("")}`
+  const list = st.tab === "Available" ? `<div class="label">From your repositories</div>${d.avail.map(availRow).join("")}`
     : `${updates}<div class="label">Installed</div>${d.inst.map(instRow).join("")}`;
   frame({ active: "sources", body: `
   <div class="bhead"><div class="kind" role="tablist" aria-label="Content type">${kinds}</div><div class="tabs">${tabs}</div></div>

@@ -119,7 +119,7 @@ frame({ full: true, dusk: true, back: true, crumb: "Library", glow: w[2], body: 
       ${rows.map((r) => `<div class="row ${r.read ? "read" : ""} ${r.cur ? "cur" : ""} ${r.hov ? "hov" : ""}">
         <span class="no">${r.n}</span>
         <span class="ti trunc">${r.t}</span>
-        <span class="sc">${r.cur ? "Continue · 40% in" : ""}</span>
+        <span class="sc">${r.cur ? "40% in" : ""}</span>
         <span class="pg">${r.pages} pages</span>
         <span class="dt">${r.len}</span>
         <span class="st ${r.read ? "ok" : ""}">${r.read ? ico("check") : ""}</span>${r.cur ? `<i class="rp" style="--p:0.4"></i>` : ""}

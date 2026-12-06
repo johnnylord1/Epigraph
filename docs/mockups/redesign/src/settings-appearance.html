@@ -114,9 +114,7 @@ frame({ active: "settings", setting: "Appearance", body: `
     ${grp("Text", set("Interface size", "", `<span class="slider"><i></i><b></b></span><span class="val">100%</span>`)
       + set("Title font", "Used for work titles and authors.", `<span class="select">Newsreader ${ico("caret")}</span>`)
       + set("Sync appearance", "Use the same theme on Pixel 8.", `<span class="sw on"></span>`))}
-    ${grp("Library", set("Cover size", "", `<div class="seg"><span>Small</span><span class="on">Medium</span><span>Large</span></div>`)
-      + set("Reading progress on covers", "", `<span class="sw on"></span>`)
-      + set("Unread and downloaded counts", "", `<span class="sw on"></span>`))}
+    ${/* cover size, progress and counts live in Settings › Library (Display, Metadata overlays): no second copy here */ ""}
     ${grp("Motion", set("Reduce motion", "Turn off page transitions.", `<span class="sw"></span>`)
       + set("Cover glow", "Tint the page with the cover colors.", `<span class="sw on"></span>`)
       + set("Blur behind dialogs", "", `<span class="sw on"></span>`))}

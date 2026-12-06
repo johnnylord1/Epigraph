@@ -160,7 +160,7 @@ frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico(
       ${rows.map((r) => `<div class="row ${r.read ? "read" : ""} ${r.cur ? "cur" : ""} ${r.hov ? "hov" : ""}">
         <span class="no">${r.no}</span>
         <span class="ti trunc">${NT ? `Chapter ${r.no}` : r.t}${r.fresh ? `<i class="new"></i>` : ""}</span>
-        <span class="sc">${r.cur ? "Continue · page 12" : r.sc}</span>
+        <span class="sc">${r.cur ? "Page 12" : r.sc}</span>
         <span class="pg">${r.pg} pages</span>
         <span class="dt">${r.dt}</span>
         ${status(r)}${r.cur ? `<i class="rp" style="--p:0.4"></i>` : ""}

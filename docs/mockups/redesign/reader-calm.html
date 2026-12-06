@@ -191,8 +191,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .upd svg { width: 14px; height: 14px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex: none; }
 /* settings mode: the sidebar becomes the section list */
-.back { display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 12px; color: var(--ink-2); font-weight: 500; margin-bottom: 8px; }
-.back svg { width: 16px; height: 16px; margin: 0 1px; flex: none; }
 .side .stitle { font: 600 20px/26px var(--ui); letter-spacing: -0.02em; padding: 0 12px 0 14px; margin: 2px 0 14px; }
 .nav.sets { gap: 1px; }
 .nav.sets a { height: 34px; font-weight: 400; gap: 14px; font-size: 13px; }
@@ -360,8 +358,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .app.rail .side .shelf a { height: 32px; }
 .app.rail .side .shelf a b { width: 10px; height: 10px; margin: 0; }
 .app.rail .side .nav.foot a { height: 36px; }
-.app.rail .side .back { width: 40px; height: 36px; padding: 0; justify-content: center; margin-bottom: 6px; }
-.app.rail .side .back span, .app.rail .side .stitle { display: none; }
+.app.rail .side .stitle { display: none; }
 .app.rail .side .nav.sets a { height: 34px; }
 .app.rail .side .sec.tight, .app.rail .side .gap { visibility: hidden; height: 0; margin: 14px 0 0; }
 /* flyout: the item's name (and count) beside the rail, a transient layer */
@@ -1509,10 +1506,9 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
   box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.045); }
 .app.dusk.full .canvas { background: radial-gradient(90% 70% at 100% -10%, color-mix(in oklch, var(--wash, oklch(0.27 0.07 290)) 50%, transparent), transparent 60%), var(--base); box-shadow: none; }
 /* cover light as a pool behind the work, not a flat band across the top */
-/* the pool stays on the cover column: it fades out before the title, so no light sits behind the text */
-.app.dusk .canvas .glow { inset: -80px auto auto 2px; width: 240px; height: 480px; opacity: 0.28; transform: none; filter: blur(70px) saturate(1.25);
+/* the pool hugs the lit cover (kit.js places it: 56px past each side, 28px above and below); only its faint edge leaks */
+.app.dusk .canvas .glow { inset: 0 auto auto 0; width: 300px; height: 340px; opacity: 0.32; transform: none; filter: blur(70px) saturate(1.25);
   -webkit-mask: radial-gradient(closest-side, #000 35%, transparent); mask: radial-gradient(closest-side, #000 35%, transparent); }
-.app.dusk.full .canvas .glow { inset: -110px auto auto -6%; width: 38%; height: 640px; }
 .app.dusk .ambient { opacity: 0.12; }
 /* the work in focus sits in its own light: a cast shadow in the cover's hue */
 .app.dusk .lit .cover { box-shadow: var(--cover-shadow), 0 24px 48px -16px oklch(0.6 0.12 var(--hue) / 0.42); }
@@ -2008,9 +2004,6 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .sp .set .c .rp-themes.n9 { width: 296px; }
 
 /* ---------- settings sub-pages (Reader · Novels → Advanced) ---------- */
-.sp .sback { flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; width: max-content; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-3); cursor: pointer; transition: color 0.15s; }
-.sp .sback svg { width: 13px; height: 13px; }
-.sp .sback:hover { color: var(--ink-1); }
 .sp .shead .r .link svg { width: 13px; height: 13px; align-self: center; }
 .sp .set.go { cursor: pointer; }
 .sp .set.go .c { color: var(--ink-3); gap: 6px; }
@@ -2326,7 +2319,6 @@ function sidebar(active, setting, tip, kind = "Comics", o = {}) {
   const hov = (l) => (l === tip ? " hov" : "");
   if (active === "settings") {
     return `<aside class="side">
-      <div class="back">${ico("back")}<span>Back</span></div>
       <div class="stitle">Settings</div>
       <label class="search find">${ico("search")}<input placeholder="Find a setting" aria-label="Find a setting" spellcheck="false"></label>
       <div class="sres" role="listbox"></div>
@@ -2341,7 +2333,7 @@ function sidebar(active, setting, tip, kind = "Comics", o = {}) {
     <nav class="nav shelf views" data-sec="rec">${RECENTS[kind].map(([k, l, n]) => `<a class="${hov(l).trim()}" data-f="${esc(l)}">${ico(k)}<span>${esc(l)}</span>${n ? `<span class="n${k === "refresh" ? " fresh" : ""}">${n}</span>` : ""}${fly(l, n)}</a>`).join("")}</nav>
     ${secHead("Shelves", "shelf", "New shelf")}
     <nav class="nav shelf" data-sec="shelf">${SHELVES[kind].map(([l, n, c]) => `<a class="${hov(l).trim()}" data-shelf="${esc(l)}"><b style="background:${c}"></b><span>${l}</span><span class="n">${n}</span>${fly(l, n)}</a>`).join("")}</nav>` : ""}
-    ${active !== "library" && !o.norecent ? `<div class="sec">Recently read</div>
+    ${active !== "library" && active !== "home" && !o.norecent ? `<div class="sec">Recently read</div>
     <nav class="recent">${RECENT.map(([b, ch, n], i) => `<a class="${i === o.recentHov ? "hov" : ""}">${cover(b)}<div><div class="t">${esc(b[0])}</div><div class="m">Chapter ${ch}${n ? ` · <b>${n} new</b>` : ""}</div></div></a>`).join("")}</nav>` : ""}
     <nav class="nav foot"><a class="${hov("Settings").trim()}" title="Settings (Ctrl ,)">${ico("settings")}<span>Settings</span>${fly("Settings")}</a></nav>
   </aside>`;
@@ -2367,7 +2359,7 @@ function frame(o) {
   ${g && o.ambient !== false && !o.full ? `<div class="ambient" style="background-image:url(${g})"></div>` : ""}
   <div class="tb">
     <div class="brand"${o.full ? ' style="width:auto"' : ""}>${appIcon(22)}${o.full ? "" : "Epigraph"}</div>
-    <div class="navbtns">${o.full ? "" : `<span class="ib tog" title="${o.rail ? "Expand" : "Collapse"} sidebar (Ctrl B)">${ico("sidebar")}</span>`}<span class="ib ${o.back ? "" : "dim"}">${ico("back")}</span>${o.full ? "" : `<span class="ib dim">${ico("fwd")}</span>`}</div>
+    <div class="navbtns">${o.full ? "" : `<span class="ib tog" title="${o.rail ? "Expand" : "Collapse"} sidebar (Ctrl B)">${ico("sidebar")}</span>`}<span class="ib ${o.back ? "" : "dim"}"${typeof o.back === "string" ? ` data-go="${o.back}"` : ""} title="Back (Alt ←)">${ico("back")}</span>${o.full ? "" : `<span class="ib dim">${ico("fwd")}</span>`}</div>
     ${o.crumb ? `<div class="crumb">${o.crumb}</div>` : ""}
     <div class="tbr">${o.tbr || ""}${o.update ? `<span class="upd">${ico("sparkle")}Restart to update</span>` : ""}${o.full ? "" : syncInd(o.sync)}<span class="ib ${o.bell === "on" ? "on" : ""}">${ico("bell")}<i class="pip"${o.pip ? ` style="background:${o.pip}"` : ""}></i></span></div>
     ${o.notice ? notice(o.notice) : ""}
@@ -2383,6 +2375,14 @@ function frame(o) {
   const win = document.querySelector(".win"), app = document.querySelector(".app");
   const fit = () => app.classList.toggle("rail", !o.full && (!!o.rail || win.clientWidth < 1180));
   new ResizeObserver(fit).observe(win); fit();
+  // the cover light hugs the lit cover: a little past its sides (never closer than 20px to the canvas edge, so none reaches the sidebar),
+    // barely above and below, and it moves with the cover as the page scrolls
+  const glow = app.querySelector(".canvas .glow"), lit = app.querySelector(".lit .cover");
+  if (o.dusk && glow && lit) {
+    const cv = app.querySelector(".canvas");
+    const place = () => { const c = cv.getBoundingClientRect(), r = lit.getBoundingClientRect(), x = Math.max(0, Math.min(56, r.left - c.left - 20)); Object.assign(glow.style, { left: `${r.left - c.left - x}px`, top: `${r.top - c.top - 28}px`, width: `${r.width + 2 * x}px`, height: `${r.height + 56}px` }); };
+    new ResizeObserver(place).observe(cv); cv.querySelector(".scroll").addEventListener("scroll", place, { passive: true }); place();
+  }
   if (o.active === "settings") wireSettings();
   themePreview();
 }
@@ -2408,8 +2408,9 @@ const srow = (l, d, c, cls = "") => `<div class="set ${cls}"><div style="min-wid
 const sgrp = (t, rows, meta = "", desc = "") => `<section class="grp"><h3 class="h3">${t}${meta ? `<span class="meta">${meta}</span>` : ""}</h3>${desc ? `<div class="gd">${desc}</div>` : ""}${rows}</section>`;
 function spage(name, lede, groups, o = {}) {
   const stage = typeof STAGE !== "undefined" && STAGE[name];
-  frame({ active: "settings", setting: o.setting || name, over: o.over, body: `<div class="sp ${stage ? "staged" : ""}">
-    <div class="shead">${o.back ? `<a class="sback" data-go="${o.back[0]}">${ico("back")}${o.back[1]}</a>` : ""}<h1 class="h1">${name}</h1>${lede ? `<span class="lede">${lede}</span>` : ""}${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
+  // leaving Settings, or a sub-page for its parent, is the title bar's back arrow: no second Back in the sidebar or header
+  frame({ active: "settings", back: o.back ? o.back[0] : true, setting: o.setting || name, over: o.over, body: `<div class="sp ${stage ? "staged" : ""}">
+    <div class="shead"><h1 class="h1">${name}</h1>${lede ? `<span class="lede">${lede}</span>` : ""}${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
     <div class="sp-main">${o.top || ""}
     <div class="groups ${o.wide ? "wide" : ""}">${groups}</div></div>${stage ? `<aside class="sst"></aside>` : ""}</div>` });
   if (stage) { document.querySelector(".sst").innerHTML = `<div class="sst-in">${stage()}</div>`; wireStage(name); }
@@ -2802,7 +2803,8 @@ function wireSettings() {
     const nav = t.closest(".nav.sets a[data-go]"); if (nav) { goTo(nav.dataset.go); return; }
     // a settings row or back link that opens a sub-page
     const sub = t.closest(".sp [data-go]"); if (sub) { goTo(sub.dataset.go); return; }
-    if (t.closest(".side .back")) { if (history.length > 1 && document.referrer) history.back(); else goTo("library"); return; }
+    const tbBack = t.closest(".navbtns .ib:not(.tog):not(.dim)");
+    if (tbBack && tbBack === tbBack.parentElement.querySelector(".ib:not(.tog)")) { if (tbBack.dataset.go) goTo(tbBack.dataset.go); else if (history.length > 1 && document.referrer) history.back(); else goTo("library"); return; }
     if (t.closest("[data-upd]") || t.closest("[data-check]")) { checkUpdates(); return; }
     const ext = t.closest("[data-href]"); if (ext) { window.open(ext.dataset.href, "_blank", "noopener"); return; }
     // controls
@@ -2844,7 +2846,7 @@ function sAct(b, row, l, app, resetKeys) {
     if (p >= 100) { clearInterval(tick); b.classList.remove("busy"); settle(b, "Analyzed"); desc(row, "Rebuilt from 142 works and 2 trackers. Last run just now.", "ok"); } }, 120); return; }
   if (l === "Reset…" || l === "Reset all settings") return ask(row, l === "Reset…" ? "Reset this profile?" : "Reset every setting?", "Reset", () => desc(row, l === "Reset…" ? "Profile reset just now. Files on disk stayed." : "Every setting is back to its default.", "ok"));
   if (l === "Reset all" && resetKeys) { resetKeys(); return; }
-  if (l === "Redo setup") { goTo("firstrun"); return; }
+  if (l === "Start" && lbl(row) === "Redo setup") { goTo("firstrun"); return; }
   if (l === "Manage downloads") { goTo("downloads"); return; }
   if (l === "Theme editor" || l === "Inspect") { const open = row.nextElementSibling?.classList.contains("tokens");
     if (open) { row.nextElementSibling.remove(); b.textContent = l; return; }
@@ -3081,7 +3083,7 @@ function wireSlider(app) {
 }
 
 // every setting by page, for the sidebar's finder (regenerated from the settings pages)
-const SIDX = [["About","This build"],["About","Version"],["About","Channel"],["About","Platform"],["About","Build mode"],["About","Release history"],["Appearance","Color"],["Appearance","Accent"],["Appearance","Window material"],["Appearance","Custom theme"],["Appearance","Text"],["Appearance","Interface size"],["Appearance","Title font"],["Appearance","Sync appearance"],["Appearance","Library"],["Appearance","Cover size"],["Appearance","Reading progress on covers"],["Appearance","Unread and downloaded counts"],["Appearance","Motion"],["Appearance","Reduce motion"],["Appearance","Cover glow"],["Appearance","Blur behind dialogs"],["Categories","Comics categories"],["Categories","Books categories"],["Content","Content filters"],["Content","Show adult content"],["Content","Filter by blocked tags"],["Content","Source languages"],["Content","Source rules"],["Developer","Dev tools"],["Developer","Preview idle screen"],["Developer","Logs"],["Developer","Theme tokens"],["Developer","Build mode"],["Developer","Reset"],["Developer","Reset all settings"],["General","Startup"],["General","App language"],["General","Launch into library"],["General","Close to background"],["General","Auto-start local server"],["General","Standby after idle"],["General","Idle timeout"],["General","Notifications"],["General","Library update notifications"],["General","Extension update notifications"],["General","Discord Rich Presence"],["General","Show reading activity"],["General","Private mode"],["General","Show title"],["General","Show cover"],["General","Show progress"],["General","Profiles"],["General","Active profile"],["General","Create profile"],["General","Reset this profile"],["General","Initial setup"],["General","Redo setup"],["Keybinds","App"],["Keybinds","Search everything"],["Keybinds","Collapse sidebar"],["Keybinds","Open settings"],["Keybinds","Refresh library"],["Keybinds","Go to Home"],["Keybinds","Go to Library"],["Keybinds","Go to Browse"],["Keybinds","Go to Sources"],["Keybinds","Go to Downloads"],["Keybinds","Reader"],["Keybinds","Turn page right"],["Keybinds","Turn page left"],["Keybinds","Jump to first page"],["Keybinds","Jump to last page"],["Keybinds","Next chapter"],["Keybinds","Previous chapter"],["Keybinds","Switch reading direction"],["Keybinds","Switch page style"],["Keybinds","Toggle fullscreen"],["Keybinds","Add or remove bookmark"],["Keybinds","Exit reader"],["Library","Display"],["Library","Default layout"],["Library","Density"],["Library","Preferred items per row"],["Library","Library start"],["Library","Metadata overlays"],["Library","Show progress"],["Library","Show outlines"],["Library","Crop covers"],["Library","Library updates"],["Library","Automatic library updates"],["Library","Update interval"],["Library","Only update ongoing works"],["Library","Download new novel chapters"],["Library","Books defaults"],["Library","Default Books type filter"],["Library","Default Books reading status"],["Library","History"],["Library","Reading history"],["Library","Clear history"],["Library","Analyze library"],["Library","Taste profile"],["Performance","Mode"],["Performance","Performance mode"],["Performance","Animations"],["Performance","Rendering"],["Performance","GPU acceleration"],["Performance","Render limit"],["Performance","Animated splash cards"],["Performance","Compact sidebar"],["Performance","Session cache"],["Performance","Cache entries"],["Performance","Oldest entry"],["Performance","Newest entry"],["Performance","Clear the cache"],["Reader","Layout"],["Reader","Page style"],["Reader","Reading direction"],["Reader","Page gap"],["Reader","Overlay bars"],["Reader","Fit and zoom"],["Reader","Default fit mode"],["Reader","Default zoom"],["Reader","Optimize contrast"],["Reader","Pages to preload"],["Reader","Behavior"],["Reader","Auto next chapter"],["Reader","Mark read on next"],["Reader","Auto-bookmark"],["Reader","Page color"],["Reader","Background"],["Security","App lock"],["Security","Require PIN on launch"],["Security","PIN"],["Security","Local server"],["Security","Require sign-in"],["Security","Username"],["Security","Password"],["Security","Image proxy"],["Security","FlareSolverr"],["Security","Use FlareSolverr"],["Security","Instance"],["Security","Start with Epigraph"],["Security","Timeout"],["Security","Use response as fallback"],["Security","Proxy"],["Security","SOCKS proxy"],["Security","Address"],["Storage","Locations"],["Storage","Downloads"],["Storage","Books"],["Storage","Backups"],["Storage","Save chapters as CBZ"],["Storage","Downloads at once"],["Storage","Download new chapters"],["Storage","Cleanup"],["Storage","Delete chapters after reading"],["Storage","Image cache"],["Storage","Automatic backup"],["Storage","Restore"],["Storage","Back up now"],["Sync","Devices"],["Sync","What syncs"],["Sync","Library and reading progress"],["Sync","Categories"],["Sync","Trackers"],["Sync","Extensions and repositories"],["Sync","Settings"],["Sync","Diagnostics"],["Sync","Replication check"],["Tracking","Connected services"],["Tracking","Sync behavior"],["Tracking","Update progress automatically"],["Tracking","Private by default"],["Tracking","Prefer OAuth login"]];
+const SIDX = [["About","This build"],["About","Version"],["About","Channel"],["About","Platform"],["About","Build mode"],["About","Release history"],["Appearance","Color"],["Appearance","Accent"],["Appearance","Window material"],["Appearance","Custom theme"],["Appearance","Text"],["Appearance","Interface size"],["Appearance","Title font"],["Appearance","Sync appearance"],["Appearance","Motion"],["Appearance","Reduce motion"],["Appearance","Cover glow"],["Appearance","Blur behind dialogs"],["Categories","Comics categories"],["Categories","Books categories"],["Content","Content filters"],["Content","Show adult content"],["Content","Filter by blocked tags"],["Content","Source languages"],["Content","Source rules"],["Developer","Dev tools"],["Developer","Preview idle screen"],["Developer","Logs"],["Developer","Theme tokens"],["Developer","Build mode"],["Developer","Reset"],["Developer","Reset all settings"],["General","Startup"],["General","App language"],["General","Launch into library"],["General","Close to background"],["General","Auto-start local server"],["General","Standby after idle"],["General","Idle timeout"],["General","Notifications"],["General","Library update notifications"],["General","Extension update notifications"],["General","Discord Rich Presence"],["General","Show reading activity"],["General","Private mode"],["General","Show title"],["General","Show cover"],["General","Show progress"],["General","Profiles"],["General","Active profile"],["General","Create profile"],["General","Reset this profile"],["General","Initial setup"],["General","Redo setup"],["Keybinds","App"],["Keybinds","Search everything"],["Keybinds","Collapse sidebar"],["Keybinds","Open settings"],["Keybinds","Refresh library"],["Keybinds","Go to Home"],["Keybinds","Go to Library"],["Keybinds","Go to Browse"],["Keybinds","Go to Sources"],["Keybinds","Go to Downloads"],["Keybinds","Reader"],["Keybinds","Turn page right"],["Keybinds","Turn page left"],["Keybinds","Jump to first page"],["Keybinds","Jump to last page"],["Keybinds","Next chapter"],["Keybinds","Previous chapter"],["Keybinds","Switch reading direction"],["Keybinds","Switch page style"],["Keybinds","Toggle fullscreen"],["Keybinds","Add or remove bookmark"],["Keybinds","Exit reader"],["Library","Display"],["Library","Default layout"],["Library","Density"],["Library","Preferred items per row"],["Library","Library start"],["Library","Metadata overlays"],["Library","Show progress"],["Library","Unread and downloaded counts"],["Library","Show outlines"],["Library","Crop covers"],["Library","Library updates"],["Library","Automatic library updates"],["Library","Update interval"],["Library","Only update ongoing works"],["Library","Download new novel chapters"],["Library","Books defaults"],["Library","Default Books type filter"],["Library","Default Books reading status"],["Library","History"],["Library","Reading history"],["Library","Clear history"],["Library","Analyze library"],["Library","Taste profile"],["Performance","Mode"],["Performance","Performance mode"],["Performance","Animations"],["Performance","Rendering"],["Performance","GPU acceleration"],["Performance","Render limit"],["Performance","Animated splash cards"],["Performance","Compact sidebar"],["Performance","Session cache"],["Performance","Cache entries"],["Performance","Oldest entry"],["Performance","Newest entry"],["Performance","Clear the cache"],["Reader","Layout"],["Reader","Page style"],["Reader","Reading direction"],["Reader","Page gap"],["Reader","Overlay bars"],["Reader","Fit and zoom"],["Reader","Default fit mode"],["Reader","Default zoom"],["Reader","Optimize contrast"],["Reader","Pages to preload"],["Reader","Behavior"],["Reader","Auto next chapter"],["Reader","Mark read on next"],["Reader","Auto-bookmark"],["Reader","Page color"],["Reader","Background"],["Security","App lock"],["Security","Require PIN on launch"],["Security","PIN"],["Security","Local server"],["Security","Require sign-in"],["Security","Username"],["Security","Password"],["Security","Image proxy"],["Security","FlareSolverr"],["Security","Use FlareSolverr"],["Security","Instance"],["Security","Start with Epigraph"],["Security","Timeout"],["Security","Use response as fallback"],["Security","Proxy"],["Security","SOCKS proxy"],["Security","Address"],["Storage","Locations"],["Storage","Downloads"],["Storage","Books"],["Storage","Backups"],["Storage","Save chapters as CBZ"],["Storage","Downloads at once"],["Storage","Download new chapters"],["Storage","Cleanup"],["Storage","Delete chapters after reading"],["Storage","Image cache"],["Storage","Automatic backup"],["Storage","Restore"],["Storage","Back up now"],["Sync","Devices"],["Sync","What syncs"],["Sync","Library and reading progress"],["Sync","Categories"],["Sync","Trackers"],["Sync","Extensions and repositories"],["Sync","Settings"],["Sync","Diagnostics"],["Sync","Replication check"],["Tracking","Connected services"],["Tracking","Sync behavior"],["Tracking","Update progress automatically"],["Tracking","Private by default"],["Tracking","Prefer OAuth login"]];
 
 // board(html): a sheet of transient layers (dialogs, menus, toasts) shown at their real size
 function board(html) {

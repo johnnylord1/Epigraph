@@ -124,7 +124,6 @@ function router(C) {
     // window chrome
     [/./, ".navbtns .ib:not(.tog)", (el) => ([...el.parentElement.querySelectorAll(".ib:not(.tog)")].indexOf(el) ? "@fwd" : "@back")],
     [/./, ".navbtns .ib.tog", "@rail"],
-    [/./, ".side .back", "@back"],
     [/./, ".side .search", "palette"],
     [/./, ".tb .tbr .ib", "menus-toasts"],
     [/^(?!dialogs)/, ".link.bad, .btn.danger", "dialogs"],
@@ -389,7 +388,7 @@ function router(C) {
   addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".navbtns .ib:not(.tog)").forEach((b, i) => b.classList.toggle("dim", !(i ? C.fwd : C.back)));
     const st = document.createElement("style");
-    st.textContent = ".side a, .side .search, .side .back, .tile, .mini, .items > div, .h a, .row, .ext, .cover, .grp, .it, .set, .tabs > span, .kind > span, .bhead .q, .select, .sw, .seg > span, .filt > span, .opt, .mi, .btn, .link, .ib { cursor: pointer; }"
+    st.textContent = ".side a, .side .search, .tile, .mini, .items > div, .h a, .row, .ext, .cover, .grp, .it, .set, .tabs > span, .kind > span, .bhead .q, .select, .sw, .seg > span, .filt > span, .opt, .mi, .btn, .link, .ib { cursor: pointer; }"
       + "@keyframes ep-pop { from { opacity: 0; translate: 0 -4px } } .layer.ep-menu { position: fixed; z-index: 60; padding: 6px; animation: ep-pop .16s ease-out; font: 400 13px/18px var(--ui); }"
       + ".ep-mi { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 8px; border-radius: 7px; color: var(--ink-1); font-size: 13px; white-space: nowrap; cursor: pointer; }"
       + ".ep-mi:hover { background: var(--hover); } .ep-mi svg, .ep-mi i { width: 14px; height: 14px; flex: none; color: var(--accent); }"

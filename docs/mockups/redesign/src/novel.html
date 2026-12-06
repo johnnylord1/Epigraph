@@ -155,7 +155,7 @@ frame({ full: true, dusk: true, back: true, crumb: "Library", glow: w[2], body: 
       ${rows.map((r) => `<div class="row ${r.read ? "read" : ""} ${r.cur ? "cur" : ""} ${r.hov ? "hov" : ""}">
         <span class="no">${r.n}</span>
         <span class="ti trunc">${r.t}${r.fresh ? `<i class="new"></i>` : ""}</span>
-        <span class="sc">${r.cur ? "Continue · 40% in" : r.len}</span>
+        <span class="sc">${r.cur ? "40% in" : r.len}</span>
         <span class="pg">${r.words}</span>
         <span class="dt">${r.dt}</span>
         ${status(r)}${r.cur ? `<i class="rp" style="--p:0.4"></i>` : ""}
