@@ -638,6 +638,9 @@ const dotc = (c) => `<span class="dot" style="background:var(--${c})"></span>`;
 // into the approval: a six-digit code made from that one request, so every request shows a different code and only the
 // phone that asked shows the same one. mode "pair" stays on the QR, "approve" opens on an approval, "again" on one from a
 // phone that looks reinstalled (offers to forget its older pairing), "tries" on the QR after too many wrong PINs.
+// The same dialog joins another computer: "Join it" lists the computers on this network, one is chosen and its PIN
+// typed, then this desktop waits with the request's code until the other computer approves ("join", "jpin", "jwait").
+const NEAR = [["Studio PC", "Windows 11 · 192.168.0.40"], ["Lia's MacBook", "macOS 15 · 192.168.0.52"]];
 function pairDlg(app, mode) {
   if (app.querySelector(".pairdlg")) return;
   const code = () => String(100000 + Math.floor(Math.random() * 900000)).replace(/(\d{3})(\d{3})/, "$1 $2");
@@ -649,6 +652,7 @@ function pairDlg(app, mode) {
   const scan = (note) => { d.dataset.v = "scan"; d.innerHTML = `<h2>Pair a device</h2>
     <p class="lede">On your phone, open Settings › Epigraph Core › Scan desktop QR code.</p>
     ${qr(seed)}<div class="pc">${pin}</div><div class="pn">Or tap Pair with PIN and type this code · new in <b data-cd>${fmt(left)}</b></div>
+    <div class="jl">Another computer is showing a code? <span class="link acc" data-join>Join it</span></div>
     <div class="foot"><span class="pm">${note || '<span class="spin"></span>Waiting for your phone…'}</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div>`;
     clearTimeout(win); if (!mode) win = setTimeout(approve, 6000); };
   const approve = () => { d.dataset.v = "ok"; who = again ? "Pixel 8" : "Pixel 7a";
@@ -657,6 +661,30 @@ function pairDlg(app, mode) {
     <div class="vc">${sas.replace(" ", "<i></i>")}</div><div class="pn">${again ? "Android 15" : "Android 14"} · on your local network</div>
     ${again ? `<div class="re" role="switch" aria-checked="false" tabindex="0">Reinstalled? Also forget the older Pixel 8${sw(0)}</div>` : ""}
     <div class="foot"><span class="btn ghost" data-deny>Deny</span><span class="btn primary" data-ok>Pair</span></div>`; };
+  // joining: the computers Epigraph finds on this network, then the PIN that computer shows, then the wait
+  let host = NEAR[0], jcode = "736 052";
+  const join = () => { clearTimeout(win); d.dataset.v = "join"; d.innerHTML = `<h2>Join another computer</h2>
+    <p class="lede">Choose the computer that shows the code.</p>
+    <div class="near">${NEAR.map(([n, m]) => `<div class="nr" data-host="${n}" role="button" tabindex="0">${ico("drive")}<div><div class="n">${n}</div><div class="m">${m}</div></div>${ico("chev")}</div>`).join("")}
+      <div class="look"><span class="pulse"></span>Looking on this network…</div></div>
+    <div class="foot"><span class="pm"><span class="link" data-file>Load QR image</span><span class="link" data-paste>Paste package</span></span><span class="btn ghost" data-scan>Back</span></div>`; };
+  const jpin = (pre = "", bad) => { d.dataset.v = "jpin"; d.innerHTML = `<h2>Join ${host[0]}</h2>
+    <p class="lede">Type the PIN that ${host[0]} shows.</p>
+    <label class="slots${bad ? " bad" : ""}"><input inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="PIN" value="${pre}">${"<i></i>".repeat(3)}<b></b>${"<i></i>".repeat(3)}</label>
+    <div class="pn${bad ? " err" : ""}">${bad ? `That PIN didn't work. Type the one ${host[0]} shows now.` : "It changes every minute on the other computer."}</div>
+    <div class="foot"><span class="btn ghost" data-join>Back</span><span class="btn primary" data-go-pin>Join</span></div>`;
+    const inp = d.querySelector(".slots input"), paint = () => { inp.value = inp.value.replace(/\D/g, "").slice(0, 6); const v = inp.value;
+      d.querySelectorAll(".slots i").forEach((c, k) => { c.textContent = v[k] || ""; c.classList.toggle("at", k === v.length || (k === 5 && v.length === 6)); });
+      d.querySelector("[data-go-pin]").classList.toggle("off", v.length < 6); };
+    inp.oninput = () => { d.querySelector(".slots").classList.remove("bad"); paint(); };
+    inp.onkeydown = (e) => { if (e.key === "Enter") d.querySelector("[data-go-pin]").click(); };
+    paint(); setTimeout(() => inp.focus(), 30); };
+  const jwait = (via) => { d.dataset.v = "jwait"; d.innerHTML = `<h2>Waiting for ${host[0]}</h2>
+    <p class="lede">Approve on ${host[0]} only if it shows this code.</p>
+    <div class="vc">${jcode.replace(" ", "<i></i>")}</div><div class="pn">${host[1].split(" · ")[0]} · ${via || "on your local network"}</div>
+    <div class="foot"><span class="pm"><span class="spin"></span>Waiting for approval…</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div>`;
+    clearTimeout(win); if (mode !== "jwait") win = setTimeout(() => { d.querySelector(".foot").innerHTML = `<span class="pm">${dotc("mint")}Paired with ${host[0]}</span>`;
+      setTimeout(() => { close(); app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("drive")}<div><div class="n">${host[0]}</div><div class="m">${host[1].split(" · ")[0]}</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); }, 5000); };
   const tick = setInterval(() => { if (d.dataset.v !== "scan") return; left--;
     if (left < 0) { renew(); d.querySelector(".pqr").outerHTML = qr(seed); d.querySelector(".pc").textContent = pin; }
     d.querySelector("[data-cd]").textContent = fmt(left); }, 1000);
@@ -666,6 +694,17 @@ function pairDlg(app, mode) {
   sc.onclick = close;
   d.onclick = (e) => { e.stopPropagation();
     if (e.target.closest("[data-close]")) return close();
+    const t = e.target;
+    if (t.closest("[data-join]")) return join();
+    if (t.closest("[data-scan]")) { mode = mode && "pair"; return scan(); }
+    const nr = t.closest("[data-host]"); if (nr) { host = NEAR.find(([n]) => n === nr.dataset.host); return jpin(); }
+    if (t.closest("[data-go-pin]")) { const v = d.querySelector(".slots input").value; if (v.length < 6) return d.querySelector(".slots input").focus();
+      const b = t.closest(".btn"); b.innerHTML = `<span class="spin"></span>Checking…`;
+      // the mockup takes any PIN but 000000; a wrong one costs the other computer one of its tries
+      return setTimeout(() => (v === "000000" ? jpin("", true) : (jcode = code(), jwait())), 700); }
+    if (t.closest("[data-file]") || t.closest("[data-paste]")) { const paste = !!t.closest("[data-paste]"), go = () => { host = NEAR[0]; jcode = code(); jwait(paste ? "from a pairing package" : "from a QR image"); };
+      if (paste) return go();
+      const f = document.createElement("input"); f.type = "file"; f.accept = "image/*"; f.onchange = () => f.files[0] && go(); f.click(); return; }
     const re = e.target.closest(".re"); if (re) { const on = re.querySelector(".sw").classList.toggle("on"); re.setAttribute("aria-checked", on); return; }
     // a denied request is gone: the next one brings a new PIN and its own code
     if (e.target.closest("[data-deny]")) { renew(); sas = code(); again = false; mode = mode && "pair"; return scan("Denied · nothing was shared"); }
@@ -674,6 +713,9 @@ function pairDlg(app, mode) {
         if (drop) { const old = [...app.querySelectorAll(".dev")].find((r) => lbl(r) === who && !r.classList.contains("new")); old?.classList.add("bye"); setTimeout(() => old?.remove(), 220); }
         app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">${who}</div><div class="m">${again ? "Android 15" : "Android 14"}</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); } };
   if (mode === "approve" || again) approve();
+  else if (mode === "join") join();
+  else if (mode === "jpin") jpin("5207");
+  else if (mode === "jwait") jwait();
   else scan(mode === "tries" ? `${dotc("amber")}Too many wrong PINs · this is a new one` : "");
 }
 // Sync details, one vocabulary in two sizes: the sidebar's compact window (Home) and the full window behind a
