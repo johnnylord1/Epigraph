@@ -2037,7 +2037,10 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .set .c { display: flex; align-items: center; gap: 10px; }
 
 /* one row of themes: the app's eight and System, then the ones you saved, then New theme */
-.head .imp { margin-left: auto; display: flex; align-items: center; gap: 7px; font-weight: 500; color: var(--ink-2); }
+/* New theme (accent) and Import theme stay on the header line, so creating one never needs a scroll to the row's end */
+.head .nw { margin-left: auto; display: flex; align-items: center; gap: 7px; font-weight: 500; color: var(--accent); }
+.head .nw svg { width: 15px; height: 15px; }
+.head .imp { margin-left: 22px; display: flex; align-items: center; gap: 7px; font-weight: 500; color: var(--ink-2); }
 .head .imp svg { width: 15px; height: 15px; color: var(--ink-3); }
 /* one row that scrolls sideways (wheel, drag or the arrows in the header), fading out at the edge that has more */
 .head .pg { display: flex; gap: 4px; margin-left: 14px; }
@@ -3727,7 +3730,7 @@ const newTh = `<div class="th new" data-editor><div class="pv">${ico("plus")}</d
 const set = (l, d, c) => `<div class="set"><div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div class="c">${c}</div></div>`;
 const grp = (t, rows) => `<section class="grp"><h3 class="h3">${t}</h3>${rows}</section>`;
 frame({ active: "settings", setting: "Appearance", body: `
-  <div class="head"><h1 class="h1">Appearance</h1><span class="sub">How Epigraph looks on this computer.</span><span class="imp">${ico("import")}Import theme</span><span class="pg"><span class="ib dim" data-pg="-1" title="Previous themes">${ico("back")}</span><span class="ib" data-pg="1" title="More themes">${ico("chev")}</span></span></div>
+  <div class="head"><h1 class="h1">Appearance</h1><span class="sub">How Epigraph looks on this computer.</span><span class="nw" data-editor>${ico("plus")}New theme</span><span class="imp">${ico("import")}Import theme</span><span class="pg"><span class="ib dim" data-pg="-1" title="Previous themes">${ico("back")}</span><span class="ib" data-pg="1" title="More themes">${ico("chev")}</span></span></div>
   <div class="themes">${TH.map(card).join("")}${newTh}</div>
   <div class="groups">
     ${grp("Color", set("Accent", "Changes only the accent of the current theme.", `<div class="accents">${[293, 250, 200, 160, 75, 25, 0].map((h, i) => `<i class="${i === 0 ? "on" : ""}" style="--h:${h}"></i>`).join("")}</div>`)
