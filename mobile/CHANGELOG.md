@@ -4,12 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.10.5] - 2026-12-06
+
 ### Changes
 - PIN pairing now proves the shared key against the desktop's TLS certificate fingerprint before
   the phone accepts the bootstrap bundle. Current clients show the same six-digit per-claim code on
   the phone and desktop before approval.
 - PIN pairing reports when the desktop needs an update; QR pairing remains available with older
   desktops.
+
+### Fixes
+- Moved custom brightness and edge-brightness controls into Display settings and aligned Reader
+  Settings and in-reader panels across Comics, Novels, and Books.
 
 ## [1.10.4] - 2026-12-04
 
