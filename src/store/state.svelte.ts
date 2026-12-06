@@ -2203,7 +2203,6 @@ class Store {
         longestStreakDays,
         lastStreakDate,
       };
-      bumpContentSetupVersion();
     }
 
   /**
@@ -2385,11 +2384,9 @@ class Store {
         const progress = [...this.bookProgress];
         progress[idx] = mergeBookProgress(progress[idx], next);
         this.bookProgress = progress;
-        bumpContentSetupVersion();
         return;
       }
       this.bookProgress = [...this.bookProgress, normalizeBookProgress(next)];
-      bumpContentSetupVersion();
     }
 
   /** An explicit jump (e.g. picking a chapter) replaces the position instead of merging by precision. */
@@ -2399,7 +2396,6 @@ class Store {
     this.bookProgress = idx >= 0
       ? this.bookProgress.map((progress, index) => index === idx ? normalized : progress)
       : [...this.bookProgress, normalized];
-    bumpContentSetupVersion();
   }
 
   getBookProgress(bookId: string): BookProgress | undefined {

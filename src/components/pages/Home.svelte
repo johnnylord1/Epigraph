@@ -1,6 +1,6 @@
 <script lang="ts">
   import { appliedAppLanguage, translate } from "../../lib/i18n/runtime";
-  import { flushSync, onMount } from "svelte";
+  import { flushSync, onMount, untrack } from "svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { GET_LIBRARY, GET_CATEGORIES_SUMMARY, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES, GET_TRACKERS, GET_EXTENSIONS } from "../../lib/queries";
@@ -123,6 +123,7 @@
   let componentActive = true;
   let pendingLibraryReload = false;
   let pendingHomeMetaReload = false;
+  let pendingSetupStateReload = false;
   let scheduledHomeMetaLoad: number | null = null;
 
   function isHomeForeground(): boolean {
@@ -151,15 +152,26 @@
     }
   }
 
+  function loadSyncedComicHistory() {
+    if (store.runtimeServerUrl) {
+      void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
+    }
+  }
+
   function flushPendingHomeReloads() {
     if (!isHomeForeground()) return;
     if (pendingLibraryReload) {
       pendingLibraryReload = false;
       void loadLibrary();
+      loadSyncedComicHistory();
     }
     if (pendingHomeMetaReload) {
       pendingHomeMetaReload = false;
       scheduleHomeMetaLoad();
+    }
+    if (pendingSetupStateReload) {
+      pendingSetupStateReload = false;
+      void refreshSetupState();
     }
   }
   let homeSources: Source[] = $state([]);
@@ -291,12 +303,15 @@
       if (isHomeForeground()) {
         pendingLibraryReload = false;
         pendingHomeMetaReload = false;
+        pendingSetupStateReload = false;
         void loadLibrary();
+        loadSyncedComicHistory();
         scheduleHomeMetaLoad();
         void refreshSetupState();
       } else {
         pendingLibraryReload = true;
         pendingHomeMetaReload = true;
+        pendingSetupStateReload = true;
       }
     };
     const handleResumeForeground = () => {
@@ -337,13 +352,23 @@
   $effect(() => {
     if (store.navPage !== "home") return;
     store.contentSetupVersion;
-    pendingLibraryReload = false;
-    pendingHomeMetaReload = false;
-    void loadLibrary();
-    // Continue reading also covers chapters read on paired devices.
-    if (store.runtimeServerUrl) void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
-    scheduleHomeMetaLoad();
-    void refreshSetupState();
+    const serverUrl = store.runtimeServerUrl;
+    untrack(() => {
+      if (!isHomeForeground()) {
+        pendingLibraryReload = true;
+        pendingHomeMetaReload = true;
+        pendingSetupStateReload = true;
+        return;
+      }
+      pendingLibraryReload = false;
+      pendingHomeMetaReload = false;
+      pendingSetupStateReload = false;
+      void loadLibrary();
+      // Continue reading also covers chapters read on paired devices.
+      loadSyncedComicHistory();
+      scheduleHomeMetaLoad();
+      void refreshSetupState();
+    });
   });
 
   async function refreshSetupState() {

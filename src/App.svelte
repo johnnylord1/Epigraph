@@ -1967,10 +1967,14 @@
     if (!shellReady) return;
     const poll = () => gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
       .then(d => applyQueue(d.downloadStatus.queue)).catch(console.error);
-    const activeDownloadCount = store.activeDownloads.length;
+    // Only poll when downloads are actually queued/running (not paused or errored entries).
+    const activeDownloadCount = store.activeDownloads.filter(
+      (item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state,
+    ).length;
+    const readingActive = store.openDetachedReaderCount > 0 || Boolean(store.activeChapter);
     const intervalMs = downloadStatusPollIntervalMs({
       onDownloadsPage: store.navPage === "downloads",
-      pageHidden,
+      pageHidden: pageHidden || readingActive,
       activeDownloadCount,
     });
     if (intervalMs <= 0) return;
@@ -1978,7 +1982,7 @@
     pollInterval = setInterval(() => {
       const shouldPollAggressively = store.navPage === "downloads";
       const eventAgeMs = Date.now() - lastDownloadEventAt;
-      if (!shouldPollAggressively && eventAgeMs < 5000 && store.activeDownloads.length > 0) {
+      if (!shouldPollAggressively && eventAgeMs < 5000 && activeDownloadCount > 0) {
         return;
       }
       void poll();
