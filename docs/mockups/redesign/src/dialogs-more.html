@@ -30,6 +30,12 @@
 .set .l { font-weight: 500; }
 .dlg .seg { margin-left: -10px; }
 .dlg .seg span { font-size: 14px; }
+.cat, .noask { cursor: default; }
+.noask { display: flex; align-items: center; gap: 12px; height: 40px; margin-top: 6px; font-size: 14px; color: var(--ink-2); }
+.noask .chk { width: 16px; height: 16px; }
+.noask-note { font-size: 13px; line-height: 19px; color: var(--ink-3); margin: 2px 0 0 28px; display: none; }
+.refresh.quiet .noask-note { display: block; }
+.refresh .btn.primary.off { opacity: 0.4; }
 </style>
 </head>
 <body>
@@ -66,15 +72,31 @@ board(`
   </div>
   <div class="stack">
     <div><div class="cap">Refresh library · S 440</div>
-      <div class="layer dlg s">
+      <div class="layer dlg s refresh" data-refresh>
         <h2>Refresh library</h2>
-        <p class="lede">Check these categories for new chapters.</p>
+        <p class="lede">Check these categories for new chapters · <span data-total>93 works</span></p>
         <div style="margin-top:16px">${chk(1, "Reading", 24)}${chk(1, "Weekly", 18)}${chk(1, "Plan to read", 51)}${chk(0, "Completed", 67)}${chk(0, "On hold", 9)}</div>
         <div class="opt">Only ongoing works<span class="sw on"></span></div>
-        <div class="foot"><span class="note">93 works</span><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn primary">Refresh<span class="k">Enter</span></span></div>
+        <div class="noask" data-noask><i class="chk"></i>Don't ask again</div>
+        <p class="noask-note">From now on, Refresh and Ctrl R start right away with these categories. Ask again from Settings · Library.</p>
+        <div class="foot"><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn primary">Refresh<span class="k">Enter</span></span></div>
       </div></div>
   </div>
 `);
+document.addEventListener("click", (e) => {
+  const d = e.target.closest("[data-refresh]"); if (!d) return;
+  const box = (el, on) => { const c = el.querySelector(".chk"); c.classList.toggle("on", on); c.innerHTML = on ? ico("check") : ""; };
+  const cat = e.target.closest(".cat");
+  if (cat) {
+    box(cat, !cat.querySelector(".chk.on"));
+    const n = [...d.querySelectorAll(".cat")].filter((c) => c.querySelector(".chk.on")).reduce((s, c) => s + +c.querySelector(".n").textContent, 0);
+    d.querySelector("[data-total]").textContent = n ? `${n} works` : "nothing checked";
+    d.querySelector(".btn.primary").classList.toggle("off", !n);
+  }
+  const na = e.target.closest("[data-noask]");
+  if (na) { const on = !d.classList.contains("quiet"); d.classList.toggle("quiet", on); box(na, on); }
+  const sw = e.target.closest(".opt .sw"); if (sw) sw.classList.toggle("on");
+});
 </script>
 </body>
 </html>
