@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reader · Book</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* Books (EPUB here; a PDF shows its pages instead). Same frame as the novel reader; the chapter opens the way the
+   book styles it (Book styles on): numeral and title centered, small caps on the first words. The list button opens
+   Contents, the book's own table of contents, in place of a chapter list. */
+.rd { position: absolute; inset: 0; background: oklch(0.165 0.012 287); overflow: hidden; }
+.text { position: absolute; inset: 0; overflow: hidden; padding: 92px 24px 0; }
+.col { max-width: 620px; margin: 0 auto; font: 400 18px/1.75 Georgia, serif; color: oklch(0.93 0.012 300 / 0.9); letter-spacing: 0.002em; }
+.col .eyebrow { font-family: var(--ui); }
+.col .bkh { text-align: center; margin: 6px 0 34px; }
+.col .bkh .num { font: 400 13px/18px Georgia, serif; letter-spacing: 0.2em; color: var(--ink-3); }
+.col .bkh h1 { font: italic 400 28px/34px var(--display); letter-spacing: -0.01em; color: var(--ink-1); margin-top: 6px; }
+.col .sc { font-variant: small-caps; letter-spacing: 0.04em; }
+.col p { text-indent: 1.6em; } .col p.first { text-indent: 0; }
+.col p + p { margin-top: 2px; }
+
+.top { position: absolute; inset: 0 0 auto 0; height: 84px; padding: 7px 0 0 12px; display: flex; align-items: flex-start; gap: 10px;
+  background: linear-gradient(oklch(0.165 0.012 287), oklch(0.165 0.012 287 / 0.85) 50%, transparent); }
+.top .ib { color: var(--ink-1); }
+.top .ttl { display: flex; align-items: baseline; gap: 10px; padding-top: 5px; min-width: 0; }
+.top .ttl .w { font: 500 16px/20px var(--display); letter-spacing: -0.01em; white-space: nowrap; }
+.top .ttl .c { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .r { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.top .caption { margin-left: 8px; margin-top: -7px; }
+
+/* floating inspectors sit cleanly at the right edge, out of the text column's way */
+.rd > .layer.open { position: absolute; top: 52px; z-index: 3; }
+.top .ib.on { background: oklch(1 0 0 / 0.12); }
+
+/* the foot: progress, and while read aloud runs its controls join the same line. No player box: icons in the quiet ink,
+   pause in accent, the paragraph count and speed as text, close on the right. A scrim keeps the text from running under it. */
+.prog { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; display: flex; align-items: center; gap: 14px; padding: 14px 20px 0; font-size: 12px; color: var(--ink-3);
+  background: linear-gradient(transparent, oklch(0.165 0.012 287 / 0.9) 45%, oklch(0.165 0.012 287)); }
+.prog .line { flex: 1; }
+.prog b { color: var(--ink-2); font-weight: 500; }
+.prog .say { display: flex; align-items: center; gap: 2px; margin-left: -8px; }
+.prog .say .ib { color: var(--ink-2); }
+.prog .say .ib.pl { color: var(--accent); }
+.prog .say .ib.pl svg { width: 15px; height: 15px; }
+.prog .say .st { padding: 0 6px 0 8px; white-space: nowrap; }
+.prog .say .st b { color: var(--ink-1); }
+.prog .say .sp { padding: 0 6px; color: var(--ink-2); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.prog .x { margin-right: -8px; color: var(--ink-3); }
+.prog .left { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+const w = B.starling;
+const P = [
+  "<span class=\"sc\">The water came up</span> Starling Avenue the way a rumour does, quietly at first and then all at once, until every doorstep on the even side had its own small harbour.",
+  "Odile counted the houses from the laundry roof. Number Nine still had its lamp on. Number Eleven had put a chair on the table and a cat on the chair, which was the most sensible thing anyone had done all evening.",
+  "Below her, the borrowed boats knocked against the railings. Someone had tied them with washing line, and the knots were the kind you learn from a grandmother: patient, ugly, impossible to undo.",
+  "She did not go down. Nobody went down. The avenue had decided, without a meeting, that tonight it would wait together on its roofs and listen to the water go about its business.",
+  "Somewhere toward the bridge a radio was playing the shipping forecast, which had never once mentioned their street and did not mention it now.",
+];
+const OPEN = window.READER_OPEN || "contents";
+document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd">
+  <div class="text"><div class="col">
+    <div class="bkh"><div class="num">VII</div><h1>The Long Night</h1></div>
+    ${P.map((t, i) => `<p class="${i ? "" : "first"}">${t}</p>`).join("")}
+  </div></div>
+  <div class="top">
+    <span class="ib">${ico("back")}</span>
+    <div class="ttl"><span class="w">${w[0]}</span><span class="c">Part Two · The Long Night</span></div>
+    <div class="r">
+      <span class="ib" data-p="contents">${ico("list")}</span><span class="ib" data-p="text">${ico("type")}</span><span class="ib" data-p="epub">${ico("book")}</span><span class="ib" data-p="aloud">${ico("speaker")}</span><span class="ib" data-p="more">${ico("more")}</span>
+      <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
+    </div>
+  </div>
+  ${READER_PANELS[OPEN] ? READER_PANELS[OPEN].replace('class="layer ', 'class="layer open ') : ""}
+  <div class="prog">
+    <span class="line"><i style="width:46%"></i></span>
+    <span class="left"><b>46%</b> · 14 min left in chapter</span>
+  </div>
+  <i class="hair" style="width:46%"></i>
+</div></div></div>`;
+wireReaderPanels(READER_PANELS[OPEN] ? OPEN : "");
+</script>
+</body>
+</html>

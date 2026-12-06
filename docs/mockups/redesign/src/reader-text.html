@@ -55,6 +55,7 @@
 <script>
 /*KIT*/
 const w = B.salt;
+const OPEN = READER_PANELS[window.READER_OPEN] ? window.READER_OPEN : "text";
 const P = [
   "The receiver had been warm for an hour before Lia noticed the station. It sat between two numbers that should not have held anything, a narrow band she had swept a hundred times while testing valves for the harbour master.",
   "At first it was only weather: wind over an open microphone, the slap of water on a hull. Then a woman cleared her throat, close enough that Lia leaned back from the speaker. “This is Station Nine, on the evening tide, with the names for Thursday.”",
@@ -72,11 +73,11 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
     <span class="ib">${ico("back")}</span>
     <div class="ttl"><span class="w">${w[0]}</span><span class="c">Chapter 7 · Salt in the Receiver</span></div>
     <div class="r">
-      <span class="ib" data-p="chapters">${ico("list")}</span><span class="ib" data-p="text">${ico("type")}</span><span class="ib" data-p="aloud">${ico("speaker")}</span><span class="ib" data-p="more">${ico("more")}</span>
+      <span class="ib" data-p="novelChapters">${ico("list")}</span><span class="ib" data-p="text">${ico("type")}</span><span class="ib" data-p="aloud">${ico("speaker")}</span><span class="ib" data-p="more">${ico("more")}</span>
       <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
     </div>
   </div>
-  ${READER_PANELS.text.replace('class="layer ', 'class="layer open ')}
+  ${READER_PANELS[OPEN].replace('class="layer ', 'class="layer open ')}
   <div class="prog">
     <span class="say"><span class="ib sm">${ico("prev")}</span><span class="ib sm pl">${ico("pause")}</span><span class="ib sm">${ico("next")}</span><span class="st"><b>Reading aloud</b> · paragraph 6 of 41</span><span class="sp">1.2×</span></span>
     <span class="line"><i style="width:41%"></i></span>
@@ -84,7 +85,7 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
   </div>
   <i class="hair" style="width:41%"></i>
 </div></div></div>`;
-wireReaderPanels("text");
+wireReaderPanels(OPEN);
 </script>
 </body>
 </html>

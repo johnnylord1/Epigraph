@@ -1238,6 +1238,13 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .rp-ch.now .n { color: var(--accent); font-weight: 600; }
 .rp-ch.now .t { font-weight: 500; }
 .rp-ch.now .m { color: var(--accent); font-weight: 500; }
+/* Contents (books): the book's own table of contents. No number column; chapters sit under their part, and each
+   row ends with where it starts (percent for EPUB, page for PDF). */
+.rp.ch.toc .rp-list { padding-top: 8px; max-height: 380px; }
+.rp-ch.l1, .rp-ch.l2 { grid-template-columns: minmax(0, 1fr) auto; }
+.rp-ch.l1 .t { font-weight: 500; }
+.rp-ch.l2 .t { padding-left: 14px; }
+.rp-ch.l1.read .t { color: var(--ink-2); }
 
 /* menus the reader opens: whitespace grouping instead of divider line */
 /* menus: one look everywhere (context, download, shelves, folders, row ⋮, reader More).
@@ -1906,6 +1913,8 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .mini.ntx { font-weight: 400; border-radius: 10px; max-height: 236px; overflow: hidden; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.07), 0 18px 40px -22px oklch(0 0 0 / 0.8); transition: background 0.3s, color 0.3s; mask: linear-gradient(#000 80%, transparent); }
 .mini.ntx p { margin: 0; transition: opacity 0.3s, background 0.3s; }
 .mini.ntx p.dim { opacity: 0.42; }
+.mini.ntx p.ul { text-decoration: underline; text-decoration-color: oklch(0.80 0.105 290 / 0.7); text-underline-offset: 0.2em; }
+.mini.ntx p.ol { border-radius: 3px; box-shadow: 0 0 0 1px oklch(0.80 0.105 290 / 0.6); }
 .mini.ntx p.hl { background: oklch(0.80 0.105 290 / 0.2); border-radius: 3px; box-shadow: 0 0 0 3px oklch(0.80 0.105 290 / 0.2); }
 .mini.ntx .nt-h { display: flex; flex-direction: column; gap: 2px; margin-bottom: 1.1em; font-size: 0.78em; opacity: 0.6; text-align: left; }
 .mini.ntx .nt-h b { font-weight: 500; font-size: 1.45em; opacity: 1; letter-spacing: -0.01em; }
@@ -2212,7 +2221,7 @@ function proseMini(o) {
   const [, , bg, fg] = THEMES.find((t) => t[0] === o.th) || THEMES[4];
   const pad = { "620 px": 30, "760 px": 22, "900 px": 15, Full: 9 }[o.width] ?? 22, sz = (parseInt(o.size) || 18) * 0.62;
   const ps = parseFloat(o.ps ?? "1") || 0, al = { Justified: "justify" }[o.align] || (o.align || "Left").toLowerCase();
-  const p = (t, i) => `<p class="${o.aloud && o.aloud !== "Off" ? (i === (o.n ?? 1) ? "now " + (o.aloud === "Highlight" ? "hl" : "") : o.aloud === "Dim the rest" ? "dim" : "") : ""}" style="margin-top:${i ? ps : 0}em;text-indent:${o.indent ? "1.4em" : 0}">${t}</p>`;
+  const p = (t, i) => `<p class="${o.aloud && o.aloud !== "Off" ? (i === (o.n ?? 1) ? "now " + ({ Highlight: "hl", Underline: "ul", Outline: "ol" }[o.aloud] || "") : o.aloud === "Dim the rest" ? "dim" : "") : ""}" style="margin-top:${i ? ps : 0}em;text-indent:${parseFloat(o.indent) || 0}em">${t}</p>`;
   return `<div class="mini ntx" style="background:${bg};color:${fg};padding:16px ${pad}px;font-family:${FONTS[o.font] || FONTS.Georgia};font-size:${sz}px;line-height:${o.lh || 1.75};text-align:${al}">
     ${o.title ? `<div class="nt-h ${o.book ? "bk" : ""}">${o.book ? "IX" : "Chapter 12"}<b>The Salt Ledger</b></div>` : ""}${o.ill ? `<span class="nt-ill" style="width:${parseInt(o.ill)}%"></span>` : ""}${PROSE.map(p).join("")}</div>`;
 }
@@ -2230,7 +2239,7 @@ const STAGE = {
     const tab = rtab();
     if (tab === "novels") {
       const voice = sv("Voice") || "Microsoft Francisca", mode = sv("Show the paragraph") || "Dim the rest";
-      return stb("Page", proseMini({ th: rtheme(), font: sv("Font"), size: sv("Size"), lh: sv("Line height"), ps: sv("Paragraph spacing"), indent: sv("Indent first lines"), align: sv("Align"), width: sv("Width"), title: sv("Show chapter title") }))
+      return stb("Page", proseMini({ th: rtheme(), font: sv("Font"), size: sv("Size"), lh: sv("Line height"), ps: sv("Paragraph spacing"), indent: sv("First-line indent"), align: sv("Align"), width: sv("Width"), title: sv("Chapter title") !== "Hidden" }))
         + stb("Reading aloud", proseMini({ th: rtheme(), font: sv("Font"), size: "16", lh: "1.6", ps: "1 em", align: "Left", width: "Full", title: false, aloud: mode, n: 2 }), `${voice.replace("Microsoft ", "")} · ${sv("Speed") || "1.2×"} · ${(sv("Pitch") || "Normal").toLowerCase()} pitch`);
     }
     if (tab === "books") {
@@ -2352,7 +2361,16 @@ const SOPTS = {
   "Render limit": ["Auto", "8 pages", "16 pages", "32 pages"],
   "Page gap": ["0 px", "4 px", "8 px", "16 px", "24 px"],
   "Default fit mode": ["Fit height", "Fit width", "Fit screen", "Original size"],
-  "Fit": ["Width", "Height", "Screen", "Original size"],
+  "Fit": ["Width", "Height", "Screen", "Smart fit", "Stretch", "Original size"],
+  "Zoom starts at": ["Automatic", "Left", "Right", "Center"],
+  "Click to scroll": ["Edges", "L shape", "Left and right", "Off"],
+  "Invert clicks": ["Off", "Left and right", "Up and down", "Both"],
+  "Invert click zones": ["Off", "Left and right", "Up and down", "Both"],
+  "Blend": ["Normal", "Multiply", "Screen", "Overlay", "Lighten", "Darken"],
+  "Keep loaded": ["All", "1 chapter", "2 chapters", "3 chapters", "5 chapters"],
+  "Show the paragraph": ["Dim the rest", "Highlight", "Underline", "Outline", "Off"],
+  "From": ["Detect", "English", "Japanese", "Chinese", "Korean", "Spanish"],
+  "Only sources in": ["Any language", "English", "Japanese", "Chinese", "Korean"],
   "Zoom": ["75%", "100%", "125%", "150%", "200%"],
   "Click zones": ["Edges", "L shape", "Left and right", "Off"],
   "Chapter end page": ["Always", "Only when chapters are missing", "Never"],
@@ -2360,7 +2378,7 @@ const SOPTS = {
   "Width": ["620 px", "760 px", "900 px", "Full"],
   "Voice": ["Microsoft Francisca", "Microsoft Antonio", "Microsoft Aria", "Microsoft Guy"],
   "Into": ["Português (Brasil)", "English", "Español", "Français"],
-  "Engine": ["Google", "DeepL", "Bing", "On this device"],
+  "Engine": ["Google Translate", "DeepL", "Google Cloud", "OpenAI", "DeepSeek", "Gemini", "NVIDIA NIM", "Ollama", "LibreTranslate", "SYSTRAN", "Hugging Face", "Custom HTTP"],
   "Default zoom": ["75%", "100%", "125%", "150%", "200%"],
   "Pages to preload": ["2", "4", "6", "8"],
   "Timeout": ["30 s", "60 s", "90 s", "120 s"],
@@ -2970,13 +2988,15 @@ const comicOptions = (mode = "single") => rpPanel(
     (mode === "strip" ? "" : rpRow("Direction", rpSeg(["Left to right", "Right to left"], "Right to left"))) +
     rpRow("Fit", rpSeg(["Width", "Height", "Screen", "1:1"], "Width"))) +
   rpGroup(
-    (mode === "double" ? rpTip(rpSw("Spread offset", true), "Shift pairs by one page so spreads line up") : "") +
+    (mode === "double" ? rpTip(rpSw("Spread offset", true), "Shift pairs by one page so spreads line up") + rpTip(rpSw("Swap pages", false), "Put the right page on the left") : "") +
+    (mode === "single" ? rpTip(rpSw("Split wide pages", true), "Show a two-page spread as two pages") : "") +
     (mode === "strip" ? rpTip(rpSw("Page gap", true), "A slim spacer between pages") + rpTip(rpRow("Side padding", rpNum("10%")), "Room on both sides of the column") : "") +
     rpTip(rpSw("Crop borders", false), "Trim the white or black edges of scans") +
     rpTip(rpSw("Optimize contrast", false), "Lift faint panels and low-contrast scans")),
   rpFoot("All reader settings")
 );
 
+// [number, title, meta, state]: state "now", "read" or "dl" (downloaded)
 const CH = [
   [91, "The Ferry Clock", "Nov 28"],
   [90, "A House on Stilts", "Nov 21"],
@@ -2988,6 +3008,39 @@ const CH = [
   [84, "Harbour Lights", "", "read"],
   [83, "Salt Roads", "", "read"],
 ];
+// Novels: how much of each chapter was read instead of pages; downloads still show
+const CH_N = [
+  [10, "Low Water", ""],
+  [9, "The Manifest", "", "dl"],
+  [8, "Station Nine", "", "dl"],
+  [7, "Salt in the Receiver", "41%", "now"],
+  [6, "Valves", "", "read"],
+  [5, "The Harbour Master", "", "read"],
+  [4, "Repair Tickets", "63%"],
+  [3, "Copper Wire", "", "read"],
+  [2, "When the Cable Came", "", "read"],
+  [1, "North Cliff", "", "read"],
+];
+// Books: the EPUB's table of contents or the PDF's sections, as the book has them: parts and chapters, where each
+// starts (percent for EPUB, page for PDF), the current one marked. No dates, no downloads: the file is all here.
+const TOC = [
+  [0, "Epigraph", 1, 1, "read"], [0, "Part One · The Street", 2, 4, "read"], [1, "Number Nine", 2, 4, "read"], [1, "The Laundry Roof", 9, 21, "read"],
+  [1, "Pigeon Post", 16, 39, "read"], [0, "Part Two · High Water", 24, 58, "read"], [1, "Borrowed Boats", 24, 58, "read"], [1, "What Floated", 31, 77, "read"],
+  [1, "Starlings", 38, 94, "read"], [1, "The Long Night", 44, 109, "now"], [1, "Morning, Wet", 52, 129], [0, "Part Three · The Return", 60, 149],
+  [1, "Number Nine Again", 60, 149], [1, "Dry Ground", 71, 176], [1, "The Last Roof", 83, 205], [0, "Afterword", 96, 238],
+];
+const chList = (rows) => `<div class="rp-list">${rows.map(([n, t, m, s]) => `<div class="rp-ch ${s || ""}"><span class="n">${n}</span><span class="t">${t}</span><span class="m">${s === "dl" ? ico("downloads") : m}</span></div>`).join("")}</div>`;
+const chPanel = (rows, sub, foot) => `<div class="layer titled frost rp ch">
+    ${rpHd("Chapters", sub, `<span class="ib sm">${ico("sort")}</span>`)}
+    <div class="rp-ch-tools"><div class="field">${ico("search")}<span>Filter chapters…</span></div></div>
+    ${chList(rows)}
+    ${rpFoot("Jump to current", foot)}
+  </div>`;
+const contentsPanel = (pdf = false) => `<div class="layer titled frost rp ch toc">
+    ${rpHd("Contents", pdf ? "Page 112 of 248" : "46%")}
+    <div class="rp-list">${TOC.map(([lv, t, pc, pg, s]) => `<div class="rp-ch ${lv ? "l2" : "l1"} ${s || ""}"><span class="t">${t}</span><span class="m">${pdf ? pg : pc + "%"}</span></div>`).join("")}</div>
+    ${rpFoot("Jump to current", pdf ? "16 sections" : "12 chapters")}
+  </div>`;
 // The nine prose themes of the app, in its order. Nocturne is the default.
 const THEMES = [
   ["sepia", "Sepia", "oklch(0.86 0.036 78)", "oklch(0.30 0.035 55)"],
@@ -3023,7 +3076,8 @@ const READER_PANELS = {
     rpSlider("Zoom", "100%", 100) + rpSlider("Brightness", "80%", 75) +
     rpGroup(
       rpRow("Background", `<span class="rp-bg">${[["black", "Black"], ["gray", "Gray"], ["white", "White"], ["auto", "Auto: follows the page edges"]].map(([k, t]) => `<i class="${k} ${k === "black" ? "on" : ""}" title="${t}"></i>`).join("")}</span>`) +
-      rpTip(rpRow("Filter", rpSeg(["Off", "Gray", "Invert", "Sepia"], "Off")), "Tint the pages without touching the bars")) +
+      rpTip(rpRow("Filter", rpSeg(["Off", "Gray", "Invert", "Sepia"], "Off")), "Tint the pages without touching the bars") +
+      rpTip(rpSw("Custom tint", false), "Lay a color of your own over the pages")) +
     `<div class="rp-note">Ctrl + wheel zooms · Shift + wheel dims</div>`
   ),
   more: `<div class="layer frost rmenu">
@@ -3031,18 +3085,17 @@ const READER_PANELS = {
     <div class="sep"></div>
     <div class="mi">${ico("info")}Title details</div>
   </div>`,
-  chapters: `<div class="layer titled frost rp ch">
-    ${rpHd("Chapters", "88 / 91", `<span class="ib sm">${ico("sort")}</span>`)}
-    <div class="rp-ch-tools"><div class="field">${ico("search")}<span>Filter chapters…</span></div></div>
-    <div class="rp-list">${CH.map(([n, t, m, s]) => `<div class="rp-ch ${s || ""}"><span class="n">${n}</span><span class="t">${t}</span><span class="m">${s === "dl" ? ico("downloads") : m}</span></div>`).join("")}</div>
-    ${rpFoot("Jump to current", "3 unread")}
-  </div>`,
+  chapters: chPanel(CH, "88 / 91", "3 unread"),
+  novelChapters: chPanel(CH_N, "7 / 10", "4 unread"),
+  contents: contentsPanel(),
+  contentsPdf: contentsPanel(true),
   text: textPanel(rpRow("Align", rpSeg(["Left", "Center", "Right", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px")) + rpTip(rpSw("Indent", false), "Indent the first line of each paragraph")),
   // the app's Text to speech panel: transport and where it is, then speed and voice
   aloud: rpPanel(
     rpHd("Read aloud", "", `<span class="dot" style="background:var(--mint)"></span><span style="color:var(--mint)">Playing</span>`),
     `<div class="rp-trans"><span class="ib pl">${ico("pause")}</span><span class="ib">${RP_STOP}</span><span class="ib">${ico("prev")}</span><span class="ib">${ico("next")}</span><span class="rp-st">Paragraph <b>6</b> / 41</span></div>` +
     rpSlider("Speed", "1.2×", 35) + rpSlider("Pitch", "Normal", 50, true) +
+    rpGroup(rpRow("Paragraph", rpSeg(["Dim", "Highlight", "Underline"], "Dim"))) +
     `<div class="rp-voice"><span class="v-ico">${ico("speaker")}</span><div><div class="v-name">Microsoft Francisca</div><div class="v-meta">Portuguese (Brazil) · from Windows</div></div><span class="v-car">${ico("caret")}</span></div>`
   ),
   // EPUB: how the book flows, then the column (the Text panel holds theme and type)
@@ -3059,9 +3112,10 @@ const READER_PANELS = {
       rpTip(rpSw("Reflow", false), "Rewrap the text so it reads like an EPUB") +
       rpTip(rpSw("Dark PDF", true), "Invert pages for night reading")) +
     rpGroup(
-      rpRow("Fit", rpSeg(["Width", "Page", "Actual"], "Width")) +
+      rpRow("Fit", rpSeg(["Width", "Height", "Page", "Actual"], "Width")) +
       rpRow("Zoom", rpNum("100%")) +
-      rpRow("Flow", rpSeg(["Page", "Scroll"], "Page"))),
+      rpRow("Flow", rpSeg(["Page", "Scroll", "Sideways"], "Page")) +
+      rpTip(rpSw("Two pages", false), "Facing pages, like an open book")),
     rpFoot("All reader settings")
   ),
 };
@@ -3080,6 +3134,13 @@ const anchorPanel = (key) => {
   }
 };
 
+// a chapter or contents list opens with the current row in view
+// (snapped to a whole row, so the top of the list never shows half a row)
+const nowInView = (root) => root.querySelectorAll(".layer.open .rp-list").forEach((l) => {
+  const n = l.querySelector(".now"); if (!n) return;
+  const want = n.offsetTop - l.clientHeight / 2 + n.offsetHeight / 2, row = [...l.children].find((r) => r.offsetTop >= want);
+  l.scrollTop = row && want > 0 ? row.offsetTop - l.firstElementChild.offsetTop : 0;
+});
 // Interactive mockup wiring for reader.html / reader-options.html / reader-text.html:
 // clicking top-bar panel buttons switches inspectors; clicking tiles/segments updates selection live.
 function wireReaderPanels(initial) {
@@ -3094,9 +3155,10 @@ function wireReaderPanels(initial) {
     if (!current || !(htmlOverride || READER_PANELS[current])) return;
     const html = (htmlOverride || READER_PANELS[current]).replace('class="layer ', 'class="layer open ');
     rd.insertAdjacentHTML("beforeend", html);
+    nowInView(rd);
     anchorPanel(current);
   };
-  if (initial) anchorPanel(initial);
+  if (initial) { nowInView(rd); anchorPanel(initial); }
   // while reading: the bars fade after a still moment and come back with the mouse (not with a panel open or at a chapter end)
   let still;
   const calm = () => { if (!rd.querySelector(":scope > .layer.open, .end")) rd.classList.add("calm"); };

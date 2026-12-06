@@ -20,7 +20,9 @@ const col = (...items) => `<div class="stack">${items.map(([c, h]) => `<div><div
 board(
   col(["Novels · Text", READER_PANELS.text]) +
   col(["Novels · Read aloud", READER_PANELS.aloud], ["Books · EPUB layout", READER_PANELS.epub]) +
-  col(["Books · PDF options", READER_PANELS.pdf])
+  col(["Novels · Chapters", READER_PANELS.novelChapters]) +
+  col(["Books · Contents (EPUB)", READER_PANELS.contents]) +
+  col(["Books · PDF options", READER_PANELS.pdf], ["Books · Contents (PDF)", READER_PANELS.contentsPdf])
 );
 </script>
 </body>

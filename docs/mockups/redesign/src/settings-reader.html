@@ -8,6 +8,7 @@
 /*SHELL*/
 .rtabs { margin-top: 18px; }
 .set .c .rv { min-width: 52px; }
+[data-need].gone { display: none; }
 .cpick { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .cpick i { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.2); }
 </style>
@@ -21,6 +22,29 @@
 // only when its name alone does not say what it does. Rows that only matter in one style sit in their own group.
 const themes = `<div class="rp-themes n9">${THEMES.map(([k, l, bg, fg]) => `<span class="rp-th ${k === "nocturne" ? "on" : ""}" data-rtheme="${k}" title="${l}"><span class="sw-box" style="background:${bg};color:${fg}">Aa</span></span>`).join("")}</div>`;
 const cpick = (c, v) => `<span class="select cpick"><i style="background:${c}"></i>${v}${ico("caret")}</span>`;
+const tint = (c, v) => cpick(c, v);
+// a key field never shows a key: it is a masked input with a placeholder until one is pasted
+const key = (ph = "Paste your key…") => `<span class="field sm" data-pw="1" style="width:220px">${ph}</span>`;
+const fld = (v, w = 220) => `<span class="field sm" style="width:${w}px">${v}</span>`;
+// what each translation engine asks for (the mobile app's per-engine settings); free engines ask for nothing
+const ENG = {
+  "Google Translate": [],
+  "DeepL": [["API key", key()]],
+  "Google Cloud": [["API key", key()]],
+  "OpenAI": [["API key", key()], ["Model", fld("gpt-4.1-mini", 160)], ["Address", fld("https://api.openai.com/v1")]],
+  "DeepSeek": [["API key", key()], ["Model", fld("deepseek-chat", 160)]],
+  "Gemini": [["API key", key()], ["Model", fld("gemini-2.5-flash", 160)]],
+  "NVIDIA NIM": [["API key", key()], ["Model", fld("Model name…", 160)]],
+  "Ollama": [["Address", fld("http://localhost:11434")], ["Model", fld("qwen2.5:7b", 160)]],
+  "LibreTranslate": [["Address", fld("https://libretranslate.com")], ["API key", key("Optional…")]],
+  "SYSTRAN": [["API key", key()]],
+  "Hugging Face": [["Token", key("Paste your token…")], ["Model", fld("Helsinki-NLP/opus-mt-en-pt", 220)]],
+  "Custom HTTP": [["Address", fld("https://…")], ["Method", segc(["POST", "GET"], "POST")], ["API key", key("Optional…")], ["Headers", fld("Header: value…")],
+    ["Request body", fld(`{"q": "{text}", "target": "{target}"}`)], ["Answer path", fld("data.translation", 160)]],
+};
+const engRows = (e) => (ENG[e] || []).map(([l, c]) => srow(l, "", c)).join("");
+const need = (h, on = "Translate chapters") => h.replace('<section class="grp"', `<section class="grp" data-need="${on}"`);
+const engGrp = (e) => need(sgrp("Translation engine", engRows(e), e, ENG[e]?.length ? "" : "Free. No key needed.")).replace("data-need", "data-eng data-need");
 const RT = {
   comics: `
 ${sgrp("Pages", `
@@ -28,32 +52,57 @@ ${sgrp("Pages", `
   ${srow("Reading direction", "", segc(["Left to right", "Right to left"], "Right to left"))}
   ${srow("Fit", "", sel("Width"))}
   ${srow("Zoom", "", sel("100%"))}
+  ${srow("Zoom starts at", "Where a page wider than the window opens", sel("Automatic"))}
+  ${srow("Zoom into wide pages", "Open a spread zoomed in on its first half", sw(0))}
+  ${srow("Double in wide windows", "Single switches to Double while the window is wider than tall", sw(0))}
   ${srow("Split wide pages", "Show a two-page spread as two pages in Single", sw(1))}
+  ${srow("Right half first", "", sw(0), "sub")}
   ${srow("Remember per title", "Style, direction and fit stay with each title you change them in", sw(1))}`)}
 ${sgrp("Strip", `
   ${srow("Page gap", "", sw(1))}
-  ${srow("Side padding", "", srng(["0%", "5%", "10%", "15%", "20%"], "10%"))}`, "Long strip only")}
+  ${srow("Side padding", "", srng(["0%", "5%", "10%", "15%", "20%", "25%"], "10%"))}
+  ${srow("Click to scroll", "", sel("Edges"))}
+  ${srow("Invert clicks", "", sel("Off"))}
+  ${srow("Hide bars on scroll", "How soon scrolling hides the bars", srng(["Off", "Late", "Medium", "Soon"], "Medium"))}
+  ${srow("Crop borders", "", sw(0))}
+  ${srow("Split wide pages", "", sw(0))}
+  ${srow("Right half first", "", sw(0), "sub")}
+  ${srow("Zoom out", "Ctrl + wheel can shrink the column below its width", sw(0))}
+  ${srow("Double-click to zoom", "", sw(1))}`, "Long strip only")}
 ${sgrp("Look", `
   ${srow("Background", "", segc(["Black", "Gray", "White", "Auto"], "Black"))}
   ${srow("Color filter", "", segc(["Off", "Gray", "Invert", "Sepia"], "Off"))}
+  ${srow("Custom tint", "Lay a color of your own over the pages", sw(0))}
+  ${srow("Tint", "", tint("oklch(0.78 0.12 70 / 0.5)", "#E8A23C · 40%"), "sub")}
+  ${srow("Blend", "", sel("Multiply"), "sub")}
   ${srow("Brightness", "", srng(["40%", "60%", "80%", "100%"], "100%"))}
   ${srow("Optimize contrast", "Lift faint panels and low-contrast scans", sw(0))}
-  ${srow("Crop borders", "Trim the white or black edges of scans", sw(0))}
+  ${srow("Crop borders", "Trim the white or black edges of scans. Strip has its own.", sw(0))}
   ${srow("Page number", "Kept small in a corner while the bars are hidden", sw(0))}`)}
 ${sgrp("Turning pages", `
   ${srow("Click zones", "Click the sides of the page to turn it", sel("Edges"))}
-  ${srow("Invert click zones", "", sw(0))}
+  ${srow("Invert click zones", "", sel("Off"))}
   ${srow("Animate page turns", "", sw(1))}
+  ${srow("Turn style", "", segc(["Slide", "Depth", "Fade"], "Slide"), "sub")}
+  ${srow("Turn speed", "", segc(["Slow", "Normal", "Fast"], "Normal"), "sub")}
+  ${srow("Pan before turning", "On a zoomed page, a click scrolls it before turning", sw(1))}
+  ${srow("Double-click zoom", "", segc(["Instant", "Normal", "Fast"], "Normal"))}
   ${srow("Overlay bars", "Bars float over the page instead of beside it", sw(1))}
   ${srow("Pages to preload", "", sel("4"))}`)}
 ${sgrp("Chapters", `
   ${srow("Auto next chapter", "", sw(1))}
   ${srow("Chapter end page", "Single, Double and Fade. Strip shows both titles in the scroll.", sel("Always"))}
   ${srow("Skip read chapters", "", sw(0))}
+  ${srow("Skip filtered chapters", "Chapters the title's filters hide", sw(1))}
   ${srow("Skip duplicate chapters", "When several groups release the same chapter", sw(1))}
   ${srow("Mark read at the end", "", sw(1))}
   ${srow("Mark read on next", "Also when you skip ahead before the last page", sw(1))}
-  ${srow("Auto-bookmark", "Save your last page as you read", sw(1))}`)}`,
+  ${srow("Auto-bookmark", "Save your last page as you read", sw(1))}`)}
+${sgrp("While reading", `
+  ${srow("Keep the screen awake", "", sw(1))}
+  ${srow("Open in full screen", "", sw(0))}
+  ${srow("Page menu on right-click", "Save, copy or set the page under the mouse as cover", sw(1))}
+  ${srow("Folder per title", "Saved pages go into a folder named after the title", sw(1), "sub")}`)}`,
 
   novels: `
 ${sgrp("Appearance", `
@@ -61,36 +110,76 @@ ${sgrp("Appearance", `
   ${srow("Custom colors", "", sw(0))}
   ${srow("Text color", "", cpick("oklch(0.93 0.012 300)", "#EDE9F5"), "sub")}
   ${srow("Paper color", "", cpick("oklch(0.175 0.015 287)", "#16131F"), "sub")}
-  ${srow("Brightness", "", srng(["40%", "60%", "80%", "100%"], "100%"))}`)}
+  ${srow("Brightness", "", srng(["40%", "60%", "80%", "100%"], "100%"))}
+  ${srow("Color filter", "", segc(["Off", "Gray", "Invert", "Sepia"], "Off"))}
+  ${srow("Custom tint", "", sw(0))}
+  ${srow("Tint", "", tint("oklch(0.78 0.12 70 / 0.5)", "#E8A23C · 40%"), "sub")}
+  ${srow("Blend", "", sel("Multiply"), "sub")}`)}
 ${sgrp("Type", `
   ${srow("Font", "", sel("Georgia"))}
   ${srow("Size", "", srng(["14", "16", "18", "20", "22", "24", "28"], "18"))}
   ${srow("Line height", "", srng(["1.4", "1.6", "1.75", "2.0", "2.2"], "1.75"))}
   ${srow("Paragraph spacing", "", srng(["0", "0.5 em", "1 em", "1.5 em", "2 em"], "1 em"))}
-  ${srow("Indent first lines", "", sw(0))}
-  ${srow("Source fonts", "Use the source's own fonts when it sends them", sw(0))}`)}
+  ${srow("First-line indent", "", srng(["Off", "1 em", "2 em", "3 em"], "Off"))}
+  ${srow("Source fonts", "Use the source's own fonts when it sends them", sw(0))}
+  ${srow("Lowercase", "For sources that write in capitals", sw(0))}`)}
 ${sgrp("Column", `
   ${srow("Align", "", segc(["Left", "Center", "Right", "Justified"], "Left"))}
   ${srow("Width", "", sel("760 px"))}
-  ${srow("Show chapter title", "", sw(1))}`)}
-${sgrp("Reading", `
-  ${srow("Auto next chapter", "", sw(1))}
+  ${srow("Top and bottom margin", "", srng(["0", "16 px", "32 px", "48 px", "64 px"], "32 px"))}
+  ${srow("Chapter title", "", segc(["Name", "Number", "Both", "Hidden"], "Both"))}`)}
+${sgrp("Text cleanup", `
+  ${srow("Split long paragraphs", "Break them at the end of a sentence", sw(0))}
+  ${srow("After", "", srng(["100", "200", "300", "500"], "200"), "sub")}
+  ${srow("Plain letters", "Turn stylized text back into plain letters (𝒇𝓻𝓮𝓮 → free)", sw(1))}
+  ${srow("Aggressive cleanup", "Drops every non-Latin character. Leave off for Japanese, Chinese and Korean.", sw(0))}
+  ${srow("Block images and media", "", sw(0))}
+  ${srow("EPUB styles", "For novels from EPUB files: keep the book's own CSS", sw(1))}
+  ${srow("Source styles first", "The source's CSS wins over the settings above", sw(0))}
+  ${srow("Show raw HTML", "For a chapter that looks broken: see what the source sent", sw(0))}`)}
+${sgrp("Scrolling", `
   ${srow("Auto-scroll", "Space starts and stops it", srng(["Off", "Slow", "Medium", "Fast"], "Off"))}
+  ${srow("Click to scroll", "Click the lower half for the next screen, the upper half to go back", sw(0))}
+  ${srow("Scrollbar", "", segc(["Off", "Left", "Right"], "Right"))}
+  ${srow("Progress line", "", sw(1))}
+  ${srow("Select text", "", sw(1))}`)}
+${sgrp("Chapters", `
+  ${srow("Auto next chapter", "", sw(1))}
+  ${srow("Load next at", "", srng(["80%", "90%", "95%", "100%"], "95%"), "sub")}
+  ${srow("Keep loaded", "Earlier chapters kept in the scroll", sel("All"), "sub")}
+  ${srow("Chapter end page", "", sel("Always"))}
   ${srow("Mark read at", "How far down the chapter counts as read", srng(["80%", "90%", "95%", "100%"], "95%"))}
-  ${srow("Skip read chapters", "", sw(0))}`)}
+  ${srow("Mark short chapters read", "When the whole chapter fits on screen", sw(1))}
+  ${srow("Skip read chapters", "", sw(0))}
+  ${srow("Skip filtered chapters", "", sw(1))}
+  ${srow("Skip duplicate chapters", "", sw(1))}`)}
+${sgrp("While reading", `
+  ${srow("Keep the screen awake", "", sw(1))}
+  ${srow("Open in full screen", "", sw(0))}`)}
 ${sgrp("Read aloud", `
   ${srow("Voice", "", sel("Microsoft Francisca"))}
   ${srow("Speed", "", srng(["0.75×", "1×", "1.2×", "1.5×", "2×"], "1.2×"))}
   ${srow("Pitch", "", srng(["Lower", "Low", "Normal", "High", "Higher"], "Normal"))}
-  ${srow("Show the paragraph", "", segc(["Dim the rest", "Highlight", "Off"], "Dim the rest"))}
+  ${srow("Show the paragraph", "", sel("Dim the rest"))}
   ${srow("Follow along", "Keep the paragraph being read in view", sw(1))}
-  ${srow("Continue to next chapter", "", sw(1))}`)}
+  ${srow("Continue to next chapter", "", sw(1))}
+  ${srow("Keep reading when minimized", "Read aloud goes on with the window minimized", sw(1))}`)}
 ${sgrp("Translation", `
-  ${srow("Translate chapters", "Chapters open translated; the original is one click away", sw(0))}
+  ${srow("Translate chapters", "Chapters open translated; the original is one click away", sw(1))}
+  ${srow("From", "", sel("Detect"), "sub")}
   ${srow("Into", "", sel("Português (Brasil)"), "sub")}
-  ${srow("Engine", "", sel("Google"), "sub")}
+  ${srow("Engine", "", sel("Google Translate"), "sub")}
+  ${srow("Only sources in", "Other sources open untranslated", sel("Any language"), "sub")}
+  ${srow("Skip text already in Into", "When the chapter is already in that language", sw(1), "sub")}
   ${srow("Translate as you read", "Translate the next chapter ahead of you", sw(1), "sub")}
-  ${srow("Keep translations", "Rereads open instantly", sw(1), "sub")}`)}`,
+  ${srow("Keep translations", "Rereads open instantly", sw(1), "sub")}`)}
+${engGrp("Google Translate")}
+${need(sgrp("Translation requests", `
+  ${srow("Mode", "Advanced keeps names and terms the same across a series", segc(["Simple", "Advanced"], "Simple"))}
+  ${srow("Paragraphs per request", "", srng(["5", "10", "20", "40"], "10"))}
+  ${srow("Context", "AI engines see the paragraphs just translated", sw(1))}
+  ${srow("Context paragraphs", "", srng(["1", "2", "3", "5"], "3"), "sub")}
+  ${srow("Timeout", "", sel("60 s"))}`))}`,
 
   books: `
 ${sgrp("EPUB", `
@@ -104,15 +193,29 @@ ${sgrp("EPUB", `
   ${srow("Align", "", segc(["Left", "Center", "Right", "Justified"], "Justified"), "sub")}
   ${srow("Width", "", sel("620 px"), "sub")}`)}
 ${sgrp("PDF", `
-  ${srow("Fit", "", segc(["Width", "Page", "Actual"], "Width"))}
+  ${srow("Fit", "", segc(["Width", "Height", "Page", "Actual"], "Width"))}
   ${srow("Zoom", "", sel("100%"))}
-  ${srow("Flow", "", segc(["Page", "Scroll"], "Page"))}
+  ${srow("Flow", "", segc(["Page", "Scroll", "Sideways"], "Page"))}
+  ${srow("Two pages", "Facing pages, like an open book", sw(0))}
   ${srow("Dark PDF", "Invert pages for night reading", sw(1))}
   ${srow("Reflow", "Rewrap the text so it reads like an EPUB", sw(0))}
   ${srow("Illustration size", "", srng(["50%", "75%", "100%"], "100%"), "sub")}`)}
 ${sgrp("Both", `
   ${srow("Brightness", "", srng(["40%", "60%", "80%", "100%"], "100%"))}
-  ${srow("Mark read at the end", "", sw(1))}`)}`,
+  ${srow("Color filter", "", segc(["Off", "Gray", "Invert", "Sepia"], "Off"))}
+  ${srow("Custom tint", "", sw(0))}
+  ${srow("Tint", "", tint("oklch(0.78 0.12 70 / 0.5)", "#E8A23C · 40%"), "sub")}
+  ${srow("Blend", "", sel("Multiply"), "sub")}
+  ${srow("Page number", "", sw(1))}
+  ${srow("Animate page turns", "", sw(1))}
+  ${srow("Chapter end page", "Between the book's chapters", sel("Always"))}
+  ${srow("Mark read at the end", "", sw(1))}`)}
+${sgrp("While reading", `
+  ${srow("Keep the screen awake", "", sw(1))}
+  ${srow("Open in full screen", "", sw(0))}`)}
+${sgrp("Read aloud", `
+  ${srow("Voice", "", sel("Microsoft Francisca"))}
+  ${srow("Speed", "", srng(["0.75×", "1×", "1.2×", "1.5×", "2×"], "1×"))}`)}`,
 };
 const TABS = [["comics", "Comics"], ["novels", "Novels"], ["books", "Books"]];
 let cur = TABS.some(([k]) => k === window.READER_OPEN) ? window.READER_OPEN : "comics";
@@ -122,8 +225,16 @@ spage("Reader", "Defaults for each reader. Changes made while reading are saved 
 const groups = document.querySelector(".sp .groups"), kept = {};
 document.querySelector(".rtabs").addEventListener("click", (e) => {
   const t = e.target.closest("[data-tab]"); if (!t || t.dataset.tab === cur) return;
-  kept[cur] = groups.innerHTML; cur = t.dataset.tab; groups.innerHTML = kept[cur] || RT[cur]; deps(document);
+  kept[cur] = groups.innerHTML; cur = t.dataset.tab; groups.innerHTML = kept[cur] || RT[cur]; liveFields(groups); deps(document); needs();
 });
+// groups that only matter while a switch is on (data-need) fold with it; the engine group shows what that engine asks for
+const needs = () => groups.querySelectorAll("[data-need]").forEach((g) => g.classList.toggle("gone", sv(g.dataset.need) === false));
+document.addEventListener("setting", (e) => {
+  const r = e.detail?.row;
+  if (r && lbl(r) === "Engine") { const e2 = sv("Engine"), g = groups.querySelector("[data-eng]"); g.outerHTML = engGrp(e2); liveFields(groups); }
+  needs();
+});
+needs();
 // theme swatches pick one; the preview follows
 groups.addEventListener("click", (e) => {
   const th = e.target.closest("[data-rtheme]"); if (!th) return;

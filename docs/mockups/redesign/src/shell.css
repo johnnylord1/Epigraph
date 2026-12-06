@@ -1231,6 +1231,13 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .rp-ch.now .n { color: var(--accent); font-weight: 600; }
 .rp-ch.now .t { font-weight: 500; }
 .rp-ch.now .m { color: var(--accent); font-weight: 500; }
+/* Contents (books): the book's own table of contents. No number column; chapters sit under their part, and each
+   row ends with where it starts (percent for EPUB, page for PDF). */
+.rp.ch.toc .rp-list { padding-top: 8px; max-height: 380px; }
+.rp-ch.l1, .rp-ch.l2 { grid-template-columns: minmax(0, 1fr) auto; }
+.rp-ch.l1 .t { font-weight: 500; }
+.rp-ch.l2 .t { padding-left: 14px; }
+.rp-ch.l1.read .t { color: var(--ink-2); }
 
 /* menus the reader opens: whitespace grouping instead of divider line */
 /* menus: one look everywhere (context, download, shelves, folders, row ⋮, reader More).
@@ -1899,6 +1906,8 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .mini.ntx { font-weight: 400; border-radius: 10px; max-height: 236px; overflow: hidden; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.07), 0 18px 40px -22px oklch(0 0 0 / 0.8); transition: background 0.3s, color 0.3s; mask: linear-gradient(#000 80%, transparent); }
 .mini.ntx p { margin: 0; transition: opacity 0.3s, background 0.3s; }
 .mini.ntx p.dim { opacity: 0.42; }
+.mini.ntx p.ul { text-decoration: underline; text-decoration-color: oklch(0.80 0.105 290 / 0.7); text-underline-offset: 0.2em; }
+.mini.ntx p.ol { border-radius: 3px; box-shadow: 0 0 0 1px oklch(0.80 0.105 290 / 0.6); }
 .mini.ntx p.hl { background: oklch(0.80 0.105 290 / 0.2); border-radius: 3px; box-shadow: 0 0 0 3px oklch(0.80 0.105 290 / 0.2); }
 .mini.ntx .nt-h { display: flex; flex-direction: column; gap: 2px; margin-bottom: 1.1em; font-size: 0.78em; opacity: 0.6; text-align: left; }
 .mini.ntx .nt-h b { font-weight: 500; font-size: 1.45em; opacity: 1; letter-spacing: -0.01em; }
