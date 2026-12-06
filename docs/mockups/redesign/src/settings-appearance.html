@@ -20,20 +20,21 @@
 
 /* one row of themes: the app's eight and System, then the ones you saved, then New theme */
 /* New theme (accent) and Import theme stay on the header line, so creating one never needs a scroll to the row's end */
-.head .nw { margin-left: auto; display: flex; align-items: center; gap: 7px; font-weight: 500; color: var(--accent); }
-.head .nw svg { width: 15px; height: 15px; }
-.head .imp { margin-left: 22px; display: flex; align-items: center; gap: 7px; font-weight: 500; color: var(--ink-2); }
-.head .imp svg { width: 15px; height: 15px; color: var(--ink-3); }
-/* one row that scrolls sideways (wheel, drag or the arrows in the header), fading out at the edge that has more */
-.head .pg { display: flex; gap: 4px; margin-left: 14px; }
+.head .nw { margin-left: auto; display: inline-flex; align-items: baseline; gap: 7px; font-weight: 500; color: var(--accent); }
+.head .nw svg, .head .imp svg { width: 15px; height: 15px; align-self: center; }
+.head .imp { margin-left: 22px; display: inline-flex; align-items: baseline; gap: 7px; font-weight: 500; color: var(--ink-2); }
+.head .imp svg { color: var(--ink-3); }
+/* one row that scrolls sideways (wheel, drag or the arrows in the header). It keeps to the content edges: six
+   cards fill the width exactly (four under 1100px, three under 900px), so they line up with the groups below */
+.head .pg { display: flex; gap: 4px; margin-left: 14px; align-self: center; position: relative; top: 3px; } /* the arrows centre on the lede's x-height, not the 30px title */
 .head .pg .ib { width: 30px; height: 30px; border-radius: 50%; background: var(--hover); color: var(--ink-1); }
 .head .pg .ib.dim { color: var(--ink-3); background: none; }
 .head .pg svg { width: 15px; height: 15px; }
-.themes { display: flex; gap: 16px; margin: 22px calc(-1 * clamp(28px, 3.4cqw, 56px)) 0; padding: 0 clamp(28px, 3.4cqw, 56px) 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; scroll-padding: 0 clamp(28px, 3.4cqw, 56px); scroll-behavior: smooth;
-  -webkit-mask-image: linear-gradient(90deg, var(--fl, #000) 0, #000 56px, #000 calc(100% - 96px), transparent); mask-image: linear-gradient(90deg, var(--fl, #000) 0, #000 56px, #000 calc(100% - 96px), transparent); }
+.themes { --per: 6; display: flex; gap: 16px; margin-top: 22px; padding-bottom: 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; scroll-behavior: smooth; }
+@container canvas (width < 1100px) { .themes { --per: 4; } }
+@container canvas (width < 900px) { .themes { --per: 3; } }
 .themes::-webkit-scrollbar { display: none; }
-.themes.scrolled { --fl: transparent; }
-.th { position: relative; flex: 0 0 196px; min-width: 0; scroll-snap-align: start; }
+.th { position: relative; flex: 0 0 calc((100% - (var(--per) - 1) * 16px) / var(--per)); min-width: 0; scroll-snap-align: start; }
 .th .pv { aspect-ratio: 16 / 9; border-radius: 9px; position: relative; overflow: hidden; background: var(--b); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.06); }
 .th .pv .sb { position: absolute; inset: 0 auto 0 0; width: 28%; background: var(--s); }
 .th .pv .ln { position: absolute; left: 36%; height: 5px; border-radius: 3px; background: var(--i); opacity: 0.5; }
@@ -49,7 +50,8 @@
 .th .mo svg { width: 16px; height: 16px; }
 .th.hv .mo { opacity: 1; }
 /* Preview opens the real app in this theme without switching to it */
-.th .pvb { position: absolute; left: 50%; top: calc(196px * 9 / 32); transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 7px; font-size: 12px; font-weight: 500; color: oklch(0.97 0.01 290); background: oklch(0.16 0.015 287 / 0.78); backdrop-filter: blur(8px); opacity: 0; }
+.th.hv .pv { opacity: 1; }
+.th .pvb { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 7px; font-size: 12px; font-weight: 500; color: oklch(0.97 0.01 290); background: oklch(0.16 0.015 287 / 0.78); backdrop-filter: blur(8px); opacity: 0; }
 .th .pvb svg { width: 14px; height: 14px; }
 .th.hv .pvb { opacity: 1; }
 .th.hv .pv { opacity: 1; }
@@ -99,7 +101,7 @@ const DUP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 const menu = `<div class="layer frost rmenu thm">
   <div class="mi hov">${ico("palette")}Edit in Theme editor</div><div class="mi">${DUP}Duplicate</div><div class="mi">${ico("share")}Export as file</div>
   <div class="sep"></div><div class="mi danger">${ico("trash")}Delete</div></div>`;
-const card = ([n, d, b, sb, i, a, on, mine, hv, hc]) => `<div class="th ${on ? "on" : ""} ${hv ? "hv" : ""}" style="--b:${b};--s:${sb};--i:${i};--a:${a}"><div class="pv ${hc || ""}"><span class="sb"></span><span class="dt" style="top:16%"></span><span class="dt" style="top:30%"></span><span class="dt" style="top:44%"></span><span class="ln" style="top:16%;width:44%"></span><span class="ln" style="top:32%;width:30%"></span><span class="ac"></span></div>${mine ? `<span class="mo">${ico("more")}</span>` : ""}<span class="pvb" data-preview>${ico("eye")}Preview</span><div class="n">${n}${on ? ico("check") : ""}</div><div class="d">${d}</div></div>`;
+const card = ([n, d, b, sb, i, a, on, mine, hv, hc]) => `<div class="th ${on ? "on" : ""} ${hv ? "hv" : ""}" style="--b:${b};--s:${sb};--i:${i};--a:${a}"><div class="pv ${hc || ""}"><span class="sb"></span><span class="dt" style="top:16%"></span><span class="dt" style="top:30%"></span><span class="dt" style="top:44%"></span><span class="ln" style="top:16%;width:44%"></span><span class="ln" style="top:32%;width:30%"></span><span class="ac"></span><span class="pvb" data-preview>${ico("eye")}Preview</span></div>${mine ? `<span class="mo">${ico("more")}</span>` : ""}<div class="n">${n}${on ? ico("check") : ""}</div><div class="d">${d}</div></div>`;
 const newTh = `<div class="th new" data-editor><div class="pv">${ico("plus")}</div><div class="n">New theme</div><div class="d">Starts from the current one</div></div>`;
 const set = (l, d, c) => `<div class="set"><div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div class="c">${c}</div></div>`;
 const grp = (t, rows) => `<section class="grp"><h3 class="h3">${t}</h3>${rows}</section>`;
@@ -122,12 +124,12 @@ frame({ active: "settings", setting: "Appearance", body: `
 // the Theme editor opens as a sub-page of Appearance; Preview opens the real app in that theme
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-editor]")) { e.stopPropagation(); goTo("settings-appearance-theme"); }
-  else if (e.target.closest("[data-preview]")) { e.stopPropagation(); goTo("theme-preview"); }
+  else if (e.target.closest("[data-preview]")) { e.stopPropagation(); goTo("theme-preview", "#" + encodeURIComponent(e.target.closest(".th").querySelector(".n").textContent)); }
 }, true);
-// the row scrolls by a page of cards; the arrows dim at either end and the left fade shows once it has moved
+// the row scrolls by a page of cards; the arrows dim at either end
 const row = document.querySelector(".themes"), pg = document.querySelectorAll(".head [data-pg]");
-const ends = () => { row.classList.toggle("scrolled", row.scrollLeft > 4); pg[0].classList.toggle("dim", row.scrollLeft <= 4); pg[1].classList.toggle("dim", row.scrollLeft >= row.scrollWidth - row.clientWidth - 4); };
-pg.forEach((b) => b.addEventListener("click", () => row.scrollBy({ left: +b.dataset.pg * (row.clientWidth - 120) })));
+const ends = () => { pg[0].classList.toggle("dim", row.scrollLeft <= 4); pg[1].classList.toggle("dim", row.scrollLeft >= row.scrollWidth - row.clientWidth - 4); };
+pg.forEach((b) => b.addEventListener("click", () => row.scrollBy({ left: +b.dataset.pg * (row.clientWidth + 16) })));
 row.addEventListener("scroll", ends);
 // "menu": scrolled to your themes, Lantern night's ⋮ open (the menu floats above the row, outside its scroll)
 if (MENU) {

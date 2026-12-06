@@ -26,9 +26,9 @@
 .mini .fresh { color: var(--accent); font-weight: 500; }
 @container canvas (width < 900px) { .also { display: none; } }
 
-.libhead { display: flex; align-items: center; gap: 28px; margin-top: 40px; }
-.libhead .tabs { margin-top: 8px; }
-.tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.libhead { display: flex; align-items: baseline; gap: 28px; margin-top: 40px; }
+.tools { margin-left: auto; margin-right: -6px; display: flex; align-items: baseline; gap: 2px; }
+.tools > .fw, .tools > .vw { align-self: center; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
 .tile .cw { position: relative; }

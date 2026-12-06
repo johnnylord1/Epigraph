@@ -1455,6 +1455,8 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .app.dusk .lit .cover { box-shadow: var(--cover-shadow), 0 24px 48px -16px oklch(0.6 0.12 var(--hue) / 0.42); }
 /* only the featured work's title catches its cover's light: a faint tint that fades into the normal ink */
 .app.dusk .lit .wt { width: fit-content; max-width: 100%; background: linear-gradient(100deg, oklch(0.88 0.045 var(--hue)) 0%, var(--ink-1) 80%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* a light theme (Theme preview) darkens the title's tinted start so it does not wash out */
+:root[data-tone=light] .app.dusk .lit .wt { background-image: linear-gradient(100deg, oklch(0.42 0.07 var(--hue)) 0%, var(--ink-1) 80%); }
 /* board demo: a bare title bar strip holding a notice */
 .tbx { position: relative; width: 640px; height: 44px; border-radius: 10px; background: oklch(0.15 0.014 288); display: flex; align-items: center; padding: 0 12px 0 16px; color: var(--ink-3); font-size: 12.5px; font-weight: 500; }
 .tbx .bell { margin-left: auto; width: 16px; height: 16px; } .tbx .bell svg { width: 16px; height: 16px; }
@@ -2035,7 +2037,7 @@ const I = {
   library: '<path d="M5 4.5h3.5v15H5zM10.5 4.5H14v15h-3.5zM15.6 6l3.3-.9 3.3 13.9-3.3.9z"/>',
   browse: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   downloads: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   back: '<path d="M14.5 6l-6 6 6 6"/>', fwd: '<path d="M9.5 6l6 6-6 6"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6M4.5 17h15M10 20.5h4"/>',
@@ -2195,7 +2197,7 @@ function sidebar(active, setting, tip, kind = "Comics", o = {}) {
 // title bar notice: { icon, cls, text, act, kbd, cd (undo time left %), x }
 const notice = (n) => `<div class="notice ${n.cls || ""}">${ico(n.icon || "check")}<span>${n.text}</span>${n.act ? `<span class="act">${n.act}${n.kbd ? `<kbd>${n.kbd}</kbd>` : ""}</span>` : ""}${n.x ? `<span class="x">${ico("x")}</span>` : ""}${n.cd != null ? `<span class="cd"><i style="width:${n.cd}%"></i></span>` : ""}</div>`;
 // the paired device at the sidebar's foot: its sync state, a hairline while it syncs; clicking it opens Sync details
-const device = (y = {}) => `<div class="device ${y.p != null ? "busy" : ""} ${y.hov ? "hov" : ""}" title="Sync details"><span class="ph">${ico("phone")}${y.none ? "" : `<i class="dot" style="background:${y.dot || "var(--mint)"}"></i>`}</span><div><div class="t">${y.none ? "No device paired" : y.n || "Pixel 8"}</div><div class="m">${y.m || (y.none ? "Pair a phone" : "Synced just now")}</div>${y.p != null ? `<span class="hl"><i style="width:${y.p}%"></i></span>` : ""}</div><span class="ib gear">${ico("settings")}</span></div>`;
+const device = (y = {}) => `<div class="device ${y.p != null ? "busy" : ""} ${y.hov ? "hov" : ""}" title="Sync details"><span class="ph">${ico("phone")}${y.none ? "" : `<i class="dot" style="background:${y.dot || "var(--mint)"}"></i>`}</span><div><div class="t">${y.none ? "No device paired" : y.n || "Pixel 8"}</div><div class="m">${y.m || (y.none ? "Pair a phone" : "Synced just now")}</div>${y.p != null ? `<span class="hl"><i style="width:${y.p}%"></i></span>` : ""}</div><span class="ib gear" title="Settings">${ico("settings")}</span></div>`;
 
 // Every screen with the sidebar keeps a dim, slowly twinkling night sky on the window base, around the canvas.
 // dusk (pilot): cover light as a pool behind the work and a deeper canvas sheen.
@@ -3614,27 +3616,48 @@ function wireView(open) {
 }
 
 // ---------- theme preview ----------
-// Appearance's Preview button opens the real app in another theme without switching to it (READER_OPEN "theme:<name>").
-// A title bar notice names the theme, steps to the previous or next one, keeps it (Enter) or goes back (Esc).
-// [hue, chroma, accent] for the dark themes; the canvas, ink, layers and accent follow from them.
+// Appearance's Preview button opens the real app in another theme without switching to it ("theme-preview.html#Forest";
+// the variant's READER_OPEN "theme:Midnight" is the default). A title bar notice names the theme, steps to the previous
+// or next one, keeps it (Enter) or goes back (Esc). [kind, hue, chroma, accent]: layers, ink and window surface follow.
 const PREVIEW_THEMES = {
-  Midnight: [265, 0.03, "oklch(0.74 0.09 268)"], Forest: [155, 0.022, "oklch(0.78 0.09 150)"], Ocean: [225, 0.03, "oklch(0.78 0.09 210)"],
-  Rosewood: [10, 0.022, "oklch(0.76 0.1 10)"], Dusk: [310, 0.035, "oklch(0.80 0.09 50)"], Warm: [65, 0.015, "oklch(0.76 0.1 78)"],
+  Nocturne: ["dark", 287, 0.016, "oklch(0.80 0.105 293)"], Dark: ["dark", 285, 0.003, "oklch(0.74 0.08 293)"],
+  AMOLED: ["black", 300, 0, "oklch(0.72 0.1 300)"], Midnight: ["dark", 265, 0.03, "oklch(0.74 0.09 268)"],
+  Slate: ["slate", 255, 0.012, "oklch(0.78 0.08 240)"], Forest: ["dark", 155, 0.022, "oklch(0.78 0.09 150)"],
+  Ocean: ["dark", 225, 0.03, "oklch(0.78 0.09 210)"], Rosewood: ["dark", 10, 0.022, "oklch(0.76 0.1 10)"],
+  Dusk: ["dark", 310, 0.035, "oklch(0.80 0.09 50)"], Warm: ["dark", 65, 0.015, "oklch(0.76 0.1 78)"],
+  "High Contrast": ["hc", 290, 0, "oklch(0.80 0.12 293)"], Light: ["light", 300, 0.006, "oklch(0.50 0.14 293)"],
+  Mist: ["light", 293, 0.016, "oklch(0.52 0.15 293)"], Sepia: ["light", 80, 0.03, "oklch(0.52 0.11 50)"],
+  "Light Contrast": ["lc", 300, 0.004, "oklch(0.42 0.15 293)"],
 };
-function themePreview() {
-  const m = /^theme:(.+)$/.exec(window.READER_OPEN || ""); if (!m || !PREVIEW_THEMES[m[1]]) return;
-  const [h, c, a] = PREVIEW_THEMES[m[1]], c2 = +(c * 1.2).toFixed(3), r = document.documentElement.style;
-  Object.entries({
-    "--base": `oklch(0.15 ${c} ${h})`, "--canvas": `oklch(0.19 ${c} ${h})`, "--lift": `oklch(0.24 ${c2} ${h})`, "--overlay": `oklch(0.23 ${c2} ${h})`,
-    "--ink-1": `oklch(0.95 0.012 ${h})`, "--ink-2": `oklch(0.95 0.012 ${h} / 0.68)`, "--ink-3": `oklch(0.95 0.012 ${h} / 0.5)`,
-    "--hover": `oklch(0.95 0.012 ${h} / 0.055)`, "--pressed": `oklch(0.95 0.012 ${h} / 0.09)`, "--line": `oklch(0.95 0.012 ${h} / 0.07)`,
-    "--accent": a, "--accent-deep": a, "--accent-soft": `color-mix(in oklch, ${a} 14%, transparent)`, "--on-accent": `oklch(0.2 0.05 ${h})`,
-    "--win-fill": `linear-gradient(180deg, oklch(0.225 ${c2} ${h}), oklch(0.205 ${c} ${h}))`, "--win-frost": `oklch(0.19 ${c} ${h} / 0.92)`,
+function themeTokens([k, h, c, a]) {
+  const c2 = +(c * 1.2).toFixed(3), lite = k === "light" || k === "lc";
+  // [base, canvas, lift, overlay] lightness per kind; ink-2 / ink-3 / line alphas
+  const L = { dark: [0.15, 0.19, 0.24, 0.23], slate: [0.22, 0.27, 0.32, 0.31], black: [0, 0.07, 0.14, 0.13], hc: [0.1, 0.13, 0.2, 0.19], light: [0.92, 0.975, 1, 0.99], lc: [0.88, 0.995, 1, 0.99] }[k];
+  const ink = lite ? `${k === "lc" ? 0.15 : 0.27} ${k === "lc" ? 0.02 : Math.max(c * 1.6, 0.015).toFixed(3)} ${h}` : `${k === "hc" ? 1 : 0.95} ${k === "hc" ? 0 : 0.012} ${h}`;
+  const [a2, a3, al] = k === "hc" || k === "lc" ? [0.86, 0.72, 0.24] : lite ? [0.7, 0.55, 0.1] : [0.68, 0.5, 0.07];
+  const lay = (l, cc = c) => `oklch(${l} ${cc} ${h})`;
+  return {
+    "--base": lay(L[0]), "--canvas": lay(L[1]), "--lift": lay(L[2], c2), "--overlay": lay(L[3], c2),
+    "--ink-1": `oklch(${ink})`, "--ink-2": `oklch(${ink} / ${a2})`, "--ink-3": `oklch(${ink} / ${a3})`,
+    "--hover": `oklch(${ink} / 0.055)`, "--pressed": `oklch(${ink} / 0.09)`, "--line": `oklch(${ink} / ${al})`, "--track": `oklch(${ink} / ${lite ? 0.12 : 0.09})`,
+    "--accent": a, "--accent-deep": a, "--accent-soft": `color-mix(in oklch, ${a} ${lite ? 12 : 14}%, transparent)`, "--on-accent": lite ? "oklch(0.99 0 0)" : `oklch(0.2 0.05 ${h})`,
+    "--win-fill": lite ? `linear-gradient(180deg, oklch(1 0 0), ${lay(0.985)})` : `linear-gradient(180deg, ${lay(L[3], c2)}, ${lay(L[3] - 0.02)})`, "--win-frost": `oklch(${L[1]} ${c} ${h} / 0.92)`,
     "--win-hair": `linear-gradient(90deg, transparent 8%, color-mix(in oklch, ${a} 50%, transparent) 50%, transparent 92%) top / 100% 1px no-repeat`,
-  }).forEach(([k, v]) => r.setProperty(k, v));
+    "--mint": lite ? "oklch(0.52 0.11 160)" : null, "--amber": lite ? "oklch(0.58 0.12 65)" : null,
+    "--win-shadow": lite ? "0 0 0 1px oklch(0 0 0 / 0.08), 0 24px 60px -24px oklch(0 0 0 / 0.3)" : null,
+  };
+}
+function themePreview() {
+  const m = /^theme:(.+)$/.exec(window.READER_OPEN || ""); if (!m) return;
+  const names = Object.keys(PREVIEW_THEMES), want = decodeURIComponent(location.hash.slice(1)), name = PREVIEW_THEMES[want] ? want : m[1];
+  const t = PREVIEW_THEMES[name], r = document.documentElement.style;
+  Object.entries(themeTokens(t)).forEach(([k, v]) => v && r.setProperty(k, v));
+  document.documentElement.dataset.tone = t[0] === "light" || t[0] === "lc" ? "light" : "dark";
   const tb = document.querySelector(".tb"); tb.querySelector(".notice")?.remove();
-  tb.insertAdjacentHTML("beforeend", `<div class="notice info tpv">${ico("eye")}<span>Previewing <b>${m[1]}</b></span><span class="stp"><i title="Previous theme">${ico("back")}</i><i title="Next theme">${ico("chev")}</i></span><span class="act">Use theme<kbd>Enter</kbd></span><span class="act q" data-back>Back<kbd>Esc</kbd></span></div>`);
+  const step = (d) => names[(names.indexOf(name) + d + names.length) % names.length];
+  tb.insertAdjacentHTML("beforeend", `<div class="notice info tpv">${ico("eye")}<span>Previewing <b>${name}</b></span><span class="stp"><i title="${step(-1)}" data-step="-1">${ico("back")}</i><i title="${step(1)}" data-step="1">${ico("chev")}</i></span><span class="act">Use theme<kbd>Enter</kbd></span><span class="act q" data-back>Back<kbd>Esc</kbd></span></div>`);
   tb.querySelector("[data-back]").addEventListener("click", () => goTo("settings-appearance"));
+  tb.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => { location.hash = encodeURIComponent(step(+b.dataset.step)); location.reload(); }));
 }
 
 const tag = (t, hov) => `<div class="li ${hov ? "hov" : ""}"><span class="n" style="font-weight:400">${t}</span><span class="acts hv"><span class="ib sm" data-x title="Remove">${ico("x")}</span></span></div>`;
