@@ -2065,7 +2065,45 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .rp-go .kb { font-size: 11.5px; color: var(--ink-3); }
 .rp-go .ib.pl { color: var(--accent); }
 
-/* Appearance: the themes are the picture. Six slabs, each a small Library in its own palette.
+/* library refresh: the button at the left of the toolbar, the run that replaces it, and the Refresh library dialog */
+/* the sort label stays the toolbar's baseline (the Comics / Books line), whatever the refresh slot shows */
+.tools > .so { align-self: baseline; }
+/* the refresh slot sits on the same baseline as the sort label; its states cross-fade (the old one lifts out, the new one
+   rises in) while the slot's width eases to the new label */
+.tools > .rw { position: relative; align-self: baseline; margin-right: 14px; display: inline-flex; justify-content: flex-end; transition: width 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.rw > .in { animation: rw-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.rw > .out { position: absolute; top: 0; right: 0; pointer-events: none; animation: rw-out 0.18s ease-in both; }
+@keyframes rw-in { from { opacity: 0; transform: translateY(7px); filter: blur(3px); } }
+@keyframes rw-out { to { opacity: 0; transform: translateY(-7px); filter: blur(3px); } }
+@media (prefers-reduced-motion: reduce) { .rw > .in, .rw > .out { animation-duration: 0.01s; } .tools > .rw { transition: none; } }
+.rbtn { display: inline-flex; align-items: baseline; gap: 7px; height: 30px; line-height: 30px; padding: 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; transition: color 0.15s; }
+.rbtn:hover { color: var(--ink-1); }
+.rbtn svg, .rrun > svg { width: 15px; height: 15px; flex: none; align-self: center; }
+.rrun, .rdone { display: inline-flex; align-items: baseline; gap: 7px; height: 30px; line-height: 30px; padding: 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rrun > svg { color: var(--accent); animation: fr-spin 1.1s linear infinite; }
+.rrun b { font-weight: 600; color: var(--ink-1); }
+.rrun .x { width: 22px; height: 22px; display: grid; place-items: center; align-self: center; border-radius: 6px; color: var(--ink-3); cursor: pointer; }
+.rrun .x:hover { background: var(--hover); color: var(--ink-1); }
+.rrun .x svg { width: 13px; height: 13px; }
+.rdone .nw { color: var(--accent); font-weight: 500; }
+.rdone .sep { color: var(--ink-3); }
+.rdone .link { font-size: 13px; }
+.refresh .rk { display: flex; align-items: center; gap: 12px; height: 40px; font-size: 14px; font-weight: 500; cursor: default; }
+.refresh .rk .n { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.refresh .cats { margin: -4px 0 10px 28px; font-size: 13px; line-height: 20px; color: var(--ink-2); transition: opacity .2s; }
+.refresh .cats div { display: grid; grid-template-columns: 64px minmax(0, 1fr); }
+.refresh .cats b { font-weight: 400; color: var(--ink-3); }
+.refresh .cats .sk { color: var(--ink-3); }
+.refresh .rk:not(:has(.chk.on)) + .cats { opacity: .4; }
+.refresh .rule { font-size: 13px; line-height: 19px; color: var(--ink-3); margin-top: 8px; }
+.refresh .noask { display: flex; align-items: center; gap: 12px; height: 40px; margin-top: 6px; font-size: 14px; color: var(--ink-2); cursor: default; }
+.refresh .noask-note { font-size: 13px; line-height: 19px; color: var(--ink-3); margin: 2px 0 0 28px; display: none; }
+.refresh.quiet .noask-note { display: block; }
+.refresh .btn.primary.off { opacity: 0.4; }
+.rscrim { animation: fade-in 0.2s both; }
+
+/* Appearance: the themes are the picture. A row of slabs (six in view, the rest a scroll away, as in Settings ·
+   Appearance), each a small Library in its own palette.
    Picking one lifts it and washes the whole screen into that theme from the click point. */
 .th { height: 100%; display: grid; align-content: center; justify-content: center; gap: clamp(28px, 6cqh, 56px); padding-bottom: 2cqh; }
 .th-head .fr-h { margin-top: 8px; }
@@ -2075,7 +2113,19 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .th-say.out span { animation: th-l-out 0.28s calc(var(--k) * 6ms) ease-in forwards; }
 @keyframes th-l-in { from { opacity: 0; transform: translateY(0.5em); filter: blur(4px); } }
 @keyframes th-l-out { to { opacity: 0; transform: translateY(-0.4em); filter: blur(4px); } }
-.th-row { --w: min(210px, calc((100cqw - 150px - 5 * 22px) / 6), calc((100cqh - 380px) * 0.75)); display: grid; grid-template-columns: repeat(6, var(--w)); gap: 22px; perspective: 1400px; }
+.th-head { display: flex; align-items: flex-end; gap: 24px; }
+.th-head > div { flex: 1; min-width: 0; }
+.th-head .pg { display: flex; gap: 6px; margin-bottom: 2px; }
+.th-head .pg .ib { width: 34px; height: 34px; border-radius: 50%; background: var(--hover); color: var(--ink-1); cursor: pointer; transition: background 0.3s, color 0.3s; }
+.th-head .pg .ib.dim { color: var(--ink-3); background: none; cursor: default; }
+.th-head .pg svg { width: 16px; height: 16px; }
+/* the scroller pads 30px above and at the sides (the picked slab lifts and glows) and 150px below (the reflection), and
+   gives it all back in margin */
+.th-row { --w: min(210px, calc((100cqw - 150px - 5 * 22px) / 6), calc((100cqh - 380px) * 0.75)); display: grid; grid-auto-flow: column; grid-auto-columns: var(--w); gap: 22px; perspective: 1400px;
+  width: calc(6 * var(--w) + 5 * 22px); overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; scroll-behavior: smooth; padding: 30px 30px 150px; margin: -30px -30px -150px; scroll-padding-inline: 30px; box-sizing: content-box;
+  /* the side gutters fade, so the next slab only hints at itself */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30px, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(90deg, transparent, #000 30px, #000 calc(100% - 30px), transparent); }
+.th-it { scroll-snap-align: start; }
 .th-it { display: grid; gap: 14px; justify-items: start; cursor: pointer; animation: th-deal 1.1s calc(0.35s + var(--i) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: 50% 100%; }
 @keyframes th-deal { from { opacity: 0; transform: translateY(70px) rotateX(38deg) scale(0.92); filter: blur(10px); } }
 .slab { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; background: var(--s-bg); color: var(--s-ink);
@@ -2110,7 +2160,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .fr.light .fr-grain { opacity: 0.04; }
 .fr .fr-vig { transition: background 0.9s ease, opacity 0.9s ease; }
 @container fr (width < 1180px) or (height < 800px) {
-  .th-row { gap: 16px; --w: min(170px, calc((100cqw - 2 * clamp(32px, 7cqw, 140px) - 5 * 16px) / 6), calc((100cqh - 290px) * 0.75)); }
+  .th-row { gap: 16px; width: calc(6 * var(--w) + 5 * 16px); --w: min(170px, calc((100cqw - 2 * clamp(32px, 7cqw, 140px) - 5 * 16px) / 6), calc((100cqh - 290px) * 0.75)); }
   .th-it { gap: 12px; }
 }
 </style>
@@ -2129,6 +2179,8 @@ const I = {
   back: '<path d="M14.5 6l-6 6 6 6"/>', fwd: '<path d="M9.5 6l6 6-6 6"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6M4.5 17h15M10 20.5h4"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+  // the refresh action (two arrows chasing round), apart from the Updates recent's single arrow
+  recheck: '<path d="M4.5 11a7.5 7.5 0 0 1 13-4.2L19.5 9M19.5 4.5V9H15M19.5 13a7.5 7.5 0 0 1-13 4.2L4.5 15M4.5 19.5V15H9"/>',
   play: '<path d="M7.5 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.4 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.2"/>',
   book: '<path d="M4 5.5c3-1 5.5-.8 8 1 2.5-1.8 5-2 8-1v13c-3-1-5.5-.8-8 1-2.5-1.8-5-2-8-1z M12 6.5v13"/>',
@@ -2584,7 +2636,8 @@ function checkUpdates() {
   UPD.s = "busy"; paintUpd(); document.dispatchEvent(new CustomEvent("setting"));
   setTimeout(() => { UPD.s = "idle"; UPD.at = "just now"; paintUpd(); document.dispatchEvent(new CustomEvent("setting")); }, 1600);
 }
-const updLine = () => UPD.s === "busy" ? `<span class="spin"></span>Checking for updates…` : `<span class="dot" style="background:var(--mint)"></span>Up to date${UPD.at === "just now" ? " · checked just now" : ""}`;
+// UPD.line: a page that knows more (About, mid-update) writes the line itself
+const updLine = () => UPD.line ? UPD.line : UPD.s === "busy" ? `<span class="spin"></span>Checking for updates…` : `<span class="dot" style="background:var(--mint)"></span>Up to date${UPD.at === "just now" ? " · checked just now" : ""}`;
 const paintUpd = () => document.querySelectorAll("[data-upd]").forEach((e) => { e.innerHTML = updLine(); e.classList.toggle("busy", UPD.s === "busy"); });
 
 const rowOf = (el) => el.closest(".set, .li, .dev");
@@ -3880,6 +3933,90 @@ function wireView(open) {
   apply();
 }
 
+// ---------- library refresh ----------
+// Checking for new chapters by hand. The refresh button at the left of the library toolbar (or Ctrl R) opens Refresh
+// library: which kinds to check and what each covers. Refresh closes it and the button turns into the run itself,
+// "Checking 96 of 142" with a stop ×, while the sidebar's Updates recent carries a hairline. At the end the line says
+// what arrived ("12 new chapters", or "3 couldn't be checked" that opens Activity) and settles back to the icon.
+// "Don't ask again" makes the button and Ctrl R start right away.
+const rkind = (on, t, n, up, skip) => `<div class="rk" data-n="${n}" data-k="${t}"><i class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</i>${t}<span class="n">${n} works</span></div>
+  <div class="cats"><div><b>Updated</b><span>${up.join(" · ")}</span></div><div><b>Skipped</b><span class="sk">${skip.join(" · ")}</span></div></div>`;
+const dlgRefresh = (cls = "") => `<div class="layer dlg s refresh ${cls}" data-rdlg role="dialog" aria-label="Refresh library">
+    <h2>Refresh library</h2>
+    <p class="lede">Look for new chapters · <span data-total>108 works</span></p>
+    <div style="margin-top:16px">
+      ${rkind(1, "Comics", 108, ["Reading", "Plan to read", "Weekly", "On hold", "Rereads"], ["Completed"])}
+      ${rkind(0, "Books", 31, ["Reading", "Next up", "Web novels"], ["Finished"])}
+    </div>
+    <p class="rule">Ongoing works only. Categories and rules are set in <span class="link">Settings · Library</span>.</p>
+    <div class="noask" data-noask><i class="chk"></i>Don't ask again</div>
+    <p class="noask-note">From now on, Refresh and Ctrl R update <span data-which>Comics</span> right away. Ask again from Settings · Library.</p>
+    <div class="foot"><span class="btn ghost" data-rcancel>Cancel<span class="k">Esc</span></span><span class="btn primary" data-rgo>Refresh<span class="k">Enter</span></span></div>
+  </div>`;
+// the dialog's checks, wherever it is shown
+document.addEventListener("click", (e) => {
+  const d = e.target.closest("[data-rdlg]"); if (!d) return;
+  const box = (el, on) => { const c = el.querySelector(".chk"); c.classList.toggle("on", on); c.innerHTML = on ? ico("check") : ""; };
+  const k = e.target.closest(".rk");
+  if (k) {
+    box(k, !k.querySelector(".chk.on"));
+    const on = [...d.querySelectorAll(".rk")].filter((c) => c.querySelector(".chk.on")), n = on.reduce((s, c) => s + +c.dataset.n, 0);
+    d.querySelector("[data-total]").textContent = n ? `${n} works` : "nothing chosen";
+    d.querySelector("[data-which]").textContent = on.map((c) => c.dataset.k).join(" and ") || "nothing";
+    d.querySelector("[data-rgo]").classList.toggle("off", !n);
+  }
+  const na = e.target.closest("[data-noask]");
+  if (na) { const on = !d.classList.contains("quiet"); d.classList.toggle("quiet", on); box(na, on); }
+});
+// idle it reads as icon and name, the same shape as the running "Checking 96 of 142" and the result that replace it
+const refreshBtn = () => `<span class="rw"><span class="rbtn" data-rbtn title="Check for new chapters (Ctrl R)">${ico("recheck")}<span>Refresh library</span></span></span>`;
+// open: "dialog" shows Refresh library; "run" starts mid-run (at 96 of 142)
+function wireRefresh(open) {
+  const rw = document.querySelector(".rw"), app = document.querySelector(".app"), upd = document.querySelector('.views [data-f="Updates"]');
+  const st = { run: null, w: 0 };
+  const close = () => app.querySelectorAll(".rscrim, [data-rdlg]").forEach((x) => x.remove());
+  const show = () => { app.insertAdjacentHTML("beforeend", `<div class="scrim rscrim"></div>${dlgRefresh("mid")}`); };
+  const bar = (p) => { if (!upd) return; let h = upd.querySelector(".hl"); upd.classList.toggle("busy", p != null); if (p == null) { h?.remove(); return; }
+    if (!h) { upd.insertAdjacentHTML("beforeend", `<span class="hl"><i></i></span>`); h = upd.querySelector(".hl"); } h.firstChild.style.width = p + "%"; };
+  // swap(html): the old state lifts out, the new one rises in, and the slot's width eases between them
+  const swap = (html) => {
+    const old = [...rw.children].filter((x) => !x.classList.contains("out")), w0 = rw.offsetWidth;
+    old.forEach((x) => { x.classList.remove("in"); x.classList.add("out"); setTimeout(() => x.remove(), 200); });
+    rw.insertAdjacentHTML("beforeend", html); const nu = rw.lastElementChild; nu.classList.add("in");
+    const w1 = nu.offsetWidth; rw.style.width = w0 + "px"; rw.offsetWidth; rw.style.width = w1 + "px";
+    clearTimeout(st.w); st.w = setTimeout(() => { rw.style.width = ""; }, 280);
+  };
+  const idle = () => { swap(`<span class="rbtn" data-rbtn title="Check for new chapters (Ctrl R)">${ico("recheck")}<span>Refresh library</span></span>`); bar(null); };
+  const run = (from = 0, total = 142) => {
+    clearInterval(st.run); let i = from;
+    // the count ticks in place; only the first paint swaps the slot over
+    const paint = () => { const b = rw.querySelector(".rrun:not(.out) b"); if (b) b.textContent = i;
+      else swap(`<span class="rrun" title="Checking for new chapters">${ico("recheck")}<span>Checking <b>${i}</b> of ${total}</span><i class="x" data-rstop title="Stop">${ico("x")}</i></span>`);
+      bar(Math.round(i / total * 100)); };
+    paint();
+    st.run = setInterval(() => { i = Math.min(total, i + 1 + (i % 3 === 0)); if (i < total) { paint(); return; }
+      clearInterval(st.run); bar(null);
+      // what arrived: new chapters in accent, the works that could not be checked as a link to Activity
+      swap(`<span class="rdone"><span class="nw">12 new chapters</span><span class="sep">·</span><span class="link">3 couldn't be checked</span></span>`);
+      if (upd) { const n = upd.querySelector(".n"); if (n) n.textContent = "9"; }
+      setTimeout(idle, 6000); }, 260);
+  };
+  rw.addEventListener("click", (e) => {
+    if (e.target.closest("[data-rstop]")) { clearInterval(st.run); swap(`<span class="rdone"><span>Stopped</span></span>`); bar(null); setTimeout(idle, 2400); return; }
+    if (e.target.closest("[data-rbtn]")) show();
+  });
+  app.addEventListener("click", (e) => {
+    if (e.target.closest("[data-rcancel]") || e.target.classList.contains("rscrim")) close();
+    else if (e.target.closest("[data-rgo]:not(.off)")) { close(); run(); }
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && app.querySelector("[data-rdlg]")) close();
+    else if (e.key === "Enter" && app.querySelector("[data-rdlg]")) { close(); run(); }
+    else if (e.key.toLowerCase() === "r" && e.ctrlKey) { e.preventDefault(); if (!app.querySelector("[data-rdlg]") && !rw.querySelector(".rrun")) show(); }
+  });
+  if (open === "dialog") show(); else if (open === "run") run(96);
+}
+
 // ---------- theme preview ----------
 // Appearance's Preview button opens the real app in another theme without switching to it ("theme-preview.html#Forest";
 // the variant's READER_OPEN "theme:Midnight" is the default). A title bar notice names the theme, steps to the previous
@@ -3932,38 +4069,59 @@ function themePreview() {
   tb.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => { location.hash = encodeURIComponent(step(+b.dataset.step)); location.reload(); }));
 }
 
-// tokens per theme: base, ink, accent, deep accent, text on accent, and the three sky lights
-const T = {
-  Nocturne: { bg: "oklch(0.145 0.016 287)", ink: "oklch(0.95 0.012 300)", acc: "oklch(0.80 0.105 293)", deep: "oklch(0.70 0.14 290)", on: "oklch(0.20 0.05 290)", sky: ["oklch(0.45 0.16 292)", "oklch(0.36 0.12 262)", "oklch(0.38 0.12 335)"] },
-  Ink: { bg: "oklch(0.075 0 0)", ink: "oklch(0.94 0 0)", acc: "oklch(0.92 0.02 250)", deep: "oklch(0.78 0.03 250)", on: "oklch(0.16 0.01 250)", sky: ["oklch(0.30 0.02 260)", "oklch(0.22 0.01 260)", "oklch(0.26 0.02 220)"] },
-  Ember: { bg: "oklch(0.16 0.014 45)", ink: "oklch(0.95 0.015 70)", acc: "oklch(0.79 0.13 60)", deep: "oklch(0.69 0.15 50)", on: "oklch(0.22 0.05 50)", sky: ["oklch(0.45 0.13 45)", "oklch(0.35 0.11 20)", "oklch(0.40 0.12 75)"] },
-  Frost: { bg: "oklch(0.16 0.02 245)", ink: "oklch(0.95 0.01 230)", acc: "oklch(0.80 0.10 225)", deep: "oklch(0.70 0.12 230)", on: "oklch(0.20 0.04 235)", sky: ["oklch(0.45 0.12 235)", "oklch(0.36 0.10 265)", "oklch(0.40 0.09 195)"] },
-  Paper: { bg: "oklch(0.94 0.010 85)", ink: "oklch(0.24 0.02 60)", acc: "oklch(0.52 0.15 290)", deep: "oklch(0.45 0.16 290)", on: "oklch(0.98 0.005 85)", light: true, sky: ["oklch(0.80 0.08 80)", "oklch(0.78 0.08 290)", "oklch(0.82 0.06 40)"] },
-  System: { follows: ["Paper", "Nocturne"] },
+// The same themes as Settings · Appearance, in its order: the app's eight, the seven added with the redesign, then
+// System. Your own themes come later (Settings · Appearance · New theme), so none show here.
+// [window, page, ink, accent, light]: the slab draws the window color; the page behind takes the darker one.
+const TH = {
+  Nocturne: ["oklch(0.185 0.016 287)", "oklch(0.145 0.016 287)", "oklch(0.95 0.012 300)", "oklch(0.80 0.105 293)"],
+  Dark: ["oklch(0.175 0.003 285)", "oklch(0.135 0.003 285)", "oklch(0.94 0.004 300)", "oklch(0.74 0.08 293)"],
+  AMOLED: ["oklch(0 0 0)", "oklch(0 0 0)", "oklch(0.93 0 0)", "oklch(0.72 0.1 300)"],
+  Midnight: ["oklch(0.19 0.03 265)", "oklch(0.15 0.03 265)", "oklch(0.94 0.015 265)", "oklch(0.74 0.09 268)"],
+  Slate: ["oklch(0.27 0.012 255)", "oklch(0.22 0.012 255)", "oklch(0.93 0.008 255)", "oklch(0.78 0.08 240)"],
+  Forest: ["oklch(0.19 0.022 155)", "oklch(0.15 0.022 155)", "oklch(0.94 0.015 150)", "oklch(0.78 0.09 150)"],
+  Ocean: ["oklch(0.19 0.03 225)", "oklch(0.15 0.03 225)", "oklch(0.94 0.015 220)", "oklch(0.78 0.09 210)"],
+  Rosewood: ["oklch(0.19 0.022 10)", "oklch(0.15 0.022 10)", "oklch(0.94 0.015 20)", "oklch(0.76 0.1 10)"],
+  Dusk: ["oklch(0.2 0.035 310)", "oklch(0.16 0.035 310)", "oklch(0.94 0.015 320)", "oklch(0.80 0.09 50)"],
+  Warm: ["oklch(0.19 0.015 65)", "oklch(0.15 0.015 65)", "oklch(0.94 0.02 80)", "oklch(0.76 0.1 78)"],
+  "High Contrast": ["oklch(0.13 0 0)", "oklch(0.10 0 0)", "oklch(1 0 0)", "oklch(0.80 0.12 293)"],
+  Light: ["oklch(0.975 0.004 300)", "oklch(0.935 0.008 300)", "oklch(0.26 0.02 300)", "oklch(0.50 0.14 293)", 1],
+  Mist: ["oklch(0.96 0.012 293)", "oklch(0.91 0.022 293)", "oklch(0.27 0.03 293)", "oklch(0.52 0.15 293)", 1],
+  Sepia: ["oklch(0.95 0.025 85)", "oklch(0.90 0.03 80)", "oklch(0.30 0.04 60)", "oklch(0.52 0.11 50)", 1],
+  "Light Contrast": ["oklch(0.995 0 0)", "oklch(0.90 0.01 300)", "oklch(0.15 0.02 300)", "oklch(0.42 0.15 293)", 1],
 };
-const SAY = { Nocturne: "Violet graphite. The default.", Ink: "True black, made for OLED screens.", Ember: "Warm amber, easy on the eyes at night.", Frost: "Cool slate with a blue light.", Paper: "Light and calm, like a printed page.", System: "Follows Windows: Paper by day, Nocturne at night." };
+const T = Object.fromEntries(Object.entries(TH).map(([k, [win, bg, ink, acc, light]]) => [k, { win, bg, ink, acc, deep: acc, light: !!light,
+  on: light ? "oklch(0.99 0 0)" : "oklch(0.2 0.05 290)",
+  // the three sky lights take the theme's accent, softened into its page
+  sky: [`color-mix(in oklch, ${acc} 52%, ${bg})`, `color-mix(in oklch, ${acc} 30%, ${bg})`, `color-mix(in oklch, ${acc} 40%, oklch(0.42 0.12 335))`] }]));
+T.System = { follows: ["Light", "Nocturne"] };
+const SAY = { Nocturne: "Violet graphite. The default.", Dark: "Neutral graphite, no tint.", AMOLED: "True black, made for OLED screens.",
+  Midnight: "Blue-black, quiet at night.", Slate: "Soft gray with gentler contrast.", Forest: "Deep green, like a reading room.",
+  Ocean: "Deep teal blue.", Rosewood: "Dark rose.", Dusk: "Plum with a peach light.", Warm: "Umber and amber, easy on the eyes.",
+  "High Contrast": "Clear edges and bright text.", Light: "Cool off-white.", Mist: "Lavender light.", Sepia: "Warm paper, like a printed page.",
+  "Light Contrast": "Light, with stronger edges.", System: "Follows Windows: Light by day, Nocturne at night." };
 const all = Object.values(B);
 const mini = (t) => `<span class="m-top"><i></i><i></i><i></i></span>
   <span class="m-hero">${cover(all[0])}<span class="m-l"><b></b><b></b><em></em><u></u></span></span>
   <span class="m-row">${all.slice(1, 4).map((b) => cover(b)).join("")}</span>
   <span class="m-row">${all.slice(4, 7).map((b) => cover(b)).join("")}</span>`;
-const vars = (t) => `--s-bg:${t.bg};--s-ink:${t.ink};--s-acc:${t.acc}`;
+const vars = (t) => `--s-bg:${t.win};--s-ink:${t.ink};--s-acc:${t.acc}`;
 const slab = (k, i) => {
   const t = T[k];
   const inner = t.follows ? `<span class="half" style="${vars(T[t.follows[1]])}">${mini()}</span><span class="half lt" style="${vars(T[t.follows[0]])}">${mini()}</span>` : mini();
-  return `<span class="th-it ${k === "Nocturne" ? "sel" : ""}" data-t="${k}" role="radio" tabindex="0" aria-checked="${k === "Nocturne"}" style="--i:${i}">
+  return `<span class="th-it ${k === "Nocturne" ? "sel" : ""}" data-t="${k}" role="radio" tabindex="0" aria-checked="${k === "Nocturne"}" style="--i:${Math.min(i, 6)}">
     <span class="slab" style="${vars(t.follows ? T.Nocturne : t)}">${inner}</span><span class="th-n">${k}</span></span>`;
 };
 firstRun({
   step: 0, one: true, cls: "theme",
   body: `<div class="th">
     <div class="th-head">
-      <h1 class="fr-h">${fx("Pick a look.", 0, "fx-focus")}</h1>
-      <p class="th-say in" style="--d:3" aria-live="polite"></p>
+      <div><h1 class="fr-h">${fx("Pick a look.", 0, "fx-focus")}</h1>
+      <p class="th-say in" style="--d:3" aria-live="polite"></p></div>
+      <span class="pg in" style="--d:6"><span class="ib dim" data-pg="-1" title="Previous themes">${ico("back")}</span><span class="ib" data-pg="1" title="More themes">${ico("chev")}</span></span>
     </div>
     <div class="th-row" role="radiogroup" aria-label="Theme">${Object.keys(T).map(slab).join("")}</div>
   </div>`,
-  foot: `<span class="btn ghost" data-go="firstrun" data-dir="back">${ico("back")}Back</span><span class="meta in" style="--d:9">Change it anytime in Settings</span><span class="btn primary" data-go="firstrun-begin">Continue</span>`,
+  foot: `<span class="btn ghost" data-go="firstrun" data-dir="back">${ico("back")}Back</span><span class="meta in" style="--d:9">Change it, or make your own, in Settings</span><span class="btn primary" data-go="firstrun-begin">Continue</span>`,
 });
 const fr = document.querySelector(".fr");
 function apply(k) {
@@ -3985,7 +4143,14 @@ function tell(k, first) {
 }
 tell("Nocturne", true);
 // previews can open on another theme
-if (T[window.READER_OPEN]) { apply(window.READER_OPEN); tell(window.READER_OPEN, true); }
+// the row scrolls by a page of slabs; the arrows dim at either end
+const row = document.querySelector(".th-row"), pg = document.querySelectorAll(".th-head [data-pg]");
+const ends = () => { pg[0].classList.toggle("dim", row.scrollLeft <= 4); pg[1].classList.toggle("dim", row.scrollLeft >= row.scrollWidth - row.clientWidth - 4); };
+pg.forEach((b) => b.addEventListener("click", () => row.scrollBy({ left: +b.dataset.pg * row.clientWidth })));
+row.addEventListener("scroll", ends);
+if (T[window.READER_OPEN]) { apply(window.READER_OPEN); tell(window.READER_OPEN, true);
+  const it = row.querySelector(`[data-t="${window.READER_OPEN}"]`); row.style.scrollBehavior = "auto"; row.scrollLeft = it.offsetLeft - row.offsetLeft - 200; row.style.scrollBehavior = ""; }
+ends();
 function pick(it, x, y) {
   if (it.classList.contains("sel")) return;
   const r = document.documentElement.style;

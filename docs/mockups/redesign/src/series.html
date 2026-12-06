@@ -93,12 +93,54 @@
 @container canvas (width < 1100px) { .rows.nt .row { grid-template-columns: minmax(0, 1fr) 84px 30px; } }
 @container canvas (width >= 1500px) { .rows.nt .row { grid-template-columns: minmax(0, 1fr) 180px 72px 104px 30px; } }
 .crumb .xt { margin-right: 6px; vertical-align: -3px; }
+/* the ⋯ menu, and Link as same series: duplicates from other sources become one work in search and Discover */
+.mw { position: relative; margin-left: auto; }
+.mw > .link { cursor: pointer; }
+.dmenu { top: 30px; right: -10px; animation: pop-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: calc(100% - 18px) 0; }
+.lpick .field { margin-top: 20px; }
+.lrows { margin: 12px -10px 0; }
+.lrow { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.lrow:hover { background: var(--hover); }
+.lrow .cover { width: 34px; height: 51px; border-radius: 5px; }
+.lrow .t { font: 500 16px/21px var(--serif); color: var(--ink-1); }
+.lrow .m { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.lrow .m .amb { color: var(--amber); }
+.lrow .s { font-size: 12.5px; font-weight: 500; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+.lrow .s svg { width: 14px; height: 14px; }
+.lrow.on .s { color: var(--accent); }
+.lpick .foot .note b { color: var(--ink-1); font-weight: 500; }
+.scrim.lscrim { animation: fade-in 0.2s both; }
+/* linked: a line in the facts, the other copy by name, Unlink beside it */
+.facts2 .lk { display: none; } .facts2.linked dt.lk { display: block; }
+.facts2.linked dd.lk { display: flex; align-items: baseline; gap: 4px; min-width: 0; white-space: nowrap; }
+.facts2 dd.lk .w { font: 400 13.5px/1 var(--display); color: var(--ink-1); overflow: hidden; text-overflow: ellipsis; }
+.facts2 dd.lk .link { font-size: 12px; margin-left: auto; padding-left: 10px; display: none; }
+.facts2 dd.lk:hover .link, .facts2 dd.lk:focus-within .link { display: inline; animation: lk-in .12s ease-out; }
+@keyframes lk-in { from { opacity: 0; } }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 /*KIT*/
+/* more / link / linked variants: the ⋯ menu open, the Link as same series picker open, and the linked result */
+const LK = window.READER_OPEN;
+const mi = (ic, l, cls = "", a = "") => `<div class="mi ${cls}" ${a}>${ico(ic)}${l}</div>`;
+const moreMenu = `<div class="layer rmenu dmenu" role="menu">
+  ${mi("folder", "Shelves…")}${mi("swap", "Move to another source…")}${mi("link", "Link as same series…", LK === "more" ? "hov" : "", "data-lopen")}
+  <div class="sep"></div>${mi("external", "Open in browser")}${mi("share", "Share")}
+  <div class="sep"></div>${mi("trash", "Remove from library", "danger")}</div>`;
+// candidates come from the library, filtered by the search; the likely copy leads
+const CAND = [[["The Lantern Keeper", "Aoi Kurosawa", "lantern9", 40], "Comick · 146 chapters", "Same title and author"],
+  [["The Lantern Keeper: Side Stories", "Aoi Kurosawa", "lantern8", 45], "MangaDex · 12 chapters"],
+  [B.veil, "Asura Scans · 64 chapters"]];
+const LST = { on: LK === "linked" ? [0] : LK === "link" ? [0] : [] };
+const lrow = ([w, m, hint], i) => `<div class="lrow ${LST.on.includes(i) ? "on" : ""}" data-li="${i}" role="button" aria-pressed="${LST.on.includes(i)}">${cover(w)}<div style="min-width:0"><div class="t trunc">${w[0]}</div><div class="m">${m}${hint ? ` · <span class="amb">${hint}</span>` : ""}</div></div><span class="s">${LST.on.includes(i) ? `${ico("check")}Linked` : "Link"}</span></div>`;
+const picker = () => `<div class="scrim lscrim"></div><div class="layer dlg m mid lpick" role="dialog" aria-label="Link as same series">
+  <div class="hd"><div><h2>Link as same series</h2><p class="lede">Linked works count as one in search and Discover, so their duplicates merge. Pick a linked one again to unlink it.</p></div><span class="x" data-lclose title="Close">${ico("x")}</span></div>
+  <div class="field focus">${ico("search")}<span class="v">lantern</span></div>
+  <div class="lrows">${CAND.map(lrow).join("")}</div>
+  <div class="foot"><span class="note">${LST.on.length ? `<b>${LST.on.length} linked</b>` : "Nothing linked yet"}</span><span class="btn primary" data-lclose>Done<span class="k">Enter</span></span></div></div>`;
 /* migrating variant: opened from a migration card; Back returns to the dialog as it was */
 const MIG = window.READER_OPEN === "migrating";
 const w = B.lantern;
@@ -127,13 +169,13 @@ const markAll = `<span class="qb" title="${allRead ? "Mark every chapter unread"
 const chapView = `<span class="qb ${CVW ? "on" : ""}" title="Sort and filter chapters">${ico("sort")}<span class="lbl">Newest first</span>${ico("caret").replace("<svg", '<svg class="cr"')}${CVW ? chapMenu : ""}</span>`;
 const status = (r) => r.st === "ok" ? `<span class="st ok">${ico("check")}</span>` : r.st === "dling" ? `<span class="st"><span class="pct">48%</span></span>` : `<span class="st">${r.hov ? ico("downloads") : ""}</span>`;
 
-frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico("chev")}<span style="color:var(--ink-1)">${xt("Comick")}Comick</span>` : "Library", glow: w[2], over: window.READER_OPEN === "tracking" ? `<div class="scrim"></div>${dlgTracking("mid")}` : "", body: `
+frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico("chev")}<span style="color:var(--ink-1)">${xt("Comick")}Comick</span>` : "Library", glow: w[2], over: window.READER_OPEN === "tracking" ? `<div class="scrim"></div>${dlgTracking("mid")}` : LK === "link" ? picker() : "", body: `
   <section class="work lit" style="--hue:${w[3]}">
     ${cover(w)}
     <h1 class="wt">${w[0]}</h1>
     <div class="by serif-i">${w[1]}</div>
     <div class="facts">Comics · Ongoing · 2019 · <span class="src">${MIG ? "Comick" : "MangaDex"}</span></div>
-    <div class="sub">${MIG ? `<span class="link">${ico("plus")}Add to library</span>` : `<span class="link acc">${ico("check")}In library</span>`}<span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span><span class="link" style="margin-left:auto">${ico("more")}</span></div>
+    <div class="sub">${MIG ? `<span class="link">${ico("plus")}Add to library</span>` : `<span class="link acc">${ico("check")}In library</span>`}<span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span><span class="mw"><span class="link" data-more title="More">${ico("more")}</span>${LK === "more" ? moreMenu : ""}</span></div>
     <div class="rib">${UN
       ? `<div class="ey">${MIG ? "On Comick · not in your library" : "Not started"}</div><div class="at">${NT ? "Chapter 1" : "Chapter 1 · The First Lamp"}</div><span class="go">Start reading${ico("arrow")}</span>`
       : `<div class="ey">Where you stopped${NT ? " · page 12 of 34" : ""}</div><div class="at">${NT ? "Chapter 88" : "Chapter 88 · Night Ledger"}</div><span class="go">Continue reading${ico("arrow")}</span>`}</div>
@@ -147,7 +189,7 @@ frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico(
       <div><span class="dot" style="background:var(--mint)"></span><b>AniList</b> Reading<span class="r">Score 8.5</span></div>
       <div><span class="dot" style="background:var(--ink-3)"></span><b>MyAnimeList</b><span class="r acc">Link</span></div>
     </div>`}
-    <dl class="facts2"><dt>Status</dt><dd>Ongoing · weekly</dd><dt>Released</dt><dd>2019</dd><dt>Scanlators</dt><dd>Lumen Scans, Moonrise Team</dd><dt>Updated</dt><dd>Today</dd>${MIG ? "" : "<dt>Added</dt><dd>March 2024</dd>"}</dl>
+    <dl class="facts2 ${LK === "linked" ? "linked" : ""}"><dt class="lk">Same series</dt><dd class="lk"><span class="w">The Lantern Keeper</span> on Comick<span class="link" data-unlink>Unlink</span></dd><dt>Status</dt><dd>Ongoing · weekly</dd><dt>Released</dt><dd>2019</dd><dt>Scanlators</dt><dd>Lumen Scans, Moonrise Team</dd><dt>Updated</dt><dd>Today</dd>${MIG ? "" : "<dt>Added</dt><dd>March 2024</dd>"}</dl>
   </section>
 
   <section class="chap">
@@ -167,6 +209,19 @@ frame({ full: true, dusk: true, back: true, crumb: MIG ? `Migrate 24 works${ico(
       </div>`).join("")}
     </div>
   </section>` });
+// ⋯ opens the menu; Link as same series opens the picker; rows toggle; Done (or Esc) closes and shows the result in the facts
+const app = document.querySelector(".app"), mw = document.querySelector(".mw"), facts = document.querySelector(".facts2");
+const closeL = () => { app.querySelectorAll(".lscrim, .lpick").forEach((x) => x.remove()); facts.classList.toggle("linked", LST.on.length > 0); };
+app.addEventListener("click", (e) => {
+  if (e.target.closest("[data-more]")) { const m = mw.querySelector(".dmenu"); if (m) m.remove(); else mw.insertAdjacentHTML("beforeend", moreMenu); return; }
+  if (e.target.closest("[data-lopen]")) { mw.querySelector(".dmenu")?.remove(); app.insertAdjacentHTML("beforeend", picker()); return; }
+  const r = e.target.closest("[data-li]");
+  if (r) { const i = +r.dataset.li; LST.on = LST.on.includes(i) ? LST.on.filter((x) => x !== i) : [...LST.on, i]; const d = app.querySelector(".lpick"); d.querySelector(".lrows").innerHTML = CAND.map(lrow).join(""); d.querySelector(".foot .note").innerHTML = LST.on.length ? `<b>${LST.on.length} linked</b>` : "Nothing linked yet"; return; }
+  if (e.target.closest("[data-lclose]") || e.target.classList.contains("lscrim")) closeL();
+  if (e.target.closest("[data-unlink]")) { LST.on = []; facts.classList.remove("linked"); }
+  if (!e.target.closest(".mw")) mw.querySelector(".dmenu")?.remove();
+});
+addEventListener("keydown", (e) => { if (app.querySelector(".lpick") && (e.key === "Escape" || e.key === "Enter")) closeL(); });
 </script>
 </body>
 </html>

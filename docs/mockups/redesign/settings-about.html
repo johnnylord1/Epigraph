@@ -2065,6 +2065,67 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .rp-go .kb { font-size: 11.5px; color: var(--ink-3); }
 .rp-go .ib.pl { color: var(--accent); }
 
+/* library refresh: the button at the left of the toolbar, the run that replaces it, and the Refresh library dialog */
+/* the sort label stays the toolbar's baseline (the Comics / Books line), whatever the refresh slot shows */
+.tools > .so { align-self: baseline; }
+/* the refresh slot sits on the same baseline as the sort label; its states cross-fade (the old one lifts out, the new one
+   rises in) while the slot's width eases to the new label */
+.tools > .rw { position: relative; align-self: baseline; margin-right: 14px; display: inline-flex; justify-content: flex-end; transition: width 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.rw > .in { animation: rw-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.rw > .out { position: absolute; top: 0; right: 0; pointer-events: none; animation: rw-out 0.18s ease-in both; }
+@keyframes rw-in { from { opacity: 0; transform: translateY(7px); filter: blur(3px); } }
+@keyframes rw-out { to { opacity: 0; transform: translateY(-7px); filter: blur(3px); } }
+@media (prefers-reduced-motion: reduce) { .rw > .in, .rw > .out { animation-duration: 0.01s; } .tools > .rw { transition: none; } }
+.rbtn { display: inline-flex; align-items: baseline; gap: 7px; height: 30px; line-height: 30px; padding: 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; transition: color 0.15s; }
+.rbtn:hover { color: var(--ink-1); }
+.rbtn svg, .rrun > svg { width: 15px; height: 15px; flex: none; align-self: center; }
+.rrun, .rdone { display: inline-flex; align-items: baseline; gap: 7px; height: 30px; line-height: 30px; padding: 0 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rrun > svg { color: var(--accent); animation: fr-spin 1.1s linear infinite; }
+.rrun b { font-weight: 600; color: var(--ink-1); }
+.rrun .x { width: 22px; height: 22px; display: grid; place-items: center; align-self: center; border-radius: 6px; color: var(--ink-3); cursor: pointer; }
+.rrun .x:hover { background: var(--hover); color: var(--ink-1); }
+.rrun .x svg { width: 13px; height: 13px; }
+.rdone .nw { color: var(--accent); font-weight: 500; }
+.rdone .sep { color: var(--ink-3); }
+.rdone .link { font-size: 13px; }
+.refresh .rk { display: flex; align-items: center; gap: 12px; height: 40px; font-size: 14px; font-weight: 500; cursor: default; }
+.refresh .rk .n { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.refresh .cats { margin: -4px 0 10px 28px; font-size: 13px; line-height: 20px; color: var(--ink-2); transition: opacity .2s; }
+.refresh .cats div { display: grid; grid-template-columns: 64px minmax(0, 1fr); }
+.refresh .cats b { font-weight: 400; color: var(--ink-3); }
+.refresh .cats .sk { color: var(--ink-3); }
+.refresh .rk:not(:has(.chk.on)) + .cats { opacity: .4; }
+.refresh .rule { font-size: 13px; line-height: 19px; color: var(--ink-3); margin-top: 8px; }
+.refresh .noask { display: flex; align-items: center; gap: 12px; height: 40px; margin-top: 6px; font-size: 14px; color: var(--ink-2); cursor: default; }
+.refresh .noask-note { font-size: 13px; line-height: 19px; color: var(--ink-3); margin: 2px 0 0 28px; display: none; }
+.refresh.quiet .noask-note { display: block; }
+.refresh .btn.primary.off { opacity: 0.4; }
+.rscrim { animation: fade-in 0.2s both; }
+
+/* the update line under Version: one sentence that changes with the state, a hairline while it downloads */
+.sp .set .d .ok { color: var(--mint); } .sp .set .d .acc { color: var(--accent); } .sp .set .d .amb { color: var(--amber); } .sp .set .d .bad { color: var(--rose); }
+.sp .set .d b { font-weight: 600; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.sp .set .d .spin { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border-width: 1.5px; margin-right: 8px; vertical-align: -1px; }
+.uhl { height: 2px; border-radius: 2px; background: var(--track); margin-top: 10px; width: 260px; overflow: hidden; }
+.uhl i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.25s linear; }
+.upd-row .d { transition: color 0.2s; }
+/* the Suwayomi server dialog, as in dialogs-system */
+.kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: 16px; margin-top: 20px; font-size: 14px; }
+.kv > span { min-height: 38px; display: flex; align-items: center; gap: 8px; }
+.kv .k { color: var(--ink-3); font-size: 13px; }
+.kv .v { font-weight: 500; font-variant-numeric: tabular-nums; }
+.kv .v .link { font-size: 13px; font-weight: 500; margin-left: auto; }
+.kv .v.amber { color: var(--amber); } .kv .v.mint { color: var(--mint); }
+.kv .v .m { font-weight: 400; color: var(--ink-3); }
+.steps { margin-top: 20px; font-size: 14px; }
+.steps > div { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 40px; color: var(--ink-3); }
+.steps > div > svg { width: 15px; height: 15px; }
+.steps .done { color: var(--ink-2); } .steps .done > svg { color: var(--mint); }
+.steps .now { color: var(--ink-1); font-weight: 500; }
+.steps .next i { width: 6px; height: 6px; border-radius: 50%; background: var(--track); justify-self: center; }
+.steps .m { font-size: 13px; color: var(--ink-3); font-weight: 400; }
+.sdlg .bar { height: 2px; border-radius: 2px; background: var(--track); margin-top: 18px; overflow: hidden; }
+.sdlg .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.4s; }
 </style>
 </head>
 <body>
@@ -2081,6 +2142,8 @@ const I = {
   back: '<path d="M14.5 6l-6 6 6 6"/>', fwd: '<path d="M9.5 6l6 6-6 6"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6M4.5 17h15M10 20.5h4"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+  // the refresh action (two arrows chasing round), apart from the Updates recent's single arrow
+  recheck: '<path d="M4.5 11a7.5 7.5 0 0 1 13-4.2L19.5 9M19.5 4.5V9H15M19.5 13a7.5 7.5 0 0 1-13 4.2L4.5 15M4.5 19.5V15H9"/>',
   play: '<path d="M7.5 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.4 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.2"/>',
   book: '<path d="M4 5.5c3-1 5.5-.8 8 1 2.5-1.8 5-2 8-1v13c-3-1-5.5-.8-8 1-2.5-1.8-5-2-8-1z M12 6.5v13"/>',
@@ -2536,7 +2599,8 @@ function checkUpdates() {
   UPD.s = "busy"; paintUpd(); document.dispatchEvent(new CustomEvent("setting"));
   setTimeout(() => { UPD.s = "idle"; UPD.at = "just now"; paintUpd(); document.dispatchEvent(new CustomEvent("setting")); }, 1600);
 }
-const updLine = () => UPD.s === "busy" ? `<span class="spin"></span>Checking for updates…` : `<span class="dot" style="background:var(--mint)"></span>Up to date${UPD.at === "just now" ? " · checked just now" : ""}`;
+// UPD.line: a page that knows more (About, mid-update) writes the line itself
+const updLine = () => UPD.line ? UPD.line : UPD.s === "busy" ? `<span class="spin"></span>Checking for updates…` : `<span class="dot" style="background:var(--mint)"></span>Up to date${UPD.at === "just now" ? " · checked just now" : ""}`;
 const paintUpd = () => document.querySelectorAll("[data-upd]").forEach((e) => { e.innerHTML = updLine(); e.classList.toggle("busy", UPD.s === "busy"); });
 
 const rowOf = (el) => el.closest(".set, .li, .dev");
@@ -3832,6 +3896,90 @@ function wireView(open) {
   apply();
 }
 
+// ---------- library refresh ----------
+// Checking for new chapters by hand. The refresh button at the left of the library toolbar (or Ctrl R) opens Refresh
+// library: which kinds to check and what each covers. Refresh closes it and the button turns into the run itself,
+// "Checking 96 of 142" with a stop ×, while the sidebar's Updates recent carries a hairline. At the end the line says
+// what arrived ("12 new chapters", or "3 couldn't be checked" that opens Activity) and settles back to the icon.
+// "Don't ask again" makes the button and Ctrl R start right away.
+const rkind = (on, t, n, up, skip) => `<div class="rk" data-n="${n}" data-k="${t}"><i class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</i>${t}<span class="n">${n} works</span></div>
+  <div class="cats"><div><b>Updated</b><span>${up.join(" · ")}</span></div><div><b>Skipped</b><span class="sk">${skip.join(" · ")}</span></div></div>`;
+const dlgRefresh = (cls = "") => `<div class="layer dlg s refresh ${cls}" data-rdlg role="dialog" aria-label="Refresh library">
+    <h2>Refresh library</h2>
+    <p class="lede">Look for new chapters · <span data-total>108 works</span></p>
+    <div style="margin-top:16px">
+      ${rkind(1, "Comics", 108, ["Reading", "Plan to read", "Weekly", "On hold", "Rereads"], ["Completed"])}
+      ${rkind(0, "Books", 31, ["Reading", "Next up", "Web novels"], ["Finished"])}
+    </div>
+    <p class="rule">Ongoing works only. Categories and rules are set in <span class="link">Settings · Library</span>.</p>
+    <div class="noask" data-noask><i class="chk"></i>Don't ask again</div>
+    <p class="noask-note">From now on, Refresh and Ctrl R update <span data-which>Comics</span> right away. Ask again from Settings · Library.</p>
+    <div class="foot"><span class="btn ghost" data-rcancel>Cancel<span class="k">Esc</span></span><span class="btn primary" data-rgo>Refresh<span class="k">Enter</span></span></div>
+  </div>`;
+// the dialog's checks, wherever it is shown
+document.addEventListener("click", (e) => {
+  const d = e.target.closest("[data-rdlg]"); if (!d) return;
+  const box = (el, on) => { const c = el.querySelector(".chk"); c.classList.toggle("on", on); c.innerHTML = on ? ico("check") : ""; };
+  const k = e.target.closest(".rk");
+  if (k) {
+    box(k, !k.querySelector(".chk.on"));
+    const on = [...d.querySelectorAll(".rk")].filter((c) => c.querySelector(".chk.on")), n = on.reduce((s, c) => s + +c.dataset.n, 0);
+    d.querySelector("[data-total]").textContent = n ? `${n} works` : "nothing chosen";
+    d.querySelector("[data-which]").textContent = on.map((c) => c.dataset.k).join(" and ") || "nothing";
+    d.querySelector("[data-rgo]").classList.toggle("off", !n);
+  }
+  const na = e.target.closest("[data-noask]");
+  if (na) { const on = !d.classList.contains("quiet"); d.classList.toggle("quiet", on); box(na, on); }
+});
+// idle it reads as icon and name, the same shape as the running "Checking 96 of 142" and the result that replace it
+const refreshBtn = () => `<span class="rw"><span class="rbtn" data-rbtn title="Check for new chapters (Ctrl R)">${ico("recheck")}<span>Refresh library</span></span></span>`;
+// open: "dialog" shows Refresh library; "run" starts mid-run (at 96 of 142)
+function wireRefresh(open) {
+  const rw = document.querySelector(".rw"), app = document.querySelector(".app"), upd = document.querySelector('.views [data-f="Updates"]');
+  const st = { run: null, w: 0 };
+  const close = () => app.querySelectorAll(".rscrim, [data-rdlg]").forEach((x) => x.remove());
+  const show = () => { app.insertAdjacentHTML("beforeend", `<div class="scrim rscrim"></div>${dlgRefresh("mid")}`); };
+  const bar = (p) => { if (!upd) return; let h = upd.querySelector(".hl"); upd.classList.toggle("busy", p != null); if (p == null) { h?.remove(); return; }
+    if (!h) { upd.insertAdjacentHTML("beforeend", `<span class="hl"><i></i></span>`); h = upd.querySelector(".hl"); } h.firstChild.style.width = p + "%"; };
+  // swap(html): the old state lifts out, the new one rises in, and the slot's width eases between them
+  const swap = (html) => {
+    const old = [...rw.children].filter((x) => !x.classList.contains("out")), w0 = rw.offsetWidth;
+    old.forEach((x) => { x.classList.remove("in"); x.classList.add("out"); setTimeout(() => x.remove(), 200); });
+    rw.insertAdjacentHTML("beforeend", html); const nu = rw.lastElementChild; nu.classList.add("in");
+    const w1 = nu.offsetWidth; rw.style.width = w0 + "px"; rw.offsetWidth; rw.style.width = w1 + "px";
+    clearTimeout(st.w); st.w = setTimeout(() => { rw.style.width = ""; }, 280);
+  };
+  const idle = () => { swap(`<span class="rbtn" data-rbtn title="Check for new chapters (Ctrl R)">${ico("recheck")}<span>Refresh library</span></span>`); bar(null); };
+  const run = (from = 0, total = 142) => {
+    clearInterval(st.run); let i = from;
+    // the count ticks in place; only the first paint swaps the slot over
+    const paint = () => { const b = rw.querySelector(".rrun:not(.out) b"); if (b) b.textContent = i;
+      else swap(`<span class="rrun" title="Checking for new chapters">${ico("recheck")}<span>Checking <b>${i}</b> of ${total}</span><i class="x" data-rstop title="Stop">${ico("x")}</i></span>`);
+      bar(Math.round(i / total * 100)); };
+    paint();
+    st.run = setInterval(() => { i = Math.min(total, i + 1 + (i % 3 === 0)); if (i < total) { paint(); return; }
+      clearInterval(st.run); bar(null);
+      // what arrived: new chapters in accent, the works that could not be checked as a link to Activity
+      swap(`<span class="rdone"><span class="nw">12 new chapters</span><span class="sep">·</span><span class="link">3 couldn't be checked</span></span>`);
+      if (upd) { const n = upd.querySelector(".n"); if (n) n.textContent = "9"; }
+      setTimeout(idle, 6000); }, 260);
+  };
+  rw.addEventListener("click", (e) => {
+    if (e.target.closest("[data-rstop]")) { clearInterval(st.run); swap(`<span class="rdone"><span>Stopped</span></span>`); bar(null); setTimeout(idle, 2400); return; }
+    if (e.target.closest("[data-rbtn]")) show();
+  });
+  app.addEventListener("click", (e) => {
+    if (e.target.closest("[data-rcancel]") || e.target.classList.contains("rscrim")) close();
+    else if (e.target.closest("[data-rgo]:not(.off)")) { close(); run(); }
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && app.querySelector("[data-rdlg]")) close();
+    else if (e.key === "Enter" && app.querySelector("[data-rdlg]")) { close(); run(); }
+    else if (e.key.toLowerCase() === "r" && e.ctrlKey) { e.preventDefault(); if (!app.querySelector("[data-rdlg]") && !rw.querySelector(".rrun")) show(); }
+  });
+  if (open === "dialog") show(); else if (open === "run") run(96);
+}
+
 // ---------- theme preview ----------
 // Appearance's Preview button opens the real app in another theme without switching to it ("theme-preview.html#Forest";
 // the variant's READER_OPEN "theme:Midnight" is the default). A title bar notice names the theme, steps to the previous
@@ -3884,19 +4032,79 @@ function themePreview() {
   tb.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => { location.hash = encodeURIComponent(step(+b.dataset.step)); location.reload(); }));
 }
 
+// Version carries the app's update state in one line (READER_OPEN: latest, checking, available, downloading, ready,
+// failed). Check for updates, Install and Restart walk through it. Below, the Suwayomi server group is where its
+// update dialog lives, as in the app (SuwayomiUpdatePanel sits in About).
 const rel = (v, t, d) => srow(t, `Version ${v}`, `<span class="val">${d}</span>`);
+const U = { st: "latest", v: "2.8.0", p: 44 };
+const LINE = {
+  latest: () => [`<span class="ok">You're on the latest version</span> · checked 4 minutes ago`, `<span class="link" data-u="check">Check for updates</span>`],
+  checking: () => [`<span class="spin"></span>Checking for updates…`, ""],
+  available: () => [`<span class="acc">2.8.1 available</span> · Sync recovers faster after sleep`, `<span class="btn primary" data-u="install">Install</span>`],
+  downloading: () => [`Downloading 2.8.1 · <b>${(41.8 * U.p / 100).toFixed(1)}</b> of 41.8 MB<div class="uhl"><i style="width:${U.p}%"></i></div>`, ""],
+  ready: () => [`2.8.1 is ready. Epigraph restarts to install it.`, `<span class="btn primary" data-u="restart">Restart now</span>`],
+  failed: () => [`<span class="bad">Couldn't verify the signed update,</span> so nothing was installed. Release history is still there.`, `<span class="btn" data-u="check">Try again</span>`],
+};
+if (LINE[window.READER_OPEN]) U.st = window.READER_OPEN;
+const verRow = () => { const [d, c] = LINE[U.st](); return srow(`Version ${U.v}`, d, c, "upd-row"); };
+// the Suwayomi server row: installed version, runtime, and its own update line
+const S = { st: "available" };
+const suwRows = () => S.st === "done"
+  ? srow("Version v1.1.2", `Managed by Epigraph · Java 21 · <span class="ok">Up to date</span>`, `<span class="link" data-s="open">Details</span>`)
+  : srow("Version v1.1.1", `Managed by Epigraph · Java 21 · <span class="amb">v1.1.2 available</span>`, `<span class="btn" data-s="open">Details</span>`);
 spage("About", "", `
 ${sgrp("This build", `
-  ${srow("Version", "", `<span class="val">2.8.0</span>`)}
+  <div data-ver>${verRow()}</div>
   ${srow("Channel", "Beta builds arrive about a week before Stable", sel("Stable"))}
   ${srow("Platform", "", `<span class="val">Windows 11 · x64</span>`)}
   ${srow("Build mode", "", `<span class="val">Release</span>`)}`)}
+${sgrp("Suwayomi server", `<div data-suw>${suwRows()}</div>`, "", "The server that reads comic sources. Its updates are manual: Epigraph saves a snapshot first and rolls back if the new version fails its health check.")}
 ${sgrp("Release history", `
   ${rel("2.8.0", "Redesigned Browse and the command palette", "Nov 28")}
   ${rel("2.7.3", "Sync recovers after sleep", "Nov 12")}
   ${rel("2.7.2", "Faster Library refresh on large collections", "Nov 3")}
   ${rel("2.7.0", "Novel reader read-aloud", "Oct 21")}
   <div class="more"><span class="link acc">Changelog${ico("external")}</span></div>`)}`);
+const app = document.querySelector(".app"), vbox = document.querySelector("[data-ver]"), sbox = document.querySelector("[data-suw]");
+// the sidebar's app card says the same thing in a few words
+const CARD = { checking: `<span class="spin"></span>Checking for updates…`, available: `<span class="dot" style="background:var(--accent)"></span>2.8.1 available`,
+  downloading: `<span class="spin"></span>Downloading 2.8.1`, ready: `<span class="dot" style="background:var(--accent)"></span>Restart to update`,
+  failed: `<span class="dot" style="background:var(--rose)"></span>Update failed` };
+const paint = () => { vbox.innerHTML = verRow(); UPD.line = CARD[U.st] || null; paintUpd(); document.querySelectorAll(".sbrand b em").forEach((e) => { e.textContent = U.v; }); };
+const go = (st) => { U.st = st; paint();
+  if (st === "checking") setTimeout(() => go("available"), 1400);
+  if (st === "downloading") { const t = setInterval(() => { U.p = Math.min(100, U.p + 3); if (U.p >= 100) { clearInterval(t); go("ready"); } else paint(); }, 160); }
+  if (st === "restarted") { U.v = "2.8.1"; go("latest"); } };
+vbox.addEventListener("click", (e) => { const a = e.target.closest("[data-u]")?.dataset.u;
+  if (a === "check") go("checking"); else if (a === "install") { U.p = 0; go("downloading"); } else if (a === "restart") go("restarted"); });
+go(U.st);
+
+// Details: the Suwayomi server dialog. Download update walks the install steps, then the row reads Up to date.
+const kv = (rows) => `<div class="kv">${rows.map(([k, v, c]) => `<span class="k">${k}</span><span class="v ${c || ""}">${v}</span>`).join("")}</div>`;
+const step = (cls, t, m = "") => `<div class="${cls}">${cls === "done" ? ico("check") : cls === "now" ? `<span class="spin"></span>` : "<i></i>"}<span>${t}</span><span class="m">${m}</span></div>`;
+const dInfo = () => S.st === "done" ? `<h2>Suwayomi server</h2>
+    ${kv([["Status", `<span class="dot" style="background:var(--mint)"></span>Up to date`, "mint"], ["Installed", `v1.1.2 <span class="m">r1580</span>`], ["Runtime", `Managed by Epigraph <span class="m">· Java 21</span>`], ["Last checked", `Just now`]])}
+    <div class="foot"><span class="note"><span class="link">Check again</span></span><span class="btn ghost" data-s="close">Close<span class="k">Esc</span></span></div>`
+  : `<h2>Suwayomi server</h2>
+    <p class="lede">Updates are manual. Epigraph saves a snapshot first and rolls back if the new version fails its health check.</p>
+    ${kv([["Status", `<span class="dot" style="background:var(--amber)"></span>Update available`, "amber"], ["Installed", `v1.1.1 <span class="m">r1535</span>`],
+      ["Latest", `v1.1.2 <span class="m">r1580</span><span class="link">View changelog</span>`], ["Runtime", `Managed by Epigraph <span class="m">· Java 21</span>`], ["Last checked", `4 minutes ago`]])}
+    <div class="foot"><span class="note"><span class="link">Check again</span></span><span class="btn ghost" data-s="close">Later<span class="k">Esc</span></span><span class="btn primary" data-s="get">Download update<span class="k">Enter</span></span></div>`;
+const STEPS = [["Download", "41.8 MB"], ["Snapshot of v1.1.1", "Saved"], ["Install and restart", ""], ["Health check", "Passed"]];
+const dRun = (n) => `<h2>Updating Suwayomi to v1.1.2</h2>
+    <p class="lede">Reading keeps working from downloads. Sources come back after the restart.</p>
+    <div class="steps">${STEPS.map(([t, m], i) => step(i < n ? "done" : i === n ? "now" : "next", t, i < n ? m : "")).join("")}</div>
+    <div class="bar"><i style="width:${Math.round(n / STEPS.length * 100)}%"></i></div>
+    <div class="foot"><span class="note">${n < 2 ? "About a minute left" : "Almost done"}</span></div>`;
+const closeS = () => app.querySelectorAll(".sscrim, .sdlg").forEach((x) => x.remove());
+const openS = () => { app.insertAdjacentHTML("beforeend", `<div class="scrim sscrim"></div><div class="layer dlg m mid sdlg" role="dialog" aria-label="Suwayomi server">${dInfo()}</div>`); };
+const runS = () => { const d = app.querySelector(".sdlg"); let n = 0; d.innerHTML = dRun(0);
+  const t = setInterval(() => { n++; if (n < STEPS.length) { d.innerHTML = dRun(n); return; } clearInterval(t); S.st = "done"; sbox.innerHTML = suwRows(); d.innerHTML = dInfo(); }, 1100); };
+app.addEventListener("click", (e) => { const a = e.target.closest("[data-s]")?.dataset.s;
+  if (a === "open") openS(); else if (a === "close" || e.target.classList.contains("sscrim")) closeS(); else if (a === "get") runS(); });
+addEventListener("keydown", (e) => { const d = app.querySelector(".sdlg"); if (!d) return;
+  if (e.key === "Escape" && d.querySelector('[data-s="close"]')) closeS(); else if (e.key === "Enter" && d.querySelector('[data-s="get"]')) runS(); });
+if (window.READER_OPEN === "suwayomi") openS();
 </script>
 </body>
 </html>

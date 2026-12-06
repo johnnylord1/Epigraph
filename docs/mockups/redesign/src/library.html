@@ -171,13 +171,14 @@ frame({ active: "library", dusk: true, glow: cur[2], over: window.READER_OPEN ==
   </section>
   <div class="libhead">
     <div class="kind sm" role="tablist" aria-label="Content type"><span class="on">Comics<b>142</b></span><span>Books<b>59</b></span></div>
-    <div class="tools">${sortBtn()}${filterBtn()}${viewBtn()}</div>
+    <div class="tools">${refreshBtn()}${sortBtn()}${filterBtn()}${viewBtn()}</div>
   </div>
   <div class="grid">${GRID.map(tile).join("")}</div>` });
 wireSort(window.READER_OPEN === "sort");
 wireView(window.READER_OPEN === "display");
 wireFilter("Comics", window.READER_OPEN === "filter");
 wireFolders("Comics");
+wireRefresh({ refresh: "dialog", refreshing: "run" }[window.READER_OPEN]);
 }
 </script>
 </body>

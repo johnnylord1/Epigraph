@@ -48,7 +48,7 @@
 <div id="root"></div>
 <script>
 /*KIT*/
-// The Suwayomi server dialog (Settings > Sync & server > Details) in two states, the rollback notice,
+// The Suwayomi server dialog (Settings > About > Suwayomi server > Details) in two states, the rollback notice,
 // and the restore dialog that installs what a backup depends on.
 const kv = (rows) => `<div class="kv">${rows.map(([k, v, c]) => `<span class="k">${k}</span><span class="v ${c || ""}">${v}</span>`).join("")}</div>`;
 const step = (cls, t, m = "") => `<div class="${cls}">${cls === "done" ? ico("check") : cls === "now" ? `<span class="spin"></span>` : "<i></i>"}<span>${t}</span><span class="m">${m}</span></div>`;

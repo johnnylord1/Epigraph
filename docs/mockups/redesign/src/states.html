@@ -13,6 +13,9 @@
 .st p { color: var(--ink-2); margin-top: 6px; max-width: 34ch; }
 .st .acts { display: flex; align-items: center; gap: 16px; margin-top: 18px; }
 .st.err > svg { color: var(--rose); }
+.st > .spin { display: block; width: 18px; height: 18px; border-radius: 50%; margin: 2px; }
+.st .hint { display: flex; align-items: flex-start; max-width: 36ch; line-height: 18px; gap: 8px; font-size: 13px; color: var(--amber); margin-top: 10px; }
+.st .hint svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 .off { display: flex; align-items: center; gap: 10px; width: 520px; color: var(--ink-2); }
 .off b { color: var(--ink-1); font-weight: 500; }
 .off .link { margin-left: auto; }
@@ -35,6 +38,9 @@ board(`
   <div><div class="cap">No sources</div>${st("puzzle", "No sources installed", "Sources are extensions that find comics and novels. Add a repository to choose from them.", `<span class="btn primary">Add a repository</span><span class="link">What’s a repository?</span>`)}</div>
   <div><div class="cap">No results</div>${st("search", "Nothing for “lantern keeper” in 6 sources", "Check the spelling, or try the title in its original language.", `<span class="link acc">Search in Discover</span>`)}</div>
   <div><div class="cap">Source error</div>${st("alert", "Comick didn’t respond", "It may be down or blocking requests. FlareSolverr can get past browser checks.", `<span class="btn">Try again</span><span class="link">Open in browser${ico("external")}</span>`, "err")}</div>
+  <div><div class="cap">Setup · Suwayomi preparing the profile</div><div class="st"><span class="spin"></span><h3 class="h3">Suwayomi is preparing this profile</h3><p>The local server is running, but its database is not ready yet. Wait a moment, then retry.</p><div class="acts"><span class="btn">Retry</span><span class="link">Server details</span></div></div></div>
+  <div><div class="cap">Setup · no usable sources (filters on)</div>${st("puzzle", "No usable sources are available yet", "Epigraph can see installed extensions, but no usable source is available for browsing or search.", `<span class="btn primary">Open extensions</span><span class="link">Retry</span>`).replace('<div class="acts">', `<div class="hint">${ico("filter")}Current content filters may be hiding every available source.</div><div class="acts">`)}</div>
+  <div><div class="cap">Setup · search not ready</div>${st("search", "Search is not ready yet", "Epigraph can see installed extensions, but no usable source is available for search.", `<span class="btn primary">Open extensions</span><span class="link">Retry</span>`)}</div>
   <div><div class="cap">Offline · a line above the page</div><div class="off"><span class="dot" style="background:var(--amber)"></span><span><b>You’re offline.</b> Your library and downloads still work.</span><span class="link">Retry</span></div></div>
   <div><div class="cap">Loading</div><div class="skg">${Array.from({ length: 4 }, () => `<div><div class="sk c"></div><div class="sk l1"></div><div class="sk l2"></div></div>`).join("")}</div></div>`);
 </script>

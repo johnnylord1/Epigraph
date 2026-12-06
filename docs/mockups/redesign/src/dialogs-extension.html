@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialogs · Extension settings</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.ext { display: flex; align-items: center; gap: 16px; }
+.ext img { width: 44px; height: 44px; border-radius: 11px; box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.08); }
+.ext .m { font-size: 13px; color: var(--ink-3); margin-top: 3px; display: flex; align-items: center; gap: 7px; }
+.ext .m svg { width: 13px; height: 13px; }
+.ext .m .acc { color: var(--accent); }
+.set { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; min-height: 56px; font-size: 14px; }
+.set .d { font-size: 13px; line-height: 18px; color: var(--ink-3); margin-top: 2px; }
+.set .select { height: 34px; font-size: 14px; }
+.set .l { font-weight: 500; }
+/* read-only: the values stay readable, the controls go quiet */
+.ro .set > div:last-child { opacity: 0.45; pointer-events: none; }
+.lbl { font-size: 13px; font-weight: 500; color: var(--ink-3); margin: 24px 0 4px; display: flex; align-items: baseline; gap: 8px; }
+.lbl span { margin-left: auto; font-weight: 400; }
+/* compatibility: four stages, the result word on the edge in its colour, no frames */
+.cmp > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 18px; align-items: center; min-height: 50px; font-size: 14px; }
+.cmp .d { font-size: 12.5px; color: var(--ink-3); margin-top: 1px; }
+.cmp .r { font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 7px; transition: color .2s; }
+.cmp .r .dot { width: 6px; height: 6px; }
+.r.pass { color: var(--mint); } .r.deg { color: var(--amber); } .r.fail { color: var(--rose); } .r.none, .r.wait { color: var(--ink-3); }
+.r.now { color: var(--ink-1); }
+.r .spin { width: 10px; height: 10px; border-radius: 50%; border-width: 1.5px; }
+.cmp .in { animation: cin .3s cubic-bezier(.2,.8,.2,1); }
+@keyframes cin { from { opacity: 0; transform: translateY(4px); } }
+.cmpnone { font-size: 13px; color: var(--ink-3); line-height: 19px; padding: 6px 0 2px; max-width: 44ch; }
+/* loading and failed preferences */
+.skr { display: grid; grid-template-columns: minmax(0, 1fr) 120px; column-gap: 24px; align-items: center; min-height: 56px; }
+.skr i { display: block; height: 10px; border-radius: 3px; }
+.skr i + i { width: 55%; margin-top: 7px; height: 8px; }
+.skr b { display: block; height: 30px; border-radius: 8px; }
+@keyframes shim { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+.sk { background: linear-gradient(90deg, var(--hover) 30%, oklch(0.95 0.012 300 / 0.09) 50%, var(--hover) 70%); background-size: 200% 100%; animation: shim 1.6s linear infinite; }
+.pmsg { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); min-height: 56px; }
+.pmsg .spin { width: 12px; height: 12px; border-radius: 50%; border-width: 1.5px; }
+.pmsg.bad { color: var(--rose); }
+.pmsg.bad svg { width: 16px; height: 16px; }
+.pmsg .link { margin-left: auto; }
+.pmsg + .why { font-size: 13px; color: var(--ink-3); line-height: 19px; max-width: 46ch; }
+@media (prefers-reduced-motion: reduce) { .sk, .cmp .in { animation: none; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Extension settings carries two things: the source's own preferences, and what Epigraph saw when it last ran
+// the source (Observed compatibility). Check compatibility / Check again runs the four stages in place.
+// READER_OPEN: "never" (nothing recorded yet), "checking" (starts the run on load).
+const set = (l, d, c) => `<div class="set"><div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div>${c}</div></div>`;
+const head = (img, name, meta) => `<div class="ext"><img src="https://picsum.photos/seed/${img}/64/64" alt=""><div><h2>${name}</h2><div class="m">${meta}</div></div></div>`;
+const R = { pass: "Passed", deg: "Degraded", fail: "Failed", none: "Not observed", wait: "", now: "Checking…" };
+const STG = [
+  ["Runtime readiness", "Suwayomi loaded the extension", "pass"],
+  ["Source registration", "MangaDex answered as a source", "pass"],
+  ["Live search", "“one piece” · 12 results in 4.2 s, slower than usual", "deg"],
+  ["HTTP and parser internals", "Only reported by local runtimes", "none"],
+];
+const res = (k, anim) => `<span class="r ${k}${anim ? " in" : ""}">${k === "now" ? `<span class="spin"></span>` : k === "wait" ? "" : `<span class="dot" style="background:currentColor"></span>`}${R[k]}</span>`;
+const cmpRows = (ks, anim = -1) => STG.map(([t, d], i) => `<div><div><div>${t}</div><div class="d">${ks[i] === "wait" || ks[i] === "now" ? "&nbsp;" : d}</div></div>${res(ks[i], i === anim)}</div>`).join("");
+const C = { st: window.READER_OPEN === "never" ? "never" : "done", ks: STG.map((s) => s[2]), when: "checked 2 days ago" };
+const cmpView = (anim) => C.st === "never"
+  ? `<div class="cmpnone">No compatibility check has run for this source yet. A check loads it, registers it and runs one live search.</div>`
+  : cmpRows(C.ks, anim);
+const meta = () => C.st === "checking" ? "Local runtime · checking" : C.st === "never" ? "Local runtime" : `Local runtime · ${C.when}`;
+const btn = () => C.st === "checking" ? `<span class="btn ghost" data-c="stop">Stop</span>` : `<span class="btn" data-c="run">${C.st === "never" ? "Check compatibility" : "Check again"}</span>`;
+const paint = (anim) => {
+  document.querySelector("[data-cmp]").innerHTML = cmpView(anim);
+  document.querySelector("[data-cmeta]").textContent = meta();
+  document.querySelector("[data-cbtn]").innerHTML = btn();
+};
+let tm = [];
+const run = () => {
+  tm.forEach(clearTimeout); tm = [];
+  C.st = "checking"; C.ks = STG.map(() => "wait"); C.ks[0] = "now"; paint();
+  STG.forEach(([, , k], i) => tm.push(setTimeout(() => {
+    C.ks[i] = k; if (i + 1 < STG.length) C.ks[i + 1] = "now";
+    if (i + 1 === STG.length) { C.st = "done"; C.when = "checked just now"; }
+    paint(i);
+  }, 900 * (i + 1))));
+};
+board(`
+  <div class="stack">
+  <div><div class="cap">Extension settings · M 520 · Suwayomi source with its compatibility</div>
+    <div class="layer dlg m">
+      ${head("mdex", "MangaDex", `<span class="dot" style="background:var(--mint)"></span>v1.4.112 · English, Portuguese · Suwayomi managed`)}
+      <div style="margin-top:12px">
+        ${set("Image quality", "Data saver uses compressed pages", sel("Original"))}
+        ${set("Content rating", "", sel("Safe, suggestive"))}
+        ${set("Show alternative titles", "", sw(true))}
+      </div>
+      <div class="lbl">Observed compatibility<span data-cmeta></span></div>
+      <div class="cmp" data-cmp></div>
+      <div class="foot"><span class="note">Changes apply on the next search</span><span data-cbtn></span></div>
+    </div></div>
+  </div>
+  <div class="stack">
+  <div><div class="cap">Novel source (LNReader plugin) · settings sync</div>
+    <div class="layer dlg m">
+      ${head("rroad", "Royal Road", `<span class="dot" style="background:var(--accent)"></span>v2.1.0 · English · Synced with your devices`)}
+      <div style="margin-top:12px">
+        ${set("Hide fanfiction", "", sw(false))}
+        ${set("Chapter order", "", sel("Oldest first"))}
+        ${set("Account", "Signed in as reader_42 · stays on this device", `<span class="link">Sign out</span>`)}
+      </div>
+      <div class="foot"><span class="note">Changes sync with your other devices, except logins and sessions, and apply the next time the source loads.</span></div>
+    </div></div>
+  <div><div class="cap">Read-only · a remote runtime owns these preferences</div>
+    <div class="layer dlg m ro">
+      ${head("asura", "Asura Scans", `${ico("lock")}v1.4.40 · English · Read-only`)}
+      <div style="margin-top:12px">
+        ${set("Preferred domain", "", sel("asuracomic.net"))}
+        ${set("Use high quality images", "", sw(true))}
+      </div>
+      <div class="foot"><span class="note">The remote Suwayomi server owns these. Change them there.</span></div>
+    </div></div>
+  </div>
+  <div class="stack">
+  <div><div class="cap">Preferences loading</div>
+    <div class="layer dlg m">
+      ${head("comick", "Comick", `<span class="dot" style="background:var(--mint)"></span>v1.4.88 · All languages`)}
+      <div style="margin-top:12px">
+        <div class="pmsg"><span class="spin"></span>Loading official source preferences…</div>
+        ${Array.from({ length: 3 }, () => `<div class="skr"><div><i class="sk" style="width:70%"></i><i class="sk"></i></div><b class="sk"></b></div>`).join("")}
+      </div>
+    </div></div>
+  <div><div class="cap">Preferences failed</div>
+    <div class="layer dlg m">
+      ${head("comick", "Comick", `<span class="dot" style="background:var(--rose)"></span>v1.4.88 · All languages`)}
+      <div style="margin-top:12px">
+        <div class="pmsg bad">${ico("alert")}Preferences could not be loaded.<span class="link">Try again</span></div>
+        <div class="why">The source didn't answer in time. Searching still works with its defaults.</div>
+      </div>
+    </div></div>
+  </div>
+`);
+paint();
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-c]"); if (!c) return;
+  if (c.dataset.c === "run") run();
+  else { tm.forEach(clearTimeout); tm = []; C.st = "done"; C.ks = C.ks.map((k) => k === "now" || k === "wait" ? "none" : k); C.when = "stopped"; paint(); }
+});
+if (window.READER_OPEN === "checking") run();
+</script>
+</body>
+</html>

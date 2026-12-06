@@ -9,6 +9,8 @@ const I = {
   back: '<path d="M14.5 6l-6 6 6 6"/>', fwd: '<path d="M9.5 6l6 6-6 6"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6M4.5 17h15M10 20.5h4"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
+  // the refresh action (two arrows chasing round), apart from the Updates recent's single arrow
+  recheck: '<path d="M4.5 11a7.5 7.5 0 0 1 13-4.2L19.5 9M19.5 4.5V9H15M19.5 13a7.5 7.5 0 0 1-13 4.2L4.5 15M4.5 19.5V15H9"/>',
   play: '<path d="M7.5 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.4 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.2"/>',
   book: '<path d="M4 5.5c3-1 5.5-.8 8 1 2.5-1.8 5-2 8-1v13c-3-1-5.5-.8-8 1-2.5-1.8-5-2-8-1z M12 6.5v13"/>',
@@ -464,7 +466,8 @@ function checkUpdates() {
   UPD.s = "busy"; paintUpd(); document.dispatchEvent(new CustomEvent("setting"));
   setTimeout(() => { UPD.s = "idle"; UPD.at = "just now"; paintUpd(); document.dispatchEvent(new CustomEvent("setting")); }, 1600);
 }
-const updLine = () => UPD.s === "busy" ? `<span class="spin"></span>Checking for updates…` : `<span class="dot" style="background:var(--mint)"></span>Up to date${UPD.at === "just now" ? " · checked just now" : ""}`;
+// UPD.line: a page that knows more (About, mid-update) writes the line itself
+const updLine = () => UPD.line ? UPD.line : UPD.s === "busy" ? `<span class="spin"></span>Checking for updates…` : `<span class="dot" style="background:var(--mint)"></span>Up to date${UPD.at === "just now" ? " · checked just now" : ""}`;
 const paintUpd = () => document.querySelectorAll("[data-upd]").forEach((e) => { e.innerHTML = updLine(); e.classList.toggle("busy", UPD.s === "busy"); });
 
 const rowOf = (el) => el.closest(".set, .li, .dev");
@@ -1758,6 +1761,90 @@ function wireView(open) {
   addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { st.open = false; apply(); } });
   document.addEventListener("pointerdown", (e) => { if (st.open && !vw.contains(e.target)) { st.open = false; apply(); } });
   apply();
+}
+
+// ---------- library refresh ----------
+// Checking for new chapters by hand. The refresh button at the left of the library toolbar (or Ctrl R) opens Refresh
+// library: which kinds to check and what each covers. Refresh closes it and the button turns into the run itself,
+// "Checking 96 of 142" with a stop ×, while the sidebar's Updates recent carries a hairline. At the end the line says
+// what arrived ("12 new chapters", or "3 couldn't be checked" that opens Activity) and settles back to the icon.
+// "Don't ask again" makes the button and Ctrl R start right away.
+const rkind = (on, t, n, up, skip) => `<div class="rk" data-n="${n}" data-k="${t}"><i class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</i>${t}<span class="n">${n} works</span></div>
+  <div class="cats"><div><b>Updated</b><span>${up.join(" · ")}</span></div><div><b>Skipped</b><span class="sk">${skip.join(" · ")}</span></div></div>`;
+const dlgRefresh = (cls = "") => `<div class="layer dlg s refresh ${cls}" data-rdlg role="dialog" aria-label="Refresh library">
+    <h2>Refresh library</h2>
+    <p class="lede">Look for new chapters · <span data-total>108 works</span></p>
+    <div style="margin-top:16px">
+      ${rkind(1, "Comics", 108, ["Reading", "Plan to read", "Weekly", "On hold", "Rereads"], ["Completed"])}
+      ${rkind(0, "Books", 31, ["Reading", "Next up", "Web novels"], ["Finished"])}
+    </div>
+    <p class="rule">Ongoing works only. Categories and rules are set in <span class="link">Settings · Library</span>.</p>
+    <div class="noask" data-noask><i class="chk"></i>Don't ask again</div>
+    <p class="noask-note">From now on, Refresh and Ctrl R update <span data-which>Comics</span> right away. Ask again from Settings · Library.</p>
+    <div class="foot"><span class="btn ghost" data-rcancel>Cancel<span class="k">Esc</span></span><span class="btn primary" data-rgo>Refresh<span class="k">Enter</span></span></div>
+  </div>`;
+// the dialog's checks, wherever it is shown
+document.addEventListener("click", (e) => {
+  const d = e.target.closest("[data-rdlg]"); if (!d) return;
+  const box = (el, on) => { const c = el.querySelector(".chk"); c.classList.toggle("on", on); c.innerHTML = on ? ico("check") : ""; };
+  const k = e.target.closest(".rk");
+  if (k) {
+    box(k, !k.querySelector(".chk.on"));
+    const on = [...d.querySelectorAll(".rk")].filter((c) => c.querySelector(".chk.on")), n = on.reduce((s, c) => s + +c.dataset.n, 0);
+    d.querySelector("[data-total]").textContent = n ? `${n} works` : "nothing chosen";
+    d.querySelector("[data-which]").textContent = on.map((c) => c.dataset.k).join(" and ") || "nothing";
+    d.querySelector("[data-rgo]").classList.toggle("off", !n);
+  }
+  const na = e.target.closest("[data-noask]");
+  if (na) { const on = !d.classList.contains("quiet"); d.classList.toggle("quiet", on); box(na, on); }
+});
+// idle it reads as icon and name, the same shape as the running "Checking 96 of 142" and the result that replace it
+const refreshBtn = () => `<span class="rw"><span class="rbtn" data-rbtn title="Check for new chapters (Ctrl R)">${ico("recheck")}<span>Refresh library</span></span></span>`;
+// open: "dialog" shows Refresh library; "run" starts mid-run (at 96 of 142)
+function wireRefresh(open) {
+  const rw = document.querySelector(".rw"), app = document.querySelector(".app"), upd = document.querySelector('.views [data-f="Updates"]');
+  const st = { run: null, w: 0 };
+  const close = () => app.querySelectorAll(".rscrim, [data-rdlg]").forEach((x) => x.remove());
+  const show = () => { app.insertAdjacentHTML("beforeend", `<div class="scrim rscrim"></div>${dlgRefresh("mid")}`); };
+  const bar = (p) => { if (!upd) return; let h = upd.querySelector(".hl"); upd.classList.toggle("busy", p != null); if (p == null) { h?.remove(); return; }
+    if (!h) { upd.insertAdjacentHTML("beforeend", `<span class="hl"><i></i></span>`); h = upd.querySelector(".hl"); } h.firstChild.style.width = p + "%"; };
+  // swap(html): the old state lifts out, the new one rises in, and the slot's width eases between them
+  const swap = (html) => {
+    const old = [...rw.children].filter((x) => !x.classList.contains("out")), w0 = rw.offsetWidth;
+    old.forEach((x) => { x.classList.remove("in"); x.classList.add("out"); setTimeout(() => x.remove(), 200); });
+    rw.insertAdjacentHTML("beforeend", html); const nu = rw.lastElementChild; nu.classList.add("in");
+    const w1 = nu.offsetWidth; rw.style.width = w0 + "px"; rw.offsetWidth; rw.style.width = w1 + "px";
+    clearTimeout(st.w); st.w = setTimeout(() => { rw.style.width = ""; }, 280);
+  };
+  const idle = () => { swap(`<span class="rbtn" data-rbtn title="Check for new chapters (Ctrl R)">${ico("recheck")}<span>Refresh library</span></span>`); bar(null); };
+  const run = (from = 0, total = 142) => {
+    clearInterval(st.run); let i = from;
+    // the count ticks in place; only the first paint swaps the slot over
+    const paint = () => { const b = rw.querySelector(".rrun:not(.out) b"); if (b) b.textContent = i;
+      else swap(`<span class="rrun" title="Checking for new chapters">${ico("recheck")}<span>Checking <b>${i}</b> of ${total}</span><i class="x" data-rstop title="Stop">${ico("x")}</i></span>`);
+      bar(Math.round(i / total * 100)); };
+    paint();
+    st.run = setInterval(() => { i = Math.min(total, i + 1 + (i % 3 === 0)); if (i < total) { paint(); return; }
+      clearInterval(st.run); bar(null);
+      // what arrived: new chapters in accent, the works that could not be checked as a link to Activity
+      swap(`<span class="rdone"><span class="nw">12 new chapters</span><span class="sep">·</span><span class="link">3 couldn't be checked</span></span>`);
+      if (upd) { const n = upd.querySelector(".n"); if (n) n.textContent = "9"; }
+      setTimeout(idle, 6000); }, 260);
+  };
+  rw.addEventListener("click", (e) => {
+    if (e.target.closest("[data-rstop]")) { clearInterval(st.run); swap(`<span class="rdone"><span>Stopped</span></span>`); bar(null); setTimeout(idle, 2400); return; }
+    if (e.target.closest("[data-rbtn]")) show();
+  });
+  app.addEventListener("click", (e) => {
+    if (e.target.closest("[data-rcancel]") || e.target.classList.contains("rscrim")) close();
+    else if (e.target.closest("[data-rgo]:not(.off)")) { close(); run(); }
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && app.querySelector("[data-rdlg]")) close();
+    else if (e.key === "Enter" && app.querySelector("[data-rdlg]")) { close(); run(); }
+    else if (e.key.toLowerCase() === "r" && e.ctrlKey) { e.preventDefault(); if (!app.querySelector("[data-rdlg]") && !rw.querySelector(".rrun")) show(); }
+  });
+  if (open === "dialog") show(); else if (open === "run") run(96);
 }
 
 // ---------- theme preview ----------
