@@ -14,20 +14,27 @@
 .dev .st { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .dev .acts > .link { color: var(--ink-2); margin-left: 8px; } .dev .acts > .link:hover { color: var(--ink-1); }
 .dev .ib { color: var(--ink-3); cursor: pointer; } .dev .ib:hover, .dev .ib.open { background: var(--hover); color: var(--ink-1); }
-.dev.paused .n { color: var(--ink-2); }
+.dev.paused .n, .dev.inactive .n { color: var(--ink-2); }
+.dev.inactive > svg { color: var(--ink-3); }
+.dev .acts > .link.acc { color: var(--accent); } .dev .acts > .link.acc:hover { color: var(--ink-1); }
+.miss .n { font: 500 15px/20px var(--display); }
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 /*KIT*/
+const O = window.READER_OPEN;
 const dev = (icon, n, m, st) => `<div class="dev">${ico(icon)}<div><div class="n">${n}</div><div class="m">${m}</div></div><div class="acts">${st ? devActs(st) : ""}</div></div>`;
 spage("Sync", "Secure sync between this desktop and your other devices.", `
 ${sgrp("Devices", `
   ${dev("drive", "This desktop", "Windows 11")}
   ${dev("phone", "Pixel 8", "Android 15", `${dotc("mint")}Synced just now`)}
   ${dev("drive", "Work laptop", "Windows 11", `${dotc("amber")}Last seen 3 days ago`)}
+  ${O === "inactive" ? `<div class="dev inactive">${ico("phone")}<div><div class="n">Galaxy Tab S7</div><div class="m">Android 13 · unused for 41 days, stopped syncing</div></div><div class="acts"><span class="st">${dotc("rose")}Inactive</span><span class="link acc">Pair again</span>${DEVMORE}</div></div>` : ""}
   <div class="dev add">${ico("plus")}<span class="link">Pair a device</span></div>`)}
+${O === "missing" ? sgrp("Works this computer could not find", [["The Lantern Keeper", "MangaDex", 3], ["Coral Throne", "Asura Scans", 1]].map(([n, src, k]) =>
+  `<div class="dev miss">${ico("book")}<div><div class="n">${n}</div><div class="m">${src} isn't installed here · ${k} ${k === 1 ? "change" : "changes"} waiting</div></div><div class="acts"><span class="link acc">Install ${src}</span><span class="link">Find in another source</span></div></div>`).join("")) : ""}
 ${sgrp("What syncs", `
   ${srow("Library and reading progress", "", sw(1))}
   ${srow("Categories", "", sw(1))}
@@ -36,8 +43,8 @@ ${sgrp("What syncs", `
   ${srow("Settings", "", sw(0))}`)}
 ${sgrp("Diagnostics", `
   ${srow("Replication check", "Today at 09:12 · no conflicts", `<span class="link">Open</span>`)}`)}`);
-const O = window.READER_OPEN, app = document.querySelector(".app");
-if (["pair", "approve", "again", "tries", "join", "jpin", "jwait"].includes(O)) pairDlg(app, O);
+const app = document.querySelector(".app");
+if (["pair", "approve", "again", "tries", "join", "jpin", "jwait", "jfail", "gone"].includes(O)) pairDlg(app, O);
 if (O === "device") devDlg(app, [...app.querySelectorAll(".dev")].find((r) => lbl(r) === "Pixel 8"));
 </script>
 </body>

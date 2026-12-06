@@ -1664,8 +1664,8 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 @keyframes pin-shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
 .pairdlg .pn.err { color: var(--rose); }
 .pairdlg .slots + .pn { margin-top: 14px; }
-.pairdlg[data-v="jpin"] .foot { justify-content: center; gap: 10px; }
-.pairdlg[data-v="jpin"] .foot .btn { margin: 0; min-width: 112px; justify-content: center; }
+.pairdlg[data-v="jpin"] .foot, .pairdlg[data-v="jfail"] .foot { justify-content: center; gap: 10px; }
+.pairdlg[data-v="jpin"] .foot .btn, .pairdlg[data-v="jfail"] .foot .btn { margin: 0; min-width: 112px; justify-content: center; }
 .pairdlg .foot .btn.off { opacity: 0.4; }
 /* Sync page: "Pair a device" closes the device list as one more quiet line */
 .dev.add { min-height: 48px; cursor: pointer; color: var(--accent); }
@@ -2425,7 +2425,7 @@ function wireSettings() {
     const sw8 = t.closest(".accents i"); if (sw8) { app.querySelectorAll(".accents i").forEach((x) => x.classList.toggle("on", x === sw8)); const h = sw8.style.getPropertyValue("--h"); app.style.setProperty("--accent", `oklch(0.80 0.105 ${h})`); app.style.setProperty("--accent-soft", `oklch(0.80 0.105 ${h} / 0.14)`); app.style.setProperty("--accent-deep", `oklch(0.62 0.13 ${h})`); changed(); return; }
     if (t.closest("[data-x]")) { const li = rowOf(t); li.classList.add("bye"); setTimeout(() => { li.remove(); changed(); }, 220); return; }
     if (t.closest("[data-dev]")) { const row = rowOf(t), b = t.closest("[data-dev]");
-      openMenu(b, [row.classList.contains("paused") ? "Resume sync" : "Pause sync", "Forget device"], "", (v) => sAct(b, row, v, app), ["Forget device"]); return; }
+      openMenu(b, row.classList.contains("inactive") ? ["Forget device"] : [row.classList.contains("paused") ? "Resume sync" : "Pause sync", "Forget device"], "", (v) => sAct(b, row, v, app), ["Forget device"]); return; }
     if (t.closest("[data-more]")) { const li = rowOf(t), b = t.closest("[data-more]"); openMenu(b, ["Rename", "Set as default", "Delete"], "", (v) => {
       if (v === "Rename") li.querySelector(".link")?.click();
       if (v === "Set as default") { li.closest(".grp").querySelectorAll(".m.acc").forEach((m) => m.remove()); li.querySelector(".n + .m").insertAdjacentHTML("afterend", `<span class="m acc">Default</span>`); }
@@ -2480,6 +2480,13 @@ function sAct(b, row, l, app, resetKeys) {
   if (l === "Resume sync") { row.classList.remove("paused"); (row.querySelector(".st") || row.querySelector(".m")).innerHTML = `<span class="dot" style="background:var(--mint)"></span>Synced just now`; changed(row); return; }
   if (l === "Forget device") return ask(row, `Forget ${lbl(row)}? It will have to pair again`, "Forget", () => { row.classList.add("bye"); setTimeout(() => { row.remove(); changed(); }, 220); });
   if (l === "Pair a device") return pairDlg(app);
+  if (l === "Pair again" && row?.classList.contains("inactive")) return pairDlg(app, undefined, row);
+  // a work that came from another device but whose source this computer doesn't have
+  if (l.startsWith("Install ") && row?.classList.contains("miss")) return sBusy(b, "Installing…", 1100, () => {
+    const m = row.querySelector(".m"), n = m.textContent.match(/(\d+) change/)?.[1] || "1";
+    row.querySelector(".acts").innerHTML = ""; m.innerHTML = `${dotc("mint")}${n} ${n === "1" ? "change" : "changes"} applied`;
+    setTimeout(() => { row.classList.add("bye"); setTimeout(() => { const g = row.closest(".grp"); row.remove(); if (!g.querySelector(".miss")) g.remove(); changed(); }, 220); }, 1400); });
+  if (l === "Find in another source") { goTo("migrate"); return; }
   if (l === "Details" && row?.classList.contains("dev")) return devDlg(app, row);
 }
 const svcCount = (grp) => { const m = grp.querySelector(".h3 .meta"); if (m) m.textContent = `${grp.querySelectorAll(".li.svc .m .dot").length} of 5`; };
@@ -2503,8 +2510,10 @@ const dotc = (c) => `<span class="dot" style="background:var(--${c})"></span>`;
 // phone that looks reinstalled (offers to forget its older pairing), "tries" on the QR after too many wrong PINs.
 // The same dialog joins another computer: "Join it" lists the computers on this network, one is chosen and its PIN
 // typed, then this desktop waits with the request's code until the other computer approves ("join", "jpin", "jwait").
+// "jfail" is the other computer never approving; "gone" is a phone that cancels while its approval is open.
+// redo: an inactive device's row; Pair again reuses it instead of adding a new one.
 const NEAR = [["Studio PC", "Windows 11 · 192.168.0.40"], ["Lia's MacBook", "macOS 15 · 192.168.0.52"]];
-function pairDlg(app, mode) {
+function pairDlg(app, mode, redo) {
   if (app.querySelector(".pairdlg")) return;
   const code = () => String(100000 + Math.floor(Math.random() * 900000)).replace(/(\d{3})(\d{3})/, "$1 $2");
   const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -2518,12 +2527,15 @@ function pairDlg(app, mode) {
     <div class="jl">Another computer is showing a code? <span class="link acc" data-join>Join it</span></div>
     <div class="foot"><span class="pm">${note || '<span class="spin"></span>Waiting for your phone…'}</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div>`;
     clearTimeout(win); if (!mode) win = setTimeout(approve, 6000); };
-  const approve = () => { d.dataset.v = "ok"; who = again ? "Pixel 8" : "Pixel 7a";
+  const plat = () => redo ? redo.querySelector(".m").textContent.split(" · ")[0] : again ? "Android 15" : "Android 14";
+  const approve = () => { d.dataset.v = "ok"; who = redo ? lbl(redo) : again ? "Pixel 8" : "Pixel 7a";
     d.innerHTML = `<h2>${who} wants to pair</h2>
     <p class="lede">Pair only if your phone shows this same code.</p>
-    <div class="vc">${sas.replace(" ", "<i></i>")}</div><div class="pn">${again ? "Android 15" : "Android 14"} · on your local network</div>
+    <div class="vc">${sas.replace(" ", "<i></i>")}</div><div class="pn">${plat()} · on your local network</div>
     ${again ? `<div class="re" role="switch" aria-checked="false" tabindex="0">Reinstalled? Also forget the older Pixel 8${sw(0)}</div>` : ""}
-    <div class="foot"><span class="btn ghost" data-deny>Deny</span><span class="btn primary" data-ok>Pair</span></div>`; };
+    <div class="foot"><span class="btn ghost" data-deny>Deny</span><span class="btn primary" data-ok>Pair</span></div>`;
+    // the phone gave up (backed out, locked, lost the network): the request is gone, so is its code
+    if (mode === "gone") win = setTimeout(() => { renew(); sas = code(); mode = "pair"; scan(`${who} cancelled · nothing was shared`); }, 2500); };
   // joining: the computers Epigraph finds on this network, then the PIN that computer shows, then the wait
   let host = NEAR[0], jcode = "736 052";
   const join = () => { clearTimeout(win); d.dataset.v = "join"; d.innerHTML = `<h2>Join another computer</h2>
@@ -2542,12 +2554,18 @@ function pairDlg(app, mode) {
     inp.oninput = () => { d.querySelector(".slots").classList.remove("bad"); paint(); };
     inp.onkeydown = (e) => { if (e.key === "Enter") d.querySelector("[data-go-pin]").click(); };
     paint(); setTimeout(() => inp.focus(), 30); };
-  const jwait = (via) => { d.dataset.v = "jwait"; d.innerHTML = `<h2>Waiting for ${host[0]}</h2>
+  const jwait = (via, fail) => { d.dataset.v = "jwait"; d.innerHTML = `<h2>Waiting for ${host[0]}</h2>
     <p class="lede">Approve on ${host[0]} only if it shows this code.</p>
     <div class="vc">${jcode.replace(" ", "<i></i>")}</div><div class="pn">${host[1].split(" · ")[0]} · ${via || "on your local network"}</div>
     <div class="foot"><span class="pm"><span class="spin"></span>Waiting for approval…</span><span class="btn ghost" data-close>Cancel<span class="k">Esc</span></span></div>`;
-    clearTimeout(win); if (mode !== "jwait") win = setTimeout(() => { d.querySelector(".foot").innerHTML = `<span class="pm">${dotc("mint")}Paired with ${host[0]}</span>`;
+    clearTimeout(win); if (fail) { win = setTimeout(jfail, 3500); return; }
+    if (mode !== "jwait") win = setTimeout(() => { d.querySelector(".foot").innerHTML = `<span class="pm">${dotc("mint")}Paired with ${host[0]}</span>`;
       setTimeout(() => { close(); app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("drive")}<div><div class="n">${host[0]}</div><div class="m">${host[1].split(" · ")[0]}</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); }, 5000); };
+  // the other computer never approved: it denied, timed out or left its pairing screen. Nothing was shared either way.
+  const jfail = () => { clearTimeout(win); d.dataset.v = "jfail"; d.innerHTML = `<h2>Couldn't join ${host[0]}</h2>
+    <p class="lede">${host[0]} didn't approve. It may have denied the request or left its pairing screen.</p>
+    <div class="pn">Nothing was shared.</div>
+    <div class="foot"><span class="btn ghost" data-join>Back</span><span class="btn primary" data-again>Try again</span></div>`; };
   const tick = setInterval(() => { if (d.dataset.v !== "scan") return; left--;
     if (left < 0) { renew(); d.querySelector(".pqr").outerHTML = qr(seed); d.querySelector(".pc").textContent = pin; }
     d.querySelector("[data-cd]").textContent = fmt(left); }, 1000);
@@ -2564,7 +2582,9 @@ function pairDlg(app, mode) {
     if (t.closest("[data-go-pin]")) { const v = d.querySelector(".slots input").value; if (v.length < 6) return d.querySelector(".slots input").focus();
       const b = t.closest(".btn"); b.innerHTML = `<span class="spin"></span>Checking…`;
       // the mockup takes any PIN but 000000; a wrong one costs the other computer one of its tries
-      return setTimeout(() => (v === "000000" ? jpin("", true) : (jcode = code(), jwait())), 700); }
+      // and 999999 reaches a computer that never approves
+      return setTimeout(() => (v === "000000" ? jpin("", true) : (jcode = code(), jwait("", v === "999999"))), 700); }
+    if (t.closest("[data-again]")) return jpin();
     if (t.closest("[data-file]") || t.closest("[data-paste]")) { const paste = !!t.closest("[data-paste]"), go = () => { host = NEAR[0]; jcode = code(); jwait(paste ? "from a pairing package" : "from a QR image"); };
       if (paste) return go();
       const f = document.createElement("input"); f.type = "file"; f.accept = "image/*"; f.onchange = () => f.files[0] && go(); f.click(); return; }
@@ -2573,12 +2593,14 @@ function pairDlg(app, mode) {
     if (e.target.closest("[data-deny]")) { renew(); sas = code(); again = false; mode = mode && "pair"; return scan("Denied · nothing was shared"); }
     if (e.target.closest("[data-ok]")) { const drop = d.querySelector(".re .sw.on"); d.querySelector(".foot").innerHTML = `<span class="pm">${dotc("mint")}${who} paired</span>`;
       setTimeout(() => { close();
+        if (redo) { redo.classList.remove("inactive"); redo.querySelector(".acts").innerHTML = devActs(dotc("mint") + "Paired again just now"); redo.querySelector(".m").textContent = plat(); changed(redo); return; }
         if (drop) { const old = [...app.querySelectorAll(".dev")].find((r) => lbl(r) === who && !r.classList.contains("new")); old?.classList.add("bye"); setTimeout(() => old?.remove(), 220); }
-        app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">${who}</div><div class="m">${again ? "Android 15" : "Android 14"}</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); } };
-  if (mode === "approve" || again) approve();
+        app.querySelector(".dev.add")?.insertAdjacentHTML("beforebegin", `<div class="dev new">${ico("phone")}<div><div class="n">${who}</div><div class="m">${plat()}</div></div><div class="acts">${devActs(dotc("mint") + "Paired just now")}</div></div>`); changed(); }, 900); } };
+  if (mode === "approve" || mode === "gone" || again || redo) approve();
   else if (mode === "join") join();
   else if (mode === "jpin") jpin("5207");
   else if (mode === "jwait") jwait();
+  else if (mode === "jfail") jfail();
   else scan(mode === "tries" ? `${dotc("amber")}Too many wrong PINs · this is a new one` : "");
 }
 // Sync details, one vocabulary in two sizes: the sidebar's compact window (Home) and the full window behind a
