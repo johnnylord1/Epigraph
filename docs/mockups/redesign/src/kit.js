@@ -197,6 +197,7 @@ function frame(o) {
   const fit = () => app.classList.toggle("rail", !o.full && (!!o.rail || win.clientWidth < 1180));
   new ResizeObserver(fit).observe(win); fit();
   if (o.active === "settings") wireSettings();
+  themePreview();
 }
 
 // browseHead(tab, kind, right, q): Browse's header. The Comics / Books switch is the title; the two tabs follow.
@@ -1579,4 +1580,28 @@ function wireView(open) {
   addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { st.open = false; apply(); } });
   document.addEventListener("pointerdown", (e) => { if (st.open && !vw.contains(e.target)) { st.open = false; apply(); } });
   apply();
+}
+
+// ---------- theme preview ----------
+// Appearance's Preview button opens the real app in another theme without switching to it (READER_OPEN "theme:<name>").
+// A title bar notice names the theme, steps to the previous or next one, keeps it (Enter) or goes back (Esc).
+// [hue, chroma, accent] for the dark themes; the canvas, ink, layers and accent follow from them.
+const PREVIEW_THEMES = {
+  Midnight: [265, 0.03, "oklch(0.74 0.09 268)"], Forest: [155, 0.022, "oklch(0.78 0.09 150)"], Ocean: [225, 0.03, "oklch(0.78 0.09 210)"],
+  Rosewood: [10, 0.022, "oklch(0.76 0.1 10)"], Dusk: [310, 0.035, "oklch(0.80 0.09 50)"], Warm: [65, 0.015, "oklch(0.76 0.1 78)"],
+};
+function themePreview() {
+  const m = /^theme:(.+)$/.exec(window.READER_OPEN || ""); if (!m || !PREVIEW_THEMES[m[1]]) return;
+  const [h, c, a] = PREVIEW_THEMES[m[1]], c2 = +(c * 1.2).toFixed(3), r = document.documentElement.style;
+  Object.entries({
+    "--base": `oklch(0.15 ${c} ${h})`, "--canvas": `oklch(0.19 ${c} ${h})`, "--lift": `oklch(0.24 ${c2} ${h})`, "--overlay": `oklch(0.23 ${c2} ${h})`,
+    "--ink-1": `oklch(0.95 0.012 ${h})`, "--ink-2": `oklch(0.95 0.012 ${h} / 0.68)`, "--ink-3": `oklch(0.95 0.012 ${h} / 0.5)`,
+    "--hover": `oklch(0.95 0.012 ${h} / 0.055)`, "--pressed": `oklch(0.95 0.012 ${h} / 0.09)`, "--line": `oklch(0.95 0.012 ${h} / 0.07)`,
+    "--accent": a, "--accent-deep": a, "--accent-soft": `color-mix(in oklch, ${a} 14%, transparent)`, "--on-accent": `oklch(0.2 0.05 ${h})`,
+    "--win-fill": `linear-gradient(180deg, oklch(0.225 ${c2} ${h}), oklch(0.205 ${c} ${h}))`, "--win-frost": `oklch(0.19 ${c} ${h} / 0.92)`,
+    "--win-hair": `linear-gradient(90deg, transparent 8%, color-mix(in oklch, ${a} 50%, transparent) 50%, transparent 92%) top / 100% 1px no-repeat`,
+  }).forEach(([k, v]) => r.setProperty(k, v));
+  const tb = document.querySelector(".tb"); tb.querySelector(".notice")?.remove();
+  tb.insertAdjacentHTML("beforeend", `<div class="notice info tpv">${ico("eye")}<span>Previewing <b>${m[1]}</b></span><span class="stp"><i title="Previous theme">${ico("back")}</i><i title="Next theme">${ico("chev")}</i></span><span class="act">Use theme<kbd>Enter</kbd></span><span class="act q" data-back>Back<kbd>Esc</kbd></span></div>`);
+  tb.querySelector("[data-back]").addEventListener("click", () => goTo("settings-appearance"));
 }

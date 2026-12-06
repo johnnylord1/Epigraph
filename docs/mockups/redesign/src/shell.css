@@ -140,6 +140,10 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .notice .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; } .notice .cd i { display: block; height: 100%; background: var(--accent); opacity: 0.7; }
 .notice.bad > svg { color: var(--rose); }
 .notice.info > svg { color: var(--accent); }
+/* theme preview notice: the theme name, previous / next, Use theme, Back */
+.notice b { font-weight: 600; }
+.notice .stp { display: flex; gap: 2px; } .notice .stp i { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-2); } .notice .stp svg { width: 14px; height: 14px; }
+.notice .act.q { color: var(--ink-2); }
 .upd { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; margin-right: 4px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--accent); white-space: nowrap; cursor: pointer; }
 .upd svg { width: 14px; height: 14px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex: none; }

@@ -18,9 +18,20 @@
 .set .d { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; }
 .set .c { display: flex; align-items: center; gap: 10px; }
 
-.themes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
-@container canvas (width < 900px) { .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.th .pv { aspect-ratio: 16 / 10; border-radius: 9px; position: relative; overflow: hidden; background: var(--b); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.06); }
+/* one row of themes: the app's eight and System, then the ones you saved, then New theme */
+.head .imp { margin-left: auto; display: flex; align-items: center; gap: 7px; font-weight: 500; color: var(--ink-2); }
+.head .imp svg { width: 15px; height: 15px; color: var(--ink-3); }
+/* one row that scrolls sideways (wheel, drag or the arrows in the header), fading out at the edge that has more */
+.head .pg { display: flex; gap: 4px; margin-left: 14px; }
+.head .pg .ib { width: 30px; height: 30px; border-radius: 50%; background: var(--hover); color: var(--ink-1); }
+.head .pg .ib.dim { color: var(--ink-3); background: none; }
+.head .pg svg { width: 15px; height: 15px; }
+.themes { display: flex; gap: 16px; margin: 22px calc(-1 * clamp(28px, 3.4cqw, 56px)) 0; padding: 0 clamp(28px, 3.4cqw, 56px) 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; scroll-padding: 0 clamp(28px, 3.4cqw, 56px); scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(90deg, var(--fl, #000) 0, #000 56px, #000 calc(100% - 96px), transparent); mask-image: linear-gradient(90deg, var(--fl, #000) 0, #000 56px, #000 calc(100% - 96px), transparent); }
+.themes::-webkit-scrollbar { display: none; }
+.themes.scrolled { --fl: transparent; }
+.th { position: relative; flex: 0 0 196px; min-width: 0; scroll-snap-align: start; }
+.th .pv { aspect-ratio: 16 / 9; border-radius: 9px; position: relative; overflow: hidden; background: var(--b); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.06); }
 .th .pv .sb { position: absolute; inset: 0 auto 0 0; width: 28%; background: var(--s); }
 .th .pv .ln { position: absolute; left: 36%; height: 5px; border-radius: 3px; background: var(--i); opacity: 0.5; }
 .th .pv .ac { position: absolute; left: 36%; bottom: 14%; width: 34%; height: 12%; border-radius: 4px; background: var(--a); }
@@ -28,7 +39,21 @@
 .th.on .n { color: var(--accent); }
 .th:not(.on) .pv { opacity: 0.82; transition: opacity 0.2s; }
 .th:hover .pv { opacity: 1; }
-.th .n { margin-top: 8px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.th .n { margin-top: 8px; font-weight: 500; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.th .pv.hc .ln, .th .pv.hc .dt { opacity: 0.9; }
+/* a saved theme says so under its name; its ⋮ shows on hover, top right of the preview */
+.th .mo { position: absolute; top: 6px; right: 6px; z-index: 1; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: oklch(0.96 0.01 290); background: oklch(0.16 0.015 287 / 0.72); opacity: 0; }
+.th .mo svg { width: 16px; height: 16px; }
+.th.hv .mo { opacity: 1; }
+/* Preview opens the real app in this theme without switching to it */
+.th .pvb { position: absolute; left: 50%; top: calc(196px * 9 / 32); transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 7px; font-size: 12px; font-weight: 500; color: oklch(0.97 0.01 290); background: oklch(0.16 0.015 287 / 0.78); backdrop-filter: blur(8px); opacity: 0; }
+.th .pvb svg { width: 14px; height: 14px; }
+.th.hv .pvb { opacity: 1; }
+.th.hv .pv { opacity: 1; }
+.rmenu.thm { width: 210px; }
+/* New theme: no frame, only the plus on the hover tint, like an empty slot */
+.th.new .pv { background: var(--hover); box-shadow: none; display: grid; place-items: center; color: var(--ink-2); opacity: 1; }
+.th.new .pv svg { width: 22px; height: 22px; }
 .th .n svg { width: 14px; height: 14px; color: var(--accent); }
 .th .d { font-size: 12px; color: var(--ink-3); }
 .accents { display: flex; gap: 12px; align-items: center; }
@@ -44,23 +69,43 @@
 <div id="root"></div>
 <script>
 /*KIT*/
+// the built-in themes: the app's eight (src/lib/theme/contract.ts) and seven new ones (2026-12-06), then System,
+// then this computer's saved themes. [name, line, window, sidebar, ink, accent, current, saved, hovered, edges]
+const MENU = window.READER_OPEN === "menu";
 const TH = [
   ["Nocturne", "Violet graphite", "oklch(0.185 0.016 287)", "oklch(0.145 0.016 287)", "oklch(0.95 0.012 300)", "oklch(0.80 0.105 293)", 1],
-  ["Ink", "Neutral black", "oklch(0.17 0 0)", "oklch(0.13 0 0)", "oklch(0.95 0 0)", "oklch(0.85 0.02 250)"],
-  ["Ember", "Warm dark", "oklch(0.19 0.015 50)", "oklch(0.15 0.015 50)", "oklch(0.94 0.02 70)", "oklch(0.78 0.11 55)"],
-  ["Paper", "Warm light", "oklch(0.97 0.01 85)", "oklch(0.93 0.015 85)", "oklch(0.25 0.02 60)", "oklch(0.55 0.12 45)"],
-  ["Frost", "Cool light", "oklch(0.98 0.005 260)", "oklch(0.94 0.01 260)", "oklch(0.25 0.02 260)", "oklch(0.55 0.14 265)"],
+  ["Dark", "Neutral graphite", "oklch(0.175 0.003 285)", "oklch(0.135 0.003 285)", "oklch(0.94 0.004 300)", "oklch(0.74 0.08 293)"],
+  ["AMOLED", "True black", "oklch(0 0 0)", "oklch(0 0 0)", "oklch(0.93 0 0)", "oklch(0.72 0.1 300)"],
+  ["Midnight", "Blue-black", "oklch(0.19 0.03 265)", "oklch(0.15 0.03 265)", "oklch(0.94 0.015 265)", "oklch(0.74 0.09 268)", 0, 0, !MENU],
+  ["Slate", "Soft gray, gentler contrast", "oklch(0.27 0.012 255)", "oklch(0.22 0.012 255)", "oklch(0.93 0.008 255)", "oklch(0.78 0.08 240)"],
+  ["Forest", "Deep green", "oklch(0.19 0.022 155)", "oklch(0.15 0.022 155)", "oklch(0.94 0.015 150)", "oklch(0.78 0.09 150)"],
+  ["Ocean", "Deep teal blue", "oklch(0.19 0.03 225)", "oklch(0.15 0.03 225)", "oklch(0.94 0.015 220)", "oklch(0.78 0.09 210)"],
+  ["Rosewood", "Dark rose", "oklch(0.19 0.022 10)", "oklch(0.15 0.022 10)", "oklch(0.94 0.015 20)", "oklch(0.76 0.1 10)"],
+  ["Dusk", "Plum and peach", "oklch(0.2 0.035 310)", "oklch(0.16 0.035 310)", "oklch(0.94 0.015 320)", "oklch(0.80 0.09 50)"],
+  ["Warm", "Umber and amber", "oklch(0.19 0.015 65)", "oklch(0.15 0.015 65)", "oklch(0.94 0.02 80)", "oklch(0.76 0.1 78)"],
+  ["High Contrast", "Clear edges", "oklch(0.13 0 0)", "oklch(0.21 0 0)", "oklch(1 0 0)", "oklch(0.80 0.12 293)", 0, 0, 0, "hc"],
+  ["Light", "Cool off-white", "oklch(0.975 0.004 300)", "oklch(0.935 0.008 300)", "oklch(0.26 0.02 300)", "oklch(0.50 0.14 293)"],
+  ["Mist", "Lavender light", "oklch(0.96 0.012 293)", "oklch(0.91 0.022 293)", "oklch(0.27 0.03 293)", "oklch(0.52 0.15 293)"],
+  ["Sepia", "Warm paper", "oklch(0.95 0.025 85)", "oklch(0.90 0.03 80)", "oklch(0.30 0.04 60)", "oklch(0.52 0.11 50)"],
+  ["Light Contrast", "Stronger edges", "oklch(0.995 0 0)", "oklch(0.90 0.01 300)", "oklch(0.15 0.02 300)", "oklch(0.42 0.15 293)", 0, 0, 0, "hc"],
   ["System", "Follows Windows", "linear-gradient(90deg, oklch(0.97 0.005 260) 50%, oklch(0.18 0.01 260) 50%)", "oklch(0.5 0.01 260 / 0.3)", "oklch(0.6 0.01 260)", "oklch(0.65 0.12 250)"],
+  ["Lantern night", "Yours · from Nocturne", "oklch(0.19 0.02 295)", "oklch(0.16 0.02 295)", "oklch(0.93 0.015 300)", "oklch(0.78 0.1 295)", 0, 1, MENU],
+  ["Sea glass", "Yours · from Ocean", "oklch(0.2 0.025 205)", "oklch(0.16 0.025 205)", "oklch(0.94 0.015 200)", "oklch(0.8 0.09 182)", 0, 1],
 ];
+const DUP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>`;
+const menu = `<div class="layer frost rmenu thm">
+  <div class="mi hov">${ico("palette")}Edit in Theme editor</div><div class="mi">${DUP}Duplicate</div><div class="mi">${ico("share")}Export as file</div>
+  <div class="sep"></div><div class="mi danger">${ico("trash")}Delete</div></div>`;
+const card = ([n, d, b, sb, i, a, on, mine, hv, hc]) => `<div class="th ${on ? "on" : ""} ${hv ? "hv" : ""}" style="--b:${b};--s:${sb};--i:${i};--a:${a}"><div class="pv ${hc || ""}"><span class="sb"></span><span class="dt" style="top:16%"></span><span class="dt" style="top:30%"></span><span class="dt" style="top:44%"></span><span class="ln" style="top:16%;width:44%"></span><span class="ln" style="top:32%;width:30%"></span><span class="ac"></span></div>${mine ? `<span class="mo">${ico("more")}</span>` : ""}<span class="pvb" data-preview>${ico("eye")}Preview</span><div class="n">${n}${on ? ico("check") : ""}</div><div class="d">${d}</div></div>`;
+const newTh = `<div class="th new" data-editor><div class="pv">${ico("plus")}</div><div class="n">New theme</div><div class="d">Starts from the current one</div></div>`;
 const set = (l, d, c) => `<div class="set"><div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div class="c">${c}</div></div>`;
 const grp = (t, rows) => `<section class="grp"><h3 class="h3">${t}</h3>${rows}</section>`;
 frame({ active: "settings", setting: "Appearance", body: `
-  <div class="head"><h1 class="h1">Appearance</h1><span class="sub">How Epigraph looks on this computer.</span></div>
-  <div class="themes">${TH.map(([n, d, b, s, i, a, on]) => `<div class="th ${on ? "on" : ""}" style="--b:${b};--s:${s};--i:${i};--a:${a}"><div class="pv"><span class="sb"></span><span class="dt" style="top:16%"></span><span class="dt" style="top:28%"></span><span class="dt" style="top:40%"></span><span class="ln" style="top:16%;width:44%"></span><span class="ln" style="top:30%;width:30%"></span><span class="ac"></span></div><div class="n">${n}${on ? ico("check") : ""}</div><div class="d">${d}</div></div>`).join("")}</div>
+  <div class="head"><h1 class="h1">Appearance</h1><span class="sub">How Epigraph looks on this computer.</span><span class="imp">${ico("import")}Import theme</span><span class="pg"><span class="ib dim" data-pg="-1" title="Previous themes">${ico("back")}</span><span class="ib" data-pg="1" title="More themes">${ico("chev")}</span></span></div>
+  <div class="themes">${TH.map(card).join("")}${newTh}</div>
   <div class="groups">
-    ${grp("Color", set("Accent", "", `<div class="accents">${[293, 250, 200, 160, 75, 25, 0].map((h, i) => `<i class="${i === 0 ? "on" : ""}" style="--h:${h}"></i>`).join("")}</div>`)
-      + set("Window material", "Mica lets the desktop tint the sidebar.", `<div class="seg"><span class="on">Mica</span><span>Acrylic</span><span>Solid</span></div>`)
-      + set("Custom theme", "Edit every color and save it.", `<span class="btn" data-editor>Theme editor</span>`))}
+    ${grp("Color", set("Accent", "Changes only the accent of the current theme.", `<div class="accents">${[293, 250, 200, 160, 75, 25, 0].map((h, i) => `<i class="${i === 0 ? "on" : ""}" style="--h:${h}"></i>`).join("")}</div>`)
+      + set("Window material", "Mica lets the desktop tint the sidebar.", `<div class="seg"><span class="on">Mica</span><span>Acrylic</span><span>Solid</span></div>`))}
     ${grp("Text", set("Interface size", "", `<span class="slider"><i></i><b></b></span><span class="val">100%</span>`)
       + set("Title font", "Used for work titles and authors.", `<span class="select">Newsreader ${ico("caret")}</span>`)
       + set("Sync appearance", "Use the same theme on Pixel 8.", `<span class="sw on"></span>`))}
@@ -71,8 +116,24 @@ frame({ active: "settings", setting: "Appearance", body: `
       + set("Cover glow", "Tint the page with the cover colors.", `<span class="sw on"></span>`)
       + set("Blur behind dialogs", "", `<span class="sw on"></span>`))}
   </div>` });
-// the Theme editor opens as a sub-page of Appearance
-document.addEventListener("click", (e) => { if (e.target.closest("[data-editor]")) { e.stopPropagation(); goTo("settings-appearance-theme"); } }, true);
+// the Theme editor opens as a sub-page of Appearance; Preview opens the real app in that theme
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-editor]")) { e.stopPropagation(); goTo("settings-appearance-theme"); }
+  else if (e.target.closest("[data-preview]")) { e.stopPropagation(); goTo("theme-preview"); }
+}, true);
+// the row scrolls by a page of cards; the arrows dim at either end and the left fade shows once it has moved
+const row = document.querySelector(".themes"), pg = document.querySelectorAll(".head [data-pg]");
+const ends = () => { row.classList.toggle("scrolled", row.scrollLeft > 4); pg[0].classList.toggle("dim", row.scrollLeft <= 4); pg[1].classList.toggle("dim", row.scrollLeft >= row.scrollWidth - row.clientWidth - 4); };
+pg.forEach((b) => b.addEventListener("click", () => row.scrollBy({ left: +b.dataset.pg * (row.clientWidth - 120) })));
+row.addEventListener("scroll", ends);
+// "menu": scrolled to your themes, Lantern night's ⋮ open (the menu floats above the row, outside its scroll)
+if (MENU) {
+  row.style.scrollBehavior = "auto"; row.scrollLeft = row.scrollWidth;
+  const c = [...row.children].find((e) => e.classList.contains("hv")), sc = document.querySelector(".scroll"), r1 = c.getBoundingClientRect(), r0 = sc.getBoundingClientRect();
+  sc.style.position = "relative";
+  sc.insertAdjacentHTML("beforeend", menu.replace('class="layer', `style="left:${r1.right - r0.left - 30}px;top:${r1.top - r0.top + sc.scrollTop + 38}px" class="layer`));
+}
+ends();
 </script>
 </body>
 </html>

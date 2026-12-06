@@ -361,7 +361,9 @@ const S = [
   { id: "browse-discover", t: "Browse · Discover", g: "sec", d: "Catálogo com feed, fonte, idioma, tracker e gêneros." },
   { id: "sources", t: "Sources", g: "sec", d: "Seção própria na sidebar: extensões por tipo, atualizações primeiro, depois as instaladas." },
   { id: "downloads", t: "Downloads", g: "sec", d: "Agrupados por obra; falhas mostram o motivo." },
-  { id: "settings-appearance", t: "Appearance", g: "set", d: "Temas e quatro grupos que preenchem a largura." },
+  { id: "settings-appearance", t: "Appearance", g: "set", d: "Uma fileira de temas que rola de lado, com setas e Preview; quatro grupos abaixo." },
+  { id: "settings-appearance-menu", t: "Appearance · Saved theme menu", g: "set", d: "A fileira no fim, com o menu ⋮ de um tema seu: editar, duplicar, exportar, excluir." },
+  { id: "theme-preview", t: "Theme preview", g: "set", d: "O app de verdade em outro tema, com aviso na barra de título para usar ou voltar." },
   { id: "settings-storage", t: "Storage", g: "set", d: "Uso do disco, locais, limpeza e backups." },
   { id: "series", t: "Detalhe da obra", g: "foc", d: "Tela inteira; coluna About em janelas largas." },
   { id: "reader", t: "Reader", g: "foc", d: "Tela inteira; página dupla a partir de 1600px. Barra com três botões: capítulos, leitor e visual, More." },
@@ -513,7 +515,7 @@ const RES = [
   ["library", "Library", ["Abaixo de 1180px", "A barra lateral vira trilho de ícones."], ["Grade", "Ganha colunas em vez de aumentar as capas."], ["Abaixo de 900px", "\"Also reading\" sai para dar espaço."]],
   ["series", "Detalhe da obra", ["Tela inteira", "Sem barra lateral em qualquer tamanho."], ["A partir de 1500px", "Aparece a coluna About e a coluna de páginas."], ["Abaixo de 1100px", "A coluna de scanlator some."]],
   ["reader", "Reader", ["Até 1600px", "Uma página por vez, centralizada."], ["A partir de 1600px", "Página dupla automática."], ["Sempre", "Controles flutuantes sobre a página."]],
-  ["settings-appearance", "Settings", ["Abaixo de 1180px", "A lista de seções vira ícones."], ["Grupos", "Duas colunas em notebook, quatro em monitor grande."], ["Abaixo de 900px", "Os temas caem para três por linha."]],
+  ["settings-appearance", "Settings", ["Abaixo de 1180px", "A lista de seções vira ícones."], ["Grupos", "Duas colunas em notebook, quatro em monitor grande."], ["Abaixo de 900px", "A fileira de temas mostra menos cartões e continua rolando."]],
 ];
 const resWin = $("#resWin"), resIf = resWin.querySelector("iframe"), room = $("#room");
 let resPage = 0, resSize = 2, resAuto = !reduce, resTimer;
