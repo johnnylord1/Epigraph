@@ -2048,18 +2048,19 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .top span.on b { color: var(--ink-3); }
 .top .prog { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .top .prog .line { width: 96px; }
-/* every match at a glance, best first, three to a row; the work is known, so each card leads with its source
-   and names the title only when it differs; the round mark sits right before the cover */
-.list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; row-gap: 6px; margin: 12px -12px 0; min-height: 0; overflow: hidden; }
-.mt { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 10px 12px; border-radius: 14px; }
-.mt .cover { width: 56px; height: 84px; border-radius: 6px; flex: none; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
-.mt .tx { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.mt .src { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mt .alt { font: italic 400 14px/18px var(--display); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mt .n { font-size: 13px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* a click on a card opens the work's page; Back returns to this dialog as it was */
-.mt.pk .cover { transform: translateY(-3px) scale(1.04); box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.55), 0 12px 26px oklch(0 0 0 / 0.45); }
-.mt.on .cover { box-shadow: 0 0 0 2px color-mix(in oklch, var(--accent) 75%, transparent), 0 10px 24px oklch(0 0 0 / 0.4); }
+/* the matches, best first, two to a row, scrolling under a soft fade; the work is known, so each card leads with
+   its source and names the title only when it differs; the round mark sits right before the cover */
+.list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; row-gap: 8px; margin: 12px -12px 0; padding: 4px 0 18px; min-height: 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+.mt { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 8px 12px; }
+.mt .cover { width: 72px; height: 108px; border-radius: 7px; flex: none; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; }
+.mt .tx { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mt .src { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt .alt { font: italic 400 15px/19px var(--display); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt .n { font-size: 13.5px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* a click on a card opens the work's page; Back returns to this dialog as it was. No outline on any cover:
+   hover only lifts it, and the round mark alone says which one is picked */
+.mt.pk .cover { transform: translateY(-3px); box-shadow: 0 14px 28px oklch(0 0 0 / 0.5); }
 .mt .rd { flex: none; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px oklch(1 0 0 / 0.22); display: grid; place-items: center; }
 .mt.on .rd { background: var(--accent); box-shadow: none; color: oklch(0.2 0.03 290); }
 .mt.on .rd svg { width: 12px; height: 12px; stroke-width: 2.6; }
