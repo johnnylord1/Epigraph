@@ -352,6 +352,8 @@ footer b { color: var(--ink-2); font-weight: 500; }
 const PAGES = /*PAGES*/{};
 const S = [
   { id: "home", t: "Home", g: "sec", d: "Painel: uma capa só, o resto em texto e números." },
+  { id: "home-sync-missing", t: "Home · Sync · Esperando fonte", g: "sec", d: "Janela Sync: obras cuja fonte falta aqui, com Install e Find in another source." },
+  { id: "home-sync-inactive", t: "Home · Sync · Aparelho inativo", g: "sec", d: "Aparelho parado há 30 dias: a janela Sync avisa e oferece Pair again." },
   { id: "library", t: "Library", g: "sec", d: "Comics/Books no título; contagens só com cor." },
   { id: "library-rail", t: "Barra recolhida", g: "sec", d: "Ctrl B: trilho de ícones, nomes num balão ao passar o mouse." },
   { id: "browse", t: "Browse · Search", g: "sec", d: "Recomendações para você e o perfil de gosto ao lado." },
@@ -395,7 +397,7 @@ const S = [
   { id: "settings-sync-join-fail", t: "Settings · Sync · Não aprovado", g: "set", d: "O outro computador não aprovou: nada foi compartilhado, Back ou Try again." },
   { id: "settings-sync-gone", t: "Settings · Sync · Celular cancelou", g: "set", d: "O celular desiste durante a aprovação: volta ao QR com PIN novo e a nota no rodapé." },
   { id: "settings-sync-inactive", t: "Settings · Sync · Dispositivo inativo", g: "set", d: "Parado há mais de 30 dias: ponto rose, Pair again reaproveita a linha, ⋯ só esquece." },
-  { id: "settings-sync-missing", t: "Settings · Sync · Obras não encontradas", g: "set", d: "Mudanças de outros aparelhos esperando por obras de fontes que este computador não tem." },
+  { id: "settings-sync-device-missing", t: "Settings · Sync · Detalhes · Obras sem fonte", g: "set", d: "Detalhes do aparelho com mudanças esperando por obras de fontes que este computador não tem." },
   { id: "settings-sync-device", t: "Settings · Sync · Detalhes", g: "set", d: "Detalhes completos de um aparelho pareado: sync, pareamento, conexão e histórico." },
   { id: "settings-performance", t: "Settings · Performance", g: "set", d: "Modo, renderização e cache da sessão." },
   { id: "settings-security", t: "Settings · Security", g: "set", d: "PIN, autenticação, FlareSolverr e proxy." },

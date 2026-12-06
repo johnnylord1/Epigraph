@@ -105,30 +105,42 @@ const fresh = [[B.kingdom, 188, 28, "12 min ago"], [B.sword, 61, 17, "1 h ago"],
 const reading = [[B.orchard, 54, 96], [B.starling, 30, 47], [B.ash, 71, 80], [B.coyote, 9, 22]];
 const dls = [[B.salt, 19, 0.64], [B.starling, 47, 0.2], [B.coral, 80, 0]];
 
-// feedback in place: READER_OPEN "working" (jobs running), "attention" (a failure and an app update), "sync" (Sync details open)
+// feedback in place: READER_OPEN "working" (jobs running), "attention" (a failure and an app update), "sync" (Sync details open),
+// "syncmiss" (Sync details with changes waiting for a source), "syncold" (the phone went inactive: Sync details says so)
 const mode = window.READER_OPEN || "";
-const working = mode === "working" || mode === "sync", attn = mode === "attention";
+const working = ["working", "sync", "syncmiss"].includes(mode), attn = mode === "attention", old = mode === "syncold";
 const act = working ? `<span class="link run">${ico("refresh")}Checking <b>96 of 142</b><span class="hl"><i style="width:68%"></i></span></span>`
   : attn ? `<span class="link bad">${ico("alert")}3 didn't update<span class="q">&ensp;Review</span></span>`
   : `<span class="link">${ico("refresh")}Check updates</span>`;
 // the sync in progress: 14 of 32 changes, by what it moves (the compact window; Settings › Sync › Details is the full one)
-const syncDlg = `<div class="scrim"></div>
-  <div class="layer dlg m mid sdet" role="dialog" aria-label="Sync details">
-    ${syncHd("phone", "Pixel 8", `${dotc("mint")}Connected over the local network · 12 ms`)}
+const miss = mode === "syncmiss" ? SYNCMISS : [];
+const liveDlg = `${syncHd("phone", "Pixel 8", `${dotc("mint")}Connected over the local network · 12 ms`)}
     <div class="now">Syncing&ensp;<b>14 of 32</b>&ensp;changes<span class="r">About 20 s left</span></div>
     <div class="line"><i style="width:44%"></i></div>
-    ${syncCats(SYNCCATS)}
+    ${syncCats(missCats(SYNCCATS, miss))}${syncMiss(miss)}
     <div class="lb">Latest</div>
     ${syncEvs(SYNCEVS)}
-    <div class="foot"><span class="note">Last full sync 2 h ago</span><span class="link" onclick="goTo('settings-sync-device')">All details</span><span class="btn ghost">Pause sync</span></div>
+    <div class="foot"><span class="note">Last full sync 2 h ago</span><span class="link" onclick="goTo('settings-sync-device')">All details</span><span class="btn ghost">Pause sync</span></div>`;
+// an inactive device: nothing moves until it pairs again; the categories only wait
+const oldDlg = `${syncHd("phone", "Galaxy Tab S7", `${dotc("rose")}Inactive · unused for 41 days`)}
+    <div class="now">Not syncing<span class="r">Stopped after 30 days without use</span></div>
+    <div class="line"></div>
+    ${syncCats(SYNCCATS.map(([st, l]) => st === "off" ? ["off", l, "Off in What syncs", "Off"] : ["wait", l, "Resumes when it pairs again", "Waiting"]))}
+    <div class="lb">Latest</div>
+    ${syncEvs([["book", "Hollow Orchard", "read to chapter 31", "from Galaxy Tab S7"]])}
+    <div class="foot"><span class="note">Last sync 41 days ago</span><span class="link" onclick="goTo('settings-sync-inactive')">All details</span><span class="btn" data-pairagain>Pair again</span></div>`;
+const syncDlg = `<div class="scrim"></div>
+  <div class="layer dlg m mid sdet" role="dialog" aria-label="Sync details">
+    ${old ? oldDlg : liveDlg}
   </div>`;
 
 frame({ active: "home", dusk: true, glow: lantern[2],
   work: working ? { library: ["busy", "68%", 68], browse: ["busy", "65%", 65], sources: ["fresh", "2"], downloads: ["busy mint", "2 of 5", 40] }
     : attn ? { library: ["bad", `${ico("alert")}3`], sources: ["fresh", "2"] } : undefined,
-  sync: working ? { m: "Syncing · 14 of 32", p: 44, dot: "var(--accent)", hov: mode === "sync" } : undefined,
+  sync: old ? { n: "Galaxy Tab S7", m: "Inactive · pair again", dot: "var(--rose)", hov: true }
+    : working ? { m: "Syncing · 14 of 32", p: 44, dot: "var(--accent)", hov: mode !== "working" } : undefined,
   update: attn, pip: attn ? "var(--rose)" : undefined,
-  over: mode === "sync" ? syncDlg : "", body: `<div class="home">
+  over: mode.startsWith("sync") ? syncDlg : "", body: `<div class="home">
   <header class="head">
     <div>
       <div class="date">Tuesday, December 2</div>
@@ -189,6 +201,19 @@ frame({ active: "home", dusk: true, glow: lantern[2],
       <div class="m">142 comics · 59 books · backed up yesterday</div>
     </div>
   </section></div>` });
+
+// waiting works install or move from here; Pair again closes the window and pairs the tablet in place
+const app = document.querySelector(".app");
+app.addEventListener("click", (e) => {
+  if (missAct(e.target)) return;
+  if (!e.target.closest("[data-pairagain]")) return;
+  app.querySelectorAll(".sdet, .sdet ~ .scrim, .scrim").forEach((x) => { if (!x.classList.contains("pscrim")) x.remove(); });
+  const row = document.createElement("div"); row.className = "dev inactive";
+  row.innerHTML = `<div class="n">Galaxy Tab S7</div><div class="m">Android 13 · unused for 41 days</div><span class="acts"></span>`;
+  row.onpaired = () => { const dv = app.querySelector(".device"); dv.classList.remove("hov");
+    dv.querySelector(".dot").style.background = "var(--mint)"; dv.querySelector(".m").textContent = "Paired again just now"; };
+  pairDlg(app, undefined, row);
+});
 </script>
 </body>
 </html>

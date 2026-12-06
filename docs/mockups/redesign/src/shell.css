@@ -1693,6 +1693,14 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .sdet .ev span { white-space: nowrap; }
 .sdet .ev .w { margin-left: auto; font-size: 13px; color: var(--ink-3); }
 .sdet .foot .link { font-size: 14px; margin-right: 10px; }
+/* Sync details: changes waiting for a source this computer doesn't have */
+.sdet .c .mw { color: var(--amber); }
+.sdet .ms > svg { width: 15px; height: 15px; color: var(--ink-3); justify-self: center; }
+.sdet .ms .d { display: flex; align-items: center; gap: 6px; }
+.sdet .ms .acts { display: flex; align-items: center; gap: 14px; font-size: 13px; }
+.sdet .ms .acts .link { font-size: 13px; color: var(--ink-2); } .sdet .ms .acts .link:hover { color: var(--ink-1); }
+.sdet .ms .acts .link.acc { color: var(--accent); }
+.sdet .ms.bye { animation: s-bye 0.22s ease-in both; }
 /* the full window: the compact one on the left, the pairing, connection and history on the right */
 .devdlg { width: 880px; padding: 30px 36px 26px; animation: fade-in 0.22s both; }
 .devdlg.out { animation: fade-in 0.18s reverse both; }
