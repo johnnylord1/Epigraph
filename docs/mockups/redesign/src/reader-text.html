@@ -55,7 +55,7 @@
 <script>
 /*KIT*/
 const w = B.salt;
-const OPEN = READER_PANELS[window.READER_OPEN] ? window.READER_OPEN : "text";
+const OPEN = READER_PANELS[window.READER_OPEN] ? window.READER_OPEN : "novel";
 const P = [
   "The receiver had been warm for an hour before Lia noticed the station. It sat between two numbers that should not have held anything, a narrow band she had swept a hundred times while testing valves for the harbour master.",
   "At first it was only weather: wind over an open microphone, the slap of water on a hull. Then a woman cleared her throat, close enough that Lia leaned back from the speaker. “This is Station Nine, on the evening tide, with the names for Thursday.”",
@@ -73,7 +73,7 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
     <span class="ib">${ico("back")}</span>
     <div class="ttl"><span class="w">${w[0]}</span><span class="c">Chapter 7 · Salt in the Receiver</span></div>
     <div class="r">
-      <span class="ib" data-p="novelChapters">${ico("list")}</span><span class="ib" data-p="text">${ico("type")}</span><span class="ib" data-p="aloud">${ico("speaker")}</span><span class="ib" data-p="more">${ico("more")}</span>
+      <span class="ib" data-p="novelChapters">${ico("list")}</span><span class="ib" data-p="novel" title="Text, reading and voice">${ico("type")}</span><span class="ib" data-p="more">${ico("more")}</span>
       <div class="caption"><span>${ico("min", 10)}</span><span>${ico("max", 10)}</span><span>${ico("close", 10)}</span></div>
     </div>
   </div>

@@ -1111,7 +1111,46 @@ const textPanel = (layoutRows) => rpPanel(
   rpFoot("All reader settings")
 );
 
+// Novels keep a single settings button: the Aa panel carries the mobile reader sheet's tabs, cut to what changes
+// while reading (2026-12-06). Text: a saved style, the page theme, the type, the column. Reading: auto-scroll,
+// brightness, translation, the next chapter. Voice: read aloud. Everything rarer stays in Settings · Reader.
+const RP_PRESETS = [["Night", "nocturne", "Georgia", "18"], ["Paper", "light", "Literata", "19"], ["Sepia long reads", "sepia", "Georgia", "20"], ["Compact", "dark", "Inter", "16"]];
+const rpTabs = (on) => [["text", "Text"], ["reading", "Reading"], ["voice", "Voice"]].map(([k, l]) => `<span class="rp-tab ${k === on ? "on" : ""}" data-rtab="${k}">${l}</span>`).join("");
+const rpPreset = (on = "Night") => rpRow("Style", `<span class="rp-pick-btn" data-preset><span class="v">${on}</span>${ico("caret")}</span>`);
+const rpPresetMenu = (on) => `<div class="rmenu rp-menu">${RP_PRESETS.map(([n]) => `<div class="mi ${n === on ? "cur" : ""}" data-pre="${n}">${n}${n === on ? ico("check") : ""}</div>`).join("")}<div class="sep"></div><div class="mi">Save current as a style…</div><div class="mi">Manage styles…</div></div>`;
+const rpPick = (v) => `<span class="rp-pick-btn"><span class="v">${v}</span>${ico("caret")}</span>`;
+const novelPanel = (tab = "text") => {
+  const act = tab === "text" ? `<span class="link" style="font-size:12px">Reset</span>`
+    : tab === "voice" ? `<span class="dot" style="background:var(--mint)"></span><span style="color:var(--mint)">Playing</span>` : "";
+  const body = {
+    text: rpGroup(rpPreset()) + rpThemes() +
+      rpGroup(
+        `<div class="rp-row rp-type"><span class="rp-pick-btn" style="font-family:Georgia,serif;font-size:15px"><span class="v">Georgia</span>${ico("caret")}</span>${rpNum("18", "az")}</div>` +
+        rpRow("Line height", rpNum("1.75")) +
+        rpTip(rpRow("Paragraphs", rpNum("1 em")), "Space between paragraphs")) +
+      rpGroup(rpRow("Align", rpSeg(["Left", "Center", "Right", "Justified"], "Left")) + rpRow("Width", rpWidth("760 px")) +
+        rpTip(rpRow("Margins", rpNum("16 px")), "Space at the sides of the column") + rpTip(rpSw("Indent", false), "Indent the first line of each paragraph")),
+    reading:
+      rpGroup(`<div class="rp-row"><div class="k-wrap"><div class="k">Auto-scroll</div></div><span class="rp-go"><span class="kb" data-as>Space</span><span class="ib pl" data-autoscroll title="Start or stop">${ico("play")}</span></span></div>`) +
+      rpSlider("Speed", "Medium", 50) +
+      rpSlider("Brightness", "100%", 100) +
+      rpGroup(rpTip(rpSw("Translate", true), "Translate each chapter as it opens") + rpRow("Into", rpPick("Português (Brasil)")) + rpRow("Engine", rpPick("Google Translate"))) +
+      rpGroup(rpTip(rpSw("Auto next chapter", true), "Open the next chapter when you reach the end") + rpTip(rpRow("Load next at", rpSeg(["80%", "90%", "95%", "100%"], "95%")), "How far into a chapter the next one starts loading")),
+    voice:
+      `<div class="rp-trans"><span class="ib pl">${ico("pause")}</span><span class="ib">${RP_STOP}</span><span class="ib">${ico("prev")}</span><span class="ib">${ico("next")}</span><span class="rp-st">Paragraph <b>6</b> / 41</span></div>` +
+      rpSlider("Speed", "1.2×", 35) + rpSlider("Pitch", "Normal", 50, true) +
+      rpGroup(rpRow("Paragraph", rpSeg(["Dim", "Highlight", "Underline"], "Dim")) +
+        rpTip(rpSw("Keep in view", true), "Scroll so the paragraph being read stays on screen") +
+        rpTip(rpSw("Next chapter", true), "Keep reading into the next chapter")) +
+      `<div class="rp-voice"><span class="v-ico">${ico("speaker")}</span><div><div class="v-name">Microsoft Francisca</div><div class="v-meta">Portuguese (Brazil) · from Windows</div></div><span class="v-car">${ico("caret")}</span></div>`,
+  }[tab];
+  return rpPanel(`<div class="rp-hd rp-tabbed"><span class="rp-tabs">${rpTabs(tab)}</span><span class="rp-act">${act}</span></div>`, body, rpFoot("All reader settings"), "rp-novel");
+};
+
 const READER_PANELS = {
+  novel: novelPanel("text"),
+  novelReading: novelPanel("reading"),
+  novelVoice: novelPanel("voice"),
   options: comicOptions("single"),
   // the app's View popover: zoom and brightness, both also on the wheel
   image: rpPanel(
@@ -1220,6 +1259,25 @@ function wireReaderPanels(initial) {
       mount("options", comicOptions(modeTile.dataset.mode));
       return;
     }
+    // the novel panel's tabs swap the body in place; the style menu applies a saved style to the whole panel
+    const tb = e.target.closest("[data-rtab]");
+    if (tb) { mount(current, novelPanel(tb.dataset.rtab)); return; }
+    const openMenu = rd.querySelector(".rp-menu");
+    const pre = e.target.closest("[data-pre]");
+    if (pre) {
+      const [n, th, font, size] = RP_PRESETS.find((x) => x[0] === pre.dataset.pre), lay = pre.closest(".rp");
+      lay.querySelector("[data-preset] .v").textContent = n;
+      lay.querySelectorAll(".rp-th").forEach((x) => x.classList.toggle("on", x.dataset.rtheme === th));
+      lay.querySelector(".rp-thline b").textContent = THEMES.find((t) => t[0] === th)[1];
+      const f = lay.querySelector(".rp-type .rp-pick-btn"); f.querySelector(".v").textContent = font; f.style.fontFamily = font === "Inter" ? "var(--ui)" : font + ",serif";
+      lay.querySelector(".rp-type .rp-num b").textContent = size;
+      openMenu.remove(); return;
+    }
+    if (openMenu) { openMenu.remove(); return; }
+    const pb = e.target.closest("[data-preset]");
+    if (pb) { pb.closest(".rp-row").insertAdjacentHTML("beforeend", rpPresetMenu(pb.querySelector(".v").textContent)); return; }
+    const as = e.target.closest("[data-autoscroll]");
+    if (as) { const on = !as.classList.contains("run"); as.classList.toggle("run", on); as.innerHTML = ico(on ? "pause" : "play"); rd.querySelector("[data-as]").textContent = on ? "Scrolling" : "Space"; return; }
     const th = e.target.closest("[data-rtheme]");
     if (th) {
       th.parentElement.querySelectorAll(".rp-th").forEach((x) => x.classList.toggle("on", x === th));

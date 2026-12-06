@@ -18,8 +18,9 @@
 /*KIT*/
 const col = (...items) => `<div class="stack">${items.map(([c, h]) => `<div><div class="cap">${c}</div>${h}</div>`).join("")}</div>`;
 board(
-  col(["Novels · Text", READER_PANELS.text]) +
-  col(["Novels · Read aloud", READER_PANELS.aloud], ["Books · EPUB layout", READER_PANELS.epub]) +
+  col(["Novels · Aa · Text", READER_PANELS.novel]) +
+  col(["Novels · Aa · Reading", READER_PANELS.novelReading], ["Books · EPUB layout", READER_PANELS.epub]) +
+  col(["Novels · Aa · Voice", READER_PANELS.novelVoice], ["Books · Read aloud", READER_PANELS.aloud]) +
   col(["Novels · Chapters", READER_PANELS.novelChapters]) +
   col(["Books · Contents (EPUB)", READER_PANELS.contents]) +
   col(["Books · PDF options", READER_PANELS.pdf], ["Books · Contents (PDF)", READER_PANELS.contentsPdf])
