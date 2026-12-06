@@ -141,6 +141,7 @@ function router(C) {
     [/^home$/, ".sys .link", "sources"],
     // Library
     [/^library/, ".kind > span", (el) => (/^Books/.test(txt(el)) ? "library-books" : "library")],
+    [/^library/, ".grid .tile .quick", () => (books ? "reader-text" : "reader")],
     [/^library/, ".grid .tile, .grid .row", (el) => (books ? (/Royal Road|Scribble Hub/.test(txt(el)) ? "novel" : "book") : "series")],
     [/^library/, ".hero .rib .go", () => (books ? "reader-text" : "reader")],
     [/^library/, ".hero .rib .det, .hero .cover", () => (books ? "book" : "series")],

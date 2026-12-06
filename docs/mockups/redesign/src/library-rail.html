@@ -35,9 +35,9 @@
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 30px 24px; margin-top: 20px; }
 .tile .cw { position: relative; }
 .tile .cover { width: 100%; aspect-ratio: 2 / 3; }
-.tile .pbar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: oklch(0 0 0 / 0.35); }
+.tile .pbar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 2; border-radius: 0 0 6px 6px; overflow: hidden; background: oklch(0 0 0 / 0.35); }
 .tile .pbar i { display: block; height: 100%; background: var(--accent); }
-.tile.hov .cover { box-shadow: 0 2px 4px oklch(0 0 0 / 0.3), 0 18px 36px -10px oklch(0 0 0 / 0.65); }
+.tile:hover .cover, .tile.hov .cover { box-shadow: 0 2px 4px oklch(0 0 0 / 0.3), 0 18px 36px -10px oklch(0 0 0 / 0.65); }
 .cap { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: baseline; }
 .cap .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* counts are plain numbers: accent = unread, mint = downloaded */
@@ -49,9 +49,15 @@
 .cap .who .sep { color: var(--ink-3); flex: none; }
 .cap .who .src { color: var(--ink-3); flex: none; display: inline-flex; align-items: center; gap: 5px; }
 .cap .who img { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; flex: none; opacity: 0.9; }
-.tile .quick { position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: oklch(0.15 0.02 290 / 0.7); backdrop-filter: blur(12px); color: white; opacity: 0; }
-.tile.hov .quick { opacity: 1; }
-.tile .quick svg { width: 15px; height: 15px; }
+/* quick continue: bare glyph + label at top-right over a soft top scrim — clear of the bottom progress hairline, no box or capsule */
+.tile .cw::after { content: ""; position: absolute; inset: 0 0 auto 0; height: 38%; z-index: 1; border-radius: 6px 6px 0 0; background: linear-gradient(oklch(0.08 0.015 287 / 0.76), transparent); opacity: 0; pointer-events: none; transition: opacity 140ms ease-out; }
+.tile:hover .cw::after, .tile.hov .cw::after { opacity: 1; }
+.tile .quick { position: absolute; right: 10px; top: 9px; z-index: 2; padding: 2px 0 4px; display: inline-flex; align-items: center; gap: 5px; color: oklch(0.98 0.008 300); font: 500 12px/15px var(--ui); letter-spacing: -0.005em; text-shadow: 0 1px 6px oklch(0 0 0 / 0.65); opacity: 0; transform: translateY(-2px); transition: opacity 120ms ease-out, transform 140ms cubic-bezier(.2,.8,.2,1), color 120ms ease-out; }
+.tile .quick::after { content: ""; position: absolute; right: 0; bottom: 0; width: 22px; height: 1.5px; border-radius: 1px; background: linear-gradient(270deg, var(--accent), transparent); opacity: 0.75; transition: width 160ms cubic-bezier(.2,.8,.2,1), opacity 120ms ease-out; }
+.tile:hover .quick, .tile.hov .quick { opacity: 1; transform: none; }
+.tile .quick svg { width: 10px; height: 10px; color: var(--accent); flex: none; filter: drop-shadow(0 1px 4px oklch(0 0 0 / 0.5)); }
+.tile .quick:hover { color: var(--accent); }
+.tile .quick:hover::after { width: 100%; opacity: 1; }
 .tip { position: absolute; z-index: 5; left: 50%; bottom: -30px; transform: translateX(-30%); white-space: nowrap; font-size: 12px; padding: 5px 9px; border-radius: 7px; background: var(--overlay); box-shadow: var(--overlay-shadow); color: var(--ink-2); }
 .tip b { font-weight: 600; } .tip .un { color: var(--accent); } .tip .dl { color: var(--mint); }
 </style>
@@ -76,7 +82,7 @@ function tile([b, r, t, dl, lang, src], i) {
   const prog = r > 0 && r < t ? `<span class="pbar"><i style="width:${Math.round(r / t * 100)}%"></i></span>` : "";
   const counts = `<span class="counts">${un ? `<span class="un">${un}</span>` : ""}${dl ? `<span class="dl">${dl}</span>` : ""}</span>`;
   const tip = i === 1 ? `<span class="tip"><span class="un"><b>${un}</b> unread</span> · <span class="dl"><b>${dl}</b> downloaded</span></span>` : "";
-  return `<div class="tile ${i === 2 ? "hov" : ""}"><div class="cw">${cover(b)}${prog}<span class="quick">${ico("book")}</span></div>
+  return `<div class="tile ${i === 2 ? "hov" : ""}"><div class="cw">${cover(b)}${prog}<span class="quick" title="Resume">${ico("play")}Resume</span></div>
     <div class="cap" style="position:relative"><div class="t">${esc(b[0])}</div>${counts}${tip}
     <div class="who"><span class="au">${b[1]}</span>${src ? `<span class="sep">·</span><span class="src">${lang ? flag(lang) : ""}${src}</span>` : ""}</div></div></div>`;
 }

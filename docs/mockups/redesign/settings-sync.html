@@ -173,7 +173,8 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .app.rail .side .recent, .app.rail .side .sec { display: none; }
 /* title bar notice: a confirmation whose place is gone (removed, copied, saved, bulk actions) shows once, in the
    title bar's middle, with its undo. No overlay, no stack: a new one replaces the last. The hairline is the undo window. */
-.notice { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; height: 30px; padding: 0 4px 0 12px; border-radius: 8px; background: var(--hover); font-size: 13px; color: var(--ink-1); white-space: nowrap; overflow: hidden; }
+.notice { position: absolute; left: 50%; top: 7px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--hover); font-size: 13px; color: var(--ink-1); white-space: nowrap; overflow: hidden; }
+.notice:has(.act, .x) { padding-right: 4px; }
 .notice > svg { width: 15px; height: 15px; color: var(--mint); flex: none; }
 .notice .q { color: var(--ink-3); }
 .notice .act { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px; color: var(--accent); font-weight: 500; }
@@ -1444,7 +1445,7 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .grid.v-list .cw { height: calc(var(--rowh, 62px) - 12px); }
 .grid.v-list .cover { height: 100%; width: auto; border-radius: 4px; }
 .grid.v-list .cap { margin: 0; grid-template-columns: minmax(0, 1fr) auto; }
-.grid.v-list .quick, .grid.v-list .tip { display: none; }
+.grid.v-list .quick, .grid.v-list .tip, .grid.v-list .cw::after { display: none; }
 .grid.v-list .pbar { display: none; }
 /* compact is titles only, in a recent too (the day rail above says when) */
 .grid.v-compact[data-mode] .cap .who { display: none; }
@@ -2102,98 +2103,110 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .refresh .btn.primary.off { opacity: 0.4; }
 .rscrim { animation: fade-in 0.2s both; }
 
-/* Activity: the bell's panel. A titled layer under the bell, sized to its content (the list scrolls past 640px).
-   One pill glides between text tabs; rows without frames: a cover or a tinted glyph well, the title line carries
-   what is new and the when; unseen rows have an accent dot. Every motion here is at or under 240ms. */
-.actp { width: 400px; display: flex; flex-direction: column; padding: 16px 8px 6px; }
-.actp .wh { padding: 0 10px; margin-bottom: 12px; align-items: center; }
-.actp .wh .nw { color: var(--accent); font-weight: 500; transition: opacity .16s; }
+/* Activity: the bell's panel. One calm titled layer (388px, scrolls past 580px).
+   No pill boxes, no round icon wells, no cover corner badges, no footer filler.
+   Every row aligns to one 28px leading column (28x42 cover or bare 16px semantic glyph);
+   failed sources use a 2px rose left ribbon echoing .rib; tabs glide a 2px accent underline. */
+.actp { width: 388px; display: flex; flex-direction: column; padding: 18px 0 14px; }
+.actp .wh { padding: 0 22px; margin-bottom: 12px; align-items: baseline; }
+.actp .wh .nw { color: var(--accent); font-size: 12px; font-weight: 500; transition: opacity .16s; }
 .actp .wh .nw.off { opacity: 0; }
-.actp .wh .r { display: grid; transition: color .16s, opacity .16s; }
+.actp .wh .r { display: grid; transition: color .14s, opacity .14s; }
 .actp .wh .r:hover { color: var(--ink-1); }
 .actp .wh .r.off { opacity: 0; pointer-events: none; }
 .actp .wh .r.bad { color: var(--rose); }
 .actp .atx { display: inline-block; animation: txt-in .18s cubic-bezier(.2,.8,.2,1); }
 @keyframes txt-in { from { opacity: 0; transform: translateY(4px); } }
-/* tabs: quiet text, one pill under the active one; it glides once placed (.ready) */
-.atabs { position: relative; display: flex; gap: 2px; margin: 0 6px 8px; font-size: 12.5px; }
-.atabs .pill { position: absolute; left: 0; top: 0; height: 28px; width: 0; border-radius: 8px; background: var(--hover); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.04); pointer-events: none; }
-.actp.ready .atabs .pill { transition: transform .2s cubic-bezier(.2,.8,.2,1), width .2s cubic-bezier(.2,.8,.2,1); }
-.atabs span { position: relative; height: 28px; padding: 0 11px; display: flex; align-items: center; border-radius: 8px; color: var(--ink-3); font-weight: 500; cursor: default; transition: color .16s; }
-.atabs span:hover, .atabs span.on { color: var(--ink-1); }
-.alist { overflow: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
-/* more below: the list's last 28px fade, so a cut row reads as more, not as broken */
-.alist.more { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
-.asec, .actp .day { display: flex; align-items: baseline; font-size: 11.5px; font-weight: 500; color: var(--ink-3); padding: 12px 10px 4px; }
-.ai > .asec:first-child, .ai > .day:first-child { padding-top: 2px; }
-.asec .link { margin-left: auto; font-size: 11.5px; color: var(--ink-3); transition: color .16s; }
+
+/* quiet underline tabs — matches Browse/Sources/Settings, zero pill box */
+.atabs { position: relative; display: flex; gap: 20px; margin: 0 22px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.atabs .bar { position: absolute; left: 0; bottom: -1px; height: 2px; width: 0; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.actp.ready .atabs .bar { transition: transform .18s cubic-bezier(.2,.8,.2,1), width .18s cubic-bezier(.2,.8,.2,1); }
+.atabs span { position: relative; padding: 0 0 9px; color: var(--ink-3); font-weight: 500; cursor: default; transition: color .14s; }
+.atabs span:hover { color: var(--ink-2); }
+.atabs span.on { color: var(--ink-1); }
+
+.alist { overflow: auto; min-height: 0; flex: 1; padding: 0 12px; scrollbar-width: thin; }
+.alist.more { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.asec, .actp .day { display: flex; align-items: baseline; font-size: 11.5px; font-weight: 500; color: var(--ink-3); padding: 18px 10px 6px; }
+.ai > .asec:first-child, .ai > .day:first-child { padding-top: 4px; }
+.asec .link { margin-left: auto; font-size: 11.5px; color: var(--ink-3); transition: color .14s; }
 .asec .link:hover { color: var(--ink-1); }
-.aempty { display: grid; justify-items: center; text-align: center; gap: 3px; padding: 22px 16px 26px; font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
-.aempty .eic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 9px; color: var(--ink-2); background: var(--hover); }
-.aempty .eic svg { width: 18px; height: 18px; }
+
+/* empty state: bare 20px icon, zero circle frame */
+.aempty { display: grid; justify-items: center; text-align: center; gap: 4px; padding: 36px 20px 40px; font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
+.aempty .eic { color: var(--ink-3); margin-bottom: 6px; display: grid; place-items: center; }
+.aempty .eic svg { width: 20px; height: 20px; }
 .aempty b { font-size: 13.5px; font-weight: 500; color: var(--ink-1); }
-.afoot { font-size: 11px; line-height: 16px; color: var(--ink-3); padding: 10px 10px 4px; opacity: .8; }
-/* rows */
-.ev { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 7px 10px 7px 12px; border-radius: 9px; font-size: 13.5px; cursor: default; overflow: hidden; transition: background-color .12s; }
+
+/* uniform calm rows: one 28px left anchor column for both covers and bare glyphs */
+.ev { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 7px 10px; border-radius: 9px; font-size: 13px; cursor: default; overflow: hidden; transition: background-color .12s ease-out; }
 .ev:hover, .ev.hov { background: var(--hover); }
-.ev.fresh::before { content: ""; position: absolute; left: 3px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--accent); }
-.ev .cover { width: 32px; height: 48px; border-radius: 4px; }
-.ev .cover .cnt { position: absolute; right: 2px; bottom: 2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; font-size: 9.5px; font-weight: 600; line-height: 14px; text-align: center; color: var(--ink-1); background: oklch(0.16 0.01 287 / 0.86); }
-.ev .cover .pl { position: absolute; inset: 0; display: grid; place-items: center; color: oklch(0.98 0 0); background: oklch(0.12 0.01 287 / 0.5); opacity: 0; transition: opacity .14s; }
-.ev .cover .pl svg { width: 13px; height: 13px; transform: scale(.8); transition: transform .16s cubic-bezier(.2,.8,.2,1); }
-.ev.hs:hover .pl { opacity: 1; } .ev.hs:hover .pl svg { transform: none; }
-.ev .well { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: color-mix(in oklch, var(--c) 14%, transparent); }
-.ev .well svg { width: 16px; height: 16px; }
-.ev .well.pop { animation: well-pop .24s cubic-bezier(.3,1.4,.5,1); }
-@keyframes well-pop { from { transform: scale(.6); opacity: 0; } }
+.ev .cover { width: 28px; height: 42px; border-radius: 4px; }
+.ev .glyph { width: 28px; height: 28px; display: grid; place-items: center; color: var(--c); }
+.ev .glyph svg { width: 16px; height: 16px; }
+.ev .glyph.pop { animation: glyph-pop .22s cubic-bezier(.3,1.4,.5,1); }
+@keyframes glyph-pop { from { transform: scale(.65); opacity: 0; } }
+.ev .tx { min-width: 0; }
 .ev .t { display: flex; align-items: baseline; gap: 6px; min-width: 0; line-height: 18px; }
 .ev .t .nm { font-weight: 500; color: var(--ink-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ev .t .new { flex: none; color: var(--accent); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.ev .rt { position: relative; flex: none; margin-left: auto; padding-left: 8px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ev .t .new { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ev .rt { position: relative; flex: none; margin-left: auto; padding-left: 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ev .udot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex: none; transition: opacity .12s; }
 .ev .when { display: block; transition: opacity .12s; }
-.ev .ax { position: absolute; right: -7px; top: 50%; color: var(--ink-3); opacity: 0; transform: translate(4px, -50%); transition: opacity .12s, transform .16s cubic-bezier(.2,.8,.2,1), color .12s; }
+.ev .ax { position: absolute; right: -4px; top: 50%; color: var(--ink-3); opacity: 0; transform: translate(4px, -50%); transition: opacity .12s, transform .14s cubic-bezier(.2,.8,.2,1), color .12s; }
 .ev .ax:hover { color: var(--ink-1); }
-.ev:hover .ax, .ev.hov .ax { opacity: 1; transform: translate(0, -50%); }
-.ev:hover .rt:has(.ax) .when, .ev.hov .rt:has(.ax) .when { opacity: 0; }
+.ev .res { position: absolute; right: 0; top: 50%; font-size: 12px; font-weight: 500; color: var(--accent); opacity: 0; transform: translate(4px, -50%); transition: opacity .12s, transform .14s cubic-bezier(.2,.8,.2,1); }
+.ev:hover .ax, .ev.hov .ax, .ev:hover .res, .ev.hov .res { opacity: 1; transform: translate(0, -50%); }
+.ev:hover .rt:has(.ax) .when, .ev.hov .rt:has(.ax) .when, .ev:hover .rt:has(.ax) .udot, .ev.hov .rt:has(.ax) .udot,
+.ev:hover .rt:has(.res) .when, .ev.hov .rt:has(.res) .when { opacity: 0; }
 .ev .m { font-size: 12px; line-height: 16px; color: var(--ink-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* a source that failed: rose well, the reason, then its ways out as text links */
-.ev.issue { align-items: start; }
-.ev.issue .t .nm, .ev.issue .m { white-space: normal; }
-.ev .acts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12.5px; overflow: hidden; transition: height .2s cubic-bezier(.2,.8,.2,1), opacity .14s, margin-top .2s; }
+
+/* failed source callout: quiet 2px rose left ribbon aligned to the 22px ink plumb line */
+.ev.issue { grid-template-columns: minmax(0, 1fr); padding: 8px 10px 9px 22px; margin: 2px 0 6px; border-radius: 8px; }
+.ev.issue::before { content: ""; position: absolute; left: 10px; top: 9px; bottom: 9px; width: 2px; border-radius: 1px; background: var(--rose); transition: background-color .2s; }
+.ev.issue.fixed::before { background: var(--mint); }
+.ev.issue .t .nm { color: var(--ink-1); }
+.ev.issue .t .iss-tag { flex: none; font-size: 12px; font-weight: 500; color: var(--rose); }
+.ev.issue.fixed .t .iss-tag { color: var(--mint); }
+.ev.issue .m { color: var(--ink-2); margin-top: 3px; }
+.ev .acts { display: flex; align-items: center; gap: 14px; margin-top: 8px; font-size: 12px; overflow: hidden; transition: height .18s cubic-bezier(.2,.8,.2,1), opacity .14s, margin-top .18s; }
 .ev .acts.shut { height: 0 !important; opacity: 0; margin-top: 0; }
-.ev .acts .link { transition: color .14s; }
-.ev .acts .link:hover { color: var(--ink-1); } .ev .acts .link.acc:hover { color: oklch(0.88 0.08 293); }
-.ev .retry { display: flex; align-items: center; gap: 8px; color: var(--ink-2); animation: txt-in .18s cubic-bezier(.2,.8,.2,1); }
+.ev .acts .link { font-size: 12px; transition: color .14s; }
+.ev .acts .link:hover { color: var(--ink-1); }
+.ev .acts .link.acc:hover { color: oklch(0.88 0.08 293); }
+.ev .retry { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); animation: txt-in .16s cubic-bezier(.2,.8,.2,1); }
 .ev .retry .spin { width: 11px; height: 11px; border-radius: 50%; border-width: 1.5px; }
-/* motion: rows rise in a short stagger; a tab switch slides them sideways (--dx); dismiss slides out and collapses;
-   Clear fades the list in a cascade; a new row arrives with an accent wash */
-.ai.stag > * { animation: row-in .16s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 12ms + 16ms); }
-@keyframes row-in { from { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, 6px)); } }
-.actp .ai > .ev.gone { animation: row-out .2s cubic-bezier(.4,0,.2,1) forwards; pointer-events: none; }
-@keyframes row-out { 0% { height: var(--h); } 45% { opacity: 0; transform: translateX(14px); height: var(--h); } 100% { opacity: 0; transform: translateX(14px); height: 0; padding-top: 0; padding-bottom: 0; } }
+
+/* motion: all <= 240ms */
+.ai.stag > * { animation: row-in .16s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 14ms + 14ms); }
+@keyframes row-in { from { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, 5px)); } }
+.actp .ai > .ev.gone { animation: row-out .18s cubic-bezier(.4,0,.2,1) forwards; pointer-events: none; }
+@keyframes row-out { 0% { height: var(--h); } 45% { opacity: 0; transform: translateX(12px); height: var(--h); } 100% { opacity: 0; transform: translateX(12px); height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; } }
 .actp .ai > .fade { animation: row-fade .14s ease-in forwards; animation-delay: calc(var(--i, 0) * 12ms); pointer-events: none; }
 @keyframes row-fade { to { opacity: 0; transform: translateY(-4px); } }
-.actp .ai > .ev.arrive { animation: row-arrive .24s cubic-bezier(.2,.8,.2,1) backwards; }
-@keyframes row-arrive { from { opacity: 0; transform: translateY(-6px); background-color: color-mix(in oklch, var(--accent) 18%, transparent); } }
+.actp .ai > .ev.arrive { animation: row-arrive .22s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes row-arrive { from { opacity: 0; transform: translateY(-5px); background-color: var(--accent-soft); } }
 .actp.morph { transition: height .2s cubic-bezier(.2,.8,.2,1); }
-/* floating from the bell: revealed from the bell's corner, then the rows */
-.actp.act { top: 46px; max-height: min(640px, calc(100% - 62px)); animation: act-open .22s cubic-bezier(.2,.8,.2,1) backwards; }
+
+/* floating from the bell: smooth corner reveal */
+.actp.act { top: 46px; max-height: min(580px, calc(100% - 62px)); animation: act-open .2s cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes act-open {
-  from { opacity: 0; transform: translateY(-6px); clip-path: inset(0 0 calc(100% - 44px) calc(100% - 72px) round 14px); }
-  60% { opacity: 1; }
+  from { opacity: 0; transform: translateY(-6px); clip-path: inset(0 0 calc(100% - 48px) calc(100% - 84px) round 14px); }
+  65% { opacity: 1; }
   to { clip-path: inset(-80px -80px -100px -80px round 14px); }
 }
 .actp.act.bye { animation: act-close .14s ease-in forwards; pointer-events: none; }
 @keyframes act-close { to { opacity: 0; transform: translateY(-4px); } }
 [data-bell] { cursor: default; }
-[data-bell].ding svg { transform-origin: 50% 15%; animation: bell-ring .24s ease-out; }
-@keyframes bell-ring { 25% { transform: rotate(14deg); } 55% { transform: rotate(-10deg); } 80% { transform: rotate(5deg); } }
+[data-bell].ding svg { transform-origin: 50% 15%; animation: bell-ring .22s ease-out; }
+@keyframes bell-ring { 25% { transform: rotate(13deg); } 55% { transform: rotate(-9deg); } 80% { transform: rotate(4deg); } }
 [data-bell] .pip.out { animation: pip-out .16s ease-in forwards; }
 @keyframes pip-out { to { transform: scale(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .actp.act, .actp .atx, .ai.stag > *, .actp .ai > .ev.arrive, .ev .well.pop, .ev .retry, [data-bell].ding svg { animation: none; }
+  .actp.act, .actp .atx, .ai.stag > *, .actp .ai > .ev.arrive, .ev .glyph.pop, .ev .retry, [data-bell].ding svg { animation: none; }
   .actp .ai > .ev.gone, .actp .ai > .fade { animation-duration: 1ms; animation-delay: 0ms; }
-  .actp.ready .atabs .pill, .actp.morph, .ev .acts, .ev .ax { transition: none; }
+  .actp.ready .atabs .bar, .actp.morph, .ev .acts, .ev .ax, .ev .res { transition: none; }
 }
 
 .dev { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 58px; padding: 0 8px; margin: 0 -8px; border-radius: 8px; }
@@ -4066,59 +4079,63 @@ function wireRefresh(open) {
 // The bell opens Activity: a titled layer anchored under it, revealed from the bell's corner, over whatever screen is open.
 // Mirrors the app's RecentActivity: tabs All · Updates · History · System (one pill glides between them); per-tab Clear
 // with a second-click confirm; a source that failed an update with its ways out; reading by day; system events.
-// Rows: cover or a tinted glyph well, title with what is new in accent, the when on the title line. Unseen rows carry
-// an accent dot until the panel closes. Hover swaps the when for Dismiss; history rows show Resume on the cover.
-// Motion (all at or under 240ms): rows stagger in, tabs slide the list sideways, the panel morphs its height, dismissed
-// rows slide out and collapse, Clear fades the list in a cascade, Retry turns the issue into a mint check, then the
-// new chapters arrive as a row.
-// READER_OPEN "activity" opens it on load; "activity:updates" / ":history" / ":system" pick the tab.
+// ---------- Activity panel (the bell) ----------
+// Calm titled layer anchored under the title bar bell: underline tabs (All, Updates, History, System),
+// one 28px alignment column (clean 28x42 covers or bare 16px semantic glyphs — no circles, no corner badges,
+// no redundant "New chapters" copy, no footer filler). Failed sources sit behind a 2px rose left ribbon.
+// Motion (all <= 240ms): corner reveal, staggered rows, gliding tab underline, directional list slide,
+// height morph, dismiss collapse, Retry -> mint confirmation -> arriving work, Clear cascade.
 const ACT = {
   // [book, new chapters, when, source, unseen, arriving]
   upd: [[B.kingdom, 28, "12 min", "MangaDex", 1], [B.night, 2, "1 h", "Comick", 1], [B.ash, 1, "3 h", "Comick"]],
-  issue: { n: 3, src: "Asura Scans", why: "Cloudflare asked for a browser check", works: "Veil of Lanterns, Ember Protocol, Lamplight Saints", when: "1 h", fresh: 1 },
-  // [book, what was read, day, when, chapters]
-  hist: [[B.lantern, "Chapters 86–88", "Today", "40 min", 3], [B.night, "Chapter 41", "Today", "2 h"],
-    [B.salt, "Chapter 12", "Yesterday", "22:10"], [B.heron, "Part Two, 4", "Yesterday", "08:35", 2],
-    [B.coral, "Chapters 17–19", "Monday", "21:40", 3]],
+  issue: { n: 3, src: "Asura Scans", why: "Cloudflare check", works: "Veil of Lanterns +2", when: "1 h", fresh: 1 },
+  // [book, what was read, day, when]
+  hist: [[B.lantern, "Chapters 86–88", "Today", "40 min"], [B.night, "Chapter 41", "Today", "2 h"],
+    [B.salt, "Chapter 12", "Yesterday", "22:10"], [B.heron, "Part Two, 4", "Yesterday", "08:35"],
+    [B.coral, "Chapters 17–19", "Monday", "21:40"]],
   // [kind, glyph, title, detail, when, unseen]
-  sys: [["success", "phone", "Synced with Pixel 8", "14 progress changes", "20 min", 1], ["download", "downloads", "Downloads finished", "Kingdom of Small Hours · 5 chapters", "1 h"],
-    ["info", "puzzle", "2 extensions can update", "Asura Scans, Comick", "Yesterday"], ["success", "check", "Background sync is on", "Library checks run every 12 hours", "Monday"]],
+  sys: [["success", "phone", "Synced with Pixel 8", "14 progress changes", "20 min", 1], ["download", "downloads", "Downloads finished", "5 chapters · Kingdom of Small Hours", "1 h"],
+    ["info", "puzzle", "2 extensions can update", "Asura Scans, Comick", "Yesterday"], ["success", "check", "Background sync is on", "Checks every 12 hours", "Monday"]],
 };
 const ACT_TABS = [["all", "All"], ["updates", "Updates"], ["history", "History"], ["system", "System"]];
 const ACT_TINT = { success: "mint", error: "rose", info: "accent", download: "ink-2" };
 const ACT_EMPTY = {
-  all: ["bell", "You're all caught up.", "New chapters and sync news land here."],
-  updates: ["sparkle", "No new chapter updates.", "Library checks run every 12 hours."],
-  history: ["book", "No reading history yet.", "Chapters you read will appear here."],
+  all: ["bell", "You're all caught up.", "New chapters and sync events appear here."],
+  updates: ["sparkle", "No new chapters.", "Library checks run every 12 hours."],
+  history: ["book", "No reading history yet.", "Chapters you read appear here."],
   system: ["info", "No system events.", "Sync, downloads and extensions report here."],
 };
 const actCount = (t) => t === "updates" ? ACT.upd.length + (ACT.issue ? 1 : 0) : t === "history" ? ACT.hist.length : t === "system" ? ACT.sys.length : actCount("updates") + actCount("history") + actCount("system");
 const actFresh = () => ACT.upd.filter((u) => u[4]).length + (ACT.issue && ACT.issue.fresh ? 1 : 0) + ACT.sys.filter((s) => s[5]).length;
 const actSeen = () => { ACT.upd.forEach((u) => { u[4] = 0; u[5] = 0; }); if (ACT.issue) ACT.issue.fresh = 0; ACT.sys.forEach((s) => { s[5] = 0; }); };
 const actX = (k) => `<span class="ib sm ax" data-adis="${k}" role="button" title="Dismiss">${ico("x")}</span>`;
-const actWell = (ic, c, cls = "") => `<span class="well ${cls}" style="--c:var(--${c})">${ico(ic)}</span>`;
+const actGlyph = (ic, c, cls = "") => `<span class="glyph ${cls}" style="--c:var(--${c})">${ico(ic)}</span>`;
 const actEmpty = (t) => { const [ic, a, b] = ACT_EMPTY[t]; return `<div class="aempty"><span class="eic">${ico(ic)}</span><b>${a}</b><span>${b}</span></div>`; };
-// one row: lead (cover or well), the title line (name, what is new, the when), the detail, anything below
-const actRow = ({ cls = "", lead, name, nw = "", when = "", k = "", m, extra = "", fresh, attrs = "" }) =>
-  `<div class="ev${cls ? " " + cls : ""}${fresh ? " fresh" : ""}" data-arow${attrs}>${lead}<div class="tx"><div class="t"><span class="nm">${name}</span>${nw}<span class="rt"><span class="when">${when}</span>${k ? actX(k) : ""}</span></div><div class="m">${m}</div>${extra}</div></div>`;
+const actRow = ({ cls = "", lead = "", name, nw = "", when = "", k = "", resume = false, m, extra = "", fresh, attrs = "" }) =>
+  `<div class="ev${cls ? " " + cls : ""}" data-arow${attrs}>${lead}<div class="tx"><div class="t"><span class="nm">${name}</span>${nw}<span class="rt">${fresh ? '<span class="udot"></span>' : ""}<span class="when">${when}</span>${k ? actX(k) : ""}${resume ? '<span class="res">Resume</span>' : ""}</span></div><div class="m">${m}</div>${extra}</div></div>`;
 function actUpdates(hov) {
   const I = ACT.issue;
-  const iss = I ? actRow({ cls: "issue", fresh: I.fresh, lead: actWell("alert", "rose"), name: `${I.n} titles could not update from ${I.src}.`, when: I.when, k: "issue:0",
-    m: `${I.why}. ${I.works}.`, extra: `<div class="acts"><span class="link acc">Start FlareSolverr</span><span class="link" data-aretry role="button">Retry source</span><span class="link">Open source</span></div>` }) : "";
-  const ups = ACT.upd.map(([b, n, w, src, f, arr], i) => actRow({ cls: [hov && i === 0 ? "hov" : "", arr ? "arrive" : ""].join(" ").trim(), fresh: f, lead: cover(b),
-    name: b[0], nw: `<span class="new">+${n}</span>`, when: w, k: "upd:" + i, m: `New chapter${n > 1 ? "s" : ""} · ${src}` })).join("");
+  const iss = I ? actRow({
+    cls: "issue", fresh: I.fresh,
+    name: I.src, nw: `<span class="iss-tag">${I.n} failed</span>`, when: I.when, k: "issue:0",
+    m: `${I.why} · ${I.works}`,
+    extra: `<div class="acts"><span class="link acc">Start FlareSolverr</span><span class="link" data-aretry role="button">Retry</span><span class="link">Open source</span></div>`,
+  }) : "";
+  const ups = ACT.upd.map(([b, n, w, src, f, arr], i) => actRow({
+    cls: [hov && i === 0 ? "hov" : "", arr ? "arrive" : ""].join(" ").trim(),
+    fresh: f, lead: cover(b), name: b[0], nw: `<span class="new">+${n}</span>`, when: w, k: "upd:" + i, m: src,
+  })).join("");
   return iss + ups || actEmpty("updates");
 }
 function actHistory(byDay, n = 99) {
   if (!ACT.hist.length) return actEmpty("history");
   let day = "";
-  return ACT.hist.slice(0, n).map(([b, ch, d, w, c]) => (byDay && d !== day ? `<div class="day">${(day = d)}</div>` : "") +
-    actRow({ cls: "hs", lead: cover(b, "", `${c ? `<span class="cnt">${c}</span>` : ""}<span class="pl">${ico("play")}</span>`), name: b[0],
-      when: byDay || d === "Today" ? w : d, m: ch, attrs: ' title="Resume"' })).join("");
+  return ACT.hist.slice(0, n).map(([b, ch, d, w]) => (byDay && d !== day ? `<div class="day">${(day = d)}</div>` : "") +
+    actRow({ cls: "hs", lead: cover(b), name: b[0], when: byDay || d === "Today" ? w : d, resume: true, m: ch, attrs: ' title="Resume"' })).join("");
 }
 function actSystem() {
   if (!ACT.sys.length) return actEmpty("system");
-  return ACT.sys.map(([kd, ic, t, m, w, f], i) => actRow({ fresh: f, lead: actWell(ic, ACT_TINT[kd]), name: t, when: w, k: "sys:" + i, m })).join("");
+  return ACT.sys.map(([kd, ic, t, m, w, f], i) => actRow({ fresh: f, lead: actGlyph(ic, ACT_TINT[kd]), name: t, when: w, k: "sys:" + i, m })).join("");
 }
 function actList(tab, hov) {
   if (tab === "updates") return actUpdates(hov);
@@ -4131,44 +4148,39 @@ function actList(tab, hov) {
     + sec("System", "system", actSystem());
 }
 const actTabs = (tab) => ACT_TABS.map(([k, l]) => `<span class="${k === tab ? "on" : ""}" data-atab="${k}" role="tab" aria-selected="${k === tab}">${l}</span>`).join("");
-// actPanel(tab, cls): the whole layer. The board in menus-toasts.html shows it in place; the bell floats it (cls "act").
 function actPanel(tab = "all", cls = "", hov = false) {
   const f = actFresh();
   return `<div class="layer titled actp ${cls}" role="dialog" aria-label="Activity" data-tab="${tab}">
     <div class="wh"><b>Activity</b><em class="nw${f ? "" : " off"}">${f} new</em><span class="r${actCount(tab) ? "" : " off"}" data-aclr role="button"><span>Clear</span></span></div>
-    <div class="atabs" role="tablist" aria-label="Notification filters"><i class="pill"></i>${actTabs(tab)}</div>
+    <div class="atabs" role="tablist" aria-label="Notification filters">${actTabs(tab)}<i class="bar"></i></div>
     <div class="alist"><div class="ai${/\bact\b/.test(cls) ? " stag" : ""}">${actList(tab, hov)}</div></div>
-    <div class="afoot">Older notifications clear themselves.</div>
   </div>`;
 }
 const actMore = (l) => requestAnimationFrame(() => l.classList.toggle("more", l.clientHeight > 0 && l.scrollTop + l.clientHeight < l.scrollHeight - 2));
-// the stagger index, capped so the last row starts within the motion budget
 const actStag = (ai) => [...ai.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 5)));
-function actPill(p) {
-  const on = p.querySelector(".atabs .on"), pill = p.querySelector(".atabs .pill"); if (!on || !pill) return;
-  pill.style.width = on.offsetWidth + "px"; pill.style.transform = `translateX(${on.offsetLeft}px)`;
+function actBar(p) {
+  const on = p.querySelector(".atabs .on"), bar = p.querySelector(".atabs .bar"); if (!on || !bar) return;
+  bar.style.width = on.offsetWidth + "px"; bar.style.transform = `translateX(${on.offsetLeft}px)`;
 }
 function actInit(p) {
-  actPill(p); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.add("ready")));
-  if (document.fonts) document.fonts.ready.then(() => actPill(p));
+  actBar(p); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.add("ready")));
+  if (document.fonts) document.fonts.ready.then(() => actBar(p));
   actStag(p.querySelector(".ai")); actMore(p.querySelector(".alist"));
 }
 const actClr = (c, anim) => { clearTimeout(c._t); c.classList.remove("bad"); c.innerHTML = `<span${anim ? ' class="atx"' : ""}>Clear</span>`; };
-// actPaint(p): repaint one panel from ACT. dir slides the list sideways (a tab switch); stag false is a quiet repaint.
-// The panel's height morphs from what it was to what the new content needs.
 function actPaint(p, { dir = 0, stag = true } = {}) {
   const tab = p.dataset.tab, l = p.querySelector(".alist"), h0 = p.offsetHeight;
   p.querySelectorAll(".atabs [data-atab]").forEach((s) => { const on = s.dataset.atab === tab; s.classList.toggle("on", on); s.setAttribute("aria-selected", on); });
-  actPill(p);
+  actBar(p);
   const c = p.querySelector("[data-aclr]"); if (c.classList.contains("bad")) actClr(c); c.classList.toggle("off", !actCount(tab));
   const f = actFresh(), nw = p.querySelector(".nw"); if (f) nw.textContent = f + " new"; nw.classList.toggle("off", !f);
-  l.innerHTML = `<div class="ai${stag ? " stag" : ""}"${dir ? ` style="--dx:${dir * 12}px;--dy:0px"` : ""}>${actList(tab)}</div>`;
+  l.innerHTML = `<div class="ai${stag ? " stag" : ""}"${dir ? ` style="--dx:${dir * 10}px;--dy:0px"` : ""}>${actList(tab)}</div>`;
   if (dir) l.scrollTop = 0;
   actStag(l.firstChild); actMore(l);
   p.classList.remove("morph"); p.style.height = "";
   const h1 = p.offsetHeight; if (Math.abs(h1 - h0) < 2) return;
   p.style.height = h0 + "px"; p.offsetHeight; p.classList.add("morph"); p.style.height = h1 + "px";
-  clearTimeout(p._mt); p._mt = setTimeout(() => { p.classList.remove("morph"); p.style.height = ""; actMore(l); }, 220);
+  clearTimeout(p._mt); p._mt = setTimeout(() => { p.classList.remove("morph"); p.style.height = ""; actMore(l); }, 210);
 }
 const actAll = (o) => document.querySelectorAll(".actp:not(.bye)").forEach((p) => actPaint(p, o));
 function actSetTab(p, t) {
@@ -4176,7 +4188,6 @@ function actSetTab(p, t) {
   const ks = ACT_TABS.map((x) => x[0]), dir = ks.indexOf(t) > ks.indexOf(p.dataset.tab) ? 1 : -1;
   p.dataset.tab = t; actPaint(p, { dir });
 }
-// one set of handlers for every panel on the page; each repaints from ACT
 function wireActivityPanels() {
   if (window.__actWired) return; window.__actWired = true;
   document.querySelectorAll(".actp").forEach(actInit);
@@ -4189,7 +4200,7 @@ function wireActivityPanels() {
     if (d) {
       const [k, i] = d.dataset.adis.split(":"), row = d.closest(".ev"); if (row.classList.contains("gone")) return;
       row.style.setProperty("--h", row.offsetHeight + "px"); row.classList.add("gone");
-      setTimeout(() => { if (k === "issue") ACT.issue = null; else ACT[k].splice(+i, 1); actAll({ stag: false }); }, 200);
+      setTimeout(() => { if (k === "issue") ACT.issue = null; else ACT[k].splice(+i, 1); actAll({ stag: false }); }, 190);
       return;
     }
     const rb = e.target.closest("[data-aretry]");
@@ -4198,18 +4209,19 @@ function wireActivityPanels() {
       acts.innerHTML = `<span class="retry"><span class="spin"></span>Retrying ${src}…</span>`;
       setTimeout(() => {
         if (!row.isConnected) return;
-        row.classList.remove("fresh"); row.querySelector(".well").outerHTML = actWell("check", "mint", "pop");
-        row.querySelector(".nm").innerHTML = `<span class="atx">${src} is back.</span>`;
-        row.querySelector(".m").innerHTML = `<span class="atx">Veil of Lanterns has 4 new chapters.</span>`;
+        row.classList.add("fixed");
+        const udot = row.querySelector(".udot"); if (udot) udot.remove();
+        const tag = row.querySelector(".iss-tag"); if (tag) tag.innerHTML = `<span class="atx">Back online</span>`;
+        row.querySelector(".m").innerHTML = `<span class="atx">Veil of Lanterns has 4 new chapters</span>`;
         row.querySelector(".when").textContent = "Now";
         acts.style.height = acts.offsetHeight + "px"; acts.offsetHeight; acts.classList.add("shut");
-        setTimeout(() => { ACT.issue = null; ACT.upd.unshift([B.veil, 4, "Now", src, 1, 1]); actAll({ stag: false }); ACT.upd[0][5] = 0; }, 1300);
-      }, 1500);
+        setTimeout(() => { ACT.issue = null; ACT.upd.unshift([B.veil, 4, "Now", src, 1, 1]); actAll({ stag: false }); ACT.upd[0][5] = 0; }, 1200);
+      }, 1300);
       return;
     }
     const c = e.target.closest("[data-aclr]:not(.off)");
     if (c) {
-      if (!c.classList.contains("bad")) { c.classList.add("bad"); c.innerHTML = `<span class="atx">Click again to confirm</span>`; clearTimeout(c._t); c._t = setTimeout(() => actClr(c, true), 3000); return; }
+      if (!c.classList.contains("bad")) { c.classList.add("bad"); c.innerHTML = `<span class="atx">Confirm clear</span>`; clearTimeout(c._t); c._t = setTimeout(() => actClr(c, true), 3000); return; }
       clearTimeout(c._t); c.classList.add("off");
       [...p.querySelector(".ai").children].forEach((x, i) => { x.style.setProperty("--i", Math.min(i, 5)); x.classList.add("fade"); });
       const t = p.dataset.tab;
@@ -4218,7 +4230,7 @@ function wireActivityPanels() {
         if (t === "all" || t === "history") ACT.hist = [];
         if (t === "all" || t === "system") ACT.sys = [];
         actAll();
-      }, 210);
+      }, 200);
     }
   });
 }

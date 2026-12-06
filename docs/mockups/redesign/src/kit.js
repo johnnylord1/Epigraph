@@ -1852,59 +1852,63 @@ function wireRefresh(open) {
 // The bell opens Activity: a titled layer anchored under it, revealed from the bell's corner, over whatever screen is open.
 // Mirrors the app's RecentActivity: tabs All · Updates · History · System (one pill glides between them); per-tab Clear
 // with a second-click confirm; a source that failed an update with its ways out; reading by day; system events.
-// Rows: cover or a tinted glyph well, title with what is new in accent, the when on the title line. Unseen rows carry
-// an accent dot until the panel closes. Hover swaps the when for Dismiss; history rows show Resume on the cover.
-// Motion (all at or under 240ms): rows stagger in, tabs slide the list sideways, the panel morphs its height, dismissed
-// rows slide out and collapse, Clear fades the list in a cascade, Retry turns the issue into a mint check, then the
-// new chapters arrive as a row.
-// READER_OPEN "activity" opens it on load; "activity:updates" / ":history" / ":system" pick the tab.
+// ---------- Activity panel (the bell) ----------
+// Calm titled layer anchored under the title bar bell: underline tabs (All, Updates, History, System),
+// one 28px alignment column (clean 28x42 covers or bare 16px semantic glyphs — no circles, no corner badges,
+// no redundant "New chapters" copy, no footer filler). Failed sources sit behind a 2px rose left ribbon.
+// Motion (all <= 240ms): corner reveal, staggered rows, gliding tab underline, directional list slide,
+// height morph, dismiss collapse, Retry -> mint confirmation -> arriving work, Clear cascade.
 const ACT = {
   // [book, new chapters, when, source, unseen, arriving]
   upd: [[B.kingdom, 28, "12 min", "MangaDex", 1], [B.night, 2, "1 h", "Comick", 1], [B.ash, 1, "3 h", "Comick"]],
-  issue: { n: 3, src: "Asura Scans", why: "Cloudflare asked for a browser check", works: "Veil of Lanterns, Ember Protocol, Lamplight Saints", when: "1 h", fresh: 1 },
-  // [book, what was read, day, when, chapters]
-  hist: [[B.lantern, "Chapters 86–88", "Today", "40 min", 3], [B.night, "Chapter 41", "Today", "2 h"],
-    [B.salt, "Chapter 12", "Yesterday", "22:10"], [B.heron, "Part Two, 4", "Yesterday", "08:35", 2],
-    [B.coral, "Chapters 17–19", "Monday", "21:40", 3]],
+  issue: { n: 3, src: "Asura Scans", why: "Cloudflare check", works: "Veil of Lanterns +2", when: "1 h", fresh: 1 },
+  // [book, what was read, day, when]
+  hist: [[B.lantern, "Chapters 86–88", "Today", "40 min"], [B.night, "Chapter 41", "Today", "2 h"],
+    [B.salt, "Chapter 12", "Yesterday", "22:10"], [B.heron, "Part Two, 4", "Yesterday", "08:35"],
+    [B.coral, "Chapters 17–19", "Monday", "21:40"]],
   // [kind, glyph, title, detail, when, unseen]
-  sys: [["success", "phone", "Synced with Pixel 8", "14 progress changes", "20 min", 1], ["download", "downloads", "Downloads finished", "Kingdom of Small Hours · 5 chapters", "1 h"],
-    ["info", "puzzle", "2 extensions can update", "Asura Scans, Comick", "Yesterday"], ["success", "check", "Background sync is on", "Library checks run every 12 hours", "Monday"]],
+  sys: [["success", "phone", "Synced with Pixel 8", "14 progress changes", "20 min", 1], ["download", "downloads", "Downloads finished", "5 chapters · Kingdom of Small Hours", "1 h"],
+    ["info", "puzzle", "2 extensions can update", "Asura Scans, Comick", "Yesterday"], ["success", "check", "Background sync is on", "Checks every 12 hours", "Monday"]],
 };
 const ACT_TABS = [["all", "All"], ["updates", "Updates"], ["history", "History"], ["system", "System"]];
 const ACT_TINT = { success: "mint", error: "rose", info: "accent", download: "ink-2" };
 const ACT_EMPTY = {
-  all: ["bell", "You're all caught up.", "New chapters and sync news land here."],
-  updates: ["sparkle", "No new chapter updates.", "Library checks run every 12 hours."],
-  history: ["book", "No reading history yet.", "Chapters you read will appear here."],
+  all: ["bell", "You're all caught up.", "New chapters and sync events appear here."],
+  updates: ["sparkle", "No new chapters.", "Library checks run every 12 hours."],
+  history: ["book", "No reading history yet.", "Chapters you read appear here."],
   system: ["info", "No system events.", "Sync, downloads and extensions report here."],
 };
 const actCount = (t) => t === "updates" ? ACT.upd.length + (ACT.issue ? 1 : 0) : t === "history" ? ACT.hist.length : t === "system" ? ACT.sys.length : actCount("updates") + actCount("history") + actCount("system");
 const actFresh = () => ACT.upd.filter((u) => u[4]).length + (ACT.issue && ACT.issue.fresh ? 1 : 0) + ACT.sys.filter((s) => s[5]).length;
 const actSeen = () => { ACT.upd.forEach((u) => { u[4] = 0; u[5] = 0; }); if (ACT.issue) ACT.issue.fresh = 0; ACT.sys.forEach((s) => { s[5] = 0; }); };
 const actX = (k) => `<span class="ib sm ax" data-adis="${k}" role="button" title="Dismiss">${ico("x")}</span>`;
-const actWell = (ic, c, cls = "") => `<span class="well ${cls}" style="--c:var(--${c})">${ico(ic)}</span>`;
+const actGlyph = (ic, c, cls = "") => `<span class="glyph ${cls}" style="--c:var(--${c})">${ico(ic)}</span>`;
 const actEmpty = (t) => { const [ic, a, b] = ACT_EMPTY[t]; return `<div class="aempty"><span class="eic">${ico(ic)}</span><b>${a}</b><span>${b}</span></div>`; };
-// one row: lead (cover or well), the title line (name, what is new, the when), the detail, anything below
-const actRow = ({ cls = "", lead, name, nw = "", when = "", k = "", m, extra = "", fresh, attrs = "" }) =>
-  `<div class="ev${cls ? " " + cls : ""}${fresh ? " fresh" : ""}" data-arow${attrs}>${lead}<div class="tx"><div class="t"><span class="nm">${name}</span>${nw}<span class="rt"><span class="when">${when}</span>${k ? actX(k) : ""}</span></div><div class="m">${m}</div>${extra}</div></div>`;
+const actRow = ({ cls = "", lead = "", name, nw = "", when = "", k = "", resume = false, m, extra = "", fresh, attrs = "" }) =>
+  `<div class="ev${cls ? " " + cls : ""}" data-arow${attrs}>${lead}<div class="tx"><div class="t"><span class="nm">${name}</span>${nw}<span class="rt">${fresh ? '<span class="udot"></span>' : ""}<span class="when">${when}</span>${k ? actX(k) : ""}${resume ? '<span class="res">Resume</span>' : ""}</span></div><div class="m">${m}</div>${extra}</div></div>`;
 function actUpdates(hov) {
   const I = ACT.issue;
-  const iss = I ? actRow({ cls: "issue", fresh: I.fresh, lead: actWell("alert", "rose"), name: `${I.n} titles could not update from ${I.src}.`, when: I.when, k: "issue:0",
-    m: `${I.why}. ${I.works}.`, extra: `<div class="acts"><span class="link acc">Start FlareSolverr</span><span class="link" data-aretry role="button">Retry source</span><span class="link">Open source</span></div>` }) : "";
-  const ups = ACT.upd.map(([b, n, w, src, f, arr], i) => actRow({ cls: [hov && i === 0 ? "hov" : "", arr ? "arrive" : ""].join(" ").trim(), fresh: f, lead: cover(b),
-    name: b[0], nw: `<span class="new">+${n}</span>`, when: w, k: "upd:" + i, m: `New chapter${n > 1 ? "s" : ""} · ${src}` })).join("");
+  const iss = I ? actRow({
+    cls: "issue", fresh: I.fresh,
+    name: I.src, nw: `<span class="iss-tag">${I.n} failed</span>`, when: I.when, k: "issue:0",
+    m: `${I.why} · ${I.works}`,
+    extra: `<div class="acts"><span class="link acc">Start FlareSolverr</span><span class="link" data-aretry role="button">Retry</span><span class="link">Open source</span></div>`,
+  }) : "";
+  const ups = ACT.upd.map(([b, n, w, src, f, arr], i) => actRow({
+    cls: [hov && i === 0 ? "hov" : "", arr ? "arrive" : ""].join(" ").trim(),
+    fresh: f, lead: cover(b), name: b[0], nw: `<span class="new">+${n}</span>`, when: w, k: "upd:" + i, m: src,
+  })).join("");
   return iss + ups || actEmpty("updates");
 }
 function actHistory(byDay, n = 99) {
   if (!ACT.hist.length) return actEmpty("history");
   let day = "";
-  return ACT.hist.slice(0, n).map(([b, ch, d, w, c]) => (byDay && d !== day ? `<div class="day">${(day = d)}</div>` : "") +
-    actRow({ cls: "hs", lead: cover(b, "", `${c ? `<span class="cnt">${c}</span>` : ""}<span class="pl">${ico("play")}</span>`), name: b[0],
-      when: byDay || d === "Today" ? w : d, m: ch, attrs: ' title="Resume"' })).join("");
+  return ACT.hist.slice(0, n).map(([b, ch, d, w]) => (byDay && d !== day ? `<div class="day">${(day = d)}</div>` : "") +
+    actRow({ cls: "hs", lead: cover(b), name: b[0], when: byDay || d === "Today" ? w : d, resume: true, m: ch, attrs: ' title="Resume"' })).join("");
 }
 function actSystem() {
   if (!ACT.sys.length) return actEmpty("system");
-  return ACT.sys.map(([kd, ic, t, m, w, f], i) => actRow({ fresh: f, lead: actWell(ic, ACT_TINT[kd]), name: t, when: w, k: "sys:" + i, m })).join("");
+  return ACT.sys.map(([kd, ic, t, m, w, f], i) => actRow({ fresh: f, lead: actGlyph(ic, ACT_TINT[kd]), name: t, when: w, k: "sys:" + i, m })).join("");
 }
 function actList(tab, hov) {
   if (tab === "updates") return actUpdates(hov);
@@ -1917,44 +1921,39 @@ function actList(tab, hov) {
     + sec("System", "system", actSystem());
 }
 const actTabs = (tab) => ACT_TABS.map(([k, l]) => `<span class="${k === tab ? "on" : ""}" data-atab="${k}" role="tab" aria-selected="${k === tab}">${l}</span>`).join("");
-// actPanel(tab, cls): the whole layer. The board in menus-toasts.html shows it in place; the bell floats it (cls "act").
 function actPanel(tab = "all", cls = "", hov = false) {
   const f = actFresh();
   return `<div class="layer titled actp ${cls}" role="dialog" aria-label="Activity" data-tab="${tab}">
     <div class="wh"><b>Activity</b><em class="nw${f ? "" : " off"}">${f} new</em><span class="r${actCount(tab) ? "" : " off"}" data-aclr role="button"><span>Clear</span></span></div>
-    <div class="atabs" role="tablist" aria-label="Notification filters"><i class="pill"></i>${actTabs(tab)}</div>
+    <div class="atabs" role="tablist" aria-label="Notification filters">${actTabs(tab)}<i class="bar"></i></div>
     <div class="alist"><div class="ai${/\bact\b/.test(cls) ? " stag" : ""}">${actList(tab, hov)}</div></div>
-    <div class="afoot">Older notifications clear themselves.</div>
   </div>`;
 }
 const actMore = (l) => requestAnimationFrame(() => l.classList.toggle("more", l.clientHeight > 0 && l.scrollTop + l.clientHeight < l.scrollHeight - 2));
-// the stagger index, capped so the last row starts within the motion budget
 const actStag = (ai) => [...ai.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 5)));
-function actPill(p) {
-  const on = p.querySelector(".atabs .on"), pill = p.querySelector(".atabs .pill"); if (!on || !pill) return;
-  pill.style.width = on.offsetWidth + "px"; pill.style.transform = `translateX(${on.offsetLeft}px)`;
+function actBar(p) {
+  const on = p.querySelector(".atabs .on"), bar = p.querySelector(".atabs .bar"); if (!on || !bar) return;
+  bar.style.width = on.offsetWidth + "px"; bar.style.transform = `translateX(${on.offsetLeft}px)`;
 }
 function actInit(p) {
-  actPill(p); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.add("ready")));
-  if (document.fonts) document.fonts.ready.then(() => actPill(p));
+  actBar(p); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.add("ready")));
+  if (document.fonts) document.fonts.ready.then(() => actBar(p));
   actStag(p.querySelector(".ai")); actMore(p.querySelector(".alist"));
 }
 const actClr = (c, anim) => { clearTimeout(c._t); c.classList.remove("bad"); c.innerHTML = `<span${anim ? ' class="atx"' : ""}>Clear</span>`; };
-// actPaint(p): repaint one panel from ACT. dir slides the list sideways (a tab switch); stag false is a quiet repaint.
-// The panel's height morphs from what it was to what the new content needs.
 function actPaint(p, { dir = 0, stag = true } = {}) {
   const tab = p.dataset.tab, l = p.querySelector(".alist"), h0 = p.offsetHeight;
   p.querySelectorAll(".atabs [data-atab]").forEach((s) => { const on = s.dataset.atab === tab; s.classList.toggle("on", on); s.setAttribute("aria-selected", on); });
-  actPill(p);
+  actBar(p);
   const c = p.querySelector("[data-aclr]"); if (c.classList.contains("bad")) actClr(c); c.classList.toggle("off", !actCount(tab));
   const f = actFresh(), nw = p.querySelector(".nw"); if (f) nw.textContent = f + " new"; nw.classList.toggle("off", !f);
-  l.innerHTML = `<div class="ai${stag ? " stag" : ""}"${dir ? ` style="--dx:${dir * 12}px;--dy:0px"` : ""}>${actList(tab)}</div>`;
+  l.innerHTML = `<div class="ai${stag ? " stag" : ""}"${dir ? ` style="--dx:${dir * 10}px;--dy:0px"` : ""}>${actList(tab)}</div>`;
   if (dir) l.scrollTop = 0;
   actStag(l.firstChild); actMore(l);
   p.classList.remove("morph"); p.style.height = "";
   const h1 = p.offsetHeight; if (Math.abs(h1 - h0) < 2) return;
   p.style.height = h0 + "px"; p.offsetHeight; p.classList.add("morph"); p.style.height = h1 + "px";
-  clearTimeout(p._mt); p._mt = setTimeout(() => { p.classList.remove("morph"); p.style.height = ""; actMore(l); }, 220);
+  clearTimeout(p._mt); p._mt = setTimeout(() => { p.classList.remove("morph"); p.style.height = ""; actMore(l); }, 210);
 }
 const actAll = (o) => document.querySelectorAll(".actp:not(.bye)").forEach((p) => actPaint(p, o));
 function actSetTab(p, t) {
@@ -1962,7 +1961,6 @@ function actSetTab(p, t) {
   const ks = ACT_TABS.map((x) => x[0]), dir = ks.indexOf(t) > ks.indexOf(p.dataset.tab) ? 1 : -1;
   p.dataset.tab = t; actPaint(p, { dir });
 }
-// one set of handlers for every panel on the page; each repaints from ACT
 function wireActivityPanels() {
   if (window.__actWired) return; window.__actWired = true;
   document.querySelectorAll(".actp").forEach(actInit);
@@ -1975,7 +1973,7 @@ function wireActivityPanels() {
     if (d) {
       const [k, i] = d.dataset.adis.split(":"), row = d.closest(".ev"); if (row.classList.contains("gone")) return;
       row.style.setProperty("--h", row.offsetHeight + "px"); row.classList.add("gone");
-      setTimeout(() => { if (k === "issue") ACT.issue = null; else ACT[k].splice(+i, 1); actAll({ stag: false }); }, 200);
+      setTimeout(() => { if (k === "issue") ACT.issue = null; else ACT[k].splice(+i, 1); actAll({ stag: false }); }, 190);
       return;
     }
     const rb = e.target.closest("[data-aretry]");
@@ -1984,18 +1982,19 @@ function wireActivityPanels() {
       acts.innerHTML = `<span class="retry"><span class="spin"></span>Retrying ${src}…</span>`;
       setTimeout(() => {
         if (!row.isConnected) return;
-        row.classList.remove("fresh"); row.querySelector(".well").outerHTML = actWell("check", "mint", "pop");
-        row.querySelector(".nm").innerHTML = `<span class="atx">${src} is back.</span>`;
-        row.querySelector(".m").innerHTML = `<span class="atx">Veil of Lanterns has 4 new chapters.</span>`;
+        row.classList.add("fixed");
+        const udot = row.querySelector(".udot"); if (udot) udot.remove();
+        const tag = row.querySelector(".iss-tag"); if (tag) tag.innerHTML = `<span class="atx">Back online</span>`;
+        row.querySelector(".m").innerHTML = `<span class="atx">Veil of Lanterns has 4 new chapters</span>`;
         row.querySelector(".when").textContent = "Now";
         acts.style.height = acts.offsetHeight + "px"; acts.offsetHeight; acts.classList.add("shut");
-        setTimeout(() => { ACT.issue = null; ACT.upd.unshift([B.veil, 4, "Now", src, 1, 1]); actAll({ stag: false }); ACT.upd[0][5] = 0; }, 1300);
-      }, 1500);
+        setTimeout(() => { ACT.issue = null; ACT.upd.unshift([B.veil, 4, "Now", src, 1, 1]); actAll({ stag: false }); ACT.upd[0][5] = 0; }, 1200);
+      }, 1300);
       return;
     }
     const c = e.target.closest("[data-aclr]:not(.off)");
     if (c) {
-      if (!c.classList.contains("bad")) { c.classList.add("bad"); c.innerHTML = `<span class="atx">Click again to confirm</span>`; clearTimeout(c._t); c._t = setTimeout(() => actClr(c, true), 3000); return; }
+      if (!c.classList.contains("bad")) { c.classList.add("bad"); c.innerHTML = `<span class="atx">Confirm clear</span>`; clearTimeout(c._t); c._t = setTimeout(() => actClr(c, true), 3000); return; }
       clearTimeout(c._t); c.classList.add("off");
       [...p.querySelector(".ai").children].forEach((x, i) => { x.style.setProperty("--i", Math.min(i, 5)); x.classList.add("fade"); });
       const t = p.dataset.tab;
@@ -2004,7 +2003,7 @@ function wireActivityPanels() {
         if (t === "all" || t === "history") ACT.hist = [];
         if (t === "all" || t === "system") ACT.sys = [];
         actAll();
-      }, 210);
+      }, 200);
     }
   });
 }
