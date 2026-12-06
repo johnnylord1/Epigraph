@@ -99,21 +99,25 @@ fn answered_within(last_answer_ms: i64, now_ms: i64, window: Duration) -> bool {
         && now_ms.saturating_sub(last_answer_ms) <= i64::try_from(window.as_millis()).unwrap_or(i64::MAX)
 }
 
-/// Whether the running main server is alive: it answers a health probe, or it answered another
-/// request within [RECENT_ANSWER_WINDOW]. A hung server answers neither, so it is still restarted.
+/// Whether the running main server is alive: it answered another Core request within
+/// [RECENT_ANSWER_WINDOW], or it answers a health probe. Checking the recent-answer timestamp
+/// first avoids firing redundant HTTP probes while Suwayomi is actively serving requests.
 async fn running_server_answers(port: u16) -> bool {
-    if probe_server_within(port, HEALTH_PROBE_TIMEOUT).await {
-        return true;
-    }
-    answered_within(
+    if answered_within(
         LAST_MAIN_ANSWER_MS.load(std::sync::atomic::Ordering::Acquire),
         unix_ms_now(),
         RECENT_ANSWER_WINDOW,
-    )
+    ) {
+        return true;
+    }
+    probe_server_within(port, HEALTH_PROBE_TIMEOUT).await
 }
-// G1 keeps the heap an update grew until a collection runs; the periodic one returns it when the server sits idle.
+// G1 keeps the heap an update grew until a collection runs; Suwayomi's official 5-minute
+// periodic GC returns idle heap to the OS without causing GC thrashing under active H2 queries.
+// Keep C2 JIT enabled (no TieredStopAtLevel=1) and omit StringDeduplication, which stalled
+// H2 scans and saturated GC threads on large libraries.
 const JAVA_TOOL_OPTIONS: &str =
-    "-Djava.awt.headless=true -Xms64m -Xmx768m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=30000 -XX:+G1PeriodicGCInvokesConcurrent -XX:+UseStringDeduplication -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m";
+    "-Djava.awt.headless=true -Xms64m -Xmx1536m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=300000";
 const DEFAULT_SERVER_CONF: &str = r#"server.ip = "127.0.0.1"
 server.port = 4567
 server.webUIEnabled = false
@@ -791,20 +795,105 @@ fn patch_conf_key(contents: String, key: &str, value: &str) -> String {
     output
 }
 
-fn open_spawn_logs(root: &Path) -> Option<(std::fs::File, std::fs::File)> {
-    let log_dir = root.join("logs");
-    std::fs::create_dir_all(&log_dir).ok()?;
-    let open = |name: &str| {
+/// Hard cap per rotated spawn log file (current + one `.1` backup = at most 8 MiB per stream).
+/// Suwayomi already maintains its own rolling `application.log`; spawn logs only need enough
+/// bounded history to diagnose startup crashes or fatal JVM exits without unbounded disk growth.
+const MAX_SPAWN_LOG_BYTES: u64 = 4 * 1024 * 1024;
+
+fn rotated_log_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".1");
+    PathBuf::from(os)
+}
+
+fn rotate_spawn_log(path: &Path) {
+    let backup = rotated_log_path(path);
+    let _ = std::fs::remove_file(&backup);
+    let _ = std::fs::rename(path, &backup);
+}
+
+fn drain_to_rotating_log<R: std::io::Read>(mut reader: R, path: &Path, max_bytes: u64) {
+    let max_bytes = max_bytes.max(1);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    // Reclaim any oversized legacy log/backup left behind by older builds (e.g. unbounded 688 MB
+    // spawn logs) so total disk footprint stays bounded to at most 2 * max_bytes immediately.
+    let backup = rotated_log_path(path);
+    if std::fs::metadata(&backup).is_ok_and(|meta| meta.len() > max_bytes) {
+        let _ = std::fs::remove_file(&backup);
+    }
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() > max_bytes {
+            let _ = std::fs::remove_file(path);
+        } else if meta.len() == max_bytes {
+            rotate_spawn_log(path);
+        }
+    }
+    let open_append = |target: &Path| {
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(log_dir.join(name))
+            .open(target)
             .ok()
     };
-    Some((
-        open("suwayomi-spawn-out.log")?,
-        open("suwayomi-spawn-err.log")?,
-    ))
+    let open_fresh = |target: &Path| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(target)
+            .ok()
+    };
+    let mut file = open_append(path);
+    let mut written = file
+        .as_ref()
+        .and_then(|handle| handle.metadata().ok())
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut offset = 0usize;
+                while offset < n {
+                    if written >= max_bytes {
+                        drop(file.take());
+                        rotate_spawn_log(path);
+                        file = open_fresh(path);
+                        written = 0;
+                    }
+                    let room = (max_bytes - written).min((n - offset) as u64) as usize;
+                    let slice = &buf[offset..offset + room];
+                    if let Some(handle) = file.as_mut() {
+                        if handle.write_all(slice).is_ok() {
+                            written = written.saturating_add(slice.len() as u64);
+                        }
+                    }
+                    offset += room;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+}
+
+fn attach_bounded_spawn_log_drains(root: &Path, child: &mut Child) {
+    let log_dir = root.join("logs");
+    if let Some(stdout) = child.stdout.take() {
+        let path = log_dir.join("suwayomi-spawn-out.log");
+        let _ = std::thread::Builder::new()
+            .name("suwayomi-stdout-log".into())
+            .spawn(move || drain_to_rotating_log(stdout, &path, MAX_SPAWN_LOG_BYTES));
+    }
+    if let Some(stderr) = child.stderr.take() {
+        let path = log_dir.join("suwayomi-spawn-err.log");
+        let _ = std::thread::Builder::new()
+            .name("suwayomi-stderr-log".into())
+            .spawn(move || drain_to_rotating_log(stderr, &path, MAX_SPAWN_LOG_BYTES));
+    }
 }
 
 fn spawn_hidden_runtime(root: &Path, invocation: &RuntimeInvocation) -> Result<Child, String> {
@@ -815,20 +904,10 @@ fn spawn_hidden_runtime(root: &Path, invocation: &RuntimeInvocation) -> Result<C
     let mut command = Command::new(&invocation.java);
     command.arg(root_argument);
     command.arg(crate::suwayomi_runtime::managed_java_temp_dir_flag(root));
-    command.args([
-        "-Djava.awt.headless=true",
-        "-Xms64m",
-        "-Xmx768m",
-        "-XX:+UseG1GC",
-        "-XX:MinHeapFreeRatio=10",
-        "-XX:MaxHeapFreeRatio=25",
-        "-XX:G1PeriodicGCInterval=30000",
-        "-XX:+G1PeriodicGCInvokesConcurrent",
-        "-XX:+UseStringDeduplication",
-        "-XX:TieredStopAtLevel=1",
-        "-XX:ReservedCodeCacheSize=64m",
-        "-noverify",
-    ]);
+    command.args(JAVA_TOOL_OPTIONS.split_whitespace());
+    #[cfg(target_os = "linux")]
+    command.arg("-XX:TrimNativeHeapInterval=60000");
+    command.arg("-noverify");
     // Extension overlay (PR #1885 child-first classloader): our patched classes precede
     // the official jar so new-API extensions load without touching upstream releases.
     match std::env::var("EPIGRAPH_SYNCD_EXT_OVERLAY")
@@ -850,24 +929,19 @@ fn spawn_hidden_runtime(root: &Path, invocation: &RuntimeInvocation) -> Result<C
     }
     command
         .current_dir(&invocation.working_dir)
-        .env("JAVA_TOOL_OPTIONS", JAVA_TOOL_OPTIONS)
-        .stdin(Stdio::null());
-
-    // Capture child output instead of discarding it: startup exits (the historical
-    // "exited before becoming ready" loop) must stay diagnosable.
-    match open_spawn_logs(root) {
-        Some((out, err)) => {
-            command.stdout(Stdio::from(out)).stderr(Stdio::from(err));
-        }
-        None => {
-            command.stdout(Stdio::null()).stderr(Stdio::null());
-        }
-    }
+        .env_remove("JAVA_TOOL_OPTIONS")
+        .stdin(Stdio::null())
+        // Pipe child output through a size-bounded rotating drainer so startup exits stay
+        // diagnosable while runaway stack traces can never grow logs unboundedly on disk.
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
-    command
+    let mut child = command
         .spawn()
-        .map_err(|error| format!("failed to start managed Suwayomi headlessly: {error}"))
+        .map_err(|error| format!("failed to start managed Suwayomi headlessly: {error}"))?;
+    attach_bounded_spawn_log_drains(root, &mut child);
+    Ok(child)
 }
 
 async fn wait_for_spawned_runtime(
@@ -915,17 +989,23 @@ async fn probe_server(port: u16) -> bool {
     probe_server_within(port, PROBE_TIMEOUT).await
 }
 
+fn probe_http_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(3))
+            .pool_idle_timeout(Duration::from_secs(30))
+            .tcp_nodelay(true)
+            .build()
+            .expect("static Suwayomi probe client configuration must be valid")
+    })
+}
+
 async fn probe_server_within(port: u16, timeout: Duration) -> bool {
-    let client = match reqwest::Client::builder()
-        .no_proxy()
-        .timeout(timeout)
-        .build()
-    {
-        Ok(client) => client,
-        Err(_) => return false,
-    };
-    client
+    probe_http_client()
         .post(format!("http://127.0.0.1:{port}/api/graphql"))
+        .timeout(timeout)
         .json(&serde_json::json!({ "query": "query EpigraphHeadlessReady { __typename }" }))
         .send()
         .await
@@ -1220,14 +1300,58 @@ mod tests {
 
     #[test]
     fn managed_java_tool_options_include_bounded_idle_heap_tuning() {
+        let flags: Vec<&str> = JAVA_TOOL_OPTIONS.split_whitespace().collect();
         for flag in [
-            "-Xms64m", "-Xmx768m", "-XX:+UseG1GC", "-XX:MinHeapFreeRatio=10",
-            "-XX:MaxHeapFreeRatio=25", "-XX:G1PeriodicGCInterval=30000",
-            "-XX:+G1PeriodicGCInvokesConcurrent", "-XX:+UseStringDeduplication",
-            "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m",
+            "-Djava.awt.headless=true",
+            "-Xms64m",
+            "-Xmx1536m",
+            "-XX:+UseG1GC",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=30",
+            "-XX:G1PeriodicGCInterval=300000",
         ] {
-            assert!(JAVA_TOOL_OPTIONS.split_whitespace().any(|arg| arg == flag), "missing {flag}");
+            assert!(flags.contains(&flag), "missing {flag}");
         }
+        // C2 JIT must remain enabled and StringDeduplication disabled to prevent GC thrashing.
+        for forbidden in [
+            "-XX:TieredStopAtLevel=1",
+            "-XX:+UseStringDeduplication",
+            "-XX:ReservedCodeCacheSize=64m",
+        ] {
+            assert!(!flags.contains(&forbidden), "forbidden flag present: {forbidden}");
+        }
+    }
+
+    #[test]
+    fn rotating_spawn_log_bounds_file_size_and_keeps_one_backup() {
+        let dir = crate::syncd::test_dir::tempdir().expect("tempdir");
+        let path = dir.path().join("logs").join("suwayomi-spawn-out.log");
+        let payload = vec![b'x'; 2500];
+        drain_to_rotating_log(std::io::Cursor::new(payload), &path, 1024);
+
+        let current_len = std::fs::metadata(&path).expect("current log").len();
+        let backup_len = std::fs::metadata(rotated_log_path(&path))
+            .expect("backup log")
+            .len();
+        assert!(current_len <= 1024, "current log exceeded cap: {current_len}");
+        assert!(backup_len <= 1024, "backup log exceeded cap: {backup_len}");
+        assert!(current_len + backup_len > 0);
+    }
+
+    #[test]
+    fn rotating_spawn_log_reclaims_oversized_legacy_files() {
+        let dir = crate::syncd::test_dir::tempdir().expect("tempdir");
+        let path = dir.path().join("logs").join("suwayomi-spawn-out.log");
+        let backup = rotated_log_path(&path);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create logs dir");
+        std::fs::write(&path, vec![b'a'; 8192]).expect("write legacy oversized log");
+        std::fs::write(&backup, vec![b'b'; 8192]).expect("write legacy oversized backup");
+
+        drain_to_rotating_log(std::io::Cursor::new(b"fresh startup\n"), &path, 1024);
+
+        assert!(!backup.exists(), "oversized legacy backup should be removed");
+        let current_len = std::fs::metadata(&path).expect("current log").len();
+        assert_eq!(current_len, b"fresh startup\n".len() as u64);
     }
 
     #[test]

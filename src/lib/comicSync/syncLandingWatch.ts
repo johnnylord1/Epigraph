@@ -51,6 +51,7 @@ export const MAX_WORKS_PER_READ = 150;
 /** An arrival larger than this ends with one full read, as a check on everything it brought. */
 export const ARRIVAL_RECONCILE_WORKS = 25;
 const FAILED_READ_RETRY_MS = 20_000;
+const FAILED_READ_MAX_RETRY_MS = 300_000;
 
 /** What the window still has to read, from what Core says landed after the window's last reading. */
 export function createLandedWorksTracker() {
@@ -128,7 +129,7 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
   const landedWithoutWorks = createSyncLandingDetector();
   let stopped = false, running = false, wasArriving = false, reconcile = false, startedReading = false;
   let lastLibraryAt: number | null = null, lastWorksAt: number | null = null, lastCatalogAt: number | null = null;
-  let libraryGapMs = 0, worksGapMs = 0, retryAt = 0;
+  let libraryGapMs = 0, worksGapMs = 0, retryAt = 0, consecutiveFailures = 0;
   const elapsed = (since: number | null, intervalMs: number, gapMs: number) =>
     since === null || Date.now() - since >= Math.max(intervalMs, gapMs);
 
@@ -194,8 +195,11 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
       if (Date.now() >= retryAt) {
         try {
           await read(progress, arrivalEnded, forced);
+          consecutiveFailures = 0;
         } catch (error) {
-          retryAt = Date.now() + FAILED_READ_RETRY_MS;
+          const delayMs = Math.min(FAILED_READ_MAX_RETRY_MS, FAILED_READ_RETRY_MS * (2 ** consecutiveFailures));
+          consecutiveFailures = Math.min(consecutiveFailures + 1, 10);
+          retryAt = Date.now() + delayMs;
           throw error;
         }
       }

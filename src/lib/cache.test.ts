@@ -79,4 +79,40 @@ describe("cache diagnostics and trimming", () => {
     unsubscribe();
     expect(cache.stats().entryCount).toBe(256);
   });
+
+  it("does not notify subscribers on passive trimExpired or write-time expiry sweeps", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+
+    await cache.get("library", () => Promise.resolve(["a"]), 100, "g:library");
+    const onLibrary = vi.fn();
+    const unsub = cache.subscribe("library", onLibrary);
+
+    vi.setSystemTime(1_200);
+    cache.trimExpired();
+    expect(cache.has("library")).toBe(false);
+    expect(onLibrary).not.toHaveBeenCalled();
+
+    // Explicit clear still notifies subscribers.
+    cache.set("library", ["b"], "g:library");
+    expect(onLibrary).toHaveBeenCalledTimes(1);
+    cache.clear("library");
+    expect(onLibrary).toHaveBeenCalledTimes(2);
+    unsub();
+  });
+
+  it("evicts a rejected AbortError promise silently without poisoning subsequent reads", async () => {
+    const onKey = vi.fn();
+    const unsub = cache.subscribe("aborted", onKey);
+
+    await expect(
+      cache.get("aborted", () => Promise.reject(new DOMException("Aborted", "AbortError")), 60_000),
+    ).rejects.toThrow("Aborted");
+
+    expect(cache.has("aborted")).toBe(false);
+    expect(onKey).not.toHaveBeenCalled();
+
+    await expect(cache.get("aborted", () => Promise.resolve("recovered"), 60_000)).resolves.toBe("recovered");
+    unsub();
+  });
 });

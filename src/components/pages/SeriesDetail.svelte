@@ -4,7 +4,7 @@
   import { genreDisplayLabel } from "../../lib/recommendations/genreLabels";
   import { onMount, untrack } from "svelte";
   import { BookmarkSimple, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, SortAscending, SortDescending, CaretDown, ArrowsClockwise, ArrowsLeftRight, List, SquaresFour, FolderSimplePlus, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak, ChartLineUp } from "phosphor-svelte";
-  import { gql } from "../../lib/client";
+  import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
   import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
@@ -466,7 +466,7 @@
 
   function loadCategories(mangaId: number) {
     catsLoading = true;
-    gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES)
+    gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
       .then(d => {
         allCategories   = normalizeCategories(d.categories.nodes.filter(c => c.id !== 0));
         mangaCategories = normalizeCategories(allCategories.filter(c => c.mangas?.nodes.some(m => m.id === mangaId)));

@@ -42,6 +42,13 @@ export function getServerAuthHeader(): string | null {
   return user && pass ? `Basic ${btoa(`${user}:${pass}`)}` : null;
 }
 
+/**
+ * Full-library and category-membership queries run multiple H2 DataLoaders against Suwayomi's
+ * 6-connection HikariCP pool (45s wait timeout). Keeping the client timeout above 45s prevents
+ * WebView2 from severing TCP into FIN_WAIT_2 while H2 keeps holding the DB slot for a zombie query.
+ */
+export const LIBRARY_GQL_TIMEOUT_MS = 60_000;
+
 export function gql<T>(
   query: string,
   variables?: Record<string, unknown>,

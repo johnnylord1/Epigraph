@@ -67,7 +67,7 @@ function deleteEntry(key: string, shouldNotify = true) {
 function writeEntry<T>(key: string, entry: Entry<T>) {
   if (store.size >= EXPIRY_SWEEP_THRESHOLD) {
     for (const [storedKey, storedEntry] of store) {
-      if (isExpired(storedEntry)) deleteEntry(storedKey);
+      if (isExpired(storedEntry)) deleteEntry(storedKey, false);
     }
   }
 
@@ -78,7 +78,7 @@ function writeEntry<T>(key: string, entry: Entry<T>) {
       Number.isFinite(candidate.ttl) && !subs.get(candidateKey)?.size,
     );
     if (!evictable) break;
-    deleteEntry(evictable[0]);
+    deleteEntry(evictable[0], false);
   }
 }
 
@@ -101,8 +101,10 @@ export const cache = {
       return existing.promise;
     }
 
-    const promise = fetcher().catch((err) => {
-      if (err?.name !== "AbortError") deleteEntry(key, false);
+    const promise: Promise<T> = fetcher().catch((err) => {
+      // Never retain a rejected promise (including AbortError/timeout) in the cache, and only
+      // evict if this entry is still the active one for `key`.
+      if (store.get(key)?.promise === promise) deleteEntry(key, false);
       return Promise.reject(err);
     }) as Promise<T>;
 
@@ -178,7 +180,9 @@ export const cache = {
 
   trimExpired(now = Date.now()) {
     for (const [key, entry] of store) {
-      if (isExpired(entry, now)) deleteEntry(key);
+      // Passive TTL eviction frees memory in idle/background; never notify subscribers,
+      // otherwise memory trimming triggers immediate background GraphQL refetches.
+      if (isExpired(entry, now)) deleteEntry(key, false);
     }
   },
 

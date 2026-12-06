@@ -8,7 +8,7 @@ import {
 import { serverFileUrl, thumbUrl } from "./clientUrls";
 import { mutationMayChangeCatalog, requestCatalogMirror } from "./syncdProgressMirror";
 
-export { getServerAuthHeader, getServerUrl } from "./startupClient";
+export { getServerAuthHeader, getServerUrl, LIBRARY_GQL_TIMEOUT_MS } from "./startupClient";
 export { serverFileUrl, thumbUrl } from "./clientUrls";
 
 export function isGraphqlMutation(query: string): boolean {

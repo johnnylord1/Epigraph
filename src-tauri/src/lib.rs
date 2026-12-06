@@ -1916,6 +1916,12 @@ async fn cache_library_cover(
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
 
+    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let _permit = DOWNLOADS.acquire().await.map_err(|err| err.to_string())?;
+    if let Some(path) = find_cached_library_cover_path(&key) {
+        return Ok(Some(path.to_string_lossy().into_owned()));
+    }
+
     let mut request = library_cover_http_client()?.get(parsed_url);
     if let Some(header) = auth_header
         .as_deref()
@@ -2037,7 +2043,10 @@ fn library_cover_http_client() -> Result<&'static reqwest::Client, String> {
         return Ok(client);
     }
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(20))
+        .pool_idle_timeout(Duration::from_secs(30))
         .build()
         .map_err(|err| err.to_string())?;
     Ok(CLIENT.get_or_init(|| client))
@@ -2807,16 +2816,38 @@ server.maxSourcesInParallel = 6
     #[test]
     fn local_server_java_args_include_idle_heap_tuning() {
         let args = local_server_java_args(Path::new("server.jar"));
-        for flag in [
-            "-Xms64m", "-Xmx512m", "-XX:MinHeapFreeRatio=10",
-            "-XX:MaxHeapFreeRatio=25", "-XX:G1PeriodicGCInterval=30000",
-            "-XX:+G1PeriodicGCInvokesConcurrent", "-XX:+UseStringDeduplication",
-            "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m",
-        ] {
+        let expected = [
+            "-Xms64m",
+            "-Xmx1024m",
+            "-XX:+UseG1GC",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=30",
+            "-XX:G1PeriodicGCInterval=300000",
+        ];
+        for flag in expected {
             assert!(args.iter().any(|arg| arg == flag), "missing {flag}");
+            assert!(
+                LOCAL_SERVER_JAVA_TOOL_OPTIONS
+                    .split_whitespace()
+                    .any(|arg| arg == flag),
+                "env opts missing {flag}"
+            );
         }
-        for flag in ["-Xms64m", "-Xmx512m", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25", "-XX:G1PeriodicGCInterval=30000", "-XX:+G1PeriodicGCInvokesConcurrent", "-XX:+UseStringDeduplication", "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m"] {
-            assert!(LOCAL_SERVER_JAVA_TOOL_OPTIONS.split_whitespace().any(|arg| arg == flag), "env opts missing {flag}");
+        for forbidden in [
+            "-XX:TieredStopAtLevel=1",
+            "-XX:+UseStringDeduplication",
+            "-XX:ReservedCodeCacheSize=64m",
+        ] {
+            assert!(
+                !args.iter().any(|arg| arg == forbidden),
+                "forbidden arg present: {forbidden}"
+            );
+            assert!(
+                !LOCAL_SERVER_JAVA_TOOL_OPTIONS
+                    .split_whitespace()
+                    .any(|arg| arg == forbidden),
+                "forbidden env opt present: {forbidden}"
+            );
         }
     }
 
@@ -4318,18 +4349,73 @@ fn probe_local_server(server_url: &str, timeout: Duration) -> bool {
 }
 
 const LOCAL_SERVER_HEALTH_PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
+/// Interactive health probes give a busy H2/JVM slightly more headroom than boot polling so a
+/// transient GC pause does not drop the socket into FIN_WAIT_2 and trigger wake/retry storms.
+const ACTIVE_SERVER_HEALTH_PROBE_TIMEOUT: Duration = Duration::from_millis(5000);
+
+fn inflight_health_probes(
+) -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, tokio::sync::watch::Receiver<Option<bool>>>,
+> {
+    static PROBES: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<String, tokio::sync::watch::Receiver<Option<bool>>>,
+        >,
+    > = std::sync::OnceLock::new();
+    PROBES.get_or_init(Default::default)
+}
 
 // Synchronous commands run on the main thread, and a refused loopback connect takes ~2s on
 // Windows; queued probes while Suwayomi is down would stall every other IPC call, including
-// opening downloaded chapters offline.
+// opening downloaded chapters offline. Concurrent probes for the same URL share one TCP check.
 #[tauri::command]
 async fn probe_server_health(server_url: String) -> bool {
-    tauri::async_runtime::spawn_blocking(move || {
-        probe_local_server(&server_url, LOCAL_SERVER_HEALTH_PROBE_TIMEOUT)
-            && relocated_managed_server_is_owned(&server_url)
-    })
-    .await
-    .unwrap_or(false)
+    let key = server_url.trim().trim_end_matches('/').to_string();
+    let existing = {
+        let mut map = inflight_health_probes()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(rx) = map.get(&key) {
+            Ok(rx.clone())
+        } else {
+            let (tx, rx) = tokio::sync::watch::channel(None);
+            map.insert(key.clone(), rx);
+            Err(tx)
+        }
+    };
+    match existing {
+        Ok(mut rx) => loop {
+            if let Some(result) = *rx.borrow() {
+                return result;
+            }
+            if rx.changed().await.is_err() {
+                return false;
+            }
+        },
+        Err(tx) => {
+            struct ProbeGuard {
+                key: String,
+            }
+            impl Drop for ProbeGuard {
+                fn drop(&mut self) {
+                    inflight_health_probes()
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .remove(&self.key);
+                }
+            }
+            let _guard = ProbeGuard { key: key.clone() };
+            let url = server_url.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                probe_local_server(&url, ACTIVE_SERVER_HEALTH_PROBE_TIMEOUT)
+                    && relocated_managed_server_is_owned(&url)
+            })
+            .await
+            .unwrap_or(false);
+            let _ = tx.send(Some(result));
+            result
+        }
+    }
 }
 
 /// A launch with a relocated profile root (automation, disposable profiles) shares the managed
@@ -5954,28 +6040,27 @@ server.extensionRepos = []
 "#;
 
 const LOCAL_SERVER_JAVA_XMS: &str = "64m";
-const LOCAL_SERVER_JAVA_XMX: &str = "512m";
+const LOCAL_SERVER_JAVA_XMX: &str = "1024m";
 const LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG: &str = "-noverify";
 const LOCAL_SERVER_JAVA_TOOL_OPTIONS: &str =
-    "-Djava.awt.headless=true -Xms64m -Xmx512m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=25 -XX:G1PeriodicGCInterval=30000 -XX:+G1PeriodicGCInvokesConcurrent -XX:+UseStringDeduplication -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m";
+    "-Djava.awt.headless=true -Xms64m -Xmx1024m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=300000";
 
 fn local_server_java_args(jar: &Path) -> Vec<String> {
-    vec![
+    let mut args = vec![
         "-Djava.awt.headless=true".to_string(),
         format!("-Xms{LOCAL_SERVER_JAVA_XMS}"),
         format!("-Xmx{LOCAL_SERVER_JAVA_XMX}"),
         "-XX:+UseG1GC".to_string(),
         "-XX:MinHeapFreeRatio=10".to_string(),
-        "-XX:MaxHeapFreeRatio=25".to_string(),
-        "-XX:G1PeriodicGCInterval=30000".to_string(),
-        "-XX:+G1PeriodicGCInvokesConcurrent".to_string(),
-        "-XX:+UseStringDeduplication".to_string(),
-        "-XX:TieredStopAtLevel=1".to_string(),
-        "-XX:ReservedCodeCacheSize=64m".to_string(),
-        LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG.to_string(),
-        "-jar".to_string(),
-        jar.to_string_lossy().into_owned(),
-    ]
+        "-XX:MaxHeapFreeRatio=30".to_string(),
+        "-XX:G1PeriodicGCInterval=300000".to_string(),
+    ];
+    #[cfg(target_os = "linux")]
+    args.push("-XX:TrimNativeHeapInterval=60000".to_string());
+    args.push(LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG.to_string());
+    args.push("-jar".to_string());
+    args.push(jar.to_string_lossy().into_owned());
+    args
 }
 
 fn seed_server_conf(
@@ -7043,12 +7128,16 @@ fn spawn_server_unlocked(
         &format!("[spawn_server] working_dir = {:?}", working_dir),
     );
 
-    let cmd = app
+    let mut cmd = app
         .shell()
         .command(&invocation.bin)
-        .env("JAVA_TOOL_OPTIONS", LOCAL_SERVER_JAVA_TOOL_OPTIONS)
         .args(&invocation.args)
         .current_dir(&working_dir);
+    // Avoid duplicating JVM flags when `local_server_java_args` already passed them directly;
+    // keep `JAVA_TOOL_OPTIONS` only for wrapper binaries/scripts that don't receive `-Xmx`.
+    if !invocation.args.iter().any(|arg| arg.starts_with("-Xmx")) {
+        cmd = cmd.env("JAVA_TOOL_OPTIONS", LOCAL_SERVER_JAVA_TOOL_OPTIONS);
+    }
 
     do_log(&mut log, "[spawn_server] calling cmd.spawn()...");
 

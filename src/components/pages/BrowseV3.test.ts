@@ -527,6 +527,7 @@ const {
 vi.mock("../../lib/client", () => ({
   gql: gqlMock,
   gqlUpload: gqlUploadMock,
+  LIBRARY_GQL_TIMEOUT_MS: 60_000,
   thumbUrl: vi.fn((url: string | null) => url ?? ""),
 }));
 
@@ -579,7 +580,9 @@ vi.mock("../../lib/manga/runtime/extensionUpdateCoordinator", async () => {
 
 vi.mock("../../lib/cache", () => ({
   cache: { get: vi.fn(async (_key: string, load: () => Promise<unknown>) => load()) },
-  CACHE_KEYS: { sourceMangaPage: vi.fn(() => "page-key") },
+  CACHE_GROUPS: { LIBRARY: "group:library" },
+  CACHE_KEYS: { LIBRARY: "library", sourceMangaPage: vi.fn(() => "page-key") },
+  DEFAULT_TTL_MS: 300_000,
   getPageSet: vi.fn(() => ({ add: vi.fn() })),
 }));
 

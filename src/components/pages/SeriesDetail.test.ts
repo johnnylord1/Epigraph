@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), conver
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}) }));
 vi.mock("../../lib/client", () => ({
   gql: gqlMock,
+  LIBRARY_GQL_TIMEOUT_MS: 60_000,
   getServerUrl: () => "http://127.0.0.1:0",
   getServerAuthHeader: () => ({}),
   serverFileUrl: (url: string) => url,

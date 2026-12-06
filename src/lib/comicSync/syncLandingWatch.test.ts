@@ -416,6 +416,32 @@ describe("startSyncLandingWatch", () => {
     stop();
   });
 
+  it("backs off exponentially on consecutive read failures and resets after recovery", async () => {
+    readings(reading(10), reading(50, [], { floor: 40 }), reading(50, [], { floor: 40 }));
+    const { handlers, stop } = watch();
+    handlers.readLibrary
+      .mockRejectedValueOnce(new Error("timeout-1"))
+      .mockRejectedValueOnce(new Error("timeout-2"))
+      .mockResolvedValueOnce(undefined);
+
+    await vi.advanceTimersByTimeAsync(0);
+    await check();
+    expect(handlers.readLibrary).toHaveBeenCalledTimes(1);
+
+    // First retry waits 20s.
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(handlers.readLibrary).toHaveBeenCalledTimes(1);
+    await check();
+    expect(handlers.readLibrary).toHaveBeenCalledTimes(2);
+
+    // Second retry backs off to 40s (not 20s).
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(handlers.readLibrary).toHaveBeenCalledTimes(2);
+    await check();
+    expect(handlers.readLibrary).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
   it("does not check while the window is hidden", async () => {
     const progress = readings(reading(10));
     const { handlers, stop } = watch();

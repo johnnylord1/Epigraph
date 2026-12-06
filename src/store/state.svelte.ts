@@ -1771,6 +1771,8 @@ class Store {
   readerSessionId:   number           = $state(0);
   /** Counts detached reader windows that closed, so an open series page reads the progress they saved. */
   detachedReaderClosures: number      = $state(0);
+  /** Number of detached reader windows currently open, so background watches can yield while reading. */
+  openDetachedReaderCount: number     = $state(0);
 
   genreFilter:       string           = $state("");
   searchPrefill:     string           = $state("");
@@ -2100,8 +2102,14 @@ class Store {
     this.readerSessionId   += 1;
   }
 
+  /** A detached reader window opened; background library polling yields while it is active. */
+  noteDetachedReaderOpened() {
+    this.openDetachedReaderCount += 1;
+  }
+
   /** A detached reader window closed; Home refreshes as it does when the docked reader closes. */
   noteDetachedReaderClosed() {
+    this.openDetachedReaderCount = Math.max(0, this.openDetachedReaderCount - 1);
     this.readerSessionId   += 1;
     this.detachedReaderClosures += 1;
   }
