@@ -2037,11 +2037,13 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .top { position: absolute; inset: 0 0 auto 0; height: 84px; padding: 7px 0 0 12px; display: flex; align-items: flex-start; gap: 10px;
   background: linear-gradient(oklch(0.165 0.012 287), oklch(0.165 0.012 287 / 0.85) 50%, transparent); }
 .top .ib { color: var(--ink-1); }
+/* the bar tools share the caption buttons' tone; open or hovered they light up */
+.top .r .ib { color: var(--ink-2); } .top .r .ib:hover, .top .r .ib.on { color: var(--ink-1); }
 .top .ttl { display: flex; align-items: baseline; gap: 10px; padding-top: 5px; min-width: 0; }
 .top .ttl .w { font: 500 16px/20px var(--display); letter-spacing: -0.01em; white-space: nowrap; }
 .top .ttl .c { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.top .r { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.top .caption { margin-left: 8px; margin-top: -7px; }
+.top .r { margin-left: auto; margin-top: -7px; height: 44px; display: flex; align-items: center; gap: 4px; }
+.top .caption { margin-left: 10px; }
 
 /* floating inspectors sit cleanly at the right edge, out of the text column's way */
 .rd > .layer.open { position: absolute; top: 52px; z-index: 3; }

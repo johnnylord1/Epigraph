@@ -3624,13 +3624,12 @@ ${sgrp("Library updates", `
   ${srow("Update interval", "", sel("Every 12 hours"), "sub")}
   ${srow("Only update ongoing works", "", sw(1), "sub")}
   ${srow("Download new novel chapters", "", sw(0), "sub")}
-  ${srow("Ask before refreshing", "Off: Refresh and Ctrl R update right away", sw(1))}`)}
-${sgrp("Comics to update", [["Reading", 24, 1], ["Plan to read", 51, 1], ["Weekly", 18, 1], ["Completed", 67, 0], ["On hold", 9, 1], ["Rereads", 6, 1]].map(cat).join(""),
-  "", "Unchecked categories are skipped by Refresh and by automatic updates.")}
-${sgrp("Books to update", [["Reading", 4, 1], ["Next up", 11, 1], ["Web novels", 16, 1], ["Finished", 28, 0]].map(cat).join(""))}
+  ${srow("Ask before refreshing", "Off: Refresh and Ctrl R update right away", sw(1))}`, "", "Refresh and automatic updates skip the categories left unchecked below.")}
 ${sgrp("Books defaults", `
   ${srow("Default Books type filter", "", sel("All"))}
   ${srow("Default Books reading status", "", sel("Any"))}`)}
+${sgrp("Comics to update", [["Reading", 24, 1], ["Plan to read", 51, 1], ["Weekly", 18, 1], ["Completed", 67, 0], ["On hold", 9, 1], ["Rereads", 6, 1]].map(cat).join(""))}
+${sgrp("Books to update", [["Reading", 4, 1], ["Next up", 11, 1], ["Web novels", 16, 1], ["Finished", 28, 0]].map(cat).join(""))}
 ${sgrp("History", `
   ${srow("Reading history", "Used by Continue reading and recommendations", sw(1))}
   ${srow("Clear history", "1,482 entries", `<span class="btn">Clear</span>`)}`)}
