@@ -373,11 +373,11 @@ const S = [
   { id: "palette", t: "Command palette", g: "lay", d: "Ctrl K, 760px, a 11% do topo, com prévia." },
   { id: "migrate", t: "Migrar fonte", g: "lay", d: "Igual à migração em massa, mais organizada: obra atual > escolhida no topo, uma busca com as fontes dentro, filtros em palavras e as fontes em duas colunas, com a extensão primeiro e sem contorno nas capas." },
   { id: "dialogs", t: "Dialogs", g: "lay", d: "Confirmar 400 · Share 380 · Shelves 320 · Tracking 560." },
-  { id: "menus-toasts", t: "Menus, Activity e avisos", g: "lay", d: "Menu 238 · Activity 392 (o mesmo painel do sino) · avisos na barra de título no lugar dos toasts." },
-  { id: "library-activity", t: "Activity · pelo sino", g: "lay", d: "Clicar no sino abre a Activity sob ele, em qualquer tela: abas All, Updates, History e System com contagens, Clear com segundo clique para confirmar. Abrir marca tudo como lido." },
-  { id: "library-activity-updates", t: "Activity · Updates", g: "sec", d: "Fonte que falhou primeiro (3 títulos do Asura Scans, com Start FlareSolverr, Retry source e Open source), depois os capítulos novos em accent. × no hover dispensa." },
-  { id: "library-activity-history", t: "Activity · History", g: "sec", d: "Sessões de leitura por dia, com o número de capítulos na capa e Resume no hover." },
-  { id: "library-activity-system", t: "Activity · System", g: "sec", d: "Sync, downloads concluídos, extensões com atualização e o sync em segundo plano." },
+  { id: "menus-toasts", t: "Menus, Activity e avisos", g: "lay", d: "Menu 238 · Activity 400 (o mesmo painel do sino) · avisos na barra de título no lugar dos toasts." },
+  { id: "library-activity", t: "Activity · pelo sino", g: "lay", d: "Clicar no sino abre a Activity sob ele, em qualquer tela: revelada a partir do canto do sino, linhas entrando em cascata, \"N new\" no cabeçalho, uma pílula que desliza entre All, Updates, History e System (← → trocam), altura que se ajusta ao conteúdo, Clear com segundo clique. Tudo em até 240ms. Abrir marca tudo como lido." },
+  { id: "library-activity-updates", t: "Activity · Updates", g: "sec", d: "Fonte que falhou primeiro (3 títulos do Asura Scans, com Start FlareSolverr, Retry source e Open source); Retry vira um check mint e a obra que chegou entra como linha nova. Depois os capítulos novos em accent, com ponto nos não vistos. × no hover desliza a linha para fora." },
+  { id: "library-activity-history", t: "Activity · History", g: "sec", d: "Leitura por dia, com o número de capítulos na capa e um play sobre a capa no hover (Resume)." },
+  { id: "library-activity-system", t: "Activity · System", g: "sec", d: "Sync, downloads concluídos, extensões com atualização e o sync em segundo plano, cada um num círculo tingido pelo tipo." },
   { id: "library-refreshing", t: "Library · Atualizando", g: "sec", d: "Refresh library com ícone e nome na linha da ordenação; rodando vira \"Checking 96 of 142\" com ×, e cada troca de estado é animada." },
   { id: "library-refresh", t: "Library · Refresh library", g: "sec", d: "O botão (ou Ctrl R) abre o diálogo: Comics e Books, com as categorias só para consulta." },
   { id: "library-books", t: "Library · Books", g: "sec", d: "Livros: progresso em texto; formato fica no filtro." },
@@ -608,7 +608,7 @@ addEventListener("keydown", (e) => {
 new ResizeObserver(() => lb.classList.contains("open") && lbFit()).observe(lbStage);
 
 // --- rules ----------------------------------------------------------------
-const W = [["Menu de contexto", 236], ["Shelves", 320], ["Activity", 340], ["Share", 380], ["Confirmação", 400], ["Toast (máx.)", 420], ["Formulário", 480], ["Migrar · Tracking", 560], ["Insights", 680], ["Command palette", 760]];
+const W = [["Menu de contexto", 236], ["Shelves", 320], ["Activity", 400], ["Share", 380], ["Confirmação", 400], ["Toast (máx.)", 420], ["Formulário", 480], ["Migrar · Tracking", 560], ["Insights", 680], ["Command palette", 760]];
 $("#bars").innerHTML = W.map(([l, v], i) => `<div style="--i:${i};--v:${v}"><span>${l}</span><span><i></i><em>${v}</em></span></div>`).join("");
 const C = [["Salt & Static", "coast22", "", ""], ["Hollow Orchard", "orchard4", 42, 12], ["Ninth Tide", "tide91", 198, 4]];
 $("#counts").innerHTML = C.map(([t, s, u, d]) => `<div class="tile"><div class="cv" style="background-image:url(https://picsum.photos/seed/${s}/300/450)"></div><div class="cap"><s>${t}</s>${u ? `<span class="n un">${u}</span><span class="n dl" style="margin-left:0">${d}</span>` : ""}</div><div class="m">${u ? `${u} unread · ${d} downloaded` : "Tudo lido"}</div></div>`).join("");
