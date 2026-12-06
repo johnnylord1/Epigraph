@@ -26,16 +26,19 @@ const tint = (c, v) => cpick(c, v);
 // a key field never shows a key: it is a masked input with a placeholder until one is pasted
 const key = (ph = "Paste your key…") => `<span class="field sm" data-pw="1" style="width:220px">${ph}</span>`;
 const fld = (v, w = 220) => `<span class="field sm" style="width:${w}px">${v}</span>`;
+// a row that opens a sub-page: a short count on the right, then a chevron
+const gorow = (l, d, n, page) => srow(l, d, `<span class="gc">${n}</span>${ico("chev")}`).replace('<div class="set ', `<div data-go="${page}" class="set go `);
 // what each translation engine asks for (the mobile app's per-engine settings); free engines ask for nothing
 const ENG = {
   "Google Translate": [],
   "DeepL": [["API key", key()]],
   "Google Cloud": [["API key", key()]],
-  "OpenAI": [["API key", key()], ["Model", fld("gpt-4.1-mini", 160)], ["Address", fld("https://api.openai.com/v1")]],
+  "OpenAI": [["API key", key()], ["Model", fld("gpt-4.1-mini", 160)], ["Address", fld("https://api.openai.com/v1")],
+    ["Instructions", fld("Default instructions…")], ["Prompt", fld("Default prompt…")]],
   "DeepSeek": [["API key", key()], ["Model", fld("deepseek-chat", 160)]],
   "Gemini": [["API key", key()], ["Model", fld("gemini-2.5-flash", 160)]],
   "NVIDIA NIM": [["API key", key()], ["Model", fld("Model name…", 160)]],
-  "Ollama": [["Address", fld("http://localhost:11434")], ["Model", fld("qwen2.5:7b", 160)]],
+  "Ollama": [["Address", fld("http://localhost:11434")], ["Model", fld("qwen2.5:7b", 160)], ["Prompt", fld("Default prompt…")]],
   "LibreTranslate": [["Address", fld("https://libretranslate.com")], ["API key", key("Optional…")]],
   "SYSTRAN": [["API key", key()]],
   "Hugging Face": [["Token", key("Paste your token…")], ["Model", fld("Helsinki-NLP/opus-mt-en-pt", 220)]],
@@ -126,6 +129,7 @@ ${sgrp("Type", `
 ${sgrp("Column", `
   ${srow("Align", "", segc(["Left", "Center", "Right", "Justified"], "Left"))}
   ${srow("Width", "", sel("760 px"))}
+  ${srow("Side margins", "", srng(["0", "16 px", "32 px", "48 px", "64 px"], "16 px"))}
   ${srow("Top and bottom margin", "", srng(["0", "16 px", "32 px", "48 px", "64 px"], "32 px"))}
   ${srow("Chapter title", "", segc(["Name", "Number", "Both", "Hidden"], "Both"))}`)}
 ${sgrp("Text cleanup", `
@@ -154,6 +158,8 @@ ${sgrp("Chapters", `
   ${srow("Skip filtered chapters", "", sw(1))}
   ${srow("Skip duplicate chapters", "", sw(1))}`)}
 ${sgrp("While reading", `
+  ${srow("Double-click", "", sel("Show or hide bars"))}
+  ${srow("Right-click", "", sel("Nothing"))}
   ${srow("Keep the screen awake", "", sw(1))}
   ${srow("Open in full screen", "", sw(0))}`)}
 ${sgrp("Read aloud", `
@@ -179,12 +185,18 @@ ${need(sgrp("Translation requests", `
   ${srow("Paragraphs per request", "", srng(["5", "10", "20", "40"], "10"))}
   ${srow("Context", "AI engines see the paragraphs just translated", sw(1))}
   ${srow("Context paragraphs", "", srng(["1", "2", "3", "5"], "3"), "sub")}
-  ${srow("Timeout", "", sel("60 s"))}`))}`,
+  ${srow("Wait between requests", "Slows down for engines with a rate limit", srng(["0 s", "0.5 s", "1 s", "2 s"], "0.5 s"))}
+  ${srow("Timeout", "", sel("60 s"))}`))}
+${sgrp("Advanced", `
+  ${gorow("Style presets", "Save a look and switch to it in one click", "4 saved", "settings-reader-presets")}
+  ${gorow("Find and replace", "Text and regex rules run on every chapter", "3 of 6 on", "settings-reader-replace")}
+  ${gorow("Custom CSS and JS", "Your own styles and scripts for the chapter page", "2 snippets on", "settings-reader-code")}`)}`,
 
   books: `
 ${sgrp("EPUB", `
   ${srow("Flow", "", segc(["Page", "Scroll"], "Page"))}
   ${srow("Book styles", "Keep the book's own CSS: drop caps, small caps, centered headings", sw(1))}
+  ${srow("Book scripts", "Let the book run its own JavaScript, for interactive EPUBs", sw(0))}
   ${srow("Own text settings", "Off: theme, font and spacing follow the Novels tab", sw(0))}
   ${srow("Theme", "", themes, "sub")}
   ${srow("Font", "", sel("Literata"), "sub")}
@@ -211,11 +223,14 @@ ${sgrp("Both", `
   ${srow("Chapter end page", "Between the book's chapters", sel("Always"))}
   ${srow("Mark read at the end", "", sw(1))}`)}
 ${sgrp("While reading", `
+  ${srow("Double-click", "", sel("Show or hide bars"))}
+  ${srow("Right-click", "", sel("Nothing"))}
   ${srow("Keep the screen awake", "", sw(1))}
   ${srow("Open in full screen", "", sw(0))}`)}
 ${sgrp("Read aloud", `
   ${srow("Voice", "", sel("Microsoft Francisca"))}
-  ${srow("Speed", "", srng(["0.75×", "1×", "1.2×", "1.5×", "2×"], "1×"))}`)}`,
+  ${srow("Speed", "", srng(["0.75×", "1×", "1.2×", "1.5×", "2×"], "1×"))}
+  ${srow("Pitch", "", srng(["Lower", "Low", "Normal", "High", "Higher"], "Normal"))}`)}`,
 };
 const TABS = [["comics", "Comics"], ["novels", "Novels"], ["books", "Books"]];
 let cur = TABS.some(([k]) => k === window.READER_OPEN) ? window.READER_OPEN : "comics";

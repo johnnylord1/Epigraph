@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Reader · Style presets</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&family=Literata:opsz,wght@7..72,400;7..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Settings · Reader · Novels has an Advanced group whose rows open these three sub-pages (the mobile app's style
+// presets, find-and-replace rules and custom CSS/JS). One page, three states: READER_OPEN picks presets, replace or code.
+const MODE = ["presets", "replace", "code"].includes(window.READER_OPEN) ? window.READER_OPEN : "presets";
+const BACK = ["settings-reader-novels", "Reader · Novels"];
+const hv = (h) => `<span class="acts hv">${h}</span>`;
+
+// ---------- Style presets: a preset keeps the look only, never how the reader behaves ----------
+const PRESETS = [
+  { n: "Night", th: "nocturne", font: "Georgia", size: "18", lh: "1.75", align: "Left", width: "760 px", ps: "1 em" },
+  { n: "Paper", th: "light", font: "Literata", size: "20", lh: "1.6", align: "Justified", width: "620 px", ps: "0.5 em", indent: "2 em" },
+  { n: "Sepia long reads", th: "sepia", font: "Newsreader", size: "19", lh: "2.0", align: "Justified", width: "620 px", ps: "1 em" },
+  { n: "Compact", th: "dark", font: "Inter", size: "16", lh: "1.4", align: "Left", width: "Full", ps: "0.5 em" },
+];
+let inUse = 0;
+const thOf = (k) => THEMES.find((t) => t[0] === k);
+const swatch = (p) => { const [, , bg, fg] = thOf(p.th); return `<span class="pswatch" style="background:${bg};color:${fg};font-family:${FONTS[p.font]}">Aa</span>`; };
+const pdesc = (p) => `${thOf(p.th)[1]} · ${p.font} ${p.size} · ${p.lh} · ${p.align} · ${p.width === "Full" ? "full width" : p.width}`;
+const presetRow = (p, i) => `<div class="set preset ${i === inUse ? "cur" : ""}" data-p="${i}"><div style="min-width:0"><div class="l">${swatch(p)}<span>${p.n}</span></div><div class="d">${pdesc(p)}</div></div>
+  <div class="c">${hv(`${i === inUse ? "" : `<span class="link acc" data-apply>Apply</span>`}<span class="link">Rename</span><span class="ib sm" title="Delete">${ico("trash")}</span>`)}${i === inUse ? `<span class="inuse">In use</span>` : ""}</div></div>`;
+const presetsHtml = () => sgrp("Saved", PRESETS.map(presetRow).join(""), `${PRESETS.length}`, "A preset keeps the look only: theme, colors, font, size, spacing, indent, alignment and margins. Click one to use it.");
+
+// ---------- Find and replace: rules run on each chapter's text before it shows ----------
+const RULES = [
+  { n: "Remove translator notes", f: "(?m)^\\s*\\(TL note:.*\\)\\s*$", r: "", rx: 1, on: 1, mine: 1, open: 1 },
+  { n: "Fix spaced honorifics", f: "Mr .", r: "Mr.", rx: 0, on: 1, mine: 1 },
+  { n: "Remove Patreon lines", f: "(?i)^.*patreon\\.com.*$", r: "", rx: 1, on: 1 },
+  { n: "Remove “Read on our site” lines", f: "(?i)^.*read (it )?(first )?on .*$", r: "", rx: 1, on: 0 },
+  { n: "Remove Discord invites", f: "(?i)discord\\.gg/\\S+", r: "", rx: 1, on: 0 },
+  { n: "Join split words", f: "(\\w)- (\\w)", r: "$1$2", rx: 1, on: 0 },
+];
+const esc2 = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const ruleRow = (u, i) => u.open
+  ? `<div class="rule open" data-r="${i}">
+      <div class="set"><div style="min-width:0"><div class="l">${u.n}</div><div class="d">Editing</div></div><div class="c"><span class="kind">${u.rx ? "Regex" : "Text"}</span>${sw(u.on)}</div></div>
+      <div class="redit">
+        <label><span>Name</span><span class="field sm">${u.n}</span></label>
+        <label><span>Find</span><span class="field sm mono">${esc2(u.f)}</span></label>
+        <label><span>Replace with</span><span class="field sm">Leave empty to remove…</span></label>
+        <label class="rx"><span>Regular expression</span>${sw(u.rx)}</label>
+        <div class="racts"><span class="link danger">Delete</span><span class="sp1"></span><span class="link">Cancel</span><span class="link acc">Save</span></div>
+      </div></div>`
+  : `<div class="set rule" data-r="${i}"><div style="min-width:0"><div class="l">${u.n}${u.mine ? "" : `<span class="dflt">Built in</span>`}</div><div class="d"><span class="mono">${esc2(u.f)}</span><span class="to">→ ${u.r ? `<span class="mono">${esc2(u.r)}</span>` : "removed"}</span></div></div>
+      <div class="c">${hv(`<span class="link">Edit</span>`)}<span class="kind">${u.rx ? "Regex" : "Text"}</span>${sw(u.on)}</div></div>`;
+const rulesOn = () => [...document.querySelectorAll(".rule")].filter((r) => r.querySelector(".sw.on")).length;
+const replaceHtml = () => sgrp("Rules", RULES.map(ruleRow).join("") + `<div class="li add">${ico("plus")}<input placeholder="Add a rule…" aria-label="Add a rule" spellcheck="false"></div>`,
+  `<span data-on>${RULES.filter((r) => r.on).length} of ${RULES.length} on</span>`, "Rules run top to bottom on each chapter of every novel, before it shows. Drag to change the order.");
+
+// ---------- Custom CSS and JS ----------
+const CSS_SRC = `/* runs on every novel chapter */
+.chapter p {
+  hyphens: auto;
+}
+.chapter h1 {
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+}`;
+const JS_SRC = `// double-click a word to look it up
+document.addEventListener("dblclick", () => {
+  const word = getSelection().toString().trim();
+  if (word) epigraph.lookUp(word);
+});`;
+const editor = (src, lang) => `<div class="code" data-lang="${lang}"><ol>${src.split("\n").map((_, i) => `<li>${i + 1}</li>`).join("")}</ol><pre contenteditable="plaintext-only" spellcheck="false">${esc2(src)}</pre></div>`;
+const SNIP = {
+  css: [["Hide comment sections", ".comments, #comments { display: none; }", 1], ["Bigger drop cap", ".chapter p:first-of-type::first-letter { font-size: 3.2em; }", 0], ["No italics in dialogue", ".chapter em { font-style: normal; }", 0]],
+  js: [["Remove leftover nav buttons", "document.querySelectorAll('.nav-btn').forEach(b => b.remove())", 1], ["Count words", "epigraph.note(document.body.innerText.split(/\\s+/).length + ' words')", 0]],
+};
+const snipRow = ([n, code, on]) => `<div class="set"><div style="min-width:0"><div class="l">${n}</div><div class="d"><span class="mono">${esc2(code)}</span></div></div><div class="c">${hv(`<span class="link">Edit</span><span class="ib sm" title="Delete">${ico("trash")}</span>`)}${sw(on)}</div></div>`;
+const pane = (k, on) => `<div class="pane" data-pane="${k}" ${on ? "" : "hidden"}>
+  ${sgrp(k === "css" ? "Your CSS" : "Your JavaScript", `${k === "js" ? `<div class="warnl">${ico("alert")}Scripts run inside the chapter page. Only add code you trust.</div>` : ""}${editor(k === "css" ? CSS_SRC : JS_SRC, k)}`, k === "css" ? "Applies after the reader's own styles" : "Runs once each chapter loads")}
+  ${sgrp("Snippets", SNIP[k].map(snipRow).join("") + `<div class="li add">${ico("plus")}<input placeholder="Add a snippet…" aria-label="Add a snippet" spellcheck="false"></div>`, `${SNIP[k].filter((s) => s[2]).length} on`, k === "css" ? "Small pieces you can switch on and off without touching the code above." : "")}</div>`;
+const codeHtml = () => pane("css", 1) + pane("js", 0);
+const codeTab = () => document.querySelector(".ctabs .on")?.dataset.tab || "css";
+
+// ---------- previews ----------
+const SAMPLE = [
+  ["ch", "Chapter 12 · The Salt Ledger"],
+  ["p", "The lamplighters came at dusk, one street at a time, and the harbour learned their names before it learned the ships."],
+  ["tl", "(TL note: “lamplighter” is a title here, not a job.)", 0],
+  ["p", "Mr . Hale kept the ledger open on his knees. Every flame was a line, every line a promise.", 1],
+  ["pat", "Support us on patreon.com/saltledger for 5 chapters ahead!", 2],
+  ["site", "Read it first on saltledger.net", 3],
+  ["p", "By the ninth bell the fog had found the steps, and the town went quiet."],
+  ["dc", "Join us: discord.gg/ledger", 4],
+];
+STAGE["Style presets"] = () => { const p = PRESETS[inUse];
+  return stb("Page", proseMini({ th: p.th, font: p.font, size: p.size, lh: p.lh, ps: p.ps, indent: p.indent, align: p.align, width: p.width, title: true }), `${p.n} · ${pdesc(p)}`); };
+STAGE["Find and replace"] = () => {
+  const on = (i) => !!document.querySelector(`.rule[data-r="${i}"] .sw.on`);
+  let gone = 0, fix = 0;
+  const lines = SAMPLE.map(([k, t, r]) => {
+    if (k === "ch") return `<div class="nt-h"><b>${t.split(" · ")[1]}</b></div>`;
+    if (r === 1) { const f = on(1); if (f) fix++; return `<p>${f ? t.replace("Mr .", `<ins>Mr.</ins>`) : t.replace("Mr .", `<mark>Mr .</mark>`)}</p>`; }
+    if (r === undefined) return `<p>${t}</p>`;
+    const g = on(r); if (g) gone++;
+    return `<p class="${g ? "cut" : "left"}">${t}</p>`;
+  });
+  return stb("On a sample chapter", `<div class="mini ntx frs" style="background:${thOf("nocturne")[2]};color:${thOf("nocturne")[3]}">${lines.join("")}</div>`,
+    `${gone} ${gone === 1 ? "line" : "lines"} removed · ${fix} ${fix === 1 ? "fix" : "fixes"}. Struck lines never reach the page.`);
+};
+STAGE["Custom CSS and JS"] = () => {
+  const s = (n) => [...document.querySelectorAll('.pane[data-pane="css"] .set')].find((r) => lbl(r) === n)?.querySelector(".sw.on");
+  if (codeTab() === "js") return stb("Double-click a word", `<div class="mini ntx jsx" style="background:${thOf("nocturne")[2]};color:${thOf("nocturne")[3]}"><p>The lamplighters came at dusk, one street at a time, and the harbour learned their <mark class="wsel">names</mark> before it learned the ships.</p><div class="dict"><b>name</b><i>noun</i><span>A word by which a person or thing is known.</span></div></div>`, "Your script calls the reader's own word lookup.");
+  const hide = s("Hide comment sections"), cap = s("Bigger drop cap"), it = !s("No italics in dialogue");
+  return stb("On a chapter", `<div class="mini ntx cssx" style="background:${thOf("nocturne")[2]};color:${thOf("nocturne")[3]}"><div class="nt-h sc"><b>The Salt Ledger</b></div><p class="${cap ? "cap" : ""}">The lamplighters came at dusk, one street at a time, and the harbour learned their names before it learned the ships.</p><p>${it ? "<em>“Every flame is a line,”</em>" : "“Every flame is a line,”"} Mara said.</p>${hide ? "" : `<div class="cmts"><b>Comments (214)</b><span>first!! thanks for the chapter</span></div>`}</div>`,
+    `Hyphenation and small-caps titles from your CSS${hide ? " · comments hidden" : ""}${cap ? " · large drop cap" : ""}.`);
+};
+STAGE_G["Style presets"] = ["Saved"]; STAGE_G["Find and replace"] = ["Rules"];
+Object.defineProperty(STAGE_G, "Custom CSS and JS", { get: () => [codeTab() === "js" ? "Your JavaScript" : "Your CSS"] });
+
+const PAGES = {
+  presets: ["Style presets", "Save how novels look and switch with one click.", presetsHtml, `<span class="link acc">${ico("plus")}Save current look</span>`],
+  replace: ["Find and replace", "Clean up what sources leave in their chapters.", replaceHtml, `<span class="link acc">${ico("plus")}Add rule</span>`],
+  code: ["Custom CSS and JS", "Your own styles and scripts for the novel reader.", codeHtml, `<span class="link">Import file</span>`],
+};
+const [name, lede, body, r] = PAGES[MODE];
+spage(name, lede, body(), { back: BACK, setting: "Reader", r,
+  top: MODE === "code" ? `<div class="filt ctabs" role="tablist"><span data-tab="css" class="on">CSS</span><span data-tab="js">JavaScript</span></div>` : "" });
+
+// behavior: a click on a preset uses it; a rule's switch updates the count; the CSS/JS tabs swap their panes
+const groups = document.querySelector(".sp .groups");
+groups.addEventListener("click", (e) => {
+  if (MODE !== "presets" || e.target.closest(".link:not([data-apply]), .ib")) return;
+  const row = e.target.closest(".preset"); if (!row || +row.dataset.p === inUse) return;
+  inUse = +row.dataset.p; groups.innerHTML = presetsHtml(); changed(null);
+});
+document.addEventListener("setting", () => {
+  if (MODE === "replace") { const m = document.querySelector("[data-on]"); if (m) m.textContent = `${rulesOn()} of ${RULES.length} on`; }
+  if (MODE === "code") { const t = codeTab(); groups.querySelectorAll(".pane").forEach((p) => (p.hidden = p.dataset.pane !== t)); alignStage(); }
+});
+// the code editor keeps its line numbers in step as you type
+groups.addEventListener("input", (e) => {
+  const pre = e.target.closest(".code pre"); if (!pre) return;
+  const n = pre.textContent.split("\n").length, ol = pre.previousElementSibling;
+  if (ol.children.length !== n) ol.innerHTML = Array.from({ length: n }, (_, i) => `<li>${i + 1}</li>`).join("");
+});
+</script>
+</body>
+</html>

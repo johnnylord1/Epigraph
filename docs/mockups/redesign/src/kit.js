@@ -211,7 +211,8 @@ function browseHead(tab, kind = "Comics", right = "", q = "") {
 }
 
 // Settings section helpers. srow(label, desc, control, cls) is one setting; sgrp(title, rows, meta, desc) a group;
-// spage(name, lede, groupsHtml, opts) the page (opts.top: html above the groups, opts.r: header actions, opts.wide).
+// spage(name, lede, groupsHtml, opts) the page (opts.top: html above the groups, opts.r: header actions, opts.wide,
+// opts.back: [page, label] for a sub-page, opts.setting: the sidebar entry it belongs to).
 const sel = (v) => `<span class="select">${v}${ico("caret")}</span>`;
 const sw = (on) => `<span class="sw ${on ? "on" : ""}"></span>`;
 const segc = (opts, on) => `<span class="seg">${opts.map((o) => `<span class="${o === on ? "on" : ""}">${o}</span>`).join("")}</span>`;
@@ -219,8 +220,8 @@ const srow = (l, d, c, cls = "") => `<div class="set ${cls}"><div style="min-wid
 const sgrp = (t, rows, meta = "", desc = "") => `<section class="grp"><h3 class="h3">${t}${meta ? `<span class="meta">${meta}</span>` : ""}</h3>${desc ? `<div class="gd">${desc}</div>` : ""}${rows}</section>`;
 function spage(name, lede, groups, o = {}) {
   const stage = typeof STAGE !== "undefined" && STAGE[name];
-  frame({ active: "settings", setting: name, over: o.over, body: `<div class="sp ${stage ? "staged" : ""}">
-    <div class="shead"><h1 class="h1">${name}</h1>${lede ? `<span class="lede">${lede}</span>` : ""}${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
+  frame({ active: "settings", setting: o.setting || name, over: o.over, body: `<div class="sp ${stage ? "staged" : ""}">
+    <div class="shead">${o.back ? `<a class="sback" data-go="${o.back[0]}">${ico("back")}${o.back[1]}</a>` : ""}<h1 class="h1">${name}</h1>${lede ? `<span class="lede">${lede}</span>` : ""}${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
     <div class="sp-main">${o.top || ""}
     <div class="groups ${o.wide ? "wide" : ""}">${groups}</div></div>${stage ? `<aside class="sst"></aside>` : ""}</div>` });
   if (stage) { document.querySelector(".sst").innerHTML = `<div class="sst-in">${stage()}</div>`; wireStage(name); }
@@ -368,7 +369,7 @@ function wireStage(name) {
 function alignStage() {
   const sp = document.querySelector(".sp.staged"); if (!sp) return;
   const y = (el) => { let v = 0; while (el && el !== sp) { v += el.offsetTop; el = el.offsetParent; } return v; };
-  const blocks = [...sp.querySelectorAll(".sst-in > .stb")], grps = [...sp.querySelectorAll(".groups > .grp")];
+  const blocks = [...sp.querySelectorAll(".sst-in > .stb")], grps = [...sp.querySelectorAll(".groups > .grp, .groups > .pane:not([hidden]) > .grp")];
   blocks.forEach((b) => (b.style.marginTop = "")); grps.forEach((g) => (g.style.marginTop = ""));
   const oneCol = grps.every((g) => g.offsetLeft === grps[0].offsetLeft);
   blocks.forEach((b) => {
@@ -423,6 +424,10 @@ const SOPTS = {
   "Download new chapters": ["Never", "Reading shelf", "All works"],
   "Delete chapters after reading": ["Never", "Right away", "After 1 day", "After 7 days", "After 30 days"],
   "Automatic backup": ["Off", "Daily", "Weekly", "Monthly"],
+  // the novel and book readers' click actions (the mobile app's double-tap and long-press actions)
+  "Double-click": ["Show or hide bars", "Nothing", "Next chapter", "Previous chapter", "Scroll down", "Scroll up", "Start or stop auto-scroll", "Read aloud from here", "Stop reading aloud", "Look up the word"],
+  "Right-click": ["Nothing", "Show or hide bars", "Next chapter", "Previous chapter", "Scroll down", "Scroll up", "Start or stop auto-scroll", "Read aloud from here", "Stop reading aloud", "Look up the word"],
+  "Download while reading": ["Off", "Next 2 chapters", "Next 3 chapters", "Next 5 chapters", "Next 10 chapters"],
 };
 const LINKS = { GitHub: "https://github.com/johnnylord1/Epigraph", Changelog: "https://github.com/johnnylord1/Epigraph/releases", "Get API key": "https://hardcover.app/account/api" };
 // the update check is shared by the sidebar card and the About page
@@ -600,6 +605,8 @@ function wireSettings() {
     const t = e.target;
     // sidebar
     const nav = t.closest(".nav.sets a[data-go]"); if (nav) { goTo(nav.dataset.go); return; }
+    // a settings row or back link that opens a sub-page
+    const sub = t.closest(".sp [data-go]"); if (sub) { goTo(sub.dataset.go); return; }
     if (t.closest(".side .back")) { if (history.length > 1 && document.referrer) history.back(); else goTo("library"); return; }
     if (t.closest("[data-upd]") || t.closest("[data-check]")) { checkUpdates(); return; }
     const ext = t.closest("[data-href]"); if (ext) { window.open(ext.dataset.href, "_blank", "noopener"); return; }

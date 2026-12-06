@@ -1933,6 +1933,73 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 /* theme swatches as a settings control */
 .sp .set .c .rp-themes.n9 { width: 296px; }
 
+/* ---------- settings sub-pages (Reader · Novels → Advanced) ---------- */
+.sp .sback { flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; width: max-content; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-3); cursor: pointer; transition: color 0.15s; }
+.sp .sback svg { width: 13px; height: 13px; }
+.sp .sback:hover { color: var(--ink-1); }
+.sp .shead .r .link svg { width: 13px; height: 13px; align-self: center; }
+.sp .set.go { cursor: pointer; }
+.sp .set.go .c { color: var(--ink-3); gap: 6px; }
+.sp .set.go .c svg { width: 14px; height: 14px; transition: transform 0.2s, color 0.15s; }
+.sp .set.go:hover .l, .sp .set.go:hover .c svg { color: var(--ink-1); }
+.sp .set.go:hover .c svg { transform: translateX(2px); }
+.sp .set .gc { font-size: 12px; font-variant-numeric: tabular-nums; }
+.sp .set:not(:hover) .c > .acts.hv { display: none; }
+.sp .set .c > .acts { display: flex; align-items: center; gap: 14px; font-size: 12px; }
+.sp .set .c > .acts .link { font-size: 12px; }
+.sp .groups > .pane:not([hidden]) { display: contents; }
+/* style presets: an Aa swatch in the preset's own theme and font */
+.sp .set.preset { cursor: pointer; }
+.sp .set.preset .l { gap: 12px; }
+.sp .set.preset .d { padding-left: 42px; }
+.pswatch { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 7px; font-size: 13px; box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.1); }
+.sp .set.preset.cur .pswatch { box-shadow: 0 0 0 1.5px var(--accent), inset 0 0 0 1px oklch(1 0 0 / 0.1); }
+.sp .set.preset .inuse { font-size: 12px; font-weight: 500; color: var(--accent); }
+.sp .set.preset:hover:not(.cur) .l { color: var(--ink-1); }
+/* find and replace rules */
+.sp .set.rule .d { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.sp .set.rule .d .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 11.5px; }
+.sp .set.rule .d .to { white-space: nowrap; flex: none; }
+.sp .set.rule .d .to .mono { color: var(--ink-2); }
+.sp .set .kind { font-size: 12px; color: var(--ink-3); min-width: 38px; text-align: right; }
+.sp .set .dflt { font-size: 11px; font-weight: 400; color: var(--ink-3); }
+.sp .set.rule:has(.c > .sw:not(.on)) .l { color: var(--ink-2); }
+.sp .rule.open { padding-bottom: 14px; }
+.sp .rule.open > .set .d { color: var(--accent); }
+.sp .rule + .set, .sp .set + .rule.open, .sp .rule.open + .set { box-shadow: inset 0 1px 0 oklch(0.95 0.012 300 / 0.05); }
+.sp .redit { display: grid; gap: 10px; padding: 4px 0 0 18px; box-shadow: inset 1.5px 0 0 oklch(0.80 0.105 290 / 0.45); margin-left: 2px; animation: sst-up 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.sp .redit label { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 12px; color: var(--ink-3); }
+.sp .redit .field input { font: inherit; }
+.sp .redit .field.mono input { font: 400 12px/16px "Cascadia Mono", Consolas, monospace; color: var(--ink-1); }
+.sp .redit label.rx { grid-template-columns: 128px auto; justify-content: start; }
+.sp .redit .racts { display: flex; align-items: center; gap: 18px; padding-top: 2px; font-size: 12px; }
+.sp .redit .racts .link { font-size: 12px; }
+.sp .redit .racts .sp1 { flex: 1; }
+.sp .link.danger { color: var(--rose); }
+.mini.ntx.frs { max-height: none; mask: none; padding: 16px 20px; font: 400 11.5px/1.65 Georgia, serif; }
+.mini.ntx.frs p { margin-top: 0.7em; }
+.mini.ntx.frs p.cut { text-decoration: line-through; text-decoration-color: oklch(0.74 0.11 0 / 0.8); opacity: 0.38; }
+.mini.ntx.frs p.left { color: var(--amber); opacity: 0.9; }
+.mini.ntx.frs ins { text-decoration: none; background: oklch(0.80 0.12 160 / 0.2); border-radius: 2px; box-shadow: 0 0 0 2px oklch(0.80 0.12 160 / 0.2); }
+.mini.ntx.frs mark { background: none; color: var(--amber); }
+/* custom CSS and JS: a quiet editor with line numbers */
+.sp .ctabs { margin-top: 18px; }
+.sp .code { display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 10px; border-radius: 8px; background: var(--hover); font: 400 12px/20px "Cascadia Mono", Consolas, monospace; }
+.sp .code ol { list-style: none; margin: 0; padding: 12px 10px 12px 14px; color: var(--ink-3); text-align: right; user-select: none; opacity: 0.7; }
+.sp .code pre { margin: 0; padding: 12px 14px 12px 6px; color: var(--ink-1); white-space: pre; overflow-x: auto; outline: none; font: inherit; scrollbar-width: none; }
+.sp .code:focus-within { box-shadow: 0 0 0 1.5px var(--accent); }
+.sp .warnl { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--amber); }
+.sp .warnl svg { width: 14px; height: 14px; flex: none; }
+.mini.ntx.cssx, .mini.ntx.jsx { max-height: none; mask: none; padding: 18px 22px; font: 400 12px/1.7 Georgia, serif; text-align: left; }
+.mini.ntx.cssx p, .mini.ntx.jsx p { hyphens: auto; margin-top: 0.8em; }
+.mini.ntx .nt-h.sc b { font-variant: small-caps; letter-spacing: 0.06em; }
+.mini.ntx.cssx p.cap::first-letter { float: left; font-size: 3.2em; line-height: 0.9; padding: 3px 3px 0 0; color: var(--accent); }
+.mini.ntx.cssx .cmts { margin-top: 14px; padding-top: 10px; box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.1); font: 400 10.5px/1.5 var(--ui); opacity: 0.6; display: grid; gap: 2px; }
+.mini.ntx.jsx .wsel { color: inherit; background: oklch(0.80 0.105 290 / 0.32); border-radius: 2px; box-shadow: 0 0 0 2px oklch(0.80 0.105 290 / 0.32); }
+.mini.ntx.jsx .dict { margin-top: 12px; display: grid; gap: 2px; padding: 10px 12px; border-radius: 8px; background: oklch(0.24 0.02 287); font: 400 11px/1.5 var(--ui); box-shadow: 0 12px 30px -12px oklch(0 0 0 / 0.8); width: 80%; }
+.mini.ntx.jsx .dict b { font: 500 13px/1.3 Georgia, serif; }
+.mini.ntx.jsx .dict i { color: var(--ink-3); }
+
 .scroll { padding: 32px clamp(28px, 3.4cqw, 56px) 0; }
 .head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
 .sub { color: var(--ink-2); }
@@ -2187,7 +2254,8 @@ function browseHead(tab, kind = "Comics", right = "", q = "") {
 }
 
 // Settings section helpers. srow(label, desc, control, cls) is one setting; sgrp(title, rows, meta, desc) a group;
-// spage(name, lede, groupsHtml, opts) the page (opts.top: html above the groups, opts.r: header actions, opts.wide).
+// spage(name, lede, groupsHtml, opts) the page (opts.top: html above the groups, opts.r: header actions, opts.wide,
+// opts.back: [page, label] for a sub-page, opts.setting: the sidebar entry it belongs to).
 const sel = (v) => `<span class="select">${v}${ico("caret")}</span>`;
 const sw = (on) => `<span class="sw ${on ? "on" : ""}"></span>`;
 const segc = (opts, on) => `<span class="seg">${opts.map((o) => `<span class="${o === on ? "on" : ""}">${o}</span>`).join("")}</span>`;
@@ -2195,8 +2263,8 @@ const srow = (l, d, c, cls = "") => `<div class="set ${cls}"><div style="min-wid
 const sgrp = (t, rows, meta = "", desc = "") => `<section class="grp"><h3 class="h3">${t}${meta ? `<span class="meta">${meta}</span>` : ""}</h3>${desc ? `<div class="gd">${desc}</div>` : ""}${rows}</section>`;
 function spage(name, lede, groups, o = {}) {
   const stage = typeof STAGE !== "undefined" && STAGE[name];
-  frame({ active: "settings", setting: name, over: o.over, body: `<div class="sp ${stage ? "staged" : ""}">
-    <div class="shead"><h1 class="h1">${name}</h1>${lede ? `<span class="lede">${lede}</span>` : ""}${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
+  frame({ active: "settings", setting: o.setting || name, over: o.over, body: `<div class="sp ${stage ? "staged" : ""}">
+    <div class="shead">${o.back ? `<a class="sback" data-go="${o.back[0]}">${ico("back")}${o.back[1]}</a>` : ""}<h1 class="h1">${name}</h1>${lede ? `<span class="lede">${lede}</span>` : ""}${o.r ? `<span class="r">${o.r}</span>` : ""}</div>
     <div class="sp-main">${o.top || ""}
     <div class="groups ${o.wide ? "wide" : ""}">${groups}</div></div>${stage ? `<aside class="sst"></aside>` : ""}</div>` });
   if (stage) { document.querySelector(".sst").innerHTML = `<div class="sst-in">${stage()}</div>`; wireStage(name); }
@@ -2344,7 +2412,7 @@ function wireStage(name) {
 function alignStage() {
   const sp = document.querySelector(".sp.staged"); if (!sp) return;
   const y = (el) => { let v = 0; while (el && el !== sp) { v += el.offsetTop; el = el.offsetParent; } return v; };
-  const blocks = [...sp.querySelectorAll(".sst-in > .stb")], grps = [...sp.querySelectorAll(".groups > .grp")];
+  const blocks = [...sp.querySelectorAll(".sst-in > .stb")], grps = [...sp.querySelectorAll(".groups > .grp, .groups > .pane:not([hidden]) > .grp")];
   blocks.forEach((b) => (b.style.marginTop = "")); grps.forEach((g) => (g.style.marginTop = ""));
   const oneCol = grps.every((g) => g.offsetLeft === grps[0].offsetLeft);
   blocks.forEach((b) => {
@@ -2399,6 +2467,10 @@ const SOPTS = {
   "Download new chapters": ["Never", "Reading shelf", "All works"],
   "Delete chapters after reading": ["Never", "Right away", "After 1 day", "After 7 days", "After 30 days"],
   "Automatic backup": ["Off", "Daily", "Weekly", "Monthly"],
+  // the novel and book readers' click actions (the mobile app's double-tap and long-press actions)
+  "Double-click": ["Show or hide bars", "Nothing", "Next chapter", "Previous chapter", "Scroll down", "Scroll up", "Start or stop auto-scroll", "Read aloud from here", "Stop reading aloud", "Look up the word"],
+  "Right-click": ["Nothing", "Show or hide bars", "Next chapter", "Previous chapter", "Scroll down", "Scroll up", "Start or stop auto-scroll", "Read aloud from here", "Stop reading aloud", "Look up the word"],
+  "Download while reading": ["Off", "Next 2 chapters", "Next 3 chapters", "Next 5 chapters", "Next 10 chapters"],
 };
 const LINKS = { GitHub: "https://github.com/johnnylord1/Epigraph", Changelog: "https://github.com/johnnylord1/Epigraph/releases", "Get API key": "https://hardcover.app/account/api" };
 // the update check is shared by the sidebar card and the About page
@@ -2576,6 +2648,8 @@ function wireSettings() {
     const t = e.target;
     // sidebar
     const nav = t.closest(".nav.sets a[data-go]"); if (nav) { goTo(nav.dataset.go); return; }
+    // a settings row or back link that opens a sub-page
+    const sub = t.closest(".sp [data-go]"); if (sub) { goTo(sub.dataset.go); return; }
     if (t.closest(".side .back")) { if (history.length > 1 && document.referrer) history.back(); else goTo("library"); return; }
     if (t.closest("[data-upd]") || t.closest("[data-check]")) { checkUpdates(); return; }
     const ext = t.closest("[data-href]"); if (ext) { window.open(ext.dataset.href, "_blank", "noopener"); return; }
@@ -3504,8 +3578,11 @@ frame({ active: "settings", setting: "Storage", body: `
       + set("Backups", "", `<span class="ib sm" data-folder title="Open in File Explorer">${ico("folder")}</span><span class="btn">Change</span>`, "D:\\Epigraph\\Backups"))}
     ${grp("Downloads", set("Save chapters as CBZ", "One file per chapter instead of a folder.", `<span class="sw on"></span>`)
       + set("Downloads at once", "", `<span class="select">3 ${ico("caret")}</span>`)
-      + set("Download new chapters", "For works on the Reading shelf.", `<span class="select">Never ${ico("caret")}</span>`))}
+      + set("Download new chapters", "For works on the Reading shelf.", `<span class="select">Never ${ico("caret")}</span>`)
+      + set("Download while reading", "For works in your library, once the next chapter is downloaded.", `<span class="select">Next 2 chapters ${ico("caret")}</span>`))}
     ${grp("Cleanup", set("Delete chapters after reading", "Keeps the last two read chapters.", `<span class="select">After 7 days ${ico("caret")}</span>`)
+      + set("Also when marked read", "Chapters you mark read without opening them.", `<span class="sw"></span>`)
+      + set("Keep bookmarked chapters", "", `<span class="sw on"></span>`)
       + set("Image cache", "Covers and pages · 0.7 GB", `<span class="btn">Clear</span>`))}
     ${grp("Backups", set("Automatic backup", "Today at 09:12 · 12 kept", `<span class="select">Daily ${ico("caret")}</span>`)
       + set("Restore", "Library, progress, shelves and tracking.", `<span class="btn">Choose file</span>`)
