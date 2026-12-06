@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Novel detail</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+.canvas .glow { opacity: 0.38; height: 520px; }
+.scroll { padding: 68px clamp(32px, 4.5cqw, 88px) 0; display: grid; grid-template-columns: clamp(272px, 23cqw, 340px) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "work chap" "about chap"; column-gap: clamp(40px, 4.5cqw, 80px); align-items: start; }
+.work { grid-area: work; } .chap { grid-area: chap; } .about { grid-area: about; }
+.about .facts2 { display: none; }
+/* wide windows: details move to their own column instead of stretching the chapter rows */
+@container canvas (width >= 1500px) {
+  .scroll { grid-template-columns: 300px minmax(0, 1fr) 300px; grid-template-rows: auto; grid-template-areas: "work chap about"; }
+  .about { padding-top: 6px; }
+  .about .desc { margin-top: 14px; -webkit-line-clamp: 8; }
+  .about .facts2 { display: grid; }
+}
+.about .h2 { display: none; }
+@container canvas (width >= 1500px) { .about .h2 { display: block; } }
+.facts2 { grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-top: 22px; font-size: 12px; }
+.facts2 dt { color: var(--ink-3); } .facts2 dd { color: var(--ink-2); }
+
+/* left: the work */
+.work .cover { width: clamp(160px, 13cqw, 224px); aspect-ratio: 2 / 3; }
+.work h1 { font-size: 34px; line-height: 38px; margin-top: 22px; }
+.work .by { margin-top: 4px; }
+.work .facts { margin-top: 12px; font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.work .facts .src { white-space: nowrap; }
+.work { padding-bottom: 22px; }
+.work .sub { display: flex; gap: 18px; margin-top: 18px; }
+.work .rib { margin-top: 44px; }
+.work .sub .link { font-size: 12px; }
+.work .sub .link svg { width: 14px; height: 14px; }
+.about .desc { margin-top: 22px; color: var(--ink-2); line-height: 20px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.about .more { margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--ink-1); }
+.about .tags { margin-top: 14px; font-size: 12px; color: var(--ink-3); line-height: 18px; }
+.about .track { margin-top: 22px; display: flex; flex-direction: column; gap: 8px; }
+.about .track div { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.about .track b { font-weight: 500; color: var(--ink-1); }
+.about .track .r { margin-left: auto; color: var(--ink-3); }
+
+/* right: chapters */
+.chap { min-width: 0; display: flex; flex-direction: column; }
+.chead { display: flex; align-items: baseline; gap: 12px; height: 30px; }
+.chead .h2 { line-height: 30px; }
+.chead .meta { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* two quiet buttons: no resting fill, so their text sits on the same baseline as "Chapters" and its count.
+   The -10px margin pulls the padding out, so the caret ends on the column's right edge like "53 unread" */
+.chead .tools { margin-left: auto; margin-right: -10px; display: flex; align-items: baseline; gap: 2px; }
+.qb { position: relative; display: inline-block; height: 30px; line-height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+.qb:hover, .qb.hov { background: var(--hover); color: var(--ink-1); }
+.qb > svg { width: 14px; height: 14px; color: var(--ink-3); vertical-align: -3px; margin-right: 7px; }
+.qb > svg.cr { width: 12px; height: 12px; vertical-align: -2px; margin: 0 0 0 5px; }
+.qb.on { background: var(--hover); color: var(--ink-1); }
+/* the list's options: a titled window (shell .layer.titled) */
+.layer.cpop { top: 38px; right: 0; width: 300px; padding: 18px 18px 12px; cursor: default; color: var(--ink-1); font-weight: 400; white-space: normal; line-height: normal; animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: 92% 0; }
+.cpop .vl { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 0 0 8px; }
+.cpop .seg { display: flex; margin-bottom: 18px; }
+.cpop .seg span { flex: 1; justify-content: center; padding: 0; }
+.cpop .select { display: flex; width: 100%; justify-content: space-between; height: 32px; margin-bottom: 12px; }
+.cpop .vrow { font-size: 13px; color: var(--ink-1); }
+.prog { margin-top: 14px; display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink-3); }
+.prog .line { flex: 1; }
+.prog .un { color: var(--accent); font-weight: 500; }
+.rows { margin-top: 12px; }
+.row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 150px 92px 30px; align-items: center; column-gap: 16px; height: 42px; padding: 0 10px; margin: 0 -10px; border-radius: 8px; }
+.row .pg { display: none; }
+.row .no { font-size: 13px; font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.row .ti { font-size: 14px; font-weight: 400; color: var(--ink-1); letter-spacing: -0.003em; }
+.row .sc, .row .dt, .row .pg { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.row .st { display: grid; place-items: center; color: var(--ink-3); font-size: 12px; }
+.row .st svg { width: 15px; height: 15px; }
+.row .st.ok { color: var(--mint); }
+.row.read .no, .row.read .ti { color: var(--ink-3); }
+.row.read .ti { color: oklch(0.62 0.012 290); }
+.row.cur { background: var(--accent-soft); }
+.row.cur .no { color: var(--accent); }
+.row.cur .sc { color: var(--accent); font-weight: 500; }
+/* where you are inside the current chapter: a hairline along the foot of its row */
+.row.cur { position: relative; }
+.row.cur .ti { color: var(--ink-1); font-weight: 500; }
+.row .rp { position: absolute; left: 10px; bottom: 0; height: 2px; width: calc((100% - 20px) * var(--p)); border-radius: 2px; background: var(--accent); opacity: 0.8; }
+.row.hov { background: var(--hover); }
+.row .new { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; margin-left: 8px; vertical-align: middle; }
+.row .pct { color: var(--mint); }
+@container canvas (width < 1100px) { .row { grid-template-columns: 44px minmax(0, 1fr) 84px 30px; } .row .sc { display: none; } .qb .lbl { display: none; } }
+@container canvas (width >= 1500px) { .row { grid-template-columns: 52px minmax(0, 1fr) 180px 72px 104px 30px; } .row .pg { display: block; } }
+/* no chapter names: "Chapter N" is the name, so the number column would only repeat it */
+.rows.nt .row .no { display: none; }
+.rows.nt .row { grid-template-columns: minmax(0, 1fr) 150px 92px 30px; }
+@container canvas (width < 1100px) { .rows.nt .row { grid-template-columns: minmax(0, 1fr) 84px 30px; } }
+@container canvas (width >= 1500px) { .rows.nt .row { grid-template-columns: minmax(0, 1fr) 180px 72px 104px 30px; } }
+.crumb .xt { margin-right: 6px; vertical-align: -3px; }
+</style>
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+/* a web novel: the comics layout (chapters from a source, downloads, the list popover) with a book's reading details (quoted last line, reading time, words) */
+const w = B.heron;
+/* unread variant: nothing read yet, so the ribbon names where the novel starts */
+const UN = window.READER_OPEN === "unread";
+/* view variant: the list's options, open */
+const CVW = window.READER_OPEN === "view";
+const T = ["Interest Owed", "The Delta Court", "Low Water", "A Feather for Collateral", "Counting Stones", "What the Reeds Remember", "Second Signature", "The Ferry Tax", "Wading Birds", "A Debt in Silver", "Ink and Down", "Floodgate", "The Auditor's Boat", "Margins", "Ledger of the Drowned", "Heron Season", "Unpaid", "The Grey Clerk", "Silt", "Promissory", "River Hours", "First Entry"];
+const rows = [];
+for (let n = 248, i = 0; n >= 227; n--, i++) {
+  const words = 2600 + ((n * 373) % 1900);
+  rows.push({ n, t: T[i], len: `${Math.round(words / 230)} min`, words: `${(words / 1000).toFixed(1)}k words`, dt: n >= 247 ? (n === 248 ? "Today" : "Yesterday") : ((d) => (d > 0 ? `Nov ${d}` : `Oct ${31 + d}`))(29 - (248 - n) * 2),
+    read: !UN && n < 243, cur: !UN && n === 243, fresh: n >= 245, st: n === 246 ? "dling" : n <= 243 && n >= 236 ? "ok" : "", hov: n === 245 });
+}
+const chapMenu = `<div class="layer titled cpop" role="dialog" aria-label="Chapter list">
+  <div class="wh"><b>Chapter list</b><span class="r">Reset</span></div>
+  <div class="vl">Sort</div><span class="seg"><span class="on">Newest</span><span>Oldest</span><span>Release date</span></span>
+  <div class="vrow">Unread only${sw(false)}</div><div class="vrow">Downloaded only${sw(false)}</div><div class="vrow">Bookmarked only${sw(false)}</div>
+</div>`;
+const markAll = `<span class="qb" title="Mark every chapter read">${ico("check")}<span class="lbl">Mark all read</span></span>`;
+const chapView = `<span class="qb ${CVW ? "on" : ""}" title="Sort and filter chapters">${ico("sort")}<span class="lbl">Newest first</span>${ico("caret").replace("<svg", '<svg class="cr"')}${CVW ? chapMenu : ""}</span>`;
+const status = (r) => r.st === "ok" ? `<span class="st ok">${ico("check")}</span>` : r.st === "dling" ? `<span class="st"><span class="pct">48%</span></span>` : `<span class="st">${r.hov ? ico("downloads") : ""}</span>`;
+
+frame({ full: true, dusk: true, back: true, crumb: "Library", glow: w[2], body: `
+  <section class="work lit" style="--hue:${w[3]}">
+    ${cover(w)}
+    <h1 class="wt">${w[0]}</h1>
+    <div class="by serif-i">${w[1]}</div>
+    <div class="facts">Novel · Ongoing · 2022 · <span class="src">Royal Road</span><br>English · about 640,000 words</div>
+    <div class="sub"><span class="link acc">${ico("check")}In library</span><span class="link">${ico("target")}Tracking</span><span class="link">${ico("downloads")}Download</span><span class="link" style="margin-left:auto">${ico("more")}</span></div>
+    <div class="rib">${UN
+      ? `<div class="ey">Not started</div><div class="at">Chapter 1 · First Entry</div><span class="go">Start reading${ico("arrow")}</span>`
+      : `<div class="ey"><b>Chapter 243</b> · ${T[5]}</div><blockquote>&ldquo;Every debt on the river is written twice: once in ink, and once in feathers.&rdquo;</blockquote><span class="go">Continue reading${ico("arrow")}</span>`}</div>
+  </section>
+  <section class="about">
+    <h2 class="h2">About</h2>
+    <p class="desc">A disgraced bookkeeper takes the only post left to her, clerk to a river toll nobody pays. Then she notices the herons along the delta keep a ledger of their own, and that her name is in it, with interest.</p>
+    <div class="more">More</div>
+    <div class="tags">Fantasy, Mystery, Slow burn, Web novel</div>
+    <div class="track">
+      <div><span class="dot" style="background:var(--mint)"></span><b>Hardcover</b> Reading<span class="r">Rating 4.5</span></div>
+      <div><span class="dot" style="background:var(--ink-3)"></span><b>AniList</b><span class="r acc">Link</span></div>
+    </div>
+    <dl class="facts2"><dt>Status</dt><dd>Ongoing · 2 chapters a week</dd><dt>Started</dt><dd>2022</dd><dt>Length</dt><dd>248 chapters · 640k words</dd><dt>Updated</dt><dd>Today</dd><dt>Added</dt><dd>June 2025</dd></dl>
+  </section>
+
+  <section class="chap">
+    <div class="chead">
+      <h2 class="h2">Chapters</h2><span class="meta">248 · ${UN ? "about 46 h" : `<span class="acc">4 new</span> · 30 downloaded`}</span>
+      <div class="tools">${markAll}${chapView}</div>
+    </div>
+    ${UN ? "" : `<div class="prog"><span>97%</span><span class="line"><i style="width:97%"></i></span><span><span class="un">6 unread</span> · about 1 h left</span></div>`}
+    <div class="rows">
+      ${rows.map((r) => `<div class="row ${r.read ? "read" : ""} ${r.cur ? "cur" : ""} ${r.hov ? "hov" : ""}">
+        <span class="no">${r.n}</span>
+        <span class="ti trunc">${r.t}${r.fresh ? `<i class="new"></i>` : ""}</span>
+        <span class="sc">${r.cur ? "Continue · 40% in" : r.len}</span>
+        <span class="pg">${r.words}</span>
+        <span class="dt">${r.dt}</span>
+        ${status(r)}${r.cur ? `<i class="rp" style="--p:0.4"></i>` : ""}
+      </div>`).join("")}
+    </div>
+  </section>` });
+</script>
+</body>
+</html>

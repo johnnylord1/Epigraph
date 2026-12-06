@@ -99,6 +99,9 @@ on its own, with the geometry paths.
 | Library · Books | `library-books.html` | `pages/Library.svelte (Books)` | Awaiting feedback. Add files and the sort label on the header baseline (2026-12-05) |
 | Book detail · full screen | `book.html` | `pages/BookDetail.svelte` | Awaiting feedback. Continue ribbon with the last line read (user, 2026-12-04). Contents header like work detail: count, quiet Search and Bookmarks on one baseline; list fonts match the chapter list (2026-12-05) |
 | Book detail · not started | `book-unread.html` | `pages/BookDetail.svelte` | Awaiting feedback |
+| Novel detail · full screen | `novel.html` | `pages/NovelDetail.svelte` | Awaiting feedback. Comic detail layout with book details: last line read in the ribbon, reading time and words per chapter, Hardcover first in tracking (user, 2026-12-06) |
+| Novel detail · not started | `novel-unread.html` | `pages/NovelDetail.svelte` | Awaiting feedback |
+| Novel detail · chapter list options | `novel-view.html` | `pages/NovelDetail.svelte` | Awaiting feedback |
 | Novel reader · typography and TTS | `reader-text.html` | `reader/NovelReader, ReaderTypography, TTS` | Awaiting feedback |
 | Reader · Options open | `reader-options.html` | `reader/ReaderSettings popover` | Awaiting feedback |
 | Reader panels · Comics | `reader-panels.html` | `reader/ReaderSettings, ImageFilters, ChapterList, ReaderMenu` | Awaiting feedback. Panels and More menu in the frosted window surface with the lit hairline (2026-12-05) |
