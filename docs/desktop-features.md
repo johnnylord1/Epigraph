@@ -143,9 +143,16 @@ host through the native sidecar and Settings panel.
 
 ### Pairing and discovery
 
-- QR/bootstrap pairing or manual bundle entry establishes a device session.
+- QR/bootstrap pairing or manual bundle entry establishes a device session and pins requests to
+  the desktop TLS certificate fingerprint in the bundle.
+- PIN pairing uses SRP-6a PAKE and verifies the host proof against the discovered certificate
+  fingerprint before the phone accepts the bootstrap bundle. The PIN is not sent over the network.
 - LAN discovery publishes and consumes the Epigraph Sync service through mDNS,
   while a manual endpoint remains available as a fallback.
+- With a current desktop host, the phone and desktop show the same per-claim six-digit code before
+  approval. The desktop enables **Pair** only after the code is available; users should approve
+  only matching codes. See the [pairing protocol](sync/pairing-protocol.md) for derivations and
+  compatibility.
 - The host validates the server identity, TLS certificate fingerprint,
   profile, access token, and requested scopes before accepting a device.
 - Pairing approval, rejection, device listing, scope changes, disconnect,

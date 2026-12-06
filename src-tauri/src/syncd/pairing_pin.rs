@@ -1,14 +1,21 @@
-//! Six-digit pairing PIN for desktop-to-desktop pairing on the local network.
+//! Six-digit pairing PIN for pairing on the local network without scanning the QR code.
 //!
-//! The host shows the PIN while "Add device" is open; another desktop that discovered the host
-//! types it to receive the same bootstrap payload the QR code carries. The PIN is derived from the
-//! session's secret pairing code, so it needs no storage and dies with the session. Failed guesses
-//! are rate limited, and a burst of failures expires the open sessions so the host shows a new PIN.
+//! The host shows the PIN while "Add device" is open; a device that discovered the host types it to
+//! receive the same bootstrap payload the QR code carries. The PIN is derived from the session's
+//! secret pairing code, so it needs no storage and dies with the session.
+//!
+//! The PIN never crosses the network. Both sides run SRP-6a with it (`pairing_crypto`) and confirm
+//! the key over a transcript that includes the host certificate fingerprint the device pinned: a
+//! relay with another certificate fails the confirmation, and each run tests one guess at most.
+//! Failed confirmations are rate limited, and a burst of them expires the open sessions so the host
+//! shows a new PIN. See `docs/sync/pairing-protocol.md`.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
+
+use super::pairing_crypto::PinPakeKeys;
 
 pub const PIN_LENGTH: usize = 6;
 /// Failed resolutions allowed inside [`FAILURE_WINDOW_MS`] before PIN pairing locks.
@@ -65,6 +72,57 @@ pub static PIN_ATTEMPTS: Mutex<PinAttemptLimiter> = Mutex::new(PinAttemptLimiter
     failures: VecDeque::new(),
 });
 
+/// How long the host waits for the client's proof after answering its start.
+pub const PAKE_ATTEMPT_TTL_MS: i64 = 60_000;
+/// Started runs kept at once; the oldest is dropped first, so a flood only costs pending runs.
+pub const MAX_PAKE_ATTEMPTS: usize = 32;
+
+/// One started PIN run, waiting for the client's proof. Single use.
+pub struct PakeAttempt {
+    pub session_id: String,
+    pub keys: PinPakeKeys,
+    pub expires_at_ms: i64,
+}
+
+#[derive(Default)]
+pub struct PakeAttemptRegistry {
+    attempts: VecDeque<(String, PakeAttempt)>,
+}
+
+impl PakeAttemptRegistry {
+    fn prune(&mut self, now_ms: i64) {
+        self.attempts
+            .retain(|(_, attempt)| attempt.expires_at_ms > now_ms);
+    }
+
+    pub fn insert(&mut self, pake_id: String, attempt: PakeAttempt, now_ms: i64) {
+        self.prune(now_ms);
+        while self.attempts.len() >= MAX_PAKE_ATTEMPTS {
+            self.attempts.pop_front();
+        }
+        self.attempts.push_back((pake_id, attempt));
+    }
+
+    /// Removes and returns the run, so a proof is checked once whatever its outcome.
+    pub fn take(&mut self, pake_id: &str, now_ms: i64) -> Option<PakeAttempt> {
+        self.prune(now_ms);
+        let index = self.attempts.iter().position(|(id, _)| id == pake_id)?;
+        self.attempts.remove(index).map(|(_, attempt)| attempt)
+    }
+
+    pub fn clear(&mut self) {
+        self.attempts.clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.attempts.len()
+    }
+}
+
+pub static PAKE_ATTEMPTS: Mutex<PakeAttemptRegistry> = Mutex::new(PakeAttemptRegistry {
+    attempts: VecDeque::new(),
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,6 +143,37 @@ mod tests {
         assert_eq!(normalize_pin("12345"), None);
         assert_eq!(normalize_pin("12345a"), None);
         assert_eq!(normalize_pin("1234567"), None);
+    }
+
+    fn attempt(session_id: &str, expires_at_ms: i64) -> PakeAttempt {
+        let client = crate::syncd::pairing_crypto::PinPakeClient::new();
+        let run = crate::syncd::pairing_crypto::pin_pake_host_start("123456", "ab", &client.a_pub)
+            .unwrap();
+        PakeAttempt {
+            session_id: session_id.to_string(),
+            keys: run.keys,
+            expires_at_ms,
+        }
+    }
+
+    #[test]
+    fn pake_attempts_are_single_use_expire_and_stay_bounded() {
+        let mut registry = PakeAttemptRegistry::default();
+        registry.insert("a".into(), attempt("s", 100), 0);
+        assert!(registry.take("a", 50).is_some());
+        assert!(registry.take("a", 50).is_none());
+
+        registry.insert("b".into(), attempt("s", 100), 0);
+        assert!(registry.take("b", 100).is_none());
+
+        for n in 0..MAX_PAKE_ATTEMPTS + 3 {
+            registry.insert(format!("id-{n}"), attempt("s", 1_000), 0);
+        }
+        assert_eq!(registry.len(), MAX_PAKE_ATTEMPTS);
+        assert!(registry.take("id-0", 1).is_none());
+        assert!(registry
+            .take(&format!("id-{}", MAX_PAKE_ATTEMPTS + 2), 1)
+            .is_some());
     }
 
     #[test]

@@ -4,6 +4,12 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Hardened pairing with certificate-bound PIN PAKE and a six-digit per-claim approval code shown on
+  current-version phone and desktop clients. Existing paired sessions keep working; outdated clients
+  receive update-required responses when they use the new claim or PIN routes.
+
 ## [1.0.6] - 2026-12-05
 
 ### Changed

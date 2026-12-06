@@ -66,6 +66,8 @@ export interface SyncdHostPairingState {
   bootstrapBundle: string;
   /** Six digits another desktop on the network types to pair without carrying the QR payload. */
   pairingPin?: string;
+  /** Six-digit code of the device waiting for approval; Pair sends it back to Core. */
+  verificationCode?: string | null;
   hostReady: boolean;
   error?: string | null;
 }
@@ -82,6 +84,8 @@ export interface SyncdConnectState {
   claimedDeviceId?: string | null;
   localDeviceName: string;
   remoteDeviceName?: string | null;
+  /** Six-digit code of this claim; absent when the other computer predates per-claim codes. */
+  verificationCode?: string | null;
   sessionKey?: string | null;
   error?: string | null;
 }

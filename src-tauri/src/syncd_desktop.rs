@@ -28,11 +28,13 @@ use crate::syncd::middleware::{
 use crate::syncd::models::{
     BootstrapPayloadResponse, ErrorBody, PairedDeviceRevokeRequest,
     PairedDeviceScopesUpdateRequest, PairingClaimRequest, PairingClaimResponse, PairingClaimStatus,
-    PairingHostDecision, PairingHostDecisionRequest, PairingHostDecisionResponse, PairingPlatform,
-    PairingSessionStatus, PairingStatusEvent, PairingStatusEventType, SyncdClientDiscoveryContract,
-    SyncdClientDiscoveryGuidanceContract, SyncdClientDiscoveryUsageHint,
-    SyncdEffectiveDiscoverySource, SyncdPairedDeviceView,
+    PairingHostDecision, PairingHostDecisionRequest, PairingHostDecisionResponse,
+    PairingPinConfirmRequest, PairingPinConfirmResponse, PairingPinStartRequest,
+    PairingPinStartResponse, PairingPlatform, PairingSessionStatus, PairingStatusEvent,
+    PairingStatusEventType, SyncdClientDiscoveryContract, SyncdClientDiscoveryGuidanceContract,
+    SyncdClientDiscoveryUsageHint, SyncdEffectiveDiscoverySource, SyncdPairedDeviceView,
 };
+use crate::syncd::pairing_crypto::{self, ClaimVerificationSecret, PinPakeClient};
 use crate::syncd_sidecar;
 
 const SYNCD_DISCOVERY_SERVICE_NAME: &str = "_epigraph-sync._tcp.local.";
@@ -111,6 +113,10 @@ pub struct SyncdHostPairingState {
     /// Six digits another desktop on the network can type instead of carrying the QR payload.
     #[serde(default)]
     pub pairing_pin: String,
+    /// Six-digit code of the device waiting for approval, shown next to its name. Pair sends it
+    /// back, so approval lands only on the claim the person compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification_code: Option<String>,
     pub host_ready: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -130,6 +136,9 @@ pub struct SyncdConnectState {
     pub claimed_device_id: Option<String>,
     pub local_device_name: String,
     pub remote_device_name: Option<String>,
+    /// Six-digit code of this claim; the host shows the same one while it waits for approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -224,6 +233,7 @@ struct SyncdRemoteBootstrapContext {
 struct ClaimAttempt {
     origin: String,
     response: PairingClaimResponse,
+    verification_code: Option<String>,
     fallback_origins: Vec<String>,
     remote_server_id: String,
     discovery_source: SyncdEffectiveDiscoverySource,
@@ -524,6 +534,7 @@ pub async fn syncd_start_host_pairing(
         claimed_platform: None,
         requested_scopes: Vec::new(),
         pairing_pin: crate::syncd::pairing_pin::pairing_pin(&bundle.pairing_code),
+        verification_code: None,
         bootstrap_bundle,
         host_ready: true,
         error: None,
@@ -565,9 +576,11 @@ pub async fn syncd_get_runtime_identity(
     reconcile_runtime_identity(&app, state.inner(), &runtime).await
 }
 
-/// Exchanges the PIN shown by a discovered host for the same bootstrap bundle its QR code carries.
-/// The request is pinned to the certificate the host advertised, and the returned bundle must name
-/// that certificate too; connecting still goes through the host's approval.
+/// Exchanges the PIN shown by a discovered host for the bootstrap bundle its QR code carries,
+/// through an SRP-6a run bound to the certificate this connection is pinned to. The PIN never leaves
+/// this device, a wrong guess costs one online attempt, and the bundle is accepted only after the
+/// host proves it knows the PIN *and* holds the pinned certificate. Connecting still goes through
+/// the host's approval and its per-claim code.
 #[tauri::command]
 pub async fn syncd_resolve_pairing_pin(
     input: SyncdResolvePairingPinInput,
@@ -589,9 +602,14 @@ pub async fn syncd_resolve_pairing_pin(
 
     let mut last_error = None;
     for origin in origins {
-        let response = match send_json(
-            client.post(format!("{origin}/v1/pairing/pin/resolve")),
-            &json!({ "pin": pin }),
+        let pake = PinPakeClient::new();
+        let started = match send_json(
+            client.post(format!("{origin}/v1/pairing/pin/start")),
+            &PairingPinStartRequest {
+                client_public: pake.a_pub_hex(),
+                client_version: CURRENT_CLIENT_VERSION.to_string(),
+                client_protocol_version: CLIENT_PROTOCOL_VERSION,
+            },
         )
         .await
         {
@@ -601,19 +619,35 @@ pub async fn syncd_resolve_pairing_pin(
                 continue;
             }
         };
-        if !response.status().is_success() {
-            let body = response.bytes().await.unwrap_or_default();
-            let code = serde_json::from_slice::<ErrorBody>(&body)
-                .map(|body| body.error.code)
-                .unwrap_or_default();
-            return Err(match code.as_str() {
-                "PAIRING_PIN_NOT_FOUND" => "SYNC_PIN_NOT_FOUND",
-                "PAIRING_PIN_LOCKED" => "SYNC_PIN_LOCKED",
-                _ => "SYNC_PIN_FAILED",
-            }
-            .to_string());
+        if !started.status().is_success() {
+            return Err(pin_error_code(started).await);
         }
-        let payload: BootstrapPayloadResponse = parse_json_response(response).await?;
+        let started: PairingPinStartResponse = parse_json_response(started).await?;
+        let salt = pairing_crypto::from_hex(&started.salt).ok_or("SYNC_PIN_FAILED")?;
+        let host_public =
+            pairing_crypto::parse_pin_pake_public(&started.host_public).ok_or("SYNC_PIN_FAILED")?;
+        let keys = pake
+            .finish(&pin, &expected_fingerprint, &salt, &host_public)
+            .ok_or("SYNC_PIN_FAILED")?;
+
+        let confirmed = send_json(
+            client.post(format!("{origin}/v1/pairing/pin/confirm")),
+            &PairingPinConfirmRequest {
+                pake_id: started.pake_id,
+                client_proof: pairing_crypto::to_hex(&keys.client_proof()),
+            },
+        )
+        .await
+        .map_err(|_| "SYNC_PIN_UNREACHABLE".to_string())?;
+        if !confirmed.status().is_success() {
+            return Err(pin_error_code(confirmed).await);
+        }
+        let confirmed: PairingPinConfirmResponse = parse_json_response(confirmed).await?;
+        let host_proof = pairing_crypto::from_hex(&confirmed.host_proof).unwrap_or_default();
+        if !keys.verify_host_proof(&host_proof) {
+            return Err("SYNC_PIN_FAILED".to_string());
+        }
+        let payload = confirmed.bootstrap;
         if !payload
             .tls_cert_sha256
             .trim()
@@ -636,6 +670,23 @@ pub async fn syncd_resolve_pairing_pin(
         "resolve pairing pin unreachable error={last_error:?}"
     ));
     Err("SYNC_PIN_UNREACHABLE".to_string())
+}
+
+/// Maps a failed PIN response to the codes the pairing screen understands. A host from before the
+/// PIN key exchange has no `/pin/start` route and answers 404 without an error body.
+async fn pin_error_code(response: reqwest::Response) -> String {
+    let status = response.status();
+    let body = response.bytes().await.unwrap_or_default();
+    let code = serde_json::from_slice::<ErrorBody>(&body).map(|body| body.error.code);
+    match code.as_deref() {
+        Ok("PAIRING_PIN_NOT_FOUND") | Ok("PAIRING_PIN_NO_SESSION") => "SYNC_PIN_NOT_FOUND",
+        Ok("PAIRING_PIN_ATTEMPT_NOT_FOUND") | Ok("PAIRING_SESSION_EXPIRED") => "SYNC_PIN_NOT_FOUND",
+        Ok("PAIRING_PIN_LOCKED") => "SYNC_PIN_LOCKED",
+        Ok(_) => "SYNC_PIN_FAILED",
+        Err(_) if status.as_u16() == 404 || status.as_u16() == 405 => "SYNC_PIN_HOST_OUTDATED",
+        Err(_) => "SYNC_PIN_FAILED",
+    }
+    .to_string()
 }
 
 #[tauri::command]
@@ -681,16 +732,22 @@ pub async fn syncd_connect_with_bootstrap(
     let attempts = build_attempt_plans(&context.guidance);
     let device_id = ensure_persisted_device_id()?;
     let device_name = local_device_name();
-    let claim = match claim_across_attempts(&context, &attempts, &device_id, &device_name).await {
-        Ok(claim) => claim,
-        Err(error) => {
-            automation_log(format!(
-                "connect failed stage=claim session={} discovery_origin={} error={}",
-                context.bundle.pairing_session_id, discovery_origin, error
-            ));
-            return Err(error);
-        }
-    };
+    // One secret per pairing flow: retries across origins and the final claim reuse it, so the
+    // code the host shows stays the code this screen shows.
+    let verification = ClaimVerificationSecret::new();
+    let claim =
+        match claim_across_attempts(&context, &attempts, &device_id, &device_name, &verification)
+            .await
+        {
+            Ok(claim) => claim,
+            Err(error) => {
+                automation_log(format!(
+                    "connect failed stage=claim session={} discovery_origin={} error={}",
+                    context.bundle.pairing_session_id, discovery_origin, error
+                ));
+                return Err(error);
+            }
+        };
     automation_log(format!(
         "claim result session={} attempted_origin={} status={:?} claimed_device_id={:?}",
         context.bundle.pairing_session_id,
@@ -711,6 +768,7 @@ pub async fn syncd_connect_with_bootstrap(
         claimed_device_id: claim.response.claimed_device_id.clone(),
         local_device_name: device_name.clone(),
         remote_device_name: context.bundle.device_name.clone(),
+        verification_code: claim.verification_code.clone(),
         session_key: None,
         error: None,
     };
@@ -718,6 +776,9 @@ pub async fn syncd_connect_with_bootstrap(
     match claim.response.status {
         PairingClaimStatus::Rejected => {
             connect_state.status = SyncdDesktopConnectionStatus::Rejected;
+        }
+        PairingClaimStatus::AwaitingVerification => {
+            return Err("The computer did not accept the verification of this claim.".to_string());
         }
         PairingClaimStatus::Approved => {
             let token = claim
@@ -768,6 +829,7 @@ pub async fn syncd_connect_with_bootstrap(
                 device_id,
                 device_name,
                 bundle: context.bundle.clone(),
+                verification,
             };
             let mut runtime = state.runtime.lock().await;
             if let Some(task) = runtime.connect_task.take() {
@@ -814,6 +876,14 @@ pub async fn syncd_host_decide_pairing(
     if host.session_id != session_id {
         return Err("Host pairing session id does not match the active session.".to_string());
     }
+    let verification_code = match decision {
+        PairingHostDecision::Approve => Some(
+            host.verification_code
+                .clone()
+                .ok_or_else(|| "The device has not shown its code yet.".to_string())?,
+        ),
+        PairingHostDecision::Reject => None,
+    };
 
     let client = insecure_local_client()?;
     let response: PairingHostDecisionResponse = send_json_request(
@@ -823,7 +893,10 @@ pub async fn syncd_host_decide_pairing(
                 host.local_control_url, host.session_id
             ))
             .timeout(HOST_DECISION_TIMEOUT),
-        &PairingHostDecisionRequest { decision },
+        &PairingHostDecisionRequest {
+            decision,
+            verification_code,
+        },
     )
     .await?;
 
@@ -1240,6 +1313,7 @@ pub async fn syncd_revalidate_persisted_sync_sessions(
             claimed_device_id: None,
             local_device_name: local_device_name(),
             remote_device_name: None,
+            verification_code: None,
             session_key: Some(last.session_key),
             error: last.error,
         };
@@ -1305,6 +1379,7 @@ struct ConnectListenerContext {
     device_id: String,
     device_name: String,
     bundle: SyncdBootstrapBundle,
+    verification: ClaimVerificationSecret,
 }
 
 fn spawn_host_pairing_listener(
@@ -1333,6 +1408,7 @@ fn spawn_host_pairing_listener(
                         current.claimed_platform = event.claimed_platform.clone();
                         current.requested_scopes = event.requested_scopes.clone();
                         current.expires_at_ms = event.expires_at_ms;
+                        current.verification_code = event.verification_code.clone();
                         current.error = None;
                         current.clone()
                     };
@@ -1520,12 +1596,13 @@ async fn update_connect_from_pairing_event(
         event.event_type,
         PairingStatusEventType::Approved | PairingStatusEventType::FinalTokenReady
     ) {
-        let approved = claim_once(
+        let (approved, _) = claim_once(
             &context.attempted_origin,
             &context.bundle,
             &context.device_id,
             &context.device_name,
             &context.tls_cert_sha256,
+            &context.verification,
         )
         .await?;
         let token = approved
@@ -1648,6 +1725,7 @@ where
                             claimed_device_name: previous.claimed_device_name,
                             claimed_platform: previous.claimed_platform,
                             requested_scopes: previous.requested_scopes,
+                            verification_code: previous.verification_code,
                         })
                         .await?;
                     }
@@ -1707,6 +1785,7 @@ async fn claim_across_attempts(
     attempts: &[SyncdAttemptPlan],
     device_id: &str,
     device_name: &str,
+    verification: &ClaimVerificationSecret,
 ) -> Result<ClaimAttempt, String> {
     let mut connection_errors = Vec::new();
 
@@ -1721,10 +1800,11 @@ async fn claim_across_attempts(
             device_id,
             device_name,
             &context.bundle.tls_cert_sha256,
+            verification,
         )
         .await
         {
-            Ok(response) => {
+            Ok((response, verification_code)) => {
                 let fallback_origins = attempts
                     .iter()
                     .skip(index + 1)
@@ -1734,6 +1814,7 @@ async fn claim_across_attempts(
                 return Ok(ClaimAttempt {
                     origin: attempt.origin.clone(),
                     response,
+                    verification_code,
                     fallback_origins,
                     remote_server_id: context.contract.server_id.clone(),
                     discovery_source: attempt.source,
@@ -1759,28 +1840,60 @@ async fn claim_across_attempts(
     })
 }
 
+/// Claims in two phases: the commitment first, then the nonce once the host nonce is known. Returns
+/// the final response and the six-digit code both screens show. A host that predates per-claim
+/// verification answers the first phase directly and yields no code.
 async fn claim_once(
     origin: &str,
     bundle: &SyncdBootstrapBundle,
     device_id: &str,
     device_name: &str,
     tls_cert_sha256: &str,
-) -> Result<PairingClaimResponse, String> {
+    verification: &ClaimVerificationSecret,
+) -> Result<(PairingClaimResponse, Option<String>), String> {
     let client = build_pinned_http_client(tls_cert_sha256)?;
-    let response = send_json(
-        client.post(format!("{origin}/v1/pairing/claim")),
-        &PairingClaimRequest {
-            session_id: bundle.pairing_session_id.clone(),
-            pairing_code: bundle.pairing_code.clone(),
-            device_id: device_id.to_string(),
-            device_name: device_name.to_string(),
-            platform: PairingPlatform::Desktop,
-            client_version: CURRENT_CLIENT_VERSION.to_string(),
-            client_protocol_version: CLIENT_PROTOCOL_VERSION,
-            requested_scopes: None,
-        },
-    )
-    .await?;
+    let request = |verification_nonce: Option<String>| PairingClaimRequest {
+        session_id: bundle.pairing_session_id.clone(),
+        pairing_code: bundle.pairing_code.clone(),
+        device_id: device_id.to_string(),
+        device_name: device_name.to_string(),
+        platform: PairingPlatform::Desktop,
+        client_version: CURRENT_CLIENT_VERSION.to_string(),
+        client_protocol_version: CLIENT_PROTOCOL_VERSION,
+        requested_scopes: None,
+        verification_commitment: Some(verification.commitment_hex()),
+        verification_nonce,
+    };
+    let committed = send_claim(&client, origin, &request(None)).await?;
+    if committed.status != PairingClaimStatus::AwaitingVerification {
+        return Ok((committed, None));
+    }
+    let host_nonce = committed
+        .host_nonce
+        .as_deref()
+        .and_then(pairing_crypto::from_hex_array::<{ pairing_crypto::CLAIM_NONCE_LEN }>)
+        .ok_or_else(|| "The computer sent an invalid verification nonce.".to_string())?;
+    let code = pairing_crypto::claim_verification_code(
+        tls_cert_sha256,
+        &bundle.pairing_session_id,
+        device_id,
+        &verification.commitment,
+        &host_nonce,
+        &verification.nonce,
+    );
+    let revealed = send_claim(&client, origin, &request(Some(verification.nonce_hex()))).await?;
+    if revealed.status == PairingClaimStatus::AwaitingVerification {
+        return Err("The computer did not accept the verification of this claim.".to_string());
+    }
+    Ok((revealed, Some(code)))
+}
+
+async fn send_claim(
+    client: &reqwest::Client,
+    origin: &str,
+    request: &PairingClaimRequest,
+) -> Result<PairingClaimResponse, String> {
+    let response = send_json(client.post(format!("{origin}/v1/pairing/claim")), request).await?;
 
     if response.status().is_success() {
         return parse_json_response(response).await;
@@ -1788,12 +1901,22 @@ async fn claim_once(
 
     let status = response.status();
     let body: Result<ErrorBody, _> = parse_json_response(response).await;
-    let message = body
-        .map(|payload| payload.error.message)
-        .unwrap_or_else(|_| format!("Pairing claim failed with HTTP {status}."));
+    let (code, message) = body
+        .map(|payload| (payload.error.code, payload.error.message))
+        .unwrap_or_else(|_| {
+            (
+                String::new(),
+                format!("Pairing claim failed with HTTP {status}."),
+            )
+        });
 
     if status.as_u16() == 410 || message.to_ascii_lowercase().contains("expired") {
         Err("Pairing session expired before approval.".to_string())
+    } else if code == "PAIRING_VERIFICATION_MISMATCH" {
+        Err(
+            "This pairing was started again elsewhere. Open Add device again on the computer."
+                .to_string(),
+        )
     } else if status.as_u16() == 401 {
         Err("Pairing request failed authorization checks.".to_string())
     } else if status.as_u16() == 403 {

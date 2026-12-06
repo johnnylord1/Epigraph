@@ -5,14 +5,19 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::header::{CACHE_CONTROL, EXPIRES, PRAGMA};
 use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Json, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::syncd::db::{self, PairingSessionRow};
+use crate::syncd::middleware::validate_client_version_fields;
 use crate::syncd::models::{
     AppError, BootstrapPayloadResponse, BootstrapSessionCreateRequest, BootstrapSuwayomiHint,
-    ErrorDetail, PairingPinResolveRequest, SharedAppState,
+    ErrorDetail, PairingPinConfirmRequest, PairingPinConfirmResponse, PairingPinResolveRequest,
+    PairingPinStartRequest, PairingPinStartResponse, SharedAppState,
 };
-use crate::syncd::pairing_pin::{normalize_pin, pairing_pin, PIN_ATTEMPTS};
+use crate::syncd::pairing_crypto;
+use crate::syncd::pairing_pin::{
+    pairing_pin, PakeAttempt, PAKE_ATTEMPTS, PAKE_ATTEMPT_TTL_MS, PIN_ATTEMPTS,
+};
 
 pub async fn post_bootstrap_session(
     State(state): State<SharedAppState>,
@@ -98,13 +103,36 @@ async fn fetch_bootstrap_session(
     build_bootstrap_payload(&state, &session).await
 }
 
-/// Resolves the six-digit PIN shown by the host to the bootstrap payload of that open session.
-/// Claiming still requires the host's approval; the PIN only replaces carrying the QR payload over.
+/// Retired: it answered the bootstrap payload, secret included, to anyone who sent the PIN, so a
+/// relay that learned the PIN could pair in the device's place. Clients use `pin/start` and
+/// `pin/confirm` now; an old client is told to update.
 pub async fn post_pairing_pin_resolve(
-    State(state): State<SharedAppState>,
-    Json(request): Json<PairingPinResolveRequest>,
+    State(_state): State<SharedAppState>,
+    Json(_request): Json<PairingPinResolveRequest>,
 ) -> Response {
-    bootstrap_response(resolve_pairing_pin(state, request).await)
+    no_store_response::<BootstrapPayloadResponse>(Err(AppError::upgrade_required(
+        "CLIENT_VERSION_TOO_OLD",
+        "Update Epigraph on this device to pair with a PIN.",
+        None,
+    )))
+}
+
+/// First message of a PIN run: the client's SRP public value. The host answers for its newest open
+/// session (the one whose PIN it shows) with a salt and its own public value.
+pub async fn post_pairing_pin_start(
+    State(state): State<SharedAppState>,
+    Json(request): Json<PairingPinStartRequest>,
+) -> Response {
+    no_store_response(start_pairing_pin(state, request).await)
+}
+
+/// Second message: the client's key confirmation. A valid one proves the client knows the PIN and
+/// pinned this host's certificate; the host then proves the same and hands over the payload.
+pub async fn post_pairing_pin_confirm(
+    State(state): State<SharedAppState>,
+    Json(request): Json<PairingPinConfirmRequest>,
+) -> Response {
+    no_store_response(confirm_pairing_pin(state, request).await)
 }
 
 fn pin_locked_error() -> AppError {
@@ -120,50 +148,127 @@ fn pin_locked_error() -> AppError {
     })
 }
 
-async fn resolve_pairing_pin(
-    state: SharedAppState,
-    request: PairingPinResolveRequest,
-) -> Result<BootstrapPayloadResponse, AppError> {
-    let now = db::now_ms();
-    if PIN_ATTEMPTS
+fn pin_attempts_locked(now: i64) -> bool {
+    PIN_ATTEMPTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .is_locked(now)
-    {
+}
+
+async fn start_pairing_pin(
+    state: SharedAppState,
+    request: PairingPinStartRequest,
+) -> Result<PairingPinStartResponse, AppError> {
+    validate_client_version_fields(
+        &request.client_version,
+        request.client_protocol_version,
+        &state,
+    )?;
+    let now = db::now_ms();
+    if pin_attempts_locked(now) {
         return Err(pin_locked_error());
     }
-    let Some(pin) = normalize_pin(&request.pin) else {
-        return Err(AppError::BadRequest(
-            "Pairing code must have six digits.".to_string(),
-        ));
-    };
+    let client_public =
+        pairing_crypto::parse_pin_pake_public(&request.client_public).ok_or_else(|| {
+            AppError::BadRequest("PIN pairing clientPublic is not a valid value.".to_string())
+        })?;
     let sessions = db::list_open_bootstrap_sessions(&state.pool, now)
         .await
         .map_err(|error| AppError::Internal(format!("Failed to load pairing sessions: {error}")))?;
-    if let Some(session) = sessions
-        .iter()
-        .find(|session| pairing_pin(&session.pairing_code) == pin)
-    {
-        return build_bootstrap_payload(&state, session).await;
-    }
-
-    let reached_lock = PIN_ATTEMPTS
+    let Some(session) = sessions.into_iter().next() else {
+        return Err(AppError::not_found(
+            "PAIRING_PIN_NO_SESSION",
+            "No pairing is open on this computer.",
+            None,
+        ));
+    };
+    let pin = pairing_pin(&session.pairing_code);
+    let run = pairing_crypto::pin_pake_host_start(&pin, &state.tls_cert_sha256, &client_public)
+        .ok_or_else(|| {
+            AppError::BadRequest("PIN pairing clientPublic is not a valid value.".to_string())
+        })?;
+    let pake_id = pairing_crypto::to_hex(&pairing_crypto::random_bytes::<16>());
+    let response = PairingPinStartResponse {
+        pake_id: pake_id.clone(),
+        salt: pairing_crypto::to_hex(&run.salt),
+        host_public: pairing_crypto::pin_pake_public_hex(&run.b_pub),
+    };
+    PAKE_ATTEMPTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .record_failure(now);
-    if reached_lock {
-        db::expire_open_bootstrap_sessions(&state.pool)
-            .await
-            .map_err(|error| {
-                AppError::Internal(format!("Failed to expire pairing sessions: {error}"))
-            })?;
+        .insert(
+            pake_id,
+            PakeAttempt {
+                session_id: session.session_id,
+                keys: run.keys,
+                expires_at_ms: now + PAKE_ATTEMPT_TTL_MS,
+            },
+            now,
+        );
+    Ok(response)
+}
+
+async fn confirm_pairing_pin(
+    state: SharedAppState,
+    request: PairingPinConfirmRequest,
+) -> Result<PairingPinConfirmResponse, AppError> {
+    let now = db::now_ms();
+    if pin_attempts_locked(now) {
         return Err(pin_locked_error());
     }
-    Err(AppError::not_found(
-        "PAIRING_PIN_NOT_FOUND",
-        "No open pairing matches this code.",
-        None,
-    ))
+    let attempt = PAKE_ATTEMPTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take(request.pake_id.trim(), now)
+        .ok_or_else(|| {
+            AppError::not_found(
+                "PAIRING_PIN_ATTEMPT_NOT_FOUND",
+                "This PIN attempt expired. Enter the code again.",
+                None,
+            )
+        })?;
+    let proof_is_valid = pairing_crypto::from_hex_array::<32>(&request.client_proof)
+        .is_some_and(|proof| attempt.keys.verify_client_proof(&proof));
+    if !proof_is_valid {
+        let reached_lock = PIN_ATTEMPTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .record_failure(now);
+        if reached_lock {
+            PAKE_ATTEMPTS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+            db::expire_open_bootstrap_sessions(&state.pool)
+                .await
+                .map_err(|error| {
+                    AppError::Internal(format!("Failed to expire pairing sessions: {error}"))
+                })?;
+            return Err(pin_locked_error());
+        }
+        return Err(AppError::not_found(
+            "PAIRING_PIN_NOT_FOUND",
+            "No open pairing matches this code.",
+            None,
+        ));
+    }
+
+    // The proof is good, but the session may have been claimed or closed since the start.
+    let session = db::load_pairing_session(&state.pool, &attempt.session_id)
+        .await
+        .map_err(|error| AppError::Internal(format!("Failed to load pairing session: {error}")))?
+        .filter(|session| session.status == "pending" && session.expires_at_ms > now)
+        .ok_or_else(|| {
+            AppError::gone(
+                "PAIRING_SESSION_EXPIRED",
+                "This pairing closed. Open Add device again on the host.",
+                None,
+            )
+        })?;
+    Ok(PairingPinConfirmResponse {
+        host_proof: pairing_crypto::to_hex(&attempt.keys.host_proof()),
+        bootstrap: build_bootstrap_payload(&state, &session).await?,
+    })
 }
 
 async fn build_bootstrap_payload(
@@ -203,6 +308,11 @@ async fn build_bootstrap_payload(
 }
 
 fn bootstrap_response(result: Result<BootstrapPayloadResponse, AppError>) -> Response {
+    no_store_response(result)
+}
+
+/// Pairing answers carry secrets: no cache may keep them.
+fn no_store_response<T: Serialize>(result: Result<T, AppError>) -> Response {
     let mut response = match result {
         Ok(payload) => Json(payload).into_response(),
         Err(error) => error.into_response(),
@@ -417,24 +527,16 @@ mod tests {
             .unwrap()
     }
 
-    fn claim_request(session_id: &str, pairing_code: &str) -> Request<Body> {
-        Request::builder()
-            .method("POST")
-            .uri("/v1/pairing/claim")
-            .header("content-type", "application/json")
-            .body(Body::from(
-                json!({
-                    "sessionId": session_id,
-                    "pairingCode": pairing_code,
-                    "deviceId": "android-bootstrap",
-                    "deviceName": "Pixel",
-                    "platform": "android",
-                    "clientVersion": "0.1.0",
-                    "clientProtocolVersion": 1
-                })
-                .to_string(),
-            ))
-            .unwrap()
+    fn claim_request(session_id: &str, pairing_code: &str) -> Value {
+        json!({
+            "sessionId": session_id,
+            "pairingCode": pairing_code,
+            "deviceId": "android-bootstrap",
+            "deviceName": "Pixel",
+            "platform": "android",
+            "clientVersion": "0.1.0",
+            "clientProtocolVersion": 1
+        })
     }
 
     async fn json_body(response: axum::response::Response) -> Value {
@@ -601,11 +703,11 @@ mod tests {
         let session_id = payload["pairingSessionId"].as_str().unwrap().to_string();
         let pairing_code = payload["pairingCode"].as_str().unwrap().to_string();
 
-        let pending = app
-            .clone()
-            .oneshot(claim_request(&session_id, &pairing_code))
-            .await
-            .unwrap();
+        let pending = crate::syncd::routes::pairing::claim_test_support::send_claim(
+            app.clone(),
+            claim_request(&session_id, &pairing_code),
+        )
+        .await;
         assert_eq!(pending.status(), StatusCode::OK);
         let pending_payload = json_body(pending).await;
         assert_eq!(pending_payload["status"], "pending_approval");
@@ -615,10 +717,11 @@ mod tests {
             .await
             .unwrap();
 
-        let approved = app
-            .oneshot(claim_request(&session_id, &pairing_code))
-            .await
-            .unwrap();
+        let approved = crate::syncd::routes::pairing::claim_test_support::send_claim(
+            app,
+            claim_request(&session_id, &pairing_code),
+        )
+        .await;
         assert_eq!(approved.status(), StatusCode::OK);
         let approved_payload = json_body(approved).await;
         assert_eq!(approved_payload["status"], "approved");

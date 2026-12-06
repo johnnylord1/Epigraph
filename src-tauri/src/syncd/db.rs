@@ -30,6 +30,7 @@ use super::models::{
     PortableWorkBindingRow, PortableWorkRefV3, ServerRuntimeRow, SnapshotEntity, SnapshotResponse,
     SnapshotTombstone, SyncdPairedDeviceView, SNAPSHOT_SCHEMA_VERSION,
 };
+use super::pairing_crypto;
 
 #[derive(Debug, Clone, FromRow, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,6 +60,9 @@ pub struct PairingSessionRow {
     pub rejected_at_ms: Option<i64>,
     pub created_at_ms: i64,
     pub requested_scopes_json: Option<String>,
+    /// Six-digit code of the revealed claim; only the host's own screen may show it.
+    #[serde(skip)]
+    pub verification_code: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -93,6 +97,11 @@ pub struct IssuedPairingToken {
 
 #[derive(Debug, Clone)]
 pub enum PairingClaimOutcome {
+    /// First phase: the claim committed to a nonce and receives the host nonce; nothing is claimed yet.
+    AwaitingVerification {
+        session: PairingSessionRow,
+        host_nonce: String,
+    },
     PendingApproval {
         session: PairingSessionRow,
         just_claimed: bool,
@@ -114,8 +123,26 @@ pub enum PairingClaimError {
     ApprovedForDifferentDevice,
     InvalidRequestedScopes(String),
     RequestedScopesMismatch,
+    /// The claim did not match the commitment of its first phase, or skipped that phase.
+    VerificationMismatch,
     InvalidStatus(String),
     Storage(String),
+}
+
+/// Commit-reveal values of one claim. The first phase sends only the commitment; the second also
+/// reveals the nonce, which must hash to it.
+#[derive(Debug, Clone, Copy)]
+pub struct PairingClaimVerification<'a> {
+    pub commitment: &'a [u8; 32],
+    pub client_nonce: Option<&'a [u8; 32]>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct PairingClaimVerificationRow {
+    device_id: String,
+    commitment: String,
+    host_nonce: String,
+    client_nonce: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -272,6 +299,23 @@ pub async fn connect(config: &SyncdConfig) -> anyhow::Result<sqlx::SqlitePool> {
     .execute(&pool)
     .await
     .context("failed to create the retries of synced comics")?;
+    // Same reason: a version without claim verification ignores this table, so a downgrade still
+    // opens the database. Rows only live as long as their pairing session matters.
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS pairing_claim_verifications (
+            session_id TEXT NOT NULL PRIMARY KEY
+                REFERENCES pairing_sessions(session_id) ON DELETE CASCADE,
+            device_id TEXT NOT NULL,
+            commitment TEXT NOT NULL,
+            host_nonce TEXT NOT NULL,
+            client_nonce TEXT,
+            verification_code TEXT,
+            created_at_ms INTEGER NOT NULL
+        ) STRICT, WITHOUT ROWID",
+    )
+    .execute(&pool)
+    .await
+    .context("failed to create the pairing claim verifications")?;
     Ok(pool)
 }
 
@@ -1235,13 +1279,10 @@ pub async fn create_bootstrap_pairing_session(
     expires_at_ms: i64,
 ) -> anyhow::Result<PairingSessionRow> {
     let session_id = format!("bootstrap-{}", Uuid::now_v7());
-    let pairing_code = Uuid::now_v7()
-        .simple()
-        .to_string()
-        .chars()
-        .take(12)
-        .collect::<String>()
-        .to_uppercase();
+    // The code is the session's secret and the PIN derives from it: it must be random, not the
+    // timestamp prefix of a UUIDv7. Twelve uppercase hex digits is the shape QR readers accept.
+    let pairing_code =
+        pairing_crypto::to_hex(&pairing_crypto::random_bytes::<6>()).to_ascii_uppercase();
 
     create_pairing_session(
         pool,
@@ -1274,7 +1315,12 @@ pub async fn load_pairing_session(
             approved_at_ms,
             rejected_at_ms,
             created_at_ms,
-            requested_scopes_json
+            requested_scopes_json,
+            (
+                SELECT verification_code
+                FROM pairing_claim_verifications
+                WHERE pairing_claim_verifications.session_id = pairing_sessions.session_id
+            ) AS verification_code
         FROM pairing_sessions
         WHERE session_id = ?
         "#,
@@ -1391,6 +1437,7 @@ pub async fn claim_pairing_session(
     device_name: &str,
     platform: PairingPlatform,
     requested_scopes: Option<&[String]>,
+    verification: PairingClaimVerification<'_>,
 ) -> Result<PairingClaimOutcome, PairingClaimError> {
     let mut tx = begin_write(pool)
         .await
@@ -1401,7 +1448,7 @@ pub async fn claim_pairing_session(
         .map_err(storage_pairing_claim_error)?
         .ok_or(PairingClaimError::NotFound)?;
 
-    if session.pairing_code != pairing_code {
+    if !pairing_crypto::constant_time_eq(session.pairing_code.as_bytes(), pairing_code.as_bytes()) {
         return Err(PairingClaimError::InvalidCode);
     }
 
@@ -1412,6 +1459,41 @@ pub async fn claim_pairing_session(
         tx.commit().await.map_err(storage_pairing_claim_error)?;
         return Err(PairingClaimError::Expired);
     }
+    if session.status == "expired" {
+        tx.commit().await.map_err(storage_pairing_claim_error)?;
+        return Err(PairingClaimError::Expired);
+    }
+
+    let stored = load_claim_verification_in_tx(&mut tx, session_id)
+        .await
+        .map_err(storage_pairing_claim_error)?;
+    let commitment_hex = pairing_crypto::to_hex(verification.commitment);
+    let Some(client_nonce) = verification.client_nonce else {
+        let host_nonce = commit_claim_in_tx(
+            &mut tx,
+            &session,
+            stored,
+            device_id,
+            &commitment_hex,
+            now_ms,
+        )
+        .await?;
+        tx.commit().await.map_err(storage_pairing_claim_error)?;
+        return Ok(PairingClaimOutcome::AwaitingVerification {
+            session,
+            host_nonce,
+        });
+    };
+    reveal_claim_in_tx(
+        &mut tx,
+        &session,
+        stored,
+        device_id,
+        &commitment_hex,
+        verification.commitment,
+        client_nonce,
+    )
+    .await?;
 
     let requested_scopes_were_explicit = requested_scopes.is_some();
     let requested_scopes = match requested_scopes {
@@ -1535,6 +1617,167 @@ fn storage_pairing_claim_error(error: impl std::fmt::Display) -> PairingClaimErr
     PairingClaimError::Storage(error.to_string())
 }
 
+/// The error a claim from `device_id` gets when another device holds the session.
+fn other_device_claim_error(status: &str) -> PairingClaimError {
+    match status {
+        "rejected" => PairingClaimError::RejectedForDifferentDevice,
+        "approved" => PairingClaimError::ApprovedForDifferentDevice,
+        _ => PairingClaimError::ClaimedByOtherDevice,
+    }
+}
+
+async fn load_claim_verification_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    session_id: &str,
+) -> anyhow::Result<Option<PairingClaimVerificationRow>> {
+    let row = sqlx::query_as::<_, PairingClaimVerificationRow>(
+        r#"
+        SELECT device_id, commitment, host_nonce, client_nonce
+        FROM pairing_claim_verifications
+        WHERE session_id = ?
+        "#,
+    )
+    .bind(session_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row)
+}
+
+/// First phase: records the device's commitment and answers with a fresh host nonce. The host
+/// nonce is drawn only after the commitment is stored, so neither side can steer the code.
+async fn commit_claim_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    session: &PairingSessionRow,
+    stored: Option<PairingClaimVerificationRow>,
+    device_id: &str,
+    commitment_hex: &str,
+    now_ms: i64,
+) -> Result<String, PairingClaimError> {
+    if let Some(stored) = &stored {
+        if stored.device_id != device_id {
+            return Err(other_device_claim_error(&session.status));
+        }
+        if stored.commitment == commitment_hex {
+            return Ok(stored.host_nonce.clone());
+        }
+        // A new commitment from the same device restarts its claim, but only before it was
+        // revealed: after that the host already shows the code of the first one.
+        if stored.client_nonce.is_some() || session.status != "pending" {
+            return Err(PairingClaimError::VerificationMismatch);
+        }
+    } else if session.status != "pending" {
+        return Err(match session.claimed_device_id.as_deref() {
+            Some(claimed) if claimed != device_id => other_device_claim_error(&session.status),
+            _ => PairingClaimError::VerificationMismatch,
+        });
+    }
+
+    let host_nonce = pairing_crypto::to_hex(&pairing_crypto::random_bytes::<
+        { pairing_crypto::CLAIM_NONCE_LEN },
+    >());
+    sqlx::query(
+        r#"
+        INSERT INTO pairing_claim_verifications (
+            session_id, device_id, commitment, host_nonce, client_nonce, verification_code,
+            created_at_ms
+        ) VALUES (?, ?, ?, ?, NULL, NULL, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+            device_id = excluded.device_id,
+            commitment = excluded.commitment,
+            host_nonce = excluded.host_nonce,
+            client_nonce = NULL,
+            verification_code = NULL,
+            created_at_ms = excluded.created_at_ms
+        "#,
+    )
+    .bind(&session.session_id)
+    .bind(device_id)
+    .bind(commitment_hex)
+    .bind(&host_nonce)
+    .bind(now_ms)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage_pairing_claim_error)?;
+    Ok(host_nonce)
+}
+
+/// Second phase: the nonce must open the commitment stored for this device. The first reveal fixes
+/// the code the host shows; later claims of the same device must repeat the same nonce.
+async fn reveal_claim_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    session: &PairingSessionRow,
+    stored: Option<PairingClaimVerificationRow>,
+    device_id: &str,
+    commitment_hex: &str,
+    commitment: &[u8; 32],
+    client_nonce: &[u8; 32],
+) -> Result<(), PairingClaimError> {
+    let Some(stored) = stored else {
+        return Err(match session.claimed_device_id.as_deref() {
+            Some(claimed) if claimed != device_id => other_device_claim_error(&session.status),
+            _ => PairingClaimError::VerificationMismatch,
+        });
+    };
+    if stored.device_id != device_id {
+        return Err(other_device_claim_error(&session.status));
+    }
+    let opens = pairing_crypto::constant_time_eq(
+        &pairing_crypto::claim_commitment(client_nonce),
+        commitment,
+    );
+    if !opens || stored.commitment != commitment_hex {
+        return Err(PairingClaimError::VerificationMismatch);
+    }
+    let client_nonce_hex = pairing_crypto::to_hex(client_nonce);
+    if let Some(revealed) = &stored.client_nonce {
+        if !pairing_crypto::constant_time_eq(revealed.as_bytes(), client_nonce_hex.as_bytes()) {
+            return Err(PairingClaimError::VerificationMismatch);
+        }
+        return Ok(());
+    }
+
+    let host_nonce = pairing_crypto::from_hex_array::<{ pairing_crypto::CLAIM_NONCE_LEN }>(
+        &stored.host_nonce,
+    )
+    .ok_or_else(|| PairingClaimError::Storage("stored host nonce is malformed".to_string()))?;
+    let code = pairing_crypto::claim_verification_code(
+        &session.tls_cert_sha256,
+        &session.session_id,
+        device_id,
+        commitment,
+        &host_nonce,
+        client_nonce,
+    );
+    sqlx::query(
+        r#"
+        UPDATE pairing_claim_verifications
+        SET client_nonce = ?, verification_code = ?
+        WHERE session_id = ?
+        "#,
+    )
+    .bind(&client_nonce_hex)
+    .bind(&code)
+    .bind(&session.session_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage_pairing_claim_error)?;
+    Ok(())
+}
+
+/// Code of the revealed claim of a session, for the host to check its approval against.
+pub async fn load_pairing_verification_code(
+    pool: &sqlx::SqlitePool,
+    session_id: &str,
+) -> anyhow::Result<Option<String>> {
+    let code: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT verification_code FROM pairing_claim_verifications WHERE session_id = ?",
+    )
+    .bind(session_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(code.flatten())
+}
+
 async fn load_pairing_session_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     session_id: &str,
@@ -1555,7 +1798,12 @@ async fn load_pairing_session_in_tx(
             approved_at_ms,
             rejected_at_ms,
             created_at_ms,
-            requested_scopes_json
+            requested_scopes_json,
+            (
+                SELECT verification_code
+                FROM pairing_claim_verifications
+                WHERE pairing_claim_verifications.session_id = pairing_sessions.session_id
+            ) AS verification_code
         FROM pairing_sessions
         WHERE session_id = ?
         "#,
@@ -1587,7 +1835,12 @@ pub async fn list_open_bootstrap_sessions(
             approved_at_ms,
             rejected_at_ms,
             created_at_ms,
-            requested_scopes_json
+            requested_scopes_json,
+            (
+                SELECT verification_code
+                FROM pairing_claim_verifications
+                WHERE pairing_claim_verifications.session_id = pairing_sessions.session_id
+            ) AS verification_code
         FROM pairing_sessions
         WHERE status = 'pending'
           AND expires_at_ms > ?

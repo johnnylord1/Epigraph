@@ -280,12 +280,29 @@ baixados quando o PC estiver desligado.
 
 1. No desktop que hospedará a sessão, abra **Settings > Security > Syncd**.
 2. Selecione **Pairing** e clique em **Create pairing QR**.
-3. O Epigraph prepara automaticamente a conexão e exibe o QR.
-4. No segundo desktop ou no Epigraph Mobile, escolha o host descoberto ou importe o QR.
-5. Confirme a solicitação no desktop host.
+3. O Epigraph prepara a conexão, exibe o QR e disponibiliza o PIN para pareamento pela rede local.
+4. No Epigraph Mobile, escolha o desktop descoberto e informe o PIN, ou escaneie o QR. Em outro
+   desktop, escaneie o QR ou importe o bundle.
+5. Nos clientes atuais, compare o código de verificação exibido no celular e no desktop. Clique em
+   **Pair** somente quando os códigos forem iguais; o botão fica desabilitado até o código chegar.
 6. Aguarde os dois painéis exibirem a sessão como **Connected** e a replicação como **Live**.
 
 Se a descoberta automática não localizar o host, informe manualmente o endereço mostrado no painel do desktop host.
+
+No pareamento por PIN, o PIN não é transmitido: o celular e o desktop confirmam uma chave
+derivada do PIN usando a impressão digital TLS anunciada pelo host. No QR, o bundle continua
+fixando a impressão digital do certificado TLS do desktop.
+
+### Problemas ao parear
+
+- Se o celular informar **“Update Epigraph on the desktop to pair with a PIN. The QR code still
+  works.”**, atualize o desktop para usar PIN ou escaneie o QR.
+- Se aparecer `426` ou `CLIENT_VERSION_TOO_OLD`, atualize o cliente que iniciou o pareamento e tente
+  novamente.
+- Se o PIN ficar bloqueado após várias tentativas, abra **Add device** novamente no desktop para
+  iniciar uma nova sessão.
+- Se os códigos de verificação forem diferentes, não aprove. Clique em **Deny**, reabra o
+  pareamento no desktop e inicie a conexão novamente.
 
 ### Gerenciar sessões e replicação
 
