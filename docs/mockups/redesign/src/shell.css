@@ -1821,3 +1821,19 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
    Quoted book text keeps its curly quotes: the brackets are upright and break an italic line. */
 .kk { font-family: "Noto Serif JP", "Yu Mincho", serif; font-weight: 300; font-style: normal; color: var(--ink-3); font-feature-settings: "halt"; }
 .kk.o { margin-left: -0.48em; }
+/* the words inside the brackets take a Japanese mincho too (Shippori Mincho 500, its Latin): wider and calmer than
+   the display face, so the spoken line reads as its own voice next to the rest of the sentence */
+.kkw { font-family: "Shippori Mincho", "Yu Mincho", var(--display); font-weight: 500; letter-spacing: 0.01em; }
+
+/* ---------- reader chrome while reading ----------
+   After a still moment the bars fade and the cursor hides; moving the mouse brings them back. Only a 2px progress
+   hairline stays on the bottom edge. Never while a panel is open or at a chapter's end. */
+.rd .top, .rd .bot, .rd .prog { transition: opacity 0.35s ease; }
+.rd.calm .top, .rd.calm .bot, .rd.calm .prog { opacity: 0; pointer-events: none; }
+.rd.calm { cursor: none; }
+.rd .hair { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: 0; transition: opacity 0.35s ease; z-index: 2; pointer-events: none; }
+.rd.calm .hair { opacity: 0.5; }
+
+/* Reader panels are sheets: frosted glass with nothing around it. No lit hairline, no stars, no 1px ring, only a
+   soft drop shadow, so the panel reads as a pane of the page rather than a box on top of it. */
+.layer.frost.rp, .layer.frost.rmenu { background: oklch(0.155 0.012 287 / 0.8); backdrop-filter: blur(32px) saturate(1.2); -webkit-backdrop-filter: blur(32px) saturate(1.2); box-shadow: 0 30px 80px -24px oklch(0 0 0 / 0.75), 0 10px 30px -12px oklch(0 0 0 / 0.45); }

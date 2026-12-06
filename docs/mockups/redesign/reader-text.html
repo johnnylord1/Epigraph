@@ -1828,6 +1828,22 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
    Quoted book text keeps its curly quotes: the brackets are upright and break an italic line. */
 .kk { font-family: "Noto Serif JP", "Yu Mincho", serif; font-weight: 300; font-style: normal; color: var(--ink-3); font-feature-settings: "halt"; }
 .kk.o { margin-left: -0.48em; }
+/* the words inside the brackets take a Japanese mincho too (Shippori Mincho 500, its Latin): wider and calmer than
+   the display face, so the spoken line reads as its own voice next to the rest of the sentence */
+.kkw { font-family: "Shippori Mincho", "Yu Mincho", var(--display); font-weight: 500; letter-spacing: 0.01em; }
+
+/* ---------- reader chrome while reading ----------
+   After a still moment the bars fade and the cursor hides; moving the mouse brings them back. Only a 2px progress
+   hairline stays on the bottom edge. Never while a panel is open or at a chapter's end. */
+.rd .top, .rd .bot, .rd .prog { transition: opacity 0.35s ease; }
+.rd.calm .top, .rd.calm .bot, .rd.calm .prog { opacity: 0; pointer-events: none; }
+.rd.calm { cursor: none; }
+.rd .hair { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: 0; transition: opacity 0.35s ease; z-index: 2; pointer-events: none; }
+.rd.calm .hair { opacity: 0.5; }
+
+/* Reader panels are sheets: frosted glass with nothing around it. No lit hairline, no stars, no 1px ring, only a
+   soft drop shadow, so the panel reads as a pane of the page rather than a box on top of it. */
+.layer.frost.rp, .layer.frost.rmenu { background: oklch(0.155 0.012 287 / 0.8); backdrop-filter: blur(32px) saturate(1.2); -webkit-backdrop-filter: blur(32px) saturate(1.2); box-shadow: 0 30px 80px -24px oklch(0 0 0 / 0.75), 0 10px 30px -12px oklch(0 0 0 / 0.45); }
 
 /* Novels and EPUBs. The text column is the page; controls float at the edges and fade while reading.
    Reading text follows the reader's font setting (serif by default); the controls stay in the UI face. */
@@ -1854,18 +1870,21 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .rd > .layer.open { position: absolute; top: 52px; z-index: 3; }
 .top .ib.on { background: oklch(1 0 0 / 0.12); }
 
-/* read aloud: a small player at the bottom while TTS runs */
-.tts { left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 6px; }
-.tts .ib { color: var(--ink-1); }
-.tts .ib.pl { background: var(--accent); color: var(--on-accent); }
-.tts .ib.pl svg { width: 15px; height: 15px; }
-.tts .st { padding: 0 14px 0 10px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
-.tts .st b { color: var(--ink-1); font-weight: 500; }
-.tts .select { height: 28px; background: transparent; color: var(--ink-2); }
-
-.prog { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; align-items: center; gap: 14px; padding: 0 20px; font-size: 12px; color: var(--ink-3); }
+/* the foot: progress, and while read aloud runs its controls join the same line. No player box: icons in the quiet ink,
+   pause in accent, the sentence count and speed as text, close on the right. A scrim keeps the text from running under it. */
+.prog { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; display: flex; align-items: center; gap: 14px; padding: 14px 20px 0; font-size: 12px; color: var(--ink-3);
+  background: linear-gradient(transparent, oklch(0.165 0.012 287 / 0.9) 45%, oklch(0.165 0.012 287)); }
 .prog .line { flex: 1; }
 .prog b { color: var(--ink-2); font-weight: 500; }
+.prog .say { display: flex; align-items: center; gap: 2px; margin-left: -8px; }
+.prog .say .ib { color: var(--ink-2); }
+.prog .say .ib.pl { color: var(--accent); }
+.prog .say .ib.pl svg { width: 15px; height: 15px; }
+.prog .say .st { padding: 0 6px 0 8px; white-space: nowrap; }
+.prog .say .st b { color: var(--ink-1); }
+.prog .say .sp { padding: 0 6px; color: var(--ink-2); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.prog .x { margin-right: -8px; color: var(--ink-3); }
+.prog .left { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -2957,6 +2976,12 @@ function wireReaderPanels(initial) {
     anchorPanel(current);
   };
   if (initial) anchorPanel(initial);
+  // while reading: the bars fade after a still moment and come back with the mouse (not with a panel open or at a chapter end)
+  let still;
+  const calm = () => { if (!rd.querySelector(":scope > .layer.open, .end")) rd.classList.add("calm"); };
+  const wake = () => { rd.classList.remove("calm"); clearTimeout(still); still = setTimeout(calm, 2800); };
+  rd.addEventListener("mousemove", wake);
+  if (!rd.classList.contains("calm")) wake();
   rd.addEventListener("click", (e) => {
     const btn = e.target.closest(".top [data-p]");
     if (btn) {
@@ -3284,13 +3309,12 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
     </div>
   </div>
   ${READER_PANELS.text.replace('class="layer ', 'class="layer open ')}
-  <div class="layer frost tts">
-    <span class="ib sm">${ico("prev")}</span><span class="ib pl">${ico("pause")}</span><span class="ib sm">${ico("next")}</span>
-    <span class="st"><b>Reading aloud</b> · sentence 6 of 41</span>
-    <span class="select">1.2×${ico("caret")}</span><span class="ib sm">${ico("sliders")}</span>
-    <span class="ib sm">${ico("x")}</span>
+  <div class="prog">
+    <span class="say"><span class="ib sm">${ico("prev")}</span><span class="ib sm pl">${ico("pause")}</span><span class="ib sm">${ico("next")}</span><span class="st"><b>Reading aloud</b> · sentence 6 of 41</span><span class="sp">1.2×</span></span>
+    <span class="line"><i style="width:41%"></i></span>
+    <span class="left"><b>41%</b> · 12 min left in chapter</span><span class="ib sm x">${ico("x")}</span>
   </div>
-  <div class="prog"><span><b>41%</b></span><span class="line"><i style="width:41%"></i></span><span>12 min left in chapter</span></div>
+  <i class="hair" style="width:41%"></i>
 </div></div></div>`;
 wireReaderPanels("text");
 </script>

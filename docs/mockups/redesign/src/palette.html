@@ -5,6 +5,7 @@
 <title>Command palette</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@300&text=%E3%80%8C%E3%80%8D&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500&display=swap" rel="stylesheet">
 <style>
 /*SHELL*/
 .bg h1 { font: 400 30px/38px var(--display); color: var(--ink-2); }
@@ -23,7 +24,7 @@ const preview = (b) => `<div class="pv">${cover(b)}<div class="ti">${esc(b[0])}<
   <div class="syn">A night-shift keeper tends the lanterns that hold a drowned city's memories, until one of them starts remembering her.</div>
   <div class="acts"><span class="btn primary">${ico("play")}Resume</span><span class="btn">Details</span></div></div>`;
 frame({ active: "home", body: `
-  <div class="bg"><div class="eyebrow">Tuesday, December 2</div><h1><span class="kk o">「</span>Good evening.<span class="kk">」</span> 41 new chapters arrived across 12 series.</h1><div class="row">${cover(B.lantern)}</div></div>`,
+  <div class="bg"><div class="eyebrow">Tuesday, December 2</div><h1><span class="kkw"><span class="kk o">「</span>Good evening.<span class="kk">」</span></span> 41 new chapters arrived across 12 series.</h1><div class="row">${cover(B.lantern)}</div></div>`,
   over: `<div class="scrim"></div>
   <div class="layer pal">
     <div class="in">${ico("search")}<span class="ph"><i class="caret"></i>Search your library, settings and actions</span><span class="kbd">Esc</span></div>

@@ -5,6 +5,7 @@
 <title>Command palette · Results</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@300&text=%E3%80%8C%E3%80%8D&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500&display=swap" rel="stylesheet">
 <style>
 :root {
   --scale: 1; --w: 100vw; --h: 100vh;
@@ -1829,6 +1830,22 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
    Quoted book text keeps its curly quotes: the brackets are upright and break an italic line. */
 .kk { font-family: "Noto Serif JP", "Yu Mincho", serif; font-weight: 300; font-style: normal; color: var(--ink-3); font-feature-settings: "halt"; }
 .kk.o { margin-left: -0.48em; }
+/* the words inside the brackets take a Japanese mincho too (Shippori Mincho 500, its Latin): wider and calmer than
+   the display face, so the spoken line reads as its own voice next to the rest of the sentence */
+.kkw { font-family: "Shippori Mincho", "Yu Mincho", var(--display); font-weight: 500; letter-spacing: 0.01em; }
+
+/* ---------- reader chrome while reading ----------
+   After a still moment the bars fade and the cursor hides; moving the mouse brings them back. Only a 2px progress
+   hairline stays on the bottom edge. Never while a panel is open or at a chapter's end. */
+.rd .top, .rd .bot, .rd .prog { transition: opacity 0.35s ease; }
+.rd.calm .top, .rd.calm .bot, .rd.calm .prog { opacity: 0; pointer-events: none; }
+.rd.calm { cursor: none; }
+.rd .hair { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: 0; transition: opacity 0.35s ease; z-index: 2; pointer-events: none; }
+.rd.calm .hair { opacity: 0.5; }
+
+/* Reader panels are sheets: frosted glass with nothing around it. No lit hairline, no stars, no 1px ring, only a
+   soft drop shadow, so the panel reads as a pane of the page rather than a box on top of it. */
+.layer.frost.rp, .layer.frost.rmenu { background: oklch(0.155 0.012 287 / 0.8); backdrop-filter: blur(32px) saturate(1.2); -webkit-backdrop-filter: blur(32px) saturate(1.2); box-shadow: 0 30px 80px -24px oklch(0 0 0 / 0.75), 0 10px 30px -12px oklch(0 0 0 / 0.45); }
 
 .bg h1 { font: 400 30px/38px var(--display); color: var(--ink-2); }
 .bg .row { display: flex; gap: 22px; margin-top: 28px; }
@@ -2924,6 +2941,12 @@ function wireReaderPanels(initial) {
     anchorPanel(current);
   };
   if (initial) anchorPanel(initial);
+  // while reading: the bars fade after a still moment and come back with the mouse (not with a panel open or at a chapter end)
+  let still;
+  const calm = () => { if (!rd.querySelector(":scope > .layer.open, .end")) rd.classList.add("calm"); };
+  const wake = () => { rd.classList.remove("calm"); clearTimeout(still); still = setTimeout(calm, 2800); };
+  rd.addEventListener("mousemove", wake);
+  if (!rd.classList.contains("calm")) wake();
   rd.addEventListener("click", (e) => {
     const btn = e.target.closest(".top [data-p]");
     if (btn) {
@@ -3236,7 +3259,7 @@ const preview = (b) => `<div class="pv">${cover(b)}<div class="ti">${esc(b[0])}<
   <div class="syn">A night-shift keeper tends the lanterns that hold a drowned city's memories, until one of them starts remembering her.</div>
   <div class="acts"><span class="btn primary">${ico("play")}Resume</span><span class="btn">Details</span></div></div>`;
 frame({ active: "home", body: `
-  <div class="bg"><div class="eyebrow">Tuesday, December 2</div><h1><span class="kk o">「</span>Good evening.<span class="kk">」</span> 41 new chapters arrived across 12 series.</h1><div class="row">${cover(B.lantern)}</div></div>`,
+  <div class="bg"><div class="eyebrow">Tuesday, December 2</div><h1><span class="kkw"><span class="kk o">「</span>Good evening.<span class="kk">」</span></span> 41 new chapters arrived across 12 series.</h1><div class="row">${cover(B.lantern)}</div></div>`,
   over: `<div class="scrim"></div>
   <div class="layer pal">
     <div class="in">${ico("search")}<span><span>lan</span><i class="caret"></i></span><span class="kbd">Esc</span></div>

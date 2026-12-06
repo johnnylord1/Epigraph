@@ -1084,6 +1084,12 @@ function wireReaderPanels(initial) {
     anchorPanel(current);
   };
   if (initial) anchorPanel(initial);
+  // while reading: the bars fade after a still moment and come back with the mouse (not with a panel open or at a chapter end)
+  let still;
+  const calm = () => { if (!rd.querySelector(":scope > .layer.open, .end")) rd.classList.add("calm"); };
+  const wake = () => { rd.classList.remove("calm"); clearTimeout(still); still = setTimeout(calm, 2800); };
+  rd.addEventListener("mousemove", wake);
+  if (!rd.classList.contains("calm")) wake();
   rd.addEventListener("click", (e) => {
     const btn = e.target.closest(".top [data-p]");
     if (btn) {

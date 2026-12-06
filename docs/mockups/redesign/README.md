@@ -65,7 +65,7 @@ on its own, with the geometry paths.
 
 | Screen | File | Real component | Status |
 |---|---|---|---|
-| Home (dashboard) | `home.html` | `pages/Home.svelte` | Approved 2026-12-02 (soft-rect Resume button). Greeting in kagikakko 「Good evening.」 (user, 2026-12-06) |
+| Home (dashboard) | `home.html` | `pages/Home.svelte` | Approved 2026-12-02 (soft-rect Resume button). Greeting in kagikakko 「Good evening.」, the words inside in Shippori Mincho (user, 2026-12-06) |
 | Library | `library.html` | `pages/Library.svelte` | Awaiting feedback. The "Continue reading" hero stays (user, 2026-12-02). Header on one baseline: Comics/Books, counts, Recently read; the View icon's ink ends on the grid edge (2026-12-05). Sort label opens the Sort window and reorders the grid; toolbar icons without squares (2026-12-05) |
 | Sidebar collapsed | `library-rail.html` | `Sidebar.svelte` (rail state), title-bar toggle | Awaiting feedback |
 | Work detail (full screen) | `series.html` | `pages/SeriesDetail`, `NovelDetail`, `BookDetail` | Awaiting feedback. Continue ribbon + extension on the facts line (user, 2026-12-04). Chapter list: quiet tabular numbers, regular titles (read ones dimmed), the Chapters header row starts level with the cover's top (2026-12-05). Chapters header: title, count and two quiet buttons (Mark all read / Mark all unread, ⇅ Newest first) on one baseline, the caret ending on the column edge with the unread count and the status column (2026-12-05) |
@@ -104,9 +104,11 @@ on its own, with the geometry paths.
 | Novel detail · full screen | `novel.html` | `pages/NovelDetail.svelte` | Awaiting feedback. Comic detail layout with book details: last line read in the ribbon, reading time and words per chapter, Hardcover first in tracking (user, 2026-12-06) |
 | Novel detail · not started | `novel-unread.html` | `pages/NovelDetail.svelte` | Awaiting feedback |
 | Novel detail · chapter list options | `novel-view.html` | `pages/NovelDetail.svelte` | Awaiting feedback |
-| Novel reader · typography and TTS | `reader-text.html` | `reader/NovelReader, ReaderTypography, TTS` | Awaiting feedback |
+| Novel reader · typography and TTS | `reader-text.html` | `reader/NovelReader, ReaderTypography, TTS` | Awaiting feedback. Read aloud joins the progress line, no player box (2026-12-06) |
 | Reader · Options open | `reader-options.html` | `reader/ReaderSettings popover` | Awaiting feedback |
-| Reader panels · Comics | `reader-panels.html` | `reader/ReaderSettings, ImageFilters, ChapterList, ReaderMenu` | Awaiting feedback. Panels and More menu in the frosted window surface with the lit hairline (2026-12-05) |
+| Reader · reading | `reader-calm.html` | `reader/Reader.svelte`, `ReaderHud` | Bars faded while reading; only a progress hairline (user, 2026-12-06), awaiting feedback |
+| Reader · chapter end | `reader-end.html` | `reader/Reader.svelte` (chapter end) | Up next in the middle, no box; opens by itself in 5 s (user, 2026-12-06), awaiting feedback |
+| Reader panels · Comics | `reader-panels.html` | `reader/ReaderSettings, ImageFilters, ChapterList, ReaderMenu` | Awaiting feedback. Panels and More menu are frosted sheets: no hairline, stars or ring (2026-12-06) |
 | Reader panels · Novels and books | `reader-panels-text.html` | `reader/ReaderTypography, TTS, PdfOptions, EpubLayout` | Awaiting feedback |
 | Command palette · results | `palette-results.html` | `search/SearchPalette.svelte (query)` | Awaiting feedback |
 | Taste insights | `taste.html` | `recommendations insights modal` | Reworked to the dialog pilot 2026-12-05, awaiting feedback |

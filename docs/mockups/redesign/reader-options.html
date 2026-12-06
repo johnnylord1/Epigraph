@@ -1828,6 +1828,22 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
    Quoted book text keeps its curly quotes: the brackets are upright and break an italic line. */
 .kk { font-family: "Noto Serif JP", "Yu Mincho", serif; font-weight: 300; font-style: normal; color: var(--ink-3); font-feature-settings: "halt"; }
 .kk.o { margin-left: -0.48em; }
+/* the words inside the brackets take a Japanese mincho too (Shippori Mincho 500, its Latin): wider and calmer than
+   the display face, so the spoken line reads as its own voice next to the rest of the sentence */
+.kkw { font-family: "Shippori Mincho", "Yu Mincho", var(--display); font-weight: 500; letter-spacing: 0.01em; }
+
+/* ---------- reader chrome while reading ----------
+   After a still moment the bars fade and the cursor hides; moving the mouse brings them back. Only a 2px progress
+   hairline stays on the bottom edge. Never while a panel is open or at a chapter's end. */
+.rd .top, .rd .bot, .rd .prog { transition: opacity 0.35s ease; }
+.rd.calm .top, .rd.calm .bot, .rd.calm .prog { opacity: 0; pointer-events: none; }
+.rd.calm { cursor: none; }
+.rd .hair { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: 0; transition: opacity 0.35s ease; z-index: 2; pointer-events: none; }
+.rd.calm .hair { opacity: 0.5; }
+
+/* Reader panels are sheets: frosted glass with nothing around it. No lit hairline, no stars, no 1px ring, only a
+   soft drop shadow, so the panel reads as a pane of the page rather than a box on top of it. */
+.layer.frost.rp, .layer.frost.rmenu { background: oklch(0.155 0.012 287 / 0.8); backdrop-filter: blur(32px) saturate(1.2); -webkit-backdrop-filter: blur(32px) saturate(1.2); box-shadow: 0 30px 80px -24px oklch(0 0 0 / 0.75), 0 10px 30px -12px oklch(0 0 0 / 0.45); }
 
 /* The reader takes the whole window. Its controls float over the page and fade out while reading. */
 .rd { position: absolute; inset: 0; background: oklch(0.1 0.008 287); }
@@ -1862,11 +1878,31 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .scrub .tip { position: absolute; bottom: 20px; transform: translateX(-50%); font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 7px; background: var(--overlay); box-shadow: var(--overlay-shadow); }
 .bot .pn { font-size: 12px; color: var(--ink-2); white-space: nowrap; min-width: 56px; text-align: right; }
 .bot .pn b { color: var(--ink-1); font-weight: 600; }
+
+/* the end of a chapter: the last page sinks into a blur and the next chapter is offered in the middle, no box */
+.end { position: absolute; inset: 0; display: grid; place-items: center; }
+.end .ghost { position: absolute; inset: -40px; background-size: cover; background-position: center; filter: grayscale(1) blur(56px) brightness(0.45); opacity: 0.22; }
+.end .in { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.end .was { font-size: 12px; color: var(--ink-3); }
+.end .was b { font-weight: 500; color: var(--ink-2); }
+.end .upn { display: flex; align-items: center; gap: 18px; margin-top: 30px; text-align: left; }
+.end .upn .cover { width: 64px; aspect-ratio: 2 / 3; flex: none; }
+.end .upn .ey { font-size: 12px; color: var(--ink-3); }
+.end .upn .t { margin-top: 3px; font-size: 18px; line-height: 24px; font-weight: 500; color: var(--ink-1); letter-spacing: -0.01em; }
+.end .upn .m { margin-top: 3px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.end .upn .m .ok { color: var(--mint); }
+.end .acts { margin-top: 30px; display: flex; align-items: center; gap: 22px; }
+.end .acts .link { font-size: 13px; color: var(--ink-2); }
+.end .auto { margin-top: 16px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.end .auto .line { width: 96px; }
+.end .auto .line i { animation: end-count 5s linear both; }
+@keyframes end-count { from { width: 0; } to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .end .auto .line i { animation: none; width: 60%; } }
 </style>
+<script>window.READER_OPEN = "options";</script>
 </head>
 <body>
 <div id="root"></div>
-<script>window.READER_OPEN = "options";</script>
 <script>
 // Shared mockup kit: icons, sample works, cover, and the window frame.
 const I = {
@@ -2954,6 +2990,12 @@ function wireReaderPanels(initial) {
     anchorPanel(current);
   };
   if (initial) anchorPanel(initial);
+  // while reading: the bars fade after a still moment and come back with the mouse (not with a panel open or at a chapter end)
+  let still;
+  const calm = () => { if (!rd.querySelector(":scope > .layer.open, .end")) rd.classList.add("calm"); };
+  const wake = () => { rd.classList.remove("calm"); clearTimeout(still); still = setTimeout(calm, 2800); };
+  rd.addEventListener("mousemove", wake);
+  if (!rd.classList.contains("calm")) wake();
   rd.addEventListener("click", (e) => {
     const btn = e.target.closest(".top [data-p]");
     if (btn) {
@@ -3262,9 +3304,18 @@ const w = B.lantern;
 const page = (seed) => `<div class="pg"><img src="https://picsum.photos/seed/${seed}/800/1200" alt=""></div>`;
 // pages that open a panel set READER_OPEN before the kit runs this
 const OPEN = window.READER_OPEN || "";
-const at = 12, total = 38, pct = (at / total) * 100;
-document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd">
-  <div class="pages">${page("pagea12")}${page("pagea13")}</div>
+const PANEL = READER_PANELS[OPEN] ? OPEN : "";
+// variants: "end" shows the chapter's end, "calm" opens with the controls already faded (reading)
+const END = OPEN === "end";
+const total = 38, at = END ? total : 12, pct = (at / total) * 100;
+const nextUp = `<div class="end"><span class="ghost" style="background-image:url(https://picsum.photos/seed/pagea38/800/1200)"></span><div class="in">
+    <div class="was">End of <b>chapter 88</b> · Night Ledger</div>
+    <div class="upn">${cover(w)}<div><div class="ey">Up next</div><div class="t">Chapter 89 · Lamplighters</div><div class="m">34 pages · <span class="ok">Downloaded</span></div></div></div>
+    <div class="acts"><span class="btn primary">Read chapter 89${ico("arrow")}</span><span class="link">Back to details</span></div>
+    <div class="auto"><span class="line"><i></i></span><span>Opens by itself in 5 s</span><span class="link" style="font-size:12px">Stay here</span></div>
+  </div></div>`;
+document.getElementById("root").innerHTML = `<div class="stage"><div class="win"><div class="rd ${OPEN === "calm" ? "calm" : ""}">
+  ${END ? nextUp : `<div class="pages">${page("pagea12")}${page("pagea13")}</div>`}
   <div class="top">
     <span class="ib">${ico("back")}</span>
     <div class="ttl"><span class="w">${w[0]}</span><span class="c">Chapter 88 · Night Ledger</span></div>
@@ -3275,13 +3326,14 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
   </div>
   <div class="bot">
     <span class="link">${ico("back")}Chapter 87</span>
-    <div class="scrub"><div class="track"></div><div class="fill" style="width:${pct}%"></div><span class="knob" style="left:${pct}%"></span><span class="tip" style="left:${pct}%">12</span></div>
-    <span class="pn"><b>12</b> / ${total}</span>
+    <div class="scrub"><div class="track"></div><div class="fill" style="width:${pct}%"></div><span class="knob" style="left:${pct}%"></span>${END ? "" : `<span class="tip" style="left:${pct}%">${at}</span>`}</div>
+    <span class="pn"><b>${at}</b> / ${total}</span>
     <span class="link">Chapter 89${ico("fwd")}</span>
   </div>
-  ${OPEN ? READER_PANELS[OPEN].replace('class="layer ', 'class="layer open ') : ""}
+  <i class="hair" style="width:${pct}%"></i>
+  ${PANEL ? READER_PANELS[PANEL].replace('class="layer ', 'class="layer open ') : ""}
 </div></div></div>`;
-wireReaderPanels(OPEN);
+wireReaderPanels(PANEL);
 </script>
 </body>
 </html>
