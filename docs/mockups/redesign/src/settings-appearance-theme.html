@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Theme editor</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+/*SHELL*/
+/* A color control: the swatch is a native color picker, the hex beside it in mono. No field box around it. */
+.cpick { display: inline-flex; align-items: center; gap: 10px; cursor: default; }
+.cpick input { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; border: 0; padding: 0; border-radius: 7px; background: none; cursor: pointer; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.14); overflow: hidden; }
+.cpick input::-webkit-color-swatch-wrapper { padding: 0; }
+.cpick input::-webkit-color-swatch { border: 0; border-radius: 7px; }
+.cpick .hex { font: 500 12.5px/18px var(--mono, ui-monospace, Consolas, monospace); color: var(--ink-2); min-width: 64px; text-transform: uppercase; }
+.set .from { font-size: 12px; color: var(--ink-3); margin-left: 8px; font-weight: 400; }
+/* every token: a quiet two-column list, folded until asked for */
+.toks { display: none; margin-top: 4px; }
+.grp.unfold .toks { display: block; }
+.toks h4 { font-size: 12px; font-weight: 500; color: var(--ink-3); margin: 16px 0 4px; }
+.toks .tk { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 30px; font-size: 13px; }
+.toks .tk i { width: 14px; height: 14px; border-radius: 5px; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.12); }
+.toks .tk span { font: 12.5px/18px var(--mono, ui-monospace, Consolas, monospace); color: var(--ink-2); }
+.toks .tk b { font: 500 12px/18px var(--mono, ui-monospace, Consolas, monospace); color: var(--ink-3); text-transform: uppercase; }
+.toks .tk.own b { color: var(--accent); }
+/* stage: the app in the theme being made */
+.tpv { border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: 92px minmax(0, 1fr); height: 250px; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.07); font-family: var(--ui); }
+.tpv .sd { background: var(--t-sf); padding: 14px 8px; display: flex; flex-direction: column; gap: 3px; }
+.tpv .sd span { font-size: 10px; line-height: 22px; padding: 0 8px; border-radius: 6px; color: var(--t-mu); }
+.tpv .sd span.on { color: var(--t-tx); background: color-mix(in oklab, var(--t-ac) 18%, transparent); }
+.tpv .mn { background: var(--t-bg); padding: 14px 16px; min-width: 0; }
+.tpv .ttl { font: 500 15px/20px var(--display); color: var(--t-tx); }
+.tpv .sub { font-size: 9.5px; color: var(--t-mu); margin-top: 2px; }
+.tpv .cv > div { min-width: 0; }
+.tpv .cv { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.tpv .cv > div .cover { width: 100%; height: auto; display: block; aspect-ratio: 2 / 3; border-radius: 5px; overflow: hidden; position: relative; }
+.tpv .cv > div .cover img { width: 100%; height: 100%; object-fit: cover; }
+.tpv .cv > div i { display: block; height: 2px; margin-top: 4px; border-radius: 1px; background: color-mix(in oklab, var(--t-tx) 14%, transparent); }
+.tpv .cv > div i b { display: block; height: 100%; border-radius: 1px; background: var(--t-ac); }
+.tpv .cv > div p { font: 500 9.5px/13px var(--display); color: var(--t-tx); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tpv .act { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 10px; }
+.tpv .act .pb { padding: 0 10px; line-height: 22px; border-radius: 6px; background: var(--t-ac); color: var(--t-on); font-weight: 600; }
+.tpv .act .lk { color: var(--t-ac); }
+.stat { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--ink-2); }
+.stat span { display: inline-flex; align-items: center; gap: 7px; }
+.stat i { width: 8px; height: 8px; border-radius: 50%; }
+.cr { display: grid; grid-template-columns: minmax(0, 1fr) auto 40px; gap: 12px; align-items: baseline; font-size: 12.5px; line-height: 26px; color: var(--ink-2); }
+.cr b { font-weight: 500; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.cr em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--mint); text-align: right; }
+.cr em.lo { color: var(--rose); }
+.hud { border-radius: 10px; overflow: hidden; position: relative; height: 120px; background: oklch(0.12 0.006 287); box-shadow: 0 0 0 1px oklch(1 0 0 / 0.07); }
+.hud .bar { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 10px; font-size: 10px; color: oklch(0.85 0 0); }
+.hud .tr { flex: 1; height: 3px; border-radius: 2px; background: oklch(1 0 0 / 0.14); position: relative; }
+.hud .tr b { position: absolute; inset: 0 auto 0 0; width: 38%; border-radius: 2px; background: var(--t-ac); }
+.hud .tr u { position: absolute; left: 38%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: oklch(0.95 0 0); border-radius: var(--t-r); }
+.hud .mu { position: absolute; top: 12px; right: 14px; width: 128px; padding: 5px; border-radius: calc(var(--t-r) + 4px); background: oklch(0.2 0.012 287 / 0.94); font-size: 10px; color: oklch(0.85 0 0); }
+.hud .mu span { display: block; line-height: 22px; padding: 0 8px; border-radius: var(--t-r); }
+.hud .mu span.on { background: var(--t-sel); box-shadow: inset 0 0 0 1px var(--t-selb); color: oklch(0.97 0 0); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*KIT*/
+// Settings · Appearance · Theme editor. A custom theme starts from a built-in one. Nine colors make it (five base,
+// four status); the app works out the other 40-odd tokens from them, and each one can still be set by hand under
+// Every color. Reader controls carries the HUD tab of the app's editor: motion, corner roundness, selection colors.
+const pick = (hex) => `<label class="cpick"><input type="color" value="${hex}" aria-label="Pick a color"><span class="hex">${hex}</span></label>`;
+const BASE_C = [["Background", "#14121B", "Window and pages"], ["Surface", "#1C1926", "Sidebar, panels and menus"], ["Text", "#ECE8F4", ""], ["Muted text", "#9C95AE", "Descriptions and counts"], ["Accent", "#B9A6F2", "Buttons, links, progress and focus"]];
+const STATUS_C = [["Success", "#7FD1A8"], ["Warning", "#E6C27C"], ["Danger", "#EE8A9A"], ["Info", "#8EC5E8"]];
+// the app's own token names, grouped as in its editor; one is set by hand to show how that reads
+const TOKS_C = [
+  ["Backgrounds", [["bg-void", "#0E0C14"], ["bg-base", "#14121B"], ["bg-surface", "#1C1926"], ["bg-raised", "#24202F"], ["bg-overlay", "#2A2636"], ["bg-subtle", "#191621"]]],
+  ["Borders", [["border-dim", "#24202E"], ["border-base", "#2E2A3A"], ["border-strong", "#3D384B"], ["border-focus", "#B9A6F2"]]],
+  ["Text", [["text-primary", "#ECE8F4"], ["text-secondary", "#C6C0D2"], ["text-tertiary", "#9C95AE"], ["text-muted", "#857E96"], ["text-faint", "#6B657A"], ["text-disabled", "#575166"], ["text-inverse", "#14121B"]]],
+  ["Accent", [["accent", "#B9A6F2"], ["accent-dim", "#8F7DCC"], ["accent-muted", "#3A3352"], ["accent-fg", "#1A1526"], ["accent-bright", "#D4C8FA", 1]]],
+  ["Surfaces", [["color-card", "#1C1926"], ["color-elevated", "#24202F"], ["color-menu", "#221E2C"], ["color-popover", "#221E2C"], ["color-modal", "#24202F"], ["color-overlay", "#0A0910"], ["color-divider", "#2A2636"], ["color-outline", "#3D384B"]]],
+  ["Status", [["color-success", "#7FD1A8"], ["color-success-bg", "#1C2B26"], ["color-warning", "#E6C27C"], ["color-warning-bg", "#2D271C"], ["color-danger", "#EE8A9A"], ["color-danger-bg", "#2F1D23"], ["color-error", "#EE8A9A"], ["color-error-bg", "#2F1D23"], ["color-info", "#8EC5E8"], ["color-info-bg", "#1B2731"]]],
+];
+const tokN = TOKS_C.reduce((s, [, l]) => s + l.length, 0);
+// ---------- stage ----------
+const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const grade = (r, big) => r >= (big ? 4.5 : 7) ? "AAA" : r >= (big ? 3 : 4.5) ? "AA" : "Low";
+const C = (l) => sv(l) || "#000000";
+const rv = (l) => [...document.querySelectorAll(".sp .set")].find((e) => e.querySelector(".l")?.textContent.trim() === l)?.querySelector(".rv")?.textContent || "0";
+const vars = () => { const r = parseInt(rv("Corner roundness")) || 0;
+  return `--t-bg:${C("Background")};--t-sf:${C("Surface")};--t-tx:${C("Text")};--t-mu:${C("Muted text")};--t-ac:${C("Accent")};--t-on:${ratio(C("Accent"), "#FFFFFF") > ratio(C("Accent"), "#14121B") ? "#FFFFFF" : "#14121B"};--t-r:${r}px;--t-sel:${C("Selection")};--t-selb:${C("Selection edge")}`; };
+const PV_C = [B.lantern, B.kingdom, B.orchard, B.starling];
+STAGE["Theme editor"] = () => {
+  const v = vars(), bg = C("Background"), cr = (l, a, b, big) => { const r = ratio(a, b), g = grade(r, big); return `<div class="cr"><span>${l}</span><b>${r.toFixed(1)} : 1</b><em class="${g === "Low" ? "lo" : ""}">${g}</em></div>`; };
+  return stb("Preview", `<div class="tpv" style="${v}"><div class="sd"><span>Home</span><span class="on">Library</span><span>Browse</span><span>Sources</span><span>Downloads</span></div>
+      <div class="mn"><div class="ttl">Library</div><div class="sub">142 works · 9 unread</div>
+      <div class="cv">${PV_C.map((b, i) => `<div>${cover(b)}<i><b style="width:${[46, 100, 12, 70][i]}%"></b></i><p>${b[0]}</p></div>`).join("")}</div>
+      <div class="act"><span class="pb">Continue</span><span class="lk">See all</span></div></div></div>`,
+      sv("Name") ? `${sv("Name")} · from ${sv("Start from")}` : "")
+    + stb("Status", `<div class="stat">${STATUS_C.map(([l]) => `<span><i style="background:${C(l)}"></i>${{ Success: "Up to date", Warning: "Source slow", Danger: "Failed", Info: "3 new" }[l]}</span>`).join("")}</div>`)
+    + stb("Readability", cr("Text on background", C("Text"), bg) + cr("Muted text on background", C("Muted text"), bg) + cr("Links on background", C("Accent"), bg) + cr("Text on surface", C("Text"), C("Surface")),
+      "Contrast against WCAG. Low means hard to read for many people.")
+    + stb("Reader controls", `<div class="hud" style="${v}"><div class="mu"><span>Single page</span><span class="on">Long strip</span><span>Two pages</span></div><div class="bar"><span>12</span><span class="tr"><b></b><u></u></span><span>38</span></div></div>`,
+      `${sv("Motion")} motion · corners ${rv("Corner roundness")} px`);
+};
+STAGE_G["Theme editor"] = ["Colors", "Status", "Status", "Reader controls"];
+spage("Theme editor", "Make a theme of your own. Every change shows at once.", `
+${sgrp("Theme", `
+  ${srow("Name", "", `<span class="field sm"><input value="Lantern night" aria-label="Theme name" spellcheck="false"></span>`)}
+  ${srow("Start from", "Copies its colors. What you changed is kept.", sel("Nocturne"))}
+  ${srow("Reset", "Back to Nocturne’s colors", `<span class="link">Reset</span>`)}
+  ${srow("Delete theme", "Appearance goes back to Nocturne", `<span class="link danger">Delete</span>`)}`)}
+${sgrp("Colors", BASE_C.map(([l, h, d]) => srow(l, d, pick(h))).join(""), "", "Five colors make the theme. Borders, raised surfaces and dim text are worked out from them.")}
+${sgrp("Status", STATUS_C.map(([l, h]) => srow(l, "", pick(h))).join(""))}
+${sgrp("Reader controls", `
+  ${srow("Motion", "How the bars and panels come and go", segc(["Minimal", "Soft", "Expressive"], "Soft"))}
+  ${srow("Corner roundness", "", srng(["0", "2", "4", "6", "8", "10"], "6"))}
+  ${srow("Selection", "The chosen item in reader menus", pick("#3A3352"))}
+  ${srow("Selection edge", "", pick("#B9A6F2"))}`)}
+${sgrp("Every color", `<div class="toks">${TOKS_C.map(([g, l]) => `<h4>${g}</h4>${l.map(([n, h, own]) => `<div class="tk ${own ? "own" : ""}"><i style="background:${h}"></i><span>${n}</span>${own ? `<b title="Set by hand">${h}</b>` : `<b>${h}</b>`}</div>`).join("")}`).join("")}</div>`,
+  `<span class="link" data-fold>Show all ${tokN}</span>`, "Each token can be set by hand. One set by hand shows in the accent color and no longer follows the five above.")}`,
+  { back: ["settings-appearance", "Appearance"], setting: "Appearance",
+    r: `<span class="link">Import</span><span class="link">Export</span><span class="btn primary">Save theme</span>` });
+
+
+// a picked color updates its hex and the preview; the fold opens every token
+document.addEventListener("input", (e) => {
+  const inp = e.target.closest(".cpick input"); if (!inp) return;
+  inp.nextElementSibling.textContent = inp.value.toUpperCase(); changed(inp.closest(".set"));
+});
+document.addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fold]"); if (!f) return;
+  e.stopPropagation(); const g = f.closest(".grp"), on = g.classList.toggle("unfold");
+  f.textContent = on ? "Hide" : `Show all ${tokN}`;
+}, true);
+</script>
+</body>
+</html>

@@ -60,7 +60,7 @@ frame({ active: "settings", setting: "Appearance", body: `
   <div class="groups">
     ${grp("Color", set("Accent", "", `<div class="accents">${[293, 250, 200, 160, 75, 25, 0].map((h, i) => `<i class="${i === 0 ? "on" : ""}" style="--h:${h}"></i>`).join("")}</div>`)
       + set("Window material", "Mica lets the desktop tint the sidebar.", `<div class="seg"><span class="on">Mica</span><span>Acrylic</span><span>Solid</span></div>`)
-      + set("Custom theme", "Edit every color and save it.", `<span class="btn">Theme editor</span>`))}
+      + set("Custom theme", "Edit every color and save it.", `<span class="btn" data-editor>Theme editor</span>`))}
     ${grp("Text", set("Interface size", "", `<span class="slider"><i></i><b></b></span><span class="val">100%</span>`)
       + set("Title font", "Used for work titles and authors.", `<span class="select">Newsreader ${ico("caret")}</span>`)
       + set("Sync appearance", "Use the same theme on Pixel 8.", `<span class="sw on"></span>`))}
@@ -71,6 +71,8 @@ frame({ active: "settings", setting: "Appearance", body: `
       + set("Cover glow", "Tint the page with the cover colors.", `<span class="sw on"></span>`)
       + set("Blur behind dialogs", "", `<span class="sw on"></span>`))}
   </div>` });
+// the Theme editor opens as a sub-page of Appearance
+document.addEventListener("click", (e) => { if (e.target.closest("[data-editor]")) { e.stopPropagation(); goTo("settings-appearance-theme"); } }, true);
 </script>
 </body>
 </html>

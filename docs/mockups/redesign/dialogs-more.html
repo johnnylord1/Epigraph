@@ -516,6 +516,9 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .nx .cover { width: 30px; flex: none; }
 .nx > div { min-width: 0; flex: 1; } .nx span { display: block; font-size: 12px; color: var(--ink-3); } .nx b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nx em { font-style: normal; font-size: 12px; color: var(--ink-3); white-space: nowrap; display: flex; align-items: center; gap: 4px; } .nx em.ok { color: var(--mint); } .nx em svg { width: 13px; height: 13px; }
+.rf-sum { display: flex; gap: 36px; }
+.rf-sum b { display: block; font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.rf-sum span { font-size: 13px; color: var(--ink-3); }
 .ring { display: flex; gap: 14px; align-items: center; }
 .ring svg { width: 44px; height: 44px; transform: rotate(-90deg); flex: none; }
 .ring circle { fill: none; stroke: var(--track); stroke-width: 3; }
@@ -2041,7 +2044,16 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .set .l { font-weight: 500; }
 .dlg .seg { margin-left: -10px; }
 .dlg .seg span { font-size: 14px; }
-.cat, .noask { cursor: default; }
+.noask, .kind { cursor: default; }
+.kind { display: flex; align-items: center; gap: 12px; height: 40px; font-size: 14px; font-weight: 500; }
+.kind .chk { width: 16px; height: 16px; }
+.kind .n { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cats { margin: -4px 0 10px 28px; font-size: 13px; line-height: 20px; color: var(--ink-2); transition: opacity .2s; }
+.cats div { display: grid; grid-template-columns: 64px minmax(0, 1fr); }
+.cats b { font-weight: 400; color: var(--ink-3); }
+.cats .sk { color: var(--ink-3); }
+.kind:not(:has(.chk.on)) + .cats { opacity: .4; }
+.rule { font-size: 13px; line-height: 19px; color: var(--ink-3); margin-top: 8px; }
 .noask { display: flex; align-items: center; gap: 12px; height: 40px; margin-top: 6px; font-size: 14px; color: var(--ink-2); }
 .noask .chk { width: 16px; height: 16px; }
 .noask-note { font-size: 13px; line-height: 19px; color: var(--ink-3); margin: 2px 0 0 28px; display: none; }
@@ -2358,12 +2370,19 @@ const STAGE = {
       + stb("At the end of a chapter", `<div class="nx"><div><span>${strip ? "Below the last page" : end ? "After the last page, straight on" : "After the last page"}</span><b>${strip ? "Chapter 92 ends · 93 begins" : "Chapter 93 · Ash in the Lantern Glass"}</b></div>${strip ? (auto ? `<em class="ok">Continues in the strip</em>` : `<em>Waits for you</em>`) : auto ? `<em class="ok">Opens by itself</em>` : `<em>Waits for you</em>`}</div>`);
   },
   Library: () => {
+    // what Refresh checks: read straight from the category checks on the page
+    const refreshStage = () => {
+      const part = (lbl) => { const g = [...document.querySelectorAll(".sp section.grp")].find((x) => x.querySelector("h3").firstChild.textContent === lbl); const li = g ? [...g.querySelectorAll(".li")] : []; const on = li.filter((l) => l.querySelector(".chk.on")); return { n: on.reduce((s, l) => s + parseInt(l.querySelector(".m").textContent), 0), skip: li.filter((l) => !l.querySelector(".chk.on")).map((l) => l.querySelector(".n").textContent) }; };
+      const c = part("Comics to update"), b = part("Books to update");
+      return stb("Each refresh checks", `<div class="rf-sum"><div><b>${c.n}</b><span>comics</span></div><div><b>${b.n}</b><span>books</span></div></div>`, `Skipped: ${[...c.skip, ...b.skip].join(", ") || "nothing"}.`);
+    };
     const list = sv("Default layout") === "List", d = sv("Density") || "Default", prog = sv("Show progress"), outl = sv("Show outlines"), auto = sv("Automatic library updates");
     const cols = +sv("Preferred items per row") || { Compact: 5, Default: 4, Comfort: 3 }[d], P = [46, 0, 100, 12, 70, 0, 0, 30, 100, 0];
     const wall = list ? `<div class="lw-list">${WALL.slice(0, 6).map((b, i) => `<div>${cover(b)}<span>${b[0]}</span>${prog && P[i] ? `<i class="line"><i style="width:${P[i]}%"></i></i>` : ""}</div>`).join("")}</div>`
       : `<div class="lw" style="--c:${cols}">${[...WALL, ...WALL].slice(0, cols * 2).map((b, i) => `<div>${cover(b)}${prog && P[i] ? `<i class="line"><i style="width:${P[i]}%"></i></i>` : ""}</div>`).join("")}</div>`;
     return stb("Library", miniApp("library", wall).replace("mini mapp", `mini mapp ${outl ? "outl" : ""}`), `${list ? "List" : "Grid"} · ${d.toLowerCase()} density${prog ? " · progress shown" : ""}.`)
-      + stb("Next update check", `<div class="ring ${auto ? "" : "off"}"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="v" cx="22" cy="22" r="19" pathLength="100" style="stroke-dasharray:${auto ? 98 : 0} 100"/></svg><div><b>${auto ? "In 11 h 46 min" : "Off"}</b><span>${auto ? "Every 12 hours · ongoing works only" : "Check by hand from the Library"}</span></div></div>`);
+      + stb("Next update check", `<div class="ring ${auto ? "" : "off"}"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="v" cx="22" cy="22" r="19" pathLength="100" style="stroke-dasharray:${auto ? 98 : 0} 100"/></svg><div><b>${auto ? "In 11 h 46 min" : "Off"}</b><span>${auto ? "Every 12 hours · ongoing works only" : "Check by hand from the Library"}</span></div></div>`)
+      + refreshStage();
   },
   Categories: () => stb("In the sidebar", `<div class="mini mside">${[["Reading", 24, "var(--accent)"], ["Plan to read", 51, "var(--amber)"], ["Weekly", 18, "oklch(0.78 0.08 200)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"]].map(([l, n, c], i) => `<div class="ms-i" style="animation-delay:${i * 60}ms"><b style="background:${c}"></b>${l}<span>${n}</span></div>`).join("")}</div>`, "Rereads is hidden from the sidebar. Reading is where new works land."),
   Content: () => {
@@ -2399,7 +2418,7 @@ const STAGE = {
 };
 // each preview block sits level with the group it belongs to: STAGE_G names that group, in block order
 const STAGE_G = {
-  General: ["Startup", "Notifications", "Discord Rich Presence"], get Reader() { const t = rtab(); return t === "novels" ? ["Appearance", "Read aloud"] : t === "books" ? ["EPUB", "PDF"] : ["Pages", "Chapters"]; }, Library: ["Display", "Library updates"],
+  General: ["Startup", "Notifications", "Discord Rich Presence"], get Reader() { const t = rtab(); return t === "novels" ? ["Appearance", "Read aloud"] : t === "books" ? ["EPUB", "PDF"] : ["Pages", "Chapters"]; }, Library: ["Display", "Library updates", "Comics to update"],
   Categories: ["Comics categories"], Content: ["Content filters", "Source languages"], Tracking: ["Connected services", "Sync behavior"],
   Sync: ["Devices", "What syncs"], Performance: ["Mode", "Session cache"], Security: ["App lock", "Local server", "FlareSolverr"],
   Developer: ["Dev tools"], About: ["This build"], Keybinds: ["App"],
@@ -3629,7 +3648,8 @@ function wireView(open) {
 }
 
 const radio = (on, t, m, r = "") => `<div class="src ${on ? "on" : ""}"><span class="radio ${on ? "on" : ""}"></span><div><div class="t">${t}</div><div class="m">${m}</div></div><span class="m">${r}</span></div>`;
-const chk = (on, t, n) => `<div class="cat"><i class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</i>${t}<span class="n">${n}</span></div>`;
+const kind = (on, t, n, up, skip) => `<div class="kind" data-n="${n}" data-k="${t}"><i class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</i>${t}<span class="n">${n} works</span></div>
+  <div class="cats"><div><b>Updated</b><span>${up.join(" · ")}</span></div><div><b>Skipped</b><span class="sk">${skip.join(" · ")}</span></div></div>`;
 const set = (l, d, c) => `<div class="set"><div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ""}</div><div>${c}</div></div>`;
 board(`
   <div class="stack"><div><div class="cap">Import library · M 520</div>
@@ -3660,11 +3680,14 @@ board(`
     <div><div class="cap">Refresh library · S 440</div>
       <div class="layer dlg s refresh" data-refresh>
         <h2>Refresh library</h2>
-        <p class="lede">Check these categories for new chapters · <span data-total>93 works</span></p>
-        <div style="margin-top:16px">${chk(1, "Reading", 24)}${chk(1, "Weekly", 18)}${chk(1, "Plan to read", 51)}${chk(0, "Completed", 67)}${chk(0, "On hold", 9)}</div>
-        <div class="opt">Only ongoing works<span class="sw on"></span></div>
+        <p class="lede">Look for new chapters · <span data-total>108 works</span></p>
+        <div style="margin-top:16px">
+          ${kind(1, "Comics", 108, ["Reading", "Plan to read", "Weekly", "On hold", "Rereads"], ["Completed"])}
+          ${kind(0, "Books", 31, ["Reading", "Next up", "Web novels"], ["Finished"])}
+        </div>
+        <p class="rule">Ongoing works only. Categories and rules are set in <span class="link">Settings · Library</span>.</p>
         <div class="noask" data-noask><i class="chk"></i>Don't ask again</div>
-        <p class="noask-note">From now on, Refresh and Ctrl R start right away with these categories. Ask again from Settings · Library.</p>
+        <p class="noask-note">From now on, Refresh and Ctrl R update <span data-which>Comics</span> right away. Ask again from Settings · Library.</p>
         <div class="foot"><span class="btn ghost">Cancel<span class="k">Esc</span></span><span class="btn primary">Refresh<span class="k">Enter</span></span></div>
       </div></div>
   </div>
@@ -3672,16 +3695,16 @@ board(`
 document.addEventListener("click", (e) => {
   const d = e.target.closest("[data-refresh]"); if (!d) return;
   const box = (el, on) => { const c = el.querySelector(".chk"); c.classList.toggle("on", on); c.innerHTML = on ? ico("check") : ""; };
-  const cat = e.target.closest(".cat");
-  if (cat) {
-    box(cat, !cat.querySelector(".chk.on"));
-    const n = [...d.querySelectorAll(".cat")].filter((c) => c.querySelector(".chk.on")).reduce((s, c) => s + +c.querySelector(".n").textContent, 0);
-    d.querySelector("[data-total]").textContent = n ? `${n} works` : "nothing checked";
+  const k = e.target.closest(".kind");
+  if (k) {
+    box(k, !k.querySelector(".chk.on"));
+    const on = [...d.querySelectorAll(".kind")].filter((c) => c.querySelector(".chk.on")), n = on.reduce((s, c) => s + +c.dataset.n, 0);
+    d.querySelector("[data-total]").textContent = n ? `${n} works` : "nothing chosen";
+    d.querySelector("[data-which]").textContent = on.map((c) => c.dataset.k).join(" and ") || "nothing";
     d.querySelector(".btn.primary").classList.toggle("off", !n);
   }
   const na = e.target.closest("[data-noask]");
   if (na) { const on = !d.classList.contains("quiet"); d.classList.toggle("quiet", on); box(na, on); }
-  const sw = e.target.closest(".opt .sw"); if (sw) sw.classList.toggle("on");
 });
 </script>
 </body>

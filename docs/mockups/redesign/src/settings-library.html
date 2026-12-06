@@ -12,6 +12,7 @@
 <div id="root"></div>
 <script>
 /*KIT*/
+const cat = ([n, c, on]) => `<div class="li"><span class="chk ${on ? "on" : ""}">${on ? ico("check") : ""}</span><span class="n" style="font-weight:400">${n}</span><span class="m" style="margin-left:auto">${c} works</span></div>`;
 spage("Library", "How the Library looks and when it checks for new chapters.", `
 ${sgrp("Display", `
   ${srow("Default layout", "", segc(["Grid", "List"], "Grid"))}
@@ -27,7 +28,10 @@ ${sgrp("Library updates", `
   ${srow("Update interval", "", sel("Every 12 hours"), "sub")}
   ${srow("Only update ongoing works", "", sw(1), "sub")}
   ${srow("Download new novel chapters", "", sw(0), "sub")}
-  ${srow("Ask before refreshing", "Off: Refresh starts at once with the categories picked last", sw(1))}`)}
+  ${srow("Ask before refreshing", "Off: Refresh and Ctrl R update right away", sw(1))}`)}
+${sgrp("Comics to update", [["Reading", 24, 1], ["Plan to read", 51, 1], ["Weekly", 18, 1], ["Completed", 67, 0], ["On hold", 9, 1], ["Rereads", 6, 1]].map(cat).join(""),
+  "", "Unchecked categories are skipped by Refresh and by automatic updates.")}
+${sgrp("Books to update", [["Reading", 4, 1], ["Next up", 11, 1], ["Web novels", 16, 1], ["Finished", 28, 0]].map(cat).join(""))}
 ${sgrp("Books defaults", `
   ${srow("Default Books type filter", "", sel("All"))}
   ${srow("Default Books reading status", "", sel("Any"))}`)}

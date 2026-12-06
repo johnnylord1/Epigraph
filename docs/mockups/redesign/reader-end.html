@@ -516,6 +516,9 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .nx .cover { width: 30px; flex: none; }
 .nx > div { min-width: 0; flex: 1; } .nx span { display: block; font-size: 12px; color: var(--ink-3); } .nx b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nx em { font-style: normal; font-size: 12px; color: var(--ink-3); white-space: nowrap; display: flex; align-items: center; gap: 4px; } .nx em.ok { color: var(--mint); } .nx em svg { width: 13px; height: 13px; }
+.rf-sum { display: flex; gap: 36px; }
+.rf-sum b { display: block; font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.rf-sum span { font-size: 13px; color: var(--ink-3); }
 .ring { display: flex; gap: 14px; align-items: center; }
 .ring svg { width: 44px; height: 44px; transform: rotate(-90deg); flex: none; }
 .ring circle { fill: none; stroke: var(--track); stroke-width: 3; }
@@ -2081,6 +2084,13 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
 .chm .was .t { font-size: 15px; line-height: 20px; color: var(--ink-2); }
 .chm .ar { color: var(--ink-3); opacity: 0.7; }
 .chm .ar svg { width: 16px; height: 16px; }
+
+/* Its own window (DetachedReaderApp): the same reader, nothing added. The main window stays behind and keeps the library;
+   closing this window or Back saves progress and closes it. Only the More menu loses "Open in its own window". */
+.desk { position: absolute; inset: 0; }
+.desk .main { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.desk::after { content: ""; position: absolute; inset: 0; background: oklch(0.08 0.01 287 / 0.45); pointer-events: none; }
+.desk .rwin { position: absolute; z-index: 1; top: 84px; right: 72px; width: 1180px; height: 860px; border-radius: 10px; overflow: hidden; box-shadow: var(--win-shadow); container: win / inline-size; }
 </style>
 <script>window.READER_OPEN = "end";</script>
 </head>
@@ -2393,12 +2403,19 @@ const STAGE = {
       + stb("At the end of a chapter", `<div class="nx"><div><span>${strip ? "Below the last page" : end ? "After the last page, straight on" : "After the last page"}</span><b>${strip ? "Chapter 92 ends · 93 begins" : "Chapter 93 · Ash in the Lantern Glass"}</b></div>${strip ? (auto ? `<em class="ok">Continues in the strip</em>` : `<em>Waits for you</em>`) : auto ? `<em class="ok">Opens by itself</em>` : `<em>Waits for you</em>`}</div>`);
   },
   Library: () => {
+    // what Refresh checks: read straight from the category checks on the page
+    const refreshStage = () => {
+      const part = (lbl) => { const g = [...document.querySelectorAll(".sp section.grp")].find((x) => x.querySelector("h3").firstChild.textContent === lbl); const li = g ? [...g.querySelectorAll(".li")] : []; const on = li.filter((l) => l.querySelector(".chk.on")); return { n: on.reduce((s, l) => s + parseInt(l.querySelector(".m").textContent), 0), skip: li.filter((l) => !l.querySelector(".chk.on")).map((l) => l.querySelector(".n").textContent) }; };
+      const c = part("Comics to update"), b = part("Books to update");
+      return stb("Each refresh checks", `<div class="rf-sum"><div><b>${c.n}</b><span>comics</span></div><div><b>${b.n}</b><span>books</span></div></div>`, `Skipped: ${[...c.skip, ...b.skip].join(", ") || "nothing"}.`);
+    };
     const list = sv("Default layout") === "List", d = sv("Density") || "Default", prog = sv("Show progress"), outl = sv("Show outlines"), auto = sv("Automatic library updates");
     const cols = +sv("Preferred items per row") || { Compact: 5, Default: 4, Comfort: 3 }[d], P = [46, 0, 100, 12, 70, 0, 0, 30, 100, 0];
     const wall = list ? `<div class="lw-list">${WALL.slice(0, 6).map((b, i) => `<div>${cover(b)}<span>${b[0]}</span>${prog && P[i] ? `<i class="line"><i style="width:${P[i]}%"></i></i>` : ""}</div>`).join("")}</div>`
       : `<div class="lw" style="--c:${cols}">${[...WALL, ...WALL].slice(0, cols * 2).map((b, i) => `<div>${cover(b)}${prog && P[i] ? `<i class="line"><i style="width:${P[i]}%"></i></i>` : ""}</div>`).join("")}</div>`;
     return stb("Library", miniApp("library", wall).replace("mini mapp", `mini mapp ${outl ? "outl" : ""}`), `${list ? "List" : "Grid"} · ${d.toLowerCase()} density${prog ? " · progress shown" : ""}.`)
-      + stb("Next update check", `<div class="ring ${auto ? "" : "off"}"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="v" cx="22" cy="22" r="19" pathLength="100" style="stroke-dasharray:${auto ? 98 : 0} 100"/></svg><div><b>${auto ? "In 11 h 46 min" : "Off"}</b><span>${auto ? "Every 12 hours · ongoing works only" : "Check by hand from the Library"}</span></div></div>`);
+      + stb("Next update check", `<div class="ring ${auto ? "" : "off"}"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="v" cx="22" cy="22" r="19" pathLength="100" style="stroke-dasharray:${auto ? 98 : 0} 100"/></svg><div><b>${auto ? "In 11 h 46 min" : "Off"}</b><span>${auto ? "Every 12 hours · ongoing works only" : "Check by hand from the Library"}</span></div></div>`)
+      + refreshStage();
   },
   Categories: () => stb("In the sidebar", `<div class="mini mside">${[["Reading", 24, "var(--accent)"], ["Plan to read", 51, "var(--amber)"], ["Weekly", 18, "oklch(0.78 0.08 200)"], ["Completed", 67, "var(--mint)"], ["On hold", 9, "var(--rose)"]].map(([l, n, c], i) => `<div class="ms-i" style="animation-delay:${i * 60}ms"><b style="background:${c}"></b>${l}<span>${n}</span></div>`).join("")}</div>`, "Rereads is hidden from the sidebar. Reading is where new works land."),
   Content: () => {
@@ -2434,7 +2451,7 @@ const STAGE = {
 };
 // each preview block sits level with the group it belongs to: STAGE_G names that group, in block order
 const STAGE_G = {
-  General: ["Startup", "Notifications", "Discord Rich Presence"], get Reader() { const t = rtab(); return t === "novels" ? ["Appearance", "Read aloud"] : t === "books" ? ["EPUB", "PDF"] : ["Pages", "Chapters"]; }, Library: ["Display", "Library updates"],
+  General: ["Startup", "Notifications", "Discord Rich Presence"], get Reader() { const t = rtab(); return t === "novels" ? ["Appearance", "Read aloud"] : t === "books" ? ["EPUB", "PDF"] : ["Pages", "Chapters"]; }, Library: ["Display", "Library updates", "Comics to update"],
   Categories: ["Comics categories"], Content: ["Content filters", "Source languages"], Tracking: ["Connected services", "Sync behavior"],
   Sync: ["Devices", "What syncs"], Performance: ["Mode", "Session cache"], Security: ["App lock", "Local server", "FlareSolverr"],
   Developer: ["Dev tools"], About: ["This build"], Keybinds: ["App"],
@@ -3668,6 +3685,9 @@ const page = (seed) => `<div class="pg"><img src="https://picsum.photos/seed/${s
 // pages that open a panel set READER_OPEN before the kit runs this
 const OPEN = window.READER_OPEN || "";
 const PANEL = READER_PANELS[OPEN] ? OPEN : "";
+// "window" shows the reader in its own window over the main one
+const WIN = OPEN === "window";
+if (WIN) READER_PANELS.more = READER_PANELS.more.replace(/<div class="mi">(?:(?!<div).)*Open in its own window<\/div>/, "");
 // variants: "end" shows the chapter's end, "calm" opens with the controls already faded (reading)
 const END = OPEN === "end";
 // "strip" shows the long strip at the seam between chapter 88 and 89
@@ -3709,6 +3729,11 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
   <i class="hair" style="width:${pct}%"></i>
   ${PANEL ? READER_PANELS[PANEL].replace('class="layer ', 'class="layer open ') : ""}
 </div></div></div>`;
+if (WIN) {
+  const win = document.querySelector(".win"), rd = win.querySelector(".rd");
+  win.innerHTML = `<div class="desk"><iframe class="main" src="library.html" tabindex="-1"></iframe><div class="rwin"></div></div>`;
+  win.querySelector(".rwin").append(rd);
+}
 wireReaderPanels(PANEL);
 if (STRIP) {
   // open at the seam: the end of chapter 88 above, its title and the first page of 89 below

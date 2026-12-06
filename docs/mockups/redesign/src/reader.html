@@ -70,6 +70,13 @@
 .chm .was .t { font-size: 15px; line-height: 20px; color: var(--ink-2); }
 .chm .ar { color: var(--ink-3); opacity: 0.7; }
 .chm .ar svg { width: 16px; height: 16px; }
+
+/* Its own window (DetachedReaderApp): the same reader, nothing added. The main window stays behind and keeps the library;
+   closing this window or Back saves progress and closes it. Only the More menu loses "Open in its own window". */
+.desk { position: absolute; inset: 0; }
+.desk .main { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.desk::after { content: ""; position: absolute; inset: 0; background: oklch(0.08 0.01 287 / 0.45); pointer-events: none; }
+.desk .rwin { position: absolute; z-index: 1; top: 84px; right: 72px; width: 1180px; height: 860px; border-radius: 10px; overflow: hidden; box-shadow: var(--win-shadow); container: win / inline-size; }
 </style>
 </head>
 <body>
@@ -81,6 +88,9 @@ const page = (seed) => `<div class="pg"><img src="https://picsum.photos/seed/${s
 // pages that open a panel set READER_OPEN before the kit runs this
 const OPEN = window.READER_OPEN || "";
 const PANEL = READER_PANELS[OPEN] ? OPEN : "";
+// "window" shows the reader in its own window over the main one
+const WIN = OPEN === "window";
+if (WIN) READER_PANELS.more = READER_PANELS.more.replace(/<div class="mi">(?:(?!<div).)*Open in its own window<\/div>/, "");
 // variants: "end" shows the chapter's end, "calm" opens with the controls already faded (reading)
 const END = OPEN === "end";
 // "strip" shows the long strip at the seam between chapter 88 and 89
@@ -122,6 +132,11 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
   <i class="hair" style="width:${pct}%"></i>
   ${PANEL ? READER_PANELS[PANEL].replace('class="layer ', 'class="layer open ') : ""}
 </div></div></div>`;
+if (WIN) {
+  const win = document.querySelector(".win"), rd = win.querySelector(".rd");
+  win.innerHTML = `<div class="desk"><iframe class="main" src="library.html" tabindex="-1"></iframe><div class="rwin"></div></div>`;
+  win.querySelector(".rwin").append(rd);
+}
 wireReaderPanels(PANEL);
 if (STRIP) {
   // open at the seam: the end of chapter 88 above, its title and the first page of 89 below
