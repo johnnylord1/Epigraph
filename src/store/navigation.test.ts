@@ -4,6 +4,7 @@ import { closeActivityPanel, openActivityPanel, openBookReader, openHomeDashboar
 describe("navigation subscriptions", () => {
   afterEach(() => {
     openHomeDashboard();
+    store.setRuntimeSettingsTab(null);
     store.activeManga = null;
     store.activeBookId = null;
     store.activeBookReaderId = null;
@@ -29,6 +30,18 @@ describe("navigation subscriptions", () => {
     setNavPage("home");
 
     expect(seen).toEqual(["downloads", "library"]);
+  });
+
+  test("opens General from the shell and preserves an explicit Settings destination", () => {
+    setNavPage("library");
+    setSettingsOpen(true);
+    expect(store.runtimeSettingsTab).toBe("general");
+
+    setSettingsOpen(false);
+    expect(store.navPage).toBe("library");
+    store.setRuntimeSettingsTab("storage");
+    setSettingsOpen(true);
+    expect(store.runtimeSettingsTab).toBe("storage");
   });
 
   test("openHomeDashboard clears active detail state", () => {

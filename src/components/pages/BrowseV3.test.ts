@@ -267,6 +267,13 @@ const {
       },
     };
     if (query === "EXPLORE_ALL_MANGA") return { mangas: { nodes: [] } };
+    if (query.includes("query MangasByGenre")) return {
+      mangas: {
+        nodes: [],
+        pageInfo: { hasNextPage: false },
+        totalCount: 0,
+      },
+    };
     if (query === "GET_TRACKERS") return {
       trackers: {
         nodes: [
@@ -681,6 +688,11 @@ vi.mock("../../lib/novels/libraryState", () => ({
 import BrowseV3 from "./BrowseV3.svelte";
 import { openMangaDetail as openMangaDetailMock, store as browseStore } from "../../store/state.svelte";
 
+function renderSourcesFromSidebar() {
+  browseStore.searchTabHint = "sources";
+  return render(BrowseV3);
+}
+
 /** The content-type switch commits after the click's frame paints (the thumb moves first). */
 const afterContentTypeCommit = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -714,6 +726,7 @@ describe("BrowseV3", () => {
     readInstalledNovelDetailsMock.mockClear();
     setActiveNovelDetailMock.mockClear();
     browseStore.searchPrefill = "";
+    browseStore.searchTabHint = null;
     browseStore.searchBrowseContentType = "manga";
     vi.mocked(openMangaDetailMock).mockClear();
     browseInstalledNovelSourceMock.mockClear();
@@ -735,11 +748,24 @@ describe("BrowseV3", () => {
 
   afterEach(() => cleanup());
 
-  test("shows Search by default and can switch to Discover and Sources", async () => {
-    render(BrowseV3);
+  test("shows the large content switch above Search and Discover, without a Sources subtab", async () => {
+    const { container } = render(BrowseV3);
+
+    const header = container.querySelector(".browseHeader");
+    const kindSwitch = header?.querySelector(".browseKindSwitch");
+    const tabRow = header?.querySelector(".browseTabRow");
+    expect(kindSwitch).toBeTruthy();
+    expect(tabRow).toBeTruthy();
+    expect(kindSwitch?.compareDocumentPosition(tabRow as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByRole("button", { name: "Comics" }).classList.contains("is-active")).toBe(true);
+    expect(screen.getByRole("button", { name: "Comics" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Books" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Discover" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sources" })).toBeNull();
 
     await waitFor(() => {
-      expect(screen.getByText("Find something to read")).toBeTruthy();
+      expect(container.querySelector(".searchLanding")).toBeTruthy();
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "Discover" }));
@@ -760,13 +786,22 @@ describe("BrowseV3", () => {
     await fireEvent.blur(searchInput);
     expect(document.body.className).not.toContain("epigraph-browse-search-engaged");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
     expect(document.body.className).not.toContain("epigraph-browse-search-engaged");
+  });
 
+  test("opens Sources from its sidebar route hint without Search or Discover subtabs", async () => {
+    const { container } = renderSourcesFromSidebar();
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Sources" })).toBeTruthy();
       expect(screen.getByText("Installed")).toBeTruthy();
     });
+
+    expect(container.querySelector(".browseHeader .browseTabRow")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Discover" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sources" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comics" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Books" })).toBeTruthy();
   });
 
   test("does not present recommendation totals as source-backed while setup is incomplete", async () => {
@@ -798,22 +833,20 @@ describe("BrowseV3", () => {
     }]);
     managedRuntimeListExtensionsMock.mockResolvedValueOnce([]);
 
-    render(BrowseV3);
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
 
     await waitFor(() => {
       expect(managedRuntimeRefreshExtensionsMock).toHaveBeenCalled();
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Available" }));
+    await fireEvent.click(screen.getByRole("tab", { name: "Available" }));
     await waitFor(() => {
       expect(screen.getByText("Asura Scans")).toBeTruthy();
     });
   });
 
   test("accepts a GitHub repository page and adds its raw extension index safely", async () => {
-    render(BrowseV3);
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
 
     const manageButton = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>('button[title="Manage repos"]');
@@ -868,8 +901,7 @@ describe("BrowseV3", () => {
       errorMessage: null,
     });
 
-    render(BrowseV3);
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
 
     await waitFor(() => {
       expect(document.querySelectorAll("[data-sources-count]")).toHaveLength(4);
@@ -881,43 +913,32 @@ describe("BrowseV3", () => {
     expect(screen.getAllByText("0").length).toBeGreaterThan(0);
   });
 
-  test("uses the full-area Sources workspace with overview and dedicated updates states", async () => {
-    const { container } = render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+  test("uses a flat Sources workspace with updates inside Installed and two tabs", async () => {
+    const { container } = renderSourcesFromSidebar();
 
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
     });
 
     expect(document.querySelector("[data-sources-workspace]")).toBeTruthy();
-    expect(document.querySelector("[data-sources-overview]")).toBeTruthy();
-    expect(container.querySelectorAll("[data-sources-count]")).toHaveLength(4);
+    expect(container.querySelectorAll('.sourceTabs [role="tab"]')).toHaveLength(2);
+    expect(container.querySelectorAll(".sourceTabCount")).toHaveLength(2);
     expect(container.querySelector(".sourcesTitle span")).toBeNull();
-    expect(container.querySelector(".tabs small")).toBeNull();
     expect(container.querySelector(".sourcesFooter")).toBeNull();
 
     const refreshButton = screen.getByRole("button", { name: "Refresh" });
     expect(refreshButton.closest(".sourceTools")).toBeTruthy();
     expect(container.querySelector(".searchWrap")?.parentElement).toBe(refreshButton.closest(".sourceTools"));
 
-    const updatesTab = container.querySelector<HTMLButtonElement>('.tabs button[aria-label="Updates"]');
-    expect(updatesTab).toBeTruthy();
-    await fireEvent.click(updatesTab!);
-
-    await waitFor(() => {
-      expect(container.querySelector('.tabs button[aria-label="Updates"]')?.getAttribute("aria-current")).toBe("page");
-    });
-    expect(document.querySelector("[data-sources-overview]")).toBeTruthy();
-    expect(container.querySelector(".updatesHeading")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Installed" }).getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector("[data-pending-updates]")?.textContent).toContain("MangaDex");
+    const updateAllButton = screen.getByRole("button", { name: "Update all (1)" });
+    expect(updateAllButton.closest("[data-pending-updates]")).toBeTruthy();
+    expect(updateAllButton.closest(".sourceTools")).toBeNull();
     expect(container.querySelector('[data-sources-workspace] .searchWrap input[placeholder="Search extensions..."]')).toBeTruthy();
     expect(screen.getByText("MangaDex")).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Installed" }));
-
-    await waitFor(() => {
-      expect(document.querySelector("[data-sources-overview]")).toBeTruthy();
-    });
+    expect(screen.queryByRole("tab", { name: "Updates" })).toBeNull();
   });
 
   test("finishes a manual Sources refresh when a server-ready reload supersedes its catalog run", async () => {
@@ -927,8 +948,7 @@ describe("BrowseV3", () => {
       resolveRefresh = resolve;
     }));
 
-    const { container } = render(BrowseV3);
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    const { container } = renderSourcesFromSidebar();
 
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
@@ -946,16 +966,63 @@ describe("BrowseV3", () => {
     expect(container.querySelector(".refreshAction .anim-spin")).toBeNull();
   });
 
-  test("routes Browse manga cards to the active SeriesDetail instead of the legacy preview", () => {
-    const source = readFileSync(resolve(process.cwd(), "src/components/pages/BrowseV3.svelte"), "utf8");
+  test("opens a quick preview first and keeps an explicit path to SeriesDetail", async () => {
+    render(BrowseV3);
+    await fireEvent.click(screen.getByRole("button", { name: "Discover" }));
 
-    expect(source).toContain("openMangaDetail(manga)");
-    expect(source).toContain("function openKeywordMangaResult(manga: Manga)");
-    expect(source).toContain("onclick={() => openKeywordMangaResult(m)}");
-    expect(source).toContain("kw_abortCtrl?.abort()");
-    expect(source).toContain("const linkedNovelId = hardcoverRecord?.sourceNovelId ?? null;");
-    expect(source).toContain("metadataOnly: true");
-    expect(source).not.toContain("setPreviewManga(m)");
+    const result = await screen.findByRole("button", { name: /Popular Mock Manga/i });
+    await fireEvent.click(result);
+
+    const preview = await screen.findByRole("dialog", { name: /Popular Mock Manga/i });
+    expect(within(preview).getByRole("button", { name: /Add to library/i })).toBeTruthy();
+    expect(within(preview).getByRole("button", { name: /Reader/i })).toBeTruthy();
+    expect(within(preview).getByRole("button", { name: /Series details/i })).toBeTruthy();
+    expect(openMangaDetailMock).not.toHaveBeenCalled();
+
+    await fireEvent.click(within(preview).getByRole("button", { name: /Series details/i }));
+    expect(openMangaDetailMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Popular Mock Manga" }));
+  });
+
+  test("opens the Discover More popover with library and NSFW controls", async () => {
+    render(BrowseV3);
+    await fireEvent.click(screen.getByRole("button", { name: "Discover" }));
+    await screen.findByText("Popular Mock Manga");
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+
+    const more = screen.getByRole("dialog", { name: "More filters" });
+    expect(within(more).getByRole("button", { name: /Include NSFW/i })).toBeTruthy();
+    expect(within(more).getByRole("button", { name: /Include in library/i })).toBeTruthy();
+    expect(within(more).getByRole("button", { name: "Reset" })).toBeTruthy();
+  });
+
+  test("cycles Discover genres through include, exclude, and clear in the titled picker", async () => {
+    render(BrowseV3);
+    await fireEvent.click(screen.getByRole("button", { name: "Discover" }));
+    await screen.findByText("Popular Mock Manga");
+    await fireEvent.click(screen.getByRole("button", { name: /Genres/i }));
+
+    const picker = screen.getByRole("dialog", { name: /Genres/i });
+    const mystery = within(picker).getByRole("button", { name: /Mystery/i });
+    await fireEvent.click(mystery);
+    expect(mystery.getAttribute("data-genre-state")).toBe("include");
+    await fireEvent.click(mystery);
+    expect(mystery.getAttribute("data-genre-state")).toBe("exclude");
+    await fireEvent.click(mystery);
+    expect(mystery.getAttribute("data-genre-state")).toBe("none");
+    expect(within(picker).getByRole("button", { name: "Any" })).toBeTruthy();
+    expect(within(picker).getByRole("button", { name: /^all$/i })).toBeTruthy();
+  });
+
+  test("shows pending extension updates within Installed, with only two Sources tabs", async () => {
+    renderSourcesFromSidebar();
+    await screen.findByText("MangaDex");
+
+    const installed = screen.getByRole("tab", { name: "Installed" });
+    expect(installed.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Available" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Updates" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Update all \(1\)/i })).toBeTruthy();
+    expect(document.querySelector("[data-pending-updates]")?.textContent).toContain("MangaDex");
   });
 
   test("uses the shared palette only for keyword search", () => {
@@ -1118,15 +1185,13 @@ describe("BrowseV3", () => {
   });
 
   test("installs, updates, and removes manga extensions from Sources", async () => {
-    render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
 
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Available" }));
+    await fireEvent.click(screen.getByRole("tab", { name: "Available" }));
     await waitFor(() => {
       expect(screen.getByText("Asura Scans")).toBeTruthy();
     });
@@ -1139,7 +1204,7 @@ describe("BrowseV3", () => {
       expect(addToastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Extension installed" }));
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: /Updates/ }));
+    await fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
     });
@@ -1153,13 +1218,13 @@ describe("BrowseV3", () => {
       expect(addToastMock).toHaveBeenCalledWith(expect.objectContaining({ title: "Extension updated" }));
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Installed" }));
+    await fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
     await waitFor(() => {
       expect(screen.getAllByText("Asura Scans").length).toBeGreaterThan(0);
     });
     await fireEvent.click(screen.getAllByText("Asura Scans")[0]);
 
-    const settingsPanel = await waitFor(() => screen.getByLabelText("Settings for Asura Scans"));
+    const settingsPanel = await waitFor(() => screen.getByRole("dialog", { name: "Asura Scans" }));
     await fireEvent.click(within(settingsPanel).getByRole("button", { name: "Remove" }));
 
     await waitFor(() => {
@@ -1171,9 +1236,7 @@ describe("BrowseV3", () => {
   });
 
   test("opens mass migration from an installed manga extension settings panel", async () => {
-    render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
 
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
@@ -1191,7 +1254,7 @@ describe("BrowseV3", () => {
       expect(screen.getAllByText("Mass migration").length).toBeGreaterThan(1);
       expect(screen.getAllByText("Comick").length).toBeGreaterThan(0);
     });
-    expect(screen.getByRole("dialog", { name: "MangaDex" })).toBeTruthy();
+    expect(screen.getAllByRole("dialog", { name: "MangaDex" }).at(-1)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Close mass migration" })).toBeTruthy();
     expect(screen.getAllByText("Comick").length).toBeGreaterThan(0);
     expect(screen.queryByText("PT-BR")).toBeNull();
@@ -1200,21 +1263,13 @@ describe("BrowseV3", () => {
     await fireEvent.keyDown(window, { key: "Escape" });
 
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "MangaDex" })).toBeNull();
+      expect(screen.getAllByRole("dialog", { name: "MangaDex" })).toHaveLength(1);
     });
   });
 
   test("reports partial failures when updating all manga extensions", async () => {
     failMangaUpdateIdsMock.add("ext.mangadex");
-    render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Updates" })).toBeTruthy();
-    });
-
-    await fireEvent.click(screen.getByRole("button", { name: "Updates" }));
+    renderSourcesFromSidebar();
 
     await fireEvent.click(await screen.findByRole("button", { name: "Update all (1)" }));
 
@@ -1230,9 +1285,7 @@ describe("BrowseV3", () => {
   });
 
   test("installs external manga extensions from a local apk file", async () => {
-    const { container } = render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    const { container } = renderSourcesFromSidebar();
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
     });
@@ -1289,20 +1342,17 @@ describe("BrowseV3", () => {
 
   test("shows installed manga extensions when the wake probe is stale but GraphQL responds", async () => {
     ensureServerAwakeForMock.mockResolvedValue(false);
-    render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
 
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
     });
-    expect(document.querySelector('.sourcesOverview button[aria-current="page"] [data-sources-count]')?.textContent).toBe("2");
+    expect(screen.getByRole("tab", { name: "Installed" }).getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector("[data-pending-updates]")?.textContent).toContain("MangaDex");
   });
 
   test("keeps the last manga extension list during a transient reload failure", async () => {
-    render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
     });
@@ -1320,9 +1370,7 @@ describe("BrowseV3", () => {
   });
 
   test("clears stale Sources search when switching between manga and novels", async () => {
-    render(BrowseV3);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+    renderSourcesFromSidebar();
     await waitFor(() => {
       expect(screen.getByText("MangaDex")).toBeTruthy();
     });

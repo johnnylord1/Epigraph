@@ -33,9 +33,10 @@
     onSearchManually: (groupId: string) => void;
     onDismiss: (groupId: string) => void;
     onApplyNow: (groupId: string, mode: "migrate" | "copy") => void;
+    onPeek?: (groupId: string, resultId: string) => void;
   }
 
-  let { query = $bindable(), groups, pendingId = null, error = null, placeholder, onSearch, onPick, onSearchManually, onDismiss, onApplyNow }: Props = $props();
+  let { query = $bindable(), groups, pendingId = null, error = null, placeholder, onSearch, onPick, onSearchManually, onDismiss, onApplyNow, onPeek }: Props = $props();
 
   let openMenuId: string | null = $state(null);
 
@@ -136,6 +137,9 @@
         </button>
         {#if openMenuId === group.id}
           <div class="mg-menu" role="menu" use:floatMenu={closeMenu} in:popIn out:popOut>
+            {#if onPeek && group.results[0]}
+              <button type="button" role="menuitem" onclick={() => runFromMenu(() => onPeek(group.id, group.results[0].id))}>{$_("bookDetail_preview")}</button>
+            {/if}
             <button type="button" role="menuitem" onclick={() => runFromMenu(() => onSearchManually(group.id))}>{$_("migrate.searchManually")}</button>
             <button type="button" role="menuitem" onclick={() => runFromMenu(() => onDismiss(group.id))}>{$_("migrate.dontMigrate")}</button>
             <button type="button" role="menuitem" onclick={() => runFromMenu(() => onApplyNow(group.id, "migrate"))}>{$_("massMigration.migrateNow")}</button>

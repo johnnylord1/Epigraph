@@ -332,7 +332,7 @@ describe("ComicsLibraryBody", () => {
     expect(card.textContent).toContain("3");
     expect(card.textContent).not.toContain("🌐");
     expect(card.textContent).toContain("Source One");
-    expect(card.textContent).toContain("Ongoing");
+    expect(card.textContent).not.toContain("Ongoing");
     expect(card.textContent).not.toContain("Unknown");
 
     await fireEvent.click(card);

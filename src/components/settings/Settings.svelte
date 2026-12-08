@@ -1,20 +1,25 @@
 <script lang="ts">
   import { createProductionRestoreWorkflow, type MangaRestoreData } from "../../lib/backup/productionRestoreWorkflow";
+  import { subpageBack } from "../../lib/shell/subpageBack.svelte";
   import type { BackupWorkflowFile } from "../../lib/backup/backupWorkflow";
   import FirstRunDependencies from "../firstRun/FirstRunDependencies.svelte";
   import { novelRestoreRuntimeState } from "../../lib/backup/novelsRestoreProvisioning";
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { enterOnChange, leaveView, systemPrefersReducedMotion } from "../../lib/motion/motion";
   import "../pages/migrationModal.css";
   import { slide } from "svelte/transition";
   import { _, translate } from "../../lib/i18n/runtime";
+  import { Copy, Desktop, DotsSixVertical, DotsThree, DownloadSimple } from "phosphor-svelte";
+  import ContextMenu from "../shared/ContextMenu.svelte";
+  import { migrateThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
+  import type { CustomTheme } from "../../lib/theme/contract";
   import { requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { operationFailure, presentOperationFailure, restoreNote, restorePayloadSummary, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import "../../lib/i18n/runtime";
   import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS } from "../../lib/search/settingsCatalog";
   import { PROSE_READER_SETTING_KEYS, READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
-  import { Book, Image, Sliders, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, PaintBrush, ListChecks, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo } from "phosphor-svelte";
+  import { Book, Image, Sliders, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, PaintBrush, ListChecks, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile } from "phosphor-svelte";
   import {
     getVersion,
     invoke,
@@ -79,8 +84,8 @@
   import { getManagedSourceRuntime } from "../../lib/manga/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
   import { repositoryLabel } from "../../lib/repositoryIdentity";
-  import { GET_CATEGORIES, CREATE_CATEGORY, UPDATE_CATEGORY, UPDATE_CATEGORY_UPDATE_RULE, DELETE_CATEGORY, UPDATE_CATEGORY_ORDER, GET_LIBRARY, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES } from "../../lib/queries";
-  import { GET_DOWNLOADS_PATH, SET_DOWNLOADS_PATH, SET_LOCAL_SOURCE_PATH, GET_TRACKERS, LOGIN_TRACKER_OAUTH, LOGIN_TRACKER_CREDENTIALS, LOGOUT_TRACKER, GET_TRACKER_RECORDS, GET_SERVER_SECURITY, SET_SERVER_AUTH, SET_SOCKS_PROXY, SET_FLARESOLVERR, CREATE_BACKUP, RESTORE_BACKUP, GET_RESTORE_STATUS } from "../../lib/queries";
+  import { GET_CATEGORIES, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_CATEGORY, UPDATE_CATEGORY_UPDATE_RULE, DELETE_CATEGORY, UPDATE_CATEGORY_ORDER, GET_LIBRARY, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES } from "../../lib/queries";
+  import { GET_DOWNLOADS_PATH, SET_DOWNLOADS_PATH, SET_LOCAL_SOURCE_PATH, GET_TRACKERS, GET_MANGA_TRACK_RECORDS, LOGIN_TRACKER_OAUTH, LOGIN_TRACKER_CREDENTIALS, LOGOUT_TRACKER, GET_TRACKER_RECORDS, GET_SERVER_SECURITY, SET_SERVER_AUTH, SET_SOCKS_PROXY, SET_FLARESOLVERR, CREATE_BACKUP, RESTORE_BACKUP, GET_RESTORE_STATUS } from "../../lib/queries";
   import { buildRestoreReadiness } from "../../lib/reconciliation/readiness";
   import { normalizeTrackerOAuthInput, trackerOAuthParamName } from "../../lib/trackerOAuth";
   import {
@@ -91,7 +96,9 @@
   } from "../../lib/novels/hardcover";
   import type { Category, Source, Extension } from "../../lib/types";
   import { BOOKS_FILTER_OPTIONS } from "../../lib/library/booksSection";
+  import { setAskBeforeLibraryRefresh, shouldAskBeforeLibraryRefresh } from "../../lib/library/refreshPrompt";
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
+  import { BUILTIN_THEME_CONTRACTS } from "../../lib/theme/contract";
   import { builtinThemeLabel } from "../../lib/theme/themeLabels";
   import {
     DEFAULT_PROSE_READER_BACKGROUND_COLOR,
@@ -117,12 +124,22 @@
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import SyncdConnectionPanel from "./SyncdConnectionPanel.svelte";
+  import { syncdListPairedDevicesIfRunning, type SyncdPairedDeviceView } from "../../lib/syncdDesktop";
+  import SettingsSidebarContent from "./SettingsSidebarContent.svelte";
+  import { loadNovelLibraryState } from "../../lib/novels/libraryState";
+  import { shouldRefreshNovelEntry } from "../../lib/novels/libraryRefresh";
+  import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
+  import Cover from "../ui/Cover.svelte";
+  import { excludedMangaIdsFromCategories } from "../../lib/library/updateRuntime";
+  import ReaderChromeSettings from "./ReaderChromeSettings.svelte";
+  import NovelCustomizationSettings from "./NovelCustomizationSettings.svelte";
+  import SettingsPreviewStage from "./SettingsPreviewStage.svelte";
   import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
-  import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, openSearchSources, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS } from "../../store/state.svelte";
+  import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, openSearchSources, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
   import { KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind } from "../../lib/keybinds";
   import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, FitMode, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab } from "../../store/state.svelte";
   import type { Keybinds } from "../../lib/keybinds";
-  import type { Tracker } from "../../lib/types";
+  import type { TrackRecord, Tracker } from "../../lib/types";
   import type { AvailableExtensionEntry, NativeSourceRestoreChoice, OverlayEntry, ParsedBackup, ReconciliationAnalysis, ReconciliationClusterResult, RestoreReadinessSummary, SourceInventoryEntry } from "../../lib/reconciliation/types";
   import { SETTINGS_EPIGRAPH_BACKUP_EXTENSION, loadSettingsStorageRuntime } from "./settingsStorageRuntime";
   import { APP_LANGUAGE_OPTIONS, appLanguageLabel, resolveAppLocale, type AppLanguageCode } from "../../lib/i18n/languages";
@@ -147,7 +164,13 @@
     typeof store.settings.uiAnimations === "boolean" ? store.settings.uiAnimations : !systemPrefersReducedMotion(),
   );
   interface Props {
-    onOpenThemeEditor?: (id?: string | null) => void;
+    onOpenThemeEditor?: (id?: string | null, importFile?: File, modal?: boolean) => void;
+    themeEditor?: Snippet<[embedded: boolean]>;
+    onCloseThemeEditor?: () => void;
+    onPreviewTheme?: (id: string) => void;
+    onSelectSystemTheme?: () => void;
+    systemThemeSelected?: boolean;
+    navigationMode?: "embedded" | "external";
     backupAuditPlan?: EpigraphRestorePlan | null;
     backupRestoreLaunchIntent?: BackupLaunchIntent | null;
     firstRunPane?: "backup" | "tracking" | null;
@@ -156,18 +179,82 @@
   }
   let {
     onOpenThemeEditor,
+    themeEditor,
+    onCloseThemeEditor,
+    onPreviewTheme = () => {},
+    onSelectSystemTheme = () => {},
+    systemThemeSelected = false,
+    navigationMode = "embedded",
     backupAuditPlan = null,
     backupRestoreLaunchIntent = null,
     firstRunPane = null,
     onOpenFirstRunSources = () => {},
     onFirstRunBackupReadyChange = () => {},
   }: Props = $props();
+  let themeImportInput = $state<HTMLInputElement>();
+  let savedThemeMenu = $state<{ theme: CustomTheme; x: number; y: number; trigger: HTMLButtonElement }>();
+  let syncDialog = $state<"pairing" | "details" | null>(null);
+  let syncDevices = $state<SyncdPairedDeviceView[]>([]);
+  let syncDialogTrigger: HTMLElement | null = null;
+
+  function openSyncDialog(view: "pairing" | "details", trigger?: HTMLElement) {
+    syncDialogTrigger = trigger ?? null;
+    syncDialog = view;
+  }
+
+  function closeSyncDialog() {
+    syncDialog = null;
+    syncDialogTrigger?.focus();
+    syncDialogTrigger = null;
+  }
+
+  function pickThemeFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) onOpenThemeEditor?.(null, file);
+  }
+
+  function openSavedThemeMenu(event: MouseEvent, theme: CustomTheme) {
+    const trigger = event.currentTarget as HTMLButtonElement;
+    const { right, bottom } = trigger.getBoundingClientRect();
+    savedThemeMenu = { theme, x: right, y: bottom, trigger };
+  }
+
+  function editSavedTheme(menu: NonNullable<typeof savedThemeMenu>) {
+    menu.trigger.focus({ preventScroll: true });
+    onOpenThemeEditor?.(menu.theme.id);
+  }
+
+  function duplicateSavedTheme(theme: CustomTheme) {
+    const result = migrateThemeDocument(theme);
+    const id = `custom:${crypto.randomUUID()}` as const;
+    if (result.ok && store.saveCustomTheme({ ...result.document, id, name: `${theme.name.slice(0, 33)} (copy)` })) {
+      onOpenThemeEditor?.(id);
+    } else {
+      addToast({ kind: "error", title: $_("themeEditor_saveFailed") });
+    }
+  }
+
+  function exportSavedTheme(theme: CustomTheme) {
+    const result = migrateThemeDocument(theme);
+    if (!result.ok) {
+      addToast({ kind: "error", title: $_("themeEditor_exportFailed") });
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([serializeThemeDocument(result.document)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${theme.name.replace(/[^a-z0-9]/gi, "-").toLowerCase()}-theme.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
   const DEFAULT_EPIGRAPH_GITHUB_REPO = "johnnylord1/Epigraph";
   const EPIGRAPH_GITHUB_REPO = (import.meta.env.VITE_EPIGRAPH_GITHUB_REPO ?? "").trim() || DEFAULT_EPIGRAPH_GITHUB_REPO;
   const EPIGRAPH_GITHUB_URL = `https://github.com/${EPIGRAPH_GITHUB_REPO}`;
-  type Tab = "general" | "appearance" | "reader" | "library" | "performance" | "keybinds" | "storage" | "categories" | "tracking" | "security" | "content" | "about" | "devtools";
+  type Tab = "general" | "appearance" | "reader" | "library" | "performance" | "keybinds" | "storage" | "categories" | "tracking" | "security" | "sync" | "content" | "about" | "devtools";
   type SettingsGroupId = "app" | "reader-library" | "content" | "system" | "advanced";
-  type SettingsNavItem = { id: Tab; labelKey: string; descKey: string; icon: any };
+  type SettingsNavItem = { id: Tab; labelKey: string; descKey: string; icon: any; label?: string; description?: string; keywords?: string[] };
   type SettingsNavGroup = { id: SettingsGroupId; labelKey: string; icon: any; items: SettingsNavItem[] };
   type FlareTestState = "idle" | "testing" | "ready" | "not-reachable" | "check-url";
   type DockerFlareSolverrStatus = {
@@ -218,6 +305,7 @@
       labelKey: "settings.nav.system",
       icon: HardDrives,
       items: [
+        { id: "sync", labelKey: "", descKey: "", icon: DeviceMobile, label: "Sync", description: "Secure sync between this desktop and your other devices.", keywords: ["phone", "pairing", "desktop", "replication"] },
         { id: "storage",     labelKey: "settings.nav.storage",     descKey: "settings.desc.storage",     icon: HardDrives },
         { id: "performance", labelKey: "settings.nav.performance", descKey: "settings.desc.performance", icon: Sliders    },
         { id: "security",    labelKey: "settings.nav.security",    descKey: "settings.desc.security",    icon: Lock       },
@@ -242,9 +330,74 @@
   const TAB_TO_GROUP: Record<Tab, SettingsGroupId> = Object.fromEntries(
     SETTINGS_GROUPS.flatMap((group) => group.items.map((item) => [item.id, group.id] as const))
   ) as Record<Tab, SettingsGroupId>;
-  const DEFAULT_TAB_BY_GROUP: Record<SettingsGroupId, Tab> = Object.fromEntries(
-    SETTINGS_GROUPS.map((group) => [group.id, group.items[0].id] as const)
-  ) as Record<SettingsGroupId, Tab>;
+  const DEFAULT_TAB_BY_GROUP: Record<SettingsGroupId, Tab> = {
+    app: "general",
+    "reader-library": "reader",
+    content: "content",
+    system: "storage",
+    advanced: "about",
+  };
+  const settingsNavGroups = $derived(SETTINGS_GROUPS.map((group) => ({
+    id: group.id,
+    label:
+      group.id === "reader-library"
+        ? "Reading"
+        : group.id === "content"
+          ? "Sources"
+          : group.id === "advanced"
+            ? ""
+            : $_(group.labelKey),
+    items: group.items.map((item) => ({
+      id: item.id,
+      label: item.label ?? (item.labelKey ? $_(item.labelKey) : "Sync"),
+      description: item.description ?? (item.descKey ? $_(item.descKey) : ""),
+      keywords: item.keywords ?? SETTINGS_SEARCH_KEYWORDS[item.id],
+      icon: item.icon,
+    })),
+  })));
+  let readerPage = $state<"main" | "controls" | "presets" | "replace" | "code">("main");
+  let novelCustomizationPane: { startPreset: () => void; startRule: () => void; chooseImportFile: () => void } | undefined = $state(undefined);
+  const readerPageTitle = $derived(({ main: "", controls: "On-screen controls", presets: "Style presets", replace: "Find and replace", code: "Custom CSS and JS" })[readerPage]);
+  const readerPageDescription = $derived(({ main: "", controls: "Where the bars sit while you read, and what the top bar keeps.", presets: "Save how novels look and switch with one click.", replace: "Clean up what sources leave in their chapters.", code: "Your own styles and scripts for the novel reader." })[readerPage]);
+  const readerKind = $derived(readerSubtab === "comics" ? "manga" : readerSubtab === "novels" ? "novel" : "book");
+  $effect(() => { if (tab !== "reader") readerPage = "main"; });
+  $effect(() => {
+    if (readerPage === "main") return;
+    const handler = () => openReaderPage("main");
+    subpageBack.handler = handler;
+    return () => { if (subpageBack.handler === handler) subpageBack.handler = null; };
+  });
+  function openReaderPage(page: typeof readerPage) {
+    readerPage = page;
+    if (contentBodyEl) contentBodyEl.scrollTop = 0;
+  }
+  let readerSubtab = $state<"comics" | "novels" | "books">("comics");
+  const APP_SHORTCUT_ROWS: readonly { label: string; keys: readonly string[] }[] = [
+    { label: "Search everything", keys: ["Ctrl", "K"] },
+    { label: "Collapse sidebar", keys: ["Ctrl", "B"] },
+    { label: "Open settings", keys: ["Ctrl", ","] },
+    { label: "Refresh library", keys: ["Ctrl", "R"] },
+    { label: "Go to Home", keys: ["Ctrl", "1"] },
+    { label: "Go to Library", keys: ["Ctrl", "2"] },
+    { label: "Go to Browse", keys: ["Ctrl", "3"] },
+    { label: "Go to Sources", keys: ["Ctrl", "4"] },
+    { label: "Go to Downloads", keys: ["Ctrl", "5"] },
+  ];
+  const SOURCE_LANGUAGE_OPTIONS: readonly { code: string; label: string; count: string }[] = [
+    { code: "en", label: "English", count: "9 sources" },
+    { code: "pt-BR", label: "Portuguese (Brazil)", count: "4 sources" },
+    { code: "ja", label: "Japanese", count: "3 sources" },
+    { code: "es", label: "Spanish", count: "5 sources" },
+    { code: "ko", label: "Korean", count: "2 sources" },
+    { code: "fr", label: "French", count: "2 sources" },
+  ];
+  function toggleSourceLanguage(code: string) {
+    const current = store.settings.contentSourceLanguages ?? ["en", "pt-BR"];
+    const next = current.includes(code)
+      ? current.filter((item) => item !== code)
+      : [...current, code];
+    updateSettings({ contentSourceLanguages: next });
+  }
   const SETTINGS_SEARCH_KEYWORDS: Record<Tab, string[]> = {
     general: SHARED_SETTINGS_SEARCH_KEYWORDS.general,
     appearance: SHARED_SETTINGS_SEARCH_KEYWORDS.appearance,
@@ -257,6 +410,7 @@
     storage: SHARED_SETTINGS_SEARCH_KEYWORDS.storage,
     performance: SHARED_SETTINGS_SEARCH_KEYWORDS.performance,
     security: SHARED_SETTINGS_SEARCH_KEYWORDS.security,
+    sync: ["pairing", "devices", "phone", "desktop", "replication", "join"],
     about: SHARED_SETTINGS_SEARCH_KEYWORDS.about,
     devtools: SHARED_SETTINGS_SEARCH_KEYWORDS.devtools,
   };
@@ -306,6 +460,7 @@
     },
     performance: { shell: "mounted", subtree: "mounted", continuity: [] },
     security: { shell: "mounted", subtree: "mounted", continuity: [] },
+    sync: { shell: "mounted", subtree: "lazy", continuity: ["pairing state", "device permissions", "replication details"] },
     about: { shell: "mounted", subtree: "mounted", continuity: [] },
     devtools: { shell: "mounted", subtree: "mounted", continuity: [] },
   };
@@ -326,6 +481,7 @@
     storage: 0,
     performance: 0,
     security: 0,
+    sync: 0,
     about: 0,
     devtools: 0,
   };
@@ -341,6 +497,7 @@
     storage: false,
     performance: true,
     security: true,
+    sync: false,
     about: true,
     devtools: true,
   };
@@ -416,6 +573,61 @@
     return "default";
   }
 
+  const APPEARANCE_ACCENT_HUES = [293, 250, 200, 160, 75, 25, 0] as const;
+  const APPEARANCE_TITLE_FONTS: Array<{ id: "newsreader" | "literata" | "inter"; label: string; stack: string }> = [
+    { id: "newsreader", label: "Newsreader", stack: '"Newsreader", "Literata", Georgia, serif' },
+    { id: "literata", label: "Literata", stack: '"Literata", "Newsreader", Georgia, serif' },
+    { id: "inter", label: "Inter", stack: '"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' },
+  ];
+
+  const activeAccentHue = $derived(store.settings.accentHue ?? 293);
+  const activeWindowMaterial = $derived(store.settings.windowMaterial ?? "mica");
+  const activeTitleFont = $derived(store.settings.titleFont ?? "newsreader");
+  const activeTitleFontLabel = $derived(
+    APPEARANCE_TITLE_FONTS.find((font) => font.id === activeTitleFont)?.label ?? "Newsreader",
+  );
+  const coverGlowOn = $derived(store.settings.coverGlow ?? true);
+  const blurDialogsOn = $derived(store.settings.blurDialogs ?? true);
+  const syncAppearanceOn = $derived(store.settings.syncAppearance ?? true);
+  const interfaceSizePct = $derived(Math.round((store.settings.uiZoom ?? 1) * 100));
+
+  function selectAccentHue(hue: number) {
+    updateSettings({ accentHue: hue });
+    if (typeof document !== "undefined") {
+      if (hue === 293) {
+        document.documentElement.style.removeProperty("--ep-accent");
+        document.documentElement.style.removeProperty("--ep-accent-soft");
+      } else {
+        document.documentElement.style.setProperty("--ep-accent", `var(--ep-accent-swatch-${hue})`);
+        document.documentElement.style.setProperty("--ep-accent-soft", `color-mix(in oklch, var(--ep-accent-swatch-${hue}) 14%, transparent)`);
+      }
+    }
+  }
+
+  function selectTitleFont(id: "newsreader" | "literata" | "inter") {
+    updateSettings({ titleFont: id });
+    const font = APPEARANCE_TITLE_FONTS.find((item) => item.id === id);
+    if (font && typeof document !== "undefined") {
+      document.documentElement.style.setProperty("--ep-font-display", font.stack);
+    }
+  }
+
+  function toggleCoverGlow() {
+    const next = !coverGlowOn;
+    updateSettings({ coverGlow: next });
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.epigraphCoverGlow = next ? "true" : "false";
+    }
+  }
+
+  function toggleBlurDialogs() {
+    const next = !blurDialogsOn;
+    updateSettings({ blurDialogs: next });
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.epigraphBlurDialogs = next ? "true" : "false";
+    }
+  }
+
   function applyUiDensity(mode: UiDensityMode) {
     updateSettings({
       uiZoom: mode === "compact" ? 0.9 : mode === "comfort" ? 1.1 : 1.0,
@@ -452,20 +664,21 @@
     const custom = (store.settings.customThemes ?? []).find((theme) => theme.id === normalized);
     return custom?.name ?? "Nocturne";
   }
-  let previousNonAmoledTheme = $state(
-    store.settings.theme === "amoled" ? "nocturne" : (store.settings.theme ?? "nocturne"),
-  );
-  function toggleAmoledTheme() {
-    const currentTheme = store.settings.theme ?? "nocturne";
-    if (currentTheme === "amoled") {
-      updateSettings({ theme: previousNonAmoledTheme });
-      return;
-    }
-    previousNonAmoledTheme = currentTheme;
-    updateSettings({ theme: "amoled" });
-  }
+  // short card lines from the Appearance mockup; the long ones stay for first run
+  const THEME_SHORT: Record<string, string> = {
+    nocturne: "Violet graphite", dark: "Neutral graphite", amoled: "True black", midnight: "Blue-black",
+    slate: "Soft gray, gentler contrast", forest: "Deep green", ocean: "Deep teal blue", rosewood: "Dark rose",
+    dusk: "Plum and peach", warm: "Umber and amber", "high-contrast": "Clear edges", light: "Cool off-white",
+    mist: "Lavender light", sepia: "Warm paper", "light-contrast": "Stronger edges",
+  };
   let tab: Tab = $state("general");
   let activeGroup: SettingsGroupId = $state("app");
+  let askBeforeLibraryRefresh = $state(true);
+  $effect(() => {
+    if (tab === "library") {
+      askBeforeLibraryRefresh = shouldAskBeforeLibraryRefresh(store.runtimeResolvedLocalProfileId);
+    }
+  });
   $effect(() => {
     if (firstRunPane === "backup") {
       tab = "storage";
@@ -476,22 +689,75 @@
       activeGroup = "content";
     }
   });
-  let contentBodyEl: HTMLDivElement;
+  let contentBodyEl: HTMLElement;
   let settingsSearchInputEl: HTMLInputElement | null = $state(null);
+  let themeGalleryEl: HTMLDivElement | null = $state(null);
   let backupSectionEl: HTMLDivElement | undefined = $state();
   let backupSectionScrollKey = $state<string | null>(null);
   let paneScrollTop = $state<Record<Tab, number>>({ ...INITIAL_PANE_SCROLL_TOP });
   let paneHydrated = $state<Record<Tab, boolean>>({ ...INITIAL_PANE_HYDRATION });
   let settingsSearchQuery = $state("");
+  let settingsNavQuery = $state("");
+  let systemThemeChoice = $state(false);
+  let previewThemeId = $state<string | null>(null);
   let settingsSearchAnnouncement = $state("");
   let activeSettingsSearchHit: HTMLElement | null = null;
   let categoriesDetailsPane = $state<"comics" | "books" | null>(null);
   let contentSourceRulesOpen = $state(false);
   let contentSourceRulesMode = $state<"allowed" | "blocked">("allowed");
   let aboutReleasesOpen = $state(false);
-  let securityDetailPane = $state<"auth" | "socks" | "flare" | "pin" | "syncd" | null>(null);
+  let securityDetailPane = $state<"auth" | "socks" | "flare" | "pin" | null>(null);
   const currentGroup = $derived.by(
     () => SETTINGS_GROUPS.find((group) => group.id === activeGroup) ?? SETTINGS_GROUPS[0]
+  );
+  $effect(() => {
+    systemThemeChoice = systemThemeSelected;
+  });
+  function previewTheme(id: string) {
+    previewThemeId = id;
+    onPreviewTheme(id);
+  }
+  function scrollThemeGallery(direction: -1 | 1) {
+    if (!themeGalleryEl) return;
+    themeGalleryEl.scrollBy({ left: direction * themeGalleryEl.clientWidth * 0.8, behavior: "smooth" });
+  }
+  function selectBuiltinTheme(id: string) {
+    systemThemeChoice = false;
+    previewThemeId = null;
+    updateSettings({ theme: id });
+  }
+  function formatKeybindParts(combo: string): string[] {
+    const raw = (combo || "").trim();
+    if (!raw) return ["—"];
+    return raw.split("+").map((part) => {
+      const p = part.trim();
+      const lower = p.toLowerCase();
+      if (lower === "ctrl" || lower === "control") return "Ctrl";
+      if (lower === "shift") return "Shift";
+      if (lower === "alt") return "Alt";
+      if (lower === "meta") return "Win";
+      if (lower === "arrowright") return "→";
+      if (lower === "arrowleft") return "←";
+      if (lower === "arrowup") return "↑";
+      if (lower === "arrowdown") return "↓";
+      if (lower === "escape") return "Esc";
+      if (lower === " " || lower === "space") return "Space";
+      return p.length === 1 ? p.toUpperCase() : p;
+    });
+  }
+  const NOVEL_SWATCH_THEMES: readonly { id: ProseReaderTheme; label: string; contractId: keyof typeof BUILTIN_THEME_CONTRACTS }[] = [
+    { id: "sepia", label: "Sepia", contractId: "sepia" },
+    { id: "warm", label: "Warm", contractId: "warm" },
+    { id: "dark", label: "Dark", contractId: "dark" },
+    { id: "light", label: "Light", contractId: "light" },
+    { id: "nocturne", label: "Nocturne", contractId: "nocturne" },
+    { id: "oled", label: "AMOLED", contractId: "amoled" },
+    { id: "forest", label: "Forest", contractId: "forest" },
+    { id: "slate", label: "Slate", contractId: "slate" },
+    { id: "nord", label: "Nord", contractId: "midnight" },
+  ];
+  const connectedTrackerCount = $derived(
+    trackers.filter((t) => t.isLoggedIn).length + (hardcoverState.auth.connected ? 1 : 0),
   );
   const currentGroupLabel = $derived.by(() => $_(currentGroup.labelKey));
   const currentTabMeta = $derived.by(
@@ -499,14 +765,15 @@
       const item = currentGroup.items.find((entry) => entry.id === tab) ?? currentGroup.items[0];
       return {
         ...item,
-        label: $_(item.labelKey),
-        desc: $_(item.descKey),
+        label: item.label ?? (item.labelKey ? $_(item.labelKey) : "Sync"),
+        desc: item.description ?? (item.descKey ? $_(item.descKey) : "Secure sync between this desktop and your other devices."),
       };
     }
   );
   function normalizeRuntimeSettingsTab(requestedTab: RuntimeSettingsTab | null): Tab | null {
     if (!requestedTab) return null;
     if (requestedTab === "folders") return "categories";
+    if (requestedTab === "sync-pair") return "sync";
     return requestedTab as Tab;
   }
   function ensurePaneHydrated(nextTab: Tab) {
@@ -521,9 +788,16 @@
     tick().then(() => contentBodyEl?.scrollTo({ top: paneScrollTop[nextTab] ?? 0 }));
   }
   function openTab(nextTab: Tab) {
+    savedThemeMenu = undefined;
+    if (themeEditor) onCloseThemeEditor?.();
     if (nextTab === tab) return;
+    if (tab === "sync" && syncDialog !== null) closeSyncDialog();
     rememberPaneScroll();
     ensurePaneHydrated(nextTab);
+    if (nextTab === "library" && !catsLoading && !pendingComicUpdates.size &&
+      (!updateComicCategories.length || updateComicCategories.some((category) => !category.mangas))) {
+      void loadCategories(true);
+    }
     tab = nextTab;
     activeGroup = TAB_TO_GROUP[nextTab];
     selectOpen = null;
@@ -534,14 +808,21 @@
   }
   $effect(() => { activeGroup = TAB_TO_GROUP[tab]; });
   $effect(() => {
-    const requestedTab = normalizeRuntimeSettingsTab(store.runtimeSettingsTab as RuntimeSettingsTab | null);
-    if (requestedTab && requestedTab !== tab) {
-      ensurePaneHydrated(requestedTab);
-      tab = requestedTab;
-      activeGroup = TAB_TO_GROUP[requestedTab];
-      restorePaneScroll(requestedTab);
-      setRuntimeSettingsTab(null);
-    }
+    const request = store.runtimeSettingsTab;
+    const requestedTab = normalizeRuntimeSettingsTab(request);
+    if (!requestedTab) return;
+    openTab(requestedTab);
+    if (request === "sync-pair") openSyncDialog("pairing");
+    setRuntimeSettingsTab(null);
+  });
+  $effect(() => {
+    const profile = currentRuntimeProfileId;
+    if (tab !== "sync" || syncDialog || !profile) return;
+    let active = true;
+    void syncdListPairedDevicesIfRunning().then((devices) => {
+      if (active) syncDevices = (devices ?? []).filter((device) => device.profileId === profile);
+    }).catch(() => {});
+    return () => { active = false; };
   });
   function openGroup(groupId: SettingsGroupId) {
     activeGroup = groupId;
@@ -807,7 +1088,10 @@
     }
   }
   function close() { setSettingsOpen(false); }
-  function onKey(e: KeyboardEvent) { if (e.key === "Escape" && !listeningKey) close(); }
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" || e.defaultPrevented || listeningKey || themeEditor || syncDialog) return;
+    close();
+  }
   $effect(() => {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -830,7 +1114,34 @@
       return () => window.removeEventListener("keydown", onKeyCapture, true);
     }
   });
-  interface StorageInfo { manga_bytes: number; total_bytes: number; free_bytes: number; path: string; }
+  interface DownloadedWorkUsage { source: string; title: string; bytes: number; chapters: number; }
+  interface StorageInfo { manga_bytes: number; total_bytes: number; free_bytes: number; path: string; largest_downloads?: DownloadedWorkUsage[]; }
+  let storageAttempted = $state(false);
+  const largestDownloads = $derived.by(() => {
+    const byTitle = new Map<string, typeof store.libraryMangaSnapshot>();
+    for (const manga of store.libraryMangaSnapshot) {
+      const title = storageNameKey(manga.title);
+      const entries = byTitle.get(title) ?? [];
+      entries.push(manga);
+      byTitle.set(title, entries);
+    }
+    return (storageInfo?.largest_downloads ?? []).map((work) => {
+      const candidates = byTitle.get(storageNameKey(work.title)) ?? [];
+      const source = storageNameKey(work.source);
+      const manga = candidates.find((entry) => [entry.source?.displayName, entry.source?.name]
+        .some((name) => name && storageNameKey(name) === source));
+      return { ...work, manga };
+    });
+  });
+
+  function storageNameKey(value: string) {
+    return value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  }
+
+  function openDownloadsFromStorage() {
+    setSettingsOpen(false);
+    setNavPage("downloads");
+  }
   let storageInfo: StorageInfo | null = $state(null);
   let storageLoading = $state(false);
   let storageError: OperationFailure | null = $state(null);
@@ -986,12 +1297,12 @@
       };
     }
 
-    const usedBytes = infos.reduce((sum, info) => sum + info.manga_bytes, 0);
+    const usedBytes = infos.reduce((sum, info) => sum + (Number(info.manga_bytes) || 0), 0);
     const capBytes = infos.reduce((sum, info) => {
-      const available = info.manga_bytes + info.free_bytes;
+      const available = (Number(info.manga_bytes) || 0) + (Number(info.free_bytes) || 0);
       return sum + (storageLimitBytes === null ? available : Math.min(storageLimitBytes, available));
     }, 0);
-    const freeBytes = infos.reduce((sum, info) => sum + info.free_bytes, 0);
+    const freeBytes = infos.reduce((sum, info) => sum + (Number(info.free_bytes) || 0), 0);
     return {
       usedBytes,
       capBytes,
@@ -1002,7 +1313,23 @@
     };
   });
 
+  // The usage bar names what each scanned folder holds: the downloads folder keeps chapters, the local source keeps books.
+  const storageSegments = $derived.by(() => {
+    const tones = ["dl", "books", "cache", "backups"];
+    return multiStorageInfos.map((info, index) => {
+      const isLocal = info.label === translate("ui_localSource");
+      const isDownloads = index === 0 && !isLocal;
+      return {
+        key: `${index}:${info.label}`,
+        label: isDownloads ? translate("settings_storage_downloadedChapters") : isLocal ? translate("settings_storage_books") : info.label,
+        bytes: Number(info.manga_bytes) || 0,
+        tone: isDownloads ? "dl" : isLocal ? "books" : tones[Math.min(index, tones.length - 1)],
+      };
+    }).filter((segment) => segment.bytes > 0);
+  });
+
   async function fetchStorage() {
+    storageAttempted = true;
     storageLoading = true; storageError = null;
     try {
       // Always pull the current paths from the server via GQL Ã¢â‚¬â€ works for local and external.
@@ -1023,7 +1350,8 @@
       }
 
       // When dl is empty the server uses the default path Ã¢â‚¬â€ scan that instead
-      const effectiveDl = dl || defaultDownloadsPath;
+      const effectiveDl = dl || defaultDownloadsPath ||
+        await invoke<string>("get_default_downloads_path", { profileId: currentRuntimeProfileId });
 
       const dirsToScan: { path: string; label: string }[] = [];
       if (effectiveDl) dirsToScan.push({ path: effectiveDl, label: dl ? translate("shell_navigation_downloads") : translate("ui_downloadsDefault") });
@@ -1038,7 +1366,7 @@
 
       const results = await Promise.allSettled(
         dirsToScan.map(d =>
-          invoke<StorageInfo>("get_storage_info", { downloadsPath: d.path })
+          invoke<StorageInfo>("get_storage_info", { downloadsPath: d.path, profileId: currentRuntimeProfileId })
             .then(info => ({ ...info, label: d.label }))
         )
       );
@@ -1046,7 +1374,11 @@
       multiStorageInfos = results
         .filter((r): r is PromiseFulfilledResult<StorageInfo & { label: string }> => r.status === "fulfilled")
         .map(r => r.value);
-      storageInfo = multiStorageInfos[0] ?? null;
+      const downloadsResult = results[0];
+      storageInfo = effectiveDl && downloadsResult?.status === "fulfilled" ? downloadsResult.value : null;
+      if (results.length && !multiStorageInfos.length) {
+        throw results[0]?.status === "rejected" ? results[0].reason : new Error("Unable to scan storage.");
+      }
     } catch (e: any) {
       storageError = operationFailure(e, "outcomes.failed");
     } finally {
@@ -1194,7 +1526,7 @@
     updateSettings({ extraScanDirs });
     fetchStorage();
   }
-  $effect(() => { if (tab === "storage" && !storageInfo && !storageLoading) fetchStorage(); });
+  $effect(() => { if (tab === "storage" && !storageAttempted) void fetchStorage(); });
   function handleClearCache() {
     clearing = true;
     caches.keys().then((names) => Promise.all(names.map((n) => caches.delete(n)))).catch(() => {})
@@ -2488,6 +2820,8 @@
   let editingId: string | number | null = $state(null);
   let editingName     = $state("");
   const sortedBooksCategories = $derived(sortBooksCategories(store.settings.booksCategories));
+  const updateComicCategories = $derived(store.categories.filter((category) => category.id !== 0));
+  let pendingComicUpdates = $state<Set<number>>(new Set());
   const comicsPreviewCategories = $derived(store.categories.filter((cat) => cat.id !== 0).slice(0, 5));
   const booksPreviewCategories = $derived(sortedBooksCategories.slice(0, 5));
   const categoryPreviewChips = $derived.by(() => {
@@ -2511,16 +2845,42 @@
       ]),
     ),
   );
+  let refreshableNovels = $state<Awaited<ReturnType<typeof loadNovelLibraryState>>["entries"] | null>(null);
+  $effect(() => {
+    if (tab !== "library") return;
+    const scope = { profileId: store.runtimeResolvedLocalProfileId, serverUrl: store.runtimeServerUrl };
+    let active = true;
+    refreshableNovels = null;
+    void loadNovelLibraryState(scope).then((result) => {
+      if (active) refreshableNovels = result.entries;
+    }).catch(() => {});
+    return () => { active = false; };
+  });
+
+  const libraryRefreshSummary = $derived.by(() => {
+    if (tab !== "library") return undefined;
+    const excludedComics = excludedMangaIdsFromCategories(store.categories);
+    const excludedBooks = getBooksUpdateExcludedBookIds(sortedBooksCategories, store.settings.booksCategoryAssignments);
+    return {
+      comicCount: new Set(store.libraryMangaSnapshot.filter((manga) => manga.inLibrary && !excludedComics.has(manga.id)).map((manga) => manga.id)).size,
+      bookCount: refreshableNovels?.filter((entry) => !excludedBooks.has(entry.id)
+        && shouldRefreshNovelEntry(entry, { onlyOngoing: store.settings.onlyUpdateOngoingNovels })).length ?? null,
+      skipped: [
+        ...updateComicCategories.filter((category) => category.includeInUpdate === "EXCLUDE").map((category) => category.name),
+        ...sortedBooksCategories.filter((category) => normalizeBooksCategoryUpdateRule(category.includeInUpdate) === "EXCLUDE").map((category) => category.name),
+      ],
+    };
+  });
   const booksUpdateExcludedCount = $derived(
     getBooksUpdateExcludedBookIds(
       store.settings.booksCategories,
       store.settings.booksCategoryAssignments,
     ).size,
   );
-  async function loadCategories() {
+  async function loadCategories(includeMembers = false) {
     catsLoading = true; catsError = null;
     try {
-      const res = await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES);
+      const res = await gql<{ categories: { nodes: Category[] } }>(includeMembers ? GET_CATEGORIES_WITH_MANGA_IDS : GET_CATEGORIES);
       const zeroCat = store.categories.filter(c => c.id === 0);
       const fresh = res.categories.nodes.filter(c => c.id !== 0);
       const merged = fresh.map(f => {
@@ -2571,6 +2931,9 @@
     editingId = null; editingName = "";
   }
   async function toggleComicFolderUpdates(category: Category) {
+    if (pendingComicUpdates.has(category.id)) return;
+    pendingComicUpdates = new Set([...pendingComicUpdates, category.id]);
+    catsError = null;
     const nextIncludeInUpdate = category.includeInUpdate === "EXCLUDE" ? "UNSET" : "EXCLUDE";
     setCategories(store.categories.map((entry) => (
       entry.id === category.id
@@ -2595,8 +2958,12 @@
           : translate("settings_categories_comicsChecked", { name: category.name }),
       });
     } catch (e: any) {
+      setCategories(store.categories.map((entry) => (
+        entry.id === category.id ? { ...entry, includeInUpdate: category.includeInUpdate } : entry
+      )));
       catsError = operationFailure(e, "outcomes.failed");
-      await loadCategories();
+    } finally {
+      pendingComicUpdates = new Set([...pendingComicUpdates].filter((id) => id !== category.id));
     }
   }
   function toggleBooksFolderUpdates(category: BooksCategory) {
@@ -2640,10 +3007,27 @@
       setCategories(store.categories.filter(c => c.id !== id));
     } catch (e: any) { catsError = operationFailure(e, "outcomes.failed"); }
   }
-  async function moveCategory(id: string | number, direction: -1 | 1) {
-    if (categoryDomain === "books") {
+  let catDrag = $state<{ domain: "comics" | "books"; id: string | number; from: number; over: number } | null>(null);
+  async function moveCategoryTo(domain: "comics" | "books", id: string | number, toIndex: number) {
+    if (domain === "books") {
+      const sortable = sortBooksCategories(store.settings.booksCategories);
+      const from = sortable.findIndex((c) => c.id === id);
+      if (from < 0 || toIndex < 0 || toIndex >= sortable.length || from === toIndex) return;
+      const reordered = [...sortable];
+      const [moved] = reordered.splice(from, 1);
+      reordered.splice(toIndex, 0, moved);
+      updateSettings({ booksCategories: reordered.map((c, i) => ({ ...c, order: i + 1 })) });
+      return;
+    }
+    const sortable = store.categories.filter((c) => c.id !== 0).sort((a, b) => a.order - b.order);
+    const from = sortable.findIndex((c) => c.id === id);
+    if (from < 0 || toIndex < 0 || toIndex >= sortable.length || from === toIndex) return;
+    await moveCategory(id, 0, toIndex, "comics");
+  }
+  async function moveCategory(id: string | number, direction: -1 | 0 | 1, absoluteIndex?: number, domain: "comics" | "books" = categoryDomain) {
+    if (domain === "books") {
       updateSettings({
-        booksCategories: moveBooksCategory(store.settings.booksCategories, String(id), direction),
+        booksCategories: moveBooksCategory(store.settings.booksCategories, String(id), direction === 0 ? 1 : direction),
       });
       return;
     }
@@ -2653,11 +3037,12 @@
       .sort((a, b) => a.order - b.order);
     const idx = sortable.findIndex(c => c.id === id);
     if (idx < 0) return;
-    const newPos = idx + 1 + direction; // 1-based server position
-    if (newPos < 1 || newPos > sortable.length) return;
+    const target = absoluteIndex ?? idx + direction;
+    const newPos = target + 1; // 1-based server position
+    if (newPos < 1 || newPos > sortable.length || target === idx) return;
     const reordered = [...sortable];
     const [moved] = reordered.splice(idx, 1);
-    reordered.splice(idx + direction, 0, moved);
+    reordered.splice(target, 0, moved);
     setCategories([...zeroCat, ...reordered.map((c, i) => ({ ...c, order: i + 1 }))]);
     try {
       const res = await gql<{ updateCategoryOrder: { categories: Category[] } }>(UPDATE_CATEGORY_ORDER, { id, position: newPos });
@@ -3086,6 +3471,34 @@
     }
   }
   let trackers:        Tracker[]    = $state([]);
+  let trackingSample = $state<{ mangaId: number; records: TrackRecord[] } | null>(null);
+  const trackingSampleId = $derived(store.libraryMangaSnapshot[0]?.id);
+  $effect(() => {
+    if (tab !== "tracking" || trackingSampleId === undefined) return;
+    const mangaId = trackingSampleId;
+    trackers;
+    let active = true;
+    void gql<{ manga: { trackRecords?: { nodes: TrackRecord[] } } | null }>(GET_MANGA_TRACK_RECORDS, { mangaId })
+      .then((data) => {
+        if (active) trackingSample = { mangaId, records: data.manga?.trackRecords?.nodes ?? [] };
+      })
+      .catch(() => { if (active) trackingSample = null; });
+    return () => { active = false; };
+  });
+
+  const trackerPreviewRows = $derived(trackers.map((tracker) => {
+    const record = trackingSample?.mangaId === trackingSampleId
+      ? trackingSample?.records.find((item) => item.trackerId === tracker.id) : undefined;
+    return {
+      id: tracker.id,
+      name: tracker.name,
+      icon: resolveServiceIconUrl(tracker, { kind: "tracker" }),
+      linked: tracker.isLoggedIn,
+      chapter: record?.lastChapterRead,
+      status: tracker.statuses?.find((status) => status.value === record?.status)?.name,
+      score: record?.displayScore,
+    };
+  }));
   let trackersLoading: boolean      = $state(false);
   let trackersLoadAttempted: boolean = $state(false);
   let trackersError: OperationFailure | null  = $state(null);
@@ -3561,8 +3974,8 @@
     return Array.from(map.values());
   });
 </script>
-<main class="settings-page n-shell epigraph-port--settings" class:settings-page--first-run={firstRunPane !== null} out:leaveView|global>
-  {#if firstRunPane === null}<AppTopbar className="n-topbar--settings">
+<main class="settings-page n-shell epigraph-port--settings" class:settings-page--first-run={firstRunPane !== null} class:settings-page--external-nav={navigationMode === "external"} out:leaveView|global>
+  {#if firstRunPane !== null}<AppTopbar className="n-topbar--settings">
     {#snippet center()}
       <form
         class="n-search n-search--settings"
@@ -3606,77 +4019,73 @@
       <WindowControlsInline />
     {/snippet}
   </AppTopbar>{/if}
-  {#if firstRunPane === null}<aside class="settings-group-rail" id="settingsGroupRail">
-    <nav class="settings-group-rail__nav" aria-label={$_("settings.nav.groupsAria")}>
-      {#each SETTINGS_GROUPS as group}
-        <button
-          class="cat-btn"
-          class:is-active={activeGroup === group.id}
-          type="button"
-          data-settings-group={group.id}
-          onclick={() => openGroup(group.id)}
-        >
-          <span class="cat-btn__icon"><group.icon size={16} weight="light" /></span>
-          <span class="cat-btn__label">{$_(group.labelKey)}</span>
-        </button>
-      {/each}
-    </nav>
-    <div class="settings-group-rail__footer">
-      <div class="settings-brand-card">
-        <div class="settings-brand-card__header">
-          <div class="settings-brand-card__badge">
-            <img src={splashMark} alt="" />
-          </div>
-          <div class="settings-brand-card__copy">
-            <p class="settings-brand-card__title">Epigraph</p>
-            <p class="settings-brand-card__subline">
-              <span class="settings-brand-card__edition">Nocturne</span>
-              <span class="settings-brand-card__dot" aria-hidden="true"></span>
-              <span class="settings-brand-card__meta">v{appVersion}</span>
-            </p>
-          </div>
-        </div>
-        <div class="settings-brand-card__actions">
-          <button class="settings-rail-action" type="button" onclick={openUpdatesPanel}>
-            <span>{$_("settings.brand.updates")}</span>
-          </button>
-          <button class="settings-rail-action settings-rail-action--icon" type="button" onclick={openProjectGithub} aria-label="GitHub" title="GitHub">
-            <GithubLogo size={13} weight="fill" />
-          </button>
-        </div>
-      </div>
-    </div>
-  </aside>{/if}
+  {#if firstRunPane === null && navigationMode === "embedded"}
+    <SettingsSidebarContent
+      groups={settingsNavGroups}
+      activeSection={tab}
+      bind:query={settingsNavQuery}
+      brandMark={splashMark}
+      themeName={themeLabel(previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme))}
+      appVersion={appVersion}
+      updateMessage={updateCheck?.update_available ? `v${updateCheck.version} available` : ""}
+      onSelect={(section) => openTab(section as Tab)}
+      onCheckUpdates={openUpdatesPanel}
+      onOpenProject={openProjectGithub}
+    />
+  {/if}
 
   <div class="settings-workbench" class:settings-workbench--first-run={firstRunPane !== null}>
-    {#if firstRunPane === null}<aside class="settings-subnav" aria-label={$_("settings.nav.sectionsAria", { group: currentGroupLabel })}>
-      <p class="settings-subnav__eyebrow">{currentGroupLabel}</p>
-      <div class="settings-subnav__list">
-        {#each currentGroup.items as t}
-          <button
-            class="settings-subnav-btn"
-            class:is-active={tab === t.id}
-            type="button"
-            data-settings-autofocus={tab === t.id ? "true" : undefined}
-            onclick={() => openTab(t.id)}
-          >
-            <span class="settings-subnav-btn__icon"><t.icon size={16} weight="light" /></span>
-            <span class="settings-subnav-btn__label">{$_(t.labelKey)}</span>
-          </button>
-        {/each}
-      </div>
-    </aside>{/if}
-
-    <section class="settings-pane-shell">
-      {#if firstRunPane === null}<header class="settings-pane-header" use:enterOnChange={tab}>
+    {#if themeEditor}
+      {@render themeEditor(true)}
+    {/if}
+    <section class="settings-pane-shell" hidden={Boolean(themeEditor)} bind:this={contentBodyEl} onscroll={rememberPaneScroll}>
+      {#if firstRunPane === null}<header class="settings-pane-header" class:settings-pane-header--appearance={tab === "appearance"} use:enterOnChange={tab}>
         <div>
-          <p class="settings-pane-header__eyebrow" id="settingsPaneGroupLabel">{currentGroupLabel}</p>
-          <h2 class="settings-pane-header__title" id="settingsPaneTitle">{currentTabMeta.label}</h2>
-          <p class="settings-pane-header__desc" id="settingsPaneDesc">{currentTabMeta.desc}</p>
+          <h1 class="settings-pane-header__title" id="settingsPaneTitle">{tab === "reader" && readerPageTitle ? readerPageTitle : currentTabMeta.label}</h1>
+          {#if tab !== "about"}<p class="settings-pane-header__desc" id="settingsPaneDesc">{tab === "reader" && readerPageDescription ? readerPageDescription : currentTabMeta.desc}</p>{/if}
         </div>
+        {#if tab === "appearance"}
+          <div class="settings-appearance-actions">
+            <button class="settings-appearance-action" type="button" onclick={() => onOpenThemeEditor?.(null)}>
+              <Plus size={14} weight="bold" aria-hidden="true" />{$_("settings_inline_newTheme")}
+            </button>
+            <input type="file" accept=".json,application/json" hidden bind:this={themeImportInput} onchange={pickThemeFile} data-testid="settings-theme-import-file" />
+            <button class="settings-appearance-action settings-appearance-action--quiet" type="button" onclick={() => themeImportInput?.click()}>
+              <FileArrowUp size={14} weight="bold" aria-hidden="true" />Import theme
+            </button>
+            <div class="settings-theme-gallery-controls" aria-label="Theme gallery controls">
+              <button class="settings-theme-gallery-arrow" type="button" aria-label="Previous themes" onclick={() => scrollThemeGallery(-1)}>
+                <CaretLeft size={15} weight="bold" aria-hidden="true" />
+              </button>
+              <button class="settings-theme-gallery-arrow" type="button" aria-label="Next themes" onclick={() => scrollThemeGallery(1)}>
+                <CaretRight size={15} weight="bold" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        {:else if tab === "reader" && readerPage !== "main"}
+          <div class="settings-appearance-actions">
+            {#if readerPage === "presets"}
+              <button type="button" class="settings-appearance-action" onclick={() => novelCustomizationPane?.startPreset()}><Plus size={14} /> Save current look</button>
+            {:else if readerPage === "replace"}
+              <button type="button" class="settings-appearance-action" onclick={() => novelCustomizationPane?.startRule()}><Plus size={14} /> Add rule</button>
+            {:else if readerPage === "code"}
+              <button type="button" class="settings-appearance-action settings-appearance-action--quiet" onclick={() => novelCustomizationPane?.chooseImportFile()}>Import file</button>
+            {/if}
+          </div>
+        {:else if tab === "keybinds"}
+          <div class="settings-appearance-actions">
+            <button class="settings-appearance-action settings-appearance-action--quiet" type="button" onclick={resetKeybinds}>
+              {$_("settings_inline_resetAll")}
+            </button>
+          </div>
+        {/if}
       </header>{/if}
 
-      <div class="settings-pane-body content-body" bind:this={contentBodyEl} onscroll={rememberPaneScroll} use:enterOnChange={tab}>
+      <div
+        class="settings-main-columns"
+        class:settings-main-columns--first-run={firstRunPane !== null}
+      >
+      <div class="settings-pane-body content-body" use:enterOnChange={tab}>
         <section
           class="settings-pane"
           class:is-active={tab === "general"}
@@ -3685,9 +4094,37 @@
           aria-hidden={tab !== "general"}
         >
           <div class="settings-grid">
-            <div class="settings-card">
+            <div class="settings-card" data-preview-anchor="startup">
               <p class="settings-card__title">{$_("settings.general.startup.title")}</p>
               <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings.general.appLanguage.label")}</p>
+                  </div>
+                  <div class="select-wrap" id="general-app-language">
+                    <button class="select-btn select-btn--wide" type="button" onclick={() => toggleSelect("general-app-language")}>
+                      <span>{appLanguageOptionLabel(store.settings.appLanguage, $_("settings.general.appLanguage.system"))}</span>
+                      <svg class="select-caret" class:open={selectOpen === "general-app-language"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "general-app-language"}
+                      <div class="select-menu select-menu--scroll">
+                        {#each APP_LANGUAGE_OPTIONS as option}
+                          <button
+                            class="select-option"
+                            class:active={(store.settings.appLanguage ?? "system") === option.code}
+                            type="button"
+                            onclick={() => {
+                              updateSettings({ appLanguage: option.code });
+                              selectOpen = null;
+                            }}
+                          >
+                            {appLanguageOptionLabel(option.code, $_("settings.general.appLanguage.system"))}
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings.general.startup.launchLibrary")}</p>
@@ -3720,36 +4157,6 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.notifyLibrary")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.notifyLibraryHint")}</p>
-                  </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.notifyLibraryUpdates}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.notifyLibraryUpdates}
-                    aria-label={$_("settings.general.startup.notifyLibrary")}
-                    onclick={() => updateSettings({ notifyLibraryUpdates: !store.settings.notifyLibraryUpdates })}
-                  ></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.notifyExtensions")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.notifyExtensionsHint")}</p>
-                  </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.notifyExtensionUpdates}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.notifyExtensionUpdates}
-                    aria-label={$_("settings.general.startup.notifyExtensions")}
-                    onclick={() => updateSettings({ notifyExtensionUpdates: !store.settings.notifyExtensionUpdates })}
-                  ></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings.general.startup.autoStartServer")}</p>
                     <p class="settings-mini-row__hint">{$_("settings.general.startup.autoStartServerHint")}</p>
                   </div>
@@ -3778,76 +4185,109 @@
                     onclick={() => updateSettings({ localServerStandbyEnabled: !store.settings.localServerStandbyEnabled })}
                   ></button>
                 </div>
+                <div class="settings-subgroup" class:is-disabled={!store.settings.localServerStandbyEnabled}>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings.general.startup.standbyAfter")}</p>
+                    </div>
+                    <div class="select-wrap" id="general-server-standby-idle">
+                      <button class="select-btn" type="button" onclick={() => toggleSelect("general-server-standby-idle")}>
+                        <span>{idleTimeoutLabel(store.settings.localServerStandbyIdleMin)}</span>
+                        <svg class="select-caret" class:open={selectOpen === "general-server-standby-idle"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                      </button>
+                      {#if selectOpen === "general-server-standby-idle"}
+                        <div class="select-menu">
+                          {#each [5, 10, 15, 30] as minutes}
+                            <button
+                              class="select-option"
+                              class:active={(store.settings.localServerStandbyIdleMin ?? 10) === minutes}
+                              type="button"
+                              onclick={() => {
+                                updateSettings({ localServerStandbyIdleMin: minutes });
+                                selectOpen = null;
+                              }}
+                            >
+                              {idleTimeoutLabel(minutes)}
+                            </button>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings.general.startup.idleTimeout")}</p>
+                      <p class="settings-mini-row__hint">{$_("settings.general.startup.idleTimeoutHint")}</p>
+                    </div>
+                    <div class="select-wrap" id="general-idle-timeout">
+                      <button class="select-btn" type="button" onclick={() => toggleSelect("general-idle-timeout")}>
+                        <span>{idleTimeoutLabel(store.settings.idleTimeoutMin)}</span>
+                        <svg class="select-caret" class:open={selectOpen === "general-idle-timeout"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                      </button>
+                      {#if selectOpen === "general-idle-timeout"}
+                        <div class="select-menu">
+                          {#each [0, 1, 2, 5, 10, 15, 30] as value}
+                            <button
+                              class="select-option"
+                              class:active={Number(store.settings.idleTimeoutMin ?? 5) === value}
+                              type="button"
+                              onclick={() => {
+                                updateSettings({ idleTimeoutMin: value });
+                                selectOpen = null;
+                              }}
+                            >
+                              {idleTimeoutLabel(value)}
+                            </button>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+              </div>
+            </div>
+
+            <div class="settings-card" data-preview-anchor="notifications">
+              <p class="settings-card__title">Notifications</p>
+              <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.standbyAfter")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.standbyAfterHint")}</p>
+                    <p class="settings-mini-row__label">{$_("settings.general.startup.notifyLibrary")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings.general.startup.notifyLibraryHint")}</p>
                   </div>
-                  <div class="select-wrap" id="general-server-standby-idle">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("general-server-standby-idle")}>
-                      <span>{idleTimeoutLabel(store.settings.localServerStandbyIdleMin)}</span>
-                      <svg class="select-caret" class:open={selectOpen === "general-server-standby-idle"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
-                    </button>
-                    {#if selectOpen === "general-server-standby-idle"}
-                      <div class="select-menu">
-                        {#each [5, 10, 15, 30] as minutes}
-                          <button
-                            class="select-option"
-                            class:active={(store.settings.localServerStandbyIdleMin ?? 10) === minutes}
-                            type="button"
-                            onclick={() => {
-                              updateSettings({ localServerStandbyIdleMin: minutes });
-                              selectOpen = null;
-                            }}
-                          >
-                            {idleTimeoutLabel(minutes)}
-                          </button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={store.settings.notifyLibraryUpdates}
+                    type="button"
+                    role="switch"
+                    aria-checked={store.settings.notifyLibraryUpdates}
+                    aria-label={$_("settings.general.startup.notifyLibrary")}
+                    onclick={() => updateSettings({ notifyLibraryUpdates: !store.settings.notifyLibraryUpdates })}
+                  ></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.idleTimeout")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.idleTimeoutHint")}</p>
+                    <p class="settings-mini-row__label">{$_("settings.general.startup.notifyExtensions")}</p>
                   </div>
-                  <div class="select-wrap" id="general-idle-timeout">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("general-idle-timeout")}>
-                      <span>{idleTimeoutLabel(store.settings.idleTimeoutMin)}</span>
-                      <svg class="select-caret" class:open={selectOpen === "general-idle-timeout"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
-                    </button>
-                    {#if selectOpen === "general-idle-timeout"}
-                      <div class="select-menu">
-                        {#each [0, 1, 2, 5, 10, 15, 30] as value}
-                          <button
-                            class="select-option"
-                            class:active={Number(store.settings.idleTimeoutMin ?? 5) === value}
-                            type="button"
-                            onclick={() => {
-                              updateSettings({ idleTimeoutMin: value });
-                              selectOpen = null;
-                            }}
-                          >
-                            {idleTimeoutLabel(value)}
-                          </button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={store.settings.notifyExtensionUpdates}
+                    type="button"
+                    role="switch"
+                    aria-checked={store.settings.notifyExtensionUpdates}
+                    aria-label={$_("settings.general.startup.notifyExtensions")}
+                    onclick={() => updateSettings({ notifyExtensionUpdates: !store.settings.notifyExtensionUpdates })}
+                  ></button>
                 </div>
+              </div>
+            </div>
+
+            <div class="settings-card" data-preview-anchor="discord">
+              <p class="settings-card__title">{$_("settings.general.startup.discord")}</p>
+              <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.redoSetup")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.redoSetupHint")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={redoFirstRun}>
-                    {$_("settings.general.startup.redoSetupAction")}
-                  </button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.discord")}</p>
+                    <p class="settings-mini-row__label">Show reading activity</p>
                     <p class="settings-mini-row__hint">{$_("settings.general.startup.discordHint")}</p>
                   </div>
                   <button
@@ -3861,89 +4301,88 @@
                   ></button>
                 </div>
                 <div class="settings-subgroup" class:is-disabled={!store.settings.discordRpc} aria-label={$_("settings.general.startup.discord")} role="group">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.discordPrivateMode")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.discordPrivateModeHint")}</p>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings.general.startup.discordPrivateMode")}</p>
+                      <p class="settings-mini-row__hint">{$_("settings.general.startup.discordPrivateModeHint")}</p>
+                    </div>
+                    <button
+                      class="settings-toggle"
+                      class:is-on={store.settings.discordRpcPrivateMode}
+                      type="button"
+                      role="switch"
+                      aria-checked={store.settings.discordRpcPrivateMode}
+                      aria-label={$_("settings.general.startup.discordPrivateMode")}
+                      disabled={!store.settings.discordRpc}
+                      onclick={() => updateSettings({ discordRpcPrivateMode: !store.settings.discordRpcPrivateMode })}
+                    ></button>
                   </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.discordRpcPrivateMode}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.discordRpcPrivateMode}
-                    aria-label={$_("settings.general.startup.discordPrivateMode")}
-                    disabled={!store.settings.discordRpc}
-                    onclick={() => updateSettings({ discordRpcPrivateMode: !store.settings.discordRpcPrivateMode })}
-                  ></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.discordShowTitle")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.discordShowTitleHint")}</p>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings.general.startup.discordShowTitle")}</p>
+                    </div>
+                    <button
+                      class="settings-toggle"
+                      class:is-on={store.settings.discordRpcShowTitle}
+                      type="button"
+                      role="switch"
+                      aria-checked={store.settings.discordRpcShowTitle}
+                      aria-label={$_("settings.general.startup.discordShowTitle")}
+                      disabled={!store.settings.discordRpc}
+                      onclick={() => updateSettings({ discordRpcShowTitle: !store.settings.discordRpcShowTitle })}
+                    ></button>
                   </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.discordRpcShowTitle}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.discordRpcShowTitle}
-                    aria-label={$_("settings.general.startup.discordShowTitle")}
-                    disabled={!store.settings.discordRpc}
-                    onclick={() => updateSettings({ discordRpcShowTitle: !store.settings.discordRpcShowTitle })}
-                  ></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.discordShowCover")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.discordShowCoverHint")}</p>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings.general.startup.discordShowCover")}</p>
+                      <p class="settings-mini-row__hint">{$_("settings.general.startup.discordShowCoverHint")}</p>
+                    </div>
+                    <button
+                      class="settings-toggle"
+                      class:is-on={store.settings.discordRpcShowCover}
+                      type="button"
+                      role="switch"
+                      aria-checked={store.settings.discordRpcShowCover}
+                      aria-label={$_("settings.general.startup.discordShowCover")}
+                      disabled={!store.settings.discordRpc}
+                      onclick={() => updateSettings({ discordRpcShowCover: !store.settings.discordRpcShowCover })}
+                    ></button>
                   </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.discordRpcShowCover}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.discordRpcShowCover}
-                    aria-label={$_("settings.general.startup.discordShowCover")}
-                    disabled={!store.settings.discordRpc}
-                    onclick={() => updateSettings({ discordRpcShowCover: !store.settings.discordRpcShowCover })}
-                  ></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.discordImproveCovers")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.discordImproveCoversHint")}</p>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings.general.startup.discordImproveCovers")}</p>
+                      <p class="settings-mini-row__hint">{$_("settings.general.startup.discordImproveCoversHint")}</p>
+                    </div>
+                    <button
+                      class="settings-toggle"
+                      class:is-on={store.settings.discordRpcImproveCovers}
+                      type="button"
+                      role="switch"
+                      aria-checked={store.settings.discordRpcImproveCovers}
+                      aria-label={$_("settings.general.startup.discordImproveCovers")}
+                      disabled={!store.settings.discordRpc}
+                      onclick={() => updateSettings({ discordRpcImproveCovers: !store.settings.discordRpcImproveCovers })}
+                    ></button>
                   </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.discordRpcImproveCovers}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.discordRpcImproveCovers}
-                    aria-label={$_("settings.general.startup.discordImproveCovers")}
-                    disabled={!store.settings.discordRpc}
-                    onclick={() => updateSettings({ discordRpcImproveCovers: !store.settings.discordRpcImproveCovers })}
-                  ></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.startup.discordShowProgress")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.startup.discordShowProgressHint")}</p>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings.general.startup.discordShowProgress")}</p>
+                    </div>
+                    <button
+                      class="settings-toggle"
+                      class:is-on={store.settings.discordRpcShowProgress}
+                      type="button"
+                      role="switch"
+                      aria-checked={store.settings.discordRpcShowProgress}
+                      aria-label={$_("settings.general.startup.discordShowProgress")}
+                      disabled={!store.settings.discordRpc}
+                      onclick={() => updateSettings({ discordRpcShowProgress: !store.settings.discordRpcShowProgress })}
+                    ></button>
                   </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.discordRpcShowProgress}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.discordRpcShowProgress}
-                    aria-label={$_("settings.general.startup.discordShowProgress")}
-                    disabled={!store.settings.discordRpc}
-                    onclick={() => updateSettings({ discordRpcShowProgress: !store.settings.discordRpcShowProgress })}
-                  ></button>
-                </div>
                 </div>
               </div>
             </div>
+
             <div class="settings-card">
               <p class="settings-card__title">{$_("settings.general.profiles.title")}</p>
               <div class="settings-card__stack">
@@ -3956,7 +4395,7 @@
                     <div class="select-wrap" id="general-profile">
                       <button class="select-btn" type="button" onclick={() => toggleSelect("general-profile")}>
                         <span>{nextLaunchProfileSummary}</span>
-                        <svg class="select-caret" class:open={selectOpen === "general-profile"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
+                        <svg class="select-caret" class:open={selectOpen === "general-profile"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === "general-profile"}
                         <div class="select-menu">
@@ -3989,35 +4428,6 @@
                           ? $_("common.confirmReset")
                           : $_("common.resetData")}
                     </button>
-                  </div>
-                </div>
-                                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.general.appLanguage.label")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.appLanguage.hint")}</p>
-                  </div>
-                  <div class="select-wrap" id="general-app-language">
-                    <button class="select-btn select-btn--wide" type="button" onclick={() => toggleSelect("general-app-language")}>
-                      <span>{appLanguageOptionLabel(store.settings.appLanguage, $_("settings.general.appLanguage.system"))}</span>
-                      <svg class="select-caret" class:open={selectOpen === "general-app-language"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
-                    </button>
-                    {#if selectOpen === "general-app-language"}
-                      <div class="select-menu select-menu--scroll">
-                        {#each APP_LANGUAGE_OPTIONS as option}
-                          <button
-                            class="select-option"
-                            class:active={(store.settings.appLanguage ?? "system") === option.code}
-                            type="button"
-                            onclick={() => {
-                              updateSettings({ appLanguage: option.code });
-                              selectOpen = null;
-                            }}
-                          >
-                            {appLanguageOptionLabel(option.code, $_("settings.general.appLanguage.system"))}
-                          </button>
-                        {/each}
-                      </div>
-                    {/if}
                   </div>
                 </div>
                 {#if normalizeCustomLocalProfiles(store.settings.customLocalProfiles).length > 0}
@@ -4089,7 +4499,21 @@
                     <p class="settings-mini-row__hint settings-error-text">{presentOperationFailure(profileCreateError, $_)}</p>
                   {/if}
                 </div>
+              </div>
+            </div>
 
+            <div class="settings-card">
+              <p class="settings-card__title">{$_("settings.general.startup.redoSetup")}</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings.general.startup.redoSetupAction")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings.general.startup.redoSetupHint")}</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={redoFirstRun}>
+                    {$_("settings.general.startup.redoSetupStart")}
+                  </button>
+                </div>
               </div>
             </div>
             <div class="settings-card settings-card--wide settings-desktop-defaults">
@@ -4153,56 +4577,168 @@
         >
           <div class="settings-grid">
             <div class="settings-card settings-card--wide">
-              <p class="settings-card__title">{$_("settings_inline_theme")}</p>
-              <div class="settings-theme-preview">
-                <div class="settings-theme-preview__glow"></div>
-                <div class="settings-theme-preview__topbar">
-                  <span class="settings-theme-preview__pill"></span>
-                  <span class="settings-theme-preview__dash"></span>
-                </div>
-                <div class="settings-theme-preview__grid">
-                  {#each Array(6) as _, index}
-                    <span class="settings-theme-preview__tile" style={`animation-delay:${index * 18}ms`}></span>
-                  {/each}
-                </div>
+              <div class="settings-theme-gallery" aria-label="Theme choices" bind:this={themeGalleryEl}>
+                {#each BUILTIN_THEMES as theme (theme.id)}
+                  {@const themeName = builtinThemeLabel(theme, $_)}
+                  <article class="settings-theme-choice" data-testid="settings-theme-card">
+                    <button
+                      class="settings-theme-select"
+                      class:is-selected={!systemThemeChoice && (store.settings.theme ?? "nocturne") === theme.id}
+                      type="button"
+                      aria-pressed={!systemThemeChoice && (store.settings.theme ?? "nocturne") === theme.id}
+                      onclick={() => selectBuiltinTheme(theme.id)}
+                    >
+                      <span class="settings-theme-art" style={`--ep-bg-canvas:${theme.swatches[0]};--ep-bg-base:${theme.swatches[1]};--ep-accent:${theme.swatches[2]};--ep-ink-1:${theme.swatches[3]}`} aria-hidden="true">
+                        <span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span>
+                      </span>
+                      <span class="settings-theme-name">{themeName}{#if !systemThemeChoice && (store.settings.theme ?? "nocturne") === theme.id}<Check class="settings-theme-check" size={12} weight="bold" aria-hidden="true" />{/if}</span>
+                      <span class="settings-theme-description">{THEME_SHORT[theme.id] ?? theme.description}</span>
+                    </button>
+                    <button class="settings-theme-preview-action" type="button" aria-label={`Preview ${themeName}`} onclick={() => previewTheme(theme.id)}>Preview</button>
+                  </article>
+                {/each}
+                <article class="settings-theme-choice" data-testid="settings-theme-card">
+                  <button
+                    class="settings-theme-select"
+                    class:is-selected={systemThemeChoice}
+                    type="button"
+                    aria-pressed={systemThemeChoice}
+                    onclick={() => { systemThemeChoice = true; previewThemeId = null; onSelectSystemTheme(); }}
+                  >
+                    <span class="settings-theme-art settings-theme-art--system" aria-hidden="true"><span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span></span>
+                    <span class="settings-theme-name">System</span>
+                    <span class="settings-theme-description">Follows Windows</span>
+                  </button>
+                  <button class="settings-theme-preview-action" type="button" aria-label="Preview System" onclick={() => previewTheme("system")}>Preview</button>
+                </article>
+                {#each store.settings.customThemes ?? [] as custom (custom.id)}
+                  <article class="settings-theme-choice" data-testid="settings-theme-card">
+                    <button
+                      class="settings-theme-select"
+                      class:is-selected={!systemThemeChoice && store.settings.theme === custom.id}
+                      type="button"
+                      aria-pressed={!systemThemeChoice && store.settings.theme === custom.id}
+                      onclick={() => selectBuiltinTheme(custom.id)}
+                    >
+                      <span class="settings-theme-art" aria-hidden="true"><span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span></span>
+                      <span class="settings-theme-name">{custom.name}</span>
+                      <span class="settings-theme-description">Saved theme</span>
+                    </button>
+                    <button class="settings-theme-preview-action" type="button" aria-label={`Preview ${custom.name}`} onclick={() => previewTheme(custom.id)}>Preview</button>
+                    <button
+                      class="settings-theme-menu-action"
+                      type="button"
+                      aria-label={`Options for ${custom.name}`}
+                      aria-haspopup="menu"
+                      aria-expanded={savedThemeMenu?.theme.id === custom.id}
+                      onclick={(event) => openSavedThemeMenu(event, custom)}
+                    ><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
+                  </article>
+                {/each}
+                <article class="settings-theme-choice settings-theme-choice--new">
+                  <button
+                    class="settings-theme-select"
+                    type="button"
+                    aria-label="Create new theme"
+                    onclick={() => onOpenThemeEditor?.(null)}
+                  >
+                    <span class="settings-theme-art settings-theme-art--new" aria-hidden="true">+</span>
+                    <span class="settings-theme-name">New theme</span>
+                    <span class="settings-theme-description">Starts from the current one</span>
+                  </button>
+                </article>
               </div>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">Color</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_themePreset")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_themePresetHint")}</p>
+                    <p class="settings-mini-row__label">Accent</p>
+                    <p class="settings-mini-row__hint">Changes only the accent of the current theme.</p>
                   </div>
-                  <div class="select-wrap" id="appearance-theme">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("appearance-theme")}>
-                      <span>{themeLabel(store.settings.theme)}</span>
-                      <svg class="select-caret" class:open={selectOpen === "appearance-theme"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
+                  <div class="settings-accent-dots" role="radiogroup" aria-label="Accent color">
+                    {#each APPEARANCE_ACCENT_HUES as hue (hue)}
+                      <button
+                        type="button"
+                        class="settings-accent-dot"
+                        class:is-selected={activeAccentHue === hue}
+                        aria-label={`Accent hue ${hue}`}
+                        aria-pressed={activeAccentHue === hue}
+                        style={`--swatch: var(--ep-accent-swatch-${hue})`}
+                        onclick={() => selectAccentHue(hue)}
+                      ></button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Window material</p>
+                    <p class="settings-mini-row__hint">Mica lets the desktop tint the sidebar.</p>
+                  </div>
+                  <div class="n-inline-segmented" role="radiogroup" aria-label="Window material">
+                    {#each [
+                      { id: "mica", label: "Mica" },
+                      { id: "acrylic", label: "Acrylic" },
+                      { id: "solid", label: "Solid" },
+                    ] as mat (mat.id)}
+                      <button
+                        class="n-inline-segment"
+                        class:is-selected={activeWindowMaterial === mat.id}
+                        type="button"
+                        onclick={() => updateSettings({ windowMaterial: mat.id as "mica" | "acrylic" | "solid" })}
+                      >{mat.label}</button>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">Text</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Interface size</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_interfaceScaleHint")}</p>
+                  </div>
+                  <div class="settings-scale-slider">
+                    <input
+                      type="range"
+                      min="85"
+                      max="115"
+                      step="5"
+                      value={interfaceSizePct}
+                      aria-label="Interface size"
+                      oninput={(event) => updateSettings({ uiZoom: Number(event.currentTarget.value) / 100 })}
+                    />
+                    <span class="settings-scale-val">{interfaceSizePct}%</span>
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Title font</p>
+                    <p class="settings-mini-row__hint">Used for work titles and authors.</p>
+                  </div>
+                  <div class="select-wrap" id="appearance-title-font">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("appearance-title-font")}>
+                      <span>{activeTitleFontLabel}</span>
+                      <svg class="select-caret" class:open={selectOpen === "appearance-title-font"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
-                    {#if selectOpen === "appearance-theme"}
+                    {#if selectOpen === "appearance-title-font"}
                       <div class="select-menu">
-                        {#each BUILTIN_THEMES as theme}
+                        {#each APPEARANCE_TITLE_FONTS as font (font.id)}
                           <button
                             class="select-option"
-                            class:active={(store.settings.theme ?? "nocturne") === theme.id}
+                            class:active={activeTitleFont === font.id}
                             type="button"
                             onclick={() => {
-                              updateSettings({ theme: theme.id });
+                              selectTitleFont(font.id);
                               selectOpen = null;
                             }}
                           >
-                            {builtinThemeLabel(theme, $_)}
-                          </button>
-                        {/each}
-                        {#each store.settings.customThemes ?? [] as custom}
-                          <button
-                            class="select-option"
-                            class:active={store.settings.theme === custom.id}
-                            type="button"
-                            onclick={() => {
-                              updateSettings({ theme: custom.id });
-                              selectOpen = null;
-                            }}
-                          >
-                            {custom.name}
+                            {font.label}
                           </button>
                         {/each}
                       </div>
@@ -4211,74 +4747,68 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_customThemeEditor")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_customThemeEditorHint")}</p>
-                  </div>
-                  <div class="settings-section-actions settings-inline-actions">
-                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" title={$_("settings_inline_createCustomTheme")} onclick={() => onOpenThemeEditor?.(null)}>
-                      {$_("settings_inline_newTheme")}
-                    </button>
-                    {#if (store.settings.customThemes ?? []).some((theme) => theme.id === store.settings.theme)}
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" title={$_("settings_inline_editCurrentTheme")} onclick={() => onOpenThemeEditor?.(store.settings.theme)}>
-                        {$_("settings_inline_editCurrent")}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_oledDarkMode")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_oledDarkModeHint")}</p>
+                    <p class="settings-mini-row__label">Sync appearance</p>
+                    <p class="settings-mini-row__hint">Use the same theme on paired devices.</p>
                   </div>
                   <button
                     role="switch"
-                    aria-checked={store.settings.theme === "amoled"}
-                    aria-label={$_("settings_inline_oledDarkMode")}
+                    aria-checked={syncAppearanceOn}
+                    aria-label="Sync appearance"
                     class="settings-toggle"
-                    class:is-on={store.settings.theme === "amoled"}
+                    class:is-on={syncAppearanceOn}
                     type="button"
-                    onclick={toggleAmoledTheme}
+                    onclick={() => updateSettings({ syncAppearance: !syncAppearanceOn })}
                   ></button>
                 </div>
               </div>
             </div>
+
             <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_windowChrome")}</p>
+              <p class="settings-card__title">Motion</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_compactSidebar")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_compactSidebarHint")}</p>
+                    <p class="settings-mini-row__label">Reduce motion</p>
+                    <p class="settings-mini-row__hint">Turn off page transitions.</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.compactSidebar} aria-label={$_("settings_inline_compactSidebar")} class="settings-toggle" class:is-on={store.settings.compactSidebar} type="button" onclick={() => updateSettings({ compactSidebar: !store.settings.compactSidebar })}></button>
+                  <button
+                    role="switch"
+                    aria-checked={!animationsOn}
+                    aria-label="Reduce motion"
+                    class="settings-toggle"
+                    class:is-on={!animationsOn}
+                    type="button"
+                    onclick={() => updateSettings({ uiAnimations: !animationsOn })}
+                  ></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_animations")}</p>
-                    <p class="settings-mini-row__hint">
-                      {$_("settings_inline_animationsHint")}
-                      {#if typeof store.settings.uiAnimations !== "boolean"}
-                        {" "}{$_("settings_inline_animationsSystem")}.
-                      {/if}
-                    </p>
+                    <p class="settings-mini-row__label">Cover glow</p>
+                    <p class="settings-mini-row__hint">Tint the page with the cover colors.</p>
                   </div>
-                  <button role="switch" aria-checked={animationsOn} aria-label={$_("settings_inline_animations")} class="settings-toggle" class:is-on={animationsOn} type="button" onclick={() => updateSettings({ uiAnimations: !animationsOn })}></button>
+                  <button
+                    role="switch"
+                    aria-checked={coverGlowOn}
+                    aria-label="Cover glow"
+                    class="settings-toggle"
+                    class:is-on={coverGlowOn}
+                    type="button"
+                    onclick={toggleCoverGlow}
+                  ></button>
                 </div>
-              </div>
-            </div>
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_uiDensity")}</p>
-              <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_interfaceScale")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_interfaceScaleHint")}</p>
+                    <p class="settings-mini-row__label">Blur behind dialogs</p>
                   </div>
-                  <div class="n-inline-segmented">
-                    <button class="n-inline-segment" class:is-selected={uiDensityMode(store.settings.uiZoom) === "compact"} type="button" onclick={() => applyUiDensity("compact")}>{$_("settings_inline_compact")}</button>
-                    <button class="n-inline-segment" class:is-selected={uiDensityMode(store.settings.uiZoom) === "default"} type="button" onclick={() => applyUiDensity("default")}>{$_("settings_inline_default")}</button>
-                    <button class="n-inline-segment" class:is-selected={uiDensityMode(store.settings.uiZoom) === "comfort"} type="button" onclick={() => applyUiDensity("comfort")}>{$_("settings_inline_comfort")}</button>
-                  </div>
+                  <button
+                    role="switch"
+                    aria-checked={blurDialogsOn}
+                    aria-label="Blur behind dialogs"
+                    class="settings-toggle"
+                    class:is-on={blurDialogsOn}
+                    type="button"
+                    onclick={toggleBlurDialogs}
+                  ></button>
                 </div>
               </div>
             </div>
@@ -4291,37 +4821,141 @@
           hidden={tab !== "reader"}
           aria-hidden={tab !== "reader"}
         >
+          {#if readerPage === "main" || readerPage === "controls"}
+          <div class="settings-subtabs" role="tablist" aria-label="Reader type">
+            <button type="button" role="tab" aria-selected={readerSubtab === "comics"} class="settings-subtab" class:is-active={readerSubtab === "comics"} onclick={() => { if (readerPage !== "controls") readerPage = "main"; readerSubtab = "comics"; }}>Comics</button>
+            <button type="button" role="tab" aria-selected={readerSubtab === "novels"} class="settings-subtab" class:is-active={readerSubtab === "novels"} onclick={() => (readerSubtab = "novels")}>Novels</button>
+            <button type="button" role="tab" aria-selected={readerSubtab === "books"} class="settings-subtab" class:is-active={readerSubtab === "books"} onclick={() => { if (readerPage !== "controls") readerPage = "main"; readerSubtab = "books"; }}>Books</button>
+          </div>
+          {/if}
+          {#if readerPage === "controls"}
+            <ReaderChromeSettings kind={readerKind} />
+          {:else if readerPage !== "main" && readerSubtab === "novels"}
+            <NovelCustomizationSettings bind:this={novelCustomizationPane} page={readerPage} />
+          {:else}
           <div class="settings-grid">
-            <h3 class="settings-reader-group">{$_("settings_reader_groupManga")}</h3>
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_layout")}</p>
+            {#if readerSubtab === "comics"}
+            <div class="settings-card" data-preview-anchor="reader-pages">
+              <p class="settings-card__title">Pages</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_pageStyle")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_pageStyleHint")}</p>
                   </div>
                   <div class="n-inline-segmented">
                     <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "single"} type="button" onclick={() => updateSettings({ pageStyle: "single" })}>{$_("settings_inline_single")}</button>
                     <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "double"} type="button" onclick={() => updateSettings({ pageStyle: "double" })}>{$_("settings_inline_double")}</button>
-                    <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "longstrip"} type="button" onclick={() => updateSettings({ pageStyle: "longstrip" })}>{$_("settings_inline_longstrip")}</button>
+                    <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "longstrip"} type="button" onclick={() => updateSettings({ pageStyle: "longstrip" })}>Strip</button>
+                    <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "fade"} type="button" onclick={() => updateSettings({ pageStyle: "fade" })}>Fade</button>
                   </div>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_readingDirection")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_readingDirectionHint")}</p>
                   </div>
                   <div class="n-inline-segmented">
-                    <button class="n-inline-segment" class:is-selected={store.settings.readingDirection === "ltr"} type="button" onclick={() => updateSettings({ readingDirection: "ltr" })} title={$_("settings_reader_leftToRight")}>{$_("settings_reader_ltrShort")}</button>
-                    <button class="n-inline-segment" class:is-selected={store.settings.readingDirection === "rtl"} type="button" onclick={() => updateSettings({ readingDirection: "rtl" })} title={$_("settings_reader_rightToLeft")}>{$_("settings_reader_rtlShort")}</button>
+                    <button class="n-inline-segment" class:is-selected={store.settings.readingDirection === "ltr"} type="button" onclick={() => updateSettings({ readingDirection: "ltr" })} title={$_("settings_reader_leftToRight")}>Left to right</button>
+                    <button class="n-inline-segment" class:is-selected={store.settings.readingDirection === "rtl"} type="button" onclick={() => updateSettings({ readingDirection: "rtl" })} title={$_("settings_reader_rightToLeft")}>Right to left</button>
                   </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Fit</p>
+                  </div>
+                  <div class="select-wrap" id="fit-mode">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("fit-mode")}>
+                      <span>{fitModeLabel(store.settings.fitMode)}</span>
+                      <svg class="select-caret" class:open={selectOpen === "fit-mode"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "fit-mode"}
+                      <div class="select-menu">
+                        {#each [["width","ui_fitWidth"],["height","ui_fitHeight"],["screen","ui_fitScreen"],["original","ui_original11"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.fitMode ?? "width") === v} onclick={() => { updateSettings({ fitMode: v as FitMode }); selectOpen = null; }}>{$_(l)}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Zoom</p>
+                  </div>
+                  <div class="select-wrap" id="reader-comic-zoom">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("reader-comic-zoom")}>
+                      <span>{Math.round((store.settings.readerZoom ?? 1) * 100)}%</span>
+                      <svg class="select-caret" class:open={selectOpen === "reader-comic-zoom"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "reader-comic-zoom"}
+                      <div class="select-menu">
+                        {#each [0.5, 0.75, 1, 1.25, 1.5, 2] as z}
+                          <button class="select-option" class:active={Math.round((store.settings.readerZoom ?? 1) * 100) === Math.round(z * 100)} onclick={() => { updateSettings({ readerZoom: z }); selectOpen = null; }}>{Math.round(z * 100)}%</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Zoom starts at</p>
+                    <p class="settings-mini-row__hint">Where a page wider than the window opens</p>
+                  </div>
+                  <div class="select-wrap" id="reader-zoom-start">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("reader-zoom-start")}>
+                      <span>{(store.settings.readerZoomStart ?? "auto") === "auto" ? "Automatic" : (store.settings.readerZoomStart ?? "auto")}</span>
+                      <svg class="select-caret" class:open={selectOpen === "reader-zoom-start"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "reader-zoom-start"}
+                      <div class="select-menu">
+                        {#each [["auto","Automatic"],["left","Left"],["center","Center"],["right","Right"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.readerZoomStart ?? "auto") === v} onclick={() => { updateSettings({ readerZoomStart: v as any }); selectOpen = null; }}>{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Zoom into wide pages</p>
+                    <p class="settings-mini-row__hint">Open a spread zoomed in on its first half</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerZoomWidePages ?? false} aria-label="Zoom into wide pages" class="settings-toggle" class:is-on={store.settings.readerZoomWidePages ?? false} type="button" onclick={() => updateSettings({ readerZoomWidePages: !(store.settings.readerZoomWidePages ?? false) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Double in wide windows</p>
+                    <p class="settings-mini-row__hint">Single switches to Double while the window is wider than tall</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerDoubleInWideWindows ?? false} aria-label="Double in wide windows" class="settings-toggle" class:is-on={store.settings.readerDoubleInWideWindows ?? false} type="button" onclick={() => updateSettings({ readerDoubleInWideWindows: !(store.settings.readerDoubleInWideWindows ?? false) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Split wide pages</p>
+                    <p class="settings-mini-row__hint">Show a two-page spread as two pages in Single</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerSplitWidePages ?? true} aria-label="Split wide pages" class="settings-toggle" class:is-on={store.settings.readerSplitWidePages ?? true} type="button" onclick={() => updateSettings({ readerSplitWidePages: !(store.settings.readerSplitWidePages ?? true) })}></button>
+                </div>
+                {#if store.settings.readerSplitWidePages ?? true}
+                  <div class="settings-subgroup">
+                    <div class="settings-row settings-mini-row">
+                      <div class="settings-mini-row__body">
+                        <p class="settings-mini-row__label">Right half first</p>
+                      </div>
+                      <button role="switch" aria-checked={store.settings.readerSplitRightFirst ?? false} aria-label="Right half first" class="settings-toggle" class:is-on={store.settings.readerSplitRightFirst ?? false} type="button" onclick={() => updateSettings({ readerSplitRightFirst: !(store.settings.readerSplitRightFirst ?? false) })}></button>
+                    </div>
+                  </div>
+                {/if}
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Remember per title</p>
+                    <p class="settings-mini-row__hint">Style, direction and fit stay with each title you change them in</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerRememberPerTitle ?? true} aria-label="Remember per title" class="settings-toggle" class:is-on={store.settings.readerRememberPerTitle ?? true} type="button" onclick={() => updateSettings({ readerRememberPerTitle: !(store.settings.readerRememberPerTitle ?? true) })}></button>
                 </div>
               </div>
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_behavior")}</p>
+              <p class="settings-card__title">Strip <span class="settings-card__meta">Long strip only</span></p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -4337,12 +4971,60 @@
                   </div>
                   <button role="switch" aria-checked={store.settings.overlayBars ?? false} aria-label={$_("settings_inline_overlayBars")} class="settings-toggle" class:is-on={store.settings.overlayBars ?? false} type="button" onclick={() => updateSettings({ overlayBars: !(store.settings.overlayBars ?? false) })}></button>
                 </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">Look</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Color filter</p>
+                  </div>
+                  <div class="n-inline-segmented">
+                    {#each [["none","Off"],["grayscale","Gray"],["invert","Invert"],["sepia","Sepia"]] as [v, l]}
+                      <button class="n-inline-segment" class:is-selected={(store.settings.readerColorFilter ?? "none") === v} type="button" onclick={() => updateSettings({ readerColorFilter: v as any })}>{l}</button>
+                    {/each}
+                  </div>
+                </div>
+                {@render readerBrightnessRow("manga")}
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings_inline_optimizeContrast")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_optimizeContrastHint")}</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.optimizeContrast} aria-label={$_("settings_inline_optimizeContrast")} class="settings-toggle" class:is-on={store.settings.optimizeContrast} type="button" onclick={() => updateSettings({ optimizeContrast: !store.settings.optimizeContrast })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Crop borders</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerCropBorders ?? false} aria-label="Crop borders" class="settings-toggle" class:is-on={store.settings.readerCropBorders ?? false} type="button" onclick={() => updateSettings({ readerCropBorders: !(store.settings.readerCropBorders ?? false) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Page number</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerShowPageNumber ?? true} aria-label="Page number" class="settings-toggle" class:is-on={store.settings.readerShowPageNumber ?? true} type="button" onclick={() => updateSettings({ readerShowPageNumber: !(store.settings.readerShowPageNumber ?? true) })}></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">Chapters &amp; While reading</p>
+              <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_autoNextChapter")}</p>
                     <p class="settings-mini-row__hint">{$_("settings_inline_autoNextChapterHint")}</p>
                   </div>
                   <button role="switch" aria-checked={store.settings.autoNextChapter ?? false} aria-label={$_("settings_inline_autoNextChapter")} class="settings-toggle" class:is-on={store.settings.autoNextChapter ?? false} type="button" onclick={() => updateSettings({ autoNextChapter: !(store.settings.autoNextChapter ?? false) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Chapter end page</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerChapterEndPage ?? true} aria-label="Chapter end page" class="settings-toggle" class:is-on={store.settings.readerChapterEndPage ?? true} type="button" onclick={() => updateSettings({ readerChapterEndPage: !(store.settings.readerChapterEndPage ?? true) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -4358,73 +5040,6 @@
                   </div>
                   <button role="switch" aria-checked={store.settings.autoBookmark ?? true} aria-label={$_("settings_inline_autoBookmark")} class="settings-toggle" class:is-on={store.settings.autoBookmark ?? true} type="button" onclick={() => updateSettings({ autoBookmark: !(store.settings.autoBookmark ?? true) })}></button>
                 </div>
-              </div>
-            </div>
-
-            <div class="settings-card settings-card--wide">
-              <p class="settings-card__title">{$_("ui_fitZoom")}</p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_defaultFitMode")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_defaultFitModeHint")}</p>
-                  </div>
-                  <div class="select-wrap" id="fit-mode">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("fit-mode")}>
-                      <span>{fitModeLabel(store.settings.fitMode)}</span>
-                      <svg class="select-caret" class:open={selectOpen === "fit-mode"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
-                    </button>
-                    {#if selectOpen === "fit-mode"}
-                      <div class="select-menu">
-                        {#each [["width","ui_fitWidth"],["height","ui_fitHeight"],["screen","ui_fitScreen"],["original","ui_original11"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.fitMode ?? "width") === v} onclick={() => { updateSettings({ fitMode: v as FitMode }); selectOpen = null; }}>{$_(l)}</button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_defaultZoom")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_defaultZoomHint")}</p>
-                  </div>
-                  <div class="settings-zoom-controls">
-                    <div class="scale-row">
-                      <input type="range" min={10} max={100} step={5}
-                        value={Math.round((store.settings.readerZoom ?? 1) * 100)}
-                        oninput={(e) => updateSettings({ readerZoom: Number(e.currentTarget.value) / 100 })}
-                        class="scale-slider" />
-                      <input
-                        type="number" min={10} max={100} step={5}
-                        class="scale-val-input"
-                        value={Math.round((store.settings.readerZoom ?? 1) * 100)}
-                        oninput={(e) => {
-                          const n = parseInt(e.currentTarget.value, 10);
-                          if (!isNaN(n) && n >= 10 && n <= 100) updateSettings({ readerZoom: n / 100 });
-                        }}
-                        onblur={(e) => {
-                          const n = parseInt(e.currentTarget.value, 10);
-                          if (isNaN(n) || n < 10) { updateSettings({ readerZoom: 0.1 }); e.currentTarget.value = "10"; }
-                          else if (n > 100) { updateSettings({ readerZoom: 1.0 }); e.currentTarget.value = "100"; }
-                        }}
-                      />
-                      <span class="scale-pct">%</span>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => updateSettings({ readerZoom: 1.0 })} disabled={(store.settings.readerZoom ?? 1) === 1} title={$_("settings_inline_resetTo100")}>100%</button>
-                    </div>
-                    <div class="settings-chip-list settings-chip-list--presets">
-                      {#each [25, 50, 75, 100] as v}
-                        <button class="settings-chip" class:is-active={Math.round((store.settings.readerZoom ?? 1) * 100) === v} type="button" onclick={() => updateSettings({ readerZoom: v / 100 })}>{v}%</button>
-                      {/each}
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_optimizeContrast")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_optimizeContrastHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.optimizeContrast} aria-label={$_("settings_inline_optimizeContrast")} class="settings-toggle" class:is-on={store.settings.optimizeContrast} type="button" onclick={() => updateSettings({ optimizeContrast: !store.settings.optimizeContrast })}></button>
-                </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_pagesToPreload")}</p>
@@ -4436,9 +5051,21 @@
                     <button class="step-btn" type="button" onclick={() => updateSettings({ preloadPages: Math.min(10, store.settings.preloadPages + 1) })} disabled={store.settings.preloadPages >= 10}>+</button>
                   </div>
                 </div>
-                {@render readerBrightnessRow("manga")}
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Keep the screen awake</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerKeepAwake ?? true} aria-label="Keep the screen awake" class="settings-toggle" class:is-on={store.settings.readerKeepAwake ?? true} type="button" onclick={() => updateSettings({ readerKeepAwake: !(store.settings.readerKeepAwake ?? true) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Open in full screen</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerOpenFullscreen ?? false} aria-label="Open in full screen" class="settings-toggle" class:is-on={store.settings.readerOpenFullscreen ?? false} type="button" onclick={() => updateSettings({ readerOpenFullscreen: !(store.settings.readerOpenFullscreen ?? false) })}></button>
+                </div>
               </div>
             </div>
+            {/if}
 
             {#snippet readerBrightnessRow(kind: ReaderKind)}
               <div class="settings-row settings-mini-row">
@@ -4467,7 +5094,7 @@
                     <div class="select-wrap prose-font-select" id={`prose-font-${kind}`}>
                       <button class="select-btn" type="button" onclick={() => toggleSelect(`prose-font-${kind}`)}>
                         <span>{PROSE_READER_FONTS.find(([value]) => value === fontFamily)?.[1] ?? fontFamily.split(",")[0].replace(/["']/g, "")}</span>
-                        <svg class="select-caret" class:open={selectOpen === `prose-font-${kind}`} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
+                        <svg class="select-caret" class:open={selectOpen === `prose-font-${kind}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === `prose-font-${kind}`}
                         <div class="select-menu">
@@ -4529,7 +5156,7 @@
                     <div class="select-wrap" id={`prose-theme-${kind}`}>
                       <button class="select-btn" type="button" onclick={() => toggleSelect(`prose-theme-${kind}`)}>
                         <span>{proseThemeLabel(proseSetting(kind, "theme") ?? "nocturne")}</span>
-                        <svg class="select-caret" class:open={selectOpen === `prose-theme-${kind}`} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
+                        <svg class="select-caret" class:open={selectOpen === `prose-theme-${kind}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                       </button>
                       {#if selectOpen === `prose-theme-${kind}`}
                         <div class="select-menu">
@@ -4586,55 +5213,270 @@
               </div>
             {/snippet}
 
-            <h3 class="settings-reader-group">{$_("settings_reader_groupNovel")}</h3>
-            {@render proseDefaultsCard("novel")}
-
-            <h3 class="settings-reader-group">{$_("settings_reader_groupBook")}</h3>
-            {@render proseDefaultsCard("book")}
-
-            <div class="settings-card settings-card--wide">
-              <p class="settings-card__title">{$_("settings_inline_pdfDefaults")}</p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_defaultPdfFitMode")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_defaultPdfFitModeHint")}</p>
+            {#if readerSubtab === "novels"}
+              {@const novelFont = proseSetting("novel", "fontFamily") || "Georgia, serif"}
+              {@const novelTheme = proseSetting("novel", "theme") ?? "nocturne"}
+              {@const novelSize = proseSetting("novel", "fontSize") ?? 18}
+              {@const novelLine = proseSetting("novel", "lineHeight") ?? 1.75}
+              <div class="settings-card settings-card--wide" data-reader-settings="novel" data-preview-anchor="reader-appearance">
+                <p class="settings-card__title">Appearance</p>
+                <div class="settings-card__stack">
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Theme</p>
+                    </div>
+                    <div class="settings-prose-swatches" role="radiogroup" aria-label={$_("settings_inline_proseReaderTheme")}>
+                      {#each NOVEL_SWATCH_THEMES as swatch (swatch.id)}
+                        {@const swTokens = BUILTIN_THEME_CONTRACTS[swatch.contractId].ep}
+                        <button
+                          type="button"
+                          class="settings-prose-swatch"
+                          class:is-selected={novelTheme === swatch.id}
+                          aria-pressed={novelTheme === swatch.id}
+                          title={swatch.label}
+                          style={`--sw-bg:${swTokens["ep-bg-canvas"]};--sw-fg:${swTokens["ep-ink-1"]};--sw-bd:${swTokens["ep-line"]};`}
+                          onclick={() => updateProseSettings("novel", { theme: swatch.id })}
+                        >Aa</button>
+                      {/each}
+                    </div>
                   </div>
-                  <div class="select-wrap" id="pdf-fit">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("pdf-fit")}>
-                      <span>{$_(PDF_FIT_LABEL_KEYS[store.settings.pdfFitMode ?? "width"] ?? "ui_width")}</span>
-                      <svg class="select-caret" class:open={selectOpen === "pdf-fit"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
-                    </button>
-                    {#if selectOpen === "pdf-fit"}
-                      <div class="select-menu">
-                        {#each [["width","ui_width"], ["page","settings_reader_pdfFitPage"], ["actual","settings_reader_pdfFitActual"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.pdfFitMode ?? "width") === v} onclick={() => { updateSettings({ pdfFitMode: v as any }); selectOpen = null; }}>{$_(l)}</button>
-                        {/each}
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Custom colors</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.novelCustomColors ?? false} aria-label="Custom colors" class="settings-toggle" class:is-on={store.settings.novelCustomColors ?? false} type="button" onclick={() => updateSettings({ novelCustomColors: !(store.settings.novelCustomColors ?? false) })}></button>
+                  </div>
+                  {#if store.settings.novelCustomColors}
+                    <div class="settings-row settings-mini-row">
+                      <div class="settings-mini-row__body">
+                        <p class="settings-mini-row__label">{$_("settings_inline_customPaletteColors")}</p>
                       </div>
-                    {/if}
+                      <div class="prose-color-pickers">
+                        <input type="color" value={proseSetting("novel", "textColor") || DEFAULT_PROSE_READER_TEXT_COLOR} onchange={(e) => updateProseSettings("novel", { theme: "nocturne", textColor: e.currentTarget.value })} class="prose-color-picker" title={$_("settings_inline_customTextColor")} />
+                        <input type="color" value={proseSetting("novel", "backgroundColor") || DEFAULT_PROSE_READER_BACKGROUND_COLOR} onchange={(e) => updateProseSettings("novel", { theme: "nocturne", backgroundColor: e.currentTarget.value })} class="prose-color-picker" title={$_("settings_inline_customPaperColor")} />
+                      </div>
+                    </div>
+                  {/if}
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Brightness</p>
+                    </div>
+                    <div class="settings-inline-slider">
+                      <input type="range" min="0.2" max="1" step="0.05" value={readerBrightness("novel")} aria-label="Brightness" class="scale-slider" oninput={(e) => updateProseSettings("novel", { brightness: Number(e.currentTarget.value) })} />
+                      <span class="settings-slider-val">{Math.round(readerBrightness("novel") * 100)}%</span>
+                    </div>
                   </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_pdfDarkMode")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_pdfDarkModeHint")}</p>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Color filter</p>
+                    </div>
+                    <div class="n-inline-segmented">
+                      {#each [["off","Off"],["gray","Gray"],["invert","Invert"],["sepia","Sepia"]] as [v, l]}
+                        <button class="n-inline-segment" class:is-selected={(store.settings.novelColorFilter ?? "off") === v} type="button" onclick={() => updateSettings({ novelColorFilter: v as any })}>{l}</button>
+                      {/each}
+                    </div>
                   </div>
-                  <button role="switch" aria-checked={store.settings.pdfDarkMode ?? false} aria-label={$_("settings_inline_pdfDarkMode")} class="settings-toggle" class:is-on={store.settings.pdfDarkMode ?? false} type="button" onclick={() => updateSettings({ pdfDarkMode: !(store.settings.pdfDarkMode ?? false) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_reader_bookZoom")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_reader_bookZoomHint")}</p>
-                  </div>
-                  <div class="step-controls">
-                    <button class="step-btn" type="button" onclick={() => stepBookReaderZoom(-0.1)} disabled={(store.settings.bookReaderZoom ?? 1) <= 0.5}>-</button>
-                    <span class="step-val">{Math.round((store.settings.bookReaderZoom ?? 1) * 100)}%</span>
-                    <button class="step-btn" type="button" onclick={() => stepBookReaderZoom(0.1)} disabled={(store.settings.bookReaderZoom ?? 1) >= 4}>+</button>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Custom tint</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.novelCustomTint ?? false} aria-label="Custom tint" class="settings-toggle" class:is-on={store.settings.novelCustomTint ?? false} type="button" onclick={() => updateSettings({ novelCustomTint: !(store.settings.novelCustomTint ?? false) })}></button>
                   </div>
                 </div>
               </div>
-            </div>
+
+              <div class="settings-card settings-card--wide">
+                <p class="settings-card__title">Type</p>
+                <div class="settings-card__stack">
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Font</p>
+                    </div>
+                    <div class="select-wrap prose-font-select" id="prose-font-novel">
+                      <button class="select-btn" type="button" onclick={() => toggleSelect("prose-font-novel")}>
+                        <span>{PROSE_READER_FONTS.find(([value]) => value === novelFont)?.[1] ?? novelFont.split(",")[0].replace(/["']/g, "")}</span>
+                        <svg class="select-caret" class:open={selectOpen === "prose-font-novel"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                      </button>
+                      {#if selectOpen === "prose-font-novel"}
+                        <div class="select-menu">
+                          {#each PROSE_READER_FONTS as [v, l] (v)}
+                            <button class="select-option" class:active={novelFont === v} onclick={() => { updateProseSettings("novel", { fontFamily: v }); selectOpen = null; }}>{l}</button>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Size</p>
+                    </div>
+                    <div class="settings-inline-slider">
+                      <input type="range" min="12" max="32" step="1" value={novelSize} aria-label={$_("settings_inline_defaultFontSize")} class="scale-slider" oninput={(e) => updateProseSettings("novel", { fontSize: Number(e.currentTarget.value) })} />
+                      <span class="settings-slider-val">{novelSize}</span>
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Line height</p>
+                    </div>
+                    <div class="settings-inline-slider">
+                      <input type="range" min="1.2" max="2.4" step="0.05" value={novelLine} aria-label={$_("settings_inline_defaultLineHeight")} class="scale-slider" oninput={(e) => updateProseSettings("novel", { lineHeight: Number(e.currentTarget.value) })} />
+                      <span class="settings-slider-val">{novelLine.toFixed(2)}</span>
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Paragraph spacing</p>
+                    </div>
+                    <div class="settings-inline-slider">
+                      <input type="range" min="0" max="2" step="0.25" value={store.settings.novelParagraphSpacing ?? 1} aria-label="Paragraph spacing" class="scale-slider" oninput={(e) => updateSettings({ novelParagraphSpacing: Number(e.currentTarget.value) })} />
+                      <span class="settings-slider-val">{store.settings.novelParagraphSpacing ?? 1} em</span>
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">First-line indent</p>
+                    </div>
+                    <div class="settings-inline-slider">
+                      <input type="range" min="0" max="2" step="0.5" value={store.settings.novelFirstLineIndent ?? 0} aria-label="First-line indent" class="scale-slider" oninput={(e) => updateSettings({ novelFirstLineIndent: Number(e.currentTarget.value) })} />
+                      <span class="settings-slider-val">{(store.settings.novelFirstLineIndent ?? 0) === 0 ? "Off" : `${store.settings.novelFirstLineIndent} em`}</span>
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Source fonts</p>
+                      <p class="settings-mini-row__hint">Use the source's own fonts when it sends them</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.novelSourceFonts ?? false} aria-label="Source fonts" class="settings-toggle" class:is-on={store.settings.novelSourceFonts ?? false} type="button" onclick={() => updateSettings({ novelSourceFonts: !(store.settings.novelSourceFonts ?? false) })}></button>
+                  </div>
+                </div>
+              </div>
+            {/if}
+
+            {#if readerSubtab === "books"}
+              <div class="settings-card settings-card--wide" data-reader-settings="book" data-preview-anchor="reader-epub">
+                <p class="settings-card__title">EPUB</p>
+                <div class="settings-card__stack">
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Flow</p>
+                    </div>
+                    <div class="n-inline-segmented">
+                      <button class="n-inline-segment" class:is-selected={(store.settings.bookReaderFlow ?? "paginated") === "paginated"} type="button" onclick={() => updateSettings({ bookReaderFlow: "paginated" })}>Page</button>
+                      <button class="n-inline-segment" class:is-selected={(store.settings.bookReaderFlow ?? "paginated") === "scrolled"} type="button" onclick={() => updateSettings({ bookReaderFlow: "scrolled" })}>Scroll</button>
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Book styles</p>
+                      <p class="settings-mini-row__hint">Keep the book's own CSS: drop caps, small caps, centered headings</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.bookStyles ?? true} aria-label="Book styles" class="settings-toggle" class:is-on={store.settings.bookStyles ?? true} type="button" onclick={() => updateSettings({ bookStyles: !(store.settings.bookStyles ?? true) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Book scripts</p>
+                      <p class="settings-mini-row__hint">Let the book run its own JavaScript, for interactive EPUBs</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.bookScripts ?? false} aria-label="Book scripts" class="settings-toggle" class:is-on={store.settings.bookScripts ?? false} type="button" onclick={() => updateSettings({ bookScripts: !(store.settings.bookScripts ?? false) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Own text settings</p>
+                      <p class="settings-mini-row__hint">Off: theme, font and spacing follow the Novels tab</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.bookOwnTextSettings ?? false} aria-label="Own text settings" class="settings-toggle" class:is-on={store.settings.bookOwnTextSettings ?? false} type="button" onclick={() => updateSettings({ bookOwnTextSettings: !(store.settings.bookOwnTextSettings ?? false) })}></button>
+                  </div>
+                </div>
+              </div>
+
+              {#if store.settings.bookOwnTextSettings}
+                {@render proseDefaultsCard("book")}
+              {/if}
+
+              <div class="settings-card settings-card--wide" data-preview-anchor="reader-pdf">
+                <p class="settings-card__title">PDF</p>
+                <div class="settings-card__stack">
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Fit</p>
+                    </div>
+                    <div class="n-inline-segmented">
+                      {#each [["width","Width"],["height","Height"],["page","Page"],["actual","Actual"]] as [v, l]}
+                        <button class="n-inline-segment" class:is-selected={(store.settings.pdfFitMode ?? "width") === v} type="button" onclick={() => updateSettings({ pdfFitMode: v as any })}>{l}</button>
+                      {/each}
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Zoom</p>
+                    </div>
+                    <div class="select-wrap" id="reader-pdf-zoom">
+                      <button class="select-btn" type="button" onclick={() => toggleSelect("reader-pdf-zoom")}>
+                        <span>{Math.round((store.settings.bookReaderZoom ?? 1) * 100)}%</span>
+                        <svg class="select-caret" class:open={selectOpen === "reader-pdf-zoom"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                      </button>
+                      {#if selectOpen === "reader-pdf-zoom"}
+                        <div class="select-menu">
+                          {#each [0.5, 0.75, 1, 1.25, 1.5, 2] as z}
+                            <button class="select-option" class:active={Math.round((store.settings.bookReaderZoom ?? 1) * 100) === Math.round(z * 100)} onclick={() => { updateSettings({ bookReaderZoom: z }); selectOpen = null; }}>{Math.round(z * 100)}%</button>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Flow</p>
+                    </div>
+                    <div class="n-inline-segmented">
+                      {#each [["page","Page"],["scroll","Scroll"],["sideways","Sideways"]] as [v, l]}
+                        <button class="n-inline-segment" class:is-selected={(store.settings.pdfFlowMode ?? "page") === v} type="button" onclick={() => updateSettings({ pdfFlowMode: v as any })}>{l}</button>
+                      {/each}
+                    </div>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Two pages</p>
+                      <p class="settings-mini-row__hint">Facing pages, like an open book</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.pdfTwoPages ?? false} aria-label="Two pages" class="settings-toggle" class:is-on={store.settings.pdfTwoPages ?? false} type="button" onclick={() => updateSettings({ pdfTwoPages: !(store.settings.pdfTwoPages ?? false) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Dark PDF</p>
+                      <p class="settings-mini-row__hint">Invert pages for night reading</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.pdfDarkMode ?? false} aria-label={$_("settings_inline_pdfDarkMode")} class="settings-toggle" class:is-on={store.settings.pdfDarkMode ?? false} type="button" onclick={() => updateSettings({ pdfDarkMode: !(store.settings.pdfDarkMode ?? false) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">Reflow</p>
+                      <p class="settings-mini-row__hint">Rewrap the text so it reads like an EPUB</p>
+                    </div>
+                    <button role="switch" aria-checked={store.settings.pdfReflow ?? false} aria-label="Reflow" class="settings-toggle" class:is-on={store.settings.pdfReflow ?? false} type="button" onclick={() => updateSettings({ pdfReflow: !(store.settings.pdfReflow ?? false) })}></button>
+                  </div>
+                </div>
+              </div>
+            {/if}
+            <section class="settings-card settings-card--wide">
+              <p class="settings-card__title">While reading</p>
+              <button class="n-btn n-btn-ghost reader-page-link" type="button" onclick={() => openReaderPage("controls")}>
+                <span>On-screen controls</span><CaretRight size={15} />
+              </button>
+            </section>
+            {#if readerSubtab === "novels"}
+              <section class="settings-card settings-card--wide">
+                <p class="settings-card__title">Customization</p>
+                {#each [["presets", "Style presets"], ["replace", "Find and replace"], ["code", "Custom CSS and JS"]] as [page, label] (page)}
+                  <button class="n-btn n-btn-ghost reader-page-link" type="button" onclick={() => openReaderPage(page as "presets" | "replace" | "code")}>
+                    <span>{label}</span><CaretRight size={15} />
+                  </button>
+                {/each}
+              </section>
+            {/if}
           </div>
+          {/if}
         </section>
         <section
           class="settings-pane"
@@ -4644,7 +5486,7 @@
           aria-hidden={tab !== "library"}
         >
           <div class="settings-grid">
-            <div class="settings-card">
+            <div class="settings-card" data-preview-anchor="library-display">
               <p class="settings-card__title">{$_("settings_inline_display")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
@@ -4658,13 +5500,22 @@
                     {/each}
                   </div>
                 </div>
-                <div class="settings-row settings-mini-row settings-mini-row--stretch settings-mini-row--density">
+                <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_density")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_densityHint")}</p>
+                  </div>
+                  <div class="n-inline-segmented">
+                    {#each [["compact","Compact"],["default","Default"],["comfort","Comfort"]] as [preset, label]}
+                      <button class="n-inline-segment" class:is-selected={(store.settings.libraryDensityPreset ?? "default") === preset} type="button" onclick={() => updateSettings({ libraryDensityPreset: preset as any })}>{label}</button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row settings-mini-row--density-inline">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings_inline_preferredItemsPerRow")}</p>
                   </div>
                   <div
-                    class="settings-density-slider"
+                    class="settings-density-slider settings-density-slider--inline"
                     class:is-disabled={store.settings.libraryViewMode === "list"}
                     style={`--settings-density-progress:${getLibraryDensitySliderProgress(store.settings.libraryPreferredGridColumns)};`}
                   >
@@ -4713,7 +5564,40 @@
             </div>
 
             <div class="settings-card">
+              <p class="settings-card__title">Metadata overlays</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Show progress</p>
+                    <p class="settings-mini-row__hint">A thin bar under covers you started</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.libraryShowProgress ?? true} aria-label="Show progress" class="settings-toggle" class:is-on={store.settings.libraryShowProgress ?? true} type="button" onclick={() => updateSettings({ libraryShowProgress: !(store.settings.libraryShowProgress ?? true) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Unread and downloaded counts</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.libraryShowCounts ?? true} aria-label="Unread and downloaded counts" class="settings-toggle" class:is-on={store.settings.libraryShowCounts ?? true} type="button" onclick={() => updateSettings({ libraryShowCounts: !(store.settings.libraryShowCounts ?? true) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Show outlines</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.libraryShowCardOutline ?? false} aria-label="Show outlines" class="settings-toggle" class:is-on={store.settings.libraryShowCardOutline ?? false} type="button" onclick={() => updateSettings({ libraryShowCardOutline: !(store.settings.libraryShowCardOutline ?? false) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Crop covers</p>
+                    <p class="settings-mini-row__hint">Fill the cover frame instead of letterboxing</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.libraryCropCovers ?? true} aria-label="Crop covers" class="settings-toggle" class:is-on={store.settings.libraryCropCovers ?? true} type="button" onclick={() => updateSettings({ libraryCropCovers: !(store.settings.libraryCropCovers ?? true) })}></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card" data-preview-anchor="library-updates">
               <p class="settings-card__title">{$_("settings_inline_libraryUpdates")}</p>
+              <p class="settings-card__intro settings-card__intro--quiet">{$_("settings_library_updatesSkipNote")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -4730,15 +5614,15 @@
                     onclick={() => updateSettings({ autoLibraryUpdatesEnabled: !store.settings.autoLibraryUpdatesEnabled })}
                   ></button>
                 </div>
+                <div class="settings-subgroup">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_updateInterval")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_updateIntervalHint")}</p>
                   </div>
                   <div class="select-wrap" id="library-update-interval">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("library-update-interval")}>
                       <span>{libraryUpdateIntervalLabel(store.settings.libraryUpdateIntervalHours)}</span>
-                      <svg class="select-caret" class:open={selectOpen === "library-update-interval"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
+                      <svg class="select-caret" class:open={selectOpen === "library-update-interval"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "library-update-interval"}
                       <div class="select-menu">
@@ -4767,7 +5651,7 @@
                   <div class="select-wrap" id="library-update-intensity">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("library-update-intensity")}>
                       <span>{libraryUpdateIntensityLabel(store.settings.libraryUpdateIntensity)}</span>
-                      <svg class="select-caret" class:open={selectOpen === "library-update-intensity"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
+                      <svg class="select-caret" class:open={selectOpen === "library-update-intensity"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "library-update-intensity"}
                       <div class="select-menu">
@@ -4791,7 +5675,6 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_onlyUpdateOngoingNovels")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_onlyUpdateOngoingNovelsHint")}</p>
                   </div>
                   <button
                     class="settings-toggle"
@@ -4806,7 +5689,6 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_downloadNewNovelChapters")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_downloadNewNovelChaptersHint")}</p>
                   </div>
                   <button
                     class="settings-toggle"
@@ -4818,41 +5700,25 @@
                     onclick={() => updateSettings({ downloadNewNovelChapters: !store.settings.downloadNewNovelChapters })}
                   ></button>
                 </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_analyzeLibrary")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_analyzeLibraryHint")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={analyzeLibraryNow}>
-                    {$_("settings_inline_analyzeLibraryAction")}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_metadataOverlays")}</p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_showProgress")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_showProgressHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.libraryShowProgress} aria-label={$_("settings_inline_showProgress")} class="settings-toggle" class:is-on={store.settings.libraryShowProgress} type="button" onclick={() => updateSettings({ libraryShowProgress: !store.settings.libraryShowProgress })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_showOutlines")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_showOutlinesHint")}</p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_askBeforeLibraryRefresh")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_askBeforeLibraryRefreshHint")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.libraryShowCardOutline} aria-label={$_("settings_inline_showOutlines")} class="settings-toggle" class:is-on={store.settings.libraryShowCardOutline} type="button" onclick={() => updateSettings({ libraryShowCardOutline: !store.settings.libraryShowCardOutline })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_cropCovers")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_cropCoversHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.libraryCropCovers} aria-label={$_("settings_inline_cropCoverImages")} class="settings-toggle" class:is-on={store.settings.libraryCropCovers} type="button" onclick={() => updateSettings({ libraryCropCovers: !store.settings.libraryCropCovers })}></button>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={askBeforeLibraryRefresh}
+                    type="button"
+                    role="switch"
+                    aria-checked={askBeforeLibraryRefresh}
+                    aria-label={$_("settings_inline_askBeforeLibraryRefresh")}
+                    onclick={() => {
+                      const profileId = store.runtimeResolvedLocalProfileId;
+                      setAskBeforeLibraryRefresh(profileId, !askBeforeLibraryRefresh);
+                      askBeforeLibraryRefresh = shouldAskBeforeLibraryRefresh(profileId);
+                    }}
+                  ></button>
                 </div>
               </div>
             </div>
@@ -4863,23 +5729,39 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_defaultBooksTypeFilter")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_defaultBooksTypeFilterHint")}</p>
                   </div>
-                  <div class="n-inline-segmented">
-                    {#each BOOKS_TYPE_OPTIONS as option}
-                      <button class="n-inline-segment" class:is-selected={store.settings.booksLibraryUi.typeFilter === option.id} type="button" onclick={() => updateSettings({ booksLibraryUi: { ...store.settings.booksLibraryUi, typeFilter: option.id as BooksLibraryTypeFilter } })}>{$_(option.label)}</button>
-                    {/each}
+                  <div class="select-wrap" id="books-type-filter">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("books-type-filter")}>
+                      <span>{$_(BOOKS_TYPE_OPTIONS.find((option) => option.id === store.settings.booksLibraryUi.typeFilter)?.label ?? BOOKS_TYPE_OPTIONS[0].label)}</span>
+                      <svg class="select-caret" class:open={selectOpen === "books-type-filter"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "books-type-filter"}
+                      <div class="select-menu">
+                        {#each BOOKS_TYPE_OPTIONS as option}
+                          <button
+                            class="select-option"
+                            class:active={store.settings.booksLibraryUi.typeFilter === option.id}
+                            type="button"
+                            onclick={() => {
+                              updateSettings({ booksLibraryUi: { ...store.settings.booksLibraryUi, typeFilter: option.id as BooksLibraryTypeFilter } });
+                              selectOpen = null;
+                            }}
+                          >
+                            {$_(option.label)}
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
                   </div>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_defaultBooksReadingStatus")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_defaultBooksReadingStatusHint")}</p>
                   </div>
                   <div class="select-wrap" id="books-status-filter">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("books-status-filter")}>
                       <span>{$_(BOOKS_FILTER_LABEL_KEYS[store.settings.booksLibraryUi.statusFilter] ?? "library_filter_allBooks")}</span>
-                      <svg class="select-caret" class:open={selectOpen === "books-status-filter"} width="10" height="6" viewBox="0 0 10 6"><path d="M0 0l5 6 5-6" fill="currentColor"/></svg>
+                      <svg class="select-caret" class:open={selectOpen === "books-status-filter"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "books-status-filter"}
                       <div class="select-menu">
@@ -4904,6 +5786,42 @@
               </div>
             </div>
 
+            <section class="settings-card" data-preview-anchor="library-refresh-scope" aria-labelledby="settings-library-comics-update">
+              <h2 class="settings-card__title" id="settings-library-comics-update">{$_("settings_library_comics_to_update")}</h2>
+              {#if catsError}
+                <p class="settings-card__intro" role="alert">{presentOperationFailure(catsError, $_)}</p>
+              {/if}
+              {#each updateComicCategories as category (category.id)}
+                {@const included = category.includeInUpdate !== "EXCLUDE"}
+                {@const count = category.mangas?.nodes.filter((manga) => manga.inLibrary).length}
+                <button class="settings-update-category" type="button" role="checkbox" aria-checked={included}
+                  aria-label={category.name} disabled={catsLoading || pendingComicUpdates.has(category.id)}
+                  onclick={() => void toggleComicFolderUpdates(category)}>
+                  <span class="settings-update-category__check" aria-hidden="true">{#if included}<Check size={13} weight="bold" />{/if}</span>
+                  <span>{category.name}</span>
+                  {#if count !== undefined}<span class="settings-cat-inline-row__count">{count === 1 ? $_("settings_library_workOne") : $_("settings_library_worksCount", { count })}</span>{/if}
+                </button>
+              {:else}
+                {#if !catsLoading && !catsError}<p class="settings-card__intro">{$_("settings_inline_noCategoriesYet")}</p>{/if}
+              {/each}
+            </section>
+
+            <section class="settings-card" aria-labelledby="settings-library-books-update">
+              <h2 class="settings-card__title" id="settings-library-books-update">{$_("settings_library_books_to_update")}</h2>
+              {#each sortedBooksCategories as category (category.id)}
+                {@const included = normalizeBooksCategoryUpdateRule(category.includeInUpdate) !== "EXCLUDE"}
+                {@const count = booksCategoryCounts[category.id] ?? 0}
+                <button class="settings-update-category" type="button" role="checkbox" aria-checked={included}
+                  aria-label={category.name} onclick={() => toggleBooksFolderUpdates(category)}>
+                  <span class="settings-update-category__check" aria-hidden="true">{#if included}<Check size={13} weight="bold" />{/if}</span>
+                  <span>{category.name}</span>
+                  <span class="settings-cat-inline-row__count">{count === 1 ? $_("settings_library_workOne") : $_("settings_library_worksCount", { count })}</span>
+                </button>
+              {:else}
+                <p class="settings-card__intro">{$_("settings_inline_noCategoriesYet")}</p>
+              {/each}
+            </section>
+
             <div class="settings-card">
               <p class="settings-card__title">{$_("settings_inline_history")}</p>
               <div class="settings-card__stack">
@@ -4923,6 +5841,21 @@
                 </div>
               </div>
             </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">{$_("settings_inline_analyzeLibrary")}</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings_library_tasteProfile")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_analyzeLibraryHint")}</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={analyzeLibraryNow}>
+                    {$_("settings_inline_analyzeLibraryAction")}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
         <section
@@ -4933,6 +5866,34 @@
           aria-hidden={tab !== "performance"}
         >
           <div class="settings-grid">
+            <div class="settings-card" data-preview-anchor="performance-mode">
+              <p class="settings-card__title">Mode</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Performance mode</p>
+                    <p class="settings-mini-row__hint">Eco lowers prefetching and animation</p>
+                  </div>
+                  <div class="n-inline-segmented">
+                    {#each [["eco","Eco"],["balanced","Balanced"],["fast","Fast"]] as [v, l]}
+                      <button class="n-inline-segment" class:is-selected={(store.settings.performanceMode ?? "balanced") === v} type="button" onclick={() => updateSettings({ performanceMode: v as any })}>{l}</button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Animations</p>
+                    <p class="settings-mini-row__hint">Following the system setting</p>
+                  </div>
+                  <div class="n-inline-segmented">
+                    {#each [["system","System"],["on","On"],["reduced","Reduced"]] as [v, l]}
+                      <button class="n-inline-segment" class:is-selected={(store.settings.animationsMode ?? "system") === v} type="button" onclick={() => updateSettings({ animationsMode: v as any, reducedMotion: v === "reduced" })}>{l}</button>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div class="settings-card">
               <p class="settings-card__title">{$_("settings_inline_rendering")}</p>
               <div class="settings-card__stack">
@@ -4946,70 +5907,69 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_renderLimit")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_renderLimitHint")}</p>
+                    <p class="settings-mini-row__hint">Pages kept decoded in memory</p>
                   </div>
-                  <div class="settings-stat-pill"><span>{renderLimitLabel(store.settings.renderLimit)}</span></div>
-                </div>
-                <div class="settings-chip-list settings-chip-list--presets">
-                  {#each [12, 24, 48, 96, 200] as v}
-                    <button class="settings-chip" class:is-active={(store.settings.renderLimit ?? 48) === v} type="button" onclick={() => updateSettings({ renderLimit: v })}>{v}</button>
-                  {/each}
+                  <div class="select-wrap" id="perf-render-limit">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("perf-render-limit")}>
+                      <span>{(store.settings.renderLimit ?? 48) === 48 ? "Auto" : `${store.settings.renderLimit}`}</span>
+                      <svg class="select-caret" class:open={selectOpen === "perf-render-limit"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "perf-render-limit"}
+                      <div class="select-menu">
+                        {#each [[48,"Auto"],[12,"12"],[24,"24"],[96,"96"],[200,"200"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.renderLimit ?? 48) === v} type="button" onclick={() => { updateSettings({ renderLimit: Number(v) }); selectOpen = null; }}>{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_animatedSplashCards")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_animatedSplashCardsHint")}</p>
                   </div>
                   <button role="switch" aria-checked={store.settings.splashCards ?? true} aria-label={$_("settings_inline_animatedSplashCards")} class="settings-toggle" class:is-on={store.settings.splashCards ?? true} type="button" onclick={() => updateSettings({ splashCards: !(store.settings.splashCards ?? true) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Compact sidebar</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.compactSidebar ?? false} aria-label="Compact sidebar" class="settings-toggle" class:is-on={store.settings.compactSidebar ?? false} type="button" onclick={() => updateSettings({ compactSidebar: !(store.settings.compactSidebar ?? false) })}></button>
                 </div>
               </div>
             </div>
 
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_diagnostics")}</p>
+            <div class="settings-card" data-testid="settings-session-cache" data-preview-anchor="session-cache">
+              <div class="settings-card__head">
+                <p class="settings-card__title">{$_("settings_inline_sessionCache")}</p>
+                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={refreshPerfMetrics}>{$_("common_refresh")}</button>
+              </div>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_refreshMetrics")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_refreshMetricsHint")}</p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_cacheEntries")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={refreshPerfMetrics}>{$_("common_refresh")}</button>
+                  <span class="perf-stat">{perfSnapshot?.cacheEntries ?? 0}</span>
                 </div>
-              </div>
-              <div class="settings-card__surface" style="margin-top:16px" data-testid="settings-session-cache">
-                <div class="settings-card__head">
-                  <p class="settings-card__title">{$_("settings_inline_sessionCache")}</p>
-                </div>
-                <div class="settings-card__stack">
+                {#if perfSnapshot && perfSnapshot.cacheEntries > 0}
                   <div class="settings-row settings-mini-row">
                     <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_cacheEntries")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_cacheEntriesHint")}</p>
+                      <p class="settings-mini-row__label">{$_("settings_inline_oldestEntry")}</p>
                     </div>
-                    <div class="settings-stat-pill">
-                      <span>{$_("settings_inline_cacheEntriesCount", { count: perfSnapshot?.cacheEntries ?? 0 })}</span>
-                    </div>
+                    <span class="perf-stat">{fmtAge(perfSnapshot.oldestEntryMs)}</span>
                   </div>
-                  {#if perfSnapshot && perfSnapshot.cacheEntries > 0}
-                    <div class="settings-row settings-mini-row">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_oldestEntry")}</p>
-                      </div>
-                      <span class="perf-stat">{fmtAge(perfSnapshot.oldestEntryMs)}</span>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings_inline_newestEntry")}</p>
                     </div>
-                    <div class="settings-row settings-mini-row">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_newestEntry")}</p>
-                      </div>
-                      <span class="perf-stat">{fmtAge(perfSnapshot.newestEntryMs)}</span>
-                    </div>
-                    <div class="settings-row settings-mini-row">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_cachedKeys")}</p>
-                        <p class="settings-mini-row__hint">{perfSnapshot.cacheKeys.join(", ")}</p>
-                      </div>
-                    </div>
-                  {/if}
+                    <span class="perf-stat">{fmtAge(perfSnapshot.newestEntryMs)}</span>
+                  </div>
+                {/if}
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Clear the cache</p>
+                    <p class="settings-mini-row__hint">Pages decode again the next time you open them</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={handleClearCache}>Clear</button>
                 </div>
               </div>
             </div>
@@ -5023,12 +5983,26 @@
           aria-hidden={tab !== "keybinds"}
         >
           <div class="settings-grid">
-            <div class="settings-card settings-card--wide">
-              <div class="settings-card__head">
-                <p class="settings-card__title">{$_("settings_inline_keybinds")}</p>
-                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={resetKeybinds}>{$_("settings_inline_resetAll")}</button>
+            <div class="settings-card settings-card--wide" data-preview-anchor="shortcuts">
+              <p class="settings-card__title">App</p>
+              <div class="settings-card__stack">
+                {#each APP_SHORTCUT_ROWS as item (item.label)}
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{item.label}</p>
+                    </div>
+                    <span class="settings-shortcut-text">
+                      {#each item.keys as part, idx (idx)}
+                        {#if idx > 0}<span class="settings-shortcut-plus">+</span>{/if}
+                        <span>{part}</span>
+                      {/each}
+                    </span>
+                  </div>
+                {/each}
               </div>
-              <p class="settings-card__intro">{$_("settings_inline_keybindsHint")}</p>
+            </div>
+            <div class="settings-card settings-card--wide">
+              <p class="settings-card__title">Reader</p>
               <div class="settings-card__stack">
                 {#each Object.keys(KEYBIND_LABELS) as key}
                   {@const k = key as keyof Keybinds}
@@ -5037,13 +6011,23 @@
                   <div class="settings-row settings-mini-row">
                     <div class="settings-mini-row__body">
                       <p class="settings-mini-row__label">{$_(KEYBIND_LABEL_KEYS[k])}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_desktopShortcut")}</p>
                     </div>
                     <div class="settings-keybind-actions">
                       <button class="n-btn n-btn--sm n-btn-ghost settings-value-pill" class:listening={isListening} type="button" onclick={() => startListen(k)}>
-                        {isListening ? $_("ui_pressKey") : store.settings.keybinds[k]}
+                        {#if isListening}
+                          {$_("ui_pressKey")}
+                        {:else}
+                          <span class="settings-shortcut-text">
+                            {#each formatKeybindParts(store.settings.keybinds[k]) as part, idx (idx)}
+                              {#if idx > 0}<span class="settings-shortcut-plus">+</span>{/if}
+                              <span>{part}</span>
+                            {/each}
+                          </span>
+                        {/if}
                       </button>
-                      <button class="n-btn n-btn--sm n-btn-ghost settings-mini-action" type="button" onclick={() => updateSettings({ keybinds: { ...store.settings.keybinds, [k]: DEFAULT_KEYBINDS[k] } })} disabled={isDefault} title={$_("settings_inline_reset")}>{$_("settings_inline_reset")}</button>
+                      {#if !isDefault}
+                        <button class="n-btn n-btn--sm n-btn-ghost settings-mini-action" type="button" onclick={() => updateSettings({ keybinds: { ...store.settings.keybinds, [k]: DEFAULT_KEYBINDS[k] } })} title={$_("settings_inline_reset")}>{$_("settings_inline_reset")}</button>
+                      {/if}
                     </div>
                   </div>
                 {/each}
@@ -5059,15 +6043,19 @@
           aria-hidden={tab !== "storage"}
         >
           {#if shouldRenderPane("storage")}
-          <div class="settings-grid" style="align-items: start;">
+          <div class="settings-grid settings-storage-grid">
 
             <!-- Ã¢â€â‚¬Ã¢â€â‚¬ Migration banner Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ -->
             <!-- Ã¢â€â‚¬Ã¢â€â‚¬ Disk Usage Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ -->
-            <div class="settings-card">
+            <div class="settings-card settings-card--wide">
               <div class="settings-card__head">
-                <p class="settings-card__title">{$_("settings.storage.usage")}</p>
-                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={fetchStorage} disabled={storageLoading}>
-                  {storageLoading ? $_("common.refreshing") : $_("common.refresh")}
+                <div class="settings-storage-headline">
+                  <span class="sr-only">{$_("settings.storage.usage")}</span>
+                  <strong>{storageUsageSummary.usedBytes > 0 ? fmtBytes(storageUsageSummary.usedBytes) : "0 B"}</strong>
+                  <span>{storageUsageSummary.freeLabel ? `used · ${storageUsageSummary.freeLabel}` : (storageUsageSummary.usageLabel === "No storage path configured." ? $_("settings.storage.noPath") : storageUsageSummary.usageLabel)}</span>
+                </div>
+                <button class="n-btn n-btn--sm n-btn-ghost settings-storage-quiet-link" type="button" onclick={openStorageLimit}>
+                  {advStorageOpen && storageAdvancedSource === "limit" ? $_("common.close") : store.settings.storageLimitGb === null ? $_("settings.storage.setLimit") : $_("settings.storage.editLimit")}
                 </button>
               </div>
               {#if storageError}
@@ -5079,28 +6067,21 @@
                   <NocturneState layout="compact" tone="info" icon="info" eyebrow={$_("settings.nav.storage")} title={$_("settings.storage.unavailable")} body={$_("settings.storage.externalUnavailableBody")} />
                 </div>
               {:else}
-                <div class="settings-storage-meter">
-                  <div class="settings-storage-meter__text">
-                    <span class="settings-mini-row__label">{$_("settings.storage.usageLabel")}</span>
-                    <span class="settings-mini-row__hint">{$_("settings.storage.usageHint")}</span>
+                {#if storageUsageSummary.capBytes > 0}
+                  <div class="settings-storage-seg" role="meter" aria-label="Scanned storage"
+                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(storageUsageSummary.pct)}>
+                    {#each storageSegments as segment (segment.key)}
+                      <i class="seg-{segment.tone}" style:flex={segment.bytes}></i>
+                    {/each}
+                    <i class="seg-free" style:flex={Math.max(0, storageUsageSummary.capBytes - storageUsageSummary.usedBytes)}></i>
                   </div>
-                  <span
-                    class="settings-storage-meter__value"
-                    class:is-empty={storageUsageSummary.usageLabel === "No storage path configured."}
-                  >
-                    {storageUsageSummary.usageLabel === "No storage path configured." ? $_("settings.storage.noPath") : storageUsageSummary.usageLabel}
-                  </span>
-                </div>
-                <div class="storage-bar">
-                  <div class="storage-bar-fill" class:critical={storageUsageSummary.pct > 90} class:warn={storageUsageSummary.pct > 75 && storageUsageSummary.pct <= 90} style="width:{storageUsageSummary.pct}%"></div>
-                </div>
-                <p class="settings-card__intro" style="margin-top:16px">
-                  {store.settings.storageLimitGb === null
-                    ? $_("settings.storage.noLimit")
-                    : $_("settings.storage.warnAt", { gb: store.settings.storageLimitGb })}
-                </p>
-                
-              {#if advStorageOpen && storageAdvancedSource === "limit"}
+                  <div class="settings-storage-legend">
+                    {#each storageSegments as segment (segment.key)}
+                      <span><i class="dot dot--{segment.tone}"></i>{segment.label}<b>{fmtBytes(segment.bytes)}</b></span>
+                    {/each}
+                  </div>
+                {/if}
+                {#if advStorageOpen && storageAdvancedSource === "limit"}
                 <div class="settings-card__surface" style="margin-top:16px">
                   <div class="settings-card__head">
                     <p class="settings-card__title">{$_("settings.storage.usageGuardrails")}</p>
@@ -5163,45 +6144,46 @@
                     </div>
                   </div>
                 </div>
-              {/if}
-                <div class="settings-card__footer settings-card__footer--actions settings-storage-footer">
-                  {#if storageUsageSummary.freeLabel}
-                    <span class="settings-card__footer-status">{storageUsageSummary.freeLabel}</span>
-                  {/if}
-                  <div class="settings-storage-action-group">
-                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openStorageLimit}>
-                      {advStorageOpen && storageAdvancedSource === "limit" ? $_("common.close") : store.settings.storageLimitGb === null ? $_("settings.storage.setLimit") : $_("settings.storage.editLimit")}
-                    </button>
-                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={handleClearCache} disabled={clearing}>
-                      {cleared ? $_("settings.storage.cleared") : clearing ? $_("settings.storage.clearing") : $_("settings.storage.cleanCache")}
-                    </button>
-                  </div>
-                </div>
+                {/if}
               {/if}
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">{$_("settings.storage.paths")}</p>
+              <div class="settings-card__head settings-storage-group-head">
+                <p class="settings-card__title">{$_("settings.storage.locations")}</p>
+                <button class="n-btn n-btn--sm n-btn-ghost settings-storage-quiet-link" type="button" onclick={openStoragePaths}>
+                  {advStorageOpen && storageAdvancedSource === "paths" ? $_("common.close") : $_("settings.storage.editPaths")}
+                </button>
+              </div>
               {#if isExternalServer}
                 <p class="settings-card__intro">{$_("settings.storage.externalPathsHint")}</p>
               {/if}
               <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.storage.downloadsPath")}</p>
-                    <p class="settings-mini-row__hint" style={(confirmedDownloadsPath || defaultDownloadsPath) ? "font-family:var(--font-mono)" : ""}>{confirmedDownloadsPath || defaultDownloadsPath || $_("settings.storage.notConfigured")}</p>
+                {#each [
+                  { kind: "downloads" as const, label: $_("shell.navigation.downloads"), path: confirmedDownloadsPath || defaultDownloadsPath, empty: $_("settings.storage.notConfigured") },
+                  { kind: "local" as const, label: $_("settings.storage.books"), path: confirmedLocalSourcePath, empty: $_("common.optional") },
+                ] as location (location.kind)}
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{location.label}</p>
+                      <p class="settings-mini-row__hint" class:settings-storage-path={!!location.path}>{location.path || location.empty}</p>
+                    </div>
+                    <div class="settings-storage-location-actions">
+                      {#if location.path && !isExternalServer}
+                        <button class="settings-storage-folder" type="button" title={$_("settings.storage.openFolder")} aria-label={$_("settings.storage.openFolder")} onclick={() => void openUrl(location.path).catch(() => {})}>
+                          <FolderSimple size={15} />
+                        </button>
+                      {/if}
+                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => isExternalServer ? openStoragePaths() : browseSettingsPath(location.kind)}>{$_("settings.storage.change")}</button>
+                    </div>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => browseSettingsPath("downloads")} disabled={isExternalServer}>{$_("common.browse")}</button>
-                </div>
-
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings.storage.localSourcePath")}</p>
-                    <p class="settings-mini-row__hint" style={confirmedLocalSourcePath ? "font-family:var(--font-mono)" : ""}>{confirmedLocalSourcePath || $_("common.optional")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => browseSettingsPath("local")} disabled={isExternalServer}>{$_("common.browse")}</button>
-                </div>
+                {/each}
               </div>
+              {#if pathsError}
+                <p class="settings-mini-row__hint settings-storage-path-status" style="color:var(--ep-danger)">{presentOperationFailure(pathsError, $_)}</p>
+              {:else if pathsSaved}
+                <p class="settings-mini-row__hint settings-storage-path-status" style="color:var(--ep-accent)">{$_("settings.storage.pathsSaved")}</p>
+              {/if}
               
               {#if advStorageOpen && storageAdvancedSource === "paths"}
                 <div class="settings-card__surface" style="margin-top:16px">
@@ -5300,40 +6282,229 @@
                   </div>
                 {/if}
               {/if}
-<div class="settings-card__footer settings-card__footer--actions" style="margin-top:16px">
-                <span class="settings-card__footer-status">
-                {#if pathsError}
-                  <span class="settings-mini-row__hint" style="color:var(--color-error)">{presentOperationFailure(pathsError, $_)}</span>
-                {:else if pathsSaved}
-                  <span class="settings-mini-row__hint" style="color:var(--accent-fg)">{$_("settings.storage.pathsSaved")}</span>
-                {:else}
-                  <span class="settings-mini-row__hint">{$_("settings.storage.verifyFolders")}</span>
-                {/if}
-                </span>
-                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openStoragePaths}>
-                  {advStorageOpen && storageAdvancedSource === "paths" ? $_("common.close") : $_("settings.storage.editPaths")}
-                </button>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">Downloads</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Save chapters as CBZ</p>
+                    <p class="settings-mini-row__hint">One file per chapter instead of a folder.</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.saveChaptersAsCbz ?? true} aria-label="Save chapters as CBZ" class="settings-toggle" class:is-on={store.settings.saveChaptersAsCbz ?? true} type="button" onclick={() => updateSettings({ saveChaptersAsCbz: !(store.settings.saveChaptersAsCbz ?? true) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Downloads at once</p>
+                  </div>
+                  <div class="select-wrap" id="storage-dl-concurrent">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("storage-dl-concurrent")}>
+                      <span>{store.settings.downloadsConcurrent ?? 3}</span>
+                      <svg class="select-caret" class:open={selectOpen === "storage-dl-concurrent"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "storage-dl-concurrent"}
+                      <div class="select-menu">
+                        {#each [1, 2, 3, 5] as n}
+                          <button class="select-option" class:active={(store.settings.downloadsConcurrent ?? 3) === n} type="button" onclick={() => { updateSettings({ downloadsConcurrent: n }); selectOpen = null; }}>{n}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Download new chapters</p>
+                    <p class="settings-mini-row__hint">For works on the Reading shelf.</p>
+                  </div>
+                  <div class="select-wrap" id="storage-dl-new">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("storage-dl-new")}>
+                      <span>{(store.settings.downloadNewChapters ?? "never") === "always" ? "Always" : (store.settings.downloadNewChapters ?? "never") === "wifi" ? "On Wi-Fi" : "Never"}</span>
+                      <svg class="select-caret" class:open={selectOpen === "storage-dl-new"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "storage-dl-new"}
+                      <div class="select-menu">
+                        {#each [["never","Never"],["wifi","On Wi-Fi"],["always","Always"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.downloadNewChapters ?? "never") === v} type="button" onclick={() => { updateSettings({ downloadNewChapters: v as any }); selectOpen = null; }}>{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Download while reading</p>
+                    <p class="settings-mini-row__hint">For works in your library, once the next chapter is downloaded.</p>
+                  </div>
+                  <div class="select-wrap" id="storage-dl-reading">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("storage-dl-reading")}>
+                      <span>{(store.settings.downloadWhileReading ?? "2") === "off" ? "Off" : `Next ${store.settings.downloadWhileReading ?? "2"} chapters`}</span>
+                      <svg class="select-caret" class:open={selectOpen === "storage-dl-reading"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "storage-dl-reading"}
+                      <div class="select-menu">
+                        {#each [["off","Off"],["2","Next 2 chapters"],["3","Next 3 chapters"],["5","Next 5 chapters"],["10","Next 10 chapters"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.downloadWhileReading ?? "2") === v} type="button" onclick={() => { updateSettings({ downloadWhileReading: v as any }); selectOpen = null; }}>{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
               </div>
             </div>
 
-                        <div class="settings-card settings-card--wide">
-              <p class="settings-card__title">{$_("settings.storage.backups")}</p>
-              <p class="settings-card__intro">
-                {$_("settings.storage.backupsIntro")}
-              </p>
-              <div class="settings-card__footer settings-card__footer--actions" style="margin-top:16px; justify-content: flex-end;">
-                <div class="settings-storage-action-group">
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openStorageBackupPanel}>
-                    {$_("settings.storage.createBackup")}
-                  </button>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openStorageRestore}>
-                    {$_("settings.storage.restoreBackup")}
+            <div class="settings-card">
+              <p class="settings-card__title">Cleanup</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Delete chapters after reading</p>
+                    <p class="settings-mini-row__hint">Keeps the last two read chapters.</p>
+                  </div>
+                  <div class="select-wrap" id="storage-delete-after">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("storage-delete-after")}>
+                      <span>{(store.settings.deleteChaptersAfterReading ?? "7d") === "never" ? "Never" : (store.settings.deleteChaptersAfterReading ?? "7d") === "immediately" ? "Immediately" : (store.settings.deleteChaptersAfterReading ?? "7d") === "30d" ? "After 30 days" : "After 7 days"}</span>
+                      <svg class="select-caret" class:open={selectOpen === "storage-delete-after"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "storage-delete-after"}
+                      <div class="select-menu">
+                        {#each [["never","Never"],["immediately","Immediately"],["7d","After 7 days"],["30d","After 30 days"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.deleteChaptersAfterReading ?? "7d") === v} type="button" onclick={() => { updateSettings({ deleteChaptersAfterReading: v as any }); selectOpen = null; }}>{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Also when marked read</p>
+                    <p class="settings-mini-row__hint">Chapters you mark read without opening them.</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.deleteChaptersWhenMarkedRead ?? false} aria-label="Also when marked read" class="settings-toggle" class:is-on={store.settings.deleteChaptersWhenMarkedRead ?? false} type="button" onclick={() => updateSettings({ deleteChaptersWhenMarkedRead: !(store.settings.deleteChaptersWhenMarkedRead ?? false) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Keep bookmarked chapters</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.keepBookmarkedChapters ?? true} aria-label="Keep bookmarked chapters" class="settings-toggle" class:is-on={store.settings.keepBookmarkedChapters ?? true} type="button" onclick={() => updateSettings({ keepBookmarkedChapters: !(store.settings.keepBookmarkedChapters ?? true) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Image cache</p>
+                    <p class="settings-mini-row__hint">Covers and pages</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={handleClearCache} disabled={clearing}>
+                    {cleared ? $_("settings.storage.cleared") : clearing ? $_("settings.storage.clearing") : $_("settings.storage.clear")}
                   </button>
                 </div>
               </div>
-            </div></div>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">{$_("settings.storage.backups")}</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Automatic backup</p>
+                    <p class="settings-mini-row__hint">{$_("settings.storage.backupsIntro")}</p>
+                  </div>
+                  <div class="select-wrap" id="storage-auto-backup">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("storage-auto-backup")}>
+                      <span>{(store.settings.autoBackupSchedule ?? "daily") === "off" ? "Off" : (store.settings.autoBackupSchedule ?? "daily") === "weekly" ? "Weekly" : "Daily"}</span>
+                      <svg class="select-caret" class:open={selectOpen === "storage-auto-backup"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "storage-auto-backup"}
+                      <div class="select-menu">
+                        {#each [["off","Off"],["daily","Daily"],["weekly","Weekly"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.autoBackupSchedule ?? "daily") === v} type="button" onclick={() => { updateSettings({ autoBackupSchedule: v as any }); selectOpen = null; }}>{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Restore</p>
+                    <p class="settings-mini-row__hint">Library, progress, shelves and tracking.</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openStorageRestore}>
+                    {$_("settings.storage.chooseFile")}
+                  </button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Back up now</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost settings-link-accent" type="button" onclick={openStorageBackupPanel}>
+                    {$_("settings.storage.backUp")}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <section class="settings-card settings-card--wide" aria-labelledby="largest-downloads">
+              <div class="settings-card__head">
+                <h2 class="settings-card__title" id="largest-downloads">Taking the most room <span class="settings-card__meta">Downloaded chapters</span></h2>
+                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openDownloadsFromStorage}>Manage downloads</button>
+              </div>
+              <div class="settings-card__stack">
+                {#each largestDownloads as work (`${work.source}/${work.title}`)}
+                  {@const chapterCount = work.manga?.chapterCount ?? work.manga?.chapters?.totalCount}
+                  <div class="settings-row settings-mini-row">
+                    {#if work.manga}
+                      <Cover src={resolveMangaCoverUrl(work.manga.thumbnailUrl, { context: "library" })} alt="" size="sm" className="settings-storage-cover" />
+                    {/if}
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{work.manga?.title ?? work.title}</p>
+                      <p class="settings-mini-row__hint">
+                        {work.chapters} downloaded
+                        {#if chapterCount != null && work.manga?.unreadCount != null}
+                          {' \u00b7 '}{Math.max(0, chapterCount - work.manga.unreadCount)} read in series
+                        {/if}
+                      </p>
+                    </div>
+                    <strong class="settings-storage-work-size" style:--work-share={`${(work.bytes / Math.max(1, largestDownloads[0]?.bytes ?? 1)) * 100}%`}>{fmtBytes(work.bytes)}</strong>
+                  </div>
+                {:else}
+                  <p class="settings-card__intro">{storageLoading ? "Scanning downloads..." : storageInfo ? "No downloaded chapters found." : "Download sizes are unavailable for this server."}</p>
+                {/each}
+              </div>
+            </section>
+
+          </div>
           {/if}
         </section>
+        {#snippet catRow(domain: "comics" | "books", id: string | number, name: string, index: number, count: number | null, isDefault: boolean, skipped: boolean)}
+          <div
+            class="settings-row settings-mini-row settings-cat-inline-row"
+            class:is-drop-before={catDrag?.domain === domain && catDrag.over === index && catDrag.from > index}
+            class:is-drop-after={catDrag?.domain === domain && catDrag.over === index && catDrag.from < index}
+            class:is-dragging={catDrag?.domain === domain && catDrag.from === index}
+            role="listitem"
+            draggable="true"
+            ondragstart={(event) => { catDrag = { domain, id, from: index, over: index }; event.dataTransfer?.setData("text/plain", String(id)); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}
+            ondragover={(event) => { if (catDrag?.domain !== domain) return; event.preventDefault(); catDrag.over = index; }}
+            ondrop={(event) => { event.preventDefault(); const drag = catDrag; catDrag = null; if (drag && drag.domain === domain) void moveCategoryTo(domain, drag.id, index); }}
+            ondragend={() => (catDrag = null)}
+          >
+            <button
+              class="settings-cat-handle"
+              type="button"
+              aria-label={`Move ${name}. Use the up and down arrows.`}
+              onkeydown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); void moveCategoryTo(domain, id, index + (event.key === "ArrowUp" ? -1 : 1)); } }}
+            ><DotsSixVertical size={15} weight="bold" aria-hidden="true" /></button>
+            <div class="settings-cat-inline-row__lead">
+              <span class="settings-cat-inline-row__name">{name}</span>
+              {#if count !== null}<span class="settings-cat-inline-row__count">{count}</span>{/if}
+              {#if isDefault}<span class="settings-cat-inline-row__meta is-accent">Default</span>{/if}
+              {#if skipped}<span class="settings-cat-inline-row__meta">Skipped by updates</span>{/if}
+            </div>
+            <div class="settings-cat-inline-row__acts">
+              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => { openCategoryManager(domain); startEdit(id, name); }}>Rename</button>
+              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" aria-label={`More for ${name}`} onclick={() => openCategoryManager(domain)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
+            </div>
+          </div>
+        {/snippet}
         <section
           class="settings-pane"
           class:is-active={tab === "categories"}
@@ -5342,30 +6513,34 @@
           aria-hidden={tab !== "categories"}
         >
           <div class="settings-grid">
-            <div class="settings-card settings-card--wide">
-              <p class="settings-card__title">{$_("settings_inline_categories")}</p>
-              <div class="settings-chip-list">
-                {#each categoryPreviewChips as category}
-                  <span class="settings-chip">{category}</span>
-                {/each}
-                {#if categoryPreviewChips.length === 0}
-                  <span class="settings-chip settings-chip--empty">{$_("settings_inline_noCategoriesYet")}</span>
-                {/if}
+            <div class="settings-card settings-card--wide" data-preview-anchor="categories">
+              <div class="settings-card__head">
+                <p class="settings-card__title">{$_("settings_inline_comicsCategories")} <span class="settings-card__meta">{store.categories.filter((c) => c.id !== 0).length}</span></p>
               </div>
               <div class="settings-card__stack">
+                {#each store.categories.filter((c) => c.id !== 0).sort((a, b) => a.order - b.order) as cat, i (cat.id)}
+                  {@render catRow("comics", cat.id, cat.name, i, cat.mangas?.totalCount ?? cat.mangas?.nodes?.length ?? 0, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, cat.includeInUpdate === "EXCLUDE")}
+                {/each}
                 <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_comicsCategories")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_comicsCategoriesHint")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => openCategoryManager("comics")}>{$_("settings_inline_manage")}</button>
+                  <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("comics")}>
+                    <Plus size={13} aria-hidden="true" /> New category name…
+                  </button>
                 </div>
+              </div>
+            </div>
+
+            <div class="settings-card settings-card--wide">
+              <div class="settings-card__head">
+                <p class="settings-card__title">{$_("settings_inline_booksCategories")} <span class="settings-card__meta">{(store.settings.booksCategories ?? []).length}</span></p>
+              </div>
+              <div class="settings-card__stack">
+                {#each sortedBooksCategories as bcat, i (bcat.id)}
+                  {@render catRow("books", bcat.id, bcat.name, i, null, false, Boolean(bcat.excludeFromUpdates))}
+                {/each}
                 <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_booksCategories")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_booksCategoriesHint")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => openCategoryManager("books")}>{$_("settings_inline_manage")}</button>
+                  <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("books")}>
+                    <Plus size={13} aria-hidden="true" /> New category name…
+                  </button>
                 </div>
               </div>
               {#if categoriesDetailsPane}
@@ -5506,8 +6681,8 @@
         >
           {#if shouldRenderPane("tracking")}
           <div class="settings-grid">
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_connectedServices")}</p>
+            <div class="settings-card" data-preview-anchor="trackers">
+              <p class="settings-card__title">{$_("settings_inline_connectedServices")} <span class="settings-card__meta">{connectedTrackerCount} of {trackers.length + 1}</span></p>
               {#if trackersError}
                 <div class="settings-state">
                   <NocturneState
@@ -5542,7 +6717,7 @@
                       </div>
                       <div class="tracker-action">
                         {#if tracker.isLoggedIn}
-                          <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={() => logoutTracker(tracker.id)} disabled={loggingOut === tracker.id}>
+                          <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => logoutTracker(tracker.id)} disabled={loggingOut === tracker.id}>
                             {loggingOut === tracker.id ? $_("settings_inline_disconnecting") : $_("settings_inline_disconnect")}
                           </button>
                         {:else}
@@ -5688,7 +6863,122 @@
                 {/if}
               {/if}
             </div>
+
+            <div class="settings-card settings-card--wide" data-preview-anchor="tracking-sync">
+              <p class="settings-card__title">Sync behavior</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Update progress automatically</p>
+                    <p class="settings-mini-row__hint">Send the chapter you finish to every linked tracker</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.trackAutoUpdate ?? true} aria-label="Update progress automatically" class="settings-toggle" class:is-on={store.settings.trackAutoUpdate ?? true} type="button" onclick={() => updateSettings({ trackAutoUpdate: !(store.settings.trackAutoUpdate ?? true) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Private by default</p>
+                    <p class="settings-mini-row__hint">New entries are hidden on your public profile</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.trackPrivateByDefault ?? false} aria-label="Private by default" class="settings-toggle" class:is-on={store.settings.trackPrivateByDefault ?? false} type="button" onclick={() => updateSettings({ trackPrivateByDefault: !(store.settings.trackPrivateByDefault ?? false) })}></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Prefer OAuth login</p>
+                    <p class="settings-mini-row__hint">Sign in through the tracker's page instead of a password</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.trackPreferOauth ?? true} aria-label="Prefer OAuth login" class="settings-toggle" class:is-on={store.settings.trackPreferOauth ?? true} type="button" onclick={() => updateSettings({ trackPreferOauth: !(store.settings.trackPreferOauth ?? true) })}></button>
+                </div>
+              </div>
+            </div>
           </div>
+          {/if}
+        </section>
+        <section
+          class="settings-pane"
+          class:is-active={tab === "sync"}
+          data-settings-pane="sync"
+          hidden={tab !== "sync"}
+          aria-hidden={tab !== "sync"}
+        >
+          {#if shouldRenderPane("sync")}
+            <div class="settings-sync-page">
+              <div class="settings-card" data-preview-anchor="devices">
+                <p class="settings-card__title">Devices</p>
+                <div class="settings-card__stack settings-sync-devices">
+                  <div class="settings-sync-dev">
+                    <Desktop size={18} aria-hidden="true" />
+                    <div class="settings-sync-dev__body">
+                      <p class="settings-sync-dev__name">This desktop</p>
+                      <p class="settings-sync-dev__meta">{IS_WINDOWS ? "Windows 11" : "Desktop"}</p>
+                    </div>
+                  </div>
+                  {#each syncDevices as device (device.deviceId)}
+                    <div class="settings-sync-dev" class:is-inactive={device.inactive}>
+                      {#if device.platform === "android"}<DeviceMobile size={18} aria-hidden="true" />{:else}<Desktop size={18} aria-hidden="true" />{/if}
+                      <div class="settings-sync-dev__body">
+                        <p class="settings-sync-dev__name">{device.deviceName}</p>
+                        <p class="settings-sync-dev__meta">{device.platform === "android" ? "Android" : device.platform === "desktop" ? "Desktop" : device.platform}</p>
+                      </div>
+                      <div class="settings-sync-dev__acts">
+                        <span class="settings-sync-dev__st">
+                          <span class="settings-sync-dot" data-tone={device.inactive ? "bad" : device.lastSeenAtMs && Date.now() - device.lastSeenAtMs > 86_400_000 ? "warn" : "ok"}></span>
+                          {device.inactive ? $_("syncd_modal_pairedDeviceInactive") : device.lastSeenAtMs ? `Last seen ${fmtAge(device.lastSeenAtMs)}` : "Paired"}
+                        </span>
+                        <button class="settings-sync-dev__link" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget)}>Details</button>
+                      </div>
+                    </div>
+                  {/each}
+                  <button class="settings-sync-dev settings-sync-dev--add" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>
+                    <Plus size={16} aria-hidden="true" />
+                    <span>Pair a device</span>
+                  </button>
+                </div>
+              </div>
+              <div class="settings-card">
+                <p class="settings-card__title">What syncs</p>
+                <div class="settings-card__stack">
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Library and reading progress</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeLibrary ?? true} aria-label="Library and reading progress" class="settings-toggle" class:is-on={store.settings.syncScopeLibrary ?? true} type="button" onclick={() => updateSettings({ syncScopeLibrary: !(store.settings.syncScopeLibrary ?? true) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Categories</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeCategories ?? true} aria-label="Categories" class="settings-toggle" class:is-on={store.settings.syncScopeCategories ?? true} type="button" onclick={() => updateSettings({ syncScopeCategories: !(store.settings.syncScopeCategories ?? true) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Trackers</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeTrackers ?? true} aria-label="Trackers" class="settings-toggle" class:is-on={store.settings.syncScopeTrackers ?? true} type="button" onclick={() => updateSettings({ syncScopeTrackers: !(store.settings.syncScopeTrackers ?? true) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Extensions and repositories</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeExtensions ?? true} aria-label="Extensions and repositories" class="settings-toggle" class:is-on={store.settings.syncScopeExtensions ?? true} type="button" onclick={() => updateSettings({ syncScopeExtensions: !(store.settings.syncScopeExtensions ?? true) })}></button>
+                  </div>
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Settings</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeSettings ?? false} aria-label="Settings" class="settings-toggle" class:is-on={store.settings.syncScopeSettings ?? false} type="button" onclick={() => updateSettings({ syncScopeSettings: !(store.settings.syncScopeSettings ?? false) })}></button>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-card">
+                <p class="settings-card__title">{$_("ui_diagnostics")}</p>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Replication check</p>
+                    <p class="settings-mini-row__hint">{$_("syncd_modal_connectionDetails")}</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget)}>Open</button>
+                </div>
+              </div>
+              {#if tab === "sync" && syncDialog}
+                <SyncdConnectionPanel
+                  profileId={currentRuntimeProfileId}
+                  scopeLabel={currentSessionProfileSummary}
+                  initialView={syncDialog}
+                  autoStartHost={syncDialog === "pairing"}
+                  onClose={closeSyncDialog}
+                />
+              {/if}
+            </div>
           {/if}
         </section>
         <section
@@ -5708,8 +6998,8 @@
               </div>
             {/if}
 
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_security")}</p>
+            <div class="settings-card" data-preview-anchor="app-lock">
+              <p class="settings-card__title">App lock</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -5731,41 +7021,22 @@
                     }}
                   ></button>
                 </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("ui_socksProxy")}</p>
-                    <p class="settings-mini-row__hint">
-                      {socksEnabled ? `${socksHost || translate("ui_unsetHost")}:${socksPort || "1080"}` : $_("settings_inline_disabled")}
-                    </p>
+                {#if store.settings.appLockEnabled}
+                  <div class="settings-subgroup">
+                    <div class="settings-row settings-mini-row">
+                      <div class="settings-mini-row__body">
+                        <p class="settings-mini-row__label">PIN</p>
+                        <p class="settings-mini-row__hint">{(store.settings.appLockPin?.length ?? 0) >= 4 ? "Configured" : "Not set"}</p>
+                      </div>
+                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "pin" ? null : "pin")}>Change</button>
+                    </div>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "socks" ? null : "socks")}>{$_("settings_inline_edit")}</button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">FlareSolverr</p>
-                    <p class="settings-mini-row__hint">{flareEnabled ? (flareStatusLabel() || $_("ui_enabled")) : $_("settings_inline_disabled")}</p>
-                  </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={flareEnabled}
-                    type="button"
-                    role="switch"
-                    aria-checked={flareEnabled}
-                    aria-label={$_("settings_inline_enableFlareSolverr")}
-                    disabled={secLoading}
-                    onclick={async () => {
-                      const next = !flareEnabled;
-                      flareEnabled = next;
-                      if (next) securityDetailPane = "flare";
-                      if (!(await saveFlareSolverr())) flareEnabled = !next;
-                    }}
-                  ></button>
-                </div>
+                {/if}
               </div>
             </div>
 
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_authentication")}</p>
+            <div class="settings-card" data-preview-anchor="local-server">
+              <p class="settings-card__title">Local server</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -5793,12 +7064,18 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_proxyMode")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_proxyModeHint")}</p>
+                    <p class="settings-mini-row__label">Image proxy</p>
+                    <p class="settings-mini-row__hint">Load covers through the local server</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "flare" ? null : "flare")}>
-                    {!flareEnabled ? $_("common_off") : flareDockerStatus?.running ? $_("settings_security_flareDocker") : flareLocalStatus?.running ? $_("settings_security_flareLocal") : $_("settings_security_flareCustom")}
-                  </button>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={store.settings.localImageProxy ?? true}
+                    type="button"
+                    role="switch"
+                    aria-checked={store.settings.localImageProxy ?? true}
+                    aria-label="Image proxy"
+                    onclick={() => updateSettings({ localImageProxy: !(store.settings.localImageProxy ?? true) })}
+                  ></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -5809,26 +7086,82 @@
                     class="n-btn n-btn--sm n-btn-ghost"
                     type="button"
                     data-testid="settings-security-syncd-manage"
-                    onclick={() => (securityDetailPane = securityDetailPane === "syncd" ? null : "syncd")}
+                    onclick={() => openTab("sync")}
                   >
-                    {securityDetailPane === "syncd" ? $_("common_close") : $_("ui_manage")}
+                    {$_("ui_manage")}
                   </button>
                 </div>
               </div>
-              {#if store.settings.serverAuthEnabled}
-                <div class="settings-state">
-                  <NocturneState layout="compact" tone="info" icon="info" eyebrow={$_("ui_security")} title={$_("settings_inline_imageProxyEnabled")} body={$_("feedback.imageProxyBody")} />
-                </div>
-              {/if}
             </div>
 
-            {#if securityDetailPane === "syncd"}
-              <SyncdConnectionPanel
-                profileId={currentRuntimeProfileId}
-                scopeLabel={currentSessionProfileSummary}
-                onClose={() => (securityDetailPane = null)}
-              />
-            {/if}
+            <div class="settings-card" data-preview-anchor="flare-solverr">
+              <p class="settings-card__title">FlareSolverr <span class="settings-card__meta">{flareEnabled ? (flareStatusLabel() || $_("ui_enabled")) : $_("settings_inline_disabled")}</span></p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Use FlareSolverr</p>
+                    <p class="settings-mini-row__hint">Solves browser checks for protected sources</p>
+                  </div>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={flareEnabled}
+                    type="button"
+                    role="switch"
+                    aria-checked={flareEnabled}
+                    aria-label={$_("settings_inline_enableFlareSolverr")}
+                    disabled={secLoading}
+                    onclick={async () => {
+                      const next = !flareEnabled;
+                      flareEnabled = next;
+                      if (next) securityDetailPane = "flare";
+                      if (!(await saveFlareSolverr())) flareEnabled = !next;
+                    }}
+                  ></button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings_inline_proxyMode")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_proxyModeHint")}</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "flare" ? null : "flare")}>
+                    {!flareEnabled ? $_("common_off") : flareDockerStatus?.running ? $_("settings_security_flareDocker") : flareLocalStatus?.running ? $_("settings_security_flareLocal") : $_("settings_security_flareCustom")}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">Proxy</p>
+              <div class="settings-card__stack">
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("ui_socksProxy")}</p>
+                    <p class="settings-mini-row__hint">
+                      {socksEnabled ? `${socksHost || translate("ui_unsetHost")}:${socksPort || "1080"}` : "Send source traffic through a proxy"}
+                    </p>
+                  </div>
+                  <div class="settings-section-actions settings-inline-actions">
+                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "socks" ? null : "socks")}>{$_("settings_inline_edit")}</button>
+                    <button
+                      class="settings-toggle"
+                      class:is-on={socksEnabled}
+                      type="button"
+                      role="switch"
+                      aria-checked={socksEnabled}
+                      aria-label={$_("ui_socksProxy")}
+                      onclick={() => {
+                        if (socksEnabled) {
+                          socksEnabled = false;
+                          void saveSocksProxy();
+                        } else {
+                          securityDetailPane = "socks";
+                        }
+                      }}
+                    ></button>
+                  </div>
+                </div>
+              </div>
+            </div>
 
             {#if securityDetailPane === "auth"}
               <div class="settings-card settings-card--wide">
@@ -6223,7 +7556,7 @@
           aria-hidden={tab !== "content"}
         >
           <div class="settings-grid">
-            <div class="settings-card">
+            <div class="settings-card" data-preview-anchor="content-filters">
               <p class="settings-card__title">{$_("settings_inline_contentFilters")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
@@ -6253,27 +7586,48 @@
 
             <div class="settings-card">
               <p class="settings-card__title">{$_("settings_inline_blockedTags")}</p>
-              <div class="settings-chip-list">
+              <div class="settings-card__stack">
                 {#each (store.settings.nsfwFilteredTags ?? []) as tag}
-                  <span class="settings-chip settings-chip--removable">
-                    <Tag size={10} weight="light" />
-                    {tag}
-                    <button class="content-tag-remove" type="button" onclick={() => removeTag(tag)} title={$_("settings_inline_removeTag")}>×</button>
-                  </span>
+                  <div class="settings-row settings-mini-row settings-tag-row">
+                    <span class="settings-mini-row__label">{tag}</span>
+                    <button class="settings-tag-row__remove" type="button" onclick={() => removeTag(tag)} title={$_("settings_inline_removeTag")} aria-label={`Remove ${tag}`}>×</button>
+                  </div>
                 {/each}
-                {#if (store.settings.nsfwFilteredTags ?? []).length === 0}
-                  <span class="settings-chip settings-chip--empty">{$_("settings_inline_noBlockedTags")}</span>
-                {/if}
+                <div class="settings-row settings-mini-row settings-tag-add-row">
+                  <input
+                    class="settings-text-input settings-tag-add-input"
+                    placeholder="+ Add tag substring…"
+                    bind:value={newTagInput}
+                    onkeydown={(e) => { if (e.key === "Enter") addTag(); }}
+                  />
+                  {#if newTagInput.trim()}
+                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={addTag}>{$_("common_add")}</button>
+                  {/if}
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={resetTags}>{$_("settings_inline_reset")}</button>
+                </div>
               </div>
-              <div class="settings-card__footer">
-                <input
-                  class="settings-text-input"
-                  placeholder={$_("settings_inline_addTagSubstring")}
-                  bind:value={newTagInput}
-                  onkeydown={(e) => { if (e.key === "Enter") addTag(); }}
-                />
-                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={addTag} disabled={!newTagInput.trim()}>{$_("common_add")}</button>
-                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={resetTags}>{$_("settings_inline_reset")}</button>
+            </div>
+
+            <div class="settings-card">
+              <p class="settings-card__title">Source languages</p>
+              <p class="settings-card__intro">Sources in other languages stay installed but don't appear in Browse.</p>
+              <div class="settings-card__stack">
+                {#each SOURCE_LANGUAGE_OPTIONS as lang (lang.code)}
+                  {@const enabled = (store.settings.contentSourceLanguages ?? ["en", "pt-BR"]).includes(lang.code)}
+                  <button
+                    type="button"
+                    class="settings-row settings-mini-row settings-lang-row"
+                    class:is-on={enabled}
+                    aria-pressed={enabled}
+                    onclick={() => toggleSourceLanguage(lang.code)}
+                  >
+                    <span class="settings-lang-row__check" aria-hidden="true">
+                      {#if enabled}<Check size={13} weight="bold" />{/if}
+                    </span>
+                    <span class="settings-lang-row__label">{lang.label}</span>
+                    <span class="settings-lang-row__count">{lang.count}</span>
+                  </button>
+                {/each}
               </div>
             </div>
 
@@ -6356,18 +7710,52 @@
           aria-hidden={tab !== "about"}
         >
           <div class="settings-grid">
-            <div class="settings-card settings-card--wide">
-              <p class="settings-card__title">{$_("settings_inline_about")}</p>
-              <p class="settings-card__intro settings-card__intro--body">{$_("settings_inline_aboutBody")}</p>
+            <div class="settings-card">
+              <p class="settings-card__title">This build</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_currentBuild")}</p>
-                    <p class="settings-mini-row__hint">v{appVersion}</p>
+                    <p class="settings-mini-row__label">Version {appVersion}</p>
+                    <p class="settings-mini-row__hint">
+                      {#if onLatestVersion}
+                        <span class="settings-about-ok">{$_("settings_inline_latestVersion")}</span>
+                      {:else if updateCheckError && !releasesLoading}
+                        <span class="settings-about-warn">{$_("feedback.signedUpdatesTitle")}</span>
+                      {:else}
+                        {$_("settings_inline_currentBuild")}
+                      {/if}
+                    </p>
                   </div>
                   <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { releasesError = null; loadReleases(); }} disabled={releasesLoading}>
                     {releasesLoading ? $_("ui_loading") : $_("ui_checkUpdates")}
                   </button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Channel</p>
+                    <p class="settings-mini-row__hint">Beta builds arrive about a week before Stable</p>
+                  </div>
+                  <div class="select-wrap" id="about-channel">
+                    <button class="select-btn" type="button" onclick={() => toggleSelect("about-channel")}>
+                      <span>{(store.settings.updateChannel ?? "stable") === "beta" ? "Beta" : "Stable"}</span>
+                      <svg class="select-caret" class:open={selectOpen === "about-channel"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                    </button>
+                    {#if selectOpen === "about-channel"}
+                      <div class="select-menu">
+                        {#each [["stable","Stable"],["beta","Beta"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.updateChannel ?? "stable") === v} type="button" onclick={() => { updateSettings({ updateChannel: v as any }); selectOpen = null; }}>{l}</button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body"><p class="settings-mini-row__label">Platform</p></div>
+                  <span class="perf-stat">{IS_WINDOWS ? "Windows 11 · x64" : "Desktop"}</span>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body"><p class="settings-mini-row__label">Build mode</p></div>
+                  <span class="perf-stat">{import.meta.env.MODE === "production" ? "Release" : "Development"}</span>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -6392,16 +7780,6 @@
                   <button class="update-action-btn primary" type="button" onclick={() => installUpdate(availableUpdateRelease)}>
                     {IS_WINDOWS ? $_("settings_inline_install") : $_("settings_inline_openOnGithub")}
                   </button>
-                </div>
-              {/if}
-              {#if onLatestVersion}
-                <div class="settings-state">
-                  <NocturneState layout="compact" tone="success" icon="info" eyebrow={$_("settings_brand_updates")} title={$_("settings_inline_latestVersion")} />
-                </div>
-              {/if}
-              {#if updateCheckError && !releasesLoading}
-                <div class="settings-state">
-                  <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("settings_brand_updates")} title={$_("feedback.signedUpdatesTitle")} body={$_("feedback.signedUpdatesBody")} />
                 </div>
               {/if}
               {#if updatePhase === "downloading" && IS_WINDOWS}
@@ -6481,7 +7859,11 @@
               </div>
               {/if}
             </div>
-            <SuwayomiUpdatePanel />
+            <div class="settings-card settings-card--suwayomi">
+              <p class="settings-card__title">Suwayomi server</p>
+              <p class="settings-suwayomi-intro">The server that reads comic sources. Its updates are manual: Epigraph saves a snapshot first and rolls back if the new version fails its health check.</p>
+              <SuwayomiUpdatePanel />
+            </div>
           </div>
         </section>
         <section
@@ -6492,7 +7874,7 @@
           aria-hidden={tab !== "devtools"}
         >
           <div class="settings-grid">
-            <div class="settings-card">
+            <div class="settings-card" data-preview-anchor="devtools">
               <p class="settings-card__title">{$_("settings_inline_devTools")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
@@ -6500,28 +7882,41 @@
                     <p class="settings-mini-row__label">{$_("settings_inline_previewIdleScreen")}</p>
                     <p class="settings-mini-row__hint">{$_("settings_inline_previewIdleScreenHint")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={triggerSplash} style={splashTriggered ? "background:var(--accent-fg);color:var(--bg-base);border-color:var(--accent-fg);transition:all 0.15s ease" : ""}>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={triggerSplash} style={splashTriggered ? "background:var(--accent-fg);color:var(--bg-base);border-color:var(--accent-fg);transition:all 0.15s ease" : ""}>
                     {$_("settings_inline_showIdle")}
                   </button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_openLogs")}</p>
+                    <p class="settings-mini-row__label">Logs</p>
                     <p class="settings-mini-row__hint">{$_("settings_inline_openLogsHint")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openAppLogs}>{$_("settings_inline_open")}</button>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openAppLogs}>{$_("settings_inline_openLogs")}</button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Theme tokens</p>
+                    <p class="settings-mini-row__hint">Every color and size the current theme sets</p>
+                  </div>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => onOpenThemeEditor?.(null, undefined, true)}>Inspect</button>
+                </div>
+                <div class="settings-row settings-mini-row">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">Reader debug</p>
+                    <p class="settings-mini-row__hint">Outline image tiles and their scale over comic pages</p>
+                  </div>
+                  <button role="switch" aria-checked={store.settings.readerDebug ?? false} aria-label="Reader debug" class="settings-toggle" class:is-on={store.settings.readerDebug ?? false} type="button" onclick={() => updateSettings({ readerDebug: !(store.settings.readerDebug ?? false) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_buildMode")}</p>
-                    <p class="settings-mini-row__hint settings-mini-row__hint--mono">{import.meta.env.MODE}</p>
                   </div>
+                  <span class="perf-stat">{import.meta.env.MODE === "production" ? "Release" : "Debug"}</span>
                 </div>
               </div>
             </div>
             <div class="settings-card settings-reset-card">
               <p class="settings-card__title">{$_("settings_inline_resetSettings")}</p>
-              <p class="settings-card__intro settings-card__intro--body">{$_("settings_inline_resetSettingsHint")}</p>
               <div class="settings-card__surface settings-reset-card__surface">
                 <div class="settings-row settings-mini-row settings-mini-row--stretch">
                   <div class="settings-mini-row__body">
@@ -6536,6 +7931,8 @@
             </div>
           </div>
         </section>
+      </div>
+      {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}<SettingsPreviewStage tab={tab} {readerSubtab} {trackerPreviewRows} refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />{/if}
       </div>
     </section>
   </div>
@@ -6842,11 +8239,87 @@
     </div>
   {/if}
 </main>
+
+{#if savedThemeMenu}
+  {@const menu = savedThemeMenu}
+  <ContextMenu
+    x={menu.x}
+    y={menu.y}
+    onClose={() => (savedThemeMenu = undefined)}
+    items={[
+      { label: "Edit in Theme editor", icon: Pencil, onClick: () => editSavedTheme(menu) },
+      { label: "Duplicate", icon: Copy, onClick: () => duplicateSavedTheme(menu.theme) },
+      { label: $_("ui_exportAsJson"), icon: DownloadSimple, onClick: () => exportSavedTheme(menu.theme) },
+      { separator: true },
+      { label: $_("ui_deleteTheme"), icon: Trash, danger: true, onClick: () => {
+        if (confirm($_("themeEditor_deleteConfirm", { name: menu.theme.name }))) deleteCustomTheme(menu.theme.id);
+      } },
+    ]}
+  />
+{/if}
 <script module lang="ts">
   function focusInput(node: HTMLElement) { node.focus(); }
   function focusEl(node: HTMLElement) { setTimeout(() => node.focus(), 0); }
 </script>
 <style>
+  .reader-page-link { display: flex; width: 100%; justify-content: space-between; align-items: center; min-height: 42px; text-align: start; }
+
+  :global(.settings-storage-cover) { width: 30px; height: 42px; flex-shrink: 0; }
+  .settings-storage-work-size { font-variant-numeric: tabular-nums; min-width: 75px; text-align: right; }
+  .settings-storage-work-size::after {
+    content: "";
+    display: block;
+    width: var(--work-share, 0%);
+    height: 2px;
+    margin: 4px 0 0 auto;
+    background: var(--ep-accent);
+  }
+  .settings-storage-grid { align-items: start; }
+  .settings-storage-grid > .settings-card--wide { grid-column: 1 / -1; }
+  @container settings-appearance (min-width: 760px) {
+    .settings-page:not(.settings-page--first-run) .settings-grid.settings-storage-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 40px;
+      row-gap: 32px;
+    }
+  }
+  .settings-page [data-settings-pane="tracking"] .settings-grid { padding-top: 12px; }
+  /* Appearance: Color and Text side by side, Motion under Color, like the mockup */
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="about"] .settings-grid,
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-grid { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); column-gap: clamp(40px, 4cqw, 72px); align-items: start; }
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-grid > .settings-card--wide { grid-column: 1 / -1; }
+  .settings-page [data-settings-pane="tracking"] .settings-mini-row--tracker { min-height: 48px; border-top: 0; align-items: center; }
+  .settings-page [data-settings-pane="tracking"] .tracker-logo { display: none; }
+  .settings-page [data-settings-pane="tracking"] .tracker-name-block { display: flex; flex-direction: row; align-items: baseline; gap: 10px; }
+  .settings-page [data-settings-pane="tracking"] .tracker-label { font-size: 13px; }
+  .settings-page [data-settings-pane="tracking"] .tracker-status-pill { font-size: 12px; }
+  .settings-page [data-settings-pane="tracking"] .tracker-status-pill.pill-on::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 4px;
+    border-radius: var(--radius-full);
+    background: var(--ep-ok);
+    vertical-align: 1px;
+  }
+  .settings-page .settings-grid.settings-storage-grid .settings-card__title { font-size: 14px; font-weight: 600; line-height: 20px; }
+  .settings-page .settings-grid.settings-storage-grid .settings-mini-row__label { font-size: 13px; line-height: 18px; }
+  .settings-page .settings-grid.settings-storage-grid .settings-mini-row__hint { font-size: 12px; line-height: 16px; }
+  .settings-storage-grid > .settings-card:not(.settings-card--wide) > .settings-card__stack > .settings-row {
+    border-top: 0;
+    padding-block: 7px;
+    min-height: 50px;
+  }
+
+  .settings-update-category {
+    display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+    width: 100%; min-height: 40px; padding: 0; border: 0; border-radius: var(--ep-radius-sm);
+    background: transparent; color: var(--ep-ink-1); text-align: start; font: inherit; font-size: 13px; cursor: default;
+  }
+  .settings-update-category:hover:not(:disabled) { background: var(--ep-hover); }
+  .settings-update-category:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .settings-update-category__check { display: grid; place-items: center; color: var(--ep-accent); }
   .step-controls { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; }
   .step-btn { font-family: var(--font-ui); font-size: 12px; font-weight: 700; width: 30px; height: 30px; border-radius: var(--component-settings-step-button-radius); border: 1px solid var(--component-settings-input-border); background: var(--component-settings-button-bg); color: var(--component-settings-text-secondary); cursor: pointer; transition: color var(--t-base), border-color var(--t-base), background var(--t-base), transform 100ms ease; display: flex; align-items: center; justify-content: center; }
   .step-btn:hover:not(:disabled) { color: var(--component-settings-text-primary); border-color: var(--component-settings-border-strong); background: var(--component-settings-button-bg-hover); }
@@ -7155,6 +8628,786 @@
   .backup-nav-row:disabled { cursor: default; opacity: .6; }
   .backup-confirm p { margin: 0; color: var(--text-primary); }
   .backup-file-row .mg-row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Approved boxless Settings shell: the shared Sidebar can take over navigation by passing navigationMode="external". */
+  .settings-page:not(.settings-page--first-run) {
+    display: grid;
+    grid-template-columns: var(--ep-side-w, 236px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    color: var(--ep-ink-1);
+    background: transparent;
+  }
+  .settings-page:not(.settings-page--first-run).settings-page--external-nav { grid-template-columns: minmax(0, 1fr); }
+  :global(.epigraph-app-shell.is-rail) .settings-page:not(.settings-page--first-run, .settings-page--external-nav) {
+    grid-template-columns: var(--ep-rail-w) minmax(0, 1fr);
+  }
+  :global(.settings-page:not(.settings-page--first-run) > .settings-navigator) { grid-column: 1; grid-row: 1; }
+  .settings-page:not(.settings-page--first-run) > .settings-workbench {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+    display: block;
+    margin: 0 var(--ep-canvas-gap, 8px) var(--ep-canvas-gap, 8px) 0;
+    border-radius: var(--ep-radius-sheet, 14px);
+    overflow: hidden;
+    background: var(--ep-canvas-glow), var(--ep-bg-canvas);
+    box-shadow: var(--ep-canvas-rim);
+  }
+  .settings-page:not(.settings-page--first-run).settings-page--external-nav > .settings-workbench { grid-column: 1; }
+  .settings-pane-shell {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    container: settings-appearance / inline-size;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-pane-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    flex: none;
+    padding: 32px clamp(28px, 3.4cqw, 56px) 18px;
+    border: 0;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-pane-header--appearance { padding-bottom: 22px; }
+  .settings-page:not(.settings-page--first-run) .settings-pane-header > div:first-child { display: flex; align-items: baseline; gap: 16px; min-width: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-pane-header .settings-pane-header__desc { margin: 0; color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-pane-header__title {
+    margin: 0;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.022em;
+    line-height: 30px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-pane-header__desc {
+    max-width: 48rem;
+    margin-top: var(--sp-1);
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 13px;
+    font-weight: var(--weight-normal);
+    line-height: 18px;
+  }
+  .settings-main-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(40px, 5cqw, 80px);
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 clamp(28px, 3.4cqw, 56px) 36px;
+  }
+  .settings-page:not(.settings-page--first-run) select,
+  .settings-page:not(.settings-page--first-run) .settings-select,
+  .settings-page:not(.settings-page--first-run) .select-input,
+  .settings-page:not(.settings-page--first-run) .select-btn {
+    border: 0 !important;
+    border-radius: var(--radius-none, 0) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--ep-ink-1) !important;
+    font-weight: 500;
+    min-width: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 2px 0 !important;
+    gap: 6px;
+  }
+  .settings-page:not(.settings-page--first-run) .select-menu {
+    border: 0 !important;
+    border-radius: var(--ep-radius-layer) !important;
+    background: var(--ep-win-hair), var(--ep-win-fill) !important;
+    box-shadow: var(--ep-win-shadow) !important;
+    padding: 6px !important;
+  }
+  .settings-page:not(.settings-page--first-run) input[type="text"],
+  .settings-page:not(.settings-page--first-run) input[type="number"],
+  .settings-page:not(.settings-page--first-run) input[type="url"],
+  .settings-page:not(.settings-page--first-run) input[type="password"] {
+    border: 0;
+    border-bottom: 1px solid var(--ep-line);
+    border-radius: var(--radius-none, 0);
+    background: transparent;
+    box-shadow: none;
+  }
+  .settings-page:not(.settings-page--first-run) input[type="text"]:focus,
+  .settings-page:not(.settings-page--first-run) input[type="number"]:focus,
+  .settings-page:not(.settings-page--first-run) input[type="url"]:focus,
+  .settings-page:not(.settings-page--first-run) input[type="password"]:focus {
+    border-bottom-color: var(--ep-accent);
+  }
+  .settings-main-columns--first-run { padding: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-pane-body.content-body { min-width: 0; min-height: 0; height: auto; padding: 0; overflow: visible; }
+  .settings-page:not(.settings-page--first-run) .settings-grid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); }
+  .settings-page:not(.settings-page--first-run) .settings-subtabs {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    margin-bottom: 10px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-subtab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-2);
+    transition: color 150ms;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: default;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-subtab:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-subtab.is-active { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-subtab.is-active::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 1px;
+    width: 16px;
+    height: 2px;
+    margin-left: -8px;
+    border-radius: var(--radius-full);
+    background: var(--ep-accent);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-card__meta {
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--ep-ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-shortcut-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ep-ink-1);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-shortcut-plus { color: var(--ep-ink-3); font-weight: 400; }
+  .settings-page:not(.settings-page--first-run) .settings-storage-headline {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-headline strong {
+    font-size: 24px;
+    line-height: 30px;
+    font-weight: 600;
+    color: var(--ep-ink-1);
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-headline span {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ep-ink-3);
+  }
+  /* the usage bar: one segment per folder, the free space as the track (mock .bar) */
+  .settings-page:not(.settings-page--first-run) .settings-storage-seg {
+    display: flex;
+    gap: 2px;
+    height: 6px;
+    margin-top: 12px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-seg > i {
+    border-radius: var(--radius-xs);
+    transform-origin: left;
+    animation: settings-storage-grow 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-seg .seg-dl { background: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-seg .seg-books { background: var(--ep-ok); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-seg .seg-cache { background: var(--ep-warn); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-seg .seg-backups { background: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-seg .seg-free { background: var(--ep-track); }
+  @keyframes settings-storage-grow { from { transform: scaleX(0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-page:not(.settings-page--first-run) .settings-storage-seg > i { animation: none; }
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    margin-top: 12px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ep-ink-2);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend b {
+    margin-left: 2px;
+    color: var(--ep-ink-1);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    display: inline-block;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend .dot--dl { background: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend .dot--books { background: var(--ep-ok); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend .dot--cache { background: var(--ep-warn); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-legend .dot--backups { background: var(--ep-ink-3); }
+  /* Locations: the folder in mono under its name, an open-folder icon and Change (mock .set .path) */
+  .settings-page:not(.settings-page--first-run) .settings-storage-path {
+    font: 400 12px/16px var(--ep-font-mono);
+    color: var(--ep-ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-location-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-folder {
+    width: 26px;
+    height: 26px;
+    display: inline-grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: none;
+    color: var(--ep-ink-3);
+    cursor: pointer;
+    transition: color 150ms, background-color 150ms;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-folder:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .settings-page:not(.settings-page--first-run) .settings-storage-folder:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 1px; }
+  .settings-page:not(.settings-page--first-run) .settings-storage-group-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-storage-path-status { margin-top: 8px; }
+  .settings-page:not(.settings-page--first-run) .settings-link-accent { color: var(--ep-accent) !important; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__lead {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__name { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__count { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__meta { color: var(--ep-ink-3); font-size: 12px; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__meta.is-accent { color: var(--ep-accent); }
+  /* rows like the mockup's list: drag handle, no hairlines, Rename and ⋯ on hover */
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row.settings-cat-inline-row { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0; border: 0; box-shadow: none; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row.is-dragging { opacity: 0.45; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row.is-drop-before { box-shadow: inset 0 1.5px 0 var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row.is-drop-after { box-shadow: inset 0 -1.5px 0 var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-cat-handle { display: inline-grid; place-items: center; width: 15px; height: 24px; padding: 0; border: 0; background: none; color: var(--ep-ink-3); cursor: grab; flex: none; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row:hover .settings-cat-handle,
+  .settings-page:not(.settings-page--first-run) .settings-cat-handle:focus-visible { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__acts { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row:not(:hover):not(:focus-within) .settings-cat-inline-row__acts .quiet-row-action.n-btn.n-btn--sm { visibility: hidden; }
+  .settings-page:not(.settings-page--first-run) .settings-inline-add-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font: inherit;
+    font-size: 13px;
+    cursor: default;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-inline-add-trigger:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-tag-row__remove {
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-size: 16px;
+    line-height: 1;
+    cursor: default;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-tag-row__remove:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-tag-add-row { gap: 10px; }
+  .settings-page:not(.settings-page--first-run) .settings-tag-add-input {
+    flex: 1;
+    min-width: 0;
+    height: auto !important;
+    min-height: 0 !important;
+    border: 0 !important;
+    border-radius: var(--radius-none, 0) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-subgroup {
+    padding-left: 18px;
+    border: 0;
+    margin: 0;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-subgroup::before { display: none; }
+  /* sub rows read as children of the switch above: quieter label, same 44px row */
+  .settings-page:not(.settings-page--first-run) .settings-subgroup .settings-mini-row { min-height: 44px; }
+  .settings-page:not(.settings-page--first-run) .settings-subgroup .settings-mini-row__label { font-weight: 400; color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-card__intro--quiet { margin: 2px 0 4px; max-width: 60ch; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
+  .settings-page:not(.settings-page--first-run) .settings-prose-swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-prose-swatch {
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--sw-bd);
+    border-radius: var(--ep-radius-sm);
+    background: var(--sw-bg);
+    color: var(--sw-fg);
+    font-family: var(--ep-font-display);
+    font-size: 12px;
+    font-weight: 500;
+    display: grid;
+    place-items: center;
+    cursor: default;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-prose-swatch.is-selected {
+    border-color: var(--ep-accent);
+    box-shadow: 0 0 0 1px var(--ep-accent);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-inline-slider {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 170px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-inline-slider .scale-slider {
+    width: 120px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-slider-val {
+    min-width: 38px;
+    text-align: right;
+    color: var(--ep-ink-1);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-density-slider--inline {
+    width: 220px;
+    max-width: 100%;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-density-slider--inline .settings-density-slider__readout {
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: 12.5px;
+    color: var(--ep-ink-1);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-lang-row {
+    width: 100%;
+    text-align: left;
+    cursor: default;
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-lang-row__check { display: grid; place-items: center; color: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-lang-row__label { color: var(--ep-ink-3); font-size: 13px; }
+  .settings-page:not(.settings-page--first-run) .settings-lang-row.is-on .settings-lang-row__label { color: var(--ep-ink-1); font-weight: 500; }
+  .settings-page:not(.settings-page--first-run) .settings-lang-row__count { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .settings-page:not(.settings-page--first-run) .settings-reset-all-btn {
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--ep-danger) !important;
+    padding: 0 !important;
+    font-weight: 500;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-reset-all-btn:hover { opacity: 0.85; }
+  .settings-page:not(.settings-page--first-run) .settings-about-ok { color: var(--ep-ok); }
+  .settings-page:not(.settings-page--first-run) .settings-about-warn { color: var(--ep-warn); }
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi {
+    --component-updater-pill-border: transparent;
+    --component-updater-pill-radius: var(--radius-none, 0);
+    --component-updater-pill-bg: transparent;
+    --component-updater-pill-fg: var(--ep-ok);
+    --component-updater-pill-padding: 0;
+    --component-updater-pill-danger-bg: transparent;
+    --component-updater-pill-danger-border: transparent;
+    --component-updater-pill-danger-fg: var(--ep-danger);
+    --component-updater-pill-available-bg: transparent;
+    --component-updater-pill-available-border: transparent;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-panel) {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    box-shadow: none;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-suwayomi-intro { margin: -2px 0 4px; max-width: 64ch; color: var(--ep-ink-3); font-size: 12px; line-height: 1.5; }
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="upToDate"]) { display: none; }
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill) {
+    align-self: center;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="readyToInstall"]),
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="updateAvailable"]) {
+    color: var(--ep-warn);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art--new {
+    display: grid;
+    place-items: center;
+    background: var(--ep-hover);
+    box-shadow: none;
+    color: var(--ep-ink-2);
+    font-size: 22px;
+    font-weight: 400;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-accent-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-accent-dot {
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--swatch, var(--ep-accent));
+    cursor: default;
+    transition: transform 160ms var(--ep-ease-out);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-accent-dot.is-selected {
+    transform: scale(1.2);
+    box-shadow: 0 0 0 2px var(--ep-bg-canvas), 0 0 0 3.2px var(--swatch, var(--ep-accent));
+  }
+  .settings-page:not(.settings-page--first-run) .settings-scale-slider {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-scale-slider input {
+    width: 128px;
+    accent-color: var(--ep-accent);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-scale-val {
+    min-width: 34px;
+    text-align: right;
+    font-size: var(--text-xs);
+    color: var(--ep-ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-card,
+  .settings-page:not(.settings-page--first-run) .settings-card__surface,
+  .settings-page:not(.settings-page--first-run) .settings-meta-card {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-card { gap: var(--sp-3); }
+  .settings-page:not(.settings-page--first-run) .settings-card__stack { gap: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-card__title {
+    margin: 0;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: var(--tracking-normal);
+    text-transform: none;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-card__intro { color: var(--ep-ink-3); font-size: var(--text-xs); line-height: var(--leading-base); }
+  .settings-page:not(.settings-page--first-run) .settings-row,
+  .settings-page:not(.settings-page--first-run) .settings-mini-row {
+    min-height: 50px;
+    margin: 0;
+    padding: 7px 0;
+    border: 0;
+    border-radius: var(--radius-none, 0);
+    background: transparent;
+    box-shadow: none;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-row + .settings-row { border-top: 1px solid var(--ep-line); }
+  .settings-page:not(.settings-page--first-run) .settings-mini-row__label { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
+  .settings-page:not(.settings-page--first-run) .settings-mini-row__hint { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  .settings-page:not(.settings-page--first-run) .settings-reader-group { margin: 0; padding: var(--sp-3) 0 0; color: var(--ep-ink-3); font-size: var(--text-sm); font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
+  .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }
+  .settings-page:not(.settings-page--first-run) .settings-meta-card { display: grid; gap: var(--sp-1); }
+  .settings-page:not(.settings-page--first-run) .tracker-status-pill,
+  .settings-page:not(.settings-page--first-run) .sec-status-pill { padding: 0; border: 0; background: transparent; color: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) .tracker-status-pill.pill-on,
+  .settings-page:not(.settings-page--first-run) .sec-pill-on { color: var(--ep-ok); }
+  .settings-page:not(.settings-page--first-run) :global(.settings-toggle) { width: 30px; height: 18px; border-radius: var(--ep-radius-cover); }
+  .settings-page:not(.settings-page--first-run) :global(.settings-toggle)::after { top: 3px; left: 3px; width: 12px; height: 12px; border-radius: var(--ep-radius-control-thumb); }
+  .settings-page:not(.settings-page--first-run) :global(.settings-toggle.is-on)::after { transform: translateX(12px); }
+  .settings-page:not(.settings-page--first-run) .settings-appearance-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-3); }
+  .settings-page:not(.settings-page--first-run) .settings-appearance-action {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: var(--sp-1) 0;
+    color: var(--ep-accent);
+    background: transparent;
+    border: 0;
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-appearance-action--quiet { color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-appearance-action:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-controls { display: flex; gap: var(--sp-1); }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow {
+    display: grid;
+    place-items: center;
+    width: var(--sp-7);
+    height: var(--sp-7);
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--ep-hover);
+    color: var(--ep-ink-2);
+    cursor: default;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery {
+    --per: 6;
+    display: flex;
+    gap: 16px;
+    overflow-x: auto;
+    padding: 0 0 6px;
+    scrollbar-width: none;
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery::-webkit-scrollbar { display: none; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-choice { position: relative; display: grid; flex: 0 0 calc((100% - (var(--per) - 1) * 16px) / var(--per)); align-content: start; gap: var(--sp-1); min-width: 0; scroll-snap-align: start; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-preview-action {
+    position: absolute;
+    --settings-theme-preview-blur: blur(4px);
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    padding: var(--sp-1) var(--sp-2);
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-bg-overlay);
+    color: var(--ep-ink-1);
+    backdrop-filter: var(--settings-theme-preview-blur);
+    font: inherit;
+    font-size: var(--text-2xs);
+    opacity: 0;
+    pointer-events: none;
+    cursor: default;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-choice:hover .settings-theme-preview-action,
+  .settings-page:not(.settings-page--first-run) .settings-theme-choice:focus-within .settings-theme-preview-action { opacity: 1; pointer-events: auto; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-preview-action:hover { color: var(--ep-accent); }
+  .settings-theme-menu-action {
+    position: absolute;
+    top: var(--sp-1);
+    right: var(--sp-1);
+    display: grid;
+    place-items: center;
+    width: var(--sp-6);
+    height: var(--sp-6);
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-bg-overlay);
+    color: var(--ep-ink-1);
+    opacity: 0;
+    cursor: default;
+    transition: opacity var(--t-fast);
+  }
+  .settings-theme-choice:hover .settings-theme-menu-action,
+  .settings-theme-menu-action:focus-visible,
+  .settings-theme-menu-action[aria-expanded="true"] { opacity: 1; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-select { display: grid; width: 100%; gap: var(--sp-1); min-width: 0; padding: 0; color: var(--ep-ink-2); text-align: left; background: transparent; border: 0; font: inherit; cursor: pointer; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art {
+    position: relative;
+    display: block;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-bg-canvas);
+    box-shadow: inset 0 0 0 1px var(--ep-line);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-select:not(.is-selected) .settings-theme-art { opacity: 0.82; transition: opacity 200ms; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-choice:hover .settings-theme-art,
+  .settings-page:not(.settings-page--first-run) .settings-theme-choice:focus-within .settings-theme-art { opacity: 1; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-sb {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 28%;
+    background: var(--ep-bg-base);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-dt {
+    position: absolute;
+    left: 7%;
+    width: 14%;
+    height: 4px;
+    border-radius: var(--radius-full);
+    background: var(--ep-ink-1);
+    opacity: 0.35;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-dt--1 { top: 16%; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-dt--2 { top: 30%; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-dt--3 { top: 44%; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-ln {
+    position: absolute;
+    left: 36%;
+    height: 5px;
+    border-radius: var(--radius-full);
+    background: var(--ep-ink-1);
+    opacity: 0.5;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-ln--1 { top: 16%; width: 44%; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-ln--2 { top: 32%; width: 30%; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-ac {
+    position: absolute;
+    left: 36%;
+    bottom: 14%;
+    width: 34%;
+    height: 12%;
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-accent);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-theme-art--system .pv-sb { background: var(--ep-bg-lift); }
+  .settings-page:not(.settings-page--first-run) .settings-theme-name { overflow: hidden; color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-description { overflow: hidden; color: var(--ep-ink-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-select.is-selected .settings-theme-name { color: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-theme-select:focus-visible .settings-theme-art { outline: 1px solid var(--ep-accent); outline-offset: 2px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-page { display: grid; gap: var(--sp-6); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-devices { gap: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 58px; padding: 0 8px; margin: 0 -8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ep-ink-2); font: inherit; text-align: left; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev:hover > :global(svg) { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev > :global(svg) { justify-self: center; color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__body { min-width: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__name { margin: 0; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta { margin: 2px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__acts { display: flex; align-items: center; gap: 16px; font-size: 12px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__st { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-2); white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--ep-ok); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dot[data-tone="warn"] { background: var(--ep-warn); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dot[data-tone="bad"] { background: var(--ep-danger); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link { padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-size: 12px; cursor: pointer; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link:hover, .settings-sync-dev__link:focus-visible { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-inactive .settings-sync-dev__name { color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add { min-height: 48px; cursor: pointer; color: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > :global(svg) { color: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > span { grid-column: 2 / -1; font-size: 13px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-intro { display: grid; gap: var(--sp-1); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-intro h2 { margin: 0; color: var(--ep-ink-1); font-size: var(--text-md); font-weight: var(--weight-medium); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-intro p { max-width: 40rem; margin: 0; color: var(--ep-ink-3); font-size: var(--text-xs); line-height: var(--leading-base); }
+
+  @container settings-appearance (width < 1100px) {
+    .settings-page:not(.settings-page--first-run) .settings-theme-gallery { --per: 4; }
+  }
+  @container settings-appearance (width < 900px) {
+    .settings-page:not(.settings-page--first-run) .settings-theme-gallery { --per: 3; }
+    .settings-page:not(.settings-page--first-run) .settings-pane-header--appearance { align-items: flex-start; flex-direction: column; gap: var(--sp-2); }
+    .settings-page:not(.settings-page--first-run) .settings-pane-header--appearance > div:first-child { flex-wrap: wrap; }
+    .settings-page:not(.settings-page--first-run) .settings-appearance-actions { justify-content: flex-start; }
+  }
+
+  /* Mockup control parity (2026-12-08): actions and choices read as words, not chips. */
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-mini-row__hint) { font-weight: 400; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .select-btn) {
+    min-width: 0; min-height: 0; padding: 0 !important; gap: 6px;
+    font: 500 13px/18px var(--ep-font-ui); color: var(--ep-ink-1);
+  }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .select-caret) { color: var(--ep-ink-3); margin-left: 0; transition: transform 200ms, color 150ms; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .select-btn:hover .select-caret) { color: var(--ep-ink-1); }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .select-caret.open) { color: var(--ep-accent); transform: rotate(180deg); }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action)),
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action) {
+    height: auto; min-height: 0; padding: 0; gap: 6px;
+    border: 0; border-radius: unset; background: none; box-shadow: none;
+    font: 500 13px/20px var(--ep-font-ui); letter-spacing: normal; text-transform: none;
+    color: var(--ep-ink-1); transition: color 150ms;
+  }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action)::before),
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action)::after) { display: none; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action):hover:not(:disabled)),
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action:hover) { color: var(--ep-accent); background: none; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action):disabled) { opacity: 0.45; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action--quiet) { color: var(--ep-ink-2); }
+  /* groups sit where the mock puts them: 32px under the title, 30px between groups, rows 2px under a group title */
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid) { row-gap: 30px; padding-top: 14px; }
+  /* checklist groups stack 40px rows with no gap, like the mock list */
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid > section.settings-card:has(> .settings-update-category)) { gap: 0; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid > section.settings-card:has(> .settings-update-category) > .settings-card__title) { margin-bottom: 4px; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) [data-settings-pane="tracking"] .settings-mini-row--tracker) { min-height: 48px; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid > .settings-card) { gap: 4px; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-storage-grid) { padding-top: 4px; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-storage-grid > .settings-card--wide) { gap: 0; margin-bottom: 2px; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm.settings-storage-quiet-link:not(.settings-rail-action)) { flex: none; color: var(--ep-ink-2); font-size: 12px; line-height: 16px; }  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm.settings-storage-quiet-link:not(.settings-rail-action):hover) { color: var(--ep-accent); }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action).n-btn-primary),
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action).settings-link-accent) { color: var(--ep-accent); font-weight: 600; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action).n-btn-danger) { color: var(--ep-danger); }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action).n-btn-danger:hover:not(:disabled)) { color: var(--ep-danger); opacity: 0.8; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb))) { gap: 18px; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb)) > .n-inline-segment) {
+    height: 28px; padding: 0; border-radius: unset;
+    font: 500 12px/18px var(--ep-font-ui); color: var(--ep-ink-2); transition: color 150ms;
+  }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb)) > .n-inline-segment:hover),
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb)) > .n-inline-segment.is-selected) { color: var(--ep-ink-1); }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb)) > .n-inline-segment::after) {
+    left: 50%; right: auto; width: 16px; margin-left: -8px; bottom: 1px; height: 2px;
+    background: var(--ep-accent); transition: transform 240ms cubic-bezier(.2,.8,.2,1);
+  }
+
+  @media (width > 960px) {
+    .settings-main-columns:has(> :global(.ep-spv)) {
+      grid-template-columns: minmax(0, 1fr) clamp(300px, 30cqw, 380px);
+    }
+  }
+  @media (width <= 960px) {
+    :global(.settings-page:not(.settings-page--first-run) .ep-spv) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-page:not(.settings-page--first-run) .settings-theme-gallery { scroll-behavior: auto; }
+  }
+  @media (max-width: 720px) {
+    .settings-page:not(.settings-page--first-run) { grid-template-columns: minmax(0, 1fr); }
+    :global(.settings-page:not(.settings-page--first-run) > .settings-navigator) { display: none; }
+    .settings-page:not(.settings-page--first-run) > .settings-workbench { grid-column: 1; }
+    .settings-main-columns { padding-inline: var(--sp-3); }
+    .settings-page:not(.settings-page--first-run) .settings-pane-header { padding: var(--sp-3) var(--sp-3); }
+    .settings-page:not(.settings-page--first-run) .settings-pane-header__title { font-size: var(--text-xl); }
+  }
 </style>
 
 

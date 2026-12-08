@@ -3,7 +3,8 @@
   import { formatAppDate, formatWorkStatus } from "../../lib/i18n/format";
   import { _ } from "../../lib/i18n/runtime";
   import { invoke } from "../../lib/bridge";
-  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, CaretDown, ChartLineUp, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, List, Play, SortAscending, SortDescending, SquaresFour, Trash, X } from "phosphor-svelte";
+  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, ChartLineUp, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, List, Play, SquaresFour, Trash, X, ShareNetwork } from "phosphor-svelte";
+  import ChapterListOptions, { EMPTY_CHAPTER_FILTERS, type ChapterStatusFilters } from "../shared/ChapterListOptions.svelte";
   import {
     addToast,
     bumpContentSetupVersion,
@@ -64,9 +65,9 @@
   const metadataOnly = $derived(activeDetail?.metadataOnly === true);
   let migrateOpen = $state(false);
   let trackingOpen = $state(false);
-  let detailsOpen = $state(false);
-  let chapterSortDir: "asc" | "desc" = $state("asc");
-  let sortMenuOpen = $state(false);
+  let chapterSortDir: "asc" | "desc" = $state("desc");
+  let chapterSortByDate = $state(false);
+  let chapterFilters = $state<ChapterStatusFilters>({ ...EMPTY_CHAPTER_FILTERS });
   let viewMode: "list" | "grid" = $state("list");
   let chapterMenu = $state<{ x: number; y: number; chapterId: string } | null>(null);
   let chapterPage = $state(1);
@@ -76,6 +77,7 @@
   let folderPickerRef: HTMLDivElement | undefined = $state();
   let linkPickerOpen = $state(false);
   let linkSearch = $state("");
+  let linkSearchPrefilled = false;
   let dlOpen = $state(false);
   // Kept in the store, so leaving this page neither hides a running download nor allows starting it twice.
   const novelDownload = $derived.by(() => {
@@ -145,9 +147,19 @@
     }
   });
   const novelReadingOrder = $derived(sortNovelChaptersInReadingOrder(displayedNovel?.chapters ?? []));
-  const sortedNovelChapters = $derived(chapterSortDir === "asc" ? novelReadingOrder : [...novelReadingOrder].reverse());
-  const totalPages = $derived(Math.max(1, Math.ceil(sortedNovelChapters.length / CHAPTERS_PER_PAGE)));
-  const pageChapters = $derived(sortedNovelChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
+  const sortedNovelChapters = $derived.by(() => {
+    const ordered = chapterSortDir === "asc" ? novelReadingOrder : [...novelReadingOrder].reverse();
+    if (!chapterSortByDate) return ordered;
+    const direction = chapterSortDir === "asc" ? 1 : -1;
+    return [...ordered].sort((left, right) => direction * ((left.releaseTime ?? 0) - (right.releaseTime ?? 0)));
+  });
+  const visibleNovelChapters = $derived(sortedNovelChapters.filter((chapter) =>
+    (!chapterFilters.unread || chapter.unread) &&
+    (!chapterFilters.downloaded || isChapterDownloaded(chapter)) &&
+    (!chapterFilters.bookmarked || bookmarkedChapterIds.has(chapter.id)),
+  ));
+  const totalPages = $derived(Math.max(1, Math.ceil(visibleNovelChapters.length / CHAPTERS_PER_PAGE)));
+  const pageChapters = $derived(visibleNovelChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
   const novelCounts = $derived.by(() => {
     const chapters = displayedNovel?.chapters ?? [];
     const summaryTotal = displayedNovel?.chapterCount ?? activeDetail?.novel.chapterCount ?? 0;
@@ -170,9 +182,12 @@
   const linkPickerResults = $derived.by(() => {
     if (!activeDetail) return [];
     const query = linkSearch.trim().toLowerCase();
-    const candidates = libraryState.entries
+    const others = libraryState.entries
       .filter((entry) => entry.id !== activeDetail.novel.id)
-      .filter((entry) => !query || entry.title.toLowerCase().includes(query) || (entry.author ?? "").toLowerCase().includes(query));
+    const matches = query
+      ? others.filter((entry) => entry.title.toLowerCase().includes(query) || (entry.author ?? "").toLowerCase().includes(query))
+      : others;
+    const candidates = linkSearchPrefilled ? others : matches;
     const linked = candidates.filter((entry) => linkedNovelIds.includes(entry.id));
     const rest = candidates.filter((entry) => !linkedNovelIds.includes(entry.id)).slice(0, 40);
     return [...linked, ...rest];
@@ -253,6 +268,16 @@
       title: translate("ui_novelRemovedFromLibrary"),
       body: activeDetail.novel.title,
     });
+  }
+
+  async function shareNovelLink() {
+    if (!novelUrl) return;
+    try {
+      await navigator.clipboard.writeText(novelUrl);
+      addToast({ kind: "info", title: translate("library_share_copied"), body: activeDetail?.novel.title ?? "" });
+    } catch (error) {
+      addToast({ kind: "error", title: translate("library_share_copyFailed"), body: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   function openChapter(chapterId: string, chapterPath: string, chapterTitle: string) {
@@ -352,13 +377,15 @@
 
   async function openLinkPicker() {
     libraryState = await loadNovelLibraryState(scopeInput);
-    linkSearch = "";
+    linkSearch = activeDetail?.novel.title ?? "";
+    linkSearchPrefilled = true;
     linkPickerOpen = true;
   }
 
   function closeLinkPicker() {
     linkPickerOpen = false;
     linkSearch = "";
+    linkSearchPrefilled = false;
   }
 
   function toggleNovelLink(otherNovelId: string) {
@@ -636,8 +663,8 @@
 
   function setSortDir(next: "asc" | "desc") {
     chapterSortDir = next;
+    chapterSortByDate = false;
     chapterPage = 1;
-    sortMenuOpen = false;
   }
 
   $effect(() => {
@@ -716,7 +743,6 @@
     languageLabel={activeDetail.novel.source.lang ? activeDetail.novel.source.lang.toUpperCase() : null}
     description={displayedNovel?.description ?? null}
     tags={displayedNovel?.tags ?? []}
-    detailsOpen={detailsOpen}
     progressLabel={novelCounts.total > 0 ? $_("detail.novelProgress", { read: novelCounts.read, total: novelCounts.total }) : null}
     progressPercent={(readStats && activeDetail.inLibrary ? readStats.progressPercent : novelCounts.progressPercent) * 100}
     metrics={[
@@ -724,18 +750,26 @@
       { label: $_("detail.metric.unread"), value: String(novelCounts.unread) },
       { label: $_("detail.stats.downloaded"), value: String(downloadedCount) },
     ]}
-    onBack={() => setActiveNovelDetail(null)}
-    onDetailsToggle={() => detailsOpen = !detailsOpen}
+    continueEyebrow={lastReadChapterId ? $_("home_continue_resume") : $_("detail.actions.startReading")}
+    continueDetail={resumeChapter?.title ?? ""}
+    continueActionLabel={resumeChapter
+      ? lastReadChapterId && chapterNumberFor(resumeChapter) !== null
+        ? $_("detail.continueNovelChapter", { number: chapterNumberFor(resumeChapter)! })
+        : $_("detail_actions_startReading")
+      : $_("detail_empty_noChapters")}
+    onContinue={resumeChapter ? () => openChapter(resumeChapter.id, resumeChapter.path, resumeChapter.title) : undefined}
   >
     {#snippet topbarActions()}
       {#if novelUrl}
-        <a href={novelUrl} target="_blank" rel="noreferrer" class="series-icon" title={$_("detail.actions.openInBrowser")}>
+        <a href={novelUrl} target="_blank" rel="noreferrer" class="series-utility" title={$_("detail.actions.openInBrowser")} aria-label={$_("detail.actions.openInBrowser")}>
           <ArrowSquareOut size={14} weight="light" />
+          {$_("detail.actions.openInBrowser")}
         </a>
       {/if}
       {#if !metadataOnly}
-        <button class="series-icon" type="button" onclick={refreshNovel} disabled={refreshing} title={$_("detail.actions.refreshChapters")}>
+        <button class="series-utility" type="button" onclick={refreshNovel} disabled={refreshing} title={$_("detail.actions.refreshChapters")}>
           <ArrowsClockwise size={14} weight="light" class={refreshing ? "anim-spin" : ""} />
+          {$_("detail.actions.refreshChapters")}
         </button>
       {/if}
     {/snippet}
@@ -833,6 +867,18 @@
         <ArrowsLeftRight size={15} weight="light" />
         {$_("detail_actions_migrate")}
       </button>
+      {#if novelUrl}
+        <button class="series-utility" type="button" onclick={() => void shareNovelLink()}>
+          <ShareNetwork size={14} weight="light" />
+          {$_("library_share_action")}
+        </button>
+      {/if}
+      {#if activeDetail.inLibrary}
+        <button class="series-utility series-danger" type="button" onclick={() => void removeFromLibrary()}>
+          <Trash size={14} weight="light" />
+          {$_("ui_removeFromLibrary")}
+        </button>
+      {/if}
       {/if}
     {/snippet}
 
@@ -848,20 +894,16 @@
 
     {#snippet chapterControls()}
       <div class="list-header-left">
-        <div class="sort-wrap">
-          <button class="series-toolbar-btn" type="button" onclick={() => sortMenuOpen = !sortMenuOpen}>
-            {#if chapterSortDir === "desc"}<SortDescending size={14} weight="light" />{:else}<SortAscending size={14} weight="light" />{/if}
-            {$_("library_sort")}
-            <CaretDown size={10} weight="light" />
-          </button>
-          {#if sortMenuOpen}
-            <div class="sort-menu" role="presentation" onmouseleave={() => sortMenuOpen = false}>
-              <p class="sort-section-label">{$_("bookDetail_chapterOrder")}</p>
-              <button class="sort-option" class:active={chapterSortDir === "desc"} onclick={() => setSortDir("desc")}>{$_("library_sort_descending")}</button>
-              <button class="sort-option" class:active={chapterSortDir === "asc"} onclick={() => setSortDir("asc")}>{$_("library_sort_ascending")}</button>
-            </div>
-          {/if}
-        </div>
+        <ChapterListOptions direction={chapterSortDir} dateSort={chapterSortByDate}
+          dateLabel={$_("chapter_list_release_date")} filters={chapterFilters}
+          onDirection={setSortDir}
+          onDateSort={() => {
+            chapterSortDir = chapterSortByDate && chapterSortDir === "desc" ? "asc" : "desc";
+            chapterSortByDate = true;
+            chapterPage = 1;
+          }}
+          onFilter={(key, checked) => { chapterFilters[key] = checked; chapterPage = 1; }}
+          onReset={() => { chapterFilters = { ...EMPTY_CHAPTER_FILTERS }; setSortDir("desc"); }} />
       </div>
       <div class="list-header-right">
         <div class="view-segmented" aria-label={$_("detail_chapterView")}>
@@ -874,10 +916,12 @@
     {#snippet chapterList()}
       {#if !displayedNovel || displayedNovel.chapters.length === 0}
         <NocturneState layout="compact" tone="info" icon="books" eyebrow={$_("detail.stats.chapters")} title={$_("ui_noChapterMetadata")} body={$_("feedback.noChapterMetadataBody")} />
+      {:else if visibleNovelChapters.length === 0}
+        <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("detail.stats.chapters")} title={$_("detail.empty.noChaptersMatch")} body={$_("chapter_list_clear_filters")} />
       {:else}
         <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : "ch-list v3-ch-list"}>
           {#if viewMode === "grid"}
-            {#each sortedNovelChapters as chapter (chapter.id)}
+            {#each visibleNovelChapters as chapter (chapter.id)}
               {@const isCurrent = chapter.id === lastReadChapterId}
               {@const isBookmarked = bookmarkedChapterIds.has(chapter.id)}
               <button class="grid-cell novel-grid-cell" class:read={!chapter.unread} class:in-progress={isCurrent} onclick={() => openChapter(chapter.id, chapter.path, chapter.title)} oncontextmenu={(event) => openChapterMenu(event, chapter.id)} title={chapterTitle(chapter)}>
@@ -900,37 +944,46 @@
               {@const isCurrent = chapter.id === lastReadChapterId}
               {@const isBookmarked = bookmarkedChapterIds.has(chapter.id)}
               {@const isDownloaded = isChapterDownloaded(chapter)}
-              <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={!chapter.unread} onclick={() => openChapter(chapter.id, chapter.path, chapter.title)} onkeydown={(event) => event.key === "Enter" && openChapter(chapter.id, chapter.path, chapter.title)} oncontextmenu={(event) => openChapterMenu(event, chapter.id)}>
+              {@const displayNumber = chapterNumberFor(chapter) ?? chapter.order ?? (novelReadingOrder.indexOf(chapter) + 1)}
+              {@const secondaryTitle = chapterSecondaryLabel(chapter)}
+              <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={!chapter.unread} class:is-current={isCurrent} onclick={() => openChapter(chapter.id, chapter.path, chapter.title)} onkeydown={(event) => event.key === "Enter" && openChapter(chapter.id, chapter.path, chapter.title)} oncontextmenu={(event) => openChapterMenu(event, chapter.id)}>
                 <div class="ch-left">
+                  <span class="ch-number">{displayNumber}</span>
                   <span class="ch-title">
-                    <span class="ch-name">{chapterPrimaryLabel(chapter)}</span>
+                    <span class="ch-name">{secondaryTitle || chapterPrimaryLabel(chapter)}</span>
+                    {#if chapter.unread}<span class="ch-unread-dot" title={$_("ui_markAsUnread")}></span>{/if}
                     {#if isBookmarked}<span class="ch-bookmark" role="img" title={$_("bookDetail_filter_bookmarked")} aria-label={$_("bookDetail_filter_bookmarked")}><BookmarkSimple size={12} weight="fill" /></span>{/if}
                   </span>
-                  {#if chapterSecondaryLabel(chapter) || isCurrent}
+                  {#if isCurrent}
                     <div class="ch-meta">
-                      {#if chapterSecondaryLabel(chapter)}<span class="ch-meta-item">{chapterSecondaryLabel(chapter)}</span>{/if}
-                      {#if isCurrent}<span class="ch-meta-item">{$_("bookDetail_filter_current")}</span>{/if}
+                      <span class="ch-meta-item">{$_("bookDetail_filter_current")}</span>
                     </div>
                   {/if}
                   <div class="chapter-progress" class:is-empty={chapter.unread}><div class="chapter-progress__fill" style={`width: ${chapter.unread ? 0 : 100}%`}></div></div>
                 </div>
                 <span class="ch-provider">{sourceName ?? ""}</span>
                 <span class="ch-date">{formatDate(chapter.releaseTime)}</span>
-                <div class="ch-status" class:ch-status-downloaded-row={isDownloaded} class:ch-status-read-row={!chapter.unread}>
-                  <span class="ch-status-read">{#if !chapter.unread}<CheckCircle size={14} weight="fill" class="read-icon" />{/if}</span>
-                  <span class="ch-status-main">
-                    {#if isDownloaded}
-                      <DownloadSimple size={13} weight="fill" title={$_("detail.stats.downloaded")} />
-                    {:else if downloadingIds.has(chapter.id)}
-                      <CircleNotch size={14} weight="light" class="anim-spin enqueue-icon" />
-                    {:else if !metadataOnly}
-                      <button class="dl-btn" type="button" disabled={downloadingNovel} onclick={(event) => { event.stopPropagation(); void downloadChapters([chapter]); }} title={$_("detail.actions.download")}><DownloadSimple size={13} weight="light" /></button>
+                <div class="ch-status" class:ch-status-downloaded-row={isDownloaded} class:ch-status-downloading-row={downloadingIds.has(chapter.id)} class:ch-status-read-row={!chapter.unread}>
+                  <span class="ch-status-read">
+                    {#if !chapter.unread}
+                      <Check size={14} weight="bold" class="ch-check-read" title={$_("bookDetail_filter_read")} />
                     {/if}
                   </span>
-                  <span class="ch-status-action">
-                    {#if isDownloaded}
-                      <button class="dl-btn dl-btn-delete" type="button" disabled={downloadingNovel} onclick={(event) => { event.stopPropagation(); void deleteDownloadedChapters([chapter]); }} title={$_("detail.download.delete")}><Trash size={13} weight="light" /></button>
-                    {/if}
+                  <span class="ch-status-dl">
+                    <span class="ch-status-rest">
+                      {#if downloadingIds.has(chapter.id)}
+                        <CircleNotch size={14} weight="regular" class="anim-spin enqueue-icon" />
+                      {:else if isDownloaded}
+                        <DownloadSimple size={14} weight="fill" class="ch-check-dl" title={$_("detail.stats.downloaded")} />
+                      {/if}
+                    </span>
+                    <span class="ch-status-hover">
+                      {#if isDownloaded}
+                        <button class="dl-btn dl-btn-delete" type="button" disabled={downloadingNovel} onclick={(event) => { event.stopPropagation(); void deleteDownloadedChapters([chapter]); }} title={$_("detail.download.delete")}><Trash size={14} weight="regular" /></button>
+                      {:else if !metadataOnly && !downloadingIds.has(chapter.id)}
+                        <button class="dl-btn" type="button" disabled={downloadingNovel} onclick={(event) => { event.stopPropagation(); void downloadChapters([chapter]); }} title={$_("detail.actions.download")}><DownloadSimple size={14} weight="regular" /></button>
+                      {/if}
+                    </span>
                   </span>
                 </div>
               </div>
@@ -941,7 +994,7 @@
     {/snippet}
 
     {#snippet chapterFooter()}
-      {#if displayedNovel && displayedNovel.chapters.length > 0 && viewMode === "list" && totalPages >= 1}
+      {#if viewMode === "list" && totalPages > 1}
         <div class="pagination-bottom v3-pagination">
           <button class="series-page-btn" onclick={() => chapterPage = Math.max(1, chapterPage - 1)} disabled={chapterPage === 1}>{$_("library_pagination_prev")}</button>
           <span class="page-num">{chapterPage} / {totalPages}</span>
@@ -977,7 +1030,7 @@
         </button>
       </div>
       <div class="link-search-wrap">
-        <input class="link-search" placeholder={$_("ui_searchYourNovelLibrary")} bind:value={linkSearch} />
+        <input class="link-search" placeholder={$_("ui_searchYourNovelLibrary")} bind:value={linkSearch} oninput={() => linkSearchPrefilled = false} />
       </div>
       <div class="link-list">
         {#if linkPickerResults.length === 0}
@@ -1229,6 +1282,21 @@
     font-weight: 800;
   }
 
+
+  /* Work detail redesign styles */
+
+  :global(.series-v3-root.detail-focus .series-primary) {
+    min-height: 38px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    color: var(--ep-on-accent);
+    background: var(--ep-accent);
+    font-family: var(--ep-font-ui);
+    font-weight: 600;
+  }
+  :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { background: var(--ep-accent-deep); }
+  :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: var(--ep-hover); }
 </style>
 
 {#if migrateOpen && activeDetail}

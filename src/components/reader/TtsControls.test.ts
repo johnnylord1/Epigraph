@@ -77,6 +77,18 @@ describe("TtsControls", () => {
     controller.destroy();
   });
 
+  it("renders compact inline playback controls for a reader footer", () => {
+    const controller = createTtsController();
+    controller.setProvider(provider);
+
+    const { container } = render(TtsControls, { props: { controller, inline: true } });
+
+    expect(container.querySelector(".tts-inline")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Play reading aloud" })).not.toBeNull();
+    expect(screen.getByText("1 / 1")).not.toBeNull();
+    controller.destroy();
+  });
+
   it("restores voice and playback speed after remounting", async () => {
     const voice = { name: "Microsoft Maria", lang: "pt-BR" } as SpeechSynthesisVoice;
     vi.mocked(window.speechSynthesis.getVoices).mockReturnValue([voice]);

@@ -32,6 +32,7 @@
   import NocturneState from "../shared/NocturneState.svelte";
   import { isNovelSourceMigrationSafe } from "../../lib/novels/migrationSafe";
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
+  import { beginMigrationPeek, type MigrationPeekHandler, type MigrationPeekTarget } from "./migrationPeek";
   import { createStoreMigrationIdentityBridge } from "../../lib/migration/storeIdentity.svelte";
   import MigrationSourcePicker from "./MigrationSourcePicker.svelte";
   import MigrationResultList from "./MigrationResultList.svelte";
@@ -43,9 +44,10 @@
     active: ActiveNovelDetailState;
     onClose: () => void;
     onMigrated: (next: ActiveNovelDetailState) => void;
+    onPeek?: MigrationPeekHandler;
   }
 
-  let { active, onClose, onMigrated }: Props = $props();
+  let { active, onClose, onMigrated, onPeek }: Props = $props();
 
   type MigrationMode = "single" | "mass";
   type Step = "source" | "search" | "confirm" | "mass-preview";
@@ -74,6 +76,7 @@
   let modalEl: HTMLDivElement | undefined = $state();
   let closeButtonEl: HTMLButtonElement | undefined = $state();
   let pickingPath = $state<string | null>(null);
+  let isPeeking = $state(false);
 
   const currentSourceName = $derived(active.novel.source.sourceName ?? active.novel.source.pluginName ?? translate("ui_currentSource"));
   const sourceOptions = $derived(sources.map((source) => ({ id: source.pluginId, name: source.name })));
@@ -392,6 +395,7 @@
 
   // Escape closes like the manga migration modal, but never while a migration is being written.
   function onKey(event: KeyboardEvent) {
+    if (isPeeking) return;
     if (event.key === "Escape" && !migrating) onClose();
   }
 
@@ -400,17 +404,20 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  onMount(() => {
-    if (!overlayEl || !modalEl) return;
-    return createDialogFocusBoundary({
-      dialog: modalEl,
-      isolationRoot: overlayEl,
-      initialFocus: closeButtonEl,
-    });
+  $effect(() => {
+    const peeking = isPeeking;
+    const overlay = overlayEl;
+    const dialog = modalEl;
+    if (peeking || !overlay || !dialog) return;
+    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, initialFocus: closeButtonEl });
   });
+
+  function peekCandidate(target: MigrationPeekTarget) {
+    beginMigrationPeek(onPeek, target, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
+  }
 </script>
 
-<div bind:this={overlayEl} class="mg-overlay">
+<div bind:this={overlayEl} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking}>
   <button class="mg-backdrop" type="button" aria-label={$_("ui_closeMigrationModal")} disabled={migrating} onclick={onClose}></button>
   <div bind:this={modalEl} class="mg-modal mg-modal--novel" role="dialog" aria-modal="true" aria-label={$_("ui_migrateNovel")} tabindex="-1" use:glideHeight>
     <header class="mg-header">
@@ -494,6 +501,7 @@
           warning={preview.confidence < 0.5 ? `${$_("ui_lowConfidenceMatch")}. ${$_("feedback.reviewMigration")}` : null}
           note={$_("ui_theOldNovelWillBeReplaceHiddenThrough")}
           {error}
+          onPeek={onPeek && selectedTarget ? () => peekCandidate({ kind: "novel", novel: selectedTarget! }) : undefined}
         >
           {#snippet summary()}{$_("novelMigrate.itemCarry", { chapters: preview?.matchedChapterCount ?? 0, read: preview?.transferredReadCount ?? 0, bookmarks: preview?.transferredBookmarkCount ?? 0 })}{/snippet}
         </MigrationConfirm>

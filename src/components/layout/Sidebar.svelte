@@ -7,7 +7,10 @@
     DownloadSimple,
     GearSix,
     House,
+    LockSimple,
+    LockSimpleOpen,
     MagnifyingGlass,
+    Plus,
     PuzzlePiece,
     Sparkle,
     WarningCircle,
@@ -26,6 +29,7 @@
     openSearchSources,
     setLibraryFilter,
     setNavPage,
+    setSearchTabHint,
     setSettingsOpen,
     updateSettings,
   } from "../../store/state.svelte";
@@ -84,6 +88,12 @@
     (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
   const libraryUpdateIssueCount = $derived(libraryUpdateIssues.length);
+  const libraryUnreadUpdateCount = $derived(
+    (store.libraryUpdateNotifications ?? []).filter((entry) =>
+      store.matchesRuntimeProfile(entry) &&
+      (store.librarySection === "books" ? entry.kind === "novels" : entry.kind !== "novels"),
+    ).length,
+  );
 
   const categories = $derived(
     normalizeCategories(store.categories).filter((cat) => cat.id !== 0 && !store.settings.hiddenCategoryIds?.includes(cat.id)),
@@ -166,7 +176,10 @@
     }
     if (id === "search") {
       activeSearchView = "browse";
-      commitNav("search", () => openSearchBrowseFeatured());
+      commitNav("search", () => {
+        setSearchTabHint("keyword");
+        setNavPage("search");
+      });
       return;
     }
     commitNav(id, () => setNavPage(id));
@@ -190,10 +203,12 @@
   }
 
   function openLibrarySorted(mode: "latestFetched" | "recentlyRead") {
+    const current = store.settings.libraryTabSort?.library?.mode;
+    const nextMode = store.libraryFilter === "library" && current === mode ? "alphabetical" : mode;
     updateSettings({
       libraryTabSort: {
         ...store.settings.libraryTabSort,
-        library: { mode, dir: "desc" },
+        library: { mode: nextMode, dir: nextMode === "alphabetical" ? "asc" : "desc" },
       },
     });
     setLibraryFilter("library");
@@ -226,7 +241,13 @@
     class="ep-side__search"
     title={`${$_("home.searchPlaceholder")} (${searchShortcut})`}
     aria-label={$_("home.searchPlaceholder")}
-    onclick={() => openSearchPalette("global")}
+    onclick={() => {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+      } else {
+        openSearchPalette("global");
+      }
+    }}
   >
     <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
     {#if !rail}
@@ -301,21 +322,34 @@
 
   {#if !rail}
     {#if shownNav === "library"}
-      <div class="ep-side__sec">{$_("shell_recents")}</div>
+      <div class="ep-side__sec ep-side__sec--head">
+        <span>{$_("shell_recents")}</span>
+        <button type="button" class="ep-side__sec-btn" title="New recent" aria-label="New recent" onclick={() => openLibrarySorted("latestFetched")}>
+          <Plus size={13} weight="bold" aria-hidden="true" />
+        </button>
+        <button type="button" class="ep-side__sec-btn" title="Lock order" aria-label="Lock recents order" onclick={() => {}}>
+          <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
+        </button>
+      </div>
       <div class="ep-side__nav ep-side__shelf">
         <button
           type="button"
           class="ep-side__item ep-side__item--sm"
+          class:is-active={store.libraryFilter === "library" && store.settings.libraryTabSort?.library?.mode === "latestFetched"}
           onclick={() => openLibrarySorted("latestFetched")}
         >
           <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
             <Sparkle size={16} weight="regular" />
           </span>
           <span class="ep-side__label ep-trunc">{$_("activity.tabs.updates")}</span>
+          {#if libraryUnreadUpdateCount > 0}
+            <span class="ep-side__count ep-side__count--fresh">{libraryUnreadUpdateCount}</span>
+          {/if}
         </button>
         <button
           type="button"
           class="ep-side__item ep-side__item--sm"
+          class:is-active={store.libraryFilter === "library" && store.settings.libraryTabSort?.library?.mode === "recentlyRead"}
           onclick={() => openLibrarySorted("recentlyRead")}
         >
           <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
@@ -326,7 +360,15 @@
       </div>
 
       {#if categories.length > 0}
-        <div class="ep-side__sec">{$_("shell_shelves")}</div>
+        <div class="ep-side__sec ep-side__sec--head">
+          <span>{$_("shell_shelves")}</span>
+          <button type="button" class="ep-side__sec-btn" title="Manage shelves" aria-label="New shelf" onclick={() => setSettingsOpen(true)}>
+            <Plus size={13} weight="bold" aria-hidden="true" />
+          </button>
+          <button type="button" class="ep-side__sec-btn" title="Lock shelf order" aria-label="Lock shelf order" onclick={() => {}}>
+            <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
+          </button>
+        </div>
         <div class="ep-side__nav ep-side__shelf">
           {#each categories.slice(0, 5) as cat, index (cat.id)}
             {@const active = store.libraryFilter === String(cat.id)}
@@ -545,6 +587,11 @@
     flex: none;
   }
 
+  .ep-side__count--fresh {
+    color: var(--ep-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
   .ep-side__item.is-ok .ep-side__count {
     color: var(--ep-ok);
   }
@@ -606,7 +653,33 @@
     line-height: 16px;
     color: var(--ep-ink-3);
     padding: 0 12px 0 14px;
-    margin: 30px 0 8px;
+    margin: 34px 0 10px;
+  }
+
+  .ep-side__sec--head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .ep-side__sec--head > span {
+    margin-right: auto;
+  }
+
+  .ep-side__sec-btn {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin: -3px 0;
+    border-radius: 6px;
+    color: var(--ep-ink-3);
+    transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+  }
+
+  .ep-side__sec-btn:hover {
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
   }
 
   .ep-shelf-dot {
@@ -647,9 +720,9 @@
   }
 
   .ep-side__recent-row :global(.ep-side__recent-cover) {
-    width: 24px;
-    height: 36px;
-    margin-left: -3px;
+    width: 28px;
+    height: 42px;
+    margin-left: -4px;
     border-radius: 3px;
   }
 

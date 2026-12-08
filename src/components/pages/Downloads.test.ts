@@ -176,7 +176,6 @@ vi.mock("../../store/state.svelte", async () => {
   };
 });
 
-import { invoke } from "@tauri-apps/api/core";
 import Downloads from "./Downloads.svelte";
 import { setNovelDownload, setPausedDownloads, store } from "../../store/state.svelte";
 import { createCatalogProvider } from "../../lib/search/providers";
@@ -207,7 +206,31 @@ describe("Downloads", () => {
     expect(container.querySelector(".epigraph-port--downloads")).toBeTruthy();
     expect(screen.getByText("Vagabond")).toBeTruthy();
     expect(screen.getByText("Vinland Saga")).toBeTruthy();
-    expect(screen.getByText("4 Items")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Downloads" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Active" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Finished" })).toBeTruthy();
+    expect(container.querySelectorAll("[data-download-work-id]")).toHaveLength(4);
+    expect(container.querySelector('[data-download-section="finished"] [data-download-finished-row]')).toBeTruthy();
+    expect(container.querySelector(".downloads-summary")).toBeNull();
+    expect(container.querySelector(".downloads-storage-rail")).toBeNull();
+    expect(container.querySelector(".downloads-pill")).toBeNull();
+  });
+
+  test("shows a quiet chapter summary and resolved covers for each work group", async () => {
+    const { container } = render(Downloads);
+
+    await waitFor(() => {
+      expect(screen.getByText("Vagabond")).toBeTruthy();
+    });
+
+    expect(container.querySelector(".downloads-page__eyebrow")).toBeNull();
+    expect(container.querySelector(".downloads-page__summary")?.textContent).toMatch(/4 chapters/);
+    expect(container.querySelector('[data-download-work-id="1"] .downloads-work__cover')?.getAttribute("src"))
+      .toContain("/covers/vagabond.png");
+    expect(container.querySelector('[data-download-work-id="4"] .downloads-work__cover')?.getAttribute("src"))
+      .toContain("/covers/berserk.png");
+    expect(container.querySelector('[data-download-work-id="5"] .downloads-work__cover')?.getAttribute("src"))
+      .toContain("/covers/akira.png");
   });
 
   test("filters the queue locally through the topbar search", async () => {
@@ -250,7 +273,7 @@ describe("Downloads", () => {
 
     expect(document.body.className).not.toContain("epigraph-downloads-search-engaged");
     expect(container.querySelector(".downloads-search-overlay")).toBeNull();
-    expect(screen.getByRole("button", { name: "Home" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pause All" })).toBeTruthy();
   });
 
   test("connects pause all, resume all, and row remove to the real mutations", async () => {
@@ -288,7 +311,7 @@ describe("Downloads", () => {
       expect(screen.getByText("Vinland Saga")).toBeTruthy();
     });
 
-    const row = screen.getByText("Vinland Saga").closest<HTMLElement>(".dl-row");
+    const row = screen.getByText("Chapter 191").closest<HTMLElement>("[data-download-chapter-id]");
     expect(row).toBeTruthy();
     await fireEvent.click(within(row!).getByRole("button", { name: "Move to top" }));
 
@@ -307,7 +330,7 @@ describe("Downloads", () => {
       expect(screen.getByText("Vagabond")).toBeTruthy();
     });
 
-    const row = screen.getByText("Vagabond").closest<HTMLElement>(".dl-row");
+    const row = screen.getByText("Chapter 327").closest<HTMLElement>("[data-download-chapter-id]");
     expect(row).toBeTruthy();
 
     await fireEvent.click(within(row!).getByRole("button", { name: "Pause" }));
@@ -321,7 +344,7 @@ describe("Downloads", () => {
         String(query).includes("mutation DequeueDownload") && variables?.chapterId === 327),
     ).toBe(true);
 
-    const pausedRow = screen.getByText("Vagabond").closest<HTMLElement>(".dl-row");
+    const pausedRow = screen.getByText("Chapter 327").closest<HTMLElement>("[data-download-chapter-id]");
     expect(pausedRow).toBeTruthy();
     await fireEvent.click(within(pausedRow!).getByRole("button", { name: "Resume" }));
 
@@ -338,7 +361,7 @@ describe("Downloads", () => {
       expect(screen.getByText("Vagabond")).toBeTruthy();
     });
 
-    const row = screen.getByText("Vagabond").closest<HTMLElement>(".dl-row");
+    const row = screen.getByText("Chapter 327").closest<HTMLElement>("[data-download-chapter-id]");
     expect(row).toBeTruthy();
     await fireEvent.click(within(row!).getByRole("button", { name: "Pause" }));
 
@@ -387,42 +410,6 @@ describe("Downloads", () => {
     expect(openPathMock).toHaveBeenCalledWith("C:/Downloads");
   });
 
-  test("measures the downloads folder again once a running download leaves the queue", async () => {
-    const storageReads = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === "get_storage_info").length;
-    const base = gqlMock.getMockImplementation()!;
-    vi.mocked(invoke).mockClear();
-    render(Downloads);
-    await screen.findByText("Chapter 327");
-    await waitFor(() => expect(storageReads()).toBe(1));
-
-    gqlMock.mockImplementation(async (query, variables) => {
-      const result = await base(query, variables);
-      if (String(query).toLowerCase().includes("getdownloadstatus")) {
-        const { downloadStatus } = result as { downloadStatus: DownloadStatus };
-        downloadStatus.queue = downloadStatus.queue.filter((item) => item.chapter.id !== 327);
-      }
-      return result;
-    });
-    try {
-      await waitFor(() => expect(storageReads()).toBe(2), { timeout: 5000 });
-    } finally {
-      gqlMock.mockImplementation(base);
-    }
-  });
-
-  test("measures the downloads folder of the profile that is running", async () => {
-    const previousProfileId = store.runtimeResolvedLocalProfileId;
-    store.runtimeResolvedLocalProfileId = "profile-a";
-    try {
-      render(Downloads);
-      await waitFor(() => {
-        expect(vi.mocked(invoke)).toHaveBeenCalledWith("get_storage_info", { downloadsPath: "C:/Downloads", profileId: "profile-a" });
-      });
-    } finally {
-      store.runtimeResolvedLocalProfileId = previousProfileId;
-    }
-  });
-
   test("lists a novel being saved for offline reading next to the manga queue, and drops it once saved", async () => {
     const base = gqlMock.getMockImplementation()!;
     gqlMock.mockImplementation(async (query: string, variables?: { chapterId?: number; to?: number }) => {
@@ -440,7 +427,7 @@ describe("Downloads", () => {
       });
       expect(within(row).getByText("Lord of Mysteries")).toBeTruthy();
       expect(within(row).getByText("Saving 1 / 3")).toBeTruthy();
-      expect(row.querySelector<HTMLElement>(".dl-progress__fill")!.style.width).toBe("33%");
+      expect(row.querySelector<HTMLElement>("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe("33");
       expect(container.querySelector(".downloads-empty")).toBeNull();
 
       setNovelDownload("novel-1", null);

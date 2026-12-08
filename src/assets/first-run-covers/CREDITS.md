@@ -1,0 +1,22 @@
+# First Run cover photography
+
+The photos match the [desktop mockups](../../../docs/mockups/redesign/src/kit.js). The app bundles the 400×600 crops so setup can display them offline. [Unsplash License](https://unsplash.com/license)
+
+- lantern7 — [Levi Saunders](https://unsplash.com/photos/NUMlxTPsznM)
+- castle5 — [Austin Ban](https://unsplash.com/photos/0fjGQmYCRW8)
+- neon12 — [Sebastian Kostrubala](https://unsplash.com/photos/4yDg-dDX9uM)
+- blade2 — [Nadir Balcikli](https://unsplash.com/photos/wE9nUW7tMmk)
+- orchard4 — [Bino Storyteller](https://unsplash.com/photos/lZlfHGqx44Q)
+- reef6 — [Sudarshan Bhat](https://unsplash.com/photos/jgLTHYKnd5Q)
+- desert8 — [Luke Chesser](https://unsplash.com/photos/pFqrYbhIAXs)
+- ash17 — [davide ragusa](https://unsplash.com/photos/3WbWLC6QHBg)
+- coast22 — [Karl Fredrickson](https://unsplash.com/photos/TYIzeCiZ_60)
+- street14 — [Aleksi Tappura](https://unsplash.com/photos/TQeX8khR54I)
+- tide91 — [Jon Phillips](https://unsplash.com/photos/XsPM2CBTTpI)
+- moth3 — [Kimberly Richards](https://unsplash.com/photos/ERSauUNQ3ag)
+- train33 — [Rafael Fabricio](https://unsplash.com/photos/nKRVmvjW3rE)
+- map29 — [Sebastien Gabriel](https://unsplash.com/photos/2W5LoumSdfw)
+- heron40 — [Joschko Hammermann](https://unsplash.com/photos/eHtM8lZrU2A)
+- ember51 — [Rob Potvin](https://unsplash.com/photos/VLWy8LIdzsQ)
+- veil61 — [Thom](https://unsplash.com/photos/Zdcq3iKly6g)
+- lamp72 — [Christopher Sardegna](https://unsplash.com/photos/uDUiRS8YroY)

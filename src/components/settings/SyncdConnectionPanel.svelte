@@ -2,7 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { operationFailure, presentOperationFailure, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import { _ } from "../../lib/i18n/runtime";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { firstRunSyncReadinessKey, refreshFirstRunSyncLibrary } from "../../lib/setup/firstRunSyncReadiness";
   import { ArrowClockwise, CaretRight, Check, CircleNotch, Copy, Desktop, DeviceMobile, Devices, DownloadSimple, ImageSquare, Info, Plugs, QrCode, UploadSimple, Warning, X } from "phosphor-svelte";
   import { glideHeight } from "../../lib/motion/motion";
@@ -51,6 +51,9 @@
     scopeLabel: string;
     onClose?: () => void;
     presentation?: "modal" | "embedded";
+    autoStartHost?: boolean;
+    initialView?: "pairing" | "details";
+    onPairingSceneChange?: (scene: { qr: string | null; code: string | null; connected: boolean }) => void;
     onReadyChange?: (ready: boolean) => void;
   }
 
@@ -59,6 +62,9 @@
     scopeLabel,
     onClose = () => {},
     presentation = "modal",
+    autoStartHost = false,
+    initialView = "pairing",
+    onPairingSceneChange,
     onReadyChange = () => {},
   }: Props = $props();
 
@@ -103,7 +109,7 @@
   let manualOriginInput = $state<HTMLInputElement | null>(null);
   let bootstrapBundleTextarea = $state<HTMLTextAreaElement | null>(null);
   let panelSubscriptionsReady = $state(false);
-  let modalView = $state<SyncdModalView>("pairing");
+  let modalView = $state<SyncdModalView>(untrack(() => initialView));
   let pairingMode = $state<SyncdPairingMode>("create");
   let advancedConnectOpen = $state(false);
   let hostOptionsOpen = $state(false);
@@ -302,6 +308,7 @@
 
   const pairingStage = $derived.by(() => {
     if (host?.status === "claimed") return "approval" as const;
+    if (autoStartHost && host?.status === "pending") return "waiting" as const;
     if (connect?.status === "connected" || replicationSnapshot?.activeSessionKey) return "connected" as const;
     // An approved code is spent; showing it again would invite a second device to reuse it.
     if (host?.status === "pending") return "waiting" as const;
@@ -362,6 +369,7 @@
     if (presentation === "embedded") return;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       closeModal();
       return;
     }
@@ -835,6 +843,7 @@
           ? translate("ui_theRemoteDesktopCanNowRetrieveItsProfile")
           : translate("ui_theRemoteDesktopWasToldToStopBefore"),
       });
+      if (decision === "approve" && nextHost.status === "approved" && presentation === "modal" && autoStartHost) closeModal();
     } catch (error) {
       if (panelMounted) {
         panelError = { cause: error, fallback: "ui_syncActionFailed" };
@@ -1130,7 +1139,11 @@
       modalElement?.focus();
     });
 
-    void loadHostState();
+    void loadHostState().then(() => {
+      if (panelMounted && autoStartHost && hasProfile() && host?.status !== "pending" && host?.status !== "claimed" && !loadingHost) {
+        void startHostPairing();
+      }
+    });
     void loadPairedDevices();
     void refreshRuntimeIdentity();
     void refreshDiscoveryCandidates();
@@ -1221,6 +1234,15 @@
 
   $effect(() => {
     onReadyChange(initialSyncReady && initialSyncKey !== null);
+  });
+
+  $effect(() => {
+    if (!onPairingSceneChange) return;
+    onPairingSceneChange({
+      qr: pairingStage === "waiting" ? qrCodeDataUrl : null,
+      code: pairingStage === "approval" ? hostVerificationCode : null,
+      connected: pairingStage === "connected",
+    });
   });
 </script>
 
@@ -1374,7 +1396,7 @@
           <span class="syncd-spacer"></span>
           <button class="syncd-btn" type="button" disabled={!activeSession || disconnectBusyKey !== null} onclick={() => activeSession && disconnectSession(activeSession.sessionKey)}>{$_("syncd_action_disconnect")}</button>
           <button class="syncd-btn" type="button" data-testid="syncd-revalidate-sessions" onclick={revalidatePersisted} disabled={!hasProfile() || revalidateBusy}>{revalidateBusy ? $_("syncd_action_revalidating") : $_("syncd_action_revalidate")}</button>
-          <button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-modal-pairing" onclick={() => showView("pairing")}>{$_("sources_actions_done")}</button>
+          <button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-modal-pairing" onclick={() => initialView === "details" ? closeModal() : showView("pairing")}>{$_("sources_actions_done")}</button>
         {:else}
           <button class="syncd-btn syncd-btn--quiet" type="button" data-testid="syncd-modal-details" onclick={() => showView("details")}><Info size={16} />{$_("syncd_modal_connectionDetails")}</button>
           <span class="syncd-spacer"></span>

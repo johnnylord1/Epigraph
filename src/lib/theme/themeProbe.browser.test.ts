@@ -74,6 +74,32 @@ function computedShadow(token: string) {
 
 const transparentBackground = "rgba(0, 0, 0, 0)|none";
 
+test.each([
+  ["nocturne", "0.88 0.045"],
+  ["light", "0.42 0.07"],
+] as const)("uses the featured cover hue in the %s title gradient", (theme, channels) => {
+  const root = document.documentElement;
+  const originalTheme = root.getAttribute("data-theme");
+  const surface = document.createElement("div");
+  surface.className = "ep-cover-lit";
+  const title = document.createElement("h1");
+  title.style.backgroundImage = "var(--ep-lit-title)";
+  surface.append(title);
+  document.body.append(surface);
+
+  try {
+    root.setAttribute("data-theme", theme);
+    surface.style.setProperty("--ep-lit-hue", "37");
+    expect(getComputedStyle(title).backgroundImage).toContain(`oklch(${channels} 37)`);
+    surface.style.setProperty("--ep-lit-hue", "215");
+    expect(getComputedStyle(title).backgroundImage).toContain(`oklch(${channels} 215)`);
+  } finally {
+    surface.remove();
+    if (originalTheme === null) root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", originalTheme);
+  }
+});
+
 function computedToken(token: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
 }

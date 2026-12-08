@@ -28,6 +28,8 @@
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
+  import { customizeNovelHtml, scopedNovelCss } from "../../lib/reader/novelCustomization";
+  import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
   import TtsControls from "./TtsControls.svelte";
   import { createDomTtsTextProvider, createTtsController } from "../../lib/reader/tts";
   import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "../../lib/reader/scrollAnchor";
@@ -52,16 +54,126 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let chapterHtml = $state("");
+  let customizedChapterHtml = $state("");
+  let translatedChapterHtml = $state<string | null>(null);
+  const visibleChapterHtml = $derived(translatedChapterHtml ?? customizedChapterHtml);
+  type LocalTranslator = {
+    translate: (text: string, options?: { signal: AbortSignal }) => Promise<string>;
+    destroy: () => void;
+  };
+  const translationApi = (globalThis as typeof globalThis & {
+    Translator?: { create: (options: {
+      sourceLanguage: string; targetLanguage: string; signal: AbortSignal;
+      monitor: (monitor: EventTarget) => void;
+    }) => Promise<LocalTranslator> };
+  }).Translator;
+  const translationLanguages = [
+    ["en", "English"], ["pt", "Portuguese"], ["es", "Spanish"], ["ja", "Japanese"],
+    ["zh", "Chinese"], ["ko", "Korean"], ["fr", "French"], ["de", "German"],
+  ];
+  let sourceLanguage = $state("en");
+  let targetLanguage = $state("pt");
+  let translationProgress = $state<string | null>(null);
+  let translationError = $state("");
+  let translationTask: AbortController | null = null;
+  $effect(() => {
+    customizedChapterHtml;
+    translatedChapterHtml = null;
+    translationProgress = null;
+    translationError = "";
+    return () => translationTask?.abort();
+  });
+
+  async function translateChapter() {
+    if (!translationApi || sourceLanguage === targetLanguage || !customizedChapterHtml) return;
+    translationTask?.abort();
+    const task = new AbortController();
+    translationTask = task;
+    translationError = "";
+    translationProgress = "Preparing translation...";
+    const fragment = document.createElement("template");
+    fragment.innerHTML = customizedChapterHtml;
+    const nodes = document.createTreeWalker(fragment.content, NodeFilter.SHOW_TEXT);
+    let translator: LocalTranslator | undefined;
+    try {
+      translator = await translationApi.create({
+        sourceLanguage,
+        targetLanguage,
+        signal: task.signal,
+        monitor: (monitor) => monitor.addEventListener("downloadprogress", (event) => {
+          if (!task.signal.aborted) translationProgress = `Language download ${Math.round((event as ProgressEvent).loaded * 100)}%`;
+        }),
+      });
+      translationProgress = "Translating chapter...";
+      for (let item = nodes.nextNode(); item && !task.signal.aborted; item = nodes.nextNode()) {
+        if (item.textContent?.trim()) item.textContent = await translator.translate(item.textContent, { signal: task.signal });
+      }
+      if (!task.signal.aborted) translatedChapterHtml = fragment.innerHTML;
+    } catch {
+      if (!task.signal.aborted) translationError = "Translation is unavailable for this language pair.";
+    } finally {
+      translator?.destroy();
+      if (translationTask === task) { translationTask = null; translationProgress = null; }
+    }
+  }
+  const customNovelCss = $derived(scopedNovelCss(store.settings.novelCustomization?.snippets ?? [], "[data-novel-reader-text]", store.settings.novelCustomization?.primaryCode?.css));
+
+  $effect(() => {
+    const original = chapterHtml;
+    const customization = $state.snapshot(store.settings.novelCustomization);
+    const controller = new AbortController();
+    customizedChapterHtml = original;
+    void customizeNovelHtml(original, customization, controller.signal).then((value) => {
+      if (!controller.signal.aborted) customizedChapterHtml = value;
+    });
+    return () => controller.abort();
+  });
   let toolsOpen = $state(false);
   let activeSubPanel = $state<"main" | "appearance" | "typography" | "layout" | "tts">("main");
+  let inspectorTab = $state("text");
+  let uiVisible = $state(true);
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  let pointerInsideHud = false;
 
   $effect(() => {
     if (!toolsOpen) {
       activeSubPanel = "main";
     }
   });
+  let previousInspectorTab = "text";
+  $effect(() => {
+    const nextTab = inspectorTab;
+    if (nextTab !== previousInspectorTab) {
+      previousInspectorTab = nextTab;
+      activeSubPanel = "main";
+    }
+  });
+
   let readerBodyEl: HTMLElement | null = $state(null);
   let viewerEl: HTMLElement | null = $state(null);
+  let autoScrolling = $state(false);
+
+  $effect(() => {
+    const viewer = viewerEl;
+    if (!viewer || !autoScrolling || loading || error) return;
+    let previous = 0;
+    let distance = 0;
+    let frame = requestAnimationFrame(scroll);
+    function scroll(now: number) {
+      if (!viewer) return;
+      if (previous) {
+        distance += Math.min(now - previous, 100) * 0.035;
+        if (distance >= 1) {
+          viewer.scrollTop += Math.floor(distance);
+          distance %= 1;
+        }
+      }
+      previous = now;
+      if (viewer.scrollTop + viewer.clientHeight + 1 < viewer.scrollHeight) frame = requestAnimationFrame(scroll);
+      else autoScrolling = false;
+    }
+    return () => cancelAnimationFrame(frame);
+  });
   let progressSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let progressSaveChain = Promise.resolve();
   let progressVersion = 0;
@@ -135,6 +247,22 @@
   const sliderMax = $derived(Math.max(1, currentNovel?.chapters.length ?? 1));
   const sliderValue = $derived(Math.max(1, currentChapterIndex + 1));
   const sliderPct = $derived(sliderMax > 1 ? ((sliderValue - 1) / (sliderMax - 1)) * 100 : 0);
+
+  const chapterSheetItems = $derived.by<ReaderChapterItem[]>(() => {
+    if (!currentNovel) return [];
+    return currentNovel.chapters.map((chapter) => {
+      const percent = chapter.id === activeReader?.chapterId
+        ? currentChapterScrollProgress() * 100
+        : chapter.unread ? 0 : 100;
+      return {
+        id: chapter.id,
+        title: chapter.title,
+        percent,
+        current: chapter.id === activeReader?.chapterId,
+        read: !chapter.unread,
+      };
+    });
+  });
 
   function currentChapterScrollProgress(): number {
     if (!viewerEl) return 0;
@@ -359,6 +487,41 @@
     const percent = currentStats ? Math.round(currentStats.progressPercent * 100) : Math.round((sliderValue / sliderMax) * 100);
     return `${sliderValue} / ${sliderMax} - ${percent}%`;
   });
+
+  function selectNovelChapter(id: string | number) {
+    const index = currentNovel?.chapters.findIndex((chapter) => chapter.id === String(id)) ?? -1;
+    if (index >= 0) openChapterByIndex(index);
+  }
+
+  function jumpToCurrentNovelChapter() {
+    viewerEl?.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function showUi() {
+    uiVisible = true;
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (pointerInsideHud) {
+        hideTimer = null;
+        return;
+      }
+      uiVisible = false;
+    }, 3200);
+  }
+
+  function keepHudVisible() {
+    pointerInsideHud = true;
+    uiVisible = true;
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  }
+
+  function releaseHudVisibility() {
+    pointerInsideHud = false;
+    showUi();
+  }
 
   function discordPrivacySignature() {
     const settings = store.settings;
@@ -588,7 +751,7 @@
 
   async function refreshTtsProvider() {
     await tick();
-    if (!readerBodyEl || loading || error || !chapterHtml.trim()) {
+    if (!readerBodyEl || loading || error || !visibleChapterHtml.trim()) {
       tts.setProvider(null);
       return;
     }
@@ -807,6 +970,7 @@
   });
 
   onMount(() => {
+    showUi();
     const unregisterCommands = registerReaderCommandHandler("novel", onKey);
     viewerEl?.focus({ preventScroll: true });
     const unregisterCloseGuard = registerReaderCloseGuard(flushNovelProgress, reportProgressSaveError);
@@ -821,6 +985,7 @@
       });
     }
     return () => {
+      if (hideTimer) clearTimeout(hideTimer);
       unregisterCommands();
       unregisterCloseGuard();
       window.removeEventListener("pagehide", flushProgress);
@@ -829,6 +994,7 @@
   });
 
   onDestroy(() => {
+    if (hideTimer) clearTimeout(hideTimer);
     void flushNovelProgress().catch(console.error);
     chapterLoadGeneration += 1;
     scopeLoadGeneration += 1;
@@ -839,7 +1005,13 @@
 {#if activeReader}
   <ReaderHud
     bind:toolsOpen={toolsOpen}
+    bind:inspectorTab
+    inspectorTabs={[{ id: "text", label: $_("ui_text") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]}
     readerKind="novel"
+    scrollContainer={viewerEl}
+    {autoScrolling}
+    actionHandlers={{ "auto-scroll": () => { autoScrolling = !autoScrolling; } }}
+    speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
     zoom={{ value: proseFontSize, min: 12, max: 32, step: 1, label: `${proseFontSize}${$_("ui_px_07a65dd6")}`, set: setFontSize }}
     title={currentNovel?.title ?? $_("ui_novel")}
     chapterTitle={activeReader?.chapterTitle ?? ""}
@@ -851,7 +1023,14 @@
     isBookmarked={currentChapterBookmarked}
     prevDisabled={loading || !previousChapter}
     nextDisabled={loading || !nextChapter}
-    uiVisible={true}
+    uiVisible={uiVisible}
+    chapterItems={chapterSheetItems}
+    chapterFooterLabel={`${currentStats?.read ?? 0} / ${currentStats?.total ?? 0} ${$_("ui_chapters")}`}
+    onchapterselect={selectNovelChapter}
+    onchaptercurrent={jumpToCurrentNovelChapter}
+    onMouseMove={(event) => { if (event.clientY < 60 || window.innerHeight - event.clientY < 60) showUi(); }}
+    onHudMouseEnter={keepHudVisible}
+    onHudMouseLeave={releaseHudVisibility}
     onclose={requestClose}
     ondetach={inDetachedWindow ? undefined : detachReader}
     onprev={() => openRelativeChapter("prev")}
@@ -860,8 +1039,41 @@
     onbookmark={toggleCurrentChapterBookmark}
   >
     {#snippet settingsPopover()}
-      {#if activeSubPanel === "tts"}
-        <TtsControls controller={tts} onback={() => activeSubPanel = "main"} />
+      {#if inspectorTab === "translate"}
+        <section class="reader-translation" aria-label="Translate chapter">
+          {#if translationApi}
+            <label>From
+              <select bind:value={sourceLanguage}>
+                {#each translationLanguages as [code, label] (code)}<option value={code}>{label}</option>{/each}
+              </select>
+            </label>
+            <label>To
+              <select bind:value={targetLanguage}>
+                {#each translationLanguages as [code, label] (code)}<option value={code}>{label}</option>{/each}
+              </select>
+            </label>
+            <button type="button" onclick={translateChapter}
+              disabled={sourceLanguage === targetLanguage || Boolean(translationProgress) || loading}>Translate chapter</button>
+            {#if translatedChapterHtml}<button type="button" onclick={() => (translatedChapterHtml = null)}>Show original</button>{/if}
+            {#if translationProgress}<p role="status">{translationProgress}</p>{/if}
+            {#if translationError}<p role="alert">{translationError}</p>{/if}
+          {:else}
+            <p role="status">This webview does not provide on-device translation.</p>
+          {/if}
+        </section>
+      {:else if inspectorTab === "voice" || activeSubPanel === "tts"}
+        <TtsControls controller={tts} />
+      {:else if inspectorTab === "reading"}
+        <dl>
+          <div>
+            <dt>{$_("ui_reading")}</dt>
+            <dd>{progressLabel}</dd>
+          </div>
+          <div>
+            <dt>{$_("ui_chapter")}</dt>
+            <dd>{Math.round(currentChapterScrollProgress() * 100)}%</dd>
+          </div>
+        </dl>
       {:else}
         <dl>
           {#if activeSubPanel === "main"}
@@ -1082,6 +1294,9 @@
         </dl>
       {/if}
     {/snippet}
+    {#snippet bottomAction()}
+      <TtsControls controller={tts} inline />
+    {/snippet}
 
     <div
       class="viewer novel-viewer"
@@ -1139,17 +1354,23 @@
           />
         </div>
       {:else}
-        <article
-          class="reader-body prose"
+        {#if customNovelCss}<svelte:element this={"style"}>{customNovelCss}</svelte:element>{/if}
+        <article data-novel-reader-text
+          class="reader-body prose chapter"
+          class:tts-reading={ttsStateVersion >= 0 && tts.state.isPlaying}
           bind:this={readerBodyEl}
           style={`--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-align:${proseTextAlign};`}
-        >{@html chapterHtml}</article>
+        >{@html visibleChapterHtml}</article>
       {/if}
     </div>
   </ReaderHud>
 {/if}
 
 <style>
+  .reader-translation { display: grid; gap: 10px; padding: 12px; }
+  .reader-translation label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .reader-translation select, .reader-translation button { color: inherit; background: var(--ep-bg); border: 1px solid var(--ep-edge); padding: 5px 8px; font: inherit; }
+
   .novel-viewer:focus {
     outline: none;
   }
@@ -1201,10 +1422,22 @@
   }
 
   .reader-body :global(.tts-active-segment) {
-    border-radius: var(--component-reader-core-prose-tts-radius);
-    background: var(--component-reader-core-prose-tts-bg);
-    box-shadow: var(--component-reader-core-prose-tts-shadow);
+    opacity: var(--component-reader-core-fade-visible-opacity);
+    background: transparent;
     transition: var(--component-reader-core-prose-tts-transition);
+  }
+
+  .reader-body.tts-reading :global(p:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(li:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(blockquote:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h1:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h2:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h3:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h4:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h5:not(.tts-active-segment)),
+  .reader-body.tts-reading :global(h6:not(.tts-active-segment)) {
+    opacity: var(--component-reader-core-disabled-step-opacity);
+    transition: opacity var(--component-reader-core-fade-transition);
   }
 
   .center-overlay {

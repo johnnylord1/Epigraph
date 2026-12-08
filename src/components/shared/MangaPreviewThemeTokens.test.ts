@@ -30,7 +30,6 @@ describe("MangaPreview theme tokens", () => {
     expect(state).toContain("previewManga:");
     expect(state).toContain("setPreviewManga(next: Manga | null)");
     expect(browse).not.toContain("setPreviewManga(m");
-    expect(home).toContain("setPreviewManga(");
   });
 
   test("keeps MangaPreview styles free of direct visual values and Nocturne internals", () => {

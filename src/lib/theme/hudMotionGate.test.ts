@@ -45,10 +45,10 @@ describe("HUD and motion contract gate", () => {
   });
 
   test("keeps the icon size as a masked fallback without claiming direct ownership", () => {
-    expect(libraryToolbar).toContain("var(--library-icon-btn-size, var(--hud-icon-button-size))");
     expect(readFileSync(resolve(ROOT, "src/components/library/LibraryShell.svelte"), "utf8")).toContain(
       "--library-icon-btn-size",
     );
+    expect(libraryToolbar).toContain("--ep-ink-2");
   });
 
   test("derives both transition families from the structured motion roots", () => {

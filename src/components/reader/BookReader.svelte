@@ -60,6 +60,7 @@
   import { requiresAuthenticatedMediaFetch } from "../../lib/imageCache";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
+  import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { createDomTtsTextProvider, createTtsController } from "../../lib/reader/tts";
   import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "../../lib/reader/scrollAnchor";
@@ -161,6 +162,7 @@
   let uiVisible = $state(true);
   let zoomOpen = $state(false);
   let toolsOpen = $state(true);
+  let inspectorTab = $state("text");
   let activeSubPanel = $state<"main" | "pdf" | "appearance" | "typography" | "layout" | "display" | "images" | "tts">("main");
   const tts = createTtsController();
   let ttsStateVersion = $state(0);
@@ -321,6 +323,16 @@
     }
   });
 
+  let previousInspectorTab = "text";
+  $effect(() => {
+    const nextTab = inspectorTab;
+    if (nextTab === previousInspectorTab) return;
+    previousInspectorTab = nextTab;
+    if (nextTab === "layout") activeSubPanel = "layout";
+    else if (nextTab === "page") activeSubPanel = "pdf";
+    else activeSubPanel = "main";
+  });
+
   $effect(() => {
     const bookType = activeBook?.subtype;
     const reflow = pdfReflowMode;
@@ -392,6 +404,116 @@
     }
     return Math.max(0, Math.min(100, currentBookmark.progressPercent * 100));
   });
+
+  type BookFindMatch = { location: number | string; label: string; excerpt: string };
+  let findQuery = $state("");
+  let findMatches = $state<BookFindMatch[]>([]);
+  let findStatus = $state<"idle" | "searching" | "done" | "error">("idle");
+  let findRun = 0;
+  $effect(() => {
+    activeBook?.id;
+    findRun += 1;
+    findQuery = "";
+    findMatches = [];
+    findStatus = "idle";
+  });
+
+  async function findInBook() {
+    const query = findQuery.trim();
+    if (!query || loading || (!currentBookRef && !currentPdfDoc)) return;
+    const run = ++findRun;
+    const token = loadToken;
+    const active = () => run === findRun && token === loadToken;
+    findMatches = [];
+    findStatus = "searching";
+    const results: BookFindMatch[] = [];
+    try {
+      const pdf = currentPdfDoc;
+      const book = currentBookRef;
+      if (pdf) {
+        const needle = query.toLocaleLowerCase();
+        for (let number = 1; number <= pdf.numPages && active() && results.length < 50; number += 1) {
+          const page = await pdf.getPage(number);
+          const content = await page.getTextContent();
+          const text = content.items.map((item: { str?: string }) => item.str ?? "").join(" ");
+          const at = text.toLocaleLowerCase().indexOf(needle);
+          if (at >= 0) results.push({
+            location: number,
+            label: $_("bookDetail_pageNumber", { number }),
+            excerpt: text.slice(Math.max(0, at - 40), at + query.length + 65),
+          });
+        }
+      } else if (book) {
+        await book.ready;
+        const request = book.load.bind(book);
+        for (const section of book.spine.spineItems) {
+          if (!active() || results.length >= 50) break;
+          const wasLoaded = Boolean(section.contents);
+          try {
+            await section.load(request);
+            for (const match of section.find(query).slice(0, 50 - results.length)) {
+              results.push({
+                location: match.cfi,
+                label: epubSections.find((item) => book.canonical(item.href) === section.canonical)?.label ?? `Section ${section.index + 1}`,
+                excerpt: match.excerpt,
+              });
+            }
+          } finally {
+            if (!wasLoaded) section.unload();
+          }
+        }
+      }
+      if (active()) { findMatches = results; findStatus = "done"; }
+    } catch {
+      if (active()) findStatus = "error";
+    }
+  }
+
+  function openSearchMatch(match: BookFindMatch) {
+    if (typeof match.location === "number") jumpToSliderValue(match.location);
+    else void currentRendition?.display(match.location).catch(console.error);
+    toolsOpen = false;
+  }
+
+  const bookInspectorTabs = $derived(activeBook?.subtype === "pdf"
+    ? [{ id: "page", label: $_("bookDetail_page") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]
+    : [{ id: "text", label: $_("ui_text") }, { id: "layout", label: $_("library_display_layout") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]);
+
+  const bookSectionItems = $derived.by<ReaderChapterItem[]>(() => {
+    const sections = activeBook?.subtype === "pdf" ? pdfSections : epubSections;
+    const pdfPageForSection = (href: string) => {
+      const match = /^page:(\d+)$/i.exec(href);
+      return match ? Number(match[1]) : null;
+    };
+    return sections.map((section, index) => {
+      const page = activeBook?.subtype === "pdf" ? pdfPageForSection(section.href) : null;
+      const nextPage = activeBook?.subtype === "pdf" ? pdfPageForSection(sections[index + 1]?.href ?? "") : null;
+      const current = activeBook?.subtype === "pdf"
+        ? page !== null && pageNumber >= page && (nextPage === null || pageNumber < nextPage)
+        : currentSectionLabel === section.label;
+      return {
+        id: section.id,
+        title: section.label,
+        detail: page === null ? undefined : translate("bookDetail_pageNumber", { number: page }),
+        percent: activeBook?.subtype === "epub" && sections.length > 1 ? (index / sections.length) * 100 : undefined,
+        current,
+        level: Math.min(2, Math.max(0, section.depth)) as 0 | 1 | 2,
+      };
+    });
+  });
+
+  function selectBookSection(id: string | number) {
+    if (!activeBook) return;
+    const sections = activeBook.subtype === "pdf" ? pdfSections : epubSections;
+    const section = sections.find((entry) => entry.id === String(id));
+    if (!section) return;
+    if (activeBook.subtype === "epub") {
+      void currentRendition?.display?.(section.href);
+      return;
+    }
+    const match = /^page:(\d+)$/i.exec(section.href);
+    if (match) jumpToSliderValue(Number(match[1]));
+  }
 
   function discordPrivacySignature() {
     const settings = store.settings;
@@ -2022,7 +2144,10 @@
 
 <ReaderHud
   bind:toolsOpen={toolsOpen}
+  bind:inspectorTab
+  inspectorTabs={bookInspectorTabs}
   readerKind="book"
+  speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
   zoom={{ value: zoom, min: ZOOM_MIN, max: ZOOM_MAX, step: ZOOM_STEP, label: `${zoomPct}%`, set: setZoom }}
   title={activeBook?.title ?? $_("ui_book")}
   chapterTitle={currentSectionLabel ?? activeBook?.subtype.toUpperCase() ?? $_("ui_book").toLocaleUpperCase()}
@@ -2035,6 +2160,13 @@
   prevDisabled={loading || !canPrev}
   nextDisabled={loading || !canNext}
   uiVisible={uiVisible}
+  chapterActionLabel={$_("bookDetail.contents")}
+  chapterCountLabel={`${bookSectionItems.length} sections`}
+  chapterEmptyLabel={activeBook?.subtype === "pdf" ? "No outline is available for this PDF" : "No contents are available for this book"}
+  chapterItems={bookSectionItems}
+  chapterFooterLabel={progressLabel}
+  onchapterselect={selectBookSection}
+  onchaptercurrent={() => jumpToSliderValue(sliderValue)}
   onMouseMove={(event) => { if (event.clientY < 60 || window.innerHeight - event.clientY < 60) showUi(); }}
   onHudMouseEnter={keepHudVisible}
   onHudMouseLeave={releaseHudVisibility}
@@ -2045,7 +2177,44 @@
   onjump={jumpToSliderValue}
   onbookmark={toggleBookmark}
 >
+  {#snippet bottomAction()}
+    <TtsControls controller={tts} inline />
+  {/snippet}
   {#snippet settingsPopover()}
+    {#if inspectorTab === "search"}
+      <section class="reader-book-search" aria-label="Search in book">
+        <form onsubmit={(event) => { event.preventDefault(); void findInBook(); }}>
+          <label>Search in book
+            <input type="search" bind:value={findQuery} maxlength={180}
+              oninput={() => { findRun += 1; findStatus = "idle"; findMatches = []; }} />
+          </label>
+          <button type="submit" disabled={!findQuery.trim() || loading}>Search</button>
+        </form>
+        {#if findStatus === "searching"}<p role="status">Searching the book...</p>{/if}
+        {#if findStatus === "error"}<p role="alert">Could not search this book.</p>{/if}
+        {#if findStatus === "done" && !findMatches.length}<p role="status">No matches found.</p>{/if}
+        {#each findMatches as match, index (index)}
+          <button class="reader-book-match" type="button" onclick={() => openSearchMatch(match)}>
+            <strong>{match.label}</strong><span>{match.excerpt}</span>
+          </button>
+        {/each}
+      </section>
+    {:else if inspectorTab === "voice"}
+      <TtsControls controller={tts} />
+    {:else if inspectorTab === "reading"}
+      <dl>
+        <div>
+          <dt>{$_("ui_reading")}</dt>
+          <dd>{progressLabel}</dd>
+        </div>
+        {#if currentSectionLabel}
+          <div>
+            <dt>{$_("bookDetail.contents")}</dt>
+            <dd>{currentSectionLabel}</dd>
+          </div>
+        {/if}
+      </dl>
+    {:else}
     {#if activeSubPanel === "tts" && (activeBook?.subtype === "epub" || (activeBook?.subtype === "pdf" && pdfReflowMode && reflowedPages.length > 0))}
       <TtsControls controller={tts} onback={() => activeSubPanel = "main"} />
     {:else}
@@ -2572,6 +2741,7 @@
       {/if}
     </dl>
     {/if}
+    {/if}
   {/snippet}
 
   <div
@@ -2665,6 +2835,13 @@
 </ReaderHud>
 
 <style>
+  .reader-book-search { padding: 12px; max-height: 320px; overflow: auto; }
+  .reader-book-search form { display: flex; gap: 8px; align-items: end; margin-bottom: 10px; }
+  .reader-book-search label { display: grid; gap: 4px; flex: 1; min-width: 0; }
+  .reader-book-search input { width: 100%; padding: 5px; border: 1px solid var(--ep-edge); background: transparent; color: inherit; font: inherit; }
+  .reader-book-search button { color: inherit; background: transparent; border: 1px solid var(--ep-edge); padding: 5px 8px; }
+  .reader-book-match { display: grid; gap: 4px; width: 100%; margin-top: 5px; text-align: start; }
+
   .book-viewer {
     flex: 1;
     overflow: auto;

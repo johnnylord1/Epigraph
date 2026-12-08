@@ -1,17 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ArrowsClockwise, CaretDown, CaretUp, Funnel, GridFour, SortAscending, UploadSimple } from "phosphor-svelte";
+  import { ArrowsClockwise, CaretDown, CaretUp, Funnel, GridFour, UploadSimple, X } from "phosphor-svelte";
   import type { BooksTypeOptionVM, LibraryDisplaySettings, LibraryToolbarVM } from "../../lib/library/contracts";
   import { _ } from "../../lib/i18n/runtime";
   import BooksTypeSelector from "./BooksTypeSelector.svelte";
   import LibraryDisplayPopover from "./LibraryDisplayPopover.svelte";
-  import {
-    disengageSearch,
-    engageSearch,
-    openSearchPalette,
-    setSearchQuery,
-    store,
-  } from "../../store/state.svelte";
+  import { disengageSearch, engageSearch, openSearchPalette, setSearchQuery, store } from "../../store/state.svelte";
 
   type Props = {
     toolbar: LibraryToolbarVM;
@@ -24,6 +18,7 @@
     bookTypeOptions?: BooksTypeOptionVM[];
     sortLabel?: string;
     filterLabel?: string;
+    filterActive?: boolean;
     onSearchChange?: (value: string) => void;
     onSortModeChange?: (mode: string) => void;
     onSortDirToggle?: () => void;
@@ -34,20 +29,18 @@
     onShowProgressChange?: (value: boolean) => void;
     onShowOutlineChange?: (value: boolean) => void;
     onRefresh?: () => void;
+    onStopRefresh?: () => void;
     refreshPending?: boolean;
     refreshLabel?: string;
+    refreshPhase?: "idle" | "checking" | "result";
+    refreshOutcome?: boolean;
     onImport?: () => void;
     importLabel?: string;
   };
 
   let {
     toolbar,
-    displaySettings = {
-      viewMode: "grid",
-      preferredColumns: "auto",
-      showProgress: true,
-      showOutline: true,
-    },
+    displaySettings = { viewMode: "grid", preferredColumns: "auto", showProgress: true, showOutline: true },
     sortDefaultMode,
     sortDefaultDir,
     filterDefaultValue,
@@ -55,6 +48,7 @@
     showActions = true,
     sortLabel = "Sort by",
     filterLabel = "Filter",
+    filterActive = false,
     onSearchChange = () => {},
     onSortModeChange = () => {},
     onSortDirToggle = () => {},
@@ -66,8 +60,11 @@
     onShowProgressChange = () => {},
     onShowOutlineChange = () => {},
     onRefresh,
+    onStopRefresh,
     refreshPending = false,
     refreshLabel = "",
+    refreshPhase = "idle",
+    refreshOutcome = false,
     onImport,
     importLabel = "",
   }: Props = $props();
@@ -75,7 +72,8 @@
   let sortPanelOpen = $state(false);
   let filterPanelOpen = $state(false);
   let displayPanelOpen = $state(false);
-  const effectiveRefreshLabel = $derived(refreshLabel || $_("library.toolbar.refresh"));
+  const effectiveRefreshLabel = $derived(refreshLabel || "Refresh library");
+  const currentSortLabel = $derived(toolbar.sortOptions.find((option) => option.id === toolbar.sortMode)?.label ?? sortLabel);
 
   function openSortPanel() {
     sortPanelOpen = !sortPanelOpen;
@@ -96,9 +94,7 @@
   }
 
   $effect(() => {
-    if (store.searchContext === "library" && toolbar.searchValue !== store.searchQuery) {
-      onSearchChange(store.searchQuery);
-    }
+    if (store.searchContext === "library" && toolbar.searchValue !== store.searchQuery) onSearchChange(store.searchQuery);
   });
 
   onMount(() => {
@@ -109,23 +105,14 @@
         displayPanelOpen = false;
       }
     }
-
     function onMouseDown(event: MouseEvent) {
       const target = event.target as HTMLElement;
-      if (sortPanelOpen && !target.closest(".sort-panel-wrap, .sort-panel")) {
-        sortPanelOpen = false;
-      }
-      if (filterPanelOpen && !target.closest(".filter-panel-wrap, .filter-panel")) {
-        filterPanelOpen = false;
-      }
-      if (displayPanelOpen && !target.closest(".display-panel-wrap, .display-panel")) {
-        displayPanelOpen = false;
-      }
+      if (sortPanelOpen && !target.closest(".sort-panel-wrap, .sort-panel")) sortPanelOpen = false;
+      if (filterPanelOpen && !target.closest(".filter-panel-wrap, .filter-panel")) filterPanelOpen = false;
+      if (displayPanelOpen && !target.closest(".display-panel-wrap, .display-panel")) displayPanelOpen = false;
     }
-
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("mousedown", onMouseDown, true);
-
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("mousedown", onMouseDown, true);
@@ -162,140 +149,88 @@
 
   {#if showActions}
     <div class="toolbar-cluster">
-      {#if onImport}
-        <button
-          type="button"
-          class="n-icon-btn library-toolbar-btn"
-          title={importLabel}
-          aria-label={importLabel}
-          onclick={onImport}
-        >
-          <UploadSimple size={15} weight="bold" />
-        </button>
-      {/if}
-
       {#if onRefresh}
         <button
           type="button"
-          class="n-icon-btn library-toolbar-btn"
+          class="refresh-button"
+          class:refresh-button--running={refreshPending}
+          class:refresh-button--success={refreshOutcome}
           title={effectiveRefreshLabel}
           aria-label={effectiveRefreshLabel}
           aria-busy={refreshPending}
+          disabled={refreshPending}
           onclick={onRefresh}
         >
-          <ArrowsClockwise size={15} weight="bold" class={refreshPending ? "anim-spin" : ""} />
+          <ArrowsClockwise size={15} weight="regular" class={refreshPending ? "anim-spin" : ""} aria-hidden="true" />
+          {#key refreshPhase}<span class:refresh-label--running={refreshPhase === "checking"} class:refresh-label--success={refreshOutcome}>{effectiveRefreshLabel}</span>{/key}
+        </button>
+        {#if refreshPending && onStopRefresh}
+          <button type="button" class="stop-refresh" aria-label="Stop refresh" title="Stop refresh" onclick={onStopRefresh}>
+            <X size={13} weight="regular" aria-hidden="true" />
+          </button>
+        {/if}
+      {/if}
+
+      {#if onImport}
+        <button type="button" class="add-files" title={importLabel} aria-label={importLabel} onclick={onImport}>
+          <UploadSimple size={14} weight="regular" aria-hidden="true" />{importLabel}
         </button>
       {/if}
 
-      <div class="display-panel-wrap">
-        <button
-          type="button"
-          class="n-icon-btn library-toolbar-btn"
-          class:is-active={displayPanelOpen}
-          title={$_("library.display.title")}
-          onclick={openDisplayPanel}
-        >
-          <GridFour size={15} weight={displayPanelOpen ? "fill" : "bold"} />
+      <div class="sort-panel-wrap">
+        <button type="button" class="sort-label" class:is-active={sortPanelOpen} aria-label="Sort" aria-expanded={sortPanelOpen} onclick={openSortPanel}>
+          <span>{currentSortLabel}</span><CaretDown size={12} weight="regular" aria-hidden="true" />
         </button>
-        {#if displayPanelOpen}
-        <div class="dropdown-panel display-panel n-popover-surface n-popover-menu" role="menu">
-            <LibraryDisplayPopover
-              settings={displaySettings}
-              panel="all"
-              {onViewModeChange}
-              {onPreferredColumnsChange}
-              {onShowProgressChange}
-              {onShowOutlineChange}
-            />
+        {#if sortPanelOpen}
+          <div class="dropdown-panel sort-panel ep-layer" role="menu">
+            <p class="ep-pop-title">{sortLabel}</p>
+            <div class="ep-pop-list">
+              {#each toolbar.sortOptions as option (option.id)}
+                <button type="button" class="ep-pop-row" class:is-active={toolbar.sortMode === option.id} role="menuitem" onclick={() => { onSortModeChange(option.id); sortPanelOpen = false; }}>
+                  <span>{option.label}</span>
+                  {#if toolbar.sortMode === option.id}
+                    {#if toolbar.sortDir === "asc"}<CaretUp size={13} weight="bold" />{:else}<CaretDown size={13} weight="bold" />{/if}
+                  {/if}
+                </button>
+              {/each}
+            </div>
+            <button type="button" class="ep-pop-row ep-pop-dir" role="menuitem" onclick={onSortDirToggle}>
+              <span>{toolbar.sortDir === "asc" ? $_("library.sort.ascending") : $_("library.sort.descending")}</span>
+              {#if toolbar.sortDir === "asc"}<CaretUp size={13} weight="bold" />{:else}<CaretDown size={13} weight="bold" />{/if}
+            </button>
+            {#if bookTypeOptions.length}
+              <div class="book-type-section"><p class="ep-pop-title">{$_("library.books.type")}</p><BooksTypeSelector options={bookTypeOptions} onSelect={onBookTypeChange} /></div>
+            {/if}
           </div>
         {/if}
       </div>
 
-      <div class="sort-panel-wrap">
-        <button
-          type="button"
-          class="n-icon-btn library-toolbar-btn"
-          class:is-active={sortPanelOpen}
-          title={$_("library_sort")}
-          onclick={openSortPanel}
-        >
-          <SortAscending size={15} weight={sortPanelOpen ? "fill" : "bold"} />
+      <div class="filter-panel-wrap">
+        <button type="button" class="tool-icon" class:is-active={filterPanelOpen} title="Filter" aria-label="Filter" aria-expanded={filterPanelOpen} aria-pressed={filterActive} onclick={openFilterPanel}>
+          <Funnel size={15} weight={filterPanelOpen ? "fill" : "regular"} aria-hidden="true" />
+          {#if filterActive}<span class="filter-dot" aria-hidden="true"></span>{/if}
         </button>
-        {#if sortPanelOpen}
-        <div class="dropdown-panel sort-panel n-popover-surface n-popover-menu" role="menu">
-          <p class="n-popover-label">{sortLabel}</p>
-          {#each toolbar.sortOptions as option (option.id)}
-            <button
-              type="button"
-              class="n-popover-item"
-              class:n-popover-item--active={toolbar.sortMode === option.id}
-              role="menuitem"
-              onclick={() => {
-                onSortModeChange(option.id);
-                sortPanelOpen = false;
-              }}
-            >
-              {option.label}
-              {#if toolbar.sortMode === option.id}
-                {#if toolbar.sortDir === "asc"}
-                  <CaretUp size={11} weight="bold" />
-                {:else}
-                  <CaretDown size={11} weight="bold" />
-                {/if}
-              {/if}
-            </button>
-          {/each}
-          <button
-            type="button"
-            class="n-popover-item dir-toggle"
-            role="menuitem"
-            onclick={onSortDirToggle}
-          >
-            {toolbar.sortDir === "asc" ? $_("library.sort.ascending") : $_("library.sort.descending")}
-            {#if toolbar.sortDir === "asc"}
-              <CaretUp size={11} weight="bold" />
-            {:else}
-              <CaretDown size={11} weight="bold" />
-            {/if}
-          </button>
-
-          {#if bookTypeOptions.length}
-            <div class="book-type-section">
-              <p class="n-popover-label">{$_("library.books.type")}</p>
-              <BooksTypeSelector options={bookTypeOptions} onSelect={onBookTypeChange} />
+        {#if filterPanelOpen}
+          <div class="dropdown-panel filter-panel ep-layer" role="menu">
+            <p class="ep-pop-title">{filterLabel}</p>
+            <div class="ep-pop-list">
+              {#each toolbar.filterOptions as option (option.id)}
+                <button type="button" class="ep-pop-row" class:is-active={toolbar.filterValue === option.id} role="menuitem" onclick={() => { onFilterChange(option.id); filterPanelOpen = false; }}>
+                  <span>{option.label}</span>
+                </button>
+              {/each}
             </div>
-          {/if}
-        </div>
+          </div>
         {/if}
       </div>
 
-      <div class="filter-panel-wrap">
-        <button
-          type="button"
-          class="n-icon-btn library-toolbar-btn"
-          class:is-active={filterPanelOpen}
-          title={filterLabel}
-          onclick={openFilterPanel}
-        >
-          <Funnel size={15} weight={filterPanelOpen ? "fill" : "bold"} />
+      <div class="display-panel-wrap">
+        <button type="button" class="tool-icon" class:is-active={displayPanelOpen} title="Display" aria-label="Display" aria-expanded={displayPanelOpen} onclick={openDisplayPanel}>
+          <GridFour size={15} weight={displayPanelOpen ? "fill" : "regular"} aria-hidden="true" />
         </button>
-        {#if filterPanelOpen}
-          <div class="dropdown-panel filter-panel n-popover-surface n-popover-menu" role="menu">
-            <p class="n-popover-label">{filterLabel}</p>
-            {#each toolbar.filterOptions as option (option.id)}
-              <button
-                type="button"
-                class="n-popover-item"
-                class:n-popover-item--active={toolbar.filterValue === option.id}
-                role="menuitem"
-                onclick={() => {
-                  onFilterChange(option.id);
-                  filterPanelOpen = false;
-                }}
-              >
-                {option.label}
-              </button>
-            {/each}
+        {#if displayPanelOpen}
+          <div class="dropdown-panel display-panel ep-layer" role="menu">
+            <LibraryDisplayPopover settings={displaySettings} panel="all" {onViewModeChange} {onPreferredColumnsChange} {onShowProgressChange} {onShowOutlineChange} />
           </div>
         {/if}
       </div>
@@ -304,113 +239,38 @@
 </div>
 
 <style>
-  .toolbar {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-    gap: var(--library-toolbar-gap, 12px);
-    width: 100%;
-    min-width: 0;
-    min-height: var(--library-toolbar-height, calc(44px * var(--component-library-scale)));
-  }
-
-  .toolbar--actions-only {
-    display: flex;
-    justify-content: flex-end;
-    grid-template-columns: none;
-    min-height: auto;
-  }
-
-  .library-search {
-    grid-column: 2;
-    justify-self: center;
-    flex-shrink: 0;
-    z-index: var(--component-topbar-search-z-index);
-  }
-
-  .toolbar-cluster {
-    grid-column: 3;
-    justify-self: end;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--library-toolbar-cluster-gap, 8px);
-    z-index: var(--component-library-header-z-index);
-  }
-
-  .display-panel-wrap,
-  .sort-panel-wrap,
-  .filter-panel-wrap {
-    position: relative;
-  }
-
-  .library-toolbar-btn {
-    width: var(--library-icon-btn-size, var(--hud-icon-button-size));
-    height: var(--library-icon-btn-size, var(--hud-icon-button-size));
-    flex-shrink: 0;
-  }
-
-  .library-toolbar-btn :global(svg) {
-    width: var(--library-toolbar-icon-size, calc(15px * var(--component-library-scale)));
-    height: var(--library-toolbar-icon-size, calc(15px * var(--component-library-scale)));
-    -webkit-app-region: no-drag;
-    pointer-events: none;
-  }
-
-  .library-toolbar-btn :global(*) {
-    -webkit-app-region: no-drag;
-  }
-
-  /* The automatic library update only starts when nobody is looking and runs for minutes: a spinner
-     nobody sees should not keep the webview drawing all that time. */
-  :global([data-epigraph-idle="true"]) .library-toolbar-btn :global(.anim-spin),
-  :global([data-epigraph-background="true"]) .library-toolbar-btn :global(.anim-spin) {
-    animation-play-state: paused;
-  }
-
-  .dropdown-panel {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    z-index: var(--component-library-dropdown-z-index);
-    min-width: min(296px, calc(100vw - 32px));
-  }
-
-  .display-panel {
-    min-width: min(320px, calc(100vw - 32px));
-  }
-
-  @media (max-width: 520px) {
-    .toolbar,
-    .toolbar--actions-only {
-      justify-content: flex-start;
-    }
-
-    .toolbar-cluster {
-      justify-self: start;
-    }
-  }
-
-  .dir-toggle {
-    color: var(--component-library-muted-fg);
-    justify-content: flex-start;
-    gap: 8px;
-    border-top: 1px solid var(--component-library-toolbar-divider);
-    border-radius: 0 0 var(--component-menu-radius) var(--component-menu-radius);
-    margin-top: 2px;
-    padding-top: 9px;
-  }
-
-  .book-type-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 4px 2px;
-    margin-top: 6px;
-    border-top: 1px solid var(--component-library-toolbar-divider);
-  }
-
-  .dropdown-panel :global(.n-popover-panel) {
-    gap: 12px;
-  }
+  .toolbar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--library-toolbar-gap, 12px); width: 100%; min-width: 0; min-height: var(--library-toolbar-height, calc(44px * var(--component-library-scale))); }
+  .toolbar--actions-only { display: flex; justify-content: flex-end; min-height: auto; }
+  .library-search { grid-column: 2; justify-self: center; flex-shrink: 0; z-index: var(--component-topbar-search-z-index); }
+  .toolbar-cluster { grid-column: 3; justify-self: end; margin-right: -4px; display: inline-flex; align-items: baseline; gap: 18px; z-index: var(--component-library-header-z-index); }
+  .display-panel-wrap, .sort-panel-wrap, .filter-panel-wrap { position: relative; display: inline-flex; align-items: baseline; }
+  .tool-icon { position: relative; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; color: var(--ep-ink-2); background: transparent; flex: none; transition: color 120ms var(--ep-ease-out); }
+  .tool-icon:hover, .tool-icon.is-active { color: var(--ep-ink-1); }
+  .tool-icon :global(svg) { pointer-events: none; }
+  .filter-dot { position: absolute; top: 2px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--ep-accent); }
+  .refresh-button, .add-files, .sort-label, .stop-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 24px; padding: 0; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
+  .refresh-button:hover:not(:disabled), .add-files:hover, .sort-label:hover { color: var(--ep-ink-1); }
+  .refresh-button:disabled { cursor: default; }
+  .refresh-button--running { font-variant-numeric: tabular-nums; }
+  .refresh-button--success, .refresh-label--success { color: var(--ep-ok); }
+  .refresh-button :global(svg), .add-files :global(svg) { flex: none; }
+  .stop-refresh { width: 16px; height: 24px; margin-left: -14px; color: var(--ep-ink-3); }
+  .stop-refresh:hover { color: var(--ep-ink-1); }
+  .sort-label { gap: 5px; }
+  .sort-label.is-active { color: var(--ep-accent); }
+  .add-files { gap: 6px; }
+  .tool-icon:focus-visible, .sort-label:focus-visible, .refresh-button:focus-visible, .add-files:focus-visible, .stop-refresh:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
+  .dropdown-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: var(--component-library-dropdown-z-index); max-width: calc(100vw - 32px); padding: 16px 18px 12px; }
+  .sort-panel { width: min(240px, calc(100vw - 32px)); min-width: min(240px, calc(100vw - 32px)); }
+  .filter-panel { width: min(288px, calc(100vw - 32px)); min-width: min(288px, calc(100vw - 32px)); }
+  .display-panel { width: min(300px, calc(100vw - 32px)); min-width: min(300px, calc(100vw - 32px)); }
+  .ep-pop-title { margin: 0 0 8px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--ep-ink-3); }
+  .ep-pop-list { display: flex; flex-direction: column; }
+  .ep-pop-row { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 32px; padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font-family: var(--ep-font-ui); font-size: 13px; text-align: left; transition: color 140ms var(--ep-ease-out); }
+  .ep-pop-row:hover { color: var(--ep-ink-1); }
+  .ep-pop-row.is-active { color: var(--ep-accent); font-weight: 500; }
+  .ep-pop-dir { margin-top: 8px; color: var(--ep-ink-3); }
+  .book-type-section { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  @media (max-width: 520px) { .toolbar, .toolbar--actions-only { justify-content: flex-start; } .toolbar-cluster { justify-self: start; gap: 12px; } }
+  @media (prefers-reduced-motion: no-preference) { .refresh-button :global(svg.anim-spin) { animation: refresh-spin 1.1s linear infinite; } @keyframes refresh-spin { to { rotate: 360deg; } } }
 </style>

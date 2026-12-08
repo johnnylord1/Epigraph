@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, tick, type Component } from "svelte";
+  import { QrCode } from "phosphor-svelte";
+  import { onMount, tick, untrack, type Component } from "svelte";
   import { ArrowLeft, ArrowRight, ArrowsClockwise, BookOpenText, Books, CaretRight, Check, Desktop, DeviceMobile, Key, Laptop, WifiHigh, WarningCircle, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { arrive, enterElements, findByData, motionFade, motionFly, pulse, prefersReducedMotion, spring } from "../../lib/motion/firstRunMotion";
@@ -29,11 +30,13 @@
     onReadyChange?: (ready: boolean) => void;
     onBack?: () => void;
     onContinue?: () => void;
-    /** Leaves sync for later (Settings › System › Security › Device pairing) and carries on with a fresh setup. */
+    startWithPhone?: boolean;
+    advanceWhenReady?: boolean;
+    /** Defers pairing without changing the chosen setup path. */
     onSkip?: () => void;
   }
 
-  let { profileId = null, onReadyChange = () => {}, onBack = () => {}, onContinue = () => {}, onSkip }: Props = $props();
+  let { profileId = null, startWithPhone = false, advanceWhenReady = false, onReadyChange = () => {}, onBack = () => {}, onContinue = () => {}, onSkip }: Props = $props();
 
   type Stage = "scan" | "code" | "approval" | "syncing" | "done" | "rejected";
   const PIN_LENGTH = 6;
@@ -61,10 +64,10 @@
   let ready = $state(false);
   let slotsElement = $state<HTMLDivElement>();
   let bodyElement = $state<HTMLDivElement>();
-  let otherWaysOpen = $state(false);
-  let otherSheet = $state<HTMLDivElement>();
-  let otherWaysReturnFocus: HTMLElement | null = null;
-  type PanelComponent = Component<{ profileId?: string | null; scopeLabel: string; presentation?: "modal" | "embedded"; onReadyChange?: (ready: boolean) => void }>;
+  let remotePairing = $state(untrack(() => startWithPhone));
+  type PhoneScene = { qr: string | null; code: string | null; connected: boolean };
+  let phoneScene = $state<PhoneScene>({ qr: null, code: null, connected: false });
+  type PanelComponent = Component<{ profileId?: string | null; scopeLabel: string; presentation?: "modal" | "embedded"; autoStartHost?: boolean; onReadyChange?: (ready: boolean) => void; onPairingSceneChange?: (scene: PhoneScene) => void }>;
   let OtherWaysPanel = $state<PanelComponent | null>(null);
   let otherWaysReady = $state(false);
   /* Continue never waits for the sync: while it runs, it offers to let it finish in the background. */
@@ -135,6 +138,11 @@
   const readinessKey = $derived(firstRunSyncReadinessKey(profileId, snapshot));
 
   $effect(() => { onReadyChange(ready || otherWaysReady || continuedInBackground); });
+  $effect(() => {
+    if (!advanceWhenReady || !(ready || otherWaysReady)) return;
+    const timer = window.setTimeout(continueSetup, prefersReducedMotion() ? 0 : 900);
+    return () => window.clearTimeout(timer);
+  });
 
   /* Discovery runs while the user is choosing a computer. */
   $effect(() => {
@@ -175,6 +183,9 @@
   onMount(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
+    void import("../settings/SyncdConnectionPanel.svelte").then((module) => {
+      if (!disposed) OtherWaysPanel = module.default as unknown as PanelComponent;
+    });
     void (async () => {
       if (profileId) {
         try {
@@ -219,7 +230,7 @@
   function applyHostStatus(state: SyncdHostPairingState) {
     if (!profileId || state.profileId !== profileId || state.status !== "approved") return;
     adoptHostPeer(state.claimedDeviceName?.trim() || $_("firstRun.sync.otherComputer"), state.claimedPlatform ?? "unknown", state.claimedDeviceId ?? null);
-    if (otherWaysOpen) closeOtherWays();
+    remotePairing = false;
   }
 
   function adoptHostPeer(name: string, platform: string, deviceId: string | null) {
@@ -244,6 +255,8 @@
     backgroundPrompt = false;
     cancelError = false;
     notice = message;
+    remotePairing = false;
+    otherWaysReady = false;
     stage = "scan";
   }
 
@@ -507,69 +520,79 @@
     onContinue();
   }
 
-  function closeOtherWays() {
-    otherWaysOpen = false;
-    otherWaysReturnFocus?.focus();
-    otherWaysReturnFocus = null;
-  }
-
-  async function openOtherWays() {
-    otherWaysReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    otherWaysOpen = true;
-    void tick().then(() => otherSheet?.focus());
-    if (!OtherWaysPanel) {
-      const module = await import("../settings/SyncdConnectionPanel.svelte");
-      OtherWaysPanel = module.default as unknown as PanelComponent;
-    }
-  }
-
 </script>
-
-<FirstRunTitle text={$_("firstRun.sync.title")} />
-<p class="fr-lede" data-enter>{$_("firstRun.sync.lede")}</p>
 
 <div class="sync" bind:this={bodyElement} data-enter>
   <div class="sync-art" aria-hidden="true">
-    {#if stage === "scan"}
-      <div class="radar" in:motionFade={{ duration: 300 }}>
-        <span class="wave"></span><span class="wave"></span><span class="wave"></span>
-        <span class="radar-core"><WifiHigh size={26} /></span>
-        {#each candidates.slice(0, 4) as candidate, index (candidate.effectiveOrigin)}
-          <span class="blip" style:left={`${[22, 74, 30, 66][index]}%`} style:top={`${[26, 62, 70, 20][index]}%`} in:arrive></span>
-        {/each}
+    {#if stage === "scan" || peerIsPhone}
+      <div class="sync-phone-art" class:is-verifying={remotePairing && Boolean(phoneScene.code)} class:is-paired={peerIsPhone || (remotePairing && phoneScene.connected)} in:motionFade={{ duration: 300 }}>
+        <div class="sync-phone-screen">
+          <div class="sync-phone-wp"><i></i><i></i><i></i></div>
+          <div class="sync-phone-head">
+            <strong>Scan desktop QR code</strong>
+            <span>Epigraph Core</span>
+          </div>
+          {#if remotePairing && phoneScene.code}
+            <span class="sync-phone-code" in:arrive>{phoneScene.code}</span>
+          {:else if peerIsPhone || (remotePairing && phoneScene.connected)}
+            <span class="sync-phone-code" in:arrive><Check size={42} weight="bold" /></span>
+          {:else}
+            <div class="sync-phone-finder">
+              <i class="vf-c vf-tl"></i><i class="vf-c vf-tr"></i><i class="vf-c vf-bl"></i><i class="vf-c vf-br"></i>
+              {#if remotePairing && phoneScene.qr}
+                <img class="sync-qr-glyph" src={phoneScene.qr} alt="" />
+              {:else}
+                <span class="sync-qr-glyph"><QrCode size="100%" /></span>
+              {/if}
+            </div>
+            <span class="sync-phone-foot">Pair with PIN</span>
+          {/if}
+        </div>
       </div>
     {:else}
       <div class="pair" class:is-active={stage === "approval" || stage === "syncing"} class:is-done={stage === "done"} in:motionFade={{ duration: 300 }}>
         <span class="device"><span><Laptop size={28} /></span>{$_("firstRun.sync.thisComputer")}</span>
         <span class="wire"><i></i></span>
-        <span class="device" class:is-ok={stage === "done"}><span>{#if stage === "done"}<Check size={28} weight="bold" />{:else if peerIsPhone}<DeviceMobile size={28} />{:else}<Desktop size={28} />{/if}</span>{targetName}</span>
+        <span class="device" class:is-ok={stage === "done"}><span>{#if stage === "done"}<Check size={28} weight="bold" />{:else}<Desktop size={28} />{/if}</span>{targetName}</span>
       </div>
     {/if}
   </div>
 
   <div class="sync-panel">
+    {#if peerIsPhone}<p class="sync-peer-name">{targetName}</p>{/if}
+    <FirstRunTitle text={$_("firstRun.sync.title")} effect="glide" />
+    <p class="fr-lede" data-enter>{$_("firstRun.sync.lede")}</p>
     {#key stage}
     <div class="sync-stage" in:arrive>
       {#if stage === "scan"}
-        {#if notice}<p class="help notice" role="status">{notice}</p>{/if}
-        <div class="fr-section-label">{$_("firstRun.sync.networkLabel")}</div>
-        <div class="peers" aria-live="polite">
-          {#if !scanned}
-            <div class="fr-skeleton"></div><div class="fr-skeleton" style:opacity=".6"></div>
-          {:else if candidates.length === 0}
-            <div class="searching"><span class="fr-dots"><i></i><i></i><i></i></span>{$_("firstRun.sync.searching")}</div>
-          {:else}
-            {#each candidates as candidate (candidate.effectiveOrigin)}
-              <div class="fr-row" data-origin={candidate.effectiveOrigin}>
-                <span class="fr-mark"><Desktop size={18} /></span>
-                <span class="fr-row-copy"><strong>{candidate.deviceName || candidate.instanceName}</strong><small>{$_("firstRun.sync.sameNetwork")}</small></span>
-                <button class="fr-link" type="button" aria-label={$_("firstRun.sync.chooseNamed", { name: candidate.deviceName || candidate.instanceName })} onclick={() => chooseComputer(candidate)}>{$_("firstRun.sync.choose")}</button>
-              </div>
-            {/each}
-          {/if}
-        </div>
-        <p class="help">{$_("firstRun.sync.help")}</p>
-        <button class="fr-link fr-link--quiet other-ways" type="button" onclick={openOtherWays}><CaretRight size={13} />{$_("firstRun.sync.otherWays")}</button>
+        {#if !remotePairing}
+          {#if notice}<p class="help notice" role="status">{notice}</p>{/if}
+          <div class="fr-section-label">{$_("firstRun.sync.networkLabel")}</div>
+          <div class="peers" aria-live="polite">
+            {#if !scanned}
+              <div class="fr-skeleton"></div><div class="fr-skeleton" style:opacity=".6"></div>
+            {:else if candidates.length === 0}
+              <div class="searching"><span class="fr-dots"><i></i><i></i><i></i></span>{$_("firstRun.sync.searching")}</div>
+            {:else}
+              {#each candidates as candidate (candidate.effectiveOrigin)}
+                <div class="fr-row" data-origin={candidate.effectiveOrigin}>
+                  <span class="fr-mark"><Desktop size={18} /></span>
+                  <span class="fr-row-copy"><strong>{candidate.deviceName || candidate.instanceName}</strong><small>{$_("firstRun.sync.sameNetwork")}</small></span>
+                  <button class="fr-link" type="button" aria-label={$_("firstRun.sync.chooseNamed", { name: candidate.deviceName || candidate.instanceName })} onclick={() => chooseComputer(candidate)}>{$_("firstRun.sync.choose")}</button>
+                </div>
+              {/each}
+            {/if}
+          </div>
+          <p class="help">{$_("firstRun.sync.help")}</p>
+          <button class="fr-link fr-link--quiet other-ways" type="button" onclick={() => (remotePairing = true)}><ArrowRight size={13} />{$_("firstRun.sync.otherWays")}</button>
+        {:else if OtherWaysPanel}
+          <div class="first-run-sync-host" data-testid="first-run-sync-host">
+            <OtherWaysPanel {profileId} scopeLabel={$_("firstRun.shell.scope")} presentation="embedded" autoStartHost={startWithPhone} onReadyChange={(value: boolean) => (otherWaysReady = value)} onPairingSceneChange={(scene: PhoneScene) => (phoneScene = scene)} />
+          </div>
+          <button class="fr-link fr-link--quiet other-ways" type="button" onclick={() => { remotePairing = false; otherWaysReady = false; phoneScene = { qr: null, code: null, connected: false }; }}><ArrowLeft size={13} />{$_("firstRun.sync.networkLabel")}</button>
+        {:else}
+          <div class="first-run-sync-host-loading" role="status">{$_("ui_loading")}</div>
+        {/if}
 
       {:else if stage === "code"}
         <strong class="stage-title">{$_("firstRun.sync.codeTitle", { name: targetName })}</strong>
@@ -654,84 +677,174 @@
 <div class="fr-footer">
   <button class="fr-btn" type="button" disabled={connecting} onclick={onBack}><ArrowLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button>
   <span class="fr-spacer"></span>
-  {#if onSkip && !(ready || otherWaysReady) && (stage === "scan" || stage === "code" || stage === "rejected")}<button class="fr-btn" type="button" disabled={connecting} onclick={onSkip}>{$_("firstRun.sync.doLater")}</button>{/if}
-  <button class="fr-btn fr-btn--primary fr-sync-continue" type="button" data-ready={ready || otherWaysReady} onclick={continueSetup}>{$_("firstRun.shell.continue")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+  {#if onSkip && !(ready || otherWaysReady) && (stage === "scan" || stage === "code" || stage === "rejected")}
+    <button class="fr-btn" type="button" disabled={connecting} onclick={onSkip}>{$_("firstRun.sync.doLater")}</button>
+  {:else}
+    <button class="fr-btn fr-btn--primary fr-sync-continue" type="button" data-ready={ready || otherWaysReady} onclick={continueSetup}>{$_("firstRun.shell.continue")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+  {/if}
 </div>
 
-{#if otherWaysOpen}
-  <button class="fr-scrim" type="button" tabindex="-1" aria-hidden="true" transition:motionFade={{ duration: 250 }} onclick={closeOtherWays}></button>
-  <div class="fr-sheet other-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label={$_("firstRun.sync.otherWays")} bind:this={otherSheet} onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeOtherWays(); } }} transition:motionFly={{ y: 60, duration: 600, easing: spring }}>
-    <header class="sheet-head"><strong>{$_("firstRun.sync.otherWays")}</strong><button class="fr-link fr-link--quiet" type="button" onclick={closeOtherWays}><X size={14} />{$_("firstRun.trackers.close")}</button></header>
-    <div class="sheet-body">
-      {#if OtherWaysPanel}
-        <OtherWaysPanel {profileId} scopeLabel={$_("firstRun.shell.scope")} presentation="embedded" onReadyChange={(value: boolean) => (otherWaysReady = value)} />
-      {:else}
-        <div class="fr-skeleton"></div>
-      {/if}
-    </div>
-  </div>
-{/if}
-
 <style>
-  .sync { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 32px; align-items: center; min-height: 300px; }
+  .sync { flex: 1; display: grid; grid-template-columns: minmax(260px, .9fr) minmax(0, 1.1fr); gap: clamp(28px, 4vw, 64px); align-items: center; min-height: 360px; }
+  .sync-art { position: relative; min-height: 340px; display: grid; place-items: center; perspective: 1600px; }
+  .sync-art::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: min(560px, 120%);
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    pointer-events: none;
+    background: radial-gradient(closest-side, color-mix(in oklch, var(--ep-accent) 26%, transparent), transparent);
+    opacity: 0.65;
+  }
+  .sync-phone-art {
+    --ph: min(500px, calc(100cqh - 250px));
+    position: relative;
+    height: var(--ph);
+    aspect-ratio: 0.49;
+    padding: calc(var(--ph) * 0.014);
+    border-radius: calc(var(--ph) * 0.075);
+    background: linear-gradient(150deg, color-mix(in oklch, var(--ep-ink-2) 48%, var(--ep-bg-lift)), var(--ep-bg-lift) 40%, var(--ep-bg-canvas) 72%, color-mix(in oklch, var(--ep-ink-2) 40%, var(--ep-bg-lift)));
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ep-ink-1) 14%, transparent), var(--ep-shadow-overlay);
+    transform: rotateY(16deg) rotateX(4deg);
+    transition: transform 1.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .sync-phone-art.is-verifying { transform: rotateY(0) rotateX(4deg) translateZ(60px); }
+  .sync-phone-art.is-paired { transform: rotateY(-12deg) rotateX(4deg); }
+  .sync-phone-code { margin: auto; color: var(--ep-ink-1); font-weight: 600; font-size: 36px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sync-phone-screen {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
+    padding: 28px 18px 20px;
+    border-radius: calc(var(--ph) * 0.062);
+    background: var(--ep-bg-base);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .sync-phone-wp {
+    position: absolute;
+    inset: -25%;
+    z-index: -1;
+    filter: blur(26px);
+    opacity: 0.8;
+    pointer-events: none;
+  }
+  .sync-phone-wp i { position: absolute; border-radius: 50%; }
+  .sync-phone-wp i:nth-child(1) { width: 70%; height: 45%; left: 20%; top: 8%; background: var(--ep-fr-sky-a); animation: sync-wp-1 14s ease-in-out infinite alternate; }
+  .sync-phone-wp i:nth-child(2) { width: 60%; height: 40%; left: -5%; top: 50%; background: var(--ep-fr-sky-b); animation: sync-wp-2 18s ease-in-out infinite alternate; }
+  .sync-phone-wp i:nth-child(3) { width: 50%; height: 35%; left: 45%; top: 62%; background: var(--ep-fr-sky-c); animation: sync-wp-3 12s ease-in-out infinite alternate; }
+  .sync-peer-name { margin: 0 0 10px; color: var(--ep-accent); font-size: 12px; font-weight: 500; }
+  .sync-phone-head { display: flex; flex-direction: column; gap: 3px; text-align: left; }
+  .sync-phone-head strong { color: var(--ep-ink-1); font-size: 12px; font-weight: 600; }
+  .sync-phone-head span { color: var(--ep-ink-2); font-size: 10px; }
+  .sync-phone-finder {
+    position: relative;
+    width: 74%;
+    aspect-ratio: 1;
+    margin: auto;
+    display: grid;
+    place-items: center;
+  }
+  .vf-c { position: absolute; width: 20%; height: 20%; border: 0 solid var(--ep-ink-1); }
+  .vf-tl { left: 0; top: 0; border-width: 2px 0 0 2px; border-top-left-radius: 8px; }
+  .vf-tr { right: 0; top: 0; border-width: 2px 2px 0 0; border-top-right-radius: 8px; }
+  .vf-bl { left: 0; bottom: 0; border-width: 0 0 2px 2px; border-bottom-left-radius: 8px; }
+  .vf-br { right: 0; bottom: 0; border-width: 0 2px 2px 0; border-bottom-right-radius: 8px; }
+  .sync-phone-finder::after {
+    content: "";
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    top: 8%;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ep-accent);
+    box-shadow: 0 0 12px var(--ep-accent);
+    animation: sync-laser 2.2s ease-in-out infinite alternate;
+  }
+  .sync-qr-glyph {
+    width: 66%;
+    height: 66%;
+    object-fit: contain;
+    color: var(--ep-ink-1);
+    opacity: 0.5;
+    filter: blur(0.4px);
+  }
+  .sync-phone-foot { text-align: center; color: var(--ep-accent); font-size: 10.5px; font-weight: 500; }
+  @keyframes sync-wp-1 { to { transform: translate(-14%, 10%) scale(1.18); } }
+  @keyframes sync-wp-2 { to { transform: translate(18%, -12%) scale(0.9); } }
+  @keyframes sync-wp-3 { to { transform: translate(-30%, -20%) scale(1.25); } }
+  @keyframes sync-laser { to { top: 90%; } }
+  .first-run-sync-host { width: 100%; min-width: 0; min-height: 320px; max-height: min(420px, 48vh); overflow: auto; }
+  .first-run-sync-host-loading { min-height: 320px; display: grid; place-items: center; color: var(--ep-ink-3); font-size: 12px; }
+  .first-run-sync-host :global(.syncd-modal--embedded) { min-height: 320px; }
+  .first-run-sync-host :global(.syncd-modal__body) { overflow: auto; }
   .sync-art { position: relative; min-height: 250px; display: grid; place-items: center; }
-  .radar { position: relative; width: 100%; height: 250px; display: grid; place-items: center; }
-  .radar-core { position: relative; z-index: 2; width: 62px; height: 62px; display: grid; place-items: center; border-radius: 20px; color: var(--accent-fg); background: var(--accent-muted); }
-  .wave { position: absolute; width: 62px; height: 62px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent); animation: sync-wave 3s var(--fr-out) infinite; }
-  .wave:nth-child(2) { animation-delay: 1s; }
-  .wave:nth-child(3) { animation-delay: 2s; }
-  .blip { position: absolute; z-index: 2; width: 10px; height: 10px; border-radius: 50%; background: var(--color-success); box-shadow: 0 0 12px var(--color-success); }
   .pair { display: flex; align-items: center; justify-content: center; }
-  .device { position: relative; z-index: 1; width: 120px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 11.5px; font-weight: 650; text-align: center; overflow-wrap: anywhere; }
-  .device > span { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 20px; color: var(--accent-fg); background: var(--accent-muted); transition: background .4s, color .4s; }
-  .device.is-ok > span { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 14%, transparent); }
-  .wire { position: relative; flex: 0 0 90px; height: 2px; margin-top: -26px; background: repeating-linear-gradient(90deg, var(--fr-line) 0 6px, transparent 6px 11px); }
-  .wire i { position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); opacity: 0; }
+  .device { position: relative; z-index: 1; width: 120px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--ep-ink-2); font-size: 11.5px; font-weight: 650; text-align: center; overflow-wrap: anywhere; }
+  .device > span { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 20px; color: var(--ep-accent); background: var(--ep-accent-soft); transition: background .4s, color .4s; }
+  .device.is-ok > span { color: var(--ep-ok); background: color-mix(in srgb, var(--ep-ok) 14%, transparent); }
+  .wire { position: relative; flex: 0 0 90px; height: 2px; margin-top: -26px; background: repeating-linear-gradient(90deg, var(--ep-line) 0 6px, transparent 6px 11px); }
+  .wire i { position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--ep-accent); box-shadow: 0 0 10px var(--ep-accent); opacity: 0; }
   .pair.is-active .wire i { opacity: 1; animation: sync-travel 1.6s cubic-bezier(.65, 0, .35, 1) infinite; }
-  .pair.is-done .wire { background: var(--color-success); }
-  .sync-panel { position: relative; min-width: 0; display: grid; }
-  .sync-stage { grid-area: 1 / 1; min-width: 0; display: grid; align-content: start; gap: 4px; }
-  .stage-title { color: var(--text-primary); font-size: 15px; font-weight: 700; }
-  .help { margin: 6px 4px 8px 0; color: var(--text-muted); font-size: 12px; line-height: 1.55; }
-  .notice { margin-top: 0; color: var(--text-secondary); }
+  .pair.is-done .wire { background: var(--ep-ok); }
+  .sync-panel { position: relative; min-width: 0; max-width: 500px; display: flex; flex-direction: column; }
+  .sync-stage { min-width: 0; display: grid; align-content: start; gap: 4px; }
+  .stage-title { color: var(--ep-ink-1); font-size: 15px; font-weight: 700; }
+  .help { margin: 6px 4px 8px 0; color: var(--ep-ink-3); font-size: 12px; line-height: 1.55; }
+  .notice { margin-top: 0; color: var(--ep-ink-2); }
   .peers { display: grid; min-height: 110px; }
-  .searching { display: flex; align-items: center; gap: 12px; padding: 18px 8px; color: var(--text-muted); font-size: 12.5px; }
+  .searching { display: flex; align-items: center; gap: 12px; padding: 18px 8px; color: var(--ep-ink-3); font-size: 12.5px; }
   .other-ways { justify-self: start; margin-left: -4px; }
   .slots { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; }
   .slot-gap { width: 8px; }
-  .slots input { width: 46px; height: 58px; padding: 0; border: 0; outline: 0; border-radius: 12px; color: var(--text-primary); background: var(--fr-surface); caret-color: var(--accent); font: inherit; font-size: 26px; font-weight: 800; text-align: center; box-shadow: inset 0 -2px 0 var(--fr-line); transition: background .25s, box-shadow .35s, transform .45s var(--fr-bounce); }
-  .slots input:hover { background: var(--fr-surface-strong); }
-  .slots input:focus { background: color-mix(in srgb, var(--accent) 7%, var(--fr-surface-strong)); box-shadow: inset 0 -2px 0 var(--accent); }
+  .slots input { width: 46px; height: 58px; padding: 0; border: 0; outline: 0; border-radius: 12px; color: var(--ep-ink-1); background: var(--ep-hover); caret-color: var(--ep-accent); font: inherit; font-size: 26px; font-weight: 800; text-align: center; box-shadow: inset 0 -2px 0 var(--ep-line); transition: background .25s, box-shadow .35s, transform .45s var(--ep-ease-out); }
+  .slots input:hover { background: var(--ep-pressed); }
+  .slots input:focus { background: color-mix(in srgb, var(--ep-accent) 7%, var(--ep-pressed)); box-shadow: inset 0 -2px 0 var(--ep-accent); }
   .slots input.is-filled { transform: translateY(-2px); }
-  .slots.is-invalid input { box-shadow: inset 0 -2px 0 var(--color-danger); }
+  .slots.is-invalid input { box-shadow: inset 0 -2px 0 var(--ep-danger); }
   .stage-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
   .verification { display: flex; gap: 8px; margin: 14px 0 8px; }
-  .verification span { width: 44px; height: 54px; display: grid; place-items: center; border-radius: 12px; color: var(--accent-fg); background: var(--accent-muted); font-size: 26px; font-weight: 800; }
-  .state-card { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 14px; border-radius: 14px; color: var(--text-muted); background: var(--fr-surface); font-size: 12.5px; }
+  .verification span { width: 44px; height: 54px; display: grid; place-items: center; border-radius: 12px; color: var(--ep-accent); background: var(--ep-accent-soft); font-size: 26px; font-weight: 800; }
+  .state-card { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 14px; border-radius: 14px; color: var(--ep-ink-3); background: var(--ep-hover); font-size: 12.5px; }
   .background-card { flex-wrap: wrap; align-items: flex-start; }
   .background-copy { flex: 1 1 260px; display: grid; gap: 4px; line-height: 1.5; }
-  .background-copy strong { color: var(--text-primary); font-size: 13px; }
+  .background-copy strong { color: var(--ep-ink-1); font-size: 13px; }
   .background-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .scopes { display: grid; gap: 2px; margin: 10px 0; }
-  .scope-state { display: inline-flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
-  .scope.is-done .scope-state { color: var(--color-success); }
-  .indeterminate { position: relative; height: 4px; overflow: hidden; border-radius: 999px; background: var(--fr-surface-strong); }
-  .indeterminate i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: sync-indeterminate 1.4s cubic-bezier(.65, 0, .35, 1) infinite; }
-  .indeterminate.is-done i { left: 0; width: 100%; background: var(--color-success); animation: none; }
-  .other-sheet { width: min(760px, calc(100% - 32px)); max-height: calc(100% - 44px); display: flex; flex-direction: column; }
-  .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-  .sheet-head strong { font-size: 16px; font-weight: 750; }
-  .sheet-body { min-height: 0; overflow: auto; }
-  @keyframes sync-wave { from { transform: scale(1); opacity: .8; } to { transform: scale(4.2); opacity: 0; } }
+  .scope-state { display: inline-flex; align-items: center; gap: 8px; color: var(--ep-ink-3); font-size: 12px; font-weight: 600; }
+  .scope.is-done .scope-state { color: var(--ep-ok); }
+  .indeterminate { position: relative; height: 4px; overflow: hidden; border-radius: 999px; background: var(--ep-pressed); }
+  .indeterminate i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--ep-accent), transparent); animation: sync-indeterminate 1.4s cubic-bezier(.65, 0, .35, 1) infinite; }
+  .indeterminate.is-done i { left: 0; width: 100%; background: var(--ep-ok); animation: none; }
   @keyframes sync-travel { 0% { left: 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { left: calc(100% - 8px); opacity: 0; } }
   @keyframes sync-indeterminate { from { left: -35%; } to { left: 100%; } }
+  @container (width < 1180px) {
+    .sync { grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-height: 0; }
+    .sync-art { display: none; }
+    .first-run-sync-host { min-height: 260px; max-height: 42vh; }
+    .first-run-sync-host-loading { min-height: 260px; }
+    .first-run-sync-host :global(.syncd-modal--embedded) { min-height: 260px; }
+  }
   @media (max-width: 760px) {
-    .sync { grid-template-columns: 1fr; gap: 12px; }
     .sync-art { min-height: 150px; }
-    .radar { height: 150px; }
   }
   @media (max-width: 420px) {
     .slots { gap: 6px; }
     .slots input { width: 38px; height: 50px; font-size: 22px; }
   }
+  @media (prefers-reduced-motion: reduce) {
+    :global(html:not([data-epigraph-reduced-motion="false"])) .pair.is-active .wire i,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .indeterminate i,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .sync-phone-wp i,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .sync-phone-finder::after { animation: none !important; }
+  }
+  :global(html[data-epigraph-reduced-motion="true"]) .pair.is-active .wire i,
+  :global(html[data-epigraph-reduced-motion="true"]) .indeterminate i { animation: none !important; }
 </style>

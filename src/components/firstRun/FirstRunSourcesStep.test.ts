@@ -53,7 +53,7 @@ it("uses the compact repository and extension workflow without nested Browse chr
   const onContinue = vi.fn();
   const { container } = render(FirstRunSourcesStep, { props: { workflow, requiredKinds: ["manga"], onContinue } });
 
-  expect(screen.getByRole("heading", { name: "Add repositories" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Add repositories and extensions" })).toBeTruthy();
   expect(container.querySelector(".browse-topbar, .sources-page, .rail")).toBeNull();
   const add = screen.getByRole("button", { name: "Add" });
   expect(add.hasAttribute("disabled")).toBe(true);
@@ -105,18 +105,22 @@ it("shows installation progress while blocking navigation, then exposes a retry 
   expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false);
 });
 
-it("filters repositories by the selected kind tab", async () => {
+it("switches extension catalogs while keeping both repositories visible", async () => {
   const workflow = createFirstRunSourcesWorkflow({
     addRepository: vi.fn(), installExtension: vi.fn(),
     loadRepositories: async () => [
-      { id: "comics", kind: "manga", name: "Comics Repo", url: "https://comics.test", extensions: [] },
-      { id: "novels", kind: "novels", name: "Novel Repo", url: "https://novels.test", extensions: [] },
+      { id: "comics", kind: "manga", name: "Comics Repo", url: "https://comics.test", extensions: [{ id: "comic-ext", name: "Comic Extension", lang: "en", version: "1", iconUrl: null, installed: false, status: "idle" }] },
+      { id: "novels", kind: "novels", name: "Novel Repo", url: "https://novels.test", extensions: [{ id: "novel-ext", name: "Novel Extension", lang: "en", version: "1", iconUrl: null, installed: false, status: "idle" }] },
     ],
   });
   render(FirstRunSourcesStep, { props: { workflow, requiredKinds: ["manga", "novels"] } });
   expect(await screen.findByText("Comics Repo")).toBeTruthy();
-  expect(screen.queryByText("Novel Repo")).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: "Novels" }));
+  expect(screen.getByText("Novel Repo")).toBeTruthy();
+  expect(screen.getByText("Comic Extension")).toBeTruthy();
+  expect(screen.queryByText("Novel Extension")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Books" }));
   expect(await screen.findByText("Novel Repo")).toBeTruthy();
-  expect(screen.queryByText("Comics Repo")).toBeNull();
+  expect(screen.getByText("Comics Repo")).toBeTruthy();
+  expect(screen.getByText("Novel Extension")).toBeTruthy();
+  expect(screen.queryByText("Comic Extension")).toBeNull();
 });

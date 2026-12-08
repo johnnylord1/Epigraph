@@ -20,6 +20,8 @@ vi.mock("../../lib/books/importFile", async (importOriginal) => ({
 }));
 
 vi.mock("@tauri-apps/api/window", () => ({
+  availableMonitors: async () => [],
+  currentMonitor: async () => null,
   getCurrentWindow: () => ({
     onDragDropEvent: async (callback: typeof dragHandler) => {
       dragHandler = callback;

@@ -3,7 +3,7 @@
   import { currentAppLocale, formatAppDate } from "../../lib/i18n/format";
   import { genreDisplayLabel } from "../../lib/recommendations/genreLabels";
   import { onMount, untrack } from "svelte";
-  import { BookmarkSimple, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, SortAscending, SortDescending, CaretDown, ArrowsClockwise, ArrowsLeftRight, List, SquaresFour, FolderSimplePlus, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak, ChartLineUp } from "phosphor-svelte";
+  import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak, ShareNetwork } from "phosphor-svelte";
   import { gql } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
   import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER } from "../../lib/queries";
@@ -23,6 +23,7 @@
   import TrackingPanel from "../shared/TrackingPanel.svelte";
   import SeriesDetailV3Shell from "../shared/SeriesDetailV3Shell.svelte";
   import DetailDownloadMenu from "../shared/DetailDownloadMenu.svelte";
+  import ChapterListOptions, { EMPTY_CHAPTER_FILTERS, type ChapterStatusFilters } from "../shared/ChapterListOptions.svelte";
   import { isConfirmedAntibotChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import { waitForSuwayomiGraphqlReady } from "../../lib/suwayomiReadiness";
   import { requestProgressMirror } from "../../lib/syncdProgressMirror";
@@ -52,7 +53,6 @@
   let downloadStatusPoll: ReturnType<typeof setTimeout> | null = null;
   let downloadStatusRefreshInFlight = false;
   let dlOpen:          boolean          = $state(false);
-  let detailsOpen:     boolean          = $state(false);
   let togglingLibrary: boolean          = $state(false);
   let chapterPage:     number           = $state(1);
   let ctx: { x: number; y: number; chapter: Chapter; idx: number } | null = $state(null);
@@ -74,6 +74,7 @@
   // Series link
   let linkPickerOpen:   boolean   = $state(false);
   let linkSearch:       string    = $state("");
+  let linkSearchPrefilled = false;
   let allMangaForLink:  Manga[]   = $state([]);
   let loadingLinkList:  boolean   = $state(false);
   let linkListError:    string | null = $state(null);
@@ -129,6 +130,12 @@
     clearSelection();
   }
 
+  async function toggleAllRead() {
+    const isRead = unreadCount > 0;
+    const ids = chapters.filter((chapter) => chapter.isRead !== isRead).map((chapter) => chapter.id);
+    await markBulk(ids, isRead);
+  }
+
   let mangaAbort:  AbortController | null = null;
   let chapterAbort: AbortController | null = null;
   let loadingFor:  number | null = null;
@@ -139,13 +146,30 @@
     if (!ts) return "";
     const n = Number(ts);
     const d = new Date(n > 1e10 ? n : n * 1000);
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((startOfToday - startOfDay) / 86400000);
+    if (dayDiff === 0) return $_("time_today");
+    if (dayDiff === 1) return $_("time_yesterday");
+    if (d.getFullYear() === now.getFullYear()) {
+      return formatAppDate(d, { month: "short", day: "numeric" });
+    }
     return formatAppDate(d, { year: "numeric", month: "short", day: "numeric" });
   }
 
+  function mangaChapterNumericValue(chapter: Chapter, fallbackOrder = 1): number {
+    if (Number.isFinite(chapter.chapterNumber) && chapter.chapterNumber >= 0) return chapter.chapterNumber;
+    if (Number.isFinite(chapter.sourceOrder) && chapter.sourceOrder > 0) return chapter.sourceOrder;
+    return fallbackOrder;
+  }
+
+  function mangaChapterDisplayNumber(chapter: Chapter, fallbackOrder = 1): string {
+    return String(mangaChapterNumericValue(chapter, fallbackOrder));
+  }
+
   function mangaChapterNumberLabel(chapter: Chapter): string {
-    const value = Number.isFinite(chapter.chapterNumber) && chapter.chapterNumber >= 0
-      ? chapter.chapterNumber
-      : chapter.sourceOrder;
+    const value = mangaChapterNumericValue(chapter);
     return $_("detail.chapterNumber", { value });
   }
 
@@ -162,7 +186,11 @@
   }
 
   function mangaChapterSecondaryLabel(chapter: Chapter): string {
-    return mangaChapterHasDistinctTitle(chapter) ? mangaChapterTitle(chapter) : "";
+    if (!mangaChapterHasDistinctTitle(chapter)) return "";
+    const raw = mangaChapterTitle(chapter).trim();
+    const num = mangaChapterDisplayNumber(chapter).replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+    const stripped = raw.replace(new RegExp(`^(?:chapter|ch\\.?)\\s*${num}\\s*[:·\\-–—]\\s*`, "i"), "").trim();
+    return stripped || raw;
   }
 
   function updateScanlatorPrefs(next: Partial<{ preferredScanlator: string; scanlatorFilter: string[] }>) {
@@ -336,13 +364,20 @@
 
   const sortDir        = $derived(store.settings.chapterSortDir);
   const sortMode       = $derived(store.settings.chapterSortMode ?? "source");
-  const sortModeLabels = {
-    source: "Source order",
-    chapterNumber: "Ch. number",
-    uploadDate: "Upload date",
-  } as const;
-  let sortMenuOpen     = $state(false);
-  let scanlatorMenuOpen = $state(false);
+  let chapterFilters = $state<ChapterStatusFilters>({ ...EMPTY_CHAPTER_FILTERS });
+  let chapterOrder = $state<"source" | "chapterNumber">(store.settings.chapterSortMode === "chapterNumber" ? "chapterNumber" : "source");
+
+  function setChapterSort(direction: "asc" | "desc", mode = chapterOrder) {
+    chapterOrder = mode;
+    updateSettings({ chapterSortDir: direction, chapterSortMode: mode });
+    chapterPage = 1;
+  }
+
+  function resetChapterOptions() {
+    chapterFilters = { ...EMPTY_CHAPTER_FILTERS };
+    setChapterSort("desc", "source");
+    if (mangaReaderPrefs.scanlatorFilter.length) updateScanlatorPrefs({ scanlatorFilter: [] });
+  }
 
   const displayedManga = $derived(resolveDisplayedManga(manga, store.activeManga));
   const sourceScanlatorFallback = $derived(displayedManga?.source?.displayName ?? "");
@@ -365,6 +400,7 @@
 
   // Chapters with a page marker placed in the reader, shown as a bookmark glyph beside the title.
   const bookmarkedChapterIds = $derived(new Set(store.bookmarks.filter((entry) => entry.mangaId === manga?.id).map((entry) => entry.chapterId)));
+  const downloadQueueByChapterId = $derived(new Map(downloadQueueItems.map((item) => [item.chapter.id, item])));
   const sortedChapters = $derived.by(() => {
     const base = [...filteredChaptersAsc];
     if (sortMode === "chapterNumber") {
@@ -383,8 +419,16 @@
    * navigation is direction-independent of the user's display sort.
    */
   const chaptersAsc = $derived(filteredChaptersAsc);
-  const totalPages     = $derived(Math.ceil(sortedChapters.length / CHAPTERS_PER_PAGE));
-  const pageChapters   = $derived(sortedChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
+  const visibleChapters = $derived(sortedChapters.filter((chapter) =>
+    (!chapterFilters.unread || !chapter.isRead) &&
+    (!chapterFilters.downloaded || chapter.isDownloaded) &&
+    (!chapterFilters.bookmarked || chapter.isBookmarked || bookmarkedChapterIds.has(chapter.id)),
+  ));
+  const totalPages = $derived(Math.ceil(visibleChapters.length / CHAPTERS_PER_PAGE));
+  const pageChapters = $derived(visibleChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
+  $effect(() => {
+    if (chapterPage > Math.max(1, totalPages)) chapterPage = Math.max(1, totalPages);
+  });
 
   function countValue(value: number | null | undefined): number {
     return Number.isFinite(value) && Number(value) > 0 ? Number(value) : 0;
@@ -621,6 +665,7 @@
     }
     if (loadedMangaId === id) return;
     loadedMangaId = id;
+    chapterFilters = { ...EMPTY_CHAPTER_FILTERS };
     chapterPage = 1;
     clearSelection();
     ctx = null;
@@ -658,6 +703,17 @@
     if (mangaStore.has(manga.id)) { const e = mangaStore.get(manga.id)!; mangaStore.set(manga.id, { ...e, data: manga }); }
     cache.clear(CACHE_KEYS.LIBRARY);
     togglingLibrary = false;
+  }
+
+  async function shareMangaLink() {
+    const url = manga?.realUrl;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      addToast({ kind: "info", title: translate("library_share_copied"), body: manga?.title ?? "" });
+    } catch (error) {
+      addToast({ kind: "error", title: translate("library_share_copyFailed"), body: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   async function reloadChapters(id: number) {
@@ -860,14 +916,15 @@
     const id       = store.activeManga?.id;
     const others   = allMangaForLink.filter(m => m.id !== id);
     const q        = linkSearch.trim().toLowerCase();
-    const filtered = q ? others.filter(m => m.title.toLowerCase().includes(q)) : others;
+    const matches = q ? others.filter(m => m.title.toLowerCase().includes(q)) : others;
+    const filtered = linkSearchPrefilled ? others : matches;
     const linked   = filtered.filter(m => linkedIds.includes(m.id));
     const rest     = filtered.filter(m => !linkedIds.includes(m.id)).slice(0, 30);
     return [...linked, ...rest];
   });
 
   async function openLinkPicker() {
-    linkPickerOpen = true; linkSearch = "";
+    linkPickerOpen = true; linkSearch = store.activeManga?.title ?? ""; linkSearchPrefilled = true;
     if (allMangaForLink.length || loadingLinkList) return;
     loadLinkList();
   }
@@ -882,7 +939,7 @@
       .finally(() => { loadingLinkList = false; });
   }
 
-  function closeLinkPicker() { linkPickerOpen = false; linkSearch = ""; }
+  function closeLinkPicker() { linkPickerOpen = false; linkSearch = ""; linkSearchPrefilled = false; }
 
   function handleLink(other: Manga) {
     if (!store.activeManga) return;
@@ -911,10 +968,15 @@
     loading={loadingManga}
     progressLabel={totalCount > 0 ? $_("detail.progressRead", { read: readCount, total: totalCount }) : null}
     progressPercent={progressPct}
-    detailsOpen={detailsOpen}
-    onBack={() => setActiveManga(null)}
     onTagClick={(g) => { openSearchBrowseFeatured(g); setActiveManga(null); }}
-    onDetailsToggle={() => detailsOpen = !detailsOpen}
+    continueEyebrow={continueChapter?.type === "continue" ? $_("home_whereYouStopped") : continueChapter?.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")}
+    continueDetail={continueChapter ? (mangaChapterHasDistinctTitle(continueChapter.chapter) ? `${mangaChapterNumberLabel(continueChapter.chapter)} · ${mangaChapterSecondaryLabel(continueChapter.chapter)}` : mangaChapterNumberLabel(continueChapter.chapter)) : ""}
+    continueActionLabel={continueChapter
+      ? continueChapter.type === "continue"
+        ? $_("detail.actions.continueChapter", { chapter: continueChapter.chapter.chapterNumber, page: (continueChapter.chapter.lastPageRead ?? 0) > 0 ? ` p.${(continueChapter.chapter.lastPageRead ?? 0) + 1}` : "" })
+        : continueChapter.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")
+      : $_("detail.empty.noChapters")}
+    onContinue={continueChapter ? () => openChapterReader(continueChapter.chapter) : undefined}
     metrics={[
       { label: $_("detail.stats.chapters"), value: metricValue(totalCount) },
       { label: $_("detail.stats.unread"), value: metricValue(unreadCount) },
@@ -923,12 +985,14 @@
   >
     {#snippet topbarActions()}
       {#if manga?.realUrl}
-        <a href={manga.realUrl} target="_blank" rel="noreferrer" class="series-icon" title={$_("detail.actions.openInBrowser")}>
+        <a href={manga.realUrl} target="_blank" rel="noreferrer" class="series-utility" title={$_("detail.actions.openInBrowser")} aria-label={$_("detail.actions.openInBrowser")}>
           <ArrowSquareOut size={14} weight="light" />
+          {$_("detail.actions.openInBrowser")}
         </a>
       {/if}
-      <button class="series-icon" type="button" onclick={refreshChapters} disabled={refreshing} title={$_("detail.actions.refreshChapters")}>
+      <button class="series-utility" type="button" onclick={refreshChapters} disabled={refreshing} title={$_("detail.actions.refreshChapters")}>
         <ArrowsClockwise size={14} weight="light" class={refreshing ? "anim-spin" : ""} />
+        {$_("detail.actions.refreshChapters")}
       </button>
     {/snippet}
 
@@ -946,12 +1010,45 @@
     {/snippet}
 
     {#snippet secondaryActions()}
-      <button class="series-action series-icon-action" class:active={manga?.inLibrary} onclick={toggleLibrary} disabled={togglingLibrary || loadingManga} title={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")} aria-label={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}>
-        <BookmarkSimple size={13} weight={manga?.inLibrary ? "fill" : "light"} />
+      <button class="series-action" class:active={manga?.inLibrary} onclick={toggleLibrary} disabled={togglingLibrary || loadingManga} title={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")} aria-label={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}>
+        {#if manga?.inLibrary}<Check size={14} weight="bold" />{:else}<BookmarkSimple size={14} weight="regular" />{/if}
+        {manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}
       </button>
-      <button class="series-action series-icon-action" onclick={() => trackingOpen = true} disabled={!store.activeManga} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
-        <ChartLineUp size={13} weight="light" />
+      <button class="series-action" onclick={() => trackingOpen = true} disabled={!store.activeManga} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
+        <Target size={14} weight="regular" />
+        {$_("detail.actions.tracking")}
       </button>
+      {#if chapters.length > 0}
+        <div class="dl-wrap">
+          <button class="series-action dl-unified-btn" class:active={dlOpen} class:dl-has-count={downloadedCount > 0} class:dl-downloading={downloadButtonState === "active"} class:dl-error={downloadButtonState === "error"} onclick={() => dlOpen = !dlOpen} title={$_("detail.download.options")} aria-label={$_("detail.actions.download")}>
+            {#if downloadButtonState === "active"}<CircleNotch size={14} weight="regular" class="anim-spin" />{:else}<DownloadSimple size={14} weight="regular" />{/if}
+            {$_("detail.actions.download")}
+            {#if downloadButtonState === "error" || activeSeriesDownloadCount > 0}
+              <span class="dl-unified-count" class:dl-unified-alert={downloadButtonState === "error"}>
+                {downloadButtonState === "error" ? "!" : activeSeriesDownloadCount}
+              </span>
+            {/if}
+          </button>
+          {#if dlOpen}
+            <DetailDownloadMenu
+              downloaded={downloadedCount}
+              total={totalCount}
+              status={activeSeriesDownloadCount > 0 ? $_("detail.downloadsActive", { count: activeSeriesDownloadCount }) : null}
+              nextFrom={continueChapter?.chapter.chapterNumber ?? null}
+              nextOptions={downloadNextOptions}
+              unreadCount={sortedChapters.filter(c => !c.isRead && !c.isDownloaded).length}
+              notDownloadedCount={sortedChapters.filter(c => !c.isDownloaded).length}
+              deleting={deletingAll}
+              onNext={enqueueNext}
+              onRange={enqueueRange}
+              onUnread={() => enqueueMultiple(sortedChapters.filter(c => !c.isRead && !c.isDownloaded).map(c => c.id))}
+              onAll={() => enqueueMultiple(sortedChapters.filter(c => !c.isDownloaded).map(c => c.id))}
+              onDeleteAll={() => void deleteAllDownloads()}
+              onClose={() => dlOpen = false}
+            />
+          {/if}
+        </div>
+      {/if}
     {/snippet}
 
     {#snippet utilityActions()}
@@ -977,52 +1074,32 @@
           </div>
         {/if}
       </div>
-      <button class="series-utility" class:active={linkedIds.length > 0} onclick={openLinkPicker}>
+      <button class="series-utility" class:active={linkedIds.length > 0} onclick={openLinkPicker} title={$_("ui_linkAsSameSeries")} aria-label={`${$_("ui_linkAsSameSeries")}${linkedIds.length > 0 ? ` (${linkedIds.length})` : ""}`}>
         <LinkSimpleHorizontalBreak size={13} weight={linkedIds.length > 0 ? "fill" : "light"} />
-        {$_("ui_link")}{linkedIds.length > 0 ? ` (${linkedIds.length})` : ""}
+        {$_("ui_linkAsSameSeries")}{linkedIds.length > 0 ? ` (${linkedIds.length})` : ""}
       </button>
-      {#if chapters.length > 0}
-        <div class="dl-wrap">
-          <button class="series-utility dl-unified-btn" class:active={dlOpen} class:dl-has-count={downloadedCount > 0} class:dl-downloading={downloadButtonState === "active"} class:dl-error={downloadButtonState === "error"} onclick={() => dlOpen = !dlOpen} title={$_("detail.download.options")}>
-            {#if downloadButtonState === "active"}<CircleNotch size={13} weight="light" class="anim-spin" />{:else}<Download size={13} weight={downloadedCount > 0 ? "fill" : "light"} />{/if}
-            {$_("detail.actions.download")}
-            <span class="dl-unified-count" class:dl-unified-alert={downloadButtonState === "error"} class:dl-unified-count-empty={downloadButtonState !== "error" && activeSeriesDownloadCount === 0 && downloadedCount === 0}>
-              {#if downloadButtonState === "error"}!{:else if activeSeriesDownloadCount > 0}{activeSeriesDownloadCount}{:else if downloadedCount > 0}{downloadedCount}{:else}0{/if}
-            </span>
-          </button>
-          {#if dlOpen}
-            <DetailDownloadMenu
-              downloaded={downloadedCount}
-              total={totalCount}
-              status={activeSeriesDownloadCount > 0 ? $_("detail.downloadsActive", { count: activeSeriesDownloadCount }) : null}
-              nextFrom={continueChapter?.chapter.chapterNumber ?? null}
-              nextOptions={downloadNextOptions}
-              unreadCount={sortedChapters.filter(c => !c.isRead && !c.isDownloaded).length}
-              notDownloadedCount={sortedChapters.filter(c => !c.isDownloaded).length}
-              deleting={deletingAll}
-              onNext={enqueueNext}
-              onRange={enqueueRange}
-              onUnread={() => enqueueMultiple(sortedChapters.filter(c => !c.isRead && !c.isDownloaded).map(c => c.id))}
-              onAll={() => enqueueMultiple(sortedChapters.filter(c => !c.isDownloaded).map(c => c.id))}
-              onDeleteAll={() => void deleteAllDownloads()}
-              onClose={() => dlOpen = false}
-            />
-          {/if}
-        </div>
-      {/if}
       <button class="series-utility" onclick={() => migrateOpen = true} disabled={!manga} title={$_("detail.actions.switchSource")} aria-label={$_("detail.actions.switchSource")}>
         <ArrowsLeftRight size={15} weight="light" />
         {$_("detail.actions.migrate")}
       </button>
+      {#if manga?.realUrl}
+        <button class="series-utility" type="button" onclick={() => void shareMangaLink()}>
+          <ShareNetwork size={14} weight="light" />
+          {$_("library_share_action")}
+        </button>
+      {/if}
+      {#if manga?.inLibrary}
+        <button class="series-utility series-danger" type="button" disabled={togglingLibrary} onclick={() => void toggleLibrary()}>
+          <Trash size={14} weight="light" />
+          {$_("ui_removeFromLibrary")}
+        </button>
+      {/if}
     {/snippet}
 
     {#snippet detailsExtra()}
       <div class="v3-details-stack">
-        {#if manga?.source}<div class="detail-row"><span class="detail-key">{$_("detail.fields.source")}</span><span class="detail-val">{manga.source.displayName}</span></div>{/if}
-        {#if manga?.status}<div class="detail-row"><span class="detail-key">{$_("downloads_summary_status")}</span><span class="detail-val">{statusLabel}</span></div>{/if}
-        {#if manga?.author}<div class="detail-row"><span class="detail-key">{$_("library_sort_author")}</span><span class="detail-val">{manga.author}</span></div>{/if}
-        {#if manga?.artist && manga.artist !== manga.author}<div class="detail-row"><span class="detail-key">{$_("ui_artist")}</span><span class="detail-val">{manga.artist}</span></div>{/if}
         {#if hasFolders}<div class="detail-row"><span class="detail-key">{$_("detail_actions_folders")}</span><span class="detail-val">{assignedFolders.map(getCategoryDisplayName).join(", ")}</span></div>{/if}
+        {#if linkedIds.length > 0}<div class="detail-row"><span class="detail-key">{$_("ui_linkAsSameSeries")}</span><span class="detail-val">{$_("detail.link.linked")}</span></div>{/if}
       </div>
     {/snippet}
 
@@ -1036,57 +1113,48 @@
           <button class="series-select-btn" onclick={() => markSelectedRead(false)} title={$_("detail.selection.markSelectedUnread")}><Circle size={13} weight="light" /></button>
           <button class="series-select-btn" onclick={clearSelection} title={$_("detail.selection.clear")}><X size={13} weight="light" /></button>
         {:else}
-          {#if scanlatorOptions.length > 0}
-            <div class="sort-wrap">
-              <button class="series-toolbar-btn" class:active={hasScanlatorPreference} onclick={() => { scanlatorMenuOpen = !scanlatorMenuOpen; sortMenuOpen = false; }}>
-                <BookmarkSimple size={14} weight={hasScanlatorPreference ? "fill" : "light"} />
-                {scanlatorButtonText}
-                <CaretDown size={10} weight="light" />
-              </button>
-              {#if scanlatorMenuOpen}
-                <div class="sort-menu scanlator-menu" role="presentation" onmouseleave={() => scanlatorMenuOpen = false}>
-                  <p class="sort-section-label">{$_("library_filter")}</p>
-                  <button class="sort-option" class:active={mangaReaderPrefs.scanlatorFilter.length === 0} onclick={() => { updateScanlatorPrefs({ scanlatorFilter: [] }); scanlatorMenuOpen = false; }}>{$_("ui_anyScanlator")}</button>
-                  {#each scanlatorOptions as scanlator (scanlator)}
-                    <button class="sort-option" class:active={mangaReaderPrefs.scanlatorFilter.includes(scanlator)} onclick={() => toggleScanlatorFilter(scanlator)}>{scanlator}</button>
-                  {/each}
-                  <div class="sort-divider"></div>
-                  <p class="sort-section-label">{$_("ui_prefer")}</p>
-                  <button class="sort-option" class:active={!mangaReaderPrefs.preferredScanlator} onclick={() => { updateScanlatorPrefs({ preferredScanlator: "" }); scanlatorMenuOpen = false; }}>{$_("ui_noPreference")}</button>
-                  {#each scanlatorOptions as scanlator (scanlator)}
-                    <button class="sort-option" class:active={mangaReaderPrefs.preferredScanlator === scanlator} onclick={() => { updateScanlatorPrefs({ preferredScanlator: scanlator }); scanlatorMenuOpen = false; }}>{scanlator}</button>
-                  {/each}
-                </div>
-              {/if}
-            </div>
-          {/if}
-          <div class="sort-wrap">
-            <button class="series-toolbar-btn" onclick={() => { sortMenuOpen = !sortMenuOpen; scanlatorMenuOpen = false; }}>
-              {#if sortDir === "desc"}<SortDescending size={14} weight="light" />{:else}<SortAscending size={14} weight="light" />{/if}
-              {$_("library_sort")}
-              <CaretDown size={10} weight="light" />
-            </button>
-            {#if sortMenuOpen}
-              <div class="sort-menu" role="presentation" onmouseleave={() => sortMenuOpen = false}>
-                {#each [["source",$_("ui_sourceOrder")],["chapterNumber",$_("ui_chapterNumber")],["uploadDate",$_("ui_uploadDate")]] as [val, label] (val)}
-                  <button class="sort-option" class:active={sortMode === val} onclick={() => { updateSettings({ chapterSortMode: val as any }); chapterPage = 1; sortMenuOpen = false; }}>{label}</button>
-                {/each}
-                <div class="sort-divider"></div>
-                <button class="sort-option" class:active={sortDir === "desc"} onclick={() => { updateSettings({ chapterSortDir: "desc" }); chapterPage = 1; sortMenuOpen = false; }}>{$_("library_sort_descending")}</button>
-                <button class="sort-option" class:active={sortDir === "asc"} onclick={() => { updateSettings({ chapterSortDir: "asc" }); chapterPage = 1; sortMenuOpen = false; }}>{$_("library_sort_ascending")}</button>
+          <button class="series-toolbar-btn" onclick={toggleAllRead} aria-label={unreadCount > 0 ? $_("ui_markAsRead") : $_("ui_markAsUnread")} title={unreadCount > 0 ? $_("ui_markAsRead") : $_("ui_markAsUnread")}>
+            <Check size={14} weight="bold" />
+            <span class="chapter-control-label">{unreadCount > 0 ? $_("ui_markAsRead") : $_("ui_markAsUnread")}</span>
+          </button>
+          <ChapterListOptions direction={sortDir} dateSort={sortMode === "uploadDate"} dateLabel={$_("ui_uploadDate")}
+            sourceActive={hasScanlatorPreference} filters={chapterFilters}
+            onDirection={(next) => setChapterSort(next)}
+            onDateSort={() => {
+              updateSettings({ chapterSortMode: "uploadDate", chapterSortDir: sortMode === "uploadDate" && sortDir === "desc" ? "asc" : "desc" });
+              chapterPage = 1;
+            }}
+            onFilter={(key, checked) => { chapterFilters[key] = checked; chapterPage = 1; }}
+            onReset={resetChapterOptions}>
+            {#snippet options()}
+              <div class="chapter-list-options">
+                <label class="chapter-list-field">
+                  <span>{$_("chapter_list_order_basis")}</span>
+                  <select value={chapterOrder} disabled={sortMode === "uploadDate"}
+                    onchange={(event) => setChapterSort(sortDir, event.currentTarget.value === "chapterNumber" ? "chapterNumber" : "source")}>
+                    <option value="source">{$_("ui_sourceOrder")}</option>
+                    <option value="chapterNumber">{$_("ui_chapterNumber")}</option>
+                  </select>
+                </label>
+                {#if scanlatorOptions.length > 1}
+                  <details class="chapter-scanlators">
+                    <summary><span>{scanlatorButtonText}</span><CaretDown size={12} aria-hidden="true" /></summary>
+                    <div>
+                      <button type="button" aria-pressed={mangaReaderPrefs.scanlatorFilter.length === 0}
+                        onclick={() => updateScanlatorPrefs({ scanlatorFilter: [] })}>{$_("ui_anyScanlator")}</button>
+                      {#each scanlatorOptions as scanlator (scanlator)}
+                        <button type="button" aria-pressed={mangaReaderPrefs.scanlatorFilter.includes(scanlator)}
+                          onclick={() => toggleScanlatorFilter(scanlator)}>{scanlator}</button>
+                      {/each}
+                    </div>
+                  </details>
+                {/if}
               </div>
-            {/if}
-          </div>
+            {/snippet}
+          </ChapterListOptions>
         {/if}
       </div>
-      <div class="list-header-right">
-        {#if !hasSelection}
-          <div class="view-segmented" aria-label={$_("detail.chapterView")}>
-            <button class="series-icon" class:active={viewMode === "list"} onclick={() => viewMode = "list"} title={$_("detail.view.list")}><List size={14} weight="light" /></button>
-            <button class="series-icon" class:active={viewMode === "grid"} onclick={() => viewMode = "grid"} title={$_("detail.view.grid")}><SquaresFour size={14} weight="light" /></button>
-          </div>
-        {/if}
-      </div>
+      <div class="list-header-right"></div>
     {/snippet}
 
     {#snippet chapterList()}
@@ -1098,10 +1166,11 @@
           {#if viewMode === "grid"}{#each Array(24) as _, i (i)}<div class="grid-cell-skeleton skeleton"></div>{/each}{:else}{#each Array(8) as _, i (i)}<div class="row-skeleton"><div class="skeleton sk-line" style="width:55%;height:12px"></div><div class="skeleton sk-line" style="width:25%;height:11px"></div></div>{/each}{/if}
         {:else if chaptersUnavailable && chapters.length === 0}
           <NocturneState layout="compact" tone="warning" icon="plug" eyebrow={$_("detail.stats.chapters")} title={$_("detail.empty.chaptersUnavailable")} body={$_("detail.errors.couldNotReachSuwayomi")} actions={[{ label: $_("shell.detailState.retry"), kind: "primary", icon: "retry", onClick: () => { if (store.activeManga) loadChapters(store.activeManga.id); } }]} />
-        {:else if sortedChapters.length === 0}
+        {:else if visibleChapters.length === 0}
           <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("detail.stats.chapters")} title={$_("detail.empty.noChaptersMatch")} body={$_("detail.empty.tryAnotherScanlator")} />
         {:else if viewMode === "grid"}
-          {#each sortedChapters as ch, i (ch.id)}
+          {#each visibleChapters as ch (ch.id)}
+            {@const i = sortedChapters.indexOf(ch)}
             {@const inProgress = !ch.isRead && (ch.lastPageRead ?? 0) > 0}
             {@const gridProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}
             <button class="grid-cell" class:read={ch.isRead} class:in-progress={inProgress} onclick={() => openChapterReader(ch)} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: i }; }} title={mangaChapterTitle(ch)}>
@@ -1114,50 +1183,47 @@
             </button>
           {/each}
         {:else}
-          <div class="chapter-table-header">
-            <span>{$_("detail.table.chapter")}</span>
-            <span>{$_("detail.table.scanlator")}</span>
-            <span>{$_("detail.table.date")}</span>
-            <span>{$_("detail.table.status")}</span>
-          </div>
           {#each pageChapters as ch (ch.id)}
-            {@const idxInSorted = sortedChapters.indexOf(ch)}{@const isSelected = selectedIds.has(ch.id)}{@const rowProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}
-            <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={ch.isRead} class:ch-selected={isSelected} onclick={(e) => hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch)} onkeydown={(e) => e.key === "Enter" && (hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch))} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: idxInSorted }; }}>
+            {@const idxInSorted = sortedChapters.indexOf(ch)}{@const isSelected = selectedIds.has(ch.id)}{@const rowProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}{@const hasDistinctTitle = Boolean(mangaChapterSecondaryLabel(ch))}{@const isResumeChapter = continueChapter?.type === "continue" && continueChapter.chapter.id === ch.id}{@const activeDownload = downloadQueueByChapterId.get(ch.id)}{@const isDownloading = Boolean(activeDownload && activeDownload.state !== "ERROR" && activeDownload.state !== "FINISHED") || enqueueing.has(ch.id)}{@const downloadPct = activeDownload && activeDownload.state === "DOWNLOADING" && activeDownload.progress > 0 ? Math.min(99, Math.max(1, Math.round(activeDownload.progress * 100))) : null}
+            <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={ch.isRead} class:ch-selected={isSelected} class:has-chapter-title={hasDistinctTitle} class:is-current={isResumeChapter} onclick={(e) => hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch)} onkeydown={(e) => e.key === "Enter" && (hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch))} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: idxInSorted }; }}>
               <div class="ch-left">
                 <button class="ch-check" class:ch-check-visible={hasSelection} onclick={(e) => toggleSelect(ch.id, e)} title={$_("detail.selection.select")}>{#if isSelected}<CheckCircle size={15} weight="fill" />{:else}<Circle size={15} weight="light" />{/if}</button>
+                <span class="ch-number">{mangaChapterDisplayNumber(ch, idxInSorted + 1)}</span>
                 <span class="ch-title">
-                  <span class="ch-name">{mangaChapterPrimaryLabel(ch)}</span>
+                  <span class="ch-name">{hasDistinctTitle ? mangaChapterSecondaryLabel(ch) : mangaChapterPrimaryLabel(ch)}</span>
+                  {#if !ch.isRead}<span class="ch-unread-dot" title={$_("ui_markAsUnread")}></span>{/if}
                   {#if ch.isBookmarked || bookmarkedChapterIds.has(ch.id)}<span class="ch-bookmark" role="img" title={$_("bookDetail_filter_bookmarked")} aria-label={$_("bookDetail_filter_bookmarked")}><BookmarkSimple size={12} weight="fill" /></span>{/if}
                 </span>
-                {#if mangaChapterSecondaryLabel(ch)}
-                  <div class="ch-meta">
-                    <span class="ch-meta-item">{mangaChapterSecondaryLabel(ch)}</span>
-                  </div>
-                {/if}
-                {#if ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead}
-                  <div class="ch-meta">
-                    <span class="ch-meta-item">{$_("bookDetail_page")} {ch.lastPageRead + 1}</span>
-                  </div>
-                {/if}
                 <div class="chapter-progress" class:is-empty={rowProgress <= 0}><div class="chapter-progress__fill" style={`width: ${rowProgress}%`}></div></div>
               </div>
-              <span class="ch-provider">{effectiveScanlator(ch, sourceScanlatorFallback)}</span>
+              {#if isResumeChapter}<span class="rp" style={`--row-progress: ${rowProgress}%`} aria-hidden="true"></span>{/if}
+              <span class="ch-provider" class:is-page={Boolean(ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead)}>
+                {ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead ? `${$_("bookDetail_page")} ${ch.lastPageRead + 1}` : effectiveScanlator(ch, sourceScanlatorFallback)}
+              </span>
               <span class="ch-date">{ch.uploadDate ? formatDate(ch.uploadDate) : ""}</span>
-              <div class="ch-status" class:ch-status-downloaded-row={ch.isDownloaded} class:ch-status-read-row={ch.isRead}>
-                <span class="ch-status-read">{#if ch.isRead}<CheckCircle size={14} weight="fill" class="read-icon" />{/if}</span>
-                <span class="ch-status-main">
-                  {#if ch.isDownloaded}
-                    <Download size={13} weight="fill" title={$_("detail.stats.downloaded")} />
-                  {:else if enqueueing.has(ch.id)}
-                    <CircleNotch size={14} weight="light" class="anim-spin enqueue-icon" />
-                  {:else}
-                    <button class="dl-btn" onclick={(e) => { e.stopPropagation(); enqueue(ch, e); }} title={$_("detail.actions.download")}><Download size={13} weight="light" /></button>
+              <div class="ch-status" class:ch-status-downloaded-row={ch.isDownloaded} class:ch-status-downloading-row={isDownloading} class:ch-status-read-row={ch.isRead}>
+                <span class="ch-status-read">
+                  {#if ch.isRead}
+                    <Check size={14} weight="bold" class="ch-check-read" title={$_("bookDetail_filter_read")} />
                   {/if}
                 </span>
-                <span class="ch-status-action">
-                  {#if ch.isDownloaded}
-                    <button class="dl-btn dl-btn-delete" onclick={(e) => { e.stopPropagation(); deleteDownloaded(ch.id); }} title={$_("detail.download.delete")}><Trash size={13} weight="light" /></button>
-                  {/if}
+                <span class="ch-status-dl">
+                  <span class="ch-status-rest">
+                    {#if downloadPct !== null}
+                      <span class="ch-dl-pct">{downloadPct}%</span>
+                    {:else if isDownloading}
+                      <CircleNotch size={14} weight="regular" class="anim-spin enqueue-icon" />
+                    {:else if ch.isDownloaded}
+                      <DownloadSimple size={14} weight="fill" class="ch-check-dl" title={$_("detail.stats.downloaded")} />
+                    {/if}
+                  </span>
+                  <span class="ch-status-hover">
+                    {#if ch.isDownloaded}
+                      <button class="dl-btn dl-btn-delete" onclick={(e) => { e.stopPropagation(); deleteDownloaded(ch.id); }} title={$_("detail.download.delete")}><Trash size={14} weight="regular" /></button>
+                    {:else if !isDownloading}
+                      <button class="dl-btn" onclick={(e) => { e.stopPropagation(); enqueue(ch, e); }} title={$_("detail.actions.download")}><DownloadSimple size={14} weight="regular" /></button>
+                    {/if}
+                  </span>
                 </span>
               </div>
             </div>
@@ -1167,13 +1233,20 @@
     {/snippet}
 
     {#snippet chapterFooter()}
-      {#if totalPages >= 1}<div class="pagination-bottom v3-pagination"><button class="series-page-btn" onclick={() => chapterPage = Math.max(1, chapterPage - 1)} disabled={chapterPage === 1}>{$_("library_pagination_prev")}</button><span class="page-num">{chapterPage} / {totalPages}</span><button class="series-page-btn" onclick={() => chapterPage = Math.min(totalPages, chapterPage + 1)} disabled={chapterPage === totalPages}>{$_("library_pagination_next")}</button></div>{/if}
+      {#if totalPages > 1}<div class="pagination-bottom v3-pagination"><button class="series-page-btn" onclick={() => chapterPage = Math.max(1, chapterPage - 1)} disabled={chapterPage === 1}>{$_("library_pagination_prev")}</button><span class="page-num">{chapterPage} / {totalPages}</span><button class="series-page-btn" onclick={() => chapterPage = Math.min(totalPages, chapterPage + 1)} disabled={chapterPage === totalPages}>{$_("library_pagination_next")}</button></div>{/if}
     {/snippet}
   </SeriesDetailV3Shell>
 
   {#if ctx}<ContextMenu x={ctx.x} y={ctx.y} items={buildCtxItems(ctx.chapter, ctx.idx)} onClose={() => ctx = null} />{/if}
   {#if migrateOpen && manga}<MigrateModal {manga} currentChapters={chapters} onClose={() => migrateOpen = false} onMigrated={(newManga) => { setActiveManga(newManga); migrateOpen = false; cache.clear(CACHE_KEYS.LIBRARY); }} />{/if}
-  {#if trackingOpen && store.activeManga}<TrackingPanel mangaId={store.activeManga.id} mangaTitle={store.activeManga.title} onClose={() => trackingOpen = false} />{/if}
+  {#if trackingOpen && store.activeManga}<TrackingPanel
+    mangaId={store.activeManga.id}
+    mangaTitle={store.activeManga.title}
+    coverUrl={resolveMangaCoverUrl(manga ?? store.activeManga, { context: "detail", persistence: store.activeManga.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })}
+    progressLabel={totalCount > 0 ? $_("detail.progressRead", { read: readCount, total: totalCount }) : null}
+    progressPercent={progressPct}
+    onClose={() => trackingOpen = false}
+  />{/if}
 
   {#if linkPickerOpen}
     <div class="link-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) closeLinkPicker(); }} onkeydown={(e) => e.key === "Escape" && closeLinkPicker()}>
@@ -1184,7 +1257,7 @@
         </div>
         <p class="link-hint">{$_("ui_markTwoMangaAsTheSameSeriesSo")}</p>
         <div class="link-search-wrap">
-          <input class="link-search" placeholder={$_("ui_searchYourLibrary")} bind:value={linkSearch} use:focusOnMount />
+          <input class="link-search" placeholder={$_("ui_searchYourLibrary")} bind:value={linkSearch} oninput={() => linkSearchPrefilled = false} use:focusOnMount />
         </div>
         <div class="link-list">
           {#if loadingLinkList}
@@ -1212,6 +1285,27 @@
   {/if}
 {/if}
 <style>
+  .chapter-list-options { display: grid; gap: 10px; margin-bottom: 8px; }
+  .chapter-list-field, .chapter-scanlators summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ep-ink-2); }
+  .chapter-list-field { font-size: 12px; }
+  .chapter-list-field select, .chapter-scanlators summary {
+    min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--ep-radius-sm);
+    background: var(--ep-hover); color: var(--ep-ink-1); font: inherit; cursor: default;
+  }
+  .chapter-list-field select { max-width: 60%; }
+  .chapter-list-field select option { color: var(--ep-ink-1); background: var(--ep-bg-overlay); }
+  .chapter-scanlators summary { list-style: none; }
+  .chapter-scanlators summary::-webkit-details-marker { display: none; }
+  .chapter-scanlators > div { display: grid; padding: 3px 0; }
+  .chapter-scanlators button {
+    min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--ep-radius-sm);
+    background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; cursor: default;
+  }
+  .chapter-scanlators button[aria-pressed="true"] { color: var(--ep-accent); }
+  .chapter-scanlators button:hover { background: var(--ep-hover); }
+  .chapter-list-field select:focus-visible, .chapter-scanlators summary:focus-visible, .chapter-scanlators button:focus-visible {
+    outline: 2px solid var(--ep-accent); outline-offset: 2px;
+  }
   .sort-menu,
   .fp-menu { display: flex; flex-direction: column; gap: 6px; color: var(--component-detail-dl-dropdown-color); }
   .sort-option, .fp-item, .fp-new {
@@ -1328,6 +1422,21 @@
   @keyframes modalRiseIn { from { opacity: var(--component-detail-keyframes-modalrisein-from-opacity); transform: translateY(8px) scale(0.985); } to { opacity: var(--component-detail-to-opacity); transform: translateY(0) scale(1); } }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+  /* Work detail redesign styles */
+
+  :global(.series-v3-root.detail-focus .series-primary) {
+    min-height: 38px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    color: var(--ep-on-accent);
+    background: var(--ep-accent);
+    font-family: var(--ep-font-ui);
+    font-weight: 600;
+  }
+  :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { background: var(--ep-accent-deep); }
+  :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: var(--ep-hover); }
 </style>
 <script module lang="ts">
   import type { Chapter as CachedChapter, Manga as CachedManga } from "../../lib/types";

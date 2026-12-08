@@ -16,6 +16,15 @@ let animationPreference: boolean | null = null;
 
 export function setAnimationPreference(enabled: boolean | null | undefined) {
   animationPreference = typeof enabled === "boolean" ? enabled : null;
+  if (typeof document !== "undefined") {
+    if (animationPreference === true) {
+      document.documentElement.dataset.epigraphReducedMotion = "false";
+    } else if (animationPreference === false) {
+      document.documentElement.dataset.epigraphReducedMotion = "true";
+    } else {
+      delete document.documentElement.dataset.epigraphReducedMotion;
+    }
+  }
 }
 
 /** True when the system asks for less motion, regardless of the app setting. */

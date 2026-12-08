@@ -37,14 +37,14 @@ it("renders compact tracker rows, only connects after user input, and permits sk
   const onContinue = vi.fn();
   const { container } = render(FirstRunTrackersStep, { props: { workflow, onContinue } });
 
-  expect(await screen.findByRole("heading", { name: "Would you like to connect a tracker?" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Connect your trackers" })).toBeTruthy();
   expect(container.querySelector(".settings-page, .settings-workbench, .rail")).toBeNull();
   expect(await screen.findByText("AniList")).toBeTruthy();
   expect(screen.getByText("MangaUpdates")).toBeTruthy();
   expect(screen.getByText("Hardcover")).toBeTruthy();
   expect(loginCredentials).not.toHaveBeenCalled();
 
-  await fireEvent.click(screen.getByRole("button", { name: "Connect MangaUpdates" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Connect MangaUpdates" }));
   await fireEvent.input(screen.getByRole("textbox", { name: "Username or email" }), { target: { value: "reader" } });
   await fireEvent.input(screen.getByLabelText("Password"), { target: { value: "secret" } });
   await fireEvent.click(screen.getByRole("button", { name: "Connect account" }));

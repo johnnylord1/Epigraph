@@ -1,6 +1,6 @@
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
-  import { BookOpen, Books, CheckSquare, Stack } from "phosphor-svelte";
+  import { BookOpen, Books, CheckSquare, Play, Stack } from "phosphor-svelte";
   import { requiresAuthenticatedMediaFetch, resolvedImage } from "../../lib/imageCache";
   import type { LibraryCardVM } from "../../lib/library/contracts";
   import {
@@ -17,6 +17,7 @@
     showOutline?: boolean;
     showSelectableState?: boolean;
     onOpen?: (id: string, event: MouseEvent | KeyboardEvent) => void;
+    onResume?: (id: string) => void;
     onContextMenu?: (id: string, event: MouseEvent) => void;
     onPointerDown?: (id: string, event: PointerEvent) => void;
     onPointerUp?: (id: string, event: PointerEvent) => void;
@@ -37,6 +38,7 @@
     showOutline = true,
     showSelectableState = false,
     onOpen = () => {},
+    onResume,
     onContextMenu,
     onPointerDown,
     onPointerUp,
@@ -85,6 +87,11 @@
   });
 
   const showOverlayBadges = $derived(viewMode !== "list");
+  const gridSubtitle = $derived(vm.subtitle?.trim() ?? "");
+  const gridSourceName = $derived(vm.sourceMetricBanner?.sourceName?.trim() ?? "");
+  const gridUnreadCount = $derived(Math.max(0, Number(vm.sourceMetricBanner?.newCount ?? 0) || 0));
+  const gridDownloadedCount = $derived(Math.max(0, Number(vm.sourceMetricBanner?.downloadedCount ?? 0) || 0));
+  const gridCountsTooltip = $derived(`${gridUnreadCount} unread · ${gridDownloadedCount} downloaded`);
   const primaryGridBadge = $derived(
     viewMode !== "list"
       ? (vm.primaryGridBadge !== undefined
@@ -142,12 +149,6 @@
 
   function formatGridStateLabel(label: string, _kind: string): string {
     return localizeCardLabel(label);
-  }
-
-  function visibleGridStatusLabel(label: string | undefined): string | null {
-    const normalized = label?.trim();
-    if (!normalized) return null;
-    return localizeCardLabel(normalized);
   }
 
   function toCoverProgressWidth(percent: number | null | undefined): number {
@@ -257,6 +258,7 @@
   }
 </script>
 
+<div class="card-shell" class:card-shell-list={viewMode === "list"}>
 <button
   bind:this={cardElement}
   type="button"
@@ -269,6 +271,7 @@
   class:card-selected={vm.selected}
   class:card-selectable={vm.selectable}
   class:library-motion-running={liquidMotionAllowed}
+  class:card-has-resume={!!onResume && !vm.disabled}
   disabled={vm.disabled}
   onclick={(event) => {
     if (suppressNextClick) {
@@ -364,6 +367,7 @@
 
       {#if viewMode === "grid" && showProgress && vm.progress}
         {@const coverProgressWidth = toCoverProgressWidth(vm.progress.percent)}
+        {#if coverProgressWidth > 0 && coverProgressWidth < 99.5}
         <div class="cover-progress-track" aria-label={vm.progress.primaryLabel}>
           <div
             class="cover-progress-fill anim-liquid-progress"
@@ -373,6 +377,7 @@
             <span class="cover-progress-wave" aria-hidden="true"></span>
           </div>
         </div>
+        {/if}
       {/if}
 
       {#if showSelectableState && vm.selectable}
@@ -388,70 +393,28 @@
       {/if}
     </div>
 
-    {#if viewMode !== "list" && vm.sourceMetricBanner && (vm.sourceMetricBanner.newCount > 0 || vm.sourceMetricBanner.downloadedCount > 0 || (viewMode === "grid" && hasFlag))}
-      <div class="source-metric-banner" class:source-metric-banner-compact={viewMode === "compact_grid"} aria-label={$_("ui_sourceInfoFlagDownloadedUnread")}>
-        {#if viewMode === "grid" && hasFlag}
-          <span
-            class="source-metric-flag"
-            class:flag-only={!(vm.sourceMetricBanner.downloadedCount > 0 || vm.sourceMetricBanner.newCount > 0)}
-            aria-label={$_("ui_sourceLanguage")}
-          >
-            {#if getCountryCode(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName) && !flagImageFailed}
-              <img
-                class="source-metric-flag-img"
-                src="https://flagcdn.com/w160/{getCountryCode(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName)}.png"
-                srcset={`https://flagcdn.com/w80/${getCountryCode(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName)}.png 1x, https://flagcdn.com/w160/${getCountryCode(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName)}.png 2x, https://flagcdn.com/w320/${getCountryCode(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName)}.png 4x`}
-                alt={vm.sourceMetricBanner.flagLabel}
-                loading="lazy"
-                decoding="async"
-                draggable="false"
-                onerror={() => {
-                  flagImageFailed = true;
-                }}
-              />
-            {:else}
-              {getLanguageFlag(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName)}
-            {/if}
-          </span>
-        {/if}
-
-        {#if vm.sourceMetricBanner.downloadedCount > 0 || vm.sourceMetricBanner.newCount > 0}
-          <div class="source-metric-pill" class:has-flag={viewMode === "grid" && hasFlag}>
-            {#if vm.sourceMetricBanner.downloadedCount > 0}
-              <span
-                class="source-metric-downloaded"
-                class:pill-only={vm.sourceMetricBanner.newCount === 0}
-                class:has-flag={viewMode === "grid" && hasFlag}
-                aria-label={$_("ui_downloadedChapters")}
-              >
-                <span class="source-metric-value">{vm.sourceMetricBanner.downloadedCount}</span>
-              </span>
-            {/if}
-            {#if vm.sourceMetricBanner.newCount > 0}
-              <span
-                class="source-metric-unread"
-                class:pill-only={vm.sourceMetricBanner.downloadedCount === 0}
-                class:has-flag={viewMode === "grid" && hasFlag}
-                aria-label={$_("library_sort_unreadChapters")}
-              >
-                <span class="source-metric-value">{vm.sourceMetricBanner.newCount}</span>
-              </span>
-            {/if}
-          </div>
-        {/if}
-      </div>
-    {/if}
   </div>
 
   <div class="card-copy" class:n-library-card__info={viewMode !== "list"}>
-    <p class="title" class:n-library-card__title={viewMode !== "list"}>{vm.title}</p>
-    {#if viewMode === "grid"}
-      <div class="n-library-card__meta" aria-hidden={!vm.subtitle && !vm.progress?.primaryLabel}>
-        {#if vm.subtitle}
-          <span class="n-library-card__author">{vm.subtitle}</span>
+    {#if viewMode !== "list"}
+      <div class="card-title-row">
+        <p class="title n-library-card__title">{vm.title}</p>
+        {#if gridUnreadCount > 0 || gridDownloadedCount > 0}
+          <span class="card-counts" title={gridCountsTooltip} aria-label={gridCountsTooltip}>
+            {#if gridUnreadCount > 0}<span class="card-counts__unread">{gridUnreadCount}</span>{/if}
+            {#if gridDownloadedCount > 0}<span class="card-counts__downloaded">{gridDownloadedCount}</span>{/if}
+          </span>
         {/if}
-        {#if visibleGridStatusLabel(vm.metaChips[0])}
-          <span class="n-library-card__vol">{visibleGridStatusLabel(vm.metaChips[0])}</span>
+      </div>
+    {:else}
+      <p class="title">{vm.title}</p>
+    {/if}
+    {#if viewMode === "grid"}
+      <div class="n-library-card__meta" aria-hidden={!gridSubtitle && !gridSourceName}>
+        {#if gridSubtitle}<span class="n-library-card__author">{gridSubtitle}</span>{/if}
+        {#if gridSourceName && gridSourceName !== gridSubtitle}
+          {#if gridSubtitle}<span class="n-library-card__meta-separator" aria-hidden="true">·</span>{/if}
+          <span class="n-library-card__source">{gridSourceName}</span>
         {/if}
       </div>
     {:else if viewMode === "list"}
@@ -484,8 +447,35 @@
     </div>
   {/if}
 </button>
+{#if onResume && !vm.disabled}
+  <button
+    type="button"
+    class="resume-link"
+    onclick={(event) => {
+      event.stopPropagation();
+      onResume(vm.id);
+    }}
+    onkeydown={(event) => event.stopPropagation()}
+    aria-label="▶ Resume"
+  >
+    <Play size={11} weight="fill" aria-hidden="true" />
+    <span>Resume</span>
+  </button>
+{/if}
+</div>
 
 <style>
+  .card-shell {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .card-shell-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .card {
     background: none;
     border: none;
@@ -498,22 +488,79 @@
     color: inherit;
     border-radius: var(--radius-lg);
     transition: background var(--t-base), border-color var(--t-base);
+    width: 100%;
   }
 
   .card.n-library-card {
     gap: var(--library-card-info-gap, calc(7px * var(--component-library-scale, 1)));
     border-radius: var(--component-library-card-shell-radius);
-    transition: transform 160ms ease, filter 160ms ease;
+    transition: transform 160ms ease;
     contain: layout style;
-  }
-
-  .card.n-library-card:hover {
-    transform: translateY(-2px);
   }
 
   .card.n-library-card:active {
     transform: scale(0.975);
     transition-duration: 90ms;
+  }
+
+  .resume-link {
+    position: absolute;
+    top: calc(10px * var(--component-library-scale, 1));
+    right: calc(10px * var(--component-library-scale, 1));
+    z-index: var(--component-library-control-z-index);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: calc(100% - 20px);
+    padding: 0 0 4px;
+    color: var(--ep-ink-1);
+    background: transparent;
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    text-shadow: var(--component-library-card-title-shadow);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms var(--ep-ease-out), color 150ms var(--ep-ease-out);
+  }
+
+  .resume-link :global(svg) {
+    color: var(--ep-accent);
+    flex: none;
+  }
+
+  .resume-link::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1.5px;
+    background: linear-gradient(90deg, var(--ep-accent), transparent);
+    transform: scaleX(0.35);
+    transform-origin: left center;
+    opacity: 0.7;
+    transition: transform 200ms var(--ep-ease-out), opacity 200ms var(--ep-ease-out);
+  }
+
+  .resume-link:hover::after,
+  .resume-link:focus-visible::after {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+
+  .card-shell:hover .resume-link,
+  .card-shell:focus-within .resume-link {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .resume-link:hover,
+  .resume-link:focus-visible {
+    color: var(--ep-accent);
+    opacity: 1;
+    outline: none;
   }
 
   /* List rows follow the first-run rows: no frame, a soft surface on hover, a small cover,
@@ -610,10 +657,31 @@
   }
 
   .cover-wrap.n-library-card__cover {
-    border-radius: var(--library-card-cover-radius, calc(16px * var(--component-library-scale, 1)));
+    border-radius: var(--library-card-cover-radius, var(--ep-radius-cover));
     background: var(--component-library-card-cover-bg);
     border: 1px solid var(--component-library-card-cover-border);
-    box-shadow: var(--component-library-card-cover-shadow);
+    box-shadow: inset 0 0 0 1px var(--ep-cover-ring), var(--component-library-card-cover-shadow);
+  }
+
+  .cover-wrap.n-library-card__cover::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: var(--component-library-panel-z-index);
+    height: 42%;
+    background: linear-gradient(to bottom, var(--ep-scrim), transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms var(--ep-ease-out);
+  }
+
+  .card-shell:hover .cover-wrap.n-library-card__cover::before,
+  .card-shell:focus-within .cover-wrap.n-library-card__cover::before {
+    opacity: 1;
+  }
+
+  .card.n-library-card:is(:hover, :focus-visible) .cover-wrap.n-library-card__cover {
+    box-shadow: inset 0 0 0 1px var(--ep-cover-ring), var(--ep-shadow-cover);
   }
 
   .card-list .cover-wrap {
@@ -780,11 +848,8 @@
     right: 0;
     bottom: 0;
     z-index: var(--component-library-control-z-index);
-    height: var(
-      --library-card-progress-height,
-      clamp(calc(3.5px * var(--component-library-scale, 1)), 3.2cqw, calc(6px * var(--component-library-scale, 1)))
-    );
-    border-radius: 0 0 inherit inherit;
+    height: 3px;
+    border-radius: var(--ep-radius-cover-progress);
     background: var(--component-library-card-progress-track-bg);
     overflow: hidden;
     box-shadow: var(--component-library-card-progress-track-shadow);
@@ -807,7 +872,6 @@
     border-radius: var(--component-library-card-progress-fill-radius);
     background: var(--component-library-card-progress-fill-bg);
     box-shadow: var(--component-library-card-progress-fill-shadow);
-    clip-path: polygon(0 0, calc(100% - 3px) 0, 100% 20%, calc(100% - 1px) 48%, 100% 76%, calc(100% - 3px) 100%, 0 100%);
     transition: width 220ms cubic-bezier(0.2, 0.78, 0.24, 1);
   }
 
@@ -896,6 +960,48 @@
     min-width: 0;
   }
 
+  .card-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+    width: 100%;
+    min-width: 0;
+  }
+
+  .card-title-row .title {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card-counts {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    flex: 0 0 auto;
+    min-height: 0;
+    margin: 0;
+    white-space: nowrap;
+    font-family: var(--ep-font-ui);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    text-shadow: var(--component-library-card-title-shadow);
+  }
+
+  .card-counts__downloaded {
+    color: var(--ep-ok);
+  }
+
+  .card-counts__unread {
+    color: var(--ep-accent);
+  }
+
   .card-copy.n-library-card__info {
     gap: var(--library-card-meta-gap, 3px);
     margin-top: 0;
@@ -926,12 +1032,22 @@
   }
 
   .title.n-library-card__title {
-    min-height: calc(var(--leading-snug) * 2em);
+    min-height: 0;
     color: var(--component-library-card-title-fg);
     font-size: var(--library-card-title-font-size, var(--text-xs));
     font-weight: var(--weight-medium);
     line-height: var(--leading-snug);
     text-shadow: var(--component-library-card-title-shadow);
+  }
+
+  .card-title-row .title.n-library-card__title {
+    display: block;
+    min-height: 0;
+    max-height: 100%;
+    line-clamp: 1;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: initial;
+    white-space: nowrap;
   }
 
   .card-list .title {
@@ -951,8 +1067,8 @@
   .n-library-card__meta {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-2);
+    justify-content: flex-start;
+    gap: 4px;
     min-width: 0;
   }
 
@@ -962,10 +1078,26 @@
     font-size: var(--library-card-meta-font-size, 9px);
     letter-spacing: 0;
     text-transform: none;
-    color: var(--component-library-card-meta-fg);
+    color: var(--ep-ink-3, var(--component-library-card-meta-fg));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .n-library-card__meta-separator {
+    flex: 0 0 auto;
+    color: var(--ep-ink-3);
+  }
+
+  .n-library-card__source {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: var(--library-card-meta-font-size, 9px);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .n-library-card__vol {

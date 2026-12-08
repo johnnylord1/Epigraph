@@ -45,7 +45,11 @@ vi.mock("../../lib/novels/sources", async (importOriginal) => ({
   readInstalledNovelChapter: readChapter,
   loadInstalledNovelSources: async () => [],
 }));
-vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, close: vi.fn() }) }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, close: vi.fn() }),
+  availableMonitors: async () => [],
+  currentMonitor: async () => null,
+}));
 vi.mock("../../lib/novels/offlineChapters", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/novels/offlineChapters")>(),
   loadCachedNovelChapter: async () => null,
@@ -337,7 +341,8 @@ describe("novel reader progress lifecycle", () => {
     openDetached.mockImplementation(async () => { progressWhenOpened = disk.state.progress[0]?.progressPercent; });
     const { viewer } = await mountedReader();
     await scrollTo(viewer, 0.6);
-    await fireEvent.click(screen.getByTitle("Open in a new window"));
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Open in a new window" }));
     await waitFor(() => expect(store.activeNovelReader).toBeNull());
     expect(openDetached).toHaveBeenCalledOnce();
     expect(openDetached).toHaveBeenCalledWith({
@@ -358,7 +363,8 @@ describe("novel reader progress lifecycle", () => {
       const { container, viewer } = await mountedReader();
       expect(screen.queryByTitle("Open in a new window")).toBeNull();
       await scrollTo(viewer, 0.6);
-      await fireEvent.click(container.querySelector<HTMLButtonElement>("button[title='Bookmark']")!);
+      await fireEvent.click(screen.getByRole("button", { name: "More" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Bookmark" }));
       await waitFor(() => expect(saveChanges).toHaveBeenCalled());
       await fireEvent.click(container.querySelector(".reader-back-link")!);
       await waitFor(() => expect(store.activeNovelReader).toBeNull());
@@ -401,7 +407,8 @@ describe("novel reader progress lifecycle", () => {
     const { component, container } = await mountedReader();
     let release!: () => void;
     disk.pending = new Promise<void>((resolve) => { release = resolve; });
-    const bookmark = container.querySelector<HTMLButtonElement>("button[title='Bookmark']")!;
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const bookmark = screen.getByRole<HTMLButtonElement>("button", { name: "Bookmark" });
     expect(bookmark).not.toBeNull();
     await fireEvent.click(bookmark);
     await waitFor(() => expect(disk.writes).toBe(1));

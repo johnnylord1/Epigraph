@@ -165,9 +165,14 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ep-sky__dot,
-    .ep-sky__spark {
+    :global(html:not([data-epigraph-reduced-motion="false"])) .ep-sky__dot,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .ep-sky__spark {
       animation: none;
     }
+  }
+
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-sky__dot,
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-sky__spark {
+    animation: none;
   }
 </style>

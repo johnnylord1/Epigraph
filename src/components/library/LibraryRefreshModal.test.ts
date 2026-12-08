@@ -4,7 +4,15 @@ import "../../lib/i18n/runtime";
 import LibraryRefreshModal from "./LibraryRefreshModal.svelte";
 
 function renderModal(overrides: { section?: "comics" | "books"; busy?: boolean } = {}) {
-  const props = { section: "comics" as const, busy: false, onRun: vi.fn(), onClose: vi.fn(), ...overrides };
+  const props = {
+    section: "comics" as const,
+    busy: false,
+    comics: { count: 108, updated: ["Reading", "Weekly"], skipped: ["Completed"] },
+    books: { count: 31, updated: ["Reading", "Web novels"], skipped: ["Finished"] },
+    onRun: vi.fn(),
+    onClose: vi.fn(),
+    ...overrides,
+  };
   render(LibraryRefreshModal, { props });
   return props;
 }
@@ -12,20 +20,24 @@ function renderModal(overrides: { section?: "comics" | "books"; busy?: boolean }
 afterEach(() => cleanup());
 
 describe("LibraryRefreshModal", () => {
-  test("offers the active library and all libraries", async () => {
+  test("shows counts and read-only update categories, then refreshes the selected kinds", async () => {
     const props = renderModal();
 
-    expect(screen.getByRole("dialog", { name: "Library refresh" })).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: /Update Comics library/ }));
-    expect(props.onRun).toHaveBeenCalledWith("active");
-    await fireEvent.click(screen.getByRole("button", { name: /Update All Libraries/ }));
-    expect(props.onRun).toHaveBeenLastCalledWith("all");
+    expect(screen.getByRole("dialog", { name: "Refresh library" })).toBeTruthy();
+    expect(screen.getByRole("dialog").querySelector("header p")?.textContent).toContain("Look for new chapters");
+    expect(screen.getByRole("dialog").querySelector("header p")?.textContent).toContain("108 works");
+    expect(screen.getAllByText("Updated").some((label) => label.parentElement?.textContent?.includes("Reading · Weekly"))).toBe(true);
+    expect(screen.getAllByText("Skipped").some((label) => label.parentElement?.textContent?.includes("Completed"))).toBe(true);
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Books 31 works" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Don't ask again" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(props.onRun).toHaveBeenCalledWith({ comics: true, books: true, dontAskAgain: true });
   });
 
-  test("names the Books library when Books is the active section", () => {
+  test("checks only the active kind by default", () => {
     renderModal({ section: "books" });
-    expect(screen.getByRole("button", { name: /Update Books library/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Update Comics library/ })).toBeNull();
+    expect((screen.getByRole("checkbox", { name: "Books 31 works" }) as HTMLButtonElement).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("checkbox", { name: "Comics 108 works" }) as HTMLButtonElement).getAttribute("aria-checked")).toBe("false");
   });
 
   test("closes with Escape and the backdrop", async () => {
@@ -42,9 +54,7 @@ describe("LibraryRefreshModal", () => {
     const props = renderModal({ busy: true });
 
     await fireEvent.keyDown(window, { key: "Escape" });
-    for (const button of screen.getAllByRole("button")) {
-      expect((button as HTMLButtonElement).disabled).toBe(true);
-    }
+    expect((screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(true);
     expect(props.onClose).not.toHaveBeenCalled();
     expect(props.onRun).not.toHaveBeenCalled();
   });

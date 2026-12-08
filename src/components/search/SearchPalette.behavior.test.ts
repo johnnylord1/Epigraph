@@ -114,6 +114,19 @@ const book = {
   genres: ["Fantasy"],
 } as never;
 
+function installMemoryLocalStorage() {
+  const values = new Map<string, string>();
+  const storage: Storage = {
+    get length() { return values.size; },
+    clear: () => values.clear(),
+    getItem: (key) => values.get(key) ?? null,
+    key: (index) => [...values.keys()][index] ?? null,
+    removeItem: (key) => { values.delete(key); },
+    setItem: (key, value) => { values.set(String(key), String(value)); },
+  };
+  Object.defineProperty(window, "localStorage", { configurable: true, value: storage });
+}
+
 function originInput() {
   const search = document.createElement("div");
   search.className = "n-search";
@@ -142,6 +155,8 @@ function rect(left: number, top: number, right: number, bottom: number): DOMRect
 
 describe("SearchPalette behavior", () => {
   beforeEach(() => {
+    installMemoryLocalStorage();
+    window.localStorage.clear();
     store.closeSearchPalette(false);
     store.navPage = "home";
     store.librarySection = "comics";
@@ -173,6 +188,72 @@ describe("SearchPalette behavior", () => {
 
     expect(store.searchOpen).toBe(false);
     expect(document.body.classList.contains("epigraph-search-engaged")).toBe(false);
+  });
+
+  test("opens the empty command palette with Ctrl+K and focuses its own search field", async () => {
+    const origin = originInput();
+    render(SearchPalette);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    expect(store.searchOpen).toBe(false);
+    expect(store.searchEngaged).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByRole("region", { name: "Jump back in" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Quick actions" })).toBeTruthy();
+
+    await fireEvent.input(input, { target: { value: "moon" } });
+    expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "Search scope" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /^All/ })).toBeTruthy();
+    expect(store.searchQuery).toBe("moon");
+    expect(store.searchOpen).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(origin.isConnected).toBe(true);
+  });
+
+  test("clears the in-modal query to recent searches without closing the palette", async () => {
+    window.localStorage.setItem("epigraph.search.recents.v1", JSON.stringify([
+      { query: "moon", context: "home" },
+    ]));
+    store.openSearchPalette("home", "moon");
+    render(SearchPalette);
+
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(store.searchQuery).toBe("");
+    expect(store.searchOpen).toBe(true);
+    expect(screen.getByRole("option", { name: "Search for moon" })).toBeTruthy();
+    expect(document.activeElement).toBe(input);
+  });
+
+  test("filters local results by scope and reopens a persisted recent query", async () => {
+    const origin = originInput();
+    window.localStorage.setItem("epigraph.search.recents.v1", JSON.stringify([
+      { query: "moon", context: "home" },
+    ]));
+    store.openSearchPalette("home", "moon");
+    render(SearchPalette);
+
+    expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("tab", { name: /Settings/ }));
+    expect(screen.queryByRole("option", { name: /Moon Reader/i })).toBeNull();
+    await fireEvent.click(screen.getByRole("tab", { name: /Library/ }));
+    expect(screen.getByRole("option", { name: /Moon Reader/i })).toBeTruthy();
+
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    await fireEvent.keyDown(input, { key: "Escape" });
+    await fireEvent.keyDown(origin, { key: "Escape" });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Search for moon" })).toBeTruthy());
+    await fireEvent.click(screen.getByRole("option", { name: "Search for moon" }));
+    await waitFor(() => {
+      expect(store.searchOpen).toBe(true);
+      expect(store.searchQuery).toBe("moon");
+    });
   });
 
   test("shows the dim while engaged without rendering the palette", () => {
@@ -231,7 +312,8 @@ describe("SearchPalette behavior", () => {
     render(SearchPalette);
 
     await screen.findByRole("dialog");
-    await fireEvent.keyDown(origin, { key: "Escape" });
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    await fireEvent.keyDown(input, { key: "Escape" });
 
     await waitFor(() => {
       expect(store.searchQuery).toBe("");
@@ -345,7 +427,7 @@ describe("SearchPalette behavior", () => {
     store.openSearchPalette("library", "moon");
     render(SearchPalette);
 
-    expect(await screen.findByText("Moon Reader")).toBeTruthy();
+    expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await waitFor(() => {
       expect(store.searchOpen).toBe(false);
@@ -357,7 +439,7 @@ describe("SearchPalette behavior", () => {
     store.openSearchPalette("library", "moon");
     expect(store.searchOpen).toBe(true);
     await screen.findByRole("dialog");
-    expect(await screen.findByText("Moon Reader")).toBeTruthy();
+    expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
   });
 
   test("keeps Arrow navigation visible using only the internal result containers", async () => {
@@ -377,7 +459,7 @@ describe("SearchPalette behavior", () => {
     const initialSelection = options.find((option) => option.getAttribute("aria-selected") === "true");
 
     expect(initialSelection).toBeTruthy();
-    expect(initialSelection?.classList.contains("is-active")).toBe(false);
+    expect(initialSelection?.classList.contains("is-active")).toBe(true);
 
     Object.defineProperty(results, "scrollTop", { value: 0, writable: true });
     Object.defineProperty(secondGroup, "scrollLeft", { value: 0, writable: true });
@@ -418,14 +500,14 @@ describe("SearchPalette behavior", () => {
     expect(document.documentElement.scrollTop).toBe(19);
   });
 
-  test("keeps the implicit first result available to Enter without an initial visual highlight", async () => {
+  test("highlights the implicit first result and keeps it available to Enter", async () => {
     originInput();
     store.openSearchPalette("library", "moon");
     render(SearchPalette);
 
     const first = await screen.findByRole("option", { name: /Moon Reader/i });
     expect(first.getAttribute("aria-selected")).toBe("true");
-    expect(first.classList.contains("is-active")).toBe(false);
+    expect(first.classList.contains("is-active")).toBe(true);
     const metadata = first.querySelectorAll(".search-palette__result-work-meta span");
     expect([...metadata].map((entry) => entry.textContent)).toEqual(["Source", "Unknown"]);
 
@@ -496,6 +578,38 @@ describe("SearchPalette behavior", () => {
     expect(store.activeNovelDetail?.novel.title).toBe("Lorde dos Mistérios");
     expect(store.activeNovelDetail?.inLibrary).toBe(true);
     expect(store.searchOpen).toBe(false);
+  });
+
+  test("shows an available novel synopsis in the result preview", async () => {
+    const synopsis = "A night-shift keeper tends lanterns that hold a drowned city's memories, until one begins remembering her.";
+    originInput();
+    store.librarySection = "books";
+    store.searchNovelLibraryEntries = [{
+      id: "novel:illusia:/lantern-keeper",
+      title: "The Lantern Keeper",
+      author: "Mira Sol",
+      description: synopsis,
+      coverUrl: null,
+      path: "/lantern-keeper",
+      status: "ONGOING",
+      tags: ["Fantasy"],
+      source: {
+        repositoryUrl: null,
+        pluginId: "illusia",
+        sourceId: "illusia",
+        sourceName: "Illusia",
+      },
+      chapterCount: 12,
+      addedAt: 1,
+      updatedAt: 1,
+    }];
+    store.openSearchPalette("library", "lantern keeper");
+    render(SearchPalette);
+
+    const synopsisLine = await screen.findByText(synopsis);
+    expect(synopsisLine.classList.contains("search-palette__preview-synopsis")).toBe(true);
+    expect(screen.getByRole("button", { name: /Resume/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Details" })).toBeTruthy();
   });
 
   test("offers Browse as an explicit scope expansion with and without local results", async () => {
@@ -582,6 +696,23 @@ describe("SearchPalette behavior", () => {
     });
   });
 
+  test("hands the exact search query to Browse with Ctrl+Enter", async () => {
+    originInput();
+    store.openSearchPalette("home", "  moon  ");
+    render(SearchPalette);
+    await screen.findByRole("option", { name: /Search in Browse/i });
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    await waitFor(() => {
+      expect(screen.getByText("Browse Search")).toBeTruthy();
+      expect(mangaSourceSearchMock).toHaveBeenCalledWith(expect.objectContaining({
+        sourceId: "source-a",
+        query: "moon",
+      }));
+      expect(store.searchOpen).toBe(true);
+    });
+  });
+
   test("does not offer the scope expansion while already searching Browse", async () => {
     originInput();
     store.openSearchPalette("browse", "moon", {
@@ -611,7 +742,7 @@ describe("SearchPalette behavior", () => {
       expect(screen.queryByText("Browse Search")).toBeNull();
       expect(store.searchQuery).toBe("moon");
       expect(store.searchOpen).toBe(true);
-      expect(document.activeElement).toBe(origin);
+      expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Search library, downloads, settings..." }));
     });
   });
 });

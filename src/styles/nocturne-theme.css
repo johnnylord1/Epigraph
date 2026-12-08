@@ -651,7 +651,7 @@
   --component-taste-insights-button-radius: 8px;
   --component-taste-insights-focus-ring: var(--component-focus-ring);
   --component-focus-ring: var(--shadow-focus);
-  --component-settings-font: "Manrope", var(--font-sans);
+  --component-settings-font: var(--ep-font-ui, "Inter", "Segoe UI", system-ui, sans-serif);
   --component-settings-fg: var(--text-primary);
   --component-settings-accent-fg: var(--color-accent);
   --component-settings-accent-bright: var(--color-settings-accent-emphasis);
@@ -1091,7 +1091,7 @@
   --component-browse-browsefield-picker-z-index: 80;
   --component-browse-browseinlinepicker-z-index: 90;
   --component-browse-discoverpanelheader-radius-flat: 0;
-  --component-browse-root-padding-top:  var(--shell-topbar-height);
+  --component-browse-root-padding-top:  0;
   --component-browse-root-browse-topbar-grid-template-columns:
     minmax(0, 1fr)
     minmax(0, min(calc(640px * var(--hud-scale)), 44vw))
@@ -1145,39 +1145,28 @@
   --component-browse-searchbtn-opacity:  0.38;
   --component-browse-searchbtn-filter:  grayscale(0.35);
   --component-browse-searchbtn-disabled-box-shadow:  none;
-  --component-browse-searchlanding-padding:  clamp(24px, 2.9vw, 52px) clamp(22px, 2.7vw, 46px) 48px;
+  --component-browse-searchlanding-padding:  22px var(--browse-gutter) 48px;
   --component-browse-searchlanding-background:
     radial-gradient(circle at 18% 22%, color-mix(in srgb, var(--accent-bright) 10%, transparent), transparent 34%),
     radial-gradient(circle at 72% 18%, color-mix(in srgb, var(--color-browse-info-glow-source) 6%, transparent), transparent 30%);
   --component-browse-searchlanding-scrollbar-color:  color-mix(in srgb, var(--accent-bright) 32%, transparent) transparent;
-  --component-browse-searchcanvas-gap:  clamp(14px, 1.2vw, 22px);
   --component-browse-searchmaincolumn-gap:  clamp(22px, 2vw, 30px);
-  --component-browse-searchherocopy-gap:  6px;
-  --component-browse-searchherocopy-max-width:  680px;
-  --component-browse-searchherocopy-margin-bottom:  2px;
   --component-browse-searchherocopy-searchrecommendationheader-color:  color-mix(in srgb, var(--color-browse-text-bright-source) 92%, transparent);
-  --component-browse-searchherocopy-font-size:  26px;
   --component-browse-searchherocopy-searchrecommendationheader-color-2:  color-mix(in srgb, var(--text-primary) 52%, transparent);
-  --component-browse-searchherocopy-font-size-2:  13px;
-  --component-browse-searchherocopy-max-width-2:  660px;
   --component-browse-searchrecommendationheader-gap:  12px;
-  --component-browse-searchrecommendationheader-margin-bottom:  14px;
-  --component-browse-searchrecommendationheader-grid-template-columns:  22px minmax(0, 1fr);
-  --component-browse-searchrecommendationheader-column-gap:  8px;
-  --component-browse-searchrecommendationheader-font-size:  16px;
-  --component-browse-searchrecommendationheader-margin-top:  3px;
+  --component-browse-searchrecommendationheader-margin-bottom:  12px;
+  --component-browse-searchrecommendationheader-font-size:  14px;
+  --component-browse-searchrecommendationheader-margin-top:  0;
   --component-browse-searchrecommendationheader-font-size-2:  12px;
   --component-browse-searchrailcontrols-gap:  2px;
-  --component-browse-searchrailcontrols-width:  28px;
-  --component-browse-searchrailcontrols-height:  28px;
+  --component-browse-searchrailcontrols-width:  26px;
+  --component-browse-searchrailcontrols-height:  26px;
   --component-browse-searchrailcontrols-border-radius:  999px;
   --component-browse-searchrailcontrols-color:  color-mix(in srgb, var(--color-accent-soft-emphasis-source) 68%, transparent);
   --component-browse-searchrailcontrols-color-2:  color-mix(in srgb, var(--color-browse-text-bright-source) 94%, transparent);
   --component-browse-searchrailcontrols-background:  color-mix(in srgb, var(--accent-bright) 8%, transparent);
   --component-browse-searchrailcontrols-transform:  translateY(-1px);
   --component-browse-searchrailcontrols-material-symbols-outlined-font-size:  20px;
-  --component-browse-searchsectionicon-color:  color-mix(in srgb, var(--color-browse-icon-accent-source) 96%, transparent);
-  --component-browse-searchsectionicon-font-size:  18px;
   --component-browse-searchtastepills-min-height:  20px;
   --component-browse-searchtastepills-padding:  0 8px;
   --component-browse-searchtastepills-border:  1px solid color-mix(in srgb, var(--accent-bright) 20%, transparent);
@@ -1186,19 +1175,18 @@
   --component-browse-searchtastepills-color:  color-mix(in srgb, var(--color-accent-soft-emphasis-source) 88%, transparent);
   --component-browse-searchtastepills-font-size:  10px;
   --component-browse-searchtastepills-letter-spacing:  0;
-  --component-browse-searchrecommendationrow-scroll-padding-inline:  8px clamp(28px, 2vw, 44px);
-  --component-browse-searchrecommendationrow-padding:  12px clamp(26px, 1.7vw, 36px) 12px 8px;
+  --component-browse-searchrecommendationrow-scroll-padding-inline:  0;
   --component-browse-searchrecommendationrow-scrollbar-color:  color-mix(in srgb, var(--accent-bright) 24%, transparent) transparent;
   --component-browse-searchrecommendationrow-height:  7px;
   --component-browse-searchrecommendationrow-border-radius:  999px;
   --component-browse-searchrecommendationrow-background:  color-mix(in srgb, var(--accent-bright) 20%, transparent);
-  --component-browse-searchrecommendationrow-n-library-card-flex:  0 0 clamp(118px, 22cqw, 180px);
-  --component-browse-searchrecommendationrow-n-library-card-width:  clamp(118px, 22cqw, 180px);
-  --component-browse-searchrecommendationrow-n-library-card-height:  calc((clamp(118px, 22cqw, 180px) / 0.7) + 74px);
-  --component-browse-searchrecommendationrow-n-library-card-cover-aspect-ratio:  0.7;
-  --component-browse-searchrecommendationrow-n-library-card-info-flex:  0 0 58px;
-  --component-browse-searchrecommendationrow-n-library-card-title-min-height:  32px;
-  --component-browse-searchrecommendationrow-n-library-card-title-max-height:  36px;
+  --component-browse-searchrecommendationrow-n-library-card-flex:  0 0 clamp(120px, 12.2vw, 156px);
+  --component-browse-searchrecommendationrow-n-library-card-width:  clamp(120px, 12.2vw, 156px);
+  --component-browse-searchrecommendationrow-n-library-card-height:  auto;
+  --component-browse-searchrecommendationrow-n-library-card-cover-aspect-ratio:  2 / 3;
+  --component-browse-searchrecommendationrow-n-library-card-info-flex:  0 0 auto;
+  --component-browse-searchrecommendationrow-n-library-card-title-min-height:  0;
+  --component-browse-searchrecommendationrow-n-library-card-title-max-height:  none;
   --component-browse-searchcoverplaceholder-padding:  18px 14px;
   --component-browse-searchcoverplaceholder-background:
     radial-gradient(circle at 28% 18%, color-mix(in srgb, var(--accent-bright) 20%, transparent), transparent 32%),
@@ -1328,9 +1316,9 @@
   --component-browse-nsfwbadge-border:  1px solid color-mix(in srgb, var(--color-browse-nsfw-source) 25%, transparent);
   --component-browse-nsfwbadge-padding:  1px 5px;
   --component-browse-browseshell-padding:
-    clamp(10px, 1.1vw, 18px)
-    clamp(14px, 1.8vw, 28px)
-    clamp(14px, 1.7vw, 26px);
+    0
+    var(--browse-gutter)
+    24px;
   --component-browse-catalogshell-border-radius:  calc(24px * var(--hud-scale));
   --component-browse-catalogshell-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 5.5%, transparent);
   --component-browse-catalogshell-background:
@@ -1511,8 +1499,8 @@
   --component-browse-catalogheadercopy-n-eyebrow-letter-spacing:  0.13em;
   --component-browse-catalogsubtitle-color:  color-mix(in srgb, var(--text-primary) 48%, transparent);
   --component-browse-catalogsubtitle-font-size:  12px;
-  --component-browse-browseshell-padding-inline:  10px;
-  --component-browse-searchlanding-padding-2:  18px clamp(14px, 3vw, 22px) 36px;
+  --component-browse-browseshell-padding-inline:  var(--browse-gutter);
+  --component-browse-searchlanding-padding-2:  22px var(--browse-gutter) 36px;
   --component-browse-searchinsightcard-padding-2:  18px;
   --component-browse-searchpanellabel-margin-top:  18px;
   --component-browse-searchtastepills-grid-template-columns:  repeat(auto-fit, minmax(108px, 1fr));
@@ -1541,19 +1529,17 @@
   --component-browse-root-browse-topbar-n-segmented-max-width:  190px;
   --component-browse-browsesubtabs-gap-2:  18px;
   --component-browse-browsesubtabs-padding-inline:  14px;
-  --component-browse-searchlanding-padding-inline:  14px;
+  --component-browse-searchlanding-padding-inline:  var(--browse-gutter);
   --component-browse-searchrecommendationheader-gap-2:  8px;
   --component-browse-searchrailcontrols-width-2:  26px;
   --component-browse-searchrailcontrols-height-2:  26px;
   --component-browse-searchinsightcard-row-gap:  12px;
   --component-browse-searchinsightcard-padding-3:  16px;
-  --component-browse-searchherocopy-font-size-3:  24px;
   --component-browse-catalogsidebar-flex-basis:  188px;
   --component-browse-catalogsidebar-width-4:  188px;
   --component-browse-browsecardtitle-font-size-2:  13px;
   --component-browse-browseresetbutton-browsefieldlabel-browsesegment-font-size:  11.5px;
   --component-browse-taggrid-grid-template-columns-4:  repeat(auto-fill, minmax(86px, 1fr));
-  --component-browse-searchherocopy-font-size-4:  22px;
   --component-library-scale: var(--hud-scale, 1);
   --component-library-topbar-height: var(--shell-topbar-height);
   --component-library-surface: color-mix(in srgb, var(--bg-surface) 72%, transparent);

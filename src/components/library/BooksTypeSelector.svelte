@@ -13,11 +13,11 @@
   }: Props = $props();
 </script>
 
-<div class="books-type-selector" aria-label={$_("library.books.type")}>
+<div class="books-type-selector" role="group" aria-label={$_("library.books.type")}>
   {#each options as option}
     <button
       type="button"
-      class="n-chip books-type-btn"
+      class="books-type-btn"
       class:is-active={option.active}
       aria-pressed={option.active}
       onclick={() => onSelect(option.id)}
@@ -32,7 +32,7 @@
   .books-type-selector {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     flex-wrap: wrap;
     align-self: flex-start;
   }
@@ -41,20 +41,30 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 30px;
-    padding: 0 12px;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    font-weight: 800;
+    min-height: 24px;
+    padding: 0;
+    color: var(--ep-ink-3);
+    background: transparent;
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    font-weight: 500;
     letter-spacing: 0;
-    text-transform: none;
-    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .books-type-btn:hover,
+  .books-type-btn.is-active { color: var(--ep-ink-1); }
+
+  .books-type-btn:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 3px;
+    border-radius: 2px;
   }
 
   .books-type-count {
-    color: inherit;
-    opacity: 0.7;
-    font-size: 10px;
-    font-weight: 800;
+    color: var(--ep-ink-3);
+    font-size: 11px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
 </style>

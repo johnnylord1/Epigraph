@@ -95,7 +95,7 @@
     flex-direction: column;
     align-items: stretch;
     flex-shrink: 0;
-    padding-top: var(--component-library-topbar-height);
+    padding-top: var(--library-header-topbar-offset, var(--component-library-topbar-height));
   }
 
   .header :global(.library-header-topbar) {

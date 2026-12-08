@@ -6,14 +6,13 @@
     BookmarkSimple,
     CaretDown,
     ChartLineUp,
+    Check,
     CheckCircle,
     FolderSimplePlus,
-    FunnelSimple,
-    List,
+    DotsThree,
+    MagnifyingGlass,
     Play,
-    SortAscending,
-    SortDescending,
-    SquaresFour,
+    Trash,
     X,
   } from "phosphor-svelte";
   import {
@@ -91,18 +90,43 @@
   let currentPreviewSourceUrl = $state<string | null>(null);
   let currentPreviewProbe = $state<BookRuntimeProbeEvidence | null>(null);
   let sectionPage = $state(1);
-  let detailsOpen = $state(false);
   let coverBroken = $state(false);
   let trackingOpen = $state(false);
   let novelCopyOpen = $state(false);
   let sectionSortDir: "asc" | "desc" = $state("asc");
-  let sortMenuOpen = $state(false);
-  let filterMenuOpen = $state(false);
+  let contentsMenuOpen = $state(false);
+  let contentsMenuHost: HTMLDivElement | undefined = $state(undefined);
+
+  function closeContentsMenu(event: MouseEvent | KeyboardEvent) {
+    if (!contentsMenuOpen) return;
+    if (event instanceof KeyboardEvent) {
+      if (event.key === "Escape") contentsMenuOpen = false;
+      return;
+    }
+    if (event.target instanceof Node && !contentsMenuHost?.contains(event.target)) contentsMenuOpen = false;
+  }
+  let showSectionSearch = $state(false);
+  let sectionSearchInput: HTMLInputElement | undefined = $state(undefined);
+
+  async function openSectionSearch() {
+    showSectionSearch = true;
+    await tick();
+    sectionSearchInput?.focus();
+  }
+
+  function closeSectionSearch(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    sectionQuery = "";
+    sectionPage = 1;
+    showSectionSearch = false;
+  }
   let folderPickerOpen = $state(false);
   let folderCreating = $state(false);
   let folderNewName = $state("");
   let folderPickerRef: HTMLDivElement | undefined = $state();
   let sectionFilter: SectionFilter = $state("all");
+  let sectionQuery = $state("");
   let viewMode: "list" | "grid" = $state("list");
   const booksLibraryReady = $derived(store.booksLibraryHydrated);
 
@@ -144,7 +168,7 @@
   const previewHeading = $derived(previewing ? t("bookDetail.preview") : (usesPagesLabel ? t("bookDetail.pages") : t("detail.stats.chapters")));
   const coverSrc = $derived(activePresentation?.coverSrc ?? (activeBook ? BookAssetResolver.resolveCoverSrc(activeBook) : null));
   const bookFileAvailable = $derived(activeBook ? hasBookLocalAsset(activeBook) : false);
-  const currentBookmark = $derived(activeBook ? store.bookBookmarks.find((bookmark) => bookmark.bookId === activeBook.id) ?? null : null);
+  const bookBookmarks = $derived(store.bookBookmarks.filter((bookmark) => bookmark.bookId === activeBook?.id));
   const currentEpubSectionIndex = $derived.by(() => {
     if (activeBook?.subtype !== "epub" || !baseSections.length) return -1;
     const hrefIndex = findBookSectionIndex(baseSections, activeProgress?.href);
@@ -158,14 +182,17 @@
     }
     return -1;
   });
-  const bookmarkedEpubSectionIndex = $derived.by(() => {
-    if (activeBook?.subtype !== "epub" || !baseSections.length) return -1;
-    const hrefIndex = findBookSectionIndex(baseSections, currentBookmark?.href);
-    if (hrefIndex >= 0) return hrefIndex;
-    if (typeof currentBookmark?.progressPercent === "number" && currentBookmark.progressPercent > 0) {
-      return Math.max(0, Math.min(baseSections.length - 1, Math.floor(currentBookmark.progressPercent * baseSections.length)));
+  const bookmarkedSectionsByIndex = $derived.by(() => {
+    const indices = new Set<number>();
+    if (activeBook?.subtype !== "epub" || !baseSections.length) return indices;
+    for (const bookmark of bookBookmarks) {
+      const hrefIndex = findBookSectionIndex(baseSections, bookmark.href);
+      if (hrefIndex >= 0) indices.add(hrefIndex);
+      else if (bookmark.progressPercent > 0) {
+        indices.add(Math.min(baseSections.length - 1, Math.floor(bookmark.progressPercent * baseSections.length)));
+      }
     }
-    return -1;
+    return indices;
   });
   const sectionViews = $derived.by<BookSectionView[]>(() => {
     if (!activeBook) return [];
@@ -181,8 +208,8 @@
         ? !!pageNumber && activeProgress?.pageIndex === pageNumber
         : currentEpubSectionIndex === index;
       const isBookmarked = activeBook.subtype === "pdf"
-        ? !!pageNumber && currentBookmark?.pageIndex === pageNumber
-        : bookmarkedEpubSectionIndex === index;
+        ? !!pageNumber && bookBookmarks.some((bookmark) => bookmark.pageIndex === pageNumber)
+        : bookmarkedSectionsByIndex.has(index);
       const isRead = activeBook.subtype === "pdf"
         ? !!pageNumber && typeof activeProgress?.pageIndex === "number" && activeProgress.pageIndex >= pageNumber
         : index + 1 <= readSectionCount;
@@ -197,8 +224,12 @@
       };
     });
   });
+  const bookmarkedSections = $derived(sectionViews.filter((section) => section.isBookmarked).length);
   const filteredSections = $derived.by(() => {
+    const query = sectionQuery.trim().toLocaleLowerCase();
     const filtered = sectionViews.filter((item) => {
+      if (query && !item.label.toLocaleLowerCase().includes(query)
+        && String(item.pageNumber ?? item.sectionNumber) !== query) return false;
       if (sectionFilter === "read") return item.isRead;
       if (sectionFilter === "unread") return !item.isRead;
       if (sectionFilter === "bookmarked") return item.isBookmarked;
@@ -321,22 +352,16 @@
   function setSortDir(next: "asc" | "desc") {
     sectionSortDir = next;
     sectionPage = 1;
-    sortMenuOpen = false;
+    contentsMenuOpen = false;
   }
 
   function setFilter(next: SectionFilter) {
     sectionFilter = next;
     sectionPage = 1;
-    filterMenuOpen = false;
+    contentsMenuOpen = false;
   }
 
-  function filterLabel(filter: SectionFilter) {
-    if (filter === "read") return t("bookDetail.filter.read");
-    if (filter === "unread") return t("detail.stats.unread");
-    if (filter === "bookmarked") return t("bookDetail.filter.bookmarked");
-    if (filter === "current") return t("bookDetail.filter.current");
-    return t("bookDetail.filter.all");
-  }
+
 
   function handleFolderOutside(event: MouseEvent) {
     if (folderPickerRef && !folderPickerRef.contains(event.target as Node)) {
@@ -628,15 +653,15 @@
   $effect(() => {
     activeBook?.id;
     sectionPage = 1;
-    detailsOpen = false;
     coverBroken = false;
     trackingOpen = false;
-    sortMenuOpen = false;
-    filterMenuOpen = false;
+    contentsMenuOpen = false;
+    showSectionSearch = false;
     folderPickerOpen = false;
     folderCreating = false;
     folderNewName = "";
     sectionFilter = "all";
+    sectionQuery = "";
     sectionSortDir = "asc";
     viewMode = "list";
     untrack(() => {
@@ -686,6 +711,8 @@
   });
 </script>
 
+<svelte:window onclick={closeContentsMenu} onkeydown={closeContentsMenu} />
+
 {#if activeBook}
   <SeriesDetailV3Shell
     mediaKind="novel"
@@ -698,16 +725,21 @@
     sourceLine={`${$_("common.books")} - ${activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase()}`}
     description={activePresentation?.description ?? activeBook.description}
     tags={[activeBook.subtype === "pdf" ? "PDF" : "EPUB"]}
-    detailsOpen={detailsOpen}
     progressLabel={showProgress ? (activePresentation?.progressSummary ?? $_("bookDetail.progressRead", { read: readSectionCount, total: displaySectionCount })) : null}
     progressPercent={readPercent * 100}
     metrics={[
       { label: usesPagesLabel ? $_("bookDetail.pages") : $_("detail.stats.chapters"), value: String(displaySectionCount) },
       { label: $_("detail.stats.unread"), value: String(Math.max(0, displaySectionCount - readSectionCount)) },
-      { label: $_("bookDetail.filter.bookmarks"), value: String(currentBookmark ? 1 : 0) },
+      { label: $_("bookDetail.filter.bookmarks"), value: String(bookBookmarks.length) },
     ]}
-    onBack={closeDetail}
-    onDetailsToggle={() => detailsOpen = !detailsOpen}
+    chapterHeading={usesPagesLabel ? $_("bookDetail.pages") : $_("bookDetail.contents")}
+    progressCaption={activeProgress?.pageIndex && (activeProgress.totalPages || activeBook.pageCount)
+      ? `${$_("bookDetail.page")} ${activeProgress.pageIndex} / ${activeProgress.totalPages ?? activeBook.pageCount}`
+      : currentSectionView ? `${currentSectionView.sectionNumber} / ${displaySectionCount}` : null}
+    continueEyebrow={activeProgress ? $_("home_continue_resume") : $_("detail.actions.startReading")}
+    continueDetail={currentSectionView ? sectionTitle(currentSectionView) : ""}
+    continueActionLabel={primaryActionLabel}
+    onContinue={bookFileAvailable && !previewLoading ? openFullscreenReader : undefined}
   >
     {#snippet primaryAction()}
       <button class="series-primary" onclick={openFullscreenReader} disabled={previewLoading || !bookFileAvailable}>
@@ -721,9 +753,6 @@
     {/snippet}
 
     {#snippet secondaryActions()}
-      <button class="series-action series-icon-action active" type="button" onclick={handleRemove} title={$_("bookDetail.removeFromLibrary")} aria-label={$_("bookDetail.removeFromLibrary")}>
-        <BookmarkSimple size={13} weight="fill" />
-      </button>
       <button class="series-action series-icon-action" type="button" onclick={() => trackingOpen = true} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
         <ChartLineUp size={13} weight="light" />
       </button>
@@ -777,6 +806,10 @@
         <ArrowsLeftRight size={14} weight="light" />
         {$_("bookToNovel_action")}
       </button>
+      <button class="series-utility series-danger" type="button" onclick={handleRemove} title={$_("bookDetail.removeFromLibrary")} aria-label={$_("bookDetail.removeFromLibrary")}>
+        <Trash size={14} weight="light" />
+        {$_("bookDetail.removeFromLibrary")}
+      </button>
     {/snippet}
 
     {#snippet detailsExtra()}
@@ -795,47 +828,43 @@
     {/snippet}
 
     {#snippet chapterControls()}
-      <div class="list-header-left">
+      <div class="list-header-right book-contents-actions">
         {#if !bookFileAvailable}<span class="sort-meta">{MISSING_BOOK_ASSET_MESSAGE}</span>{/if}
         {#if !previewing && sectionViews.length > 0}
-          <div class="sort-wrap">
-            <button class="series-toolbar-btn" type="button" onclick={() => { sortMenuOpen = !sortMenuOpen; filterMenuOpen = false; }}>
-              {#if sectionSortDir === "desc"}<SortDescending size={14} weight="light" />{:else}<SortAscending size={14} weight="light" />{/if}
-              {$_("library.sort")}
-              <CaretDown size={10} weight="light" />
-            </button>
-            {#if sortMenuOpen}
-              <div class="sort-menu" role="presentation" onmouseleave={() => sortMenuOpen = false}>
+          {#if showSectionSearch}
+            <label class="series-toolbar-btn section-search">
+              <MagnifyingGlass size={14} aria-hidden="true" />
+              <input type="search" bind:this={sectionSearchInput} bind:value={sectionQuery} oninput={() => (sectionPage = 1)}
+                aria-label={$_("ui_search")} placeholder={$_("ui_search")} onkeydown={closeSectionSearch} />
+            </label>
+          {:else}
+            <button class="series-toolbar-btn" type="button" onclick={openSectionSearch}><MagnifyingGlass size={13} /> Search</button>
+          {/if}
+          <button class="series-toolbar-btn" class:active={sectionFilter === "bookmarked"} type="button"
+            aria-pressed={sectionFilter === "bookmarked"}
+            aria-label={`${$_("bookDetail.filter.bookmarks")} (${bookmarkedSections})`}
+            onclick={() => setFilter(sectionFilter === "bookmarked" ? "all" : "bookmarked")}>
+            <BookmarkSimple size={13} weight={sectionFilter === "bookmarked" ? "fill" : "light"} />
+            <span class="chapter-control-label">{$_("bookDetail.filter.bookmarks")}</span><span>{bookmarkedSections}</span>
+          </button>
+          <div class="sort-wrap" bind:this={contentsMenuHost}>
+            <button class="series-toolbar-btn contents-options" type="button" aria-expanded={contentsMenuOpen}
+              aria-label="Contents options" onclick={() => (contentsMenuOpen = !contentsMenuOpen)}><DotsThree size={16} /></button>
+            {#if contentsMenuOpen}
+              <div class="sort-menu" role="presentation">
                 <p class="sort-section-label">{usesPagesLabel ? $_("bookDetail.pageOrder") : $_("bookDetail.chapterOrder")}</p>
                 <button class="sort-option" class:active={sectionSortDir === "asc"} onclick={() => setSortDir("asc")}>{$_("library.sort.ascending")}</button>
                 <button class="sort-option" class:active={sectionSortDir === "desc"} onclick={() => setSortDir("desc")}>{$_("library.sort.descending")}</button>
-              </div>
-            {/if}
-          </div>
-          <div class="sort-wrap">
-            <button class="series-toolbar-btn" class:active={sectionFilter !== "all"} type="button" onclick={() => { filterMenuOpen = !filterMenuOpen; sortMenuOpen = false; }}>
-              <FunnelSimple size={14} weight={sectionFilter !== "all" ? "fill" : "light"} />
-              {filterLabel(sectionFilter)}
-              <CaretDown size={10} weight="light" />
-            </button>
-            {#if filterMenuOpen}
-              <div class="sort-menu" role="presentation" onmouseleave={() => filterMenuOpen = false}>
                 <p class="sort-section-label">{$_("library.filter")}</p>
                 <button class="sort-option" class:active={sectionFilter === "all"} onclick={() => setFilter("all")}>{usesPagesLabel ? $_("bookDetail.allPages") : $_("bookDetail.allChapters")}</button>
                 <button class="sort-option" class:active={sectionFilter === "unread"} onclick={() => setFilter("unread")}>{$_("detail.stats.unread")}</button>
                 <button class="sort-option" class:active={sectionFilter === "read"} onclick={() => setFilter("read")}>{$_("bookDetail.filter.read")}</button>
-                <button class="sort-option" class:active={sectionFilter === "bookmarked"} onclick={() => setFilter("bookmarked")}>{$_("bookDetail.filter.bookmarked")}</button>
                 <button class="sort-option" class:active={sectionFilter === "current"} onclick={() => setFilter("current")}>{$_("bookDetail.filter.current")}</button>
+                <p class="sort-section-label">{$_("bookDetail.sectionView", { section: previewHeading })}</p>
+                <button class="sort-option" class:active={viewMode === "list"} onclick={() => { viewMode = "list"; contentsMenuOpen = false; }}>{$_("detail.view.list")}</button>
+                <button class="sort-option" class:active={viewMode === "grid"} onclick={() => { viewMode = "grid"; contentsMenuOpen = false; }}>{$_("detail.view.grid")}</button>
               </div>
             {/if}
-          </div>
-        {/if}
-      </div>
-      <div class="list-header-right">
-        {#if !previewing && sectionViews.length > 0}
-          <div class="view-segmented" aria-label={$_("bookDetail.sectionView", { section: previewHeading })}>
-            <button class="series-icon" class:active={viewMode === "list"} onclick={() => viewMode = "list"} title={$_("detail.view.list")}><List size={14} weight="light" /></button>
-            <button class="series-icon" class:active={viewMode === "grid"} onclick={() => viewMode = "grid"} title={$_("detail.view.grid")}><SquaresFour size={14} weight="light" /></button>
           </div>
         {/if}
       </div>
@@ -875,36 +904,23 @@
               </button>
             {/each}
           {:else}
-            <div class="chapter-table-header">
-              <span>{usesPagesLabel ? $_("bookDetail.page") : $_("detail.table.chapter")}</span>
-              <span>{$_("bookDetail.type")}</span>
-              <span>{activeBook.subtype === "pdf" ? $_("bookDetail.position") : $_("bookDetail.depth")}</span>
-              <span>{$_("detail.table.status")}</span>
-            </div>
             {#each visibleSections as item (item.id)}
-              <button class="ch-row v3-ch-row" class:read={item.isRead} class:ch-selected={item.isCurrent} style={`--toc-depth:${item.depth};`} onclick={() => openBookSection(item)}>
+              <button class="ch-row v3-ch-row book-contents-row" class:read={item.isRead && !item.isCurrent} class:is-current={item.isCurrent} style={`--toc-depth:${item.depth};`} onclick={() => openBookSection(item)}>
                 <div class="ch-left">
+                  <span class="ch-number">{item.pageNumber ?? item.sectionNumber}</span>
                   <span class="ch-title">
                     <span class="ch-name">{sectionTitle(item)}</span>
                     {#if item.isBookmarked}<span class="ch-bookmark" role="img" title={$_("bookDetail.filter.bookmarked")} aria-label={$_("bookDetail.filter.bookmarked")}><BookmarkSimple size={12} weight="fill" /></span>{/if}
                   </span>
-                  <div class="ch-meta">
-                    {#if sectionSubtitle(item)}<span class="ch-meta-item">{sectionSubtitle(item)}</span>{/if}
-                    {#if item.isCurrent}<span class="ch-meta-item">{$_("bookDetail.filter.current")}</span>{/if}
-                    {#if item.depth > 0}<span class="ch-meta-item">{$_("bookDetail.depthValue", { depth: item.depth })}</span>{/if}
-                  </div>
-                  <div class="chapter-progress" class:is-empty={!item.isRead}><div class="chapter-progress__fill" style={`width: ${item.isRead ? 100 : 0}%`}></div></div>
                 </div>
-                <span class="ch-provider">{activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase()}</span>
-                <span class="ch-date">{activeBook.subtype === "pdf" && item.pageNumber ? `${Math.round(item.progressPercent * 100)}%` : (item.depth > 0 ? $_("bookDetail.depthValue", { depth: item.depth }) : "")}</span>
-                <div class="ch-status" class:ch-status-read-row={item.isRead}>
-                  <span class="ch-status-read">{#if item.isRead}<CheckCircle size={14} weight="fill" class="read-icon" />{/if}</span>
-                  <span class="ch-status-main">
-                    {#if item.isCurrent}
-                      <BookOpen size={14} weight="fill" class="read-icon" title={$_("bookDetail.filter.current")} />
+                <span class="book-section-position">{item.isCurrent ? $_("bookDetail.filter.current") : ""}</span>
+                <span class="book-section-page">{activeBook.subtype === "pdf" && item.pageNumber && !usesPagesLabel ? `${$_("bookDetail.page")} ${item.pageNumber}` : ""}</span>
+                <div class="ch-status ch-status-downloading-row" class:ch-status-read-row={item.isRead}>
+                  <span class="ch-status-read">
+                    {#if item.isRead}
+                      <Check size={14} weight="bold" class="ch-check-read" title={$_("bookDetail.filter.read")} />
                     {/if}
                   </span>
-                  <span class="ch-status-action"></span>
                 </div>
               </button>
             {/each}
@@ -963,6 +979,23 @@
 {/if}
 
 <style>
+  .section-search { min-width: 0; }
+  .book-contents-actions .contents-options { opacity: 0; transition: opacity 120ms; }
+  .book-contents-actions:hover .contents-options, .contents-options:focus-visible, .contents-options[aria-expanded="true"] { opacity: 1; }
+  .book-section-position { color: var(--ep-accent); font-size: 12px; }
+  .book-section-page { color: var(--ep-ink-3); font-size: 12px; text-align: end; }
+  .book-contents-row.read :global(.ch-name) { color: var(--ep-ink-3) !important; }
+  @media (max-width: 820px) { .book-section-position { display: none; } }
+  .section-search input {
+    width: clamp(62px, 10vw, 148px);
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+  .section-search:focus-within { outline: 1px solid currentColor; }
+
   .grid-cell-mark,
   .grid-cell-dot {
     position: absolute;
@@ -1061,4 +1094,19 @@
       flex-direction: column;
     }
   }
+
+  /* Work detail redesign styles */
+
+  :global(.series-v3-root.detail-focus .series-primary) {
+    min-height: 38px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    color: var(--ep-on-accent);
+    background: var(--ep-accent);
+    font-family: var(--ep-font-ui);
+    font-weight: 600;
+  }
+  :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { background: var(--ep-accent-deep); }
+  :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: var(--ep-hover); }
 </style>

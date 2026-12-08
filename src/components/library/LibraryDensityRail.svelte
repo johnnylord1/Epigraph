@@ -100,11 +100,11 @@
     position: absolute;
     z-index: var(--component-library-panel-z-index);
     top: 50%;
-    left: calc(7px * var(--component-library-scale, 1));
-    right: calc(7px * var(--component-library-scale, 1));
-    height: calc(5px * var(--component-library-scale, 1));
+    left: 6px;
+    right: 6px;
+    height: 2px;
     border-radius: var(--radius-full);
-    background: var(--component-library-density-track-bg);
+    background: var(--ep-track);
     transform: translateY(-50%);
     overflow: visible;
   }
@@ -114,8 +114,7 @@
     inset: 0 auto 0 0;
     width: var(--density-progress, 0%);
     border-radius: inherit;
-    background: var(--component-library-density-fill-bg);
-    box-shadow: var(--component-library-density-fill-shadow);
+    background: var(--ep-accent);
     transition: width 260ms cubic-bezier(0.2, 0.9, 0.22, 1);
   }
 
@@ -123,11 +122,10 @@
     position: absolute;
     top: 50%;
     left: var(--density-progress, 0%);
-    width: calc(16px * var(--component-library-scale, 1));
-    height: calc(16px * var(--component-library-scale, 1));
+    width: 12px;
+    height: 12px;
     border-radius: var(--radius-full);
-    background: var(--component-library-density-thumb-bg);
-    border: 2px solid var(--component-library-density-thumb-border);
+    background: var(--ep-ink-1);
     box-shadow: var(--component-library-density-thumb-shadow);
     transform: translate(-50%, -50%);
     transition:
@@ -141,17 +139,7 @@
   }
 
   .density-labels {
-    position: relative;
-    width: calc(100% - calc(14px * var(--component-library-scale, 1)));
-    height: 12px;
-    margin: 0 calc(7px * var(--component-library-scale, 1));
-    padding: 0;
-    font-family: var(--font-sans);
-    font-size: 11.5px;
-    color: var(--component-library-density-label-fg);
-    letter-spacing: 0;
-    font-weight: 600;
-    text-transform: none;
+    display: none;
   }
 
   .density-labels span {

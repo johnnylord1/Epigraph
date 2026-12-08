@@ -24,6 +24,15 @@
   let focused = $state(-1);
   let el      = $state<HTMLDivElement | undefined>(undefined);
 
+  function portalToBody(node: HTMLDivElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
+
   const actionable = $derived(
     items
       .map((_, i) => i)
@@ -78,7 +87,7 @@
   });
 </script>
 
-<div bind:this={el} class="menu" role="menu" tabindex="-1" style="left:{pos.left}px;top:{pos.top}px"
+<div use:portalToBody bind:this={el} class="menu" role="menu" tabindex="-1" style="left:{pos.left}px;top:{pos.top}px"
   oncontextmenu={(e) => e.preventDefault()}>
   {#each items as item, i}
     {#if "separator" in item}

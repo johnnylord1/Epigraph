@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ArrowLeft, ArrowRight, X } from "phosphor-svelte";
+  import { ArrowLeft, ArrowRight, Play, X } from "phosphor-svelte";
   import { _ , translate } from "../../lib/i18n/runtime";
   import { getManagedSourceRuntime, type SourceRef } from "../../lib/manga/runtime";
   import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
@@ -49,6 +49,16 @@
   } from "../../store/state.svelte";
 
   type PaletteView = "global" | "browse";
+  type SearchScope = "all" | "library" | "downloads" | "settings" | "actions";
+  type RecentSearch = { query: string; context: SearchContext };
+  const RECENT_SEARCHES_KEY = "epigraph.search.recents.v1";
+  const SEARCH_SCOPES: Array<{ id: SearchScope; key: string; fallback: string }> = [
+    { id: "all", key: "ui_all", fallback: "All" },
+    { id: "library", key: "shell.navigation.library", fallback: "Library" },
+    { id: "downloads", key: "shell.navigation.downloads", fallback: "Downloads" },
+    { id: "settings", key: "shell.navigation.settings", fallback: "Settings" },
+    { id: "actions", key: "sources.table.actions", fallback: "Actions" },
+  ];
   type BrowseSourceGroup = {
     id: string;
     label: string;
@@ -69,6 +79,11 @@
   let focusOriginNavPage: string | null = null;
   let focusOriginLibrarySection: string | null = null;
   let paletteRoot = $state<HTMLElement | null>(null);
+  let paletteRequested = $state(false);
+  let activeScope = $state<SearchScope>("all");
+  let recentSearches = $state<RecentSearch[]>([]);
+  let activeRecentIndex = $state(0);
+  let paletteInput = $state<HTMLInputElement | null>(null);
   let localSearchTimer: ReturnType<typeof setTimeout> | null = null;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let lastQueryKey = "";
@@ -91,6 +106,8 @@
   let browseRequestId = 0;
   let browseStartHeight = $state(0);
   let browseViewExpanded = $state(false);
+  let searchWasOpen = false;
+  const paletteOpen = $derived(store.searchOpen || paletteRequested);
 
   function resolveWithin<T>(
     promise: Promise<T>,
@@ -125,6 +142,76 @@
     if (store.navPage === "settings") return "settings";
     if (store.navPage === "downloads") return "downloads";
     return "home";
+  }
+
+  function scopeLabel(scope: { key: string; fallback: string }) {
+    if (scope.key === "ui_all") return "All";
+    const label = translate(scope.key);
+    return label && label !== scope.key ? label : scope.fallback;
+  }
+
+  function resultScope(result: SearchResult): SearchScope {
+    if (["comic", "book", "collection", "browse-item", "novel-library", "novel-source"].includes(result.type)) return "library";
+    if (result.type === "download") return "downloads";
+    if (["setting", "settings-page"].includes(result.type)) return "settings";
+    return "actions";
+  }
+
+  function setScope(scope: SearchScope) {
+    activeScope = scope;
+    activeResultId = null;
+    keyboardNavigationStarted = false;
+  }
+
+  function scopeCount(scope: SearchScope) {
+    if (scope === "all") return rankedResults.length + (browseSearchAction ? 1 : 0);
+    return rankedResults.filter((result) => resultScope(result) === scope).length
+      + (scope === "actions" && browseSearchAction ? 1 : 0);
+  }
+
+  function loadRecentSearches() {
+    try {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_SEARCHES_KEY) ?? "[]");
+      if (!Array.isArray(parsed)) return;
+      const contexts: SearchContext[] = ["home", "library", "browse", "settings", "downloads"];
+      recentSearches = parsed
+        .filter((entry): entry is RecentSearch => !!entry && typeof entry.query === "string" && contexts.includes(entry.context))
+        .map((entry) => ({ query: entry.query.trim(), context: entry.context }))
+        .filter((entry) => entry.query.length > 0)
+        .slice(0, 5);
+    } catch {
+      recentSearches = [];
+    }
+  }
+
+  function rememberSearch(query: string, context: SearchContext) {
+    const cleanQuery = query.trim();
+    if (!cleanQuery) return;
+    const normalized = normalizeSearchText(cleanQuery);
+    recentSearches = [
+      { query: cleanQuery, context },
+      ...recentSearches.filter((entry) => normalizeSearchText(entry.query) !== normalized),
+    ].slice(0, 5);
+    try {
+      window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recentSearches));
+    } catch {
+      // Recent searches are a convenience; storage can be unavailable in private contexts.
+    }
+  }
+
+  function runRecentSearch(entry: RecentSearch) {
+    paletteRequested = false;
+    activeScope = "all";
+    store.openSearchPalette(entry.context, entry.query);
+  }
+
+  function clearRecentSearches() {
+    recentSearches = [];
+    try {
+      window.localStorage.removeItem(RECENT_SEARCHES_KEY);
+    } catch {
+      // Keep the current palette usable even when storage is unavailable.
+    }
   }
 
   function buildCatalog(): SearchCatalog {
@@ -393,9 +480,12 @@
     }).slice(0, 40);
   });
 
+  const scopedResults = $derived(activeScope === "all"
+    ? rankedResults
+    : rankedResults.filter((result) => resultScope(result) === activeScope));
   const groupedResults = $derived.by(() => {
     const groups = new Map<string, SearchResult[]>();
-    for (const result of rankedResults) {
+    for (const result of scopedResults) {
       const entries = groups.get(result.group) ?? [];
       entries.push(result);
       groups.set(result.group, entries);
@@ -426,13 +516,80 @@
   });
   const globalDisplayResults = $derived.by(() => [
     ...groupedResults.flatMap((group) => group.entries),
-    ...(browseSearchAction ? [browseSearchAction] : []),
+    ...(browseSearchAction && (activeScope === "all" || activeScope === "actions") ? [browseSearchAction] : []),
   ]);
   const displayResults = $derived(
     paletteView === "browse" ? browseDisplayResults : globalDisplayResults,
   );
+  function highlightParts(text: string, query: string): Array<{ text: string; hit: boolean }> {
+    const trimmed = query.trim();
+    if (!trimmed) return [{ text, hit: false }];
+    const lowerText = text.toLowerCase();
+    const lowerQuery = trimmed.toLowerCase();
+    const idx = lowerText.indexOf(lowerQuery);
+    if (idx < 0) return [{ text, hit: false }];
+    const parts: Array<{ text: string; hit: boolean }> = [];
+    if (idx > 0) parts.push({ text: text.slice(0, idx), hit: false });
+    parts.push({ text: text.slice(idx, idx + trimmed.length), hit: true });
+    if (idx + trimmed.length < text.length) parts.push({ text: text.slice(idx + trimmed.length), hit: false });
+    return parts;
+  }
+
+  const jumpBackInResults = $derived.by((): SearchResult[] => {
+    const out: SearchResult[] = [];
+    const seen = new Set<number>();
+    for (const entry of store.history ?? []) {
+      if (seen.has(entry.mangaId)) continue;
+      seen.add(entry.mangaId);
+      const manga = store.libraryMangaSnapshot.find((m) => m.id === entry.mangaId);
+      if (!manga) continue;
+      out.push({
+        id: `jump:manga:${manga.id}`,
+        type: "comic",
+        title: manga.title,
+        description: entry.chapterName || "",
+        group: "jump",
+        groupLabel: "Jump back in",
+        metadata: {
+          cover: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
+            context: "search",
+            persistence: "persistent",
+            cacheGeneration: store.libraryCoverCacheGeneration,
+          }),
+          unread: manga.unreadCount ?? 0,
+        },
+        action: { kind: "manga", manga },
+      });
+      if (out.length >= 3) break;
+    }
+    if (out.length === 0) {
+      for (const manga of store.libraryMangaSnapshot.slice(0, 3)) {
+        out.push({
+          id: `jump:manga:${manga.id}`,
+          type: "comic",
+          title: manga.title,
+          description: manga.unreadCount ? `${manga.unreadCount} unread` : "",
+          group: "jump",
+          groupLabel: "Jump back in",
+          metadata: {
+            cover: resolveMangaCoverUrl(manga.thumbnailUrl, {
+              context: "search",
+              persistence: "persistent",
+              cacheGeneration: store.libraryCoverCacheGeneration,
+            }),
+            unread: manga.unreadCount ?? 0,
+          },
+          action: { kind: "manga", manga },
+        });
+      }
+    }
+    return out;
+  });
+
   const selectedResult = $derived(
-    displayResults.find((result) => result.id === activeResultId) ?? displayResults[0] ?? null,
+    displayResults.find((result) => result.id === activeResultId)
+      ?? displayResults[0]
+      ?? (!renderedQuery.trim() ? jumpBackInResults[0] ?? null : null),
   );
   const liveStatusMessage = $derived.by(() => {
     if (!store.searchEngaged) return "";
@@ -444,12 +601,56 @@
     }
     if (error) return error;
     if (!store.searchQuery.trim()) return $_("ui_typeATitleToSearch");
-    if (store.searchOpen && rankedResults.length === 0 && !loading) return $_("ui_noResults");
+    if (paletteOpen && renderedQuery.trim() && scopedResults.length === 0 && !loading) return $_("ui_noResults");
     return "";
   });
 
   function isWorkResult(result: SearchResult): boolean {
     return ["comic", "browse-item", "book", "novel-library", "novel-source"].includes(result.type);
+  }
+
+  function resultWorkSynopsis(result: SearchResult): string {
+    const metadataSynopsis = result.metadata?.synopsis;
+    if (typeof metadataSynopsis === "string" && metadataSynopsis.trim()) return metadataSynopsis.trim();
+
+    const action = result.action;
+    if (action.kind === "manga") return action.manga.description?.trim() ?? "";
+    if (action.kind === "book") {
+      return store.books.find((book) => String(book.id) === action.bookId)?.description?.trim() ?? "";
+    }
+    if (action.kind === "novel-library") return action.entry.description?.trim() ?? "";
+    if (action.kind === "novel-source") return action.novel.description?.trim() ?? "";
+    return "";
+  }
+
+  function resultWorkProgress(result: SearchResult): { percent: number; label: string } | null {
+    if (result.metadata?.progress !== undefined) {
+      const pct = Math.max(0, Math.min(100, Number(result.metadata.progress)));
+      return { percent: pct, label: `${pct}%` };
+    }
+    if (result.action.kind === "manga") {
+      const manga = result.action.manga;
+      const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
+      if (total > 0) {
+        const read = Math.max(0, total - (manga.unreadCount ?? 0));
+        const pct = Math.max(0, Math.min(100, Math.round((read / total) * 100)));
+        return { percent: pct, label: `Ch. ${read} of ${total}` };
+      }
+    }
+    return null;
+  }
+
+  function resultWorkAuthor(result: SearchResult): string {
+    if (result.action.kind === "manga") {
+      return result.action.manga.author?.trim() || result.action.manga.artist?.trim() || "";
+    }
+    if (result.action.kind === "book") {
+      return store.books.find((book) => String(book.id) === result.action.bookId)?.author?.trim() ?? "";
+    }
+    if (result.action.kind === "novel-library") {
+      return result.action.entry.author?.trim() ?? "";
+    }
+    return "";
   }
 
   function resultIcon(result: SearchResult): string {
@@ -495,11 +696,17 @@
   }
 
   function dismissSearchPalette() {
+    if (renderedQuery.trim()) rememberSearch(renderedQuery, renderedContext);
+    paletteRequested = false;
     store.closeSearchPalette(true);
   }
 
   function activeResult() {
     return selectedResult;
+  }
+
+  function previewResult(result: SearchResult) {
+    activeResultId = result.id;
   }
 
   function mangaCoverContext(): MangaCoverContext {
@@ -621,18 +828,18 @@
     activeResultId = "action:search-in-browse";
     keyboardNavigationStarted = true;
     await tick();
-    if (previousFocus && canRestoreSearchFocus(previousFocus)) {
-      previousFocus.focus({ preventScroll: true });
-    }
+    paletteInput?.focus({ preventScroll: true });
   }
 
   async function selectResult(result: SearchResult | null) {
     if (!result) return;
+    rememberSearch(renderedQuery, renderedContext);
     if (result.action.kind === "browse") {
       openBrowseSubview(result);
       return;
     }
     browseAbortController?.abort();
+    paletteRequested = false;
     store.closeSearchPalette(false);
     switch (result.action.kind) {
       case "collection":
@@ -727,16 +934,27 @@
     }
   }
 
-  function updateQuery(value: string) {
+  function updateQuery(value: string, keepPaletteOpen = false) {
     renderedQuery = value;
     renderedContext = currentContext();
     setSearchQuery(value);
     if (!value.trim()) {
+      if (localSearchTimer) clearTimeout(localSearchTimer);
+      localSearchTimer = null;
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = null;
+      lastQueryKey = "";
+      localResults = [];
+      remoteResults = [];
+      activeResultId = null;
+      error = null;
+      loading = false;
+      if (keepPaletteOpen) return;
       // Erasing the query while still typing keeps the search engaged, like Escape does, so the dim
       // stays put instead of fading out and back in on the next keystroke.
       const typing = document.activeElement instanceof HTMLInputElement
-        && document.activeElement.matches(".n-search__input");
-      if (typing) store.clearSearchPaletteQuery();
+        && document.activeElement.matches(".n-search__input, .search-palette__input");
+      if (typing) clearFocusedQuery();
       else dismissSearchPalette();
       return;
     }
@@ -754,6 +972,26 @@
       localSearchTimer = null;
       runQuery(value);
     }, 180);
+  }
+
+  function handlePaletteInput(event: Event) {
+    const value = (event.currentTarget as HTMLInputElement).value;
+    if (value.trim() && !store.searchOpen) {
+      store.openSearchPalette(renderedContext || currentContext(), value);
+      paletteRequested = false;
+    }
+    updateQuery(value, true);
+  }
+
+  function clearPaletteQuery() {
+    updateQuery("", true);
+    paletteInput?.focus({ preventScroll: true });
+  }
+
+  function clearFocusedQuery() {
+    const restoreTarget = previousFocus;
+    store.clearSearchPaletteQuery();
+    if (restoreTarget && canRestoreSearchFocus(restoreTarget)) restoreTarget.focus({ preventScroll: true });
   }
 
   function runQuery(value: string) {
@@ -848,7 +1086,28 @@
 
   function handleKeydown(event: KeyboardEvent) {
     const searchInputTarget = event.target instanceof HTMLInputElement
-      && event.target.matches(".n-search__input");
+      && event.target.matches(".n-search__input, .search-palette__input");
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !event.altKey) {
+      if (otherModalIsOpen()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!paletteOpen) {
+        renderedContext = currentContext();
+        renderedQuery = store.searchQuery;
+        activeScope = "all";
+        activeRecentIndex = 0;
+        if (store.searchQuery.trim()) {
+          store.openSearchPalette(renderedContext, store.searchQuery);
+        } else {
+          paletteRequested = true;
+          store.searchContext = renderedContext;
+          store.searchRestoreFocusOnClose = true;
+          store.engageSearch();
+        }
+      }
+      void tick().then(() => paletteInput?.focus({ preventScroll: true }));
+      return;
+    }
     if (event.key === "Escape" && !store.searchOpen && otherModalIsOpen()) return;
     if (event.key === "Escape" && store.searchEngaged && !store.searchOpen) {
       event.preventDefault();
@@ -858,7 +1117,7 @@
       if (searchInputTarget) event.target.blur();
       return;
     }
-    if (!store.searchOpen) return;
+    if (!paletteOpen) return;
     if (event.key === "Tab") {
       const focusable = [...(paletteRoot?.querySelectorAll<HTMLElement>(
         'input, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -874,6 +1133,19 @@
       event.preventDefault();
       event.stopPropagation();
       focusable[next].focus();
+    } else if (!renderedQuery.trim() && paletteRequested && recentSearches.length > 0 && event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      activeRecentIndex = Math.min(activeRecentIndex + 1, recentSearches.length - 1);
+    } else if (!renderedQuery.trim() && paletteRequested && recentSearches.length > 0 && event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      activeRecentIndex = Math.max(activeRecentIndex - 1, 0);
+    } else if (!renderedQuery.trim() && paletteRequested && event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      const entry = recentSearches[activeRecentIndex];
+      if (entry) runRecentSearch(entry);
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -883,7 +1155,7 @@
         return;
       }
       if (store.searchQuery.trim() && searchInputTarget) {
-        store.clearSearchPaletteQuery();
+        clearFocusedQuery();
         return;
       }
       dismissSearchPalette();
@@ -906,6 +1178,10 @@
       event.stopPropagation();
       const current = displayResults.findIndex((result) => result.id === activeResult()?.id);
       void moveActiveResult(displayResults[Math.max(current - 1, 0)]?.id ?? null);
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && browseSearchAction) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectResult(browseSearchAction);
     } else if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
@@ -914,14 +1190,17 @@
   }
 
   $effect(() => {
-    store.searchActiveResultId = store.searchOpen && activeResult()
+    store.searchActiveResultId = paletteOpen && activeResult()
       ? `search-result-${activeResult()?.id}`
       : null;
   });
 
   $effect(() => {
-    const open = store.searchOpen;
+    const open = paletteOpen;
+    const justOpened = open && !searchWasOpen;
+    searchWasOpen = open;
     if (open) {
+      if (store.searchOpen) paletteRequested = false;
       if (!previousFocus) {
         previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         focusOriginContext = store.searchContext;
@@ -934,7 +1213,23 @@
         browseContentType = store.searchBrowseContentType;
       }
       document.body.classList.add("epigraph-search-engaged");
-      updateQuery(store.searchQuery);
+      if (justOpened || store.searchQuery !== renderedQuery) {
+        if (store.searchQuery.trim() || !paletteRequested) {
+          updateQuery(store.searchQuery);
+        } else {
+          renderedQuery = "";
+          renderedContext = currentContext();
+          localResults = [];
+          remoteResults = [];
+          activeResultId = null;
+        }
+      } else if (!store.searchQuery.trim() && paletteRequested) {
+        renderedQuery = "";
+        renderedContext = currentContext();
+        localResults = [];
+        remoteResults = [];
+        activeResultId = null;
+      }
     } else {
       if (localSearchTimer) clearTimeout(localSearchTimer);
       if (searchTimer) clearTimeout(searchTimer);
@@ -964,6 +1259,14 @@
       focusOriginNavPage = null;
       focusOriginLibrarySection = null;
     }
+  });
+
+  $effect(() => {
+    const input = paletteInput;
+    if (!paletteOpen || paletteView !== "global" || !input) return;
+    void tick().then(() => {
+      if (paletteOpen && paletteView === "global") input.focus({ preventScroll: true });
+    });
   });
 
   // The palette follows its results: when they land or change it glides to the new height instead
@@ -998,7 +1301,7 @@
   // Closing clears the query before the palette has faded out; hold its height through the fade so
   // it lifts away whole instead of collapsing first.
   $effect.pre(() => {
-    const open = store.searchOpen;
+    const open = paletteOpen;
     const root = paletteRoot;
     if (root && paletteWasOpen && !open && !prefersReducedMotion()) {
       const height = `${root.offsetHeight}px`;
@@ -1010,10 +1313,11 @@
 
   // A fresh open starts from whatever it first shows; only later changes glide.
   $effect(() => {
-    if (store.searchOpen && paletteRoot) paletteSettledHeight = paletteRoot.offsetHeight;
+    if (paletteOpen && paletteRoot) paletteSettledHeight = paletteRoot.offsetHeight;
   });
 
   onMount(() => {
+    loadRecentSearches();
     window.addEventListener("keydown", handleKeydown, true);
     return () => {
       window.removeEventListener("keydown", handleKeydown, true);
@@ -1034,23 +1338,23 @@
 >{liveStatusMessage}</div>
 <button
   class="search-palette-backdrop"
-  class:is-open={store.searchOpen}
+  class:is-open={paletteOpen}
   type="button"
   aria-label={$_("ui_close")}
-  aria-hidden={!store.searchOpen}
-  disabled={!store.searchOpen}
+  aria-hidden={!paletteOpen}
+  disabled={!paletteOpen}
   onclick={dismissSearchPalette}
 ></button>
 <div
-  class="search-palette n-popover-surface"
-  class:is-open={store.searchOpen}
+  class="search-palette"
+  class:is-open={paletteOpen}
   class:is-browse-view={paletteView === "browse"}
   class:is-browse-expanded={browseViewExpanded}
   style={`--search-palette-start-height: ${browseStartHeight}px;`}
   role="dialog"
   aria-label={$_("ui_searchTitles")}
-  aria-hidden={!store.searchOpen}
-  inert={!store.searchOpen}
+  aria-hidden={!paletteOpen}
+  inert={!paletteOpen}
   tabindex="-1"
   bind:this={paletteRoot}
 >
@@ -1058,7 +1362,7 @@
       {#if paletteView === "browse"}
         {#if browseCanGoBack}
           <button
-            class="n-icon-btn search-palette__back"
+            class="ep-ib search-palette__back"
             type="button"
             aria-label={$_("browse.search.backToGlobal")}
             title={$_("browse.search.backToGlobal")}
@@ -1071,12 +1375,55 @@
           <strong>{$_("browse.search.resultsTitle")}</strong>
           <small>{browseContentType === "novels" ? $_("common.books") : $_("common.comics")}</small>
         </div>
+      {:else}
+        <div class="search-palette__input-shell">
+          <span class="search-palette__input-icon material-symbols-outlined" aria-hidden="true">search</span>
+          <input
+            class="search-palette__input"
+            type="text"
+            role="combobox"
+            aria-label="Search library, downloads, settings..."
+            aria-expanded={paletteOpen}
+            aria-controls="epigraph-search-results"
+            aria-activedescendant={paletteOpen ? store.searchActiveResultId ?? undefined : undefined}
+            aria-autocomplete="list"
+            placeholder="Search library, downloads, settings..."
+            autocomplete="off"
+            spellcheck="false"
+            value={store.searchQuery}
+            bind:this={paletteInput}
+            oninput={handlePaletteInput}
+          />
+          {#if store.searchQuery}
+            <button class="search-palette__input-clear" type="button" aria-label="Clear search" onclick={clearPaletteQuery}>
+              <X size={15} weight="bold" aria-hidden="true" />
+            </button>
+          {/if}
+        </div>
       {/if}
       {#if loading || browseSearching}<span class="search-palette__status" aria-live="polite">{$_("ui_loading")}</span>{/if}
-      <button class="n-icon-btn" type="button" aria-label={$_("ui_close")} onclick={dismissSearchPalette}>
-        <X size={16} weight="bold" aria-hidden="true" />
+      <button class="search-palette__close" type="button" aria-label="Close search" onclick={dismissSearchPalette}>
+        <span>Esc</span>
       </button>
     </div>
+    {#if paletteView !== "browse" && renderedQuery.trim().length > 0}
+      <div class="search-palette__scopes" role="tablist" aria-label="Search scope">
+        {#each SEARCH_SCOPES as scope (scope.id)}
+          <button
+            class="search-palette__scope"
+            class:is-selected={activeScope === scope.id}
+            type="button"
+            role="tab"
+            aria-selected={activeScope === scope.id}
+            tabindex={activeScope === scope.id ? 0 : -1}
+            onclick={() => setScope(scope.id)}
+          >
+            <span>{scopeLabel(scope)}</span><small>{scopeCount(scope.id)}</small>
+          </button>
+        {/each}
+      </div>
+    {/if}
+    <div class="search-palette__body" class:is-browse-body={paletteView === "browse"}>
     <div id="epigraph-search-results" class="search-palette__results" role="listbox" aria-label={$_("ui_searchTitles")}>
       {#if paletteView === "browse"}
         {#if browseLoadError}
@@ -1143,7 +1490,7 @@
                     {@const imageUrl = resultImageUrl(result)}
                     <button
                       class="search-palette__result is-work-card"
-                      class:is-active={keyboardNavigationStarted && result.id === activeResult()?.id}
+                      class:is-active={result.id === activeResult()?.id}
                       id={`search-result-${result.id}`}
                       data-browse-result-key={result.id}
                       role="option"
@@ -1165,7 +1512,7 @@
                         {/if}
                       </span>
                       <span class="search-palette__result-copy">
-                        <strong>{result.title}</strong>
+                        <strong>{#each highlightParts(result.title, renderedQuery) as part}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</strong>
                         <small class="search-palette__result-work-meta">
                           <span title={resultWorkSource(result)}>{resultWorkSource(result)}</span>
                           <span title={resultWorkStatus(result)}>{resultWorkStatus(result)}</span>
@@ -1178,22 +1525,112 @@
             </section>
           {/each}
         {/if}
-      {:else if error && rankedResults.length === 0}
-        <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("browse.search.eyebrow")} title={$_("ui_searchFailed")} body={error} />
       {:else if !renderedQuery.trim()}
-        <div class="search-palette__state">{$_("ui_typeATitleToSearch")}</div>
-      {:else if rankedResults.length === 0 && !loading && !browseSearchAction}
+        {#if jumpBackInResults.length > 0}
+          <section class="search-palette__group" aria-label="Jump back in">
+            <div class="search-palette__group-label"><span>Jump back in</span></div>
+            {#each jumpBackInResults as item, idx (item.id)}
+              {@const imageUrl = resultImageUrl(item)}
+              <button
+                class="search-palette__result is-work-card"
+                class:is-active={selectedResult?.id === item.id || (!activeResultId && idx === 0)}
+                id={`search-result-${item.id}`}
+                role="option"
+                aria-selected={selectedResult?.id === item.id || (!activeResultId && idx === 0)}
+                type="button"
+                onmouseenter={() => { activeResultId = item.id; }}
+                onclick={() => selectResult(item)}
+              >
+                <span class="search-palette__result-media">
+                  {#if imageUrl && !failedImages.has(item.id)}
+                    <img src={imageUrl} alt="" loading="lazy" decoding="async" onerror={() => handleResultImageError(item)} />
+                  {:else}
+                    <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">menu_book</span>
+                  {/if}
+                </span>
+                <span class="search-palette__result-copy">
+                  <strong>{item.title}</strong>
+                  {#if item.description}<small>{item.description}</small>{/if}
+                </span>
+                {#if Number(item.metadata?.unread ?? 0) > 0}
+                  <span class="search-palette__result-hint">
+                    <span class="search-palette__fresh">{item.metadata?.unread} new</span>
+                    {#if idx === 0}<kbd>Enter</kbd>{/if}
+                  </span>
+                {:else if idx === 0}
+                  <span class="search-palette__result-hint"><kbd>Enter</kbd></span>
+                {/if}
+              </button>
+            {/each}
+          </section>
+        {/if}
+        {#if recentSearches.length > 0}
+          <section class="search-palette__recent" aria-label="Recent searches">
+            <div class="search-palette__group-label">
+              <span>{translate("commandPalette.recentSearches") || "Recent searches"}</span>
+              <button class="search-palette__clear-recent" type="button" onclick={clearRecentSearches}>{translate("ui_clear") || "Clear"}</button>
+            </div>
+            {#each recentSearches as entry, index (entry.query + entry.context)}
+              <button
+                class="search-palette__result search-palette__recent-search"
+                class:is-active={paletteRequested && activeRecentIndex === index}
+                id={`search-result-recent-${index}`}
+                role="option"
+                aria-selected={paletteRequested && activeRecentIndex === index}
+                type="button"
+                aria-label={`Search for ${entry.query}`}
+                onclick={() => runRecentSearch(entry)}
+              >
+                <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">history</span>
+                <span class="search-palette__result-copy"><strong>{entry.query}</strong></span>
+                <small>{scopeLabel(SEARCH_SCOPES.find((scope) => scope.id === entry.context) ?? SEARCH_SCOPES[0])}</small>
+              </button>
+            {/each}
+          </section>
+        {/if}
+        <section class="search-palette__group" aria-label="Quick actions">
+          <div class="search-palette__group-label"><span>Actions</span></div>
+          <button
+            class="search-palette__result"
+            type="button"
+            onclick={() => { dismissSearchPalette(); window.dispatchEvent(new CustomEvent("epigraph:refresh-library")); }}
+          >
+            <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">refresh</span>
+            <span class="search-palette__result-copy"><strong>Refresh library</strong></span>
+            <span class="search-palette__result-hint"><kbd>Ctrl R</kbd></span>
+          </button>
+          <button
+            class="search-palette__result"
+            type="button"
+            onclick={() => { dismissSearchPalette(); setRuntimeSettingsTab("backup"); setNavPage("settings"); }}
+          >
+            <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">upload_file</span>
+            <span class="search-palette__result-copy"><strong>Import a library backup</strong></span>
+          </button>
+          <button
+            class="search-palette__result"
+            type="button"
+            onclick={() => { dismissSearchPalette(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true })); }}
+          >
+            <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">dock_to_left</span>
+            <span class="search-palette__result-copy"><strong>Toggle sidebar</strong></span>
+            <span class="search-palette__result-hint"><kbd>Ctrl B</kbd></span>
+          </button>
+        </section>
+      {:else if error && scopedResults.length === 0}
+        <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("browse.search.eyebrow")} title={$_("ui_searchFailed")} body={error} />
+      {:else if scopedResults.length === 0 && !loading && !browseSearchAction}
         <div class="search-palette__state">{$_("ui_noResults")}</div>
       {:else}
         {#if error}
           <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("browse.search.eyebrow")} title={$_("ui_searchFailed")} body={error} />
         {/if}
-        {#if rankedResults.length === 0 && !loading}
+        {#if scopedResults.length === 0 && !loading}
           <div class="search-palette__state search-palette__state--compact">{$_("ui_noResults")}</div>
         {/if}
         {#each groupedResults as group}
           <div class="search-palette__group" data-search-group={group.key}>
-            <div class="search-palette__group-label">{group.label}<span>{group.entries.length}</span></div>
+            <div class="search-palette__group-label">{group.label}</div>
             <div
               class="search-palette__group-results"
               class:is-work-grid={group.entries.every(isWorkResult)}
@@ -1203,11 +1640,12 @@
                 <button
                   class="search-palette__result"
                   class:is-work-card={isWorkResult(result)}
-                  class:is-active={keyboardNavigationStarted && result.id === activeResult()?.id}
+                  class:is-active={result.id === activeResult()?.id}
                   id={`search-result-${result.id}`}
                   role="option"
                   aria-selected={result.id === activeResult()?.id}
                   type="button"
+                  onmouseenter={() => previewResult(result)}
                   onclick={() => selectResult(result)}
                 >
                   <span class="search-palette__result-media">
@@ -1234,33 +1672,91 @@
                       <small>{result.description ?? result.breadcrumb ?? result.groupLabel}</small>
                     {/if}
                   </span>
-                  {#if result.metadata?.progress !== undefined}<span class="search-palette__result-meta">{result.metadata.progress}%</span>{/if}
+                  {#if result.metadata?.progress !== undefined}
+                    <span class="search-palette__result-meta">{result.metadata.progress}%</span>
+                  {:else if isWorkResult(result) && result.id === activeResult()?.id}
+                    <span class="search-palette__result-hint">Resume <kbd>Enter</kbd></span>
+                  {/if}
                 </button>
               {/each}
             </div>
           </div>
         {/each}
         {#if browseSearchAction}
-          <div class="search-palette__scope-action-wrap">
+          <div class="search-palette__group search-palette__scope-action-wrap">
+            <div class="search-palette__group-label">{$_("home.sections.sources")}</div>
             <button
               class="search-palette__result search-palette__scope-action"
-              class:is-active={keyboardNavigationStarted && browseSearchAction.id === activeResult()?.id}
+              class:is-active={browseSearchAction.id === activeResult()?.id}
               id={`search-result-${browseSearchAction.id}`}
+              aria-label={browseSearchAction.title}
               role="option"
               aria-selected={browseSearchAction.id === activeResult()?.id}
               type="button"
+              onmouseenter={() => previewResult(browseSearchAction)}
               onclick={() => selectResult(browseSearchAction)}
             >
               <span class="search-palette__result-copy">
-                <strong>{browseSearchAction.title}</strong>
-                <small>{browseSearchAction.description}</small>
+                <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">explore</span><strong>Search “{renderedQuery.trim()}” in Browse</strong>
+                <small>Opens in Browse</small>
               </span>
-              <ArrowRight class="search-palette__scope-action-icon" size={16} weight="bold" aria-hidden="true" />
+              <span class="search-palette__result-hint"><kbd>Ctrl Enter</kbd></span>
             </button>
           </div>
         {/if}
       {/if}
     </div>
+    {#if paletteView !== "browse"}
+      <aside class="search-palette__preview" aria-label="Result preview">
+        {#if selectedResult}
+          {@const imageUrl = resultImageUrl(selectedResult)}
+          {@const synopsis = resultWorkSynopsis(selectedResult)}
+          {@const progress = resultWorkProgress(selectedResult)}
+          {@const author = resultWorkAuthor(selectedResult)}
+          {#if imageUrl && !failedImages.has(selectedResult.id)}
+            <img class="search-palette__preview-cover" src={imageUrl} alt="" onerror={() => handleResultImageError(selectedResult)} />
+          {:else}
+            <span class="search-palette__preview-icon material-symbols-outlined" aria-hidden="true">{resultIcon(selectedResult)}</span>
+          {/if}
+          <h2>{selectedResult.title}</h2>
+          <p class="search-palette__preview-meta" class:is-work={isWorkResult(selectedResult)}>{author || selectedResult.description || selectedResult.breadcrumb || selectedResult.groupLabel}</p>
+          {#if progress}
+            <div class="search-palette__preview-progress">
+              <span class="ep-line"><span class="ep-line__fill" style:width={`${progress.percent}%`}></span></span>
+              <small>{progress.label}</small>
+            </div>
+          {/if}
+          {#if isWorkResult(selectedResult) && synopsis}
+            <p class="search-palette__preview-synopsis">{synopsis}</p>
+          {/if}
+          {#if false && selectedResult.metadata?.progress !== undefined}
+            <div class="search-palette__preview-progress">
+              <span class="ep-line ep-line--ok"><span class="ep-line__fill" style:width={`${Number(selectedResult.metadata.progress)}%`}></span></span>
+              <small>{selectedResult.metadata.progress}%</small>
+            </div>
+          {/if}
+          {#if isWorkResult(selectedResult)}
+            <div class="search-palette__preview-actions">
+              <button class="search-palette__preview-open" type="button" onclick={() => selectResult(selectedResult)}>
+                <Play size={13} weight="fill" aria-hidden="true" />Resume
+              </button>
+              <button class="search-palette__preview-details" type="button" onclick={() => selectResult(selectedResult)}>Details</button>
+            </div>
+          {:else}
+            <button class="search-palette__preview-open" type="button" onclick={() => selectResult(selectedResult)}>{translate("ui_open") || "Open"}<ArrowRight size={15} weight="bold" aria-hidden="true" /></button>
+          {/if}
+        {:else}
+          <p class="search-palette__preview-empty">{translate("commandPalette.previewHint") || "Choose a result to preview."}</p>
+        {/if}
+      </aside>
+    {/if}
+    </div>
+    <footer class="search-palette__shortcuts" aria-label="Keyboard shortcuts">
+      <span><kbd>↑</kbd><kbd>↓</kbd>{translate("commandPalette.move") || "Move"}</span>
+      <span><kbd>Enter</kbd>{translate("ui_open") || "Open"}</span>
+      <span><kbd>Tab</kbd>{translate("commandPalette.changeScope") || "Scope"}</span>
+      <span><kbd>Ctrl</kbd><kbd>Enter</kbd>{translate("commandPalette.searchBrowse") || "Search Browse"}</span>
+    </footer>
 </div>
 
 <style>
@@ -1272,9 +1768,13 @@
     background: transparent;
     pointer-events: none;
   }
+
   .search-palette-backdrop.is-open {
+    background: var(--ep-scrim);
+    backdrop-filter: blur(3px);
     pointer-events: auto;
   }
+
   .search-palette__live-status {
     position: absolute;
     width: 1px;
@@ -1286,342 +1786,757 @@
     white-space: nowrap;
     border: 0;
   }
+
   .search-palette {
-    --search-work-card-width: clamp(116px, 10vw, 128px);
-    --search-palette-max-height: min(640px, calc(100vh - var(--shell-topbar-height) - var(--sp-8)));
+    --search-palette-max-height: min(80vh, calc(100vh - 80px));
     position: fixed;
-    top: calc(var(--shell-topbar-height) + var(--sp-3));
+    top: 11%;
     left: 50%;
-    width: min(900px, calc(100vw - var(--sp-8)));
-    max-height: var(--search-palette-max-height);
     z-index: calc(var(--z-popover) + 1);
+    display: flex;
+    flex-direction: column;
+    width: 760px;
+    max-width: calc(100vw - 48px);
+    max-height: var(--search-palette-max-height);
     overflow: hidden;
-    border: 0;
-    border-radius: var(--component-popover-radius);
-    background: var(--component-popover-bg);
-    color: var(--text-primary);
-    box-shadow: 0 0 0 1px var(--component-search-border), var(--component-popover-shadow);
-    transform-origin: top center;
+    padding: 4px 8px 8px;
+    border-radius: var(--ep-radius-layer);
+    background: var(--ep-win-hair), var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
     opacity: 0;
     pointer-events: none;
+    transform: translate(-50%, -10px) scale(0.985);
+    transform-origin: top center;
+    transition: opacity 180ms var(--ep-ease-out), transform 240ms var(--ep-ease-out);
     contain: layout paint style;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    /* Closed, the palette sits a little above its place; it drops in when it opens and lifts back
-       out when it closes, so it never appears or vanishes in a single frame. */
-    --search-palette-rest: translate(-50%, 0);
-    transform: var(--search-palette-rest) translateY(-10px) scale(0.98);
-    transition:
-      opacity 200ms ease,
-      transform 260ms var(--ui-out),
-      var(--search-palette-height-transition, height 0s);
   }
+
   .search-palette.is-open {
     opacity: 1;
     pointer-events: auto;
-    transform: var(--search-palette-rest);
-    transition:
-      opacity 300ms var(--ui-out) 40ms,
-      transform 560ms var(--ui-out) 40ms,
-      var(--search-palette-height-transition, height 0s);
+    transform: translate(-50%, 0);
   }
+
   .search-palette.is-browse-view {
-    --search-palette-height-transition: height var(--duration-normal) var(--easing-emphasized);
+    --search-palette-height-transition: height 200ms var(--ep-ease-out);
     height: var(--search-palette-start-height);
+    transition: opacity 180ms var(--ep-ease-out), transform 240ms var(--ep-ease-out), var(--search-palette-height-transition);
   }
+
   .search-palette.is-browse-view.is-browse-expanded {
     height: var(--search-palette-max-height);
   }
-  /* Result groups rise in one after another when the palette opens or a new query lands. */
-  .search-palette.is-open .search-palette__group,
-  .search-palette.is-open .search-palette__browse-group {
-    animation: search-palette-group-in 520ms var(--ui-out) 120ms both;
+
+  .search-palette__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-height: 38px;
+    padding: 4px 8px 0;
   }
-  .search-palette.is-open :is(.search-palette__group, .search-palette__browse-group):nth-child(2) { animation-delay: 170ms; }
-  .search-palette.is-open :is(.search-palette__group, .search-palette__browse-group):nth-child(3) { animation-delay: 220ms; }
-  .search-palette.is-open :is(.search-palette__group, .search-palette__browse-group):nth-child(n + 4) { animation-delay: 270ms; }
-  .search-palette__actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-height: 38px; padding: var(--sp-1) var(--sp-2) 0; }
+
+  .search-palette__actions:not(.is-browse) {
+    justify-content: stretch;
+    border-bottom: 1px solid var(--ep-line);
+    padding-bottom: 8px;
+  }
+
+  .search-palette__input-shell {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+    color: var(--ep-ink-3);
+  }
+
+  .search-palette__input-icon {
+    flex: none;
+    font-size: 20px;
+  }
+
+  .search-palette__input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ep-ink-1);
+    font: inherit;
+    font-size: 15px;
+  }
+
+  .search-palette__input::placeholder { color: var(--ep-ink-3); opacity: 1; }
+
+  .search-palette__input-clear,
+  .search-palette__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    cursor: pointer;
+  }
+
+  .search-palette__input-clear {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--ep-radius-sm);
+  }
+
+  .search-palette__input-clear:hover,
+  .search-palette__close:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
+
+  .search-palette__close {
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--ep-radius-sm);
+    font: inherit;
+    font-size: 11px;
+  }
+
   .search-palette__actions.is-browse {
     justify-content: flex-start;
-    border-bottom: 1px solid var(--divider);
-    padding-bottom: var(--sp-2);
+    border-bottom: 1px solid var(--ep-line);
+    padding-bottom: 8px;
   }
-  .search-palette__actions.is-browse > .n-icon-btn:last-child { margin-left: auto; }
-  .search-palette__context { display: grid; min-width: 0; gap: 2px; flex: 1; }
-  .search-palette__context strong { color: var(--text-primary); font-size: var(--font-size-sm); }
-  .search-palette__context small { color: var(--text-tertiary); font-size: var(--font-size-xs); }
-  .search-palette__status { color: var(--text-tertiary); font-size: var(--font-size-xs); }
+
+  .search-palette__actions:not(.is-browse) {
+    border-bottom: 0;
+    min-height: 48px;
+    padding: 2px 10px;
+  }
+
+  .search-palette__actions.is-browse > .ep-ib:last-child {
+    margin-left: auto;
+  }
+
+  .search-palette__context {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+    flex: 1;
+  }
+
+  .search-palette__context strong {
+    color: var(--ep-ink-1);
+    font-size: 13px;
+  }
+
+  .search-palette__context small,
+  .search-palette__status {
+    color: var(--ep-ink-3);
+    font-size: 11px;
+  }
+
+  .search-palette__scopes {
+    display: flex;
+    align-items: stretch;
+    gap: 18px;
+    flex: none;
+    min-height: 36px;
+    margin: 0 10px 4px;
+    border-bottom: 0;
+  }
+
+  .search-palette__scope {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 1px;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .search-palette__scope small {
+    color: var(--ep-ink-3);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .search-palette__scope:hover,
+  .search-palette__scope.is-selected {
+    color: var(--ep-ink-1);
+  }
+
+  .search-palette__scope.is-selected::after {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 16px;
+    height: 2px;
+    border-radius: 2px;
+    transform: translateX(-50%);
+    background: var(--ep-accent);
+    content: "";
+  }
+
+  .search-palette__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 236px;
+    column-gap: 28px;
+    flex: 1 1 auto;
+    min-height: min(350px, 52vh);
+    padding: 0 8px;
+  }
+
+  .search-palette__body.is-browse-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .search-palette__results {
+    min-width: 0;
     min-height: 0;
-    overflow-y: auto;
-    padding: var(--sp-1) var(--sp-2) var(--sp-2);
-    scrollbar-color: var(--component-popover-scrollbar-thumb-bg) transparent;
+    overflow: auto;
+    padding: 0 2px 8px;
+    scrollbar-color: var(--ep-ink-3) transparent;
     scrollbar-width: thin;
   }
-  .search-palette__group + .search-palette__group { margin-top: var(--sp-3); }
-  .search-palette__group-label { display: flex; justify-content: space-between; padding: var(--sp-2) var(--sp-3); color: var(--text-tertiary); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; }
-  .search-palette__group-label span { color: var(--text-tertiary); }
-  .search-palette__browse-group + .search-palette__browse-group {
-    margin-top: var(--sp-2);
-    padding-top: var(--sp-2);
-    border-top: 1px solid var(--divider);
+
+  .search-palette__group + .search-palette__group {
+    margin-top: 8px;
   }
-  .search-palette__browse-group.is-compact + .search-palette__browse-group {
-    margin-top: var(--sp-1);
-    padding-top: var(--sp-1);
+
+  .search-palette__group-label {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 12px 10px 4px;
+    color: var(--ep-ink-3);
+    font-size: 11px;
+    font-weight: 500;
   }
-  .search-palette__browse-group .search-palette__group-label {
-    min-height: calc(var(--text-sm) * var(--leading-snug) + var(--sp-2));
-    align-items: center;
-    gap: var(--sp-3);
-    padding: var(--sp-2);
-    text-transform: none;
-  }
-  .search-palette__source-label { display: flex; min-width: 0; align-items: baseline; gap: var(--sp-2); }
-  .search-palette__source-label strong { overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
-  .search-palette__source-label small { color: var(--text-tertiary); font-size: var(--font-size-xs); }
-  .search-palette__source-state {
-    min-width: 0;
-    max-width: 52%;
-    flex: 0 1 auto;
-    overflow: hidden;
-    color: var(--text-tertiary);
+
+  .search-palette__group-label > span:not(:first-child) {
+    margin-left: auto;
+    color: var(--ep-ink-3);
     font-variant-numeric: tabular-nums;
-    text-align: right;
+  }
+
+  .search-palette__clear-recent {
+    margin-left: auto;
+    color: var(--ep-ink-2);
+    font-size: 11px;
+  }
+
+  .search-palette__clear-recent:hover {
+    color: var(--ep-accent);
+  }
+
+  .search-palette__browse-group + .search-palette__browse-group {
+    margin-top: 8px;
+    border-top: 1px solid var(--ep-line);
+    padding-top: 8px;
+  }
+
+  .search-palette__browse-group.is-compact + .search-palette__browse-group {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+
+  .search-palette__browse-group .search-palette__group-label {
+    justify-content: space-between;
+  }
+
+  .search-palette__source-label {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .search-palette__source-label strong {
+    overflow: hidden;
+    color: var(--ep-ink-2);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .search-palette__source-state.is-error { color: var(--color-danger); }
-  .search-palette__source-state.is-empty { font-weight: var(--weight-normal); }
+
+  .search-palette__source-label small,
+  .search-palette__source-state {
+    color: var(--ep-ink-3);
+    font-size: 11px;
+  }
+
+  .search-palette__source-state.is-error {
+    color: var(--ep-danger);
+  }
+
+  .search-palette__source-state.is-empty {
+    font-weight: 400;
+  }
+
   .search-palette__group-results.is-work-grid {
     display: flex;
-    align-items: flex-start;
-    gap: var(--sp-3);
-    padding: 0 var(--sp-2) var(--sp-2);
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-inline: contain;
-    scroll-snap-type: inline proximity;
-    scrollbar-color: var(--component-popover-scrollbar-thumb-bg) transparent;
-    scrollbar-width: thin;
-  }
-  .search-palette__result { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 56px; padding: var(--sp-2) var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); text-align: left; transition: background 200ms ease, transform 450ms var(--ui-spring); }
-  .search-palette__result:hover {
-    background: var(--component-popover-item-hover-bg);
-  }
-  .search-palette__result:active { transform: scale(0.98); }
-  /* Hover is only a soft surface; the keyboard-active result keeps a focus ring. */
-  .search-palette__result.is-active,
-  .search-palette__result:focus-visible,
-  .search-palette__result.is-active:hover {
-    outline: none;
-    border-color: var(--component-search-border-focus);
-    background: var(--component-menu-item-hover-bg);
-  }
-  .search-palette__result-media { display: grid; place-items: center; width: 34px; height: 44px; flex: 0 0 auto; overflow: hidden; border-radius: var(--radius-sm); background: var(--component-library-card-cover-bg); }
-  .search-palette__result-media img { width: 100%; height: 100%; display: block; object-fit: cover; }
-  .search-palette__result-icon { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-tertiary); }
-  .search-palette__result-copy { display: grid; min-width: 0; gap: 3px; flex: 1; }
-  .search-palette__result-copy strong, .search-palette__result-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .search-palette__result-copy small { color: var(--text-secondary); }
-  .search-palette__result-meta { color: var(--accent); font-size: var(--font-size-xs); }
-  .search-palette__result.is-work-card {
-    width: var(--search-work-card-width);
-    min-width: var(--search-work-card-width);
-    min-height: 0;
-    flex: 0 0 var(--search-work-card-width);
-    padding: var(--sp-1);
     flex-direction: column;
-    align-items: stretch;
-    gap: var(--sp-1);
-    border-radius: var(--radius-lg);
-    scroll-snap-align: start;
-    transition:
-      background-color 200ms ease,
-      transform 450ms var(--ui-spring);
+    overflow: visible;
   }
-  .search-palette__result.is-work-card:hover { background: var(--component-popover-item-hover-bg); }
-  .search-palette__result.is-work-card .search-palette__result-media {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 2 / 3;
-    border: 1px solid var(--component-library-card-cover-border);
-    border-radius: var(--radius-xl);
-    box-shadow: var(--component-library-card-cover-shadow);
-    transition: transform 500ms var(--ui-spring);
-  }
-  .search-palette__result.is-work-card:hover .search-palette__result-media,
-  .search-palette__result.is-work-card.is-active .search-palette__result-media {
-    transform: translateY(-3px);
-  }
-  .search-palette__result.is-work-card .search-palette__result-copy {
+
+  .search-palette__result {
     display: flex;
-    min-height: 0;
-    flex-direction: column;
-    gap: var(--sp-1);
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 42px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+    color: var(--ep-ink-1);
+    text-align: left;
+    transition: background 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
   }
-  .search-palette__result.is-work-card .search-palette__result-copy strong {
-    display: -webkit-box;
-    min-height: calc(var(--leading-snug) * 2em);
-    color: var(--component-library-card-title-fg);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    line-height: var(--leading-snug);
-    white-space: normal;
-    line-clamp: 2;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+
+  .search-palette__result:hover {
+    background: var(--ep-hover);
   }
-  .search-palette__result.is-work-card .search-palette__result-copy small { color: var(--component-library-card-meta-fg); font-size: var(--text-2xs); }
-  .search-palette__result-work-meta {
+
+  .search-palette__result.is-active {
+    background: var(--ep-accent-soft);
+    color: var(--ep-ink-1);
+  }
+
+  .search-palette__result.is-active:hover {
+    background: var(--ep-accent-soft);
+  }
+
+  .search-palette__result-media {
     display: grid;
-    min-height: calc(var(--leading-tight) * 2em);
-    gap: 1px;
-    font-family: var(--font-ui);
-    line-height: var(--leading-tight);
-    letter-spacing: 0;
-    text-transform: none;
+    place-items: center;
+    width: 22px;
+    height: 33px;
+    flex: 0 0 auto;
+    overflow: hidden;
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-3);
   }
-  .search-palette__result-work-meta span {
+
+  .search-palette__result-media img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .search-palette__result-icon {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    color: var(--ep-ink-3);
+    font-size: 17px;
+  }
+
+  .search-palette__result-copy {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
     min-width: 0;
+    flex: 1;
+  }
+
+  .search-palette__result-copy strong,
+  .search-palette__result-copy small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .search-palette__result-work-meta span:last-child {
-    color: var(--component-library-card-meta-strong-fg);
-    text-align: left;
+
+  .search-palette__result-copy strong {
+    color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: 500;
   }
-  .search-palette__result.is-work-card.is-active,
-  .search-palette__result.is-work-card:focus-visible,
-  .search-palette__result.is-work-card.is-active:hover {
-    outline: none;
-    border-color: var(--component-search-border-focus);
-    background: var(--component-menu-item-hover-bg);
-    box-shadow: inset 0 0 0 1px var(--component-search-border-focus);
+
+  .search-palette__result-copy strong mark {
+    background: none;
+    color: var(--ep-accent);
+    font-weight: 500;
   }
+
+  .search-palette__fresh {
+    color: var(--ep-accent);
+    font-weight: 500;
+  }
+
+  .search-palette__result-copy small,
+  .search-palette__result-work-meta {
+    color: var(--ep-ink-3);
+    font-size: 11px;
+  }
+
+  .search-palette__result-work-meta {
+    display: flex;
+    min-width: 0;
+    gap: 12px;
+  }
+
+  .search-palette__result-work-meta span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .search-palette__result-meta {
+    flex: none;
+    color: var(--ep-accent);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .search-palette__result-hint {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .search-palette__result.is-active .search-palette__result-hint {
+    color: var(--ep-ink-2);
+  }
+
+  .search-palette__result-hint kbd {
+    color: var(--ep-ink-3);
+    font: 500 11px/14px var(--ep-font-ui);
+  }
+
   .search-palette__scope-action-wrap {
-    margin: var(--sp-2);
-    padding-top: var(--sp-2);
-    border-top: 1px solid var(--divider);
+    margin-top: 8px;
+    padding-top: 0;
   }
-  .search-palette__scope-action {
-    min-height: 0;
-    padding: var(--sp-2) var(--sp-3);
-  }
+
   .search-palette__scope-action .search-palette__result-copy {
-    gap: var(--sp-1);
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
+
   .search-palette__scope-action .search-palette__result-copy strong {
-    color: var(--component-search-icon-focus-fg);
+    color: var(--ep-accent);
   }
-  :global(.search-palette__scope-action-icon) {
-    flex: 0 0 auto;
-    color: var(--component-search-icon-focus-fg);
-    transition: transform 500ms var(--ui-bounce);
+
+  .search-palette__scope-action :global(svg) {
+    color: var(--ep-accent);
+    margin-left: auto;
+    flex: none;
   }
-  .search-palette__scope-action:hover :global(.search-palette__scope-action-icon) {
-    transform: translateX(4px);
+
+  .search-palette__recent-search > small {
+    color: var(--ep-ink-3);
+    font-size: 11px;
   }
+
+  .search-palette__scope-action .search-palette__result-copy strong {
+    color: var(--ep-ink-1);
+  }
+
+  .search-palette__preview {
+    min-width: 0;
+    overflow: auto;
+    padding: 14px 4px 16px 0;
+    scrollbar-color: var(--ep-ink-3) transparent;
+    scrollbar-width: thin;
+  }
+
+  .search-palette__preview-cover {
+    display: block;
+    width: 112px;
+    height: 168px;
+    border-radius: var(--ep-radius-cover);
+    object-fit: cover;
+    box-shadow: var(--ep-shadow-cover);
+  }
+
+  .search-palette__preview-icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    color: var(--ep-accent);
+    font-size: 24px;
+  }
+
+  .search-palette__preview h2 {
+    margin: 16px 0 0;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-display);
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 24px;
+  }
+
+  .search-palette__preview-meta,
+  .search-palette__preview-empty {
+    margin: 4px 0 0;
+    color: var(--ep-ink-2);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .search-palette__preview-meta.is-work {
+    margin-top: 2px;
+    font-family: var(--ep-font-display);
+    font-style: italic;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ep-ink-2);
+  }
+
+  .search-palette__preview-synopsis {
+    display: -webkit-box;
+    margin: 10px 0 0;
+    overflow: hidden;
+    color: var(--ep-ink-2);
+    font-size: 12px;
+    line-height: 18px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+  }
+
+  .search-palette__preview-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    color: var(--ep-ink-2);
+  }
+
+  .search-palette__preview-progress .ep-line {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .search-palette__preview-progress .ep-line__fill {
+    width: var(--ep-preview-progress, 0%);
+  }
+
+  .search-palette__preview-progress small {
+    color: var(--ep-ink-3);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .search-palette__preview-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 18px;
+    color: var(--ep-accent);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .search-palette__preview-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 18px;
+  }
+
+  .search-palette__preview-actions .search-palette__preview-open { margin-top: 0; }
+
+  .search-palette__preview-actions .search-palette__preview-open,
+  .search-palette__preview-actions .search-palette__preview-details {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .search-palette__preview-actions .search-palette__preview-open {
+    gap: 6px;
+    background: var(--ep-accent);
+    color: var(--ep-on-accent);
+  }
+
+  .search-palette__preview-details {
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
+  }
+
+  .search-palette__preview-details:hover { color: var(--ep-ink-1); }
+
+  .search-palette__preview-open:hover {
+    color: var(--ep-ink-1);
+  }
+
+  .search-palette__preview-actions .search-palette__preview-open:hover {
+    color: var(--ep-on-accent);
+  }
+
   .search-palette__browse-loading {
     display: flex;
-    align-items: flex-start;
-    gap: var(--sp-3);
-    padding: 0 var(--sp-2) var(--sp-2);
+    gap: 14px;
     overflow: hidden;
+    padding: 4px 10px 8px;
   }
+
   .search-palette__skeleton-card {
     display: flex;
-    width: var(--search-work-card-width);
-    min-width: var(--search-work-card-width);
-    flex: 0 0 var(--search-work-card-width);
-    flex-direction: column;
-    gap: var(--sp-1);
-    padding: var(--sp-1);
-    border: 1px solid transparent;
-    border-radius: var(--radius-lg);
+    flex: 0 0 170px;
+    gap: 10px;
+    min-width: 0;
+    padding: 6px 0;
   }
+
   .search-palette__skeleton-cover {
-    width: 100%;
-    aspect-ratio: 2 / 3;
-    border: 1px solid var(--component-library-card-cover-border);
-    border-radius: var(--radius-xl);
-    background: var(--component-library-card-cover-bg);
-    box-shadow: var(--component-library-card-cover-shadow);
-    opacity: var(--opacity-disabled);
+    width: 22px;
+    height: 33px;
+    flex: none;
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-hover);
   }
+
   .search-palette__skeleton-copy {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-1);
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
   }
+
   .search-palette__skeleton-title,
   .search-palette__skeleton-meta {
     display: grid;
-    align-content: center;
+    gap: 4px;
   }
-  .search-palette__skeleton-title {
-    min-height: calc(var(--leading-snug) * 2em);
-    gap: var(--sp-1);
-    font-size: var(--text-xs);
-  }
-  .search-palette__skeleton-meta {
-    min-height: calc((var(--leading-tight) * 2em) + 1px);
-    gap: 1px;
-    font-size: var(--text-2xs);
-  }
-  .search-palette__skeleton-copy i {
+
+  .search-palette__skeleton-title i,
+  .search-palette__skeleton-meta i {
     display: block;
-    height: calc(var(--text-2xs) * 0.55);
-    border-radius: var(--radius-full);
-    background: var(--component-library-card-cover-bg);
-    opacity: var(--opacity-disabled);
+    height: 4px;
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-hover);
   }
-  .search-palette__skeleton-title i:nth-child(1) { width: 92%; }
-  .search-palette__skeleton-title i:nth-child(2) { width: 68%; }
-  .search-palette__skeleton-meta i:nth-child(1) { width: 78%; }
-  .search-palette__skeleton-meta i:nth-child(2) { width: 48%; }
-  .search-palette__results::-webkit-scrollbar,
-  .search-palette__group-results.is-work-grid::-webkit-scrollbar {
+
+  .search-palette__skeleton-title i:first-child { width: 88%; }
+  .search-palette__skeleton-title i:last-child { width: 60%; }
+  .search-palette__skeleton-meta i:first-child { width: 72%; }
+  .search-palette__skeleton-meta i:last-child { width: 44%; }
+
+  .search-palette__shortcuts {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex: none;
+    padding: 10px 10px 2px;
+    color: var(--ep-ink-3);
+    font-size: 11px;
+  }
+
+  .search-palette__shortcuts span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .search-palette__shortcuts kbd {
+    color: var(--ep-ink-2);
+    font: 500 11px/1 var(--ep-font-ui);
+  }
+
+  .search-palette__state {
+    padding: 28px 12px;
+    color: var(--ep-ink-2);
+    font-size: 12px;
+  }
+
+  .search-palette__state--compact {
+    padding-block: 16px;
+  }
+
+  .search-palette__results::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
-  .search-palette__results::-webkit-scrollbar-track,
-  .search-palette__group-results.is-work-grid::-webkit-scrollbar-track {
+
+  .search-palette__results::-webkit-scrollbar-track {
     background: transparent;
   }
-  .search-palette__results::-webkit-scrollbar-thumb,
-  .search-palette__group-results.is-work-grid::-webkit-scrollbar-thumb {
-    border-radius: var(--radius-full);
-    background: var(--component-popover-scrollbar-thumb-bg);
+
+  .search-palette__results::-webkit-scrollbar-thumb {
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-line);
   }
-  .search-palette__results::-webkit-scrollbar-thumb:hover,
-  .search-palette__group-results.is-work-grid::-webkit-scrollbar-thumb:hover {
-    background: var(--component-popover-scrollbar-color);
+
+  .search-palette__results::-webkit-scrollbar-thumb:hover {
+    background: var(--ep-ink-3);
   }
+
+  .search-palette :global(button:focus-visible) {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 2px;
+  }
+
   @keyframes search-palette-group-in {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: none; }
   }
-  .search-palette__state { padding: var(--sp-8) var(--sp-4); color: var(--text-secondary); text-align: center; }
-  .search-palette__state--compact { padding-block: var(--sp-4); }
-  @media (max-width: 980px) {
+
+  @media (max-width: 1099px) {
     .search-palette {
-      left: calc(var(--shell-sidebar-width) + var(--sp-2));
-      right: var(--sp-3);
-      width: auto;
-      --search-palette-rest: translateX(0);
+      width: 600px;
+    }
+
+    .search-palette__body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .search-palette__preview {
+      display: none;
     }
   }
+
   @media (max-width: 720px) {
     .search-palette {
-      --search-work-card-width: clamp(108px, 18vw, 116px);
-      top: var(--sp-3);
-      max-height: calc(100vh - var(--sp-6));
+      top: 12px;
+      width: calc(100vw - 24px);
+      max-width: none;
+      max-height: calc(100vh - 24px);
+    }
+
+    .search-palette__scopes {
+      gap: 14px;
+      overflow-x: auto;
+    }
+
+    .search-palette__shortcuts {
+      flex-wrap: wrap;
+      gap: 8px 14px;
     }
   }
-  /* Reduced motion follows the app setting, then the system (motion.ts). */
-  :global(html[data-epigraph-reduced-motion="true"]) .search-palette,
+
+  @media (prefers-reduced-motion: reduce) {
+    .search-palette,
+    .search-palette *,
+    .search-palette *::before,
+    .search-palette *::after {
+      animation: none;
+      transition: none;
+    }
+  }
+
   :global(html[data-epigraph-reduced-motion="true"]) .search-palette.is-open,
   :global(html[data-epigraph-reduced-motion="true"]) .search-palette__result.is-work-card {
     animation: none;

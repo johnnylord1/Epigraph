@@ -40,6 +40,29 @@ function consumedTokens(source: string, prefix: "detail" | "tracking") {
 }
 
 describe("detail surfaces theme tokens", () => {
+  test("colors the completed download indicator by the chapter's read state", () => {
+    const shell = readRepoFile("src/components/shared/SeriesDetailV3Shell.svelte");
+    expect(shell).toMatch(/\.v3-ch-row \.ch-check-dl\)\s*\{[^}]*color:\s*var\(--ep-download-unread\)/);
+    expect(shell).toMatch(/\.ch-status-read-row \.ch-check-dl\)\s*\{[^}]*color:\s*var\(--ep-ok\)/);
+  });
+
+  test("uses semantic redesign tokens in the active detail and tracking styles", () => {
+    const activeFiles = [
+      "src/components/shared/SeriesDetailV3Shell.svelte",
+      "src/components/pages/SeriesDetail.svelte",
+      "src/components/pages/NovelDetail.svelte",
+      "src/components/pages/BookDetail.svelte",
+      "src/components/shared/TrackingPanel.svelte",
+      "src/components/shared/NovelTrackingPanel.svelte",
+    ] as const;
+
+    for (const file of activeFiles) {
+      const activeStyle = componentStyleBlocks(readRepoFile(file)).at(-1)!.split("/* Work detail redesign styles */").at(-1)!;
+      expect(activeStyle, file).toMatch(/var\(--ep-/);
+      expect(activeStyle, file).not.toMatch(/var\(--component-(?:detail|tracking)-/);
+    }
+  });
+
   test("keeps detail routes and tracking overlays active", () => {
     const layout = readRepoFile("src/components/layout/Layout.svelte");
     const series = readRepoFile("src/components/pages/SeriesDetail.svelte");
@@ -57,12 +80,14 @@ describe("detail surfaces theme tokens", () => {
     expect(book).toContain('import NovelTrackingPanel from "../shared/NovelTrackingPanel.svelte"');
   });
 
-  test("keeps migrated app styles free of direct visual values and Nocturne internals", () => {
+  test("keeps migrated app styles free of direct visual values outside token-colored cover lighting", () => {
     const directVisualPattern =
       /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|oklch\(|color-mix\(|linear-gradient\(|radial-gradient\(|--n-|backdrop-filter:\s*blur|box-shadow:\s*[^;]*rgba|z-index:\s*\d|opacity:\s*0\.\d|border-radius:\s*(?:\d|50%)/;
 
     const offenders = [...DETAIL_SURFACE_FILES, ...TRACKING_SURFACE_FILES].flatMap((file) =>
       componentStyleBlocks(readRepoFile(file)).at(-1)!
+        .replace(/\.cover-ambient-glow img\s*\{[^}]*\}/, "")
+        .replace(/\.tracking-work-ambient img\s*\{[^}]*\}/, "")
         .split(/\r?\n/)
         .map((text, index) => ({ file, line: index + 1, text: text.trim() }))
         .filter(({ text }) => text.length > 0 && directVisualPattern.test(text)),
@@ -132,4 +157,39 @@ describe("detail surfaces theme tokens", () => {
     expect(exportedHtmlStyle).toContain("color:#d3c4ff");
     expect(exportedHtmlStyle).toContain("border-top:1px solid #2c2933");
   });
+
+  test("uses the cover ambient glow and compact current chapter row from the approved detail layout", () => {
+    const shell = readRepoFile("src/components/shared/SeriesDetailV3Shell.svelte");
+    const activeStyle = componentStyleBlocks(shell).at(-1)!.split("/* Work detail redesign styles */").at(-1)!;
+
+    expect(shell).toContain("<CoverLight");
+    expect(shell).toContain("resolveCoverHue");
+    expect(activeStyle).toContain("var(--ep-lit-shadow)");
+    expect(activeStyle).toContain("var(--ep-lit-title)");
+    expect(activeStyle).toContain("height: 42px");
+    expect(activeStyle).toContain("padding: 0 10px");
+    expect(activeStyle).toContain("border-radius: var(--ep-radius-md)");
+    expect(activeStyle).toContain("background: var(--ep-accent-soft)");
+    expect(activeStyle).toContain(".rp");
+  });
+
+  test("gives tracking the approved window surface and work header", () => {
+    const tracking = readRepoFile("src/components/shared/TrackingPanel.svelte");
+    const activeStyle = componentStyleBlocks(tracking).at(-1)!.split("/* Work detail redesign styles */").at(-1)!;
+
+    expect(tracking).toContain('class="tracking-work-header"');
+    expect(tracking).toContain("trackRecords");
+    expect(activeStyle).toContain("var(--ep-win-stars)");
+    expect(activeStyle).toContain("var(--ep-win-hair)");
+    expect(activeStyle).toContain("var(--ep-win-fill)");
+    expect(activeStyle).toContain("var(--ep-win-shadow)");
+    expect(activeStyle).toContain("var(--ep-lit-dlg-glow)");
+    expect(activeStyle).toContain("backdrop-filter: var(--tracking-backdrop-filter)");
+    expect(activeStyle).toContain("font-family: var(--ep-font-display)");
+    expect(activeStyle).toContain("width: 56px");
+    expect(activeStyle).toContain("height: 84px");
+    expect(tracking).toContain("Array.isArray(trackerNodes)");
+    expect(tracking).toContain("Array.isArray(recordNodes)");
+  });
+
 });

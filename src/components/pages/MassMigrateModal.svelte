@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { ArrowLeft, ArrowRight, BookOpen, Check, CircleNotch, DotsThreeVertical, MagnifyingGlass, X } from "phosphor-svelte";
   import { _, translate } from "../../lib/i18n/runtime";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
@@ -33,6 +33,7 @@
   import type { Chapter, Manga, Source } from "../../lib/types";
   import type { ManagedExtension } from "../../lib/managedExtensions";
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
+  import { beginMigrationPeek, type MigrationPeekHandler } from "./migrationPeek";
   import { createStoreMigrationIdentityBridge } from "../../lib/migration/storeIdentity.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import MigrationSourcePicker from "./MigrationSourcePicker.svelte";
@@ -46,9 +47,10 @@
     installedExtensionPkgNames?: string[];
     onClose: () => void;
     onCompleted?: () => void;
+    onPeek?: MigrationPeekHandler;
   }
 
-  let { extension, installedExtensionPkgNames = [], onClose, onCompleted = () => {} }: Props = $props();
+  let { extension, installedExtensionPkgNames = [], onClose, onCompleted = () => {}, onPeek }: Props = $props();
 
   type Step = "origin" | "target" | "review" | "migrating";
   type RuntimeStatus = "excluded" | "migrating" | "migrated" | "copied" | "failed";
@@ -92,6 +94,7 @@
   let closeButtonEl: HTMLButtonElement | undefined = $state();
   let overlayEl: HTMLDivElement | undefined = $state();
   let modalEl: HTMLDivElement | undefined = $state();
+  let isPeeking = $state(false);
 
   const dialogTitleId = "mass-migration-title";
   const dialogDescriptionId = "mass-migration-description";
@@ -199,6 +202,7 @@
   }
 
   function onKey(event: KeyboardEvent) {
+    if (isPeeking) return;
     if (event.key === "Escape" && activeActionsMenuId !== null) {
       activeActionsMenuId = null;
       return;
@@ -837,19 +841,23 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  onMount(() => {
-    if (!overlayEl || !modalEl) return;
-    return createDialogFocusBoundary({
-      dialog: modalEl,
-      isolationRoot: overlayEl,
-      initialFocus: closeButtonEl,
-    });
+  $effect(() => {
+    const peeking = isPeeking;
+    const overlay = overlayEl;
+    const dialog = modalEl;
+    if (peeking || !overlay || !dialog) return;
+    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, initialFocus: closeButtonEl });
   });
+
+  function peekCandidate(manga: Manga) {
+    activeActionsMenuId = null;
+    beginMigrationPeek(onPeek, { kind: "manga", manga }, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={overlayEl} class="mg-overlay" onpointerdown={handleOverlayPointerDown} onclick={handleOverlayClick}>
+<div bind:this={overlayEl} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking} onpointerdown={handleOverlayPointerDown} onclick={handleOverlayClick}>
   <div
     bind:this={modalEl}
     class="mg-modal mg-modal--wide"
@@ -1030,6 +1038,9 @@
                     </button>
                     {#if activeActionsMenuId === item.currentManga.id}
                       <div class="mg-menu" role="menu" use:floatMenu={() => { activeActionsMenuId = null; }} in:popIn out:popOut>
+                        {#if onPeek && item.match}
+                          <button type="button" role="menuitem" onclick={() => peekCandidate(item.match!.manga)}>{$_("bookDetail_preview")}</button>
+                        {/if}
                         <button type="button" role="menuitem" onclick={() => openManualSearch(item)}>{$_("migrate.searchManually")}</button>
                         <button type="button" role="menuitem" onclick={() => excludeItem(item)}>{$_("migrate.dontMigrate")}</button>
                         {#if canSelect(item)}

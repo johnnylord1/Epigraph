@@ -85,7 +85,7 @@ type WorkPayload = {
   kind: FirstRunDiscoveryKind;
 };
 
-const MAX_RESULTS = 8;
+const MAX_RESULTS = 18;
 const MAX_SOURCES_PER_KIND = 4;
 const SOURCE_CONCURRENCY = 2;
 
@@ -301,7 +301,7 @@ export function createFirstRunDiscoveryWorkflow(
 }
 
 export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWorkflow {
-  const releaseRuntime = acquireInstalledNovelSourcesRuntime();
+  let releaseRuntime: (() => Promise<void>) | undefined;
   const scope = () => ({
     profileId: store.runtimeResolvedLocalProfileId,
     serverUrl: store.runtimeServerUrl,
@@ -350,6 +350,7 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
     },
     async findNovels(source, query) {
       const original = checkedScope(source);
+      releaseRuntime ??= acquireInstalledNovelSourcesRuntime();
       const results = query
         ? await searchInstalledNovelSource(original, source.id, query, 1)
         : await browseInstalledNovelSource(original, source.id, 1);
@@ -385,6 +386,7 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
     async addNovel(source, result) {
       const original = checkedScope(source);
       if (!result.path) throw new Error("Invalid novel path.");
+      releaseRuntime ??= acquireInstalledNovelSourcesRuntime();
       const detail = await readInstalledNovelDetails(original, source.id, result.path, {
         title: result.title,
         coverUrl: result.coverUrl,
@@ -397,6 +399,6 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
       setSearchNovelLibrarySnapshot(saved.entries, saved.chapters);
       bumpContentSetupVersion();
     },
-    dispose: releaseRuntime,
+    async dispose() { await releaseRuntime?.(); },
   });
 }

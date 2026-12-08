@@ -18,6 +18,7 @@
   import MigrationSourcePicker from "./MigrationSourcePicker.svelte";
   import MigrationResultList from "./MigrationResultList.svelte";
   import MigrationConfirm from "./MigrationConfirm.svelte";
+  import { beginMigrationPeek, type MigrationPeekHandler, type MigrationPeekTarget } from "./migrationPeek";
   import { enterOnMount, glideHeight } from "../../lib/motion/motion";
   import "./migrationModal.css";
 
@@ -26,9 +27,10 @@
     progress: BookProgress | null;
     coverSrc: string | null;
     onClose: () => void;
+    onPeek?: MigrationPeekHandler;
   }
 
-  let { book, progress, coverSrc, onClose }: Props = $props();
+  let { book, progress, coverSrc, onClose, onPeek }: Props = $props();
 
   type Step = "source" | "search" | "confirm";
 
@@ -52,6 +54,7 @@
   let overlayEl: HTMLDivElement | undefined = $state();
   let modalEl: HTMLDivElement | undefined = $state();
   let closeButtonEl: HTMLButtonElement | undefined = $state();
+  let isPeeking = $state(false);
 
   function untrackedTitle() {
     return book.title;
@@ -181,6 +184,7 @@
   });
 
   function onKey(event: KeyboardEvent) {
+    if (isPeeking) return;
     if (event.key === "Escape" && !applying) onClose();
   }
 
@@ -189,17 +193,20 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  onMount(() => {
-    if (!overlayEl || !modalEl) return;
-    return createDialogFocusBoundary({
-      dialog: modalEl,
-      isolationRoot: overlayEl,
-      initialFocus: closeButtonEl,
-    });
+  $effect(() => {
+    const peeking = isPeeking;
+    const overlay = overlayEl;
+    const dialog = modalEl;
+    if (peeking || !overlay || !dialog) return;
+    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, initialFocus: closeButtonEl });
   });
+
+  function peekCandidate(target: MigrationPeekTarget) {
+    beginMigrationPeek(onPeek, target, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
+  }
 </script>
 
-<div bind:this={overlayEl} class="mg-overlay">
+<div bind:this={overlayEl} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking}>
   <button class="mg-backdrop" type="button" aria-label={$_("ui_closeMigrationModal")} disabled={applying} onclick={onClose}></button>
   <div bind:this={modalEl} class="mg-modal mg-modal--novel" role="dialog" aria-modal="true" aria-label={$_("bookToNovel_eyebrow")} tabindex="-1" data-book-to-novel use:glideHeight>
     <header class="mg-header">
@@ -250,6 +257,7 @@
           note={$_("bookToNovel_bookKept")}
           {error}
           errorTitle={$_("bookToNovel_failed")}
+          onPeek={onPeek ? () => peekCandidate({ kind: "novel", novel: selectedTarget! }) : undefined}
         >
           {#snippet summary()}
             <span data-book-to-novel-landing title={preview?.match.chapter?.title}>{preview?.match.chapter && !preview.keepsExistingProgress

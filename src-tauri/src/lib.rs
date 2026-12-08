@@ -290,9 +290,18 @@ struct AutomationLaunchOverrides {
 #[derive(Serialize)]
 pub struct StorageInfo {
     manga_bytes: u64,
+    largest_downloads: Vec<DownloadedWorkUsage>,
     total_bytes: u64,
     free_bytes: u64,
     path: String,
+}
+
+#[derive(Serialize)]
+struct DownloadedWorkUsage {
+    source: String,
+    title: String,
+    bytes: u64,
+    chapters: usize,
 }
 
 #[derive(Serialize)]
@@ -3749,23 +3758,18 @@ fn resolve_downloads_path_for_profile(downloads_path: &str, profile_id: Option<&
 }
 
 #[tauri::command]
-fn get_storage_info(
+async fn get_storage_info(
     downloads_path: String,
     profile_id: Option<String>,
 ) -> Result<StorageInfo, String> {
     let path = resolve_downloads_path_for_profile(&downloads_path, profile_id.as_deref());
+    tauri::async_runtime::spawn_blocking(move || storage_info_for_path(path))
+        .await
+        .map_err(|error| error.to_string())?
+}
 
-    let manga_bytes = if path.exists() {
-        WalkDir::new(&path)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .filter_map(|e| e.metadata().ok())
-            .filter(|m| m.is_file())
-            .map(|m| m.len())
-            .sum()
-    } else {
-        0
-    };
+fn storage_info_for_path(path: PathBuf) -> Result<StorageInfo, String> {
+    let (manga_bytes, largest_downloads) = measure_download_storage(&path);
 
     let stat_path = if path.exists() {
         path.clone()
@@ -3782,10 +3786,76 @@ fn get_storage_info(
 
     Ok(StorageInfo {
         manga_bytes,
+        largest_downloads,
         total_bytes: disk.total_space(),
         free_bytes: disk.available_space(),
         path: path.to_string_lossy().into_owned(),
     })
+}
+
+fn measure_download_storage(path: &std::path::Path) -> (u64, Vec<DownloadedWorkUsage>) {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut total = 0_u64;
+    let mut works = BTreeMap::<(String, String), (u64, BTreeSet<std::ffi::OsString>)>::new();
+    for entry in WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok) {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else { continue };
+        let bytes = metadata.len();
+        total = total.saturating_add(bytes);
+
+        let Ok(relative) = entry.path().strip_prefix(path) else { continue };
+        let mut names = relative.iter();
+        let (Some("mangas"), Some(source), Some(title), Some(chapter)) = (
+            names.next().and_then(|name| name.to_str()),
+            names.next().and_then(|name| name.to_str()),
+            names.next().and_then(|name| name.to_str()),
+            names.next(),
+        ) else { continue };
+        let chapter_path = std::path::Path::new(chapter);
+        if names.next().is_none() && !chapter_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cbz")) {
+            continue;
+        }
+        if chapter.to_string_lossy().ends_with("_tmp") {
+            continue;
+        }
+
+        let (size, chapters) = works.entry((source.to_owned(), title.to_owned())).or_default();
+        *size = size.saturating_add(bytes);
+        chapters.insert(chapter.to_owned());
+    }
+
+    let mut works: Vec<_> = works.into_iter().map(|((source, title), (bytes, chapters))| {
+        DownloadedWorkUsage { source, title, bytes, chapters: chapters.len() }
+    }).collect();
+    works.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.title.cmp(&b.title)).then(a.source.cmp(&b.source)));
+    works.truncate(8);
+    (total, works)
+}
+
+#[cfg(test)]
+#[test]
+fn ranks_downloaded_works_by_bytes_and_counts_chapters_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    for (name, bytes) in [
+        ("mangas/Source/First/Chapter 1/1.png", 12),
+        ("mangas/Source/First/Chapter 1/2.png", 14),
+        ("mangas/Source/First/Chapter 2.cbz", 20),
+        ("mangas/Source/Second/Chapter 1.cbz", 30),
+        ("cache/outside.bin", 11),
+    ] {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, vec![0; bytes]).unwrap();
+    }
+    let (total, works) = measure_download_storage(root);
+    assert_eq!(total, 87);
+    assert_eq!(works.len(), 2);
+    assert_eq!((works[0].title.as_str(), works[0].bytes, works[0].chapters), ("First", 46, 2));
+    assert_eq!((works[1].title.as_str(), works[1].bytes, works[1].chapters), ("Second", 30, 1));
 }
 
 /// Returns the resolved default downloads path for the current platform/profile.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
   import { CircleNotch, StackSimple, Trash, X } from "phosphor-svelte";
@@ -107,10 +108,50 @@
     panel?.focus({ preventScroll: true });
   });
 
+  onMount(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const inerted: HTMLElement[] = [];
+    let branch: HTMLElement = panel!;
+    while (branch.parentElement) {
+      const parent = branch.parentElement;
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling === branch || !(sibling instanceof HTMLElement) || sibling.inert) continue;
+        sibling.inert = true;
+        inerted.push(sibling);
+      }
+      branch = parent;
+      if (parent === document.body) break;
+    }
+    return () => {
+      for (const sibling of inerted) sibling.inert = false;
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    };
+  });
+
   function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !dismissible || event.defaultPrevented) return;
-    event.preventDefault();
-    onClose();
+    if (event.key === "Escape" && dismissible && !event.defaultPrevented) {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab" || !dismissible) return;
+    const focusable = Array.from(panel?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    ) ?? []);
+    if (!focusable.length) {
+      event.preventDefault();
+      panel?.focus({ preventScroll: true });
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !panel?.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus({ preventScroll: true });
+    } else if (!event.shiftKey && (document.activeElement === last || !panel?.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    }
   }
 
   function novelSettingKey(setting: NovelPluginSetting): string {
@@ -207,12 +248,12 @@
 <div class="settingsLayer">
 <div class="settingsBackdrop" onclick={onClose} aria-hidden="true"></div>
 
-<aside
+<div
   class="settingsPanel"
   class:settingsPanelSingle={!extension.isInstalled}
   role="dialog"
   aria-modal="true"
-  aria-label={`Settings for ${extension.name}`}
+  aria-labelledby="extension-settings-title"
   tabindex="-1"
   bind:this={panel}
 >
@@ -228,7 +269,7 @@
       />
       <div class="identityCopy">
         <p class="eyebrow">{$_("ui_extensionSettings")}</p>
-        <h2>{extension.name}</h2>
+        <h2 id="extension-settings-title">{extension.name}</h2>
         <div class="extensionMeta">
           <span>{extension.lang.toUpperCase()}</span>
           <span>v{extension.versionName}</span>
@@ -290,7 +331,7 @@
   </section>
 
   {#if compatibilityReport}
-    <details class="compatibilitySection">
+    <details class="compatibilitySection" open>
       <summary>
         <span>{$_("extensionSettings_compatibility")}</span>
         <strong
@@ -618,7 +659,7 @@
   </div>
   {/if}
   </div>
-</aside>
+</div>
 </div>
 
 <style>
@@ -809,7 +850,7 @@
   .compatibilitySection {
     border: 0;
     border-top: 1px solid var(--component-sources-panel-border);
-    border-radius: 0;
+    border-radius: var(--ep-radius-sm);
     background: transparent;
     padding: 12px 0;
   }
@@ -1347,5 +1388,80 @@
   @keyframes sheetIn {
     from { opacity: 0; transform: translateY(18px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+
+  .settingsLayer { padding: 16px; }
+  .settingsBackdrop { background: var(--ep-scrim); }
+  .settingsPanel {
+    width: min(520px, 100%);
+    height: auto;
+    max-height: 92vh;
+    border: 0;
+    border-radius: var(--ep-radius-sheet);
+    background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+  }
+  .settingsPanelSingle { width: min(520px, 100%); height: auto; max-height: 92vh; }
+  .settingsHeader { padding: 18px 20px 14px; border-bottom-color: var(--ep-line); background: transparent; }
+  .extensionIcon { width: 40px; height: 40px; border: 0; border-radius: var(--ep-radius-md); background: var(--ep-hover); }
+  .eyebrow,
+  .fieldLabel,
+  .detailTopline small,
+  .sectionTitle small { color: var(--ep-ink-3); font-family: var(--ep-font-ui); font-weight: 500; letter-spacing: 0; }
+  .identityCopy h2 { color: var(--ep-ink-1); font-size: 17px; font-weight: 600; }
+  .extensionMeta { gap: 10px; color: var(--ep-ink-3); }
+  .extensionMeta span { padding: 0; border: 0; border-radius: var(--ep-radius-sm); background: transparent; color: var(--ep-ink-3); font-weight: 400; }
+  .closeBtn { border: 0; border-radius: var(--ep-radius-md); background: transparent; color: var(--ep-ink-2); }
+  .closeBtn:hover { border-color: transparent; background: var(--ep-hover); color: var(--ep-ink-1); }
+  .closeBtn:focus-visible { outline-color: var(--ep-accent); }
+  .settingsBody { display: block; min-height: 0; overflow-y: auto; }
+  .settingsAside,
+  .settingsMain { overflow: visible; padding: 14px 20px; scrollbar-color: var(--ep-ink-3) transparent; }
+  .settingsAside { border: 0; }
+  .settingsMain { border-top: 1px solid var(--ep-line); }
+  .description { margin-bottom: 14px; color: var(--ep-ink-2); font-size: 13px; }
+  .availablePanel,
+  .detailsSection,
+  .compatibilitySection,
+  .settingsSection,
+  .removePanel { border-color: var(--ep-line); border-radius: var(--ep-radius-sm); background: transparent; }
+  .detailsSection { gap: 8px; }
+  .detailTopline,
+  .sectionTitle { color: var(--ep-ink-1); }
+  .detailsGrid { gap: 0 16px; }
+  .detailItem,
+  .detailItemWide { padding: 8px 0; border-bottom: 1px solid var(--ep-line); background: transparent; }
+  .detailItem strong { color: var(--ep-ink-1); font-weight: 500; }
+  .detailWarning { color: var(--ep-warn); }
+  .compatibilitySection { padding: 12px 0; }
+  .compatibilitySection summary { color: var(--ep-ink-1); font-weight: 600; }
+  .compatibilityMeta { gap: 10px; }
+  .compatibilityMeta span { padding: 0; border: 0; border-radius: var(--ep-radius-sm); background: transparent; color: var(--ep-ink-3); }
+  .compatibilityStages { gap: 0; }
+  .compatibilityStages div { min-height: 30px; border-bottom: 1px solid var(--ep-line); }
+  .compatibilityStages span { color: var(--ep-ink-2); }
+  .compatibilityStages strong { color: var(--ep-ok); }
+  .compatibilityProbeButton,
+  .primaryCta { border-radius: var(--ep-radius-md); background: var(--ep-accent); color: var(--ep-on-accent); font-family: var(--ep-font-ui); }
+  .compatibilityProbeButton:hover:not(:disabled),
+  .primaryCta:hover:not(:disabled) { background: var(--ep-accent-deep); color: var(--ep-on-accent); }
+  .dangerCta { border-radius: var(--ep-radius-md); color: var(--ep-danger); font-family: var(--ep-font-ui); }
+  .settingsSection { padding: 0; border: 0; }
+  .sectionTitle { justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .sectionTitle span { font-size: 14px; font-weight: 600; }
+  .preferenceRow { border-color: var(--ep-line); background: transparent; }
+  .preferenceRow > span { color: var(--ep-ink-1); }
+  .preferenceRow small { color: var(--ep-ink-3); }
+  .preferenceRow input,
+  .preferenceRow select { border-color: var(--ep-line); border-radius: var(--ep-radius-md); background: var(--ep-hover); color: var(--ep-ink-1); }
+  @media (max-width: 560px) {
+    .settingsLayer { place-items: end stretch; padding: 0; }
+    .settingsPanel,
+    .settingsPanelSingle { width: 100%; max-height: 92vh; border-radius: var(--ep-radius-sheet); }
+    .settingsHeader { padding: 14px 16px; }
+    .settingsAside,
+    .settingsMain { padding: 12px 16px; }
   }
 </style>

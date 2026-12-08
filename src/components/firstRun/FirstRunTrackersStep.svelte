@@ -6,6 +6,7 @@
   import FirstRunTitle from "./FirstRunTitle.svelte";
 
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
+  import { setupCovers } from "./setupCovers";
   import { _ } from "../../lib/i18n/runtime";
   import { operationError } from "../../lib/i18n/operationPresentation";
   import type { FirstRunTrackerProvider, FirstRunTrackerWorkflow } from "../../lib/tracking/firstRunTrackerWorkflow";
@@ -205,13 +206,53 @@
     try { await openUrl(url); }
     catch { error = { cause: null, fallback: "firstRun.trackers.browserError" }; }
   }
+
+  const CONSTELLATION_NODES = [
+    { id: "al", match: "anilist", label: "AniList", short: "AL", x: 18, y: 22, qx: 26, qy: 44 },
+    { id: "mal", match: "myanimelist", label: "MyAnimeList", short: "MAL", x: 84, y: 20, qx: 75, qy: 27 },
+    { id: "kt", match: "kitsu", label: "Kitsu", short: "KT", x: 90, y: 70, qx: 62, qy: 68 },
+    { id: "mu", match: "mangaupdates", label: "MangaUpdates", short: "MU", x: 50, y: 92, qx: 58, qy: 63 },
+    { id: "hc", match: "hardcover", label: "Hardcover", short: "HC", x: 10, y: 72, qx: 22, qy: 69 },
+  ] as const;
+
+  let brokenTrackerIcons = $state<string[]>([]);
+
+  function trackerConnected(nameFragment: string) {
+    return providers.some((p) => p.connected && p.name.toLowerCase().includes(nameFragment));
+  }
+
+  function trackerBadge(provider: FirstRunTrackerProvider): { short: string; tone: string } {
+    const n = provider.name.toLowerCase();
+    if (n.includes("anilist")) return { short: "AL", tone: "al" };
+    if (n.includes("myanimelist")) return { short: "MAL", tone: "mal" };
+    if (n.includes("kitsu")) return { short: "KT", tone: "kt" };
+    if (n.includes("mangaupdates")) return { short: "MU", tone: "mu" };
+    if (n.includes("hardcover")) return { short: "HC", tone: "hc" };
+    if (n.includes("shikimori")) return { short: "SH", tone: "al" };
+    if (n.includes("bangumi")) return { short: "BG", tone: "kt" };
+    if (n.includes("komga") || n.includes("suwayomi")) return { short: provider.name.slice(0, 2).toUpperCase(), tone: "hc" };
+    return { short: provider.name.slice(0, 2).toUpperCase(), tone: "mal" };
+  }
+
+  function hasRealTrackerIcon(provider: FirstRunTrackerProvider): boolean {
+    if (!provider.iconUrl || brokenTrackerIcons.includes(provider.id)) return false;
+    const resolved = resolveServiceIconUrl(provider.iconUrl, { kind: "tracker" });
+    return Boolean(resolved && !resolved.startsWith("data:image/svg+xml"));
+  }
 </script>
 
 {#snippet trackerRow(provider: FirstRunTrackerProvider)}
+  {@const badge = trackerBadge(provider)}
   <div class="fr-row tracker-row" class:is-connected={provider.connected} data-tracker={provider.id}>
     <span class="flip" class:is-on={provider.connected} aria-hidden="true">
       <span class="flip-inner">
-        <span class="flip-front"><img src={resolveServiceIconUrl(provider.iconUrl, { kind: "tracker" })} alt="" onerror={(event) => applyServiceIconFallback(event, "tracker")} /></span>
+        <span class="flip-front" data-tone={badge.tone}>
+          {#if hasRealTrackerIcon(provider)}
+            <img src={resolveServiceIconUrl(provider.iconUrl, { kind: "tracker" })} alt="" onerror={() => { brokenTrackerIcons = [...brokenTrackerIcons, provider.id]; }} />
+          {:else}
+            <span class="tracker-initials">{badge.short}</span>
+          {/if}
+        </span>
         <span class="flip-back"><Check size={16} weight="bold" /></span>
       </span>
     </span>
@@ -225,33 +266,80 @@
 {/snippet}
 
 <div class="tracker-layout">
-<FirstRunTitle text={$_("firstRun.trackers.title")} />
-<p class="fr-lede" data-enter>{$_("firstRun.trackers.lede")}</p>
+<div class="tracker-split">
+  <div class="tracker-col-main">
+    <FirstRunTitle text={$_("firstRun.trackers.title")} effect="drop" />
+    <p class="fr-lede" data-enter>{$_("firstRun.trackers.lede")}</p>
 
-{#if error && !active}
-  <div class="fr-error" role="alert" data-enter><WarningCircle size={18} /><span>{operationError(error.cause, error.fallback, $_)}</span><button class="fr-link" type="button" disabled={busy || opening || loading} onclick={refresh}>{$_("firstRun.trackers.retry")}</button></div>
-{/if}
-
-{#if loading}
-  <div class="tracker-grid" aria-live="polite"><div class="fr-skeleton"></div><div class="fr-skeleton"></div><div class="fr-skeleton"></div></div>
-{:else if providers.length === 0}
-  <div class="fr-empty">{$_("firstRun.trackers.empty")}</div>
-{:else}
-  <div aria-live="polite">
-    {#if providers.some((provider) => provider.kind !== "hardcover")}
-      <div class="fr-section-label" data-enter>{$_("firstRun.trackers.mangaGroup")}</div>
-      <div class="tracker-grid">
-        {#each providers.filter((provider) => provider.kind !== "hardcover") as provider (provider.id)}<div data-enter>{@render trackerRow(provider)}</div>{/each}
-      </div>
+    {#if error && !active}
+      <div class="fr-error" role="alert" data-enter><WarningCircle size={18} /><span>{operationError(error.cause, error.fallback, $_)}</span><button class="fr-link" type="button" disabled={busy || opening || loading} onclick={refresh}>{$_("firstRun.trackers.retry")}</button></div>
     {/if}
-    {#if providers.some((provider) => provider.kind === "hardcover")}
-      <div class="fr-section-label books-label" data-enter>{$_("firstRun.trackers.booksGroup")}</div>
-      <div class="tracker-grid">
-        {#each providers.filter((provider) => provider.kind === "hardcover") as provider (provider.id)}<div data-enter>{@render trackerRow(provider)}</div>{/each}
+
+    {#if loading}
+      <div class="tracker-grid" aria-live="polite"><div class="fr-skeleton"></div><div class="fr-skeleton"></div><div class="fr-skeleton"></div></div>
+    {:else if providers.length === 0}
+      <div class="fr-empty">{$_("firstRun.trackers.empty")}</div>
+    {:else}
+      <div aria-live="polite">
+        {#if providers.some((provider) => provider.kind !== "hardcover")}
+          <div class="fr-section-label" data-enter>{$_("firstRun.trackers.mangaGroup")}</div>
+          <div class="tracker-grid">
+            {#each providers.filter((provider) => provider.kind !== "hardcover") as provider (provider.id)}<div data-enter>{@render trackerRow(provider)}</div>{/each}
+          </div>
+        {/if}
+        {#if providers.some((provider) => provider.kind === "hardcover")}
+          <div class="fr-section-label books-label" data-enter>{$_("firstRun.trackers.booksGroup")}</div>
+          <div class="tracker-grid">
+            {#each providers.filter((provider) => provider.kind === "hardcover") as provider (provider.id)}<div data-enter>{@render trackerRow(provider)}</div>{/each}
+          </div>
+        {/if}
       </div>
     {/if}
   </div>
-{/if}
+
+  <div class="tracker-constellation" aria-hidden="true" data-enter>
+    <svg class="constellation-lines" viewBox="0 0 100 100">
+      {#each CONSTELLATION_NODES as node, idx (node.id)}
+        {@const on = trackerConnected(node.match)}
+        <path
+          id={`fr-tr-l${idx}`}
+          class="constellation-path"
+          class:is-on={on}
+          d={`M50 50 Q${node.qx} ${node.qy} ${node.x} ${node.y}`}
+        />
+      {/each}
+      {#each CONSTELLATION_NODES as node, idx (node.id)}
+        {#if trackerConnected(node.match) || (idx === 0 && !providers.some((p) => p.connected))}
+          <circle class="constellation-dot" r="0.95">
+            <animateMotion dur="2.2s" repeatCount="indefinite">
+              <mpath href={`#fr-tr-l${idx}`} />
+            </animateMotion>
+          </circle>
+        {/if}
+      {/each}
+    </svg>
+    {#each CONSTELLATION_NODES as node, idx (node.id)}
+      <div
+        class="constellation-node"
+        class:is-on={trackerConnected(node.match)}
+        style:left={`${node.x}%`}
+        style:top={`${node.y}%`}
+        style:--d={idx}
+      >
+        <b data-tone={node.id}>{node.short}</b>
+        <span>{node.label}</span>
+      </div>
+    {/each}
+    <div class="constellation-cover">
+      <img src={setupCovers.lantern.src} alt="" />
+      <span class="hub-tick">
+        <span class="hub-pulse"></span>
+        Chapter
+        <b class="hub-roll"><i>88<br />89</i></b>
+      </span>
+    </div>
+  </div>
+</div>
 
 <div class="fr-footer">
   <button class="fr-btn" type="button" disabled={busy || opening} onclick={() => navigate(onBack)}><ArrowLeft class="fr-arrow-back" size={16} /> {$_("firstRun.trackers.back")}</button>
@@ -304,37 +392,171 @@
 
 <style>
   .tracker-layout { min-height: 0; display: flex; flex: 1; flex-direction: column; }
-  .tracker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 16px; }
+  .tracker-split {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(300px, 1fr) minmax(280px, 0.95fr);
+    align-items: center;
+    gap: clamp(28px, 4vw, 60px);
+    padding: 8px 0;
+  }
+  .tracker-col-main { min-width: 0; }
+  .tracker-grid { display: grid; grid-template-columns: 1fr; gap: 2px; }
+  .tracker-constellation {
+    position: relative;
+    width: min(490px, 100%, calc(100cqh - 190px));
+    aspect-ratio: 1;
+    margin: auto;
+    display: grid;
+    place-items: center;
+  }
+  .constellation-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .constellation-path {
+    fill: none;
+    stroke: color-mix(in oklch, var(--ep-ink-1) 14%, transparent);
+    stroke-width: 0.35;
+    stroke-dasharray: 1 1.6;
+    animation: tr-dash 3s linear infinite;
+  }
+  .constellation-path.is-on {
+    stroke: var(--ep-accent);
+    stroke-width: 0.52;
+    stroke-dasharray: none;
+    filter: drop-shadow(0 0 1.5px var(--ep-accent));
+    opacity: 0.85;
+  }
+  .constellation-dot {
+    fill: var(--ep-ink-1);
+    filter: drop-shadow(0 0 2px var(--ep-accent));
+  }
+  .constellation-cover {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 24%;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .constellation-cover img {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border-radius: var(--ep-radius-md);
+    box-shadow: var(--ep-shadow-cover), 0 0 60px -10px color-mix(in oklch, var(--ep-accent) 48%, transparent);
+  }
+  .hub-tick {
+    margin-top: 14px;
+    color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .hub-pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--ep-ok);
+    box-shadow: 0 0 10px var(--ep-ok);
+    animation: tr-pulse 2s ease-in-out infinite;
+  }
+  .hub-roll {
+    display: inline-block;
+    overflow: hidden;
+    height: 13px;
+    vertical-align: top;
+  }
+  .hub-roll i {
+    display: block;
+    font-style: normal;
+    line-height: 13px;
+    animation: tr-roll 4s steps(1) infinite;
+  }
+  .constellation-node {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    animation: tr-node-in 0.9s calc(0.45s + var(--d) * 0.12s) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .constellation-node b {
+    width: 52px;
+    height: 52px;
+    border-radius: var(--ep-radius-sheet);
+    display: grid;
+    place-items: center;
+    color: var(--ep-on-accent);
+    font-size: 14px;
+    font-weight: 700;
+    box-shadow: var(--ep-shadow-cover);
+    transition: filter 260ms var(--ep-ease-out), box-shadow 260ms var(--ep-ease-out);
+  }
+  .constellation-node:not(.is-on) b {
+    filter: saturate(0.42) brightness(0.68);
+  }
+  .constellation-node.is-on b {
+    filter: none;
+    box-shadow: 0 0 0 2px color-mix(in oklch, var(--ep-accent) 45%, transparent), var(--ep-shadow-cover);
+  }
+  .constellation-node span {
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .constellation-node.is-on span { color: var(--ep-ink-1); }
+  .constellation-node b[data-tone="al"], .flip-front[data-tone="al"] { background: linear-gradient(140deg, var(--ep-tracker-al), color-mix(in oklch, var(--ep-tracker-al) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="mal"], .flip-front[data-tone="mal"] { background: linear-gradient(140deg, var(--ep-tracker-mal), color-mix(in oklch, var(--ep-tracker-mal) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="kt"], .flip-front[data-tone="kt"] { background: linear-gradient(140deg, var(--ep-tracker-kitsu), color-mix(in oklch, var(--ep-tracker-kitsu) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="mu"], .flip-front[data-tone="mu"] { background: linear-gradient(140deg, var(--ep-tracker-ol), color-mix(in oklch, var(--ep-tracker-ol) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="hc"], .flip-front[data-tone="hc"] { background: linear-gradient(140deg, var(--ep-accent), color-mix(in oklch, var(--ep-accent) 62%, var(--ep-bg-base))); }
+  .tracker-initials { color: var(--ep-on-accent); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
+  @keyframes tr-dash { to { stroke-dashoffset: -10.4; } }
+  @keyframes tr-node-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } }
+  @keyframes tr-pulse { 50% { opacity: 0.45; transform: scale(0.85); } }
+  @keyframes tr-roll { 0%, 45% { transform: none; } 50%, 100% { transform: translateY(-13px); } }
   .books-label { margin-top: 16px; }
-  .fr-row-copy small.is-connected { color: var(--color-success); }
+  @media (width < 1180px) {
+    .tracker-split { grid-template-columns: 1fr; }
+    .tracker-constellation { display: none; }
+  }
+  .fr-row-copy small.is-connected { color: var(--ep-ok); }
   .flip { width: 34px; height: 34px; flex: none; perspective: 300px; }
-  .flip-inner { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .9s var(--fr-bounce); }
+  .flip-inner { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .9s var(--ep-ease-out); }
   .flip.is-on .flip-inner { transform: rotateY(180deg); }
   .flip-front, .flip-back { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: 10px; backface-visibility: hidden; }
-  .flip-front { background: var(--bg-base); }
+  .flip-front { background: var(--ep-bg-base); }
   .flip-front img { width: 100%; height: 100%; object-fit: contain; }
-  .flip-back { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 18%, var(--bg-base)); transform: rotateY(180deg); }
+  .flip-back { color: var(--ep-ok); background: color-mix(in srgb, var(--ep-ok) 18%, var(--ep-bg-base)); transform: rotateY(180deg); }
   .auth-sheet { display: grid; gap: 12px; }
   .auth-sheet header { display: flex; align-items: center; gap: 12px; }
-  .auth-sheet header strong { flex: 1; color: var(--text-primary); font-size: 16px; font-weight: 750; }
-  .auth-sheet p { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
+  .auth-sheet header strong { flex: 1; color: var(--ep-ink-1); font-size: 16px; font-weight: 750; }
+  .auth-sheet p { margin: 0; color: var(--ep-ink-3); font-size: 12.5px; line-height: 1.55; }
   .auth-sheet .fr-error { margin: 0; }
-  .auth-wait { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; color: var(--text-secondary); background: var(--fr-surface); font-size: 12.5px; line-height: 1.5; }
-  .browser-art { position: relative; width: 56px; height: 42px; flex: none; overflow: hidden; border-radius: 8px; background: var(--fr-surface-strong); }
-  .browser-art::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px; background: var(--fr-line); }
-  .browser-art i { position: absolute; left: 8px; right: 8px; height: 4px; border-radius: 2px; background: var(--fr-line); }
+  .auth-wait { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; color: var(--ep-ink-2); background: var(--ep-hover); font-size: 12.5px; line-height: 1.5; }
+  .browser-art { position: relative; width: 56px; height: 42px; flex: none; overflow: hidden; border-radius: 8px; background: var(--ep-pressed); }
+  .browser-art::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px; background: var(--ep-line); }
+  .browser-art i { position: absolute; left: 8px; right: 8px; height: 4px; border-radius: 2px; background: var(--ep-line); }
   .browser-art i:nth-child(1) { top: 16px; }
   .browser-art i:nth-child(2) { top: 24px; right: 20px; }
-  .scan { position: absolute; left: 0; right: 0; height: 14px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 35%, transparent), transparent); animation: trackers-scan 1.6s ease-in-out infinite; }
-  .redirect summary { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 4px; color: var(--accent-fg); font-size: 12px; font-weight: 650; list-style: none; cursor: pointer; }
+  .scan { position: absolute; left: 0; right: 0; height: 14px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ep-accent) 35%, transparent), transparent); animation: trackers-scan 1.6s ease-in-out infinite; }
+  .redirect summary { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 4px; color: var(--ep-accent); font-size: 12px; font-weight: 650; list-style: none; cursor: pointer; }
   .redirect summary::-webkit-details-marker { display: none; }
-  .redirect summary :global(svg) { transition: transform .4s var(--fr-spring); }
+  .redirect summary :global(svg) { transition: transform .4s var(--ep-ease-out); }
   .redirect[open] summary :global(svg) { transform: rotate(90deg); }
   .auth-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   @keyframes trackers-scan { from { top: -14px; } to { top: 42px; } }
-  @media (max-width: 900px) { .tracker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 560px) {
-    .tracker-grid { grid-template-columns: 1fr; }
     .fr-footer { flex-wrap: wrap; }
   }
 </style>

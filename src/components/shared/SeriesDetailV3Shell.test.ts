@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -16,13 +16,79 @@ import SeriesDetailV3Shell from "./SeriesDetailV3Shell.svelte";
 describe("SeriesDetailV3Shell", () => {
   afterEach(() => cleanup());
 
-  test("keeps the window controls in the detail topbar", () => {
+  test("does not add a second title bar inside the full-screen detail surface", () => {
     render(SeriesDetailV3Shell, {
       props: { mediaKind: "manga", title: "Dangerous Dungeon Escape", coverUrl: null, fallbackLabel: "Manga" },
     });
 
-    const controls = document.querySelector(".n-topbar .window-controls-inline");
-    expect(controls?.querySelectorAll("button")).toHaveLength(3);
+    expect(document.querySelector(".series-v3-root .n-topbar")).toBeNull();
+  });
+
+  test("shows synopsis in an About region without adding summary metrics there", () => {
+    render(SeriesDetailV3Shell, {
+      props: {
+        mediaKind: "manga",
+        title: "Dangerous Dungeon Escape",
+        coverUrl: null,
+        fallbackLabel: "Manga",
+        description: "A keeper follows a light into a city the map forgot.",
+        metrics: [{ label: "Chapters", value: "42" }],
+      },
+    });
+
+    const about = screen.getByRole("region", { name: "About" });
+    expect(within(about).getByText("A keeper follows a light into a city the map forgot.")).toBeTruthy();
+    expect(within(about).queryByText("42")).toBeNull();
+    expect(screen.queryByRole("button", { name: /series details/i })).toBeNull();
+  });
+
+  test("keeps series synopsis with the work and places progress with the chapter list", () => {
+    const { container } = render(SeriesDetailV3Shell, {
+      props: {
+        mediaKind: "manga",
+        title: "Dangerous Dungeon Escape",
+        coverUrl: null,
+        fallbackLabel: "Manga",
+        description: "A keeper follows a light into a city the map forgot.",
+        metrics: [
+          { label: "Chapters", value: "140" },
+          { label: "Unread", value: "53" },
+          { label: "Downloaded", value: "12" },
+        ],
+        progressLabel: "47 read of 140 chapters",
+        progressPercent: 34,
+      },
+    });
+
+    const work = container.querySelector(".focus-work");
+    const about = container.querySelector(".focus-about");
+    const chapterSummary = container.querySelector(".focus-chapter-summary");
+    const progress = container.querySelector(".focus-progress");
+
+    expect(about?.closest(".focus-work")).toBe(work);
+    expect(chapterSummary?.textContent).toContain("140");
+    expect(chapterSummary?.textContent).toContain("53");
+    expect(chapterSummary?.textContent).toContain("12");
+    expect(progress?.closest(".focus-chapters")).toBeTruthy();
+  });
+
+  test("offers an expandable synopsis when the description is long", async () => {
+    const description = "A keeper follows a light into a city the map forgot. ".repeat(8);
+    render(SeriesDetailV3Shell, {
+      props: {
+        mediaKind: "manga",
+        title: "Dangerous Dungeon Escape",
+        coverUrl: null,
+        fallbackLabel: "Manga",
+        description,
+      },
+    });
+
+    const more = screen.getByRole("button", { name: "Show more" });
+    await fireEvent.click(more);
+
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy();
   });
 
   test("retries a failed cover when Suwayomi reports ready", async () => {

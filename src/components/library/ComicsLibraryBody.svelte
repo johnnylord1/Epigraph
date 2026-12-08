@@ -41,6 +41,7 @@
   } from "../../store/state.svelte";
   import ContextMenu from "../shared/ContextMenu.svelte";
   import LibraryShareModal from "./LibraryShareModal.svelte";
+  import LibraryConfirmRemovalModal from "./LibraryConfirmRemovalModal.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import VirtualLibraryCardGrid from "./VirtualLibraryCardGrid.svelte";
   import { estimateLibraryVirtualRowSize } from "../../lib/library/virtualGrid";
@@ -63,6 +64,7 @@
     showProgress?: boolean;
     showOutline?: boolean;
     onRemoveFromLibrary?: (manga: Manga) => Promise<void> | void;
+    onResume?: (manga: Manga) => void;
     onAddToLibrary?: (manga: Manga) => Promise<void> | void;
     onDeleteAllDownloads?: (manga: Manga) => Promise<void> | void;
     onToggleCategory?: (manga: Manga, category: Category) => Promise<void> | void;
@@ -94,6 +96,7 @@
     showProgress = true,
     showOutline = true,
     onRemoveFromLibrary = async () => {},
+    onResume = () => {},
     onAddToLibrary = async () => {},
     onDeleteAllDownloads = async () => {},
     onToggleCategory = async () => {},
@@ -119,6 +122,7 @@
   let bulkMoveOpen = $state(false);
   /** The works the Share dialog shows, in library order; null while it is closed. */
   let shareMangas = $state<Manga[] | null>(null);
+  let pendingRemovalManga = $state<Manga | null>(null);
   let failedCoverKeys = $state(new Set<string>());
   let coverRetryCounts = $state(new Map<string, number>());
   let coverWakeAttemptedKeys = $state(new Set<string>());
@@ -294,6 +298,11 @@
     }
 
     openMangaDetail(manga);
+  }
+
+  function resumeComicCard(cardId: string) {
+    const manga = mangaByCardId.get(cardId);
+    if (manga) onResume(manga);
   }
 
   async function bulkMoveToCategory(category: Category) {
@@ -677,7 +686,10 @@
       {
         label: manga.inLibrary ? translate("ui_removeFromLibrary") : translate("ui_addToLibrary"),
         icon: Books,
-        onClick: () => (manga.inLibrary ? onRemoveFromLibrary(manga) : onAddToLibrary(manga)),
+        onClick: () => {
+          if (manga.inLibrary) pendingRemovalManga = manga;
+          else void onAddToLibrary(manga);
+        },
       },
       {
         label: translate("ui_deleteAllDownloads"),
@@ -1148,6 +1160,7 @@
       {showOutline}
       showSelectableState={selectMode}
       onOpen={onOpenCard}
+      onResume={resumeComicCard}
       onContextMenu={openCtx}
       onPointerDown={onCardPointerDown}
       onPointerUp={() => clearLongPress()}
@@ -1171,12 +1184,24 @@
 {#if shareMangas}
   <LibraryShareModal mangas={shareMangas} coverScope={coverCacheScope()} onClose={() => shareMangas = null} />
 {/if}
+{#if pendingRemovalManga}
+  <LibraryConfirmRemovalModal
+    title={pendingRemovalManga.title}
+    onConfirm={() => {
+      const manga = pendingRemovalManga;
+      pendingRemovalManga = null;
+      if (manga) void onRemoveFromLibrary(manga);
+    }}
+    onClose={() => pendingRemovalManga = null}
+  />
+{/if}
 
 <style>
   .content {
     position: relative;
     flex: 1;
     overflow-y: auto;
+    scrollbar-width: none;
     padding:
       var(--library-content-padding-top, var(--sp-5))
       var(--library-shell-padding-x, var(--sp-6))
@@ -1184,6 +1209,7 @@
     min-height: 0;
     -webkit-overflow-scrolling: touch;
   }
+  .content::-webkit-scrollbar { display: none; }
 
   .grid-skeleton {
     display: grid;

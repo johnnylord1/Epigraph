@@ -12,7 +12,6 @@
     MagnifyingGlass,
     Plugs,
     TrayArrowDown,
-    X,
   } from "phosphor-svelte";
   import { onMount } from "svelte";
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
@@ -45,7 +44,6 @@
 
   let overlayEl = $state<HTMLDivElement | null>(null);
   let modalEl = $state<HTMLDivElement | null>(null);
-  let closeButtonEl = $state<HTMLButtonElement | null>(null);
   let folderPickerButton = $state<HTMLButtonElement | null>(null);
 
   let loading = $state(true);
@@ -177,7 +175,7 @@
     })();
 
     const releaseFocus = overlayEl && modalEl
-      ? createDialogFocusBoundary({ dialog: modalEl, isolationRoot: overlayEl, initialFocus: closeButtonEl })
+      ? createDialogFocusBoundary({ dialog: modalEl, isolationRoot: overlayEl, initialFocus: modalEl })
       : undefined;
 
     return () => {
@@ -353,16 +351,6 @@
           </p>
         {/if}
       </div>
-      <button
-        bind:this={closeButtonEl}
-        class="mg-close"
-        type="button"
-        onclick={onClose}
-        disabled={importing}
-        aria-label={$_("common.close")}
-      >
-        <X size={16} weight="bold" />
-      </button>
     </header>
 
     <div class="mg-body">
@@ -510,7 +498,7 @@
                 {#if !work.alreadyInLibrary && !owned}
                   <span class="mg-side">
                     <span class="mg-cover" aria-hidden="true"></span>
-                    <span class="mg-pill import-pill-muted">{$_("library.import.notInLibrary")}</span>
+                    <span class="import-status import-status--muted">{$_("library.import.notInLibrary")}</span>
                   </span>
                 {:else}
                   <span class="mg-side">
@@ -518,7 +506,7 @@
                     <span class="mg-row-copy">
                       <strong title={owned?.title ?? work.title}>{owned?.title ?? work.title}</strong>
                       <small>{owned?.sourceName ?? work.sourceName}</small>
-                      <span class="mg-pill" class:import-pill-muted={!owned} class:mg-pill--warn={Boolean(owned)}>
+                      <span class="import-status" class:import-status--muted={!owned} class:import-status--warn={Boolean(owned)}>
                         {$_("library.import.alreadyInLibrary")}
                       </span>
                     </span>
@@ -535,20 +523,20 @@
                     <strong class:is-quiet={muted || skipped} title={targetTitle}>{targetTitle}</strong>
                     {#if !work.isLocal}<small>{alternative?.sourceName ?? work.sourceName}</small>{/if}
                     {#if work.alreadyInLibrary}
-                      <span class="mg-pill import-pill-muted">{$_("library.import.alreadyInLibrary")}</span>
+                      <span class="import-status import-status--muted">{$_("library.import.alreadyInLibrary")}</span>
                     {:else if work.isLocal}
-                      <span class="mg-pill import-pill-muted">{$_("library.import.localUnavailable")}</span>
+                      <span class="import-status import-status--muted">{$_("library.import.localUnavailable")}</span>
                     {:else if work.searching}
-                      <span class="mg-pill">
+                      <span class="import-status">
                         <CircleNotch size={12} weight="bold" class="anim-spin" />
                         {$_("library.import.searchingOne")}
                       </span>
                     {:else if ready && work.selected}
-                      <span class="mg-pill mg-pill--good">{$_("library.import.ready")}</span>
+                      <span class="import-status import-status--good">{$_("library.import.ready")}</span>
                     {:else if ready}
-                      <span class="mg-pill import-pill-muted">{$_("library.import.skipWork")}</span>
+                      <span class="import-status import-status--muted">{$_("library.import.skipWork")}</span>
                     {:else}
-                      <span class="mg-pill mg-pill--warn">
+                      <span class="import-status import-status--warn">
                         {work.searchDone ? $_("library.import.notFoundInstalled") : $_("library.import.missingExtension")}
                       </span>
                     {/if}
@@ -708,6 +696,30 @@
 </div>
 
 <style>
+  :global(.mg-overlay[data-library-import]) {
+    z-index: var(--component-library-modal-z-index, 1000);
+    background: transparent;
+    backdrop-filter: none;
+  }
+
+  :global(.mg-overlay[data-library-import] .mg-backdrop) { background: var(--ep-scrim); }
+  :global(.mg-overlay[data-library-import] .mg-modal) {
+    border-color: var(--ep-line);
+    border-radius: var(--ep-radius-layer);
+    background: var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+  }
+  :global(.mg-overlay[data-library-import] .mg-title) {
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-display);
+    font-size: 19px;
+    font-weight: 500;
+  }
+  :global(.mg-overlay[data-library-import] .mg-subtitle),
+  :global(.mg-overlay[data-library-import] .mg-note) { color: var(--ep-ink-3); }
+
   .import-modal .mg-header {
     padding: 14px 16px 10px;
   }
@@ -748,8 +760,14 @@
     white-space: normal;
   }
 
-  .import-work .mg-pill {
+  .import-work .import-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     min-height: 0;
+    color: var(--ep-ink-2);
+    font-size: 11px;
+    line-height: 15px;
     white-space: normal;
   }
 
@@ -811,10 +829,13 @@
     color: var(--component-migration-bad-fg);
   }
 
-  .import-pill-muted {
-    color: var(--component-migration-muted-fg);
+  .import-status--muted {
+    color: var(--ep-ink-3) !important;
     font-weight: 550;
   }
+
+  .import-status--warn { color: var(--ep-warn) !important; }
+  .import-status--good { color: var(--ep-ok) !important; }
 
   .import-folder-trigger {
     width: 160px;

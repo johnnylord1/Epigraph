@@ -9,6 +9,7 @@ const ROOT = process.cwd();
 const tokensCss = readFileSync(resolve(ROOT, "src/styles/tokens.css"), "utf8");
 const nocturneCss = readFileSync(resolve(ROOT, "src/styles/nocturne-theme.css"), "utf8");
 const nocturnePortCss = readFileSync(resolve(ROOT, "src/styles/nocturne-port.css"), "utf8");
+const builtinThemesCss = readFileSync(resolve(ROOT, "src/styles/builtin-themes.generated.css"), "utf8");
 const cssNamedColors = `
   aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
   blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk
@@ -164,6 +165,17 @@ function contrast(source: string, foregroundToken: string, backgroundToken: stri
 }
 
 describe("final derived theme gate", () => {
+  test("keeps canvas lighting as one subdued top-right wash", () => {
+    const canvasGlowValues = [...builtinThemesCss.matchAll(/--ep-canvas-glow:\s*([^;]+);/g)].map((match) => match[1]);
+
+    expect(tokensCss).toContain("radial-gradient(120% 70% at 75% 0%");
+    expect(tokensCss).toContain("--ep-glow-opacity: 0.30;");
+    expect(builtinThemesCss).not.toContain("radial-gradient(60% 50% at -6% 104%");
+    expect(canvasGlowValues.length).toBeGreaterThan(0);
+    expect(canvasGlowValues.every((value) => value.includes("radial-gradient(120% 70% at 75% 0%"))).toBe(true);
+    expect(canvasGlowValues.every((value) => !value.includes(", radial-gradient("))).toBe(true);
+  });
+
   test("limits exact semantic sources to the builtin Nocturne document", () => {
     const selector = '[data-theme="nocturne"]:not([data-custom-theme]) {';
     const selectorStart = nocturneCss.indexOf(selector);
@@ -318,8 +330,8 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 1428,
-      editable: 1286,
+      componentColors: 1427,
+      editable: 1285,
       absolute: 232,
       absoluteOnly: 0,
       mixedEditableAbsolute: 232,
@@ -340,7 +352,7 @@ describe("final derived theme gate", () => {
       "--component-settings-card-bg",
       "--component-detail-layer-bg",
       "--component-activity-center-bg",
-      "--component-downloads-summary-bg",
+      "--ep-bg-canvas",
       "--component-library-card-list-bg",
       "--component-browse-searchbar-background",
       "--component-sources-root-bg",

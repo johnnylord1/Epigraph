@@ -57,7 +57,7 @@ it("uses the compact discovery surface and lets setup finish with or without a L
     props: { workflow, onLibraryChange, onContinue },
   });
 
-  expect(screen.getByRole("heading", { name: "Add titles to your library" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Add a few to start" })).toBeTruthy();
   expect(container.querySelector(".browse-topbar, .root--embedded, .rail, .n-topbar")).toBeNull();
   expect(await screen.findByText("Popular title")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false);
@@ -88,4 +88,23 @@ it("shows a retryable empty/error state without blocking setup", async () => {
   expect((await screen.findByRole("alert")).textContent).toContain(translate("firstRun.discover.sourcesFailed", { sources: "Broken" }));
   expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false);
+});
+
+it("switches between comic and book recommendations without reloading their sources", async () => {
+  const findManga = vi.fn(async () => [{ id: 1, title: "Comic title", coverUrl: null, inLibrary: false }]);
+  const findNovels = vi.fn(async () => [{ id: "novel", title: "Novel title", coverUrl: null, inLibrary: false }]);
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "comics", name: "Comic source" }],
+    loadNovelSources: async () => [{ id: "novels", name: "Novel source" }],
+    findManga, findNovels, addManga: async () => {}, addNovel: async () => {},
+  });
+  render(FirstRunDiscoverStep, { props: { workflow } });
+
+  expect(await screen.findByText("Comic title")).toBeTruthy();
+  expect(screen.queryByText("Novel title")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Books" }));
+  expect(screen.getByText("Novel title")).toBeTruthy();
+  expect(screen.queryByText("Comic title")).toBeNull();
+  expect(findManga).toHaveBeenCalledOnce();
+  expect(findNovels).toHaveBeenCalledOnce();
 });

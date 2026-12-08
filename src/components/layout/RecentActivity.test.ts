@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import RecentActivity from "./RecentActivity.svelte";
+import ActivityPopover from "./ActivityPopover.svelte";
+import Sidebar from "./Sidebar.svelte";
 import { store } from "../../store/state.svelte";
 import type { BookEntry, BookProgress } from "../../lib/books/types";
 
@@ -127,5 +129,196 @@ describe("RecentActivity books integration", () => {
     expect(store.activeBookId).toBe("book-click");
     expect(store.activeBookReaderId).toBe("book-click");
     expect(store.activityPanelOpen).toBe(false);
+  });
+
+  it("shows only the source beneath an update title", () => {
+    store.libraryUpdateNotifications = [{
+      id: "update-source-only",
+      kind: "comics",
+      mangaId: 101,
+      mangaTitle: "The Lantern Keeper",
+      thumbnailUrl: "",
+      sourceName: "Northstar Press",
+      chapterDelta: 2,
+      previousChapterCount: 90,
+      nextChapterCount: 92,
+      createdAt: Date.now(),
+      chapterTitles: ["Chapter 92 · The Quiet Shore"],
+    } as any];
+
+    render(ActivityPopover);
+
+    expect(screen.getByText("Northstar Press")).toBeTruthy();
+    expect(screen.queryByText("Chapter 92 · The Quiet Shore")).toBeNull();
+  });
+
+  it("uses a distinct empty state for the selected Activity tab", async () => {
+    render(ActivityPopover);
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Updates" }));
+    expect(screen.getByText("No new chapters.")).toBeTruthy();
+    expect(screen.getByText("Library checks run every 12 hours.")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("tab", { name: "History" }));
+    expect(screen.getByText("No reading history yet.")).toBeTruthy();
+  });
+
+  it("offers recovery actions and the approved clear confirmation copy", async () => {
+    store.libraryUpdateIssues = [{
+      id: "issue-cloudflare",
+      runId: "run-cloudflare",
+      profileId: "default",
+      contentKind: "manga",
+      title: "The Lantern Keeper",
+      itemId: "101",
+      sourceId: "northstar",
+      retrySourceId: "northstar",
+      sourceName: "Northstar Press",
+      extensionName: "Northstar Press",
+      message: "The source returned a Cloudflare challenge.",
+      errorType: "source-challenge",
+      recoveryHint: "flaresolverr",
+      actionUrl: "https://northstar.example/work/101",
+      createdAt: Date.now(),
+    } as any];
+    store.systemNotifications = [{
+      id: "system-ready",
+      profileId: "default",
+      kind: "info",
+      title: "Server ready",
+      body: "Sources are ready.",
+      createdAt: Date.now(),
+    } as any];
+
+    render(ActivityPopover);
+
+    expect(screen.getByRole("button", { name: "Start FlareSolverr" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open source" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByRole("button", { name: "Confirm clear" })).toBeTruthy();
+  });
+});
+
+describe("Activity popover motion", () => {
+  it("morphs its height across tabs and removes the motion for reduced-motion users", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const source = await readFile("src/components/layout/ActivityPopover.svelte", "utf8");
+
+    expect(source).toMatch(/transition:\s*height\s+220ms\s+var\(--ep-ease-out\)/);
+    expect(source).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?transition-duration:\s*0ms/);
+  });
+});
+
+describe("Activity source recovery", () => {
+  it("removes the failed source issue and inserts the refreshed work after retry", async () => {
+    const issueId = "issue-retry-source";
+    const sourceIssue = {
+      id: issueId,
+      runId: "run-retry-source",
+      profileId: "default",
+      contentKind: "manga",
+      title: "The Lantern Keeper",
+      itemId: "101",
+      sourceId: "northstar",
+      retrySourceId: "northstar",
+      sourceName: "Northstar Press",
+      extensionName: "Northstar Press",
+      message: "The source could not be reached.",
+      errorType: "source-error",
+      createdAt: Date.now(),
+    };
+    store.libraryUpdateIssues = [sourceIssue as any];
+    const onRetrySource = async (sourceId: string, issueIds: string[], contentKind: "manga" | "novel") => {
+      expect(sourceId).toBe("northstar");
+      expect(issueIds).toEqual([issueId]);
+      expect(contentKind).toBe("manga");
+      store.libraryUpdateNotifications = [{
+        id: "update-after-retry",
+        kind: "comics",
+        mangaId: 101,
+        mangaTitle: "The Lantern Keeper",
+        thumbnailUrl: "",
+        sourceName: "Northstar Press",
+        chapterDelta: 2,
+        previousChapterCount: 90,
+        nextChapterCount: 92,
+        createdAt: Date.now(),
+        chapterTitles: ["Chapter 92"],
+      } as any];
+      return true;
+    };
+
+    render(ActivityPopover, { props: { onRetrySource } });
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Back online")).toBeTruthy();
+    expect(screen.getByText("The Lantern Keeper")).toBeTruthy();
+    expect(store.libraryUpdateIssues).toHaveLength(0);
+  });
+});
+
+describe("Sidebar library navigation", () => {
+  const original = {
+    navPage: store.navPage,
+    libraryFilter: store.libraryFilter,
+    librarySection: store.librarySection,
+    categories: store.categories,
+    libraryUpdateNotifications: store.libraryUpdateNotifications,
+    libraryTabSort: store.settings.libraryTabSort,
+  };
+
+  beforeEach(() => {
+    store.navPage = "library";
+    store.libraryFilter = "library";
+    store.librarySection = "comics";
+    store.settings.libraryTabSort = {
+      ...store.settings.libraryTabSort,
+      library: { mode: "alphabetical", dir: "asc" },
+    };
+    store.categories = [
+      { id: 11, name: "Reading", order: 1, default: false, includeInUpdate: "ALL", includeInDownload: "ALL", mangas: { nodes: [] } },
+      { id: 12, name: "Completed", order: 2, default: false, includeInUpdate: "ALL", includeInDownload: "ALL", mangas: { nodes: [] } },
+      { id: 13, name: "Plan to read", order: 3, default: false, includeInUpdate: "ALL", includeInDownload: "ALL", mangas: { nodes: [] } },
+    ];
+    store.libraryUpdateNotifications = [];
+  });
+
+  afterEach(() => {
+    cleanup();
+    store.navPage = original.navPage;
+    store.libraryFilter = original.libraryFilter;
+    store.librarySection = original.librarySection;
+    store.categories = original.categories;
+    store.libraryUpdateNotifications = original.libraryUpdateNotifications;
+    store.settings.libraryTabSort = original.libraryTabSort;
+  });
+
+  it("shows and selects the number of unread update notifications on Updates", async () => {
+    const profileId = store.runtimeResolvedLocalProfileId;
+    store.libraryUpdateNotifications = [
+      { id: "comic-update-1", kind: "comics", profileId },
+      { id: "comic-update-2", kind: "comics", profileId },
+      { id: "novel-update", kind: "novels", profileId },
+    ] as any;
+
+    render(Sidebar);
+
+    const updates = screen.getByRole("button", { name: "Updates 2" });
+    expect(updates.classList.contains("is-active")).toBe(false);
+    await fireEvent.click(updates);
+    expect(updates.classList.contains("is-active")).toBe(true);
+    expect(store.settings.libraryTabSort?.library?.mode).toBe("latestFetched");
+  });
+
+  it("activates the selected shelf and updates the library filter", async () => {
+    render(Sidebar);
+
+    const reading = screen.getByRole("button", { name: "Reading" });
+    await fireEvent.click(reading);
+
+    expect(store.libraryFilter).toBe("11");
+    expect(reading.classList.contains("is-active")).toBe(true);
+    expect(screen.getByRole("button", { name: "Completed" }).classList.contains("is-active")).toBe(false);
   });
 });

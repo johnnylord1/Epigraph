@@ -3,39 +3,35 @@
   import {
     ArrowLeft,
     ArrowRight,
-    Books,
+    CaretDown,
     Check,
-    CloudArrowDown,
     Compass,
-    Desktop,
-    FileArchive,
     FolderOpen,
-    Laptop,
+    GlobeHemisphereWest,
     Link,
     PaintBrush,
-    Palette,
-    Plus,
-    PuzzlePiece,
     Stack,
   } from "phosphor-svelte";
-  import { resolveAppLocale } from "../../lib/i18n/languages";
-  import { _ } from "../../lib/i18n/runtime";
+  import { APP_LANGUAGE_OPTIONS, appLanguageLabel, resolveAppLocale } from "../../lib/i18n/languages";
+  import { _, applyAppLanguage } from "../../lib/i18n/runtime";
+  import { setupCovers } from "./setupCovers";
   import { BUILTIN_THEMES, BUILTIN_THEME_CONTRACTS } from "../../lib/theme/contract";
   import { builtinThemeLabel } from "../../lib/theme/themeLabels";
+  import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
+  import EpigraphMark from "../ui/EpigraphMark.svelte";
   import { loadNovelLibraryState } from "../../lib/novels/libraryState";
   import { countComicLibrary } from "../../lib/setup/firstRunSyncReadiness";
   import { mirrorFirstRunMarker } from "../../lib/firstRunDurable";
-  import { countUp, depart, revealThemeChange, staggerIn } from "../../lib/motion/firstRunMotion";
+  import { revealThemeChange } from "../../lib/motion/firstRunMotion";
+  import { enterScene, leaveScene } from "./sceneMotion";
   import {
     completeFirstRunState,
-    canAdvanceFirstRun,
     createFirstRunState,
     FIRST_RUN_STORAGE_KEY,
     normalizeFirstRunState,
     updateFirstRunState,
     type FirstRunPath,
     type FirstRunBackupReadiness,
-    type FirstRunReadiness,
     type FirstRunState,
     type FirstRunStep,
   } from "../../lib/firstRun";
@@ -69,19 +65,32 @@
 
   type ContentType = "manga" | "novels";
 
-  const ENTRY_CHOICES: readonly { path: FirstRunPath; step: FirstRunStep; key: string; icon: typeof Desktop }[] = [
-    { path: "sync", step: "sync", key: "sync", icon: Desktop },
-    { path: "backup", step: "backup", key: "backup", icon: CloudArrowDown },
-    { path: "fresh", step: "sources", key: "fresh", icon: Stack },
+  const ENTRY_CHOICES: readonly { path: FirstRunPath; step: FirstRunStep; key: string }[] = [
+    { path: "sync", step: "sync", key: "sync" },
+    { path: "fresh", step: "sources", key: "fresh" },
+    { path: "backup", step: "backup", key: "backup" },
   ];
+  const SYSTEM_DARK_TOKENS = BUILTIN_THEME_CONTRACTS.nocturne.ep;
+  const SYSTEM_LIGHT_TOKENS = BUILTIN_THEME_CONTRACTS.light.ep;
+  const sampleCovers = Object.values(setupCovers);
+  const ENTRY_MINI_COVER_URLS = sampleCovers.map(({ src }) => src);
+  const COMPLETE_FAN_COVERS = [
+    setupCovers.night, setupCovers.coral, setupCovers.moth, setupCovers.lantern,
+    setupCovers.tide, setupCovers.orchard, setupCovers.ember,
+  ];
+  const WELCOME_WALL_COLUMNS = Array.from({ length: 9 }, (_, col) =>
+    Array.from({ length: 6 }, (_, row) => ({
+      ...sampleCovers[(col * 5 + row * 3) % sampleCovers.length],
+      key: `${col}-${row}`,
+      delay: col + row * 2,
+    })),
+  );
+  const APP_VERSION_LABEL = "Version 1.0.2";
 
   const STEP_ORDER: readonly FirstRunStep[] = ["theme", "entry", "sync", "backup", "sources", "trackers", "discover", "complete"];
 
   let stepRoot = $state<HTMLDivElement>();
-  let syncReady = $state(false);
-  let backupReady = $state(false);
-  let mangaSourcesReady = $state(false);
-  let novelSourcesReady = $state(false);
+  let selectedCovers = $state<string[]>([]);
   let novelLibraryCount = $state(0);
   let hasNovelLibraryContent = $derived(novelLibraryCount > 0);
   let novelLibraryCheck = $state<"loading" | "ready" | "error">("loading");
@@ -89,10 +98,18 @@
   /* Read live from the server: a library that arrived through sync is not in the store snapshot yet. */
   let comicLibraryCount = $state<number | null>(null);
   let firstRun = $state(untrack(() => initialState ?? loadFirstRun()));
+  const isFreshFirstRun = untrack(() => {
+    if (initialState || typeof localStorage === "undefined") return false;
+    try { return localStorage.getItem(FIRST_RUN_STORAGE_KEY) === null; } catch { return false; }
+  });
+  let welcomeVisible = $state(untrack(() => firstRun.step === "theme" &&
+    (firstRun.welcomePending ?? (isFreshFirstRun || (!initialState && Boolean(firstRun.cancellable))))));
+  const systemThemeActive = $derived(store.settings.themeFollowsSystem === true);
+  let themeRail = $state<HTMLDivElement>();
+  let selectedEntryPath = $state<FirstRunPath>(untrack(() => firstRun.path ?? "fresh"));
   let contentType = $state<ContentType>(untrack(() => firstRun.sourceContentType ?? "manga"));
   let backupWorkflow = $state<ReturnType<typeof createProductionFirstRunBackupWorkflow> | null>(null);
   let direction = $state(1);
-  let summary = $state({ extensions: 0, trackers: [] as string[] });
   const sourcesWorkflow = createProductionFirstRunSourcesWorkflow();
   const trackersWorkflow = createProductionFirstRunTrackerWorkflow();
   let discoveryScopeKey = $derived(JSON.stringify([store.runtimeResolvedLocalProfileId, store.runtimeServerUrl]));
@@ -106,13 +123,12 @@
     }
   });
 
-  const shouldUseInitialLightTheme = untrack(() => {
+  const shouldUseInitialDefaultTheme = untrack(() => {
     if (initialState || typeof localStorage === "undefined") return false;
     try { return localStorage.getItem(FIRST_RUN_STORAGE_KEY) === null; } catch { return false; }
   });
-  if (shouldUseInitialLightTheme) {
-    updateSettings({ theme: "light" });
-    persistFirstRun();
+  if (shouldUseInitialDefaultTheme) {
+    updateSettings({ theme: "nocturne" });
   }
 
   function loadFirstRun(): FirstRunState {
@@ -136,11 +152,97 @@
   }
 
   function setFirstRunPath(path: FirstRunPath, step: FirstRunStep) {
-    syncReady = false;
-    backupReady = false;
     direction = 1;
     firstRun = updateFirstRunState(firstRun, { path, step, backupRestored: undefined, backupNeedsSources: undefined, backupSourceTypes: undefined });
     persistFirstRun();
+  }
+
+  function startWelcome() {
+    welcomeVisible = false;
+    firstRun = updateFirstRunState(firstRun, { welcomePending: false });
+    persistFirstRun();
+  }
+
+  function showWelcome() {
+    welcomeVisible = true;
+    firstRun = updateFirstRunState(firstRun, { welcomePending: true });
+    persistFirstRun();
+  }
+
+  function handleWelcomeLanguageChange(event: Event) {
+    const nextLang = (event.currentTarget as HTMLSelectElement).value;
+    updateSettings({ appLanguage: nextLang });
+    applyAppLanguage(nextLang);
+  }
+
+  function startBackupFromWelcome() {
+    welcomeVisible = false;
+    setFirstRunPath("backup", "backup");
+  }
+
+  function textOr(key: string, fallback: string): string {
+    const translated = $_(key);
+    return translated === key ? fallback : translated;
+  }
+
+  function resolveSystemTheme(): "light" | "nocturne" {
+    return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "nocturne";
+  }
+
+  const systemThemeTokens = BUILTIN_THEME_CONTRACTS[resolveSystemTheme()].ep;
+
+  function chooseSystemTheme(event: MouseEvent) {
+    chooseTheme(resolveSystemTheme(), event, true);
+  }
+
+  function scrollThemes(direction: -1 | 1) {
+    if (!themeRail) return;
+    themeRail.scrollBy({
+      left: direction * Math.max(themeRail.clientWidth * 0.82, 240),
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }
+
+  function entryContinueLabel(): string {
+    if (selectedEntryPath === "sync") return textOr("shell_syncPairDevice", "Pair a device");
+    if (selectedEntryPath === "backup") return textOr("firstRun.shell.chooseBackups", "Choose backups");
+    return $_("firstRun.shell.continue");
+  }
+
+  async function handleEntryKeydown(event: KeyboardEvent) {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const current = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-entry-choice]");
+    const currentPath = current?.dataset.entryChoice as FirstRunPath | undefined;
+    if (!currentPath) return;
+    const currentPosition = entryChoicePosition(currentPath);
+    const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+    const nextPosition = (currentPosition + delta + ENTRY_CHOICES.length) % ENTRY_CHOICES.length;
+    const next = ENTRY_CHOICES.find((choice) => entryChoicePosition(choice.path) === nextPosition);
+    if (!next) return;
+    selectedEntryPath = next.path;
+    await tick();
+    stepRoot?.querySelector<HTMLButtonElement>(`[data-entry-choice="${next.path}"]`)?.focus();
+  }
+
+  $effect(() => {
+    if (welcomeVisible || firstRun.step !== "theme" || !themeRail) return;
+    const selected = themeRail.querySelector<HTMLElement>('.theme-option[aria-pressed="true"]');
+    selected?.scrollIntoView?.({ inline: "center", block: "nearest", behavior: "auto" });
+  });
+
+  function entryChoicePosition(path: FirstRunPath): number {
+    const selectedIndex = ENTRY_CHOICES.findIndex((choice) => choice.path === selectedEntryPath);
+    const choiceIndex = ENTRY_CHOICES.findIndex((choice) => choice.path === path);
+    const offset = (choiceIndex - selectedIndex + ENTRY_CHOICES.length) % ENTRY_CHOICES.length;
+    return offset === 2 ? 0 : offset === 0 ? 1 : 2;
+  }
+
+  function continueFromEntry() {
+    const choice = ENTRY_CHOICES.find((item) => item.path === selectedEntryPath) ?? ENTRY_CHOICES[0];
+    setFirstRunPath(choice.path, choice.step);
   }
 
   const progress = [
@@ -183,16 +285,6 @@
       .catch(() => {});
     return () => { cancelled = true; };
   });
-  let readiness = $derived<FirstRunReadiness>({
-    syncConnected: syncReady,
-    backupRestored: backupReady,
-    sourcesConfigured: firstRun.path === "backup"
-      ? (firstRun.backupSourceTypes?.length ? firstRun.backupSourceTypes : [firstRun.sourceContentType ?? "manga"])
-        .every((type) => type === "novels" ? novelSourcesReady : mangaSourcesReady)
-      : mangaSourcesReady || novelSourcesReady,
-  });
-  let canAdvance = $derived(canAdvanceFirstRun(firstRun, readiness)
-    && (firstRun.step !== "complete" || novelLibraryCheck === "ready"));
 
   $effect(() => {
     const step = firstRun.step;
@@ -200,23 +292,6 @@
     void tick().then(() => {
       if (firstRun.step === step) stepRoot?.querySelector<HTMLHeadingElement>("h1")?.focus();
     });
-  });
-
-  /* The final page summarizes what this setup produced. Workflows the path skipped are loaded here. */
-  $effect(() => {
-    if (firstRun.step !== "complete") return;
-    let cancelled = false;
-    const countInstalled = () => sourcesWorkflow.repositories
-      .reduce((total, repository) => total + repository.extensions.filter((extension) => extension.installed).length, 0);
-    const connectedTrackers = () => trackersWorkflow.providers.filter((provider) => provider.connected).map((provider) => provider.name);
-    summary = { extensions: countInstalled(), trackers: connectedTrackers() };
-    void Promise.allSettled([
-      sourcesWorkflow.repositories.length ? Promise.resolve() : sourcesWorkflow.hydrate(),
-      trackersWorkflow.providers.length ? Promise.resolve() : trackersWorkflow.load(),
-    ]).then(() => {
-      if (!cancelled) summary = { extensions: countInstalled(), trackers: connectedTrackers() };
-    });
-    return () => { cancelled = true; };
   });
 
   function goBack() {
@@ -230,15 +305,13 @@
       return setFirstRunStep("sources");
     }
     if (step === "discover") return setFirstRunStep("trackers");
-    if (step === "complete") return setFirstRunStep(hasLibraryContent ? "trackers" : "discover");
   }
 
   function finishTrackers() {
-    setFirstRunStep(hasLibraryContent ? "complete" : "discover");
+    setFirstRunStep(firstRun.path !== "fresh" && hasLibraryContent ? "complete" : "discover");
   }
 
   function updateBackupReadiness(next: FirstRunBackupReadiness) {
-    backupReady = next.ready;
     if (next.ready) {
       contentType = next.contentType;
       firstRun = updateFirstRunState(firstRun, {
@@ -272,7 +345,7 @@
       requiresSources: missing.length > 0,
       sourceTypes,
     });
-    setFirstRunStep(missing.length > 0 ? "sources" : "trackers");
+    setFirstRunStep(missing.length > 0 ? "sources" : "complete");
   }
 
   /** Leaves a setup started from Settings: the app stays as it was and Settings opens again. */
@@ -290,28 +363,24 @@
     onComplete();
   }
 
-  function advance(step: FirstRunStep) {
-    if (!canAdvance) return;
-    setFirstRunStep(step);
-  }
-
-  function chooseTheme(themeId: string, event: MouseEvent) {
-    if (store.settings.theme === themeId) return;
+  function chooseTheme(themeId: string, event: MouseEvent, fromSystem = false) {
+    if (store.settings.theme === themeId && systemThemeActive === fromSystem) return;
     const origin = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
     revealThemeChange(async () => {
-      updateSettings({ theme: themeId });
+      updateSettings({ theme: themeId, themeFollowsSystem: fromSystem });
       await tick();
     }, origin);
   }
 
-  function currentThemeLabel(): string {
+  function currentThemeDescription(): string {
+    if (systemThemeActive) return "Follows Windows: Light by day, Nocturne at night.";
     const builtin = BUILTIN_THEMES.find((theme) => theme.id === store.settings.theme);
-    if (builtin) return builtinThemeLabel(builtin, $_);
-    return (store.settings.customThemes ?? []).find((theme) => theme.id === store.settings.theme)?.name ?? "Nocturne";
+    if (builtin?.description) return builtin.description;
+    return $_("firstRun.shell.themeLede");
   }
 
   function finish() {
-    if (!canAdvance) return;
+    if (novelLibraryCheck !== "ready") return;
     firstRun = completeFirstRunState(firstRun);
     persistFirstRun();
     if (comicCount === 0) {
@@ -319,104 +388,221 @@
     } else if (store.books.length === 0 && !hasNovelLibraryContent) {
       setLibrarySection("comics");
     }
-    // Setup lands where every launch does: Home, or the library when the user asked to start there.
-    setNavPage(store.settings.launchIntoLibrary ? "library" : "home");
+    setNavPage("library");
     onComplete();
   }
 
 </script>
 
+
+{#snippet themeSample()}
+  <span class="mini-library-top"><i></i><i></i><i></i></span>
+  <span class="mini-library-hero">
+    <i class="mini-library-cover mini-library-hero-cover fr-toned-cover" style:--cover-hue={setupCovers.lantern.hue}>
+      <img src={setupCovers.lantern.src} alt="" loading="eager" decoding="async" />
+    </i>
+    <span class="mini-library-hero-copy"><b></b><i></i><i></i><em></em></span>
+  </span>
+  <span class="mini-library-cover-grid">
+    {#each sampleCovers.slice(1, 4) as cover (cover.src)}
+      <i class="mini-library-cover fr-toned-cover" style:--cover-hue={cover.hue}><img src={cover.src} alt="" loading="eager" decoding="async" /></i>
+    {/each}
+  </span>
+  <span class="mini-library-cover-grid">
+    {#each sampleCovers.slice(4, 7) as cover (cover.src)}
+      <i class="mini-library-cover fr-toned-cover" style:--cover-hue={cover.hue}><img src={cover.src} alt="" loading="eager" decoding="async" /></i>
+    {/each}
+  </span>
+{/snippet}
+
 <FirstRunShell
-  progress={progress.map((item) => ({ label: $_(`firstRun.shell.${item.label}`), icon: item.icon }))}
+  progress={progress.map((item) => ({ label: $_(`firstRun.shell.${item.label}`) }))}
   {activeProgressIndex}
+  step={firstRun.step}
   complete={firstRun.step === "complete"}
+  welcome={welcomeVisible}
   subtitle={$_("firstRun.shell.initialSetup")}
   progressLabel={$_("firstRun.shell.setupProgress")}
-  cancel={firstRun.cancellable
+  cancel={firstRun.step === "complete" ? undefined : firstRun.cancellable
     ? { label: $_("firstRun.shell.cancel"), onCancel: cancelSetup }
-    : serverUnavailable || skippable ? { label: $_("firstRun.shell.skip"), onCancel: skipSetup } : undefined}
+    : (serverUnavailable || skippable ? { label: $_("firstRun.shell.skip"), onCancel: skipSetup } : undefined)}
   notice={serverUnavailable && !firstRun.cancellable ? $_("firstRun.shell.serverUnavailable") : undefined}
 >
-  {#key firstRun.step}
-  <article class="first-run-page" data-page={firstRun.step} out:depart={{ direction }}>
-    <div class="first-run-page-inner" bind:this={stepRoot} use:staggerIn={{ direction }} class:is-complete={firstRun.step === "complete"}>
-      {#if firstRun.step === "theme"}
-        <FirstRunTitle text={$_("firstRun.shell.themeTitle")} />
-        <p class="fr-lede" data-enter>{$_("firstRun.shell.themeLede")}</p>
-        <div class="theme-grid">
-          {#each BUILTIN_THEMES as theme}
-            {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].tokens}
-            <button
-              type="button"
-              class="theme-option fr-card"
-              data-enter
-              data-tilt
-              aria-pressed={store.settings.theme === theme.id}
-              onclick={(event) => chooseTheme(theme.id, event)}
+  {#if welcomeVisible}
+    <article class="first-run-page first-run-page--welcome" data-page="welcome" use:enterScene out:leaveScene={{ direction: 1 }}>
+      <div class="welcome-inner">
+        <div class="welcome-persp" aria-hidden="true">
+          <div class="welcome-wall">
+            {#each WELCOME_WALL_COLUMNS as col, colIndex (colIndex)}
+              <div class="welcome-colm" class:is-even={colIndex % 2 === 1}>
+                {#each col as tile (tile.key)}
+                  <span class="welcome-cover fr-toned-cover" style:--d={tile.delay} style:--cover-hue={tile.hue}>
+                    <img src={tile.src} alt="" loading="eager" decoding="async" />
+                  </span>
+                {/each}
+              </div>
+            {/each}
+          </div>
+        </div>
+        <div class="welcome-hush" aria-hidden="true"></div>
+        <div class="welcome-sweep" aria-hidden="true"></div>
+
+        <div class="welcome-copy">
+          <div class="welcome-bloom">
+            <span class="welcome-ring" aria-hidden="true"></span>
+            <span class="welcome-ring" aria-hidden="true"></span>
+            <span class="welcome-mark"><EpigraphMark size={84} /></span>
+          </div>
+          <FirstRunTitle text={textOr("firstRun.welcome.title", "Welcome to Epigraph")} effect="focus" />
+          <p data-enter style:--enter-index={6}>{textOr("firstRun.welcome.lede", "Comics, novels and books from every source you choose, in one quiet library that follows you to your phone.")}</p>
+          <div class="welcome-actions" data-enter style:--enter-index={9}>
+            <button class="fr-btn fr-btn--primary fr-btn--large welcome-start" type="button" onclick={startWelcome}>
+              {textOr("firstRun.welcome.getStarted", "Get started")}<ArrowRight size={15} />
+            </button>
+            <button class="welcome-backup-link" type="button" onclick={startBackupFromWelcome}>
+              {textOr("firstRun.welcome.haveBackup", "I have a backup")}
+            </button>
+          </div>
+        </div>
+
+        <footer class="welcome-foot" data-enter style:--enter-index={12}>
+          <label class="welcome-lang">
+            <GlobeHemisphereWest size={14} weight="regular" aria-hidden="true" />
+            <select
+              aria-label={$_("settings.general.appLanguage.label")}
+              value={store.settings.appLanguage}
+              onchange={handleWelcomeLanguageChange}
             >
-              <span class="theme-ring" aria-hidden="true"></span>
-              <span
-                class="theme-swatches"
-                aria-hidden="true"
-                style:--m-base={tokens["bg-base"]}
-                style:--m-raised={tokens["bg-raised"]}
-                style:--m-overlay={tokens["bg-overlay"]}
-                style:--m-accent={tokens.accent}
-                style:--m-text={tokens["text-primary"]}
-                style:--m-muted={tokens["text-muted"]}
+              {#each APP_LANGUAGE_OPTIONS as option (option.code)}
+                <option value={option.code}>
+                  {appLanguageLabel(option.code, resolveAppLocale(store.settings.appLanguage), $_("settings.general.appLanguage.system"))}
+                </option>
+              {/each}
+            </select>
+            <CaretDown size={12} weight="bold" aria-hidden="true" />
+          </label>
+          <span class="welcome-version">{APP_VERSION_LABEL}</span>
+        </footer>
+      </div>
+    </article>
+  {:else}
+  {#key firstRun.step}
+  <article class="first-run-page" data-page={firstRun.step} out:leaveScene={{ direction }}>
+    <div class="first-run-page-inner" bind:this={stepRoot} use:enterScene={{ direction }} class:is-complete={firstRun.step === "complete"}>
+      {#if firstRun.step === "theme"}
+        <div class="theme-stage">
+          <div class="theme-heading-row" data-enter>
+            <div class="theme-heading-copy">
+              <FirstRunTitle text={$_("firstRun.shell.themeTitle")} effect="focus" />
+              <p class="fr-lede theme-lede" aria-live="polite">
+                {#key currentThemeDescription()}
+                  <span>{#each [...currentThemeDescription()] as ch, idx}<span class="theme-lede-char" style={`--k:${idx}`}>{ch}</span>{/each}</span>
+                {/key}
+              </p>
+            </div>
+            <div class="theme-heading-arrows">
+              <button class="theme-scroll" type="button" aria-label={textOr("common_previous", "Previous themes")} onclick={() => scrollThemes(-1)}><ArrowLeft size={15} /></button>
+              <button class="theme-scroll" type="button" aria-label={textOr("common_next", "More themes")} onclick={() => scrollThemes(1)}><ArrowRight size={15} /></button>
+            </div>
+          </div>
+          <div class="theme-carousel" data-enter>
+            <div class="theme-row" bind:this={themeRail} role="radiogroup" aria-label={textOr("settings_general_theme", "Theme")}>
+            {#each BUILTIN_THEMES as theme, idx (theme.id)}
+              {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].ep}
+              <button
+                type="button"
+                class="theme-option"
+                class:is-selected={store.settings.theme === theme.id && !systemThemeActive}
+                aria-pressed={store.settings.theme === theme.id && !systemThemeActive}
+                style={`--i:${Math.min(idx, 6)}`}
+                onclick={(event) => chooseTheme(theme.id, event)}
               >
-                <i class="swatch-side"><b class="swatch-logo"></b><b class="swatch-nav is-on"></b><b class="swatch-nav"></b><b class="swatch-nav"></b></i>
-                <span class="swatch-main">
-                  <span class="swatch-bar"><i class="swatch-text"></i><b class="swatch-search"></b></span>
-                  <span class="swatch-hero"><i class="swatch-accent"></i><span class="swatch-copy"><b></b><b></b><b class="swatch-progress"></b></span></span>
-                  <span class="swatch-shelf"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span>
+                <span class="theme-slab" aria-hidden="true" style:--slab-bg={tokens["ep-bg-base"]} style:--slab-canvas={tokens["ep-bg-canvas"]} style:--slab-lift={tokens["ep-bg-lift"]} style:--slab-ink={tokens["ep-ink-1"]} style:--slab-muted={tokens["ep-ink-3"]} style:--slab-accent={tokens["ep-accent"]}>
+                  <span class="mini-library-preview">
+                    {@render themeSample()}
+                  </span>
+                </span>
+                <span class="theme-label">{builtinThemeLabel(theme, $_)}</span>
+              </button>
+            {/each}
+            <button type="button" class="theme-option theme-option--system" class:is-selected={systemThemeActive} aria-pressed={systemThemeActive} style="--i:6" onclick={chooseSystemTheme}>
+              <span class="theme-slab theme-slab--system" aria-hidden="true" style:--slab-bg={SYSTEM_DARK_TOKENS["ep-bg-base"]} style:--slab-canvas={SYSTEM_DARK_TOKENS["ep-bg-canvas"]} style:--slab-lift={SYSTEM_DARK_TOKENS["ep-bg-lift"]} style:--slab-ink={SYSTEM_DARK_TOKENS["ep-ink-1"]} style:--slab-muted={SYSTEM_DARK_TOKENS["ep-ink-3"]} style:--slab-accent={SYSTEM_DARK_TOKENS["ep-accent"]}>
+                <span class="mini-library-preview">
+                  {@render themeSample()}
+                </span>
+                <span class="mini-library-preview mini-library-preview--light-half" style:--slab-bg={SYSTEM_LIGHT_TOKENS["ep-bg-base"]} style:--slab-canvas={SYSTEM_LIGHT_TOKENS["ep-bg-canvas"]} style:--slab-lift={SYSTEM_LIGHT_TOKENS["ep-bg-lift"]} style:--slab-ink={SYSTEM_LIGHT_TOKENS["ep-ink-1"]} style:--slab-muted={SYSTEM_LIGHT_TOKENS["ep-ink-3"]} style:--slab-accent={SYSTEM_LIGHT_TOKENS["ep-accent"]}>
+                  {@render themeSample()}
                 </span>
               </span>
-              <span class="theme-name">{builtinThemeLabel(theme, $_)}<span class="theme-tick" aria-hidden="true"><Check size={15} weight="bold" /></span></span>
+              <span class="theme-label">{textOr("settings_general_appLanguage_system", "System")}</span>
             </button>
-          {/each}
+            </div>
+          </div>
         </div>
-        <div class="fr-footer"><span class="fr-spacer"></span><button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep("entry")}>{$_("firstRun.shell.continue")}<ArrowRight class="fr-arrow-next" size={16} /></button></div>
+        <div class="fr-footer theme-footer">
+          <button class="fr-btn" type="button" onclick={showWelcome}><ArrowLeft size={16} />{$_("firstRun.shell.back")}</button>
+          <span>{textOr("firstRun.theme.footer", "Change it, or make your own, in Settings")}</span>
+          <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep("entry")}>{$_("firstRun.shell.continue")}<ArrowRight size={16} /></button>
+        </div>
 
       {:else if firstRun.step === "entry"}
-        <FirstRunTitle text={$_("firstRun.shell.entryTitle")} />
-        <p class="fr-lede" data-enter>{$_("firstRun.shell.entryLede")}</p>
-        <div class="entry-list first-run-choice-list">
+        <div class="entry-heading" data-enter>
+          <FirstRunTitle text={textOr("firstRun.entry.title", "How do you want to begin?")} effect="drop" />
+        </div>
+        <div class="entry-turntable first-run-choice-list" role="group" aria-label={textOr("firstRun.entry.title", "How do you want to begin?")}>
           {#each ENTRY_CHOICES as choice (choice.path)}
-            <button type="button" class="entry-card fr-card" data-enter data-spotlight aria-labelledby={`first-run-entry-${choice.key}`} aria-describedby={`first-run-entry-${choice.key}-hint first-run-entry-${choice.key}-points`} onclick={() => setFirstRunPath(choice.path, choice.step)}>
-              <span class={`entry-art entry-art--${choice.key}`} aria-hidden="true"><span class="art-stage">
+            <button type="button" onkeydown={handleEntryKeydown} aria-pressed={selectedEntryPath === choice.path} class="entry-card" class:is-center={entryChoicePosition(choice.path) === 1} class:is-left={entryChoicePosition(choice.path) === 0} class:is-right={entryChoicePosition(choice.path) === 2} class:is-selected={selectedEntryPath === choice.path} data-entry-choice={choice.path} aria-labelledby={`first-run-entry-${choice.key}`} aria-describedby={`first-run-entry-${choice.key}-hint`} tabindex={selectedEntryPath === choice.path ? 0 : -1} onclick={() => (selectedEntryPath = choice.path)}>
+              <span class={`entry-scene entry-scene--${choice.key}`} aria-hidden="true">
                 {#if choice.key === "sync"}
-                  <span class="art-device"><Desktop size={30} /></span>
-                  <span class="art-link"><i></i></span>
-                  <span class="art-device"><Laptop size={30} /></span>
+                  <span class="sync-laptop">
+                    <span class="sync-laptop-screen">
+                      {#each ENTRY_MINI_COVER_URLS.slice(0, 10) as src, idx (idx)}
+                        <i><img {src} alt="" loading="eager" decoding="async" /></i>
+                      {/each}
+                    </span>
+                    <span class="sync-laptop-base"></span>
+                  </span>
+                  <span class="sync-link"><i></i></span>
+                  <span class="sync-phone">
+                    {#each ENTRY_MINI_COVER_URLS.slice(5, 11) as src, idx (idx)}
+                      <i><img {src} alt="" loading="eager" decoding="async" /></i>
+                    {/each}
+                  </span>
+                  {#each ENTRY_MINI_COVER_URLS.slice(5, 8) as src, k (k)}
+                    <span class="sync-fly-cover" style={`--k:${k}`}><img {src} alt="" loading="eager" decoding="async" /></span>
+                  {/each}
                 {:else if choice.key === "backup"}
-                  <span class="art-file"><FileArchive size={22} /><b></b><b></b></span>
-                  <span class="art-file"><FileArchive size={22} /><b></b><b></b></span>
-                  <span class="art-file"><FileArchive size={22} /><b></b><b></b></span>
+                  {#each ENTRY_MINI_COVER_URLS.slice(1, 4) as src, k (k)}
+                    <span class="backup-rise-cover" style={`--k:${k};--rx:${(k - 1) * 4.5}em;--rr:${(k - 1) * 8}deg`}><img {src} alt="" loading="eager" decoding="async" /></span>
+                  {/each}
+                  <span class="backup-file backup-file--back"><i></i><b>.tachibk</b><span>214 titles</span></span>
+                  <span class="backup-file backup-file--mid"><i></i><b>.zip</b><span>38 novels</span></span>
+                  <span class="backup-file backup-file--front"><i></i><b>.epb</b><span>342 titles</span></span>
                 {:else}
-                  <span class="art-shelf"><i></i><i></i><i class="art-add"><Plus size={18} weight="bold" /></i><i></i><i></i><i></i></span>
+                  <span class="fresh-cover-wall">
+                    {#each ENTRY_MINI_COVER_URLS as src, cover (cover)}
+                      <i class="entry-mini-cover" style:--cover-index={cover}><img {src} alt="" loading="eager" decoding="async" /></i>
+                    {/each}
+                  </span>
                 {/if}
-              </span></span>
-              <span class="entry-icon"><choice.icon size={22} /></span>
-              <strong id={`first-run-entry-${choice.key}`}>{$_(`firstRun.shell.${choice.key}`)}<ArrowRight size={15} /></strong>
-              <small id={`first-run-entry-${choice.key}-hint`}>{$_(`firstRun.shell.${choice.key}Hint`)}</small>
-              <span class="entry-points" id={`first-run-entry-${choice.key}-points`}>
-                {#each [1, 2, 3] as point}
-                  <span><Check size={13} weight="bold" />{$_(`firstRun.shell.${choice.key}Point${point}`)}</span>
-                {/each}
+              </span>
+              <span class="entry-copy">
+                <strong id={`first-run-entry-${choice.key}`}>{$_(`firstRun.shell.${choice.key}`)}</strong>
+                <span id={`first-run-entry-${choice.key}-hint`} class="entry-subtitle entry-choice-subtitle">{$_(`firstRun.shell.${choice.key}Hint`)}</span>
               </span>
             </button>
           {/each}
         </div>
-        <div class="fr-footer"><button class="fr-btn" type="button" onclick={goBack}><ArrowLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button></div>
+        <div class="fr-footer"><button class="fr-btn" type="button" onclick={goBack}><ArrowLeft size={16} />{$_("firstRun.shell.back")}</button><span class="fr-spacer"></span><button class="fr-btn fr-btn--primary" type="button" onclick={continueFromEntry}>{entryContinueLabel()}<ArrowRight size={16} /></button></div>
 
       {:else if firstRun.step === "sync"}
         <FirstRunSyncStep
           profileId={store.runtimeResolvedLocalProfileId ?? store.settings.defaultLocalProfileId}
-          onReadyChange={(ready) => (syncReady = ready)}
+          startWithPhone
+          advanceWhenReady
           onBack={goBack}
-          onContinue={() => advance("trackers")}
-          onSkip={() => setFirstRunPath("fresh", "sources")}
+          onContinue={() => setFirstRunStep("complete")}
+          onSkip={() => setFirstRunStep("complete")}
         />
 
       {:else if firstRun.path === "backup" && (firstRun.step === "backup" || firstRun.step === "sources")}
@@ -427,7 +613,7 @@
             <div class="fr-footer">
               <button class="fr-btn" type="button" onclick={goBack}><ArrowLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button>
               <span class="fr-spacer"></span>
-              <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep(firstRun.backupNeedsSources === false ? "trackers" : "sources")}>{$_("firstRun.shell.continue")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+              <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep(firstRun.backupNeedsSources === false ? "complete" : "sources")}>{$_("firstRun.shell.continue")}<ArrowRight class="fr-arrow-next" size={16} /></button>
             </div>
           {:else if backupWorkflow}
             <FirstRunBackupStep
@@ -446,7 +632,7 @@
             workflow={sourcesWorkflow}
             requiredKinds={firstRun.backupSourceTypes?.length ? firstRun.backupSourceTypes : [contentType]}
             onBack={goBack}
-            onContinue={() => setFirstRunStep("trackers")}
+            onContinue={() => setFirstRunStep(firstRun.backupRestored ? "complete" : "trackers")}
           />
         {/if}
 
@@ -466,39 +652,27 @@
         {#key discoveryScopeKey}
         <FirstRunDiscoverStep
           onBack={goBack}
-          onContinue={() => advance("complete")}
+          onCoverAdded={(src) => { selectedCovers = [src, ...selectedCovers.filter((cover) => cover !== src)].slice(0, 3); }}
+          onContinue={() => setFirstRunStep("complete")}
         />
         {/key}
 
       {:else}
         <div class="complete">
-          <div class="complete-seal" data-enter aria-hidden="true">
-            <span class="complete-halo"></span><span class="complete-halo second"></span>
-            <svg viewBox="0 0 76 76"><circle class="complete-ring" cx="38" cy="38" r="34" /><path class="complete-check" d="M24 39l9.5 9.5L53 29" /></svg>
+          <div class="complete-fan" aria-hidden="true">
+            <span class="complete-bloom"></span>
+            {#each COMPLETE_FAN_COVERS as card, idx (card.src)}
+              {@const sx = [-700, 520, -360, 0, 380, -620, 680][idx] ?? 0}
+              {@const sy = [-420, -460, 420, -620, 380, 260, -120][idx] ?? 0}
+              {@const sr = (idx % 2 ? 1 : -1) * (30 + idx * 14)}
+              {@const selectedCover = selectedCovers[[3, 2, 4].indexOf(idx)]}
+              <span class="complete-fan-card" class:fr-toned-cover={!selectedCover} style:--cover-hue={card.hue} style={`--offset:${idx - 3};--k:${idx};--sx:${sx}px;--sy:${sy}px;--sr:${sr}deg`}>
+                <img src={selectedCover ?? card.src} alt="" loading="eager" decoding="async" />
+              </span>
+            {/each}
           </div>
-          <FirstRunTitle text={$_("firstRun.shell.completeTitle")} />
+          <FirstRunTitle text={$_("firstRun.shell.completeTitle")} effect="focus" />
           <p class="fr-lede complete-lede" data-enter>{$_("firstRun.shell.completeLede")}</p>
-          <dl class="complete-summary">
-            <div class="complete-item" data-enter>
-              <span class="complete-icon"><Palette size={18} /></span>
-              <dt>{$_("firstRun.complete.theme")}</dt><dd>{currentThemeLabel()}</dd>
-            </div>
-            <div class="complete-item" data-enter>
-              <span class="complete-icon"><PuzzlePiece size={18} /></span>
-              <dt>{$_("firstRun.complete.sources")}</dt>
-              <dd>{summary.extensions === 1 ? $_("firstRun.complete.extensionOne") : $_("firstRun.complete.extensions", { count: summary.extensions })}</dd>
-            </div>
-            <div class="complete-item" data-enter>
-              <span class="complete-icon"><Link size={18} /></span>
-              <dt>{$_("firstRun.complete.trackers")}</dt>
-              <dd>{summary.trackers.length ? summary.trackers.join(", ") : $_("firstRun.complete.trackersNone")}</dd>
-            </div>
-            <div class="complete-item" data-enter>
-              <span class="complete-icon"><Books size={18} /></span>
-              <dt>{$_("firstRun.complete.library")}</dt>
-              <dd><span use:countUp={libraryCount}></span> {libraryCount === 1 ? $_("firstRun.complete.titleOne") : $_("firstRun.complete.titles")}</dd>
-            </div>
-          </dl>
           {#if novelLibraryCheck === "error"}
             <div class="fr-error" role="alert" data-enter>
               <span>{$_("shell.pageState.failedTitle")}</span>
@@ -506,14 +680,14 @@
             </div>
           {/if}
           <div class="complete-actions" data-enter>
-            <button class="fr-btn" type="button" onclick={goBack}><ArrowLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button>
-            <button class="fr-btn fr-btn--primary fr-btn--large complete-action" type="button" disabled={!canAdvance} aria-busy={novelLibraryCheck === "loading"} onclick={finish}>{$_(store.settings.launchIntoLibrary ? "firstRun.shell.openLibrary" : "firstRun.shell.openHome")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+            <button class="fr-btn fr-btn--primary fr-btn--large complete-action" type="button" disabled={novelLibraryCheck !== "ready"} aria-busy={novelLibraryCheck === "loading"} onclick={finish}>{$_("firstRun.shell.openLibrary")}<ArrowRight class="fr-arrow-next" size={16} /></button>
           </div>
         </div>
       {/if}
     </div>
   </article>
   {/key}
+  {/if}
 </FirstRunShell>
 
 <style>
@@ -521,217 +695,406 @@
     position: absolute;
     inset: 0;
     overflow: auto;
-    padding: 20px 0 24px var(--first-run-gutter);
+    padding: 20px var(--first-run-gutter) 24px;
+    scrollbar-gutter: stable;
   }
+
   .first-run-page-inner {
-    /* Match the shell's grid, even when WebView2 reserves scrollbar width.
-       The scrollbar consumes the outer gutter, not the content column. */
-    width: calc(100cqw - 2 * var(--first-run-gutter));
-    display: flex;
-    flex-direction: column;
+    width: 100%;
     min-height: 100%;
     margin: 0;
+    display: flex;
+    flex-direction: column;
   }
-  .first-run-page-inner :global(h1) { max-width: 680px; margin: 0; font-size: clamp(28px, 2.5vw, 34px); line-height: 1.1; letter-spacing: -0.035em; font-weight: 780; outline: none; text-wrap: balance; }
 
-  /* The choices grow into the page height, up to a size where the previews still read as miniatures. */
-  .theme-grid { flex: 1 0 auto; max-height: 680px; display: grid; grid-template-columns: repeat(4, minmax(112px, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 14px; perspective: 900px; }
-  .theme-option {
-    --fr-tilt-x: 0deg;
-    --fr-tilt-y: 0deg;
-    --fr-glare-x: 50%;
-    --fr-glare-y: 50%;
-    position: relative;
-    width: 100%;
-    min-width: 0;
-    padding: 8px;
-    border: 0;
-    border-radius: 16px;
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
-    gap: 2px;
-    color: var(--text-secondary);
+  .first-run-page-inner :global(h1) {
+    max-width: 720px;
+    margin: 0;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+    font-size: clamp(30px, 3cqw, 44px);
+    font-weight: 600;
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    outline: none;
+    text-wrap: balance;
+  }
+
+  .first-run-page[data-page="complete"] { padding-bottom: 100px; }
+  .first-run-page[data-page="discover"] {
+    padding-top: calc(3cqh + 8px);
+    padding-inline: clamp(32px, 7cqw, 140px);
+  }
+  .first-run-page[data-page="discover"] .first-run-page-inner { height: 100%; }
+
+  @container (width < 1180px) or (height < 800px) {
+    .entry-heading :global(h1) { font-size: clamp(26px, 2.8cqw, 34px); }
+  }
+
+  @container (width < 1180px) {
+    .first-run-page:is([data-page="backup"], [data-page="trackers"]) .first-run-page-inner {
+      max-width: clamp(493px, 62cqw, 580px);
+      margin-inline: auto;
+    }
+    .first-run-page[data-page="sources"] .first-run-page-inner {
+      max-width: clamp(527px, 66cqw, 620px);
+      margin-inline: auto;
+    }
+    .first-run-page:is([data-page="backup"], [data-page="trackers"], [data-page="sources"]) .first-run-page-inner :global(h1) {
+      font-size: clamp(26px, 2.8cqw, 34px);
+    }
+  }
+
+  .first-run-page--welcome {
+    padding: 0;
     background: transparent;
-    font: inherit;
-    font-size: var(--text-md);
-    font-weight: 650;
-    text-align: left;
-    cursor: pointer;
-    transform: rotateX(var(--fr-tilt-x)) rotateY(var(--fr-tilt-y));
-    transition: transform .6s var(--fr-spring), background .3s, color .3s;
-  }
-  .theme-option:hover { background: var(--fr-surface); }
-  .theme-option[aria-pressed="true"] { color: var(--text-primary); }
-  .theme-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .theme-ring { position: absolute; inset: 0; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--accent); opacity: 0; transform: scale(.96); transition: opacity .35s, transform .6s var(--fr-spring); pointer-events: none; }
-  .theme-option[aria-pressed="true"] .theme-ring { opacity: 1; transform: none; }
-  /* A miniature of the app in the theme's own colors: icon rail, top bar, a "continue reading"
-     card and a shelf of covers. Sizes follow the preview box, so it reads the same at any card size. */
-  .theme-swatches {
-    position: relative;
-    container-type: size;
-    min-height: clamp(58px, 11.5vh, 92px);
-    display: grid;
-    grid-template-columns: clamp(14px, 12%, 34px) minmax(0, 1fr);
     overflow: hidden;
-    border-radius: 11px;
-    background: var(--m-base);
-    box-shadow: 0 12px 26px -14px var(--fr-shadow);
-    transition: box-shadow .4s;
   }
-  .theme-option:hover .theme-swatches { box-shadow: 0 22px 36px -16px var(--fr-shadow); }
-  .theme-swatches::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at var(--fr-glare-x) var(--fr-glare-y), color-mix(in srgb, var(--text-primary) 18%, transparent), transparent 55%); opacity: 0; mix-blend-mode: soft-light; transition: opacity .3s; }
-  .theme-option:hover .theme-swatches::after { opacity: 1; }
-  :where(.theme-swatches) :where(i, b) { display: block; }
-  .swatch-side { display: flex; flex-direction: column; align-items: center; gap: 6cqh; padding-top: 8cqh; background: var(--m-raised); }
-  .swatch-logo { width: 46%; aspect-ratio: 1; margin-bottom: 4cqh; border-radius: 30%; background: var(--m-accent); }
-  .swatch-nav { width: 36%; aspect-ratio: 1; border-radius: 28%; background: var(--m-muted); opacity: .4; }
-  .swatch-nav.is-on { background: var(--m-accent); opacity: 1; }
-  .swatch-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 7cqh; padding: 8cqh 6cqw 0; }
-  .swatch-bar { display: flex; align-items: center; justify-content: space-between; gap: 6cqw; height: max(6px, 7cqh); }
-  .swatch-text { width: 40%; height: max(4px, 3cqh); border-radius: 99px; background: var(--m-text); opacity: .88; }
-  .swatch-search { width: 28%; height: 100%; border-radius: 99px; background: var(--m-raised); }
-  .swatch-hero { display: flex; gap: 5cqw; height: 30cqh; padding: 4cqh; border-radius: 6px; background: var(--m-raised); }
-  .swatch-accent { flex: none; height: 100%; aspect-ratio: 2 / 3; border-radius: 3px; background: var(--m-accent); }
-  .swatch-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4cqh; }
-  .swatch-copy b { width: 72%; height: max(3px, 2.6cqh); border-radius: 99px; background: var(--m-text); opacity: .82; }
-  .swatch-copy b:nth-child(2) { width: 46%; background: var(--m-muted); opacity: .7; }
-  .swatch-copy .swatch-progress { width: 100%; height: max(2px, 1.8cqh); margin-top: 2cqh; background: linear-gradient(90deg, var(--m-accent) 62%, color-mix(in srgb, var(--m-muted) 35%, transparent) 0); opacity: 1; }
-  .swatch-shelf { display: flex; gap: 4cqw; min-height: 0; overflow: hidden; }
-  .swatch-shelf b { flex: none; height: 100%; aspect-ratio: 2 / 3; border-radius: 3px 3px 0 0; background: var(--m-raised); transition: transform .5s var(--fr-spring); }
-  .swatch-shelf b:nth-child(2n) { background: var(--m-overlay); }
-  .theme-option:hover .swatch-shelf b { transform: translateY(-4%); }
-  .theme-option:hover .swatch-shelf b:nth-child(2n) { transform: translateY(-8%); }
-  /* Short previews keep only the bar and the shelf. */
-  @container (max-height: 120px) {
-    .swatch-hero { display: none; }
-  }
-  .theme-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px 2px; }
-  .theme-tick { display: flex; color: var(--accent-fg); opacity: 0; transform: scale(.2) rotate(-40deg); transition: opacity .2s, transform .55s var(--fr-bounce); }
-  .theme-option[aria-pressed="true"] .theme-tick { opacity: 1; transform: none; }
-
-  /* Cards share their rows, so icons, titles and details line up across the three choices. */
-  .entry-list { flex: 1 0 auto; max-height: 560px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(84px, 1fr) repeat(4, auto); gap: 0 14px; }
-  .entry-card {
-    --fr-spot-x: 50%;
-    --fr-spot-y: 50%;
+  .welcome-inner {
     position: relative;
     isolation: isolate;
-    overflow: hidden;
-    padding: 20px;
-    border: 0;
-    border-radius: 18px;
-    display: grid;
-    grid-row: span 5;
-    grid-template-rows: subgrid;
-    gap: 6px;
-    color: var(--text-primary);
-    background: var(--fr-surface);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: transform .6s var(--fr-spring), background .3s;
-  }
-  .entry-card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(260px circle at var(--fr-spot-x) var(--fr-spot-y), color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%); opacity: 0; transition: opacity .35s; }
-  .entry-card:hover { transform: translateY(-5px); }
-  .entry-card:hover::before { opacity: 1; }
-  .entry-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .entry-icon { width: 44px; height: 44px; margin: 10px 0 8px; display: grid; place-items: center; border-radius: 14px; color: var(--accent-fg); background: var(--accent-muted); transition: transform .7s var(--fr-bounce); }
-  .entry-card:hover .entry-icon { transform: translateY(-3px) rotate(-6deg) scale(1.06); }
-  .entry-card strong { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
-  .entry-card strong :global(svg) { color: var(--text-muted); transition: transform .5s var(--fr-bounce), color .3s; }
-  .entry-card:hover strong :global(svg) { transform: translateX(4px); color: var(--accent-fg); }
-  .entry-card small { color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
-  .entry-points { display: grid; gap: 7px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--fr-line); color: var(--text-secondary); font-size: 12.5px; line-height: 1.35; }
-  .entry-points span { display: flex; align-items: flex-start; gap: 8px; }
-  .entry-points :global(svg) { flex: none; margin-top: 1px; color: var(--accent-fg); }
-
-  /* Illustrations drawn from theme tokens; they only move while the card is hovered. */
-  .entry-art {
-    position: relative;
-    container-type: size;
+    width: 100%;
+    height: 100%;
     min-height: 0;
+    padding: 0 var(--first-run-gutter);
+    display: grid;
+    grid-template-rows: 64px minmax(0, 1fr) 84px;
+    place-items: center;
+    text-align: center;
     overflow: hidden;
+  }
+  .welcome-persp {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    perspective: 1400px;
+    perspective-origin: 50% 30%;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .welcome-wall {
+    position: absolute;
+    inset: -30% -18% -10%;
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 2.2cqw;
+    transform: rotateX(38deg) rotateZ(-14deg) translateY(-6%);
+    transform-style: preserve-3d;
+    animation: welcome-wall-in 2.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .welcome-colm {
+    display: flex;
+    flex-direction: column;
+    gap: 2.2cqw;
+    animation: welcome-drift 70s linear infinite alternate;
+  }
+  .welcome-colm.is-even {
+    animation-direction: alternate-reverse;
+    margin-top: -9cqw;
+  }
+  .welcome-cover {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    border-radius: var(--ep-radius-cover);
+    overflow: hidden;
+    background: var(--ep-bg-lift);
+    box-shadow: var(--ep-shadow-cover);
+    opacity: 0.42;
+    animation: welcome-cov-in 1.4s calc(var(--d, 0) * 45ms) ease-out both;
+  }
+  .welcome-cover img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .welcome-cover::after,
+  .mini-library-cover::after,
+  .complete-fan-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--ep-fr-cover-tint, transparent);
+    mix-blend-mode: color;
+  }
+  .welcome-hush {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      linear-gradient(to bottom, color-mix(in oklch, var(--ep-bg-base) 75%, transparent), transparent 11%),
+      radial-gradient(ellipse 42% 48% at 50% 50%, color-mix(in oklch, var(--ep-bg-base) 94%, transparent) 25%, color-mix(in oklch, var(--ep-bg-base) 50%, transparent) 70%, color-mix(in oklch, var(--ep-bg-base) 15%, transparent));
+  }
+  .welcome-sweep {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(105deg, transparent 38%, color-mix(in oklch, var(--ep-accent) 16%, transparent) 48%, transparent 58%);
+    background-size: 260% 100%;
+    mix-blend-mode: screen;
+    animation: welcome-sweep 3.2s 0.9s cubic-bezier(0.5, 0, 0.3, 1) both;
+  }
+  .welcome-copy {
+    grid-row: 2;
+    position: relative;
+    z-index: 1;
+    width: min(620px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .welcome-bloom {
+    position: relative;
+    width: 84px;
+    height: 84px;
     display: grid;
     place-items: center;
-    border-radius: 14px;
-    color: var(--text-secondary);
-    background:
-      radial-gradient(120% 90% at 50% 110%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
-      color-mix(in srgb, var(--text-primary) 3%, transparent);
   }
-  .art-stage { display: flex; align-items: center; justify-content: center; transition: scale .6s var(--fr-spring); }
-  @container (max-height: 100px) { .art-stage { scale: .66; } }
-  @container (min-height: 200px) { .art-stage { scale: 1.25; } }
-  @container (min-height: 260px) { .art-stage { scale: 1.45; } }
-  .art-device { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 18px; background: var(--fr-surface-strong); box-shadow: 0 10px 24px -14px var(--fr-shadow); transition: transform .6s var(--fr-spring); }
-  .art-device:last-child { color: var(--accent-fg); background: var(--accent-muted); }
-  .art-link { position: relative; width: 64px; height: 2px; margin: 0 10px; background: repeating-linear-gradient(90deg, var(--text-faint) 0 5px, transparent 5px 10px); }
-  .art-link i { position: absolute; top: 50%; left: 0; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
-  .entry-card:hover .art-link i { animation: art-travel 1.4s var(--fr-out) infinite; }
-  .entry-card:hover .art-device:first-child { transform: translateX(-4px); }
-  .entry-card:hover .art-device:last-child { transform: translateX(4px); }
-  .art-file { position: absolute; width: 74px; height: 92px; padding: 12px 10px; display: grid; align-content: start; gap: 8px; border-radius: 10px; background: var(--bg-raised); box-shadow: 0 12px 26px -14px var(--fr-shadow); transition: transform .6s var(--fr-spring); }
-  .art-file b { display: block; height: 4px; border-radius: 99px; background: var(--text-faint); }
-  .art-file b:last-child { width: 60%; }
-  .art-file:not(:nth-child(3)) { background: color-mix(in srgb, var(--text-primary) 6%, var(--bg-raised)); }
-  .art-file:not(:nth-child(3)) b { visibility: hidden; }
-  .art-file:nth-child(1) { transform: translateX(-34px) rotate(-10deg); }
-  .art-file:nth-child(2) { transform: translateX(34px) rotate(10deg); }
-  .art-file:nth-child(3) { color: var(--accent-fg); background: color-mix(in srgb, var(--accent) 22%, var(--bg-raised)); }
-  .entry-card:hover .art-file:nth-child(1) { transform: translateX(-48px) rotate(-14deg); }
-  .entry-card:hover .art-file:nth-child(2) { transform: translateX(48px) rotate(14deg); }
-  .entry-card:hover .art-file:nth-child(3) { transform: translateY(-4px); }
-  .art-shelf { display: grid; grid-template-columns: repeat(3, 40px); gap: 8px; }
-  .art-shelf i { height: 56px; display: grid; place-items: center; border-radius: 7px; background: var(--fr-surface-strong); transition: transform .6s var(--fr-spring); }
-  .art-shelf i:nth-child(n + 4) { opacity: .55; }
-  .art-shelf .art-add { color: var(--accent-fg); background: var(--accent-muted); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
-  .entry-card:hover .art-shelf i:nth-child(2n) { transform: translateY(-4px); }
-  .entry-card:hover .art-shelf .art-add { transform: translateY(-4px) scale(1.06); }
-  @keyframes art-travel { from { left: 0; opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } to { left: 100%; opacity: 0; } }
+  .welcome-mark {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    animation: welcome-mark 1.3s 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  }
+  .welcome-ring {
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ep-accent);
+    opacity: 0;
+    animation: welcome-ring 1.8s 0.7s ease-out both;
+  }
+  .welcome-ring + .welcome-ring {
+    animation-delay: 1s;
+  }
+  .welcome-copy :global(h1) {
+    max-width: 720px;
+    margin: 34px 0 0;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+    font-size: clamp(38px, 4cqw, 58px);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  .welcome-copy p {
+    max-width: 44ch;
+    margin: 16px auto 0;
+    color: var(--ep-ink-2);
+    font-size: 16px;
+    line-height: 25px;
+    text-wrap: balance;
+  }
+  .welcome-actions {
+    margin-top: 38px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+  .welcome-start {
+    height: 38px;
+    min-height: 38px;
+    padding: 0 18px 0 16px;
+    border-radius: 9px;
+    font-size: 13.5px;
+    gap: 10px;
+    box-shadow: 0 14px 40px -12px var(--ep-accent);
+  }
+  .welcome-backup-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-2);
+    font-family: var(--ep-font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    cursor: default;
+    transition: color 140ms var(--ep-ease-out);
+  }
+  .welcome-backup-link:hover {
+    color: var(--ep-ink-1);
+  }
+  .welcome-backup-link:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 3px;
+    border-radius: var(--ep-radius-sm);
+  }
+  .welcome-foot {
+    position: absolute;
+    right: var(--first-run-gutter);
+    bottom: 24px;
+    left: var(--first-run-gutter);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .welcome-lang {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: var(--ep-radius-md);
+    background: transparent;
+    color: var(--ep-ink-2);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .welcome-lang:hover {
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
+  }
+  .welcome-lang :global(svg) {
+    flex: none;
+    color: var(--ep-ink-3);
+  }
+  .welcome-lang select {
+    appearance: none;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding-right: 4px;
+    cursor: default;
+  }
+  .welcome-lang select option {
+    background: var(--ep-bg-overlay);
+    color: var(--ep-ink-1);
+  }
+  .welcome-version {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ep-ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  @keyframes welcome-wall-in { from { transform: rotateX(62deg) rotateZ(-14deg) translateY(14%); opacity: 0; } }
+  @keyframes welcome-cov-in { from { opacity: 0; transform: translateZ(-120px); } }
+  @keyframes welcome-drift { to { transform: translateY(-22cqw); } }
+  @keyframes welcome-sweep { from { background-position: 120% 0; } to { background-position: -40% 0; } }
+  @keyframes welcome-mark { from { transform: translateY(16px) scale(0.6); opacity: 0; } }
+  @keyframes welcome-ring { 0% { opacity: 0.6; transform: scale(0.8); } 100% { opacity: 0; transform: scale(2.4); } }
+  @keyframes complete-land { from { opacity: 0; transform: translate(var(--sx, 0px), var(--sy, 0px)) rotate(var(--sr, 0deg)) scale(0.5); filter: blur(10px); } }
+  @keyframes complete-bloom { from { opacity: 0; scale: 0.3; } }
+  @keyframes complete-breathe { to { opacity: 0.7; scale: 1.06; } }
 
-  .loading-dot { position: absolute; inset: 50% auto auto 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 900ms ease-in-out infinite alternate; }
-  .setup-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 20px; color: var(--color-success); font-size: var(--text-base); }
+  .setup-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 20px; color: var(--ep-ok); font-size: 12px; }
 
-  /* Final page: one centered composition instead of two floating columns. */
-  .complete { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 12px 0; text-align: center; }
-  .complete :global(h1) { max-width: none; }
-  .complete-lede { margin: 10px auto 26px; }
-  .complete-seal { position: relative; width: 76px; height: 76px; margin-bottom: 22px; }
-  .complete-seal svg { position: relative; width: 76px; height: 76px; overflow: visible; }
-  .complete-ring { fill: color-mix(in srgb, var(--color-success) 12%, transparent); stroke: var(--color-success); stroke-width: 2.5; stroke-dasharray: 214; stroke-dashoffset: 214; transform: rotate(-90deg); transform-origin: 38px 38px; animation: complete-draw .9s .25s cubic-bezier(.65, 0, .35, 1) forwards; }
-  .complete-check { fill: none; stroke: var(--color-success); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 44; stroke-dashoffset: 44; animation: complete-draw .52s 1s var(--fr-out) forwards; }
-  .complete-halo { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--color-success); opacity: 0; animation: complete-halo 1.4s 1.1s var(--fr-out) 2; }
-  .complete-halo.second { animation-delay: 1.45s; }
-  .complete-summary { width: min(560px, 100%); margin: 0 0 26px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .complete-item { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 14px 16px; border-radius: 16px; background: var(--fr-surface); text-align: left; }
-  .complete-icon { grid-row: 1 / 3; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; color: var(--accent-fg); background: var(--accent-muted); }
-  .complete-item dt { color: var(--text-muted); font-size: 12px; font-weight: 600; }
-  .complete-item dd { min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .complete-actions { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .complete {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 0;
+    text-align: center;
+  }
+  .complete :global(h1) { position: relative; z-index: 20; max-width: none; font-size: clamp(34px, 3.6cqw, 50px); }
+  .complete-lede { margin: 12px auto 30px; }
+  .complete-fan {
+    --cw: min(132px, calc((100cqh - 300px) * 0.34));
+    position: relative;
+    width: calc(var(--cw) * 5);
+    max-width: 100%;
+    height: calc(var(--cw) * 2.05);
+    margin-bottom: 18px;
+  }
+  .complete-bloom {
+    position: absolute;
+    left: 50%;
+    top: 62%;
+    width: 180%;
+    aspect-ratio: 1.6;
+    translate: -50% -50%;
+    z-index: 0;
+    pointer-events: none;
+    background: radial-gradient(closest-side, color-mix(in oklch, var(--ep-accent) 42%, transparent), color-mix(in oklch, var(--ep-accent) 10%, transparent) 50%, transparent);
+    animation: complete-bloom 2s 0.9s cubic-bezier(0.16, 1, 0.3, 1) both, complete-breathe 5s 2.9s ease-in-out infinite alternate;
+  }
+  .complete-fan-card {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--cw) * 0.5);
+    width: var(--cw);
+    aspect-ratio: 2 / 3;
+    margin-left: calc(var(--cw) / -2);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--ep-bg-lift);
+    box-shadow: var(--ep-shadow-cover);
+    transform-origin: 50% 300%;
+    transform: rotate(calc(var(--offset) * 7deg));
+    z-index: calc(10 - abs(var(--offset)));
+    animation: complete-land 1.4s calc(0.2s + var(--k, 0) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+    transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .complete-fan-card:hover {
+    transform: rotate(calc(var(--offset) * 7deg)) translateY(-10px);
+  }
+  .complete-fan-card img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .complete-actions { display: flex; align-items: center; justify-content: center; gap: 8px; }
+
   @keyframes complete-draw { to { stroke-dashoffset: 0; } }
-  @keyframes complete-halo { from { transform: scale(1); opacity: .6; } to { transform: scale(2.4); opacity: 0; } }
-  @keyframes pulse { to { opacity: .25; transform: scale(.7); } }
+  @keyframes complete-halo { from { transform: scale(1); opacity: .4; } to { transform: scale(1.8); opacity: 0; } }
 
-  @media (max-width: 700px) {
-    .theme-grid { max-height: none; grid-template-columns: repeat(2, minmax(112px, 1fr)); grid-auto-rows: auto; }
-    .theme-swatches { min-height: 132px; }
-    .entry-list { max-height: none; grid-template-columns: 1fr; grid-template-rows: none; gap: 14px; }
-    .entry-card { grid-row: auto; grid-template-rows: 110px auto auto auto auto; }
+  @media (max-width: 900px) {
+    .first-run-page { padding-top: 16px; }
   }
-  /* Short windows (the app allows 600 px) drop the illustration and the icon to keep the choices on screen. */
+
+  @media (max-width: 560px) {
+    .first-run-page { padding-inline: 16px; }
+    .welcome-inner { padding-inline: 18px; }
+    .welcome-copy :global(h1) { font-size: 38px; }
+    .welcome-copy p { font-size: 13px; }
+  }
+
   @media (max-height: 700px) {
-    .entry-list { grid-template-rows: repeat(3, auto); align-content: start; }
-    .entry-card { grid-row: span 3; grid-template-rows: subgrid; }
-    .entry-art, .entry-icon { display: none; }
+    .first-run-page { padding-top: 12px; padding-bottom: 16px; }
+    .welcome-mark { width: 68px; height: 72px; }
+    .welcome-mark :global(img) { height: 68px !important; }
+    .welcome-copy :global(h1) { margin-top: 14px; font-size: clamp(32px, 3.6vw, 44px); }
+    .welcome-copy p { margin-top: 10px; font-size: 13px; line-height: 1.5; }
+    .welcome-actions { margin-top: 18px; }
+    .complete-lede { margin-bottom: 16px; }
   }
-  @media (max-width: 520px) {
-    .complete-summary { grid-template-columns: 1fr; }
+
+  @media (prefers-reduced-motion: reduce) {
+    :global(html:not([data-epigraph-reduced-motion="false"])) .theme-option,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .entry-card,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-wall,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-colm,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-cover,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-sweep,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-mark,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .welcome-ring,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .complete-fan-card,
+    :global(html:not([data-epigraph-reduced-motion="false"])) .complete-bloom { animation: none !important; transition: none !important; }
   }
-  /* Reduced motion follows the app setting, then the system (motion.ts). */
-  :global(html[data-epigraph-reduced-motion="true"]) .loading-dot { animation: none; }
-  :global(html[data-epigraph-reduced-motion="true"]) .complete-ring,
-  :global(html[data-epigraph-reduced-motion="true"]) .complete-check { animation: none; stroke-dashoffset: 0; }
-  :global(html[data-epigraph-reduced-motion="true"]) .complete-halo { animation: none; }
-  :global(html[data-epigraph-reduced-motion="true"]) .entry-card:hover .art-link i { animation: none; }
+  :global(html[data-epigraph-reduced-motion="true"]) .theme-option,
+  :global(html[data-epigraph-reduced-motion="true"]) .entry-card,
+  :global(html[data-epigraph-reduced-motion="true"]) .welcome-wall,
+  :global(html[data-epigraph-reduced-motion="true"]) .welcome-colm,
+  :global(html[data-epigraph-reduced-motion="true"]) .welcome-cover,
+  :global(html[data-epigraph-reduced-motion="true"]) .welcome-sweep,
+  :global(html[data-epigraph-reduced-motion="true"]) .welcome-mark,
+  :global(html[data-epigraph-reduced-motion="true"]) .welcome-ring,
+  :global(html[data-epigraph-reduced-motion="true"]) .complete-fan-card,
+  :global(html[data-epigraph-reduced-motion="true"]) .complete-bloom { animation: none !important; transition: none !important; }
 </style>

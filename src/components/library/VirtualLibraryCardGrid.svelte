@@ -12,6 +12,7 @@
     type LibraryMotionEnvironment,
   } from "../../lib/library/motionGate";
   import { prefersReducedMotion } from "../../lib/motion/motion";
+  import { store } from "../../store/state.svelte";
   import { cubicOut } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
   import { onMount } from "svelte";
@@ -35,6 +36,7 @@
     showOutline?: boolean;
     showSelectableState?: boolean;
     onOpen?: (id: string, event: MouseEvent | KeyboardEvent) => void;
+    onResume?: (id: string) => void;
     onContextMenu?: (id: string, event: MouseEvent) => void;
     onPointerDown?: (id: string, event: PointerEvent) => void;
     onPointerUp?: (id: string, event: PointerEvent) => void;
@@ -60,6 +62,7 @@
     showOutline = true,
     showSelectableState = false,
     onOpen = () => {},
+    onResume,
     onContextMenu,
     onPointerDown,
     onPointerUp,
@@ -74,7 +77,12 @@
 
   let motionEnvironment: LibraryMotionEnvironment = $state(DEFAULT_LIBRARY_MOTION_ENVIRONMENT);
 
-  const safeColumns = $derived(viewMode === "list" ? 1 : Math.max(1, effectiveColumns || 1));
+  const autoGrid = $derived(viewMode === "grid" && store.settings.libraryPreferredGridColumns === "auto");
+  const safeColumns = $derived.by(() => {
+    if (viewMode === "list") return 1;
+    if (autoGrid && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + 18) / (118 + 18)));
+    return Math.max(1, effectiveColumns || 1);
+  });
   const resolvedItemCount = $derived(itemCount ?? items.length);
   const shouldVirtualize = $derived(resolvedItemCount > virtualizeAfter);
   const virtualRowCount = $derived(Math.ceil(resolvedItemCount / safeColumns));
@@ -88,8 +96,8 @@
   let viewportScrollTop = $state(0);
   let viewportClientHeight = $state(0);
 
-  const fallbackColumnGap = $derived(viewMode === "compact_grid" ? 18 : 24);
-  const fallbackRowGap = $derived(viewMode === "list" ? 2 : viewMode === "compact_grid" ? 32 : 40);
+  const fallbackColumnGap = $derived(viewMode === "compact_grid" ? 18 : autoGrid ? 18 : 24);
+  const fallbackRowGap = $derived(viewMode === "list" ? 2 : viewMode === "compact_grid" ? 32 : autoGrid ? 24 : 40);
   const columnGap = $derived(viewMode === "list" ? 0 : columnGapPx || fallbackColumnGap);
   const rowGap = $derived(viewMode === "list" ? 2 : rowGapPx || fallbackRowGap);
   const columnWidth = $derived.by(() => {
@@ -98,7 +106,7 @@
   });
   const estimatedItemHeight = $derived.by(() => {
     if (viewMode === "list") return estimateLibraryVirtualRowSize(viewMode, listRowHeight) - 2;
-    const copyHeight = viewMode === "compact_grid" ? 38 : 66;
+    const copyHeight = viewMode === "compact_grid" ? 36 : 48;
     return Math.max(
       estimateLibraryVirtualRowSize(viewMode) - fallbackRowGap,
       Math.ceil(columnWidth * 1.5 + copyHeight),
@@ -316,6 +324,7 @@
   class="virtual-grid"
   class:is-windowed={shouldVirtualize}
   class:is-reflowing={reflowing}
+  class:grid-auto={autoGrid}
   class:grid-compact={viewMode === "compact_grid"}
   class:grid-list={viewMode === "list"}
   bind:this={gridEl}
@@ -337,6 +346,7 @@
         {showOutline}
         {showSelectableState}
         {onOpen}
+        {onResume}
         {onContextMenu}
         {onPointerDown}
         {onPointerUp}
@@ -370,6 +380,11 @@
     height: var(--library-grid-row-gap, 40px);
     visibility: hidden;
     pointer-events: none;
+  }
+
+  .virtual-grid.grid-auto .gap-probe {
+    width: 18px;
+    height: 24px;
   }
 
   .virtual-grid.grid-compact .gap-probe {

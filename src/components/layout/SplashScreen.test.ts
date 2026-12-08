@@ -49,6 +49,8 @@ describe("SplashScreen", () => {
       },
     });
 
+    expect(screen.getByRole("button", { name: /dismiss splash screen/i })).toBeTruthy();
+
     await vi.advanceTimersByTimeAsync(799);
     expect(onReady).not.toHaveBeenCalled();
 
@@ -56,7 +58,7 @@ describe("SplashScreen", () => {
     expect(onReady).toHaveBeenCalledTimes(1);
   });
 
-  test("showCards=false skips the decorative starfield layers", () => {
+  test("showCards=false skips the decorative sky field", () => {
     const { container } = render(SplashScreen, {
       props: {
         mode: "loading",
@@ -64,8 +66,7 @@ describe("SplashScreen", () => {
       },
     });
 
-    expect(container.querySelector(".manual-starfield")).toBeNull();
-    expect(container.querySelector(".orbit-layer")).toBeNull();
+    expect(container.querySelector(".ep-sky")).toBeNull();
   });
 
   test("lock-enabled flow reveals the unlock path instead of auto-exiting", async () => {
@@ -76,7 +77,7 @@ describe("SplashScreen", () => {
       appLockPin: "1234",
     };
 
-    render(SplashScreen, {
+    const { container } = render(SplashScreen, {
       props: {
         mode: "loading",
         ringFull: true,
@@ -89,8 +90,20 @@ describe("SplashScreen", () => {
     expect(onReady).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(screen.getByRole("button", { name: /submit pin/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /unlock/i })).toBeTruthy();
+    expect(container.querySelectorAll(".pin-cell")).toHaveLength(4);
     expect(onReady).not.toHaveBeenCalled();
+  });
+
+  test("renders the configured PIN length and dismisses through the idle callback", async () => {
+    const onDismiss = vi.fn();
+    store.settings = { ...store.settings, appLockEnabled: true, appLockPin: "123456" };
+    const { container } = render(SplashScreen, { props: { mode: "idle", showCards: false, onDismiss } });
+    expect(container.querySelectorAll(".pin-cell")).toHaveLength(6);
+    await tick();
+    for (const digit of "123456") window.dispatchEvent(new KeyboardEvent("keydown", { key: digit, bubbles: true }));
+    await vi.advanceTimersByTimeAsync(620);
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 
   test("failure state exposes retry and bypass actions with alert semantics", () => {

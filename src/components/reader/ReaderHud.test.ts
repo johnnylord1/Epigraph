@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveCssColor } from "../../test/themeColor";
 import ReaderHudFixture from "./ReaderHud.test.fixture.svelte";
+import ReaderChapterSheet from "./ReaderChapterSheet.svelte";
 import { store } from "../../store/state.svelte";
+import { readerChromeSettings } from "../../lib/reader/readerChrome";
 
 const READER_HUD_COMPONENT_FILES = [
   "src/components/reader/ReaderHud.svelte",
@@ -58,6 +60,73 @@ describe("ReaderHud", () => {
     expect(container.querySelector(".reader-capsule-bar")).not.toBeNull();
   });
 
+  it("keeps the reader's primary actions to Chapters, Reader and More in the top bar", () => {
+    const { container } = render(ReaderHudFixture, {
+      props: { domain: "comics" },
+    });
+
+    const actions = [...container.querySelectorAll(".reader-top-actions button")];
+    expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Chapters",
+      "Reader",
+      "More",
+    ]);
+  });
+
+  it("moves hidden actions into More and can remove the progress control", async () => {
+    const previous = store.settings.readerChrome;
+    try {
+      store.settings.readerChrome = { manga: readerChromeSettings("manga", {
+        progress: "off",
+        actions: [{ id: "bookmark", visible: true }, { id: "chapters", visible: false }],
+      }) };
+      const { container } = render(ReaderHudFixture, { props: { domain: "comics" } });
+      expect(container.querySelector(".reader-page-scrubber")).toBeNull();
+      const buttons = [...container.querySelectorAll(".reader-top-actions button")];
+      expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Bookmark", "Reader", "More"]);
+      await fireEvent.click(screen.getByRole("button", { name: "More" }));
+      expect(screen.getByRole("button", { name: "Chapters" })).toBeTruthy();
+    } finally {
+      store.settings.readerChrome = previous;
+    }
+  });
+
+  it("puts chapter navigation around a page scrubber in the bottom bar", () => {
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics" } });
+    const footer = container.querySelector(".reader-bottom-bar");
+
+    expect(footer).not.toBeNull();
+    expect(footer?.querySelector('button[aria-label="Previous chapter"]')).not.toBeNull();
+    expect(footer?.querySelector('button[aria-label="Next chapter"]')).not.toBeNull();
+    expect(footer?.querySelector(".reader-page-scrubber .reader-scrub-track")).not.toBeNull();
+    expect(footer?.querySelector(".reader-page-scrubber .reader-scrub-fill")).not.toBeNull();
+    expect(footer?.querySelector(".reader-page-scrubber .reader-scrub-knob")).not.toBeNull();
+    expect(footer?.querySelector('input[type="range"][aria-label="Seek page/chapter"]')?.getAttribute("max")).toBe("10");
+    expect(footer?.querySelector(".reader-page-count")?.textContent).toContain("5 / 10");
+    expect(container.querySelector(".reader-progress-hairline")).toBeNull();
+  });
+
+  it("filters the chapter sheet and selects the chosen section", async () => {
+    const onselect = vi.fn();
+    const { container } = render(ReaderChapterSheet, {
+      props: {
+        items: [
+          { id: "one", title: "Chapter One", detail: "Read", percent: 100 },
+          { id: "two", title: "Chapter Two", detail: "41%", percent: 41, current: true },
+        ],
+        onselect,
+        footerLabel: "2 chapters",
+      },
+    });
+
+    expect(screen.getByText("41%")).not.toBeNull();
+    expect(container.querySelector('[aria-current="true"]')?.textContent).toContain("Chapter Two");
+    await fireEvent.input(screen.getByRole("searchbox"), { target: { value: "one" } });
+    expect(screen.queryByText("Chapter Two")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /Chapter One/ }));
+    expect(onselect).toHaveBeenCalledWith("one");
+  });
+
   it("renders the same HUD chrome with books adapter content", () => {
     const { container } = render(ReaderHudFixture, {
       props: {
@@ -93,7 +162,7 @@ describe("ReaderHud", () => {
     // Popover is initially closed
     expect(screen.queryByTestId("hud-settings-popover")).toBeNull();
 
-    // Click settings button (cog button is the one with title "Settings")
+    // The Reader action opens the anchored inspector sheet.
     const settingsBtn = container.querySelector('button[title="Settings"]');
     expect(settingsBtn).not.toBeNull();
     if (settingsBtn) {
@@ -109,7 +178,8 @@ describe("ReaderHud", () => {
     });
     store.settings.readerBrightness = 1;
 
-    await fireEvent.click(screen.getByRole("button", { name: "Brightness and zoom" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Reader" }));
+    await fireEvent.click(screen.getByRole("button", { name: "View" }));
     const zoomSlider = screen.getByRole("slider", { name: "Adjust zoom" });
     expect(screen.getByRole("slider", { name: "Adjust brightness" })).not.toBeNull();
     await fireEvent.input(zoomSlider, { target: { value: "0.8" } });
@@ -134,15 +204,15 @@ describe("ReaderHud", () => {
 
   it("offers the detach button only when the reader can detach", async () => {
     const first = render(ReaderHudFixture, { props: { domain: "comics" } });
-    expect(first.container.querySelector('button[title="Open in a new window"]')).toBeNull();
+    expect(first.container.querySelector('button[aria-label="Open in a new window"]')).toBeNull();
     first.unmount();
 
     const ondetach = vi.fn();
     const { container } = render(ReaderHudFixture, { props: { domain: "comics", ondetach } });
-    const detachBtn = container.querySelector('button[title="Open in a new window"]');
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const detachBtn = screen.getByRole("button", { name: "Open in a new window" });
     expect(detachBtn).not.toBeNull();
-    expect(detachBtn?.getAttribute("aria-label")).toBe("Open in a new window");
-    await fireEvent.click(detachBtn!);
+    await fireEvent.click(detachBtn);
     expect(ondetach).toHaveBeenCalledTimes(1);
   });
 
@@ -223,12 +293,24 @@ describe("ReaderHud", () => {
     const defaultTokens = source("src/styles/tokens.css");
     const nocturneTokens = source("src/styles/nocturne-theme.css");
     const consumed = uniqueMatches(componentSource, READER_HUD_TOKEN_PATTERN);
-    const defaultDefined = uniqueMatches(defaultTokens, READER_HUD_TOKEN_DEFINITION_PATTERN);
-    const nocturneDefined = uniqueMatches(nocturneTokens, READER_HUD_TOKEN_DEFINITION_PATTERN);
+    const retiredCapsuleTokens = new Set([
+      "--component-reader-capsule-gap",
+      "--component-reader-capsule-height",
+      "--component-reader-capsule-padding-x",
+      "--component-reader-capsule-width",
+      "--component-reader-checkpoint-height",
+      "--component-reader-accent-gradient",
+      "--component-reader-button-size",
+      "--component-reader-disabled-opacity",
+    ]);
+    const defaultDefined = uniqueMatches(defaultTokens, READER_HUD_TOKEN_DEFINITION_PATTERN)
+      .filter((token) => !retiredCapsuleTokens.has(token));
+    const nocturneDefined = uniqueMatches(nocturneTokens, READER_HUD_TOKEN_DEFINITION_PATTERN)
+      .filter((token) => !retiredCapsuleTokens.has(token));
 
-    expect(consumed).toHaveLength(52);
+    expect(consumed).toHaveLength(44);
     expect(defaultDefined).toEqual(consumed);
-    expect(nocturneDefined).toHaveLength(29);
+    expect(nocturneDefined).toHaveLength(28);
     expect(nocturneDefined.filter((token) => !consumed.includes(token))).toEqual([]);
   });
 

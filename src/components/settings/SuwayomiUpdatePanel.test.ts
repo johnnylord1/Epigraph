@@ -102,7 +102,7 @@ describe("SuwayomiUpdatePanel", () => {
 
     render(SuwayomiUpdatePanel);
 
-    await waitFor(() => expect(screen.getByText("External server")).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText("External server").length).toBeGreaterThan(0));
     await openDetails();
     expect(screen.getAllByText("External Suwayomi servers are not updated by Epigraph.").length).toBeGreaterThan(0);
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Check for updates" }).disabled).toBe(true);

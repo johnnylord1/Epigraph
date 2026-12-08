@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { GridFour, List, SquaresFour } from "phosphor-svelte";
   import type { LibraryDisplaySettings } from "../../lib/library/contracts";
   import type { LibraryPreferredGridColumns, LibraryViewMode } from "../../lib/libraryDisplay";
   import { _ } from "../../lib/i18n/runtime";
-  import LibraryDensityRail from "./LibraryDensityRail.svelte";
+  import SegmentTrack from "../ui/SegmentTrack.svelte";
+  import StopSlider from "../ui/StopSlider.svelte";
+  import Switch from "../ui/Switch.svelte";
 
   type Props = {
     settings: LibraryDisplaySettings;
@@ -13,441 +16,135 @@
     onShowOutlineChange?: (value: boolean) => void;
   };
 
-  const VIEW_OPTIONS: { id: LibraryViewMode; labelKey: string }[] = [
-    { id: "grid", labelKey: "library.display.grid" },
-    { id: "compact_grid", labelKey: "library.display.compact" },
-    { id: "list", labelKey: "library.display.list" },
-  ];
-  const SWITCH_SYNC_HOLD_MS = 620;
-  let viewModeSyncHoldUntil = 0;
-  let progressSyncHoldUntil = 0;
-  let outlineSyncHoldUntil = 0;
+  const COLUMN_STOPS: readonly LibraryPreferredGridColumns[] = ["auto", 4, 5, 6, 7, 8];
 
   let {
     settings,
-    panel = "density",
+    panel = "all",
     onViewModeChange = () => {},
     onPreferredColumnsChange = () => {},
     onShowProgressChange = () => {},
     onShowOutlineChange = () => {},
   }: Props = $props();
 
-  const densityLabel = $derived(
-    settings.preferredColumns === "auto" ? $_("library.display.auto") : String(settings.preferredColumns),
-  );
-  // In the list every row holds one item, so the same setting counts rows per screen.
   const densityTitle = $derived(
     settings.viewMode === "list" ? $_("library.display.itemsPerScreen") : $_("library.display.itemsPerRow"),
   );
-  const densityHint = $derived(
-    settings.viewMode === "list" ? $_("library.display.itemsPerScreenHint") : $_("library.display.itemsPerRowHint"),
+
+  const densityValueLabel = $derived(
+    settings.preferredColumns === "auto" ? $_("library.display.auto") : String(settings.preferredColumns),
   );
-  let visualViewMode = $state<LibraryViewMode>("grid");
-  let visualShowProgress = $state(true);
-  let visualShowOutline = $state(true);
 
-  $effect(() => {
-    if (Date.now() < viewModeSyncHoldUntil) return;
-    visualViewMode = settings.viewMode;
-  });
-
-  $effect(() => {
-    if (Date.now() < progressSyncHoldUntil) return;
-    visualShowProgress = settings.showProgress;
-  });
-
-  $effect(() => {
-    if (Date.now() < outlineSyncHoldUntil) return;
-    visualShowOutline = settings.showOutline;
-  });
-
-  const viewModeLabel = $derived(
-    visualViewMode === "compact_grid"
-      ? $_("library.display.compact")
-      : visualViewMode === "list"
-        ? $_("library.display.list")
-        : $_("library.display.grid"),
-  );
-  const viewModeIndex = $derived(Math.max(0, VIEW_OPTIONS.findIndex((option) => option.id === visualViewMode)));
-
-  function holdViewModeSync() {
-    viewModeSyncHoldUntil = Date.now() + SWITCH_SYNC_HOLD_MS;
-  }
-
-  function selectViewMode(event: MouseEvent, mode: LibraryViewMode) {
-    event.currentTarget instanceof HTMLElement && event.currentTarget.blur();
-    holdViewModeSync();
-    visualViewMode = mode;
-    requestAnimationFrame(() => onViewModeChange(mode));
-  }
-
-  function selectShowProgress(event: MouseEvent, value: boolean) {
-    event.currentTarget instanceof HTMLElement && event.currentTarget.blur();
-    progressSyncHoldUntil = Date.now() + 300;
-    visualShowProgress = value;
-    onShowProgressChange(value);
-  }
-
-  function selectShowOutline(event: MouseEvent, value: boolean) {
-    event.currentTarget instanceof HTMLElement && event.currentTarget.blur();
-    outlineSyncHoldUntil = Date.now() + 300;
-    visualShowOutline = value;
-    onShowOutlineChange(value);
-  }
+  const layoutOptions = $derived([
+    { id: "grid" as LibraryViewMode, label: $_("library.display.grid"), icon: GridFour },
+    { id: "compact_grid" as LibraryViewMode, label: $_("library.display.compact"), icon: SquaresFour },
+    { id: "list" as LibraryViewMode, label: $_("library.display.list"), icon: List },
+  ]);
 </script>
 
-  <div class="display-panel" role="menu" aria-label={$_("library.display.viewSettings")}>
-  {#if panel === "density"}
-    <section class="n-popover-panel is-open">
-      <div class="n-popover-head">
-        <div>
-          <p class="n-popover-title">{densityTitle}</p>
-          <p class="n-popover-note">{densityHint}</p>
-        </div>
-        <span class="n-popover-meta">{densityLabel}</span>
+<div class="ep-vpop" role="menu" aria-label={$_("library.display.viewSettings")}>
+  {#if panel !== "density"}
+    <div class="ep-vpop__group">
+      <div class="ep-vpop__label">
+        <span>{$_("library.display.layout")}</span>
       </div>
-      <LibraryDensityRail
+      <SegmentTrack
+        variant="track"
+        ariaLabel={$_("library.display.layoutMode")}
+        options={layoutOptions}
+        value={settings.viewMode}
+        onchange={(next) => onViewModeChange(next as LibraryViewMode)}
+      />
+    </div>
+  {/if}
+
+  {#if panel !== "layout"}
+    <div class="ep-vpop__group">
+      <div class="ep-vpop__label">
+        <span>{densityTitle}</span>
+        <em class="ep-vpop__val">{densityValueLabel}</em>
+      </div>
+      <StopSlider
+        stops={COLUMN_STOPS}
         value={settings.preferredColumns}
         label={densityTitle}
-        onSelect={onPreferredColumnsChange}
+        onchange={(next) => onPreferredColumnsChange(next as LibraryPreferredGridColumns)}
       />
-    </section>
-  {:else if panel === "layout"}
-    <section class="n-popover-panel is-open">
-      <div class="n-popover-head">
-        <div>
-          <p class="n-popover-title">{$_("library.display.layout")}</p>
-          <p class="n-popover-note">{$_("library.display.layoutHint")}</p>
-        </div>
-        <span class="n-popover-meta">{viewModeLabel}</span>
-      </div>
+    </div>
+  {/if}
 
-      <div
-        class="n-mini-switch n-layout-switch"
-        role="group"
-        aria-label={$_("library.display.layoutMode")}
-        data-index={viewModeIndex}
-      >
-        <span class="n-mini-switch-thumb" aria-hidden="true"></span>
-        {#each VIEW_OPTIONS as option}
-          <button
-            type="button"
-            class:is-selected={visualViewMode === option.id}
-            onclick={(event) => selectViewMode(event, option.id)}
-          >
-            {$_(option.labelKey)}
-          </button>
-        {/each}
+  {#if panel !== "density"}
+    <div class="ep-vpop__toggles">
+      <div class="ep-vpop__row">
+        <span class="ep-vpop__row-label">{$_("library.display.showProgress")}</span>
+        <Switch
+          checked={settings.showProgress}
+          label={$_("library.display.showProgress")}
+          onchange={(next) => onShowProgressChange(next)}
+        />
       </div>
-
-      <div class="n-toggle-row">
-        <span class="n-toggle-label">{$_("library.display.showProgress")}</span>
-        <button
-          type="button"
-          class="n-compact-toggle"
-          class:is-on={visualShowProgress}
-          role="switch"
-          aria-checked={visualShowProgress}
-          aria-label={$_("library.display.showProgress")}
-          onclick={(event) => selectShowProgress(event, !visualShowProgress)}
-        ></button>
+      <div class="ep-vpop__row">
+        <span class="ep-vpop__row-label">{$_("library.display.showOutlines")}</span>
+        <Switch
+          checked={settings.showOutline}
+          label={$_("library.display.showOutlines")}
+          onchange={(next) => onShowOutlineChange(next)}
+        />
       </div>
-
-      <div class="n-toggle-row">
-        <span class="n-toggle-label">{$_("library.display.showOutlines")}</span>
-        <button
-          type="button"
-          class="n-compact-toggle"
-          class:is-on={visualShowOutline}
-          role="switch"
-          aria-checked={visualShowOutline}
-          aria-label={$_("library.display.showOutlines")}
-          onclick={(event) => selectShowOutline(event, !visualShowOutline)}
-        ></button>
-      </div>
-    </section>
-  {:else}
-    <section class="n-popover-panel is-open">
-      <div class="n-popover-head">
-        <div>
-          <p class="n-popover-title">{densityTitle}</p>
-          <p class="n-popover-note">{densityHint}</p>
-        </div>
-        <span class="n-popover-meta">{densityLabel}</span>
-      </div>
-      <LibraryDensityRail
-        value={settings.preferredColumns}
-        label={densityTitle}
-        onSelect={onPreferredColumnsChange}
-      />
-    </section>
-
-    <section class="n-popover-panel is-open">
-      <div class="n-popover-head">
-        <div>
-          <p class="n-popover-title">{$_("library.display.layout")}</p>
-          <p class="n-popover-note">{$_("library.display.layoutHint")}</p>
-        </div>
-        <span class="n-popover-meta">{viewModeLabel}</span>
-      </div>
-
-      <div
-        class="n-mini-switch n-layout-switch"
-        role="group"
-        aria-label={$_("library.display.layoutMode")}
-        data-index={viewModeIndex}
-      >
-        <span class="n-mini-switch-thumb" aria-hidden="true"></span>
-        {#each VIEW_OPTIONS as option}
-          <button
-            type="button"
-            class:is-selected={visualViewMode === option.id}
-            onclick={(event) => selectViewMode(event, option.id)}
-          >
-            {$_(option.labelKey)}
-          </button>
-        {/each}
-      </div>
-
-      <div class="n-toggle-row">
-        <span class="n-toggle-label">{$_("library.display.showProgress")}</span>
-        <button
-          type="button"
-          class="n-compact-toggle"
-          class:is-on={visualShowProgress}
-          role="switch"
-          aria-checked={visualShowProgress}
-          aria-label={$_("library.display.showProgress")}
-          onclick={(event) => selectShowProgress(event, !visualShowProgress)}
-        ></button>
-      </div>
-
-      <div class="n-toggle-row">
-        <span class="n-toggle-label">{$_("library.display.showOutlines")}</span>
-        <button
-          type="button"
-          class="n-compact-toggle"
-          class:is-on={visualShowOutline}
-          role="switch"
-          aria-checked={visualShowOutline}
-          aria-label={$_("library.display.showOutlines")}
-          onclick={(event) => selectShowOutline(event, !visualShowOutline)}
-        ></button>
-      </div>
-    </section>
+    </div>
   {/if}
 </div>
 
 <style>
-  .display-panel {
+  .ep-vpop {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    width: min(300px, calc(100vw - 40px));
-    min-width: 0;
-  }
-
-  .n-popover-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    padding: 0;
-  }
-
-  .n-popover-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .n-popover-head > div {
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .n-popover-title {
-    margin: 0;
-    font-family: var(--font-sans);
-    font-size: 11.5px;
-    font-weight: 620;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--component-library-faint-fg);
-  }
-
-  .n-popover-note {
-    margin: 2px 0 0;
-    font-family: var(--font-sans);
-    font-size: 11px;
-    line-height: 1.45;
-    font-weight: 500;
-    letter-spacing: 0;
-    color: var(--component-library-muted-fg);
-  }
-
-  .n-popover-meta {
-    flex: 0 0 auto;
-    font-family: var(--font-sans);
-    font-size: 11.5px;
-    font-weight: 620;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--component-library-accent-fg);
-    white-space: nowrap;
-  }
-
-  .n-layout-switch {
-    align-self: flex-start;
+    gap: 18px;
     width: 100%;
+    min-width: 0;
   }
 
-  .n-layout-switch button {
-    flex: 1 1 0;
+  .ep-vpop__group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 
-  .n-toggle-row {
+  .ep-vpop__label {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--ep-ink-3);
+  }
+
+  .ep-vpop__val {
+    margin-left: auto;
+    font-style: normal;
+    font-weight: 500;
+    color: var(--ep-ink-1);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ep-vpop__toggles {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ep-vpop__row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    min-height: 32px;
   }
 
-  .n-toggle-label {
-    font-family: var(--font-sans);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.045em;
-    text-transform: uppercase;
-    color: var(--component-library-muted-fg);
-  }
-
-  .n-compact-toggle {
-    position: relative;
-    flex: 0 0 auto;
-    width: calc(40px * var(--component-library-scale, 1));
-    height: calc(22px * var(--component-library-scale, 1));
-    padding: 0;
-    border: none;
-    border-radius: var(--radius-full);
-    background: var(--component-library-popover-toggle-bg);
-    box-shadow: var(--component-library-popover-toggle-shadow);
-    cursor: pointer;
-    transition:
-      background 180ms ease,
-      box-shadow 180ms ease,
-      transform 90ms ease;
-  }
-
-  .n-compact-toggle::after {
-    content: "";
-    position: absolute;
-    top: calc(2px * var(--component-library-scale, 1));
-    left: calc(2px * var(--component-library-scale, 1));
-    width: calc(18px * var(--component-library-scale, 1));
-    height: calc(18px * var(--component-library-scale, 1));
-    border-radius: var(--radius-full);
-    background: var(--component-library-popover-toggle-knob-bg);
-    transition: transform 180ms ease, background 180ms ease;
-  }
-
-  .n-compact-toggle.is-on {
-    background: var(--component-library-popover-toggle-on-bg);
-  }
-
-  .n-compact-toggle.is-on::after {
-    transform: translateX(calc(18px * var(--component-library-scale, 1)));
-    background: var(--component-library-popover-toggle-on-knob-bg);
-  }
-
-  .n-compact-toggle:hover {
-    box-shadow: var(--component-library-popover-toggle-hover-shadow);
-  }
-
-  .n-compact-toggle:active {
-    transform: scale(0.97);
-  }
-
-  .n-mini-switch {
-    --switch-count: 2;
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: repeat(var(--switch-count, 2), minmax(0, 1fr));
-    gap: 4px;
-    padding: 4px;
-    border-radius: var(--radius-full);
-    background: var(--component-library-popover-switch-bg);
-    backdrop-filter: var(--component-library-popover-switch-blur);
-    border: 1px solid var(--component-library-popover-switch-border);
-    overflow: hidden;
-  }
-
-  .n-layout-switch {
-    --switch-count: 3;
-  }
-
-  .n-mini-switch-thumb {
-    position: absolute;
-    z-index: var(--component-library-panel-hidden-z-index);
-    top: 4px;
-    bottom: 4px;
-    left: 4px;
-    width: calc((100% - 12px) / 2);
-    border-radius: var(--radius-full);
-    background: var(--component-library-popover-switch-thumb-bg);
-    box-shadow: var(--component-library-popover-switch-thumb-shadow);
-    transform: translateX(0);
-    transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
-    pointer-events: none;
-    will-change: transform;
-  }
-
-  .n-mini-switch[data-index="1"] .n-mini-switch-thumb {
-    transform: translateX(calc(100% + 4px));
-  }
-
-  .n-mini-switch[data-index="2"] .n-mini-switch-thumb {
-    transform: translateX(calc(200% + 8px));
-  }
-
-  .n-layout-switch .n-mini-switch-thumb {
-    width: calc((100% - 16px) / 3);
-  }
-
-  .n-mini-switch > button:not(.n-mini-switch-hit) {
-    position: relative;
-    z-index: var(--component-library-control-z-index);
-    min-width: 28px;
-    min-height: 22px;
-    padding: 0 8px;
-    border-radius: var(--radius-full);
-    border: none;
-    background: transparent;
-    color: var(--component-library-muted-fg);
-    font-family: var(--font-sans);
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-    cursor: pointer;
-    transition: all 250ms var(--easing-emphasized);
-  }
-
-  .n-mini-switch > button:not(.n-mini-switch-hit):hover:not(.is-selected) {
-    color: var(--component-library-fg);
-    background: var(--component-button-bg-hover);
-  }
-
-  .n-mini-switch > button:not(.n-mini-switch-hit).is-selected {
-    color: var(--component-library-popover-switch-selected-fg);
-  }
-
-  /* Reduced motion follows the app setting, then the system (motion.ts). */
-  :global(html[data-epigraph-reduced-motion="true"]) .n-mini-switch-thumb,
-  :global(html[data-epigraph-reduced-motion="true"]) .n-mini-switch button,
-  :global(html[data-epigraph-reduced-motion="true"]) .n-compact-toggle,
-  :global(html[data-epigraph-reduced-motion="true"]) .n-compact-toggle::after {
-    transition-duration: 1ms;
+  .ep-vpop__row-label {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ep-ink-2);
   }
 </style>

@@ -8,9 +8,10 @@
   type Props = {
     controller: TtsController;
     onback?: () => void;
+    inline?: boolean;
   };
 
-  let { controller, onback }: Props = $props();
+  let { controller, onback, inline = false }: Props = $props();
   let stateVersion = $state(0);
   const TTS_PREFERENCES_KEY = "epigraph-tts-preferences-v1";
 
@@ -104,6 +105,37 @@
   const voiceLabel = $derived(voices.length ? $_("ui_voice") : $_("ui_voicesUnavailable"));
 </script>
 
+{#if inline}
+  <div class="tts-inline" aria-label={$_("ui_textToSpeechControls")}>
+    <div class="tts-inline-buttons">
+      <button
+        class="tts-btn tts-btn--primary"
+        type="button"
+        onclick={() => isPlaying ? controller.pause() : controller.play()}
+        disabled={disabled}
+        aria-label={isPlaying ? $_("ui_pauseReadingAloud") : $_("ui_playReadingAloud")}
+        title={isPlaying ? $_("ui_pause") : $_("ui_play")}
+      >
+        {#if isPlaying}<Pause size={14} weight="fill" />{:else}<Play size={14} weight="fill" />{/if}
+      </button>
+      <button class="tts-btn" type="button" onclick={controller.stop} disabled={disabled} aria-label={$_("ui_stopReading")} title={$_("ui_stop")}>
+        <Stop size={14} weight="fill" />
+      </button>
+      <button class="tts-btn" type="button" onclick={controller.previous} disabled={disabled} aria-label={$_("ui_previousParagraph")} title={$_("ui_previous")}>
+        <CaretLeft size={14} weight="bold" />
+      </button>
+      <button class="tts-btn" type="button" onclick={controller.next} disabled={disabled} aria-label={$_("ui_nextParagraph")} title={$_("ui_nextParagraph")}>
+        <CaretRight size={14} weight="bold" />
+      </button>
+    </div>
+    <div class="tts-inline-progress" aria-live="polite">
+      <span>{segmentCount ? `${Math.min(currentSegmentIndex + 1, segmentCount)} / ${segmentCount}` : $_("ui_noText")}</span>
+      <div class="tts-inline-track" aria-hidden="true">
+        <span style="width: {segmentCount ? Math.min(100, ((currentSegmentIndex + 1) / segmentCount) * 100) : 0}%"></span>
+      </div>
+    </div>
+  </div>
+{:else}
 <div class="tts-panel" aria-label={$_("ui_textToSpeechControls")}>
   <!-- Header with back button -->
   {#if onback}
@@ -194,8 +226,61 @@
     </div>
   </div>
 </div>
+{/if}
 
 <style>
+  .tts-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--tts-reader-muted);
+  }
+
+  .tts-inline-buttons {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .tts-inline .tts-btn {
+    width: var(--component-reader-icon-button-size);
+    height: var(--component-reader-icon-button-size);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .tts-inline .tts-btn:hover:not(:disabled) {
+    background: var(--tts-reader-control-hover-bg);
+  }
+
+  .tts-inline .tts-btn--primary {
+    color: var(--tts-reader-accent-bright);
+  }
+
+  .tts-inline-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 44px;
+    color: var(--tts-reader-faint, var(--component-reader-faint-fg));
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .tts-inline-track {
+    overflow: hidden;
+    height: var(--component-reader-range-track-height);
+    background: var(--tts-reader-track-bg);
+  }
+
+  .tts-inline-track span {
+    display: block;
+    height: 100%;
+    background: var(--tts-reader-accent);
+    transition: width var(--component-reader-transition-fast);
+  }
+
   .tts-panel {
     --tts-reader-text: var(--reader-text, var(--component-reader-fg));
     --tts-reader-muted: var(--reader-muted, var(--component-reader-muted-fg));

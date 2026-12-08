@@ -6,21 +6,13 @@ const source = readFileSync(resolve(process.cwd(), "src/components/search/Search
 const stateSource = readFileSync(resolve(process.cwd(), "src/store/state.svelte.ts"), "utf8");
 const portSource = readFileSync(resolve(process.cwd(), "src/styles/nocturne-port.css"), "utf8");
 const appSource = readFileSync(resolve(process.cwd(), "src/App.svelte"), "utf8");
-const homeSource = readFileSync(resolve(process.cwd(), "src/components/pages/Home.svelte"), "utf8");
-const browseSource = readFileSync(resolve(process.cwd(), "src/components/pages/BrowseV3.svelte"), "utf8");
 const downloadsSource = readFileSync(resolve(process.cwd(), "src/components/pages/Downloads.svelte"), "utf8");
-const settingsSource = readFileSync(resolve(process.cwd(), "src/components/settings/Settings.svelte"), "utf8");
-const libraryToolbarSource = readFileSync(resolve(process.cwd(), "src/components/library/LibraryToolbar.svelte"), "utf8");
-const topbarSearchSources = [homeSource, browseSource, downloadsSource, settingsSource, libraryToolbarSource];
-
 describe("SearchPalette contract", () => {
   test("exposes the keyboard and screen-reader search contract", () => {
-    for (const topbarSource of topbarSearchSources) {
-      expect(topbarSource).toContain('role="combobox"');
-      expect(topbarSource).toContain('aria-expanded={store.searchOpen}');
-      expect(topbarSource).toContain('aria-controls="epigraph-search-results"');
-      expect(topbarSource).toContain("aria-activedescendant={store.searchOpen ? store.searchActiveResultId ?? undefined : undefined}");
-    }
+    expect(downloadsSource).toContain('role="combobox"');
+    expect(downloadsSource).toContain('aria-expanded={store.searchOpen}');
+    expect(downloadsSource).toContain('aria-controls="epigraph-search-results"');
+    expect(downloadsSource).toContain("aria-activedescendant={store.searchOpen ? store.searchActiveResultId ?? undefined : undefined}");
     expect(source).toContain('role="listbox"');
     expect(source).toContain('role="option"');
     expect(source).toContain('event.key === "ArrowDown"');
@@ -33,9 +25,9 @@ describe("SearchPalette contract", () => {
 
   test("keeps the shared palette free of direct colors and Nocturne internals", () => {
     expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|color-mix\(|linear-gradient\(|radial-gradient\(/i);
-    expect(source).not.toContain("--n-");
-    expect(source).toContain("var(--component-search-border)");
-    expect(source).toContain("var(--component-popover-bg)");
+    expect(source).not.toContain("--component-");
+    expect(source).toContain("var(--ep-win-fill)");
+    expect(source).toContain("var(--ep-ink-1)");
   });
 
   test("restores only a connected opener in the original search context", () => {
@@ -134,45 +126,60 @@ describe("SearchPalette contract", () => {
     expect(stateSource).toContain("engageSearch()");
     expect(source).toContain("if (!value.trim())");
     expect(source).toContain("dismissSearchPalette()");
+    expect(source).toContain('event.key.toLowerCase() === "k"');
+    expect(source).toContain("paletteRequested = true");
     expect(appSource).toContain('ensureLazyComponent("searchPalette")');
     expect(appSource).toContain("shellReady || store.searchEngaged");
     // Idle motion only pauses looping decorations, so the palette never freezes mid-entrance.
     expect(appSource).not.toContain('[data-epigraph-motion="idle"] .epigraph-app-shell *:not(');
   });
 
-  test("keeps the topbar inputs controlled without a bind-value race", () => {
-    expect(homeSource).toContain("value={homeSearch}");
-    expect(browseSource).toContain("value={searchQuery}");
+  test("keeps the Downloads topbar input controlled without a bind-value race", () => {
     expect(downloadsSource).toContain("value={searchQuery}");
-    expect(settingsSource).toContain("value={settingsSearchQuery}");
-    expect(homeSource).not.toContain("bind:value={homeSearch}");
-    expect(browseSource).not.toContain("bind:value={searchQuery}");
     expect(downloadsSource).not.toContain("bind:value={searchQuery}");
-    expect(settingsSource).not.toContain("bind:value={settingsSearchQuery}");
   });
 
-  test("renders work results as a single responsive Library-style card row", () => {
+  test("renders work results as rows beside a responsive detail preview", () => {
     expect(source).toContain("function isWorkResult");
     expect(source).toContain("class:is-work-grid={group.entries.every(isWorkResult)}");
     expect(source).toContain("class:is-work-card={isWorkResult(result)}");
-    expect(source).toContain("overflow-x: auto");
-    expect(source).toContain("--search-work-card-width: clamp(116px, 10vw, 128px)");
-    expect(source).toContain("--search-work-card-width: clamp(108px, 18vw, 116px)");
-    expect(source).toContain("flex: 0 0 var(--search-work-card-width)");
-    expect(source).toContain("min-width: var(--search-work-card-width)");
-    expect(source).toContain("var(--component-library-card-cover-border)");
-    expect(source).toContain("var(--component-library-card-cover-shadow)");
-    expect(source).toContain("border-radius: var(--radius-xl)");
+    expect(source).toContain("grid-template-columns: minmax(0, 1fr) 236px");
+    expect(source).toContain("width: 760px");
+    expect(source).toContain("width: 600px");
+    expect(source).toContain(".search-palette__preview-cover");
+    expect(source).toContain("box-shadow: var(--ep-shadow-cover)");
+    expect(source).toContain("border-radius: var(--ep-radius-cover)");
     expect(source).toContain("resultWorkSource(result)");
     expect(source).toContain("resultWorkStatus(result)");
     expect(source).toContain("search-palette__result-work-meta");
-    expect(source).toContain("font-size: var(--text-xs)");
-    expect(source).toContain("font-size: var(--text-2xs)");
-    expect(source).toContain("min-height: calc(var(--leading-tight) * 2em)");
     expect(source).toContain('title={resultWorkSource(result)}');
     expect(source).toContain('title={resultWorkStatus(result)}');
-    expect(source).toContain("var(--component-library-card-meta-strong-fg)");
-    expect(source).toContain(".search-palette__group-label span { color: var(--text-tertiary); }");
+    expect(source).toContain("width: 22px;");
+    expect(source).toContain("color: var(--ep-ink-1)");
+  });
+
+  test("lifts the palette with a tokenized scrim and styles the active row and preview actions", () => {
+    expect(source).toContain("background: var(--ep-scrim);");
+    expect(source).toContain("backdrop-filter: blur(3px);");
+    expect(source).toContain(".search-palette__result.is-active {");
+    expect(source).toContain("background: var(--ep-accent-soft);");
+    expect(source).toContain('class="search-palette__preview-synopsis"');
+    expect(source).toContain("-webkit-line-clamp: 4;");
+    expect(source).toContain("background: var(--ep-accent);");
+    expect(source).toContain("color: var(--ep-on-accent);");
+    expect(source).toContain("background: var(--ep-hover);");
+    expect(source).toContain("height: 32px;");
+    expect(source).toContain("padding: 0 14px;");
+    expect(source).toContain("border-radius: var(--ep-radius-md);");
+  });
+
+  test("provides command scopes, recent queries, and Browse handoff", () => {
+    expect(source).toContain("const SEARCH_SCOPES");
+    expect(source).toContain('role="tablist" aria-label="Search scope"');
+    expect(source).toContain('RECENT_SEARCHES_KEY = "epigraph.search.recents.v1"');
+    expect(source).toContain('aria-label="Recent searches"');
+    expect(source).toContain("function rememberSearch");
+    expect(source).toContain("event.key === \"Enter\" && (event.ctrlKey || event.metaKey) && browseSearchAction");
   });
 
   test("keeps source states compact and avoids duplicate structured language labels", () => {
@@ -184,7 +191,7 @@ describe("SearchPalette contract", () => {
     expect(source).toContain('import NocturneState from "../shared/NocturneState.svelte"');
     expect(source).toContain('eyebrow={group.label} title={$_("ui_searchFailed")} body={group.error}');
     expect(source).not.toContain("{:else if group.results.length === 0}");
-    expect(source).toContain("border-top: 1px solid var(--divider)");
+    expect(source).toContain("border-top: 1px solid var(--ep-line)");
   });
 
   test("matches loading geometry to the final compact work card", () => {
@@ -194,34 +201,30 @@ describe("SearchPalette contract", () => {
     expect(source).toContain("search-palette__skeleton-title");
     expect(source).toContain("search-palette__skeleton-meta");
     expect(source).toContain("{#each Array(5)");
-    expect(source).toContain("width: var(--search-work-card-width)");
-    expect(source).toContain("aspect-ratio: 2 / 3");
-    expect(source).toContain("border: 1px solid transparent");
-    expect(source).toContain("min-height: calc(var(--leading-snug) * 2em)");
-    expect(source).toContain("min-height: calc((var(--leading-tight) * 2em) + 1px)");
+    expect(source).toContain("width: 22px;");
+    expect(source).toContain("height: 33px;");
+    expect(source).toContain("background: var(--ep-hover)");
   });
 
-  test("separates implicit Enter selection from keyboard-visible card selection", () => {
+  test("highlights the active result with the accent tint and tracks keyboard navigation", () => {
     expect(source).toContain("let keyboardNavigationStarted = $state(false)");
     expect(source).toContain("keyboardNavigationStarted = true");
-    expect(source).toContain("class:is-active={keyboardNavigationStarted && result.id === activeResult()?.id}");
-    expect(source).toContain("border-color: var(--component-search-border-focus)");
-    expect(source).toContain("box-shadow: inset 0 0 0 1px var(--component-search-border-focus)");
+    expect(source).toContain("class:is-active={result.id === activeResult()?.id}");
+    expect(source).toContain("background: var(--ep-accent-soft)");
   });
 
   test("keeps hover subordinate to the active keyboard result", () => {
     expect(source).toContain(".search-palette__result:hover {");
-    expect(source).toContain("background: var(--component-popover-item-hover-bg)");
+    expect(source).toContain("background: var(--ep-hover)");
     expect(source).toContain(".search-palette__result.is-active:hover");
-    expect(source).toContain("border-color: var(--component-search-border-focus)");
-    expect(source).toContain("background: var(--component-menu-item-hover-bg)");
+    expect(source).toContain("background: var(--ep-accent-soft)");
   });
 
   test("uses the search accent for the Browse scope action", () => {
     expect(source).toContain(
       ".search-palette__scope-action .search-palette__result-copy strong",
     );
-    expect(source).toContain("color: var(--component-search-icon-focus-fg)");
+    expect(source).toContain("color: var(--ep-accent)");
   });
 
   test("keeps the modal geometry stable while opening Browse results", () => {
@@ -229,7 +232,7 @@ describe("SearchPalette contract", () => {
     expect(source).toContain("class:is-browse-view={paletteView === \"browse\"}");
     expect(source).toContain("class:is-browse-expanded={browseViewExpanded}");
     expect(source).toContain("height: var(--search-palette-start-height)");
-    expect(source).toContain("transition: height var(--duration-normal) var(--easing-emphasized)");
+    expect(source).toContain("height 200ms var(--ep-ease-out)");
     expect(source).toContain("height: var(--search-palette-max-height)");
     expect(source).toContain("paletteRoot?.getBoundingClientRect()");
     expect(source).toContain("requestAnimationFrame(() => {");
@@ -237,27 +240,33 @@ describe("SearchPalette contract", () => {
 
   test("keeps local modal scrollbars visible but visually subordinate", () => {
     expect(source).toContain(".search-palette__results::-webkit-scrollbar");
-    expect(source).toContain(".search-palette__group-results.is-work-grid::-webkit-scrollbar");
-    expect(source).toContain("scrollbar-color: var(--component-popover-scrollbar-thumb-bg) transparent");
-    expect(source).toContain("background: var(--component-popover-scrollbar-thumb-bg)");
-    expect(source).toContain("background: var(--component-popover-scrollbar-color)");
+    expect(source).toContain(".search-palette__group-results.is-work-grid {");
+    expect(source).toContain("overflow: visible");
+    expect(source).toContain("scrollbar-color: var(--ep-ink-3) transparent");
+    expect(source).toContain("background: var(--ep-line)");
+    expect(source).toContain("background: var(--ep-ink-3)");
     expect(source).not.toContain("*::-webkit-scrollbar");
   });
 
   test("reserves the narrow viewport for the shell sidebar and honors reduced motion", () => {
-    expect(source).toContain("@media (max-width: 980px)");
-    expect(source).toContain("left: calc(var(--shell-sidebar-width) + var(--sp-2))");
-    expect(source).toContain("right: var(--sp-3)");
+    expect(source).toContain("@media (max-width: 1099px)");
+    expect(source).toContain("width: 600px;");
+    expect(source).toContain(".search-palette__preview {\n      display: none;");
     expect(source).toContain(".search-palette.is-open {");
     // Reduced motion follows Settings › Appearance › Animations, then the system.
     expect(source).toContain(':global(html[data-epigraph-reduced-motion="true"]) .search-palette.is-open,');
     expect(source).toMatch(/data-epigraph-reduced-motion="true"\]\) \.search-palette__result\.is-work-card \{[^}]*animation: none;[^}]*transition: none;/);
   });
 
-  test("uses the topbar as the only search field while the result panel is open", () => {
-    expect(source).not.toContain("search-palette__input");
-    expect(source).not.toContain("paletteInput");
-    expect(source).not.toMatch(/<input\b/);
+  test("renders a self-contained search field in the palette header", () => {
+    expect(source).toContain('class="search-palette__input"');
+    expect(source).toContain('placeholder="Search library, downloads, settings..."');
+    expect(source).toContain("value={store.searchQuery}");
+    expect(source).toContain("oninput={handlePaletteInput}");
+    expect(source).toContain("bind:this={paletteInput}");
+    expect(source).toContain('aria-label="Clear search"');
+    expect(source).toContain('aria-label="Close search"');
+    expect(source).toContain('scope.key === "ui_all"');
     expect(source).toContain("search-palette__actions");
   });
 
@@ -273,8 +282,8 @@ describe("SearchPalette contract", () => {
   });
 
   test("closes without tearing down results or invalidating the whole palette tree", () => {
-    expect(source).toContain("class:is-open={store.searchOpen}");
-    expect(source).toContain("inert={!store.searchOpen}");
+    expect(source).toContain("class:is-open={paletteOpen}");
+    expect(source).toContain("inert={!paletteOpen}");
     expect(source).toContain("contain: layout paint style");
     expect(source).not.toContain("{#if store.searchOpen}");
     expect(source).not.toContain("visibility: hidden");

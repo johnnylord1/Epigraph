@@ -1,9 +1,10 @@
 /// <reference types="@vitest/browser/matchers" />
 
-import { cleanup, render, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getLocalProfileMeta } from "../../lib/localProfiles";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
+import { customizeNovelHtml, scopedNovelCss } from "../../lib/reader/novelCustomization";
 import type { RuntimeSettingsTab } from "../../store/state.svelte";
 
 const { invokeMock, tauriFetchMock, gqlMock, loadSettingsStorageRuntimeMock } = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const { invokeMock, tauriFetchMock, gqlMock, loadSettingsStorageRuntimeMock } = 
     if (command === "get_storage_info") {
       return {
         manga_bytes: 32_000_000,
+        largest_downloads: [{ source: "MangaDex", title: "Downloaded work", bytes: 24_000_000, chapters: 5 }],
         total_bytes: 256_000_000,
         free_bytes: 128_000_000,
         path: "C:/Epigraph",
@@ -231,10 +233,11 @@ function resetSettingsStore() {
   store.categories = [];
 }
 
-function renderSettings(initialTab: RuntimeSettingsTab | null = null, width = 1280) {
+function renderSettings(initialTab: RuntimeSettingsTab | null = null, width = 1280, rail = false) {
   store.runtimeSettingsTab = initialTab;
   const appShell = document.createElement("div");
   appShell.id = "app-shell";
+  if (rail) appShell.classList.add("epigraph-app-shell", "is-rail");
   appShell.style.width = width.toString() + "px";
   appShell.style.height = "800px";
   appShell.style.minHeight = "800px";
@@ -257,6 +260,10 @@ async function expectSettingsScreenshot(name: string, heading: string) {
   });
   const root = document.querySelector(".settings-page.epigraph-port--settings");
   if (!root) throw new Error("Settings shell root not found");
+  await document.fonts.ready;
+  const activeTransitions = root.getAnimations({ subtree: true })
+    .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+  await Promise.allSettled(activeTransitions.map((animation) => animation.finished));
   await (
     expect(root) as unknown as {
       toMatchEpigraphScreenshot: (screenshotName: string) => Promise<void>;
@@ -282,9 +289,86 @@ describe("Settings (browser)", () => {
     document.body.innerHTML = "";
   });
 
-  test("matches the imported shell in default App > General state", async () => {
+  test("matches the redesigned General pane", async () => {
     renderSettings();
     await expectSettingsScreenshot("settings-app-general", "General");
+  });
+
+  test("shows the Discord preview at full opacity with reading activity disabled", () => {
+    store.settings.discordRpc = false;
+    renderSettings();
+    const preview = screen.getByText("On Discord", { exact: true }).closest("section")!;
+    expect(getComputedStyle(preview).opacity).toBe("1");
+  });
+
+  test("reflects Discord privacy changes in its live preview", async () => {
+    store.settings.discordRpc = true;
+    renderSettings();
+    const preview = screen.getByText("On Discord", { exact: true }).closest("section")!;
+    expect(preview.querySelector(".ep-spv__dc-m")?.textContent).toMatch(/Chapter/);
+
+    await fireEvent.click(screen.getByRole("switch", { name: "Private mode" }));
+    expect(preview.textContent).toContain("Reading in Epigraph");
+    expect(preview.querySelector(".ep-spv__dc-m")).toBeNull();
+    expect(preview.querySelector(".ep-spv__dc-cov")).toBeNull();
+    expect(getComputedStyle(preview).opacity).toBe("1");
+  });
+
+  test("keeps on-screen controls separate for each reader and updates the preview", async () => {
+    renderSettings();
+    await fireEvent.click(screen.getByRole("button", { name: "Reader", exact: true }));
+    await fireEvent.click(screen.getByRole("button", { name: "On-screen controls" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Side", exact: true }));
+    expect(store.settings.readerChrome?.manga?.progress).toBe("side");
+    await fireEvent.click(screen.getByRole("tab", { name: "Novels" }));
+    expect(screen.getByRole("group", { name: "Progress" }).querySelector("button[aria-pressed=true]")?.textContent).toBe("Bottom");
+    await fireEvent.click(screen.getByRole("switch", { name: "Show Bookmark" }));
+    expect(store.settings.readerChrome?.novel?.actions.find((action) => action.id === "bookmark")?.visible).toBe(true);
+    expect(screen.getByRole("complementary", { name: "Reader controls preview" }).querySelector('[title="Bookmark"]')).toBeTruthy();
+  });
+
+  test("applies novel text rules and isolated scripts while preserving chapter markup", async () => {
+    const input = '<p>Salt <em>ledger</em></p>';
+    const result = await customizeNovelHtml(input, {
+      presets: [],
+      rules: [{ id: "one", name: "Title", find: "Salt", replace: "Stone", regex: false, enabled: true }],
+      snippets: [{ id: "one", name: "Capital letters", language: "js", code:
+        'return typeof document === "undefined" && typeof __TAURI_INTERNALS__ === "undefined" ? text.toUpperCase() : "unsafe";', enabled: true }],
+    });
+    expect(result).toBe("<p>STONE <em>LEDGER</em></p>");
+    const css = scopedNovelCss([{ id: "one", name: "Colors", language: "css", enabled: true,
+      code: "@import 'https://example.invalid/style.css'; p { color: red; background-image: url(https://example.invalid/pixel); }" }], "[data-test-novel]");
+    expect(css).toContain("[data-test-novel] :is(p)");
+    expect(css).toContain("color:red");
+    expect(css).not.toContain("https://");
+  });
+
+  test("keeps the General previews level with their groups when content grows and scrolls", async () => {
+    renderSettings();
+    const pane = document.querySelector<HTMLElement>('[data-settings-pane="general"]')!;
+    const stage = screen.getByTestId("settings-preview-stage");
+    const headings = [...pane.querySelectorAll<HTMLElement>(".settings-card__title")].slice(0, 3);
+    const labels = [...stage.querySelectorAll<HTMLElement>(".ep-spv__eyebrow")];
+    const center = (element: HTMLElement) => {
+      const { top, height } = element.getBoundingClientRect();
+      return top + height / 2;
+    };
+    const expectAligned = () => {
+      expect(labels).toHaveLength(3);
+      headings.forEach((heading, index) => {
+        expect(Math.abs(center(heading) - center(labels[index])), heading.textContent).toBeLessThanOrEqual(1);
+      });
+    };
+
+    await waitFor(expectAligned);
+    const startup = headings[0].closest<HTMLElement>(".settings-card")!;
+    startup.style.minHeight = `${startup.offsetHeight + 100}px`;
+    await waitFor(expectAligned);
+
+    const scrollPane = pane.closest<HTMLElement>(".settings-pane-shell")!;
+    scrollPane.scrollTop = 300;
+    expect(scrollPane.scrollTop).toBeGreaterThan(0);
+    await waitFor(expectAligned);
   });
 
   test("keeps the profile creation row readable in a narrow app window", () => {
@@ -295,41 +379,114 @@ describe("Settings (browser)", () => {
     expect(row).toBeTruthy();
     expect(body).toBeTruthy();
     expect(getComputedStyle(row!).flexDirection).toBe("column");
-    expect(body!.getBoundingClientRect().width).toBeGreaterThan(200);
+    expect(body!.getBoundingClientRect().width).toBeCloseTo(row!.clientWidth, 0);
+    expect(row!.scrollWidth).toBeLessThanOrEqual(row!.clientWidth);
   });
 
-  test("matches the imported shell in Reader & Library > Reader state", async () => {
+  test("matches the redesigned Reader pane", async () => {
     renderSettings("reader");
     await expectSettingsScreenshot("settings-reader-library-reader", "Reader");
   });
 
-  test("matches the imported shell in Content & Integrations > Content state", async () => {
+  test("matches the redesigned Content pane", async () => {
     renderSettings("content");
     await expectSettingsScreenshot("settings-content-integrations-content", "Content");
   });
 
-  test("matches the imported shell in System > Storage state", async () => {
+  test("matches the redesigned Storage pane", async () => {
     renderSettings("storage");
     await expectSettingsScreenshot("settings-system-storage", "Storage");
   });
 
-  test("matches the imported shell in Advanced > About state", async () => {
+  test("lays out Storage groups in two columns with a full-width download ranking", async () => {
+    renderSettings("storage");
+    await screen.findByText("Downloaded work");
+    const grid = document.querySelector<HTMLElement>(".settings-storage-grid")!;
+    const groups = [...grid.children] as HTMLElement[];
+    const [summary, locations, downloads, cleanup, backups, ranking] = groups.map((group) => group.getBoundingClientRect());
+    expect(locations.right).toBeLessThan(downloads.left);
+    expect(locations.top).toBeCloseTo(downloads.top, 0);
+    expect(cleanup.top).toBeCloseTo(backups.top, 0);
+    expect(ranking.top).toBeGreaterThan(backups.bottom);
+    expect(ranking.width).toBeCloseTo(summary.width, 0);
+    expect(screen.queryByTestId("settings-preview-stage")).toBeNull();
+  });
+
+  test("shows the chapter code editor before adding a snippet", async () => {
+    renderSettings("reader");
+    await fireEvent.click(screen.getByRole("tab", { name: "Novels" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Custom CSS and JS" }));
+    const editor = screen.getByRole("textbox", { name: "Your CSS" });
+    await fireEvent.input(editor, { target: { value: "p { color: rgb(2, 3, 4); }" } });
+    const preview = screen.getByRole("complementary", { name: "Novel customization preview" });
+    expect(store.settings.novelCustomization?.primaryCode?.css).toContain("rgb(2, 3, 4)");
+    expect(getComputedStyle(preview.querySelector("p")!).color).toBe("rgb(2, 3, 4)");
+    await fireEvent.click(screen.getByRole("button", { name: "JavaScript", exact: true }));
+    expect(screen.getByRole("textbox", { name: "Your JavaScript" })).toBeTruthy();
+  });
+
+  test("shows measured download sizes and opens Downloads", async () => {
+    renderSettings("storage");
+    const work = await screen.findByText("Downloaded work");
+    expect(work.closest(".settings-row")?.textContent).toMatch(/5 downloaded/);
+    await fireEvent.click(screen.getByRole("button", { name: "Manage downloads" }));
+    expect(store.navPage).toBe("downloads");
+  });
+
+  test("matches the redesigned About pane", async () => {
     renderSettings("about");
     await expectSettingsScreenshot("settings-advanced-about", "About");
   });
 
-  test("fits the theme preview covers inside the preview strip", () => {
-    renderSettings("appearance");
-    const preview = document.querySelector<HTMLElement>(".settings-theme-preview")!.getBoundingClientRect();
-    const tiles = [...document.querySelectorAll<HTMLElement>(".settings-theme-preview__tile")];
+  test.each(["appearance", "about"] as const)("spans the full width on %s without a preview, groups side by side", (tab) => {
+    renderSettings(tab);
+    const layout = document.querySelector<HTMLElement>(".settings-main-columns")!;
+    const body = layout.querySelector<HTMLElement>(".settings-pane-body")!;
+    const groups = [...body.querySelectorAll<HTMLElement>(`.settings-pane[data-settings-pane="${tab}"] .settings-grid > .settings-card`)];
+    const layoutStyle = getComputedStyle(layout);
+    const contentWidth = layout.clientWidth - parseFloat(layoutStyle.paddingLeft) - parseFloat(layoutStyle.paddingRight);
 
-    expect(tiles).toHaveLength(6);
-    for (const tile of tiles) {
-      const box = tile.getBoundingClientRect();
-      expect(box.top).toBeGreaterThanOrEqual(preview.top);
-      expect(box.bottom).toBeLessThanOrEqual(preview.bottom);
-      expect(box.height).toBeGreaterThan(box.width);
+    expect(screen.queryByTestId("settings-preview-stage")).toBeNull();
+    expect(body.getBoundingClientRect().width).toBeCloseTo(contentWidth, 0);
+    expect(groups.length).toBeGreaterThan(1);
+    const columns = groups.filter((group) => !group.classList.contains("settings-card--wide"));
+    expect(columns.length).toBeGreaterThan(1);
+    const [first, second] = columns.map((group) => group.getBoundingClientRect());
+    expect(first.right).toBeLessThan(second.left);
+    expect(first.top).toBeCloseTo(second.top, 0);
+    for (const wide of groups.filter((group) => group.classList.contains("settings-card--wide"))) {
+      expect(wide.getBoundingClientRect().width).toBeCloseTo(body.getBoundingClientRect().width, 0);
     }
+  });
+
+  test("shows all built-in theme thumbnails in a horizontal gallery", () => {
+    renderSettings("appearance");
+    const gallery = document.querySelector<HTMLElement>(".settings-theme-gallery")!;
+    const thumbnails = [...gallery.querySelectorAll<HTMLElement>(".settings-theme-art:not(.settings-theme-art--new)")];
+
+    expect(thumbnails).toHaveLength(16);
+    expect(gallery.scrollWidth).toBeGreaterThanOrEqual(gallery.clientWidth);
+    for (const thumbnail of thumbnails) {
+      const box = thumbnail.getBoundingClientRect();
+      expect(box.width).toBeGreaterThan(box.height);
+    }
+  });
+
+  test("uses the desktop rail width and keeps section search accessible", async () => {
+    renderSettings("appearance", 800, true);
+    const rail = screen.getByRole("complementary", { name: "Settings" });
+    const firstTheme = document.querySelector(".settings-theme-choice")!;
+    expect(rail.getBoundingClientRect().width).toBe(64);
+    expect(firstTheme.getBoundingClientRect().left).toBe(92);
+
+    const search = screen.getByRole("searchbox", { name: "Find a setting" });
+    search.focus();
+    expect(search.getBoundingClientRect().width).toBeGreaterThan(100);
+    await fireEvent.input(search, { target: { value: "Storage" } });
+    await fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("heading", { name: "Storage", level: 1 })).toBeTruthy();
+    expect((search as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "General" })).toBeTruthy();
   });
 
   test("counts only library titles in each comics folder", async () => {
@@ -344,7 +501,7 @@ describe("Settings (browser)", () => {
       mangas: { nodes: [{ id: 10, inLibrary: true }, { id: 11, inLibrary: false }, { id: 12, inLibrary: false }] },
     }] as unknown as typeof store.categories;
     renderSettings("folders");
-    document.querySelector<HTMLElement>('[data-settings-pane="categories"] .settings-card__stack .n-btn')!.click();
+    document.querySelector<HTMLElement>('[data-settings-pane="categories"] .settings-inline-add-trigger')!.click();
 
     await waitFor(() => {
       const row = [...document.querySelectorAll<HTMLElement>(".settings-mini-row--category")]

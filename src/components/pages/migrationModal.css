@@ -14,6 +14,7 @@
   backdrop-filter: var(--component-migration-overlay-blur);
   animation: mg-fade var(--component-migration-animation-fade) both;
 }
+.mg-overlay.is-peeking { display: none; }
 
 .mg-modal {
   position: relative;
@@ -311,6 +312,18 @@
 .mg-note { margin: 0; color: var(--component-migration-muted-fg); font-size: var(--text-xs); line-height: 1.5; }
 .mg-note svg { vertical-align: -2px; }
 .mg-note.is-warn { color: var(--component-migration-warn-fg); }
+.mg-peek-link {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  color: var(--component-migration-accent-fg);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.mg-peek-link:hover { color: var(--component-migration-strong-fg); }
 
 /* Single / mass switch: text tabs with the accent underline of the fields. */
 .mg-segmented {
@@ -518,6 +531,7 @@
 .mg-icon-btn:focus-visible,
 .mg-menu button:focus-visible,
 .mg-segmented button:focus-visible { outline: 2px solid var(--component-migration-focus-border); outline-offset: 2px; }
+.mg-peek-link:focus-visible { outline: 2px solid var(--component-migration-focus-border); outline-offset: 2px; }
 
 /* Arrivals. Rows and queue lines cascade in by their --mg-i index (capped, so a long list never
    waits on its tail); icons that swap in (a check) pop; the confirm cards and

@@ -15,6 +15,19 @@ afterEach(() => {
 });
 
 describe("migration modal accessibility", () => {
+  test("exposes an optional peek callback with a return path on every migration modal", () => {
+    for (const path of MODALS) {
+      const source = readFileSync(resolve(process.cwd(), path), "utf8");
+      expect(source, `${path} should accept the shared peek handler`).toContain("MigrationPeekHandler");
+      expect(source, `${path} should suspend itself while the host previews a target`).toContain("beginMigrationPeek(");
+      expect(source, `${path} should restore the migration layer on return`).toContain("class:is-peeking={isPeeking}");
+      expect(source, `${path} should not retain focus while the host preview is open`).toContain("inert={isPeeking}");
+    }
+    const confirm = readFileSync(resolve(process.cwd(), "src/components/pages/MigrationConfirm.svelte"), "utf8");
+    expect(confirm).toContain("onPeek?: () => void");
+    expect(confirm).toContain("bookDetail_preview");
+  });
+
   test("all migration modals use the shared focus boundary and modal semantics", () => {
     for (const path of MODALS) {
       const source = readFileSync(resolve(process.cwd(), path), "utf8");

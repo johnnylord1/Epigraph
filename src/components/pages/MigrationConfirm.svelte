@@ -22,9 +22,10 @@
     note: string;
     error?: string | null;
     errorTitle?: string;
+    onPeek?: () => void;
   }
 
-  let { from, to, summary, warning = null, note, error = null, errorTitle }: Props = $props();
+  let { from, to, summary, warning = null, note, error = null, errorTitle, onPeek }: Props = $props();
 
   function markBrokenImage(event: Event) {
     (event.currentTarget as HTMLImageElement).dataset.broken = "true";
@@ -47,6 +48,7 @@
 </div>
 
 {#if summary}<p class="mg-summary">{@render summary()}</p>{/if}
+{#if onPeek}<button class="mg-peek-link" type="button" onclick={onPeek}>{$_("bookDetail_preview")}</button>{/if}
 {#if warning}<p class="mg-note is-warn"><Warning size={13} weight="bold" /> {warning}</p>{/if}
 <p class="mg-note">{note}</p>
 

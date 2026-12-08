@@ -20,6 +20,12 @@ function read(file: string): string {
   return readFileSync(file, "utf8");
 }
 
+function lastStyleRule(source: string, selector: string) {
+  const styles = source.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(styles.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g")), (match) => match[1] ?? "").at(-1) ?? "";
+}
+
 describe("Sources theme token contract", () => {
   it("keeps active Sources components free of direct visual values and Nocturne internals", () => {
     const directVisualPattern =
@@ -53,6 +59,24 @@ describe("Sources theme token contract", () => {
     expect(unused).toEqual([]);
   });
 
+  it("uses the mockup extension row proportions and a name-based initial badge", () => {
+    const source = read("src/components/pages/SourcesView.svelte");
+    const rowRule = Array.from(source.matchAll(/\.extensionCard\s*\{([^}]*)\}/g), (match) => match[1] ?? "")
+      .find((rule) => rule.includes("130px 150px 150px")) ?? "";
+    const initialRule = lastStyleRule(source, ".extensionInitial");
+    const iconRule = lastStyleRule(source, ".extensionCardIcon");
+
+    expect(rowRule).toContain("grid-template-columns: 34px minmax(0, 1fr) 130px 150px 150px;");
+    expect(rowRule).toContain("height: 54px;");
+    expect(rowRule).toContain("padding: 0 10px;");
+    expect(rowRule).toContain("margin: 0 -10px;");
+    expect(rowRule).toContain("border-radius: var(--ep-radius-md);");
+    expect(source).toContain('<span class="extensionIconWrap">');
+    expect(source).toContain('class="extensionCardIcon extensionInitial"');
+    expect(iconRule).toContain("background: var(--ep-accent-soft);");
+    expect(initialRule).toContain("color: var(--ep-accent);");
+  });
+
   it("keeps repository setup inside the Sources empty state", () => {
     const source = read("src/components/pages/SourcesView.svelte");
     const emptyStateStart = source.indexOf('{:else if groups.length === 0}');
@@ -73,10 +97,29 @@ describe("Sources theme token contract", () => {
 
   it("uses a readable foreground token for the active source tab", () => {
     const source = read("src/components/pages/SourcesView.svelte");
-    const activeTabRule = source.match(/\.tab\.active\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const activeTabRule = Array.from(source.matchAll(/\.tab\.active\s*\{([\s\S]*?)\}/g), (match) => match[1] ?? "").at(-1) ?? "";
 
-    expect(activeTabRule).toContain("var(--component-sources-tab-active-fg)");
+    expect(activeTabRule).toContain("var(--ep-ink-1)");
     expect(activeTabRule).not.toContain("var(--component-sources-primary-ink)");
+  });
+
+  it("shows count tabs, a quiet toolbar, and row actions in the Sources workspace", () => {
+    const source = read("src/components/pages/SourcesView.svelte");
+    const actionRule = lastStyleRule(source, ".headerAction.sourceActionLink");
+    const separatorRule = lastStyleRule(source, ".sourceTabSeparator");
+
+    expect(source).toContain('class="sourceTabs"');
+    expect(source).toContain('class="sourceTabCount" aria-hidden="true"');
+    expect(source).toContain("installedCount");
+    expect(source).toContain("availableCount");
+    expect(source).toContain('class="sourceTabSeparator" aria-hidden="true"');
+    expect(source).toContain('class="headerAction sourceActionLink"');
+    expect(source).toContain('class="extensionVersion"');
+    expect(source).toContain('extensionRowActions');
+    expect(source).toContain('role="switch"');
+    expect(actionRule).toContain("border: 0;");
+    expect(actionRule).toContain("background: transparent;");
+    expect(separatorRule).toContain("border-left: 1px solid var(--ep-line);");
   });
 
   it("keeps the toolbar refresh action readable as a secondary control", () => {

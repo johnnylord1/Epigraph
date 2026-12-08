@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ArrowsClockwise, WarningCircle } from "phosphor-svelte";
+  import { ArrowsClockwise, WarningCircle, X } from "phosphor-svelte";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { gql } from "../../lib/client";
@@ -70,7 +70,16 @@
   import type { BookEntry, BookProgress } from "../../lib/books/types";
   import type { Category, DownloadStatus, Extension, Manga, Source, Tracker } from "../../lib/types";
   import Cover from "../ui/Cover.svelte";
+  import CoverLight from "../ui/CoverLight.svelte";
   import ContinueRibbon from "../ui/ContinueRibbon.svelte";
+  import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
+
+  interface Props {
+    onCheckUpdates?: () => void;
+    onStopUpdates?: () => void;
+  }
+
+  let { onCheckUpdates, onStopUpdates }: Props = $props();
 
   function formatReadTime(mins: number): string {
     if (mins < 1) return "0m";
@@ -93,44 +102,6 @@
   let trackingProviderVersion = $state(0);
   let novelLibraryState = $state<PersistedNovelLibraryState | null>(null);
   let novelSourceCount = $state(0);
-  let homeRootEl = $state<HTMLDivElement>();
-  let homeScrollEl = $state<HTMLDivElement>();
-  let featuredCoverBtnEl = $state<HTMLButtonElement>();
-  let glowBox = $state<{ left: number; top: number; width: number; height: number } | null>(null);
-
-  $effect(() => {
-    const root = homeRootEl;
-    const scroll = homeScrollEl;
-    const coverBtn = featuredCoverBtnEl;
-    void featuredWork?.id;
-    if (!root || !scroll || !coverBtn) {
-      glowBox = null;
-      return;
-    }
-    const place = () => {
-      const c = root.getBoundingClientRect();
-      const r = coverBtn.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) return;
-      // Hug the featured cover: up to 56px past each side (clamped >= 20px from canvas edge), 28px above/below.
-      const xPad = Math.max(0, Math.min(56, r.left - c.left - 20));
-      glowBox = {
-        left: Math.round(r.left - c.left - xPad),
-        top: Math.round(r.top - c.top - 28),
-        width: Math.round(r.width + 2 * xPad),
-        height: Math.round(r.height + 56),
-      };
-    };
-    place();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
-    ro?.observe(root);
-    ro?.observe(coverBtn);
-    scroll.addEventListener("scroll", place, { passive: true });
-    return () => {
-      ro?.disconnect();
-      scroll.removeEventListener("scroll", place);
-    };
-  });
-
   let loadLibraryRequest: Promise<void> | null = null;
   let loadHomeMetaRequest: Promise<void> | null = null;
   let appliedLibrary: { mangas: unknown; snapshot: unknown; trackingSummary: unknown } | null = null;
@@ -358,6 +329,22 @@
     (store.libraryUpdateNotifications ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
   const isCheckingUpdates = $derived(Boolean(store.libraryUpdateInFlight));
+  const libraryUpdateProgress = $derived(
+    store.toasts.find((toast) => toast.id === "library-update-progress")?.progress ?? null,
+  );
+  const libraryUpdateProgressLabel = $derived.by(() => {
+    const current = libraryUpdateProgress?.current;
+    const total = libraryUpdateProgress?.total;
+    if (typeof current !== "number" || typeof total !== "number" || total <= 0) return $_("home_checkingUpdates");
+    const language = (appliedAppLanguage() || "en").toLowerCase().split("-")[0];
+    const formattedCurrent = new Intl.NumberFormat(appliedAppLanguage() || undefined).format(current);
+    const formattedTotal = new Intl.NumberFormat(appliedAppLanguage() || undefined).format(total);
+    if (language === "pt") return `Verificando ${formattedCurrent} de ${formattedTotal}`;
+    if (language === "es") return `Comprobando ${formattedCurrent} de ${formattedTotal}`;
+    if (language === "ja") return `${formattedCurrent}/${formattedTotal} 件を確認中`;
+    if (language === "zh") return `正在检查 ${formattedCurrent}/${formattedTotal} 项`;
+    return `Checking ${formattedCurrent} of ${formattedTotal}`;
+  });
 
   // ── Featured work ("Continue reading") ──
   const novelHistory = $derived(novelLibraryState ? getNovelReadingHistory(novelLibraryState) : []);
@@ -951,13 +938,29 @@
     setNavPage("library");
   }
 
-  function handleCheckUpdates() {
-    if (isCheckingUpdates) return;
-    if (updateIssues.length > 0) {
-      openActivityPanel("home");
+  let homeRootEl = $state<HTMLDivElement | null>(null);
+  let heroCoverEl = $state<HTMLButtonElement | null>(null);
+  let featuredHue = $state<number>(293);
+
+  $effect(() => {
+    const work = featuredWork;
+    if (!work?.coverUrl) {
+      featuredHue = 293;
       return;
     }
-    openLibrarySorted("unreadCount", "desc");
+    featuredHue = peekCoverHue(work.coverUrl, work.id);
+    let cancelled = false;
+    void resolveCoverHue(work.coverUrl, work.id).then((hue) => {
+      if (!cancelled) featuredHue = hue;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  function handleCheckUpdates() {
+    if (isCheckingUpdates) return;
+    onCheckUpdates?.();
   }
 
   function openTrackingSettings() {
@@ -967,19 +970,13 @@
 </script>
 
 <div class="ep-home-root" bind:this={homeRootEl}>
-  {#if featuredWork?.coverUrl && glowBox}
-    <div
-      class="ep-home-glow"
-      style:background-image={`url("${featuredWork.coverUrl.replace(/"/g, '\\"')}")`}
-      style:left={`${glowBox.left}px`}
-      style:top={`${glowBox.top}px`}
-      style:width={`${glowBox.width}px`}
-      style:height={`${glowBox.height}px`}
-      aria-hidden="true"
-    ></div>
-  {/if}
+  <CoverLight
+    src={featuredWork?.coverUrl ?? ""}
+    target={heroCoverEl}
+    container={homeRootEl}
+  />
 
-  <div class="ep-home-scroll" bind:this={homeScrollEl}>
+  <div class="ep-home-scroll">
     <div class="ep-home">
       <header class="ep-head">
         <div class="ep-head__copy">
@@ -1007,18 +1004,28 @@
           {#if isCheckingUpdates}
             <span class="ep-link ep-head__run" aria-live="polite">
               <ArrowsClockwise size={15} weight="regular" class="ep-spin" aria-hidden="true" />
-              <span>{$_("home_checkingUpdates")}</span>
+              <span>{libraryUpdateProgressLabel}</span>
+              <button
+                type="button"
+                class="ep-head__stop"
+                aria-label={$_("ui_stop")}
+                title={$_("ui_stop")}
+                onclick={() => onStopUpdates?.()}
+              >
+                <X size={12} weight="regular" aria-hidden="true" />
+              </button>
               <span class="ep-head__hl" class:is-det={libraryUpdatePercent !== null} aria-hidden="true">
                 <i style:width={libraryUpdatePercent !== null ? `${libraryUpdatePercent}%` : undefined}></i>
               </span>
             </span>
-          {:else if updateIssues.length > 0}
-            <button type="button" class="ep-link ep-link--danger" onclick={handleCheckUpdates}>
-              <WarningCircle size={15} weight="regular" aria-hidden="true" />
-              <span>{$_("home_didNotUpdate", { values: { count: updateIssues.length } })}</span>
-              <span class="ep-head__review">{$_("home_review")}</span>
-            </button>
           {:else}
+            {#if updateIssues.length > 0}
+              <button type="button" class="ep-link ep-link--danger" onclick={() => openActivityPanel("home")}>
+                <WarningCircle size={15} weight="regular" aria-hidden="true" />
+                <span>{$_("home_didNotUpdate", { values: { count: updateIssues.length } })}</span>
+                <span class="ep-head__review">{$_("home_review")}</span>
+              </button>
+            {/if}
             <button type="button" class="ep-link" onclick={handleCheckUpdates}>
               <ArrowsClockwise size={15} weight="regular" aria-hidden="true" />
               <span>{$_("home_checkUpdates")}</span>
@@ -1028,10 +1035,10 @@
       </header>
 
       <section class="ep-g12 ep-band" aria-label={$_("home.continue.title")}>
-        <div class="ep-cont">
+        <div class="ep-cont ep-cover-lit" style={`--ep-lit-hue: ${featuredHue};`}>
           {#if featuredWork}
             <button
-              bind:this={featuredCoverBtnEl}
+              bind:this={heroCoverEl}
               type="button"
               class="ep-cont__cover-btn"
               aria-label={featuredWork.title}
@@ -1290,23 +1297,40 @@
 
   .ep-home-glow {
     position: absolute;
-    background-size: cover;
-    background-position: center;
-    filter: blur(70px) saturate(1.25);
-    opacity: var(--ep-glow-opacity, 0.34);
+    inset: 0 0 auto 0;
+    height: 420px;
+    overflow: hidden;
+    opacity: var(--ep-glow-opacity, 0.30);
     mix-blend-mode: var(--ep-glow-blend, screen);
     pointer-events: none;
-    -webkit-mask-image: radial-gradient(closest-side, var(--ep-ink-1) 35%, transparent);
-    mask-image: radial-gradient(closest-side, var(--ep-ink-1) 35%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, var(--ep-ink-1) 0%, transparent 100%);
+    mask-image: linear-gradient(to bottom, var(--ep-ink-1) 0%, transparent 100%);
+  }
+
+  .ep-home-glow__img {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center 30%;
+    filter: blur(70px) saturate(1.2);
+    transform: scale(1.2);
+  }
+
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-home-glow {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ep-home-glow { display: none; }
   }
 
   .ep-home-scroll {
     position: relative;
-    z-index: 1;
+    z-index: var(--z-reader);
     height: 100%;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: clamp(16px, 2.8vh, 28px) clamp(18px, 3.4cqw, 48px) 0;
+    padding: clamp(32px, 3vh, 36px) clamp(28px, 3.4cqw, 56px) 0;
     scrollbar-width: none;
   }
 
@@ -1319,11 +1343,11 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding-bottom: clamp(14px, 2.8vh, 42px);
+    padding-bottom: clamp(28px, 4.5vh, 56px);
   }
 
   .ep-home > * + * {
-    margin-top: clamp(12px, 2.5vh, 36px);
+    margin-top: clamp(28px, 4vh, 48px);
   }
 
   /* Header */
@@ -1338,8 +1362,8 @@
   }
 
   .ep-head__date {
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 11.5px;
+    line-height: 15px;
     font-weight: 500;
     color: var(--ep-ink-3);
   }
@@ -1347,7 +1371,7 @@
   .ep-head__title {
     font-family: var(--ep-font-display);
     font-weight: 400;
-    font-size: clamp(19px, 2.8cqw, 34px);
+    font-size: clamp(23px, 2.65cqw, 29px);
     line-height: 1.22;
     letter-spacing: -0.015em;
     margin-top: 3px;
@@ -1361,13 +1385,38 @@
 
   .ep-head__acts {
     margin-left: auto;
-    padding-bottom: 8px;
+    padding-bottom: 6px;
     flex: none;
+  }
+
+  .ep-head__acts .ep-link {
+    font-size: 12px;
   }
 
   .ep-head__run {
     position: relative;
     color: var(--ep-ink-1);
+  }
+
+  .ep-head__stop {
+    width: 20px;
+    height: 20px;
+    margin: 0 0 0 -3px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-3);
+    transition: color 120ms var(--ep-ease-out), background-color 120ms var(--ep-ease-out);
+  }
+
+  .ep-head__stop:hover {
+    color: var(--ep-ink-1);
+    background: var(--ep-hover);
+  }
+
+  .ep-head__stop:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 1px;
   }
 
   .ep-head__hl {
@@ -1376,7 +1425,7 @@
     right: 0;
     bottom: -8px;
     height: 2px;
-    border-radius: 2px;
+    border-radius: var(--ep-radius-sm);
     background: var(--ep-track);
     overflow: hidden;
   }
@@ -1427,8 +1476,8 @@
   .ep-cont {
     grid-column: 1 / 8;
     display: flex;
-    gap: clamp(14px, 2.2cqw, 26px);
-    align-items: flex-end;
+    gap: clamp(16px, 2.2cqw, 26px);
+    align-items: center;
     min-width: 0;
   }
 
@@ -1444,7 +1493,7 @@
   }
 
   .ep-cont__cover-btn :global(.ep-cont__cover) {
-    height: clamp(128px, 25vh, 276px);
+    height: clamp(184px, 26vh, 290px);
     width: auto;
     aspect-ratio: 2 / 3;
     box-shadow: var(--ep-lit-shadow);
@@ -1458,8 +1507,8 @@
   .ep-cont__title {
     width: fit-content;
     max-width: 100%;
-    font-size: clamp(17px, 2.2cqw, 28px);
-    line-height: 1.15;
+    font-size: clamp(21px, 2.35cqw, 26px);
+    line-height: 1.16;
     background: var(--ep-lit-title);
     -webkit-background-clip: text;
     background-clip: text;
@@ -1472,11 +1521,16 @@
   }
 
   .ep-cont__who {
-    margin-top: 3px;
+    margin-top: 4px;
+    font-size: 14px;
+    line-height: 19px;
   }
 
   .ep-cont :global(.ep-cont__rib) {
-    margin-top: clamp(10px, 2vh, 22px);
+    --ep-rib-detail-size: 15px;
+    --ep-rib-go-size: 17.5px;
+    --ep-rib-go-gap: 11px;
+    margin-top: clamp(12px, 2vh, 20px);
   }
 
   .ep-cont__empty {
@@ -1509,7 +1563,7 @@
   }
 
   .ep-num__label {
-    font-size: clamp(11px, 1.1cqw, 12px);
+    font-size: 11px;
     line-height: 15px;
     color: var(--ep-ink-3);
   }
@@ -1519,7 +1573,7 @@
     white-space: nowrap;
     font-family: var(--ep-font-ui);
     font-weight: 600;
-    font-size: clamp(16px, 2.1cqw, 24px);
+    font-size: clamp(16px, 1.9cqw, 21px);
     line-height: 1.25;
     letter-spacing: -0.025em;
     color: var(--ep-ink-1);
@@ -1528,7 +1582,7 @@
 
   .ep-num__val small {
     font-weight: 400;
-    font-size: clamp(11px, 1.1cqw, 12px);
+    font-size: 11px;
     line-height: 15px;
     color: var(--ep-ink-2);
     letter-spacing: 0;
@@ -1600,19 +1654,24 @@
   }
 
   .ep-col--1 { grid-column: 1 / 5; }
-  .ep-col--2 { grid-column: 5 / 9; }
-  .ep-col--3 { grid-column: 9 / 13; }
+  .ep-col--2 { grid-column: 5 / 8; }
+  .ep-col--3 { grid-column: 8 / 13; }
 
   .ep-col__head {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
+  }
+
+  .ep-col__head .ep-h3 {
+    font-size: 13.5px;
+    line-height: 19px;
   }
 
   .ep-col__more {
     margin-left: auto;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 500;
     color: var(--ep-ink-3);
     transition: color 140ms var(--ep-ease-out);
@@ -1631,9 +1690,9 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: clamp(9px, 1.2cqw, 14px);
+    gap: clamp(10px, 1.25cqw, 14px);
     width: 100%;
-    height: clamp(40px, 6vh, 64px);
+    height: clamp(50px, 6.4vh, 68px);
     padding: 0 8px;
     margin: 0 -8px;
     border-radius: var(--ep-radius-md);
@@ -1642,7 +1701,7 @@
   }
 
   .ep-items--th .ep-item {
-    height: clamp(42px, 6.2vh, 66px);
+    height: clamp(56px, 7.2vh, 76px);
   }
 
   .ep-item:hover {
@@ -1655,7 +1714,7 @@
   }
 
   .ep-item :global(.ep-item__cover) {
-    height: clamp(32px, 5vh, 54px);
+    height: clamp(46px, 6vh, 62px);
     width: auto;
     aspect-ratio: 2 / 3;
   }
@@ -1666,45 +1725,45 @@
   }
 
   .ep-item__t {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
-    line-height: 18px;
+    line-height: 17px;
     color: var(--ep-ink-1);
   }
 
   .ep-item__m {
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 11.5px;
+    line-height: 15px;
     color: var(--ep-ink-3);
     margin-top: 2px;
   }
 
   .ep-item__plus {
     flex: none;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 18px;
     color: var(--ep-accent);
   }
 
   .ep-item__left {
     flex: none;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 18px;
     color: var(--ep-ink-1);
   }
 
   .ep-item__left small {
     font-weight: 400;
-    font-size: 12px;
+    font-size: 11px;
     color: var(--ep-ink-3);
     margin-left: 4px;
   }
 
   .ep-item__pct {
     flex: none;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--ep-ink-2);
   }
 
@@ -1731,14 +1790,20 @@
   }
 
   .ep-sys__col--1 { grid-column: 1 / 5; }
-  .ep-sys__col--2 { grid-column: 5 / 9; }
-  .ep-sys__col--3 { grid-column: 9 / 13; }
+  .ep-sys__col--2 { grid-column: 5 / 8; }
+  .ep-sys__col--3 { grid-column: 8 / 13; }
+
+  .ep-sys .ep-eyebrow {
+    font-size: 11px;
+    line-height: 15px;
+  }
 
   .ep-sys__v {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 6px;
+    margin-top: 5px;
+    font-size: 12.5px;
     font-weight: 500;
     color: var(--ep-ink-1);
     white-space: nowrap;
@@ -1751,19 +1816,23 @@
     column-gap: 8px;
     margin-top: 3px;
     padding-left: 14px;
-    font-size: 12px;
-    line-height: 16px;
+    font-size: 11.5px;
+    line-height: 15px;
     color: var(--ep-ink-3);
   }
 
   .ep-sys__m .ep-link {
-    font-size: 12px;
+    font-size: 11.5px;
   }
 
   /* Compact proportions on smaller desktop windows (e.g. 800x600 = ~742x558 canvas) */
   @media (max-width: 960px), (max-height: 680px) {
     .ep-cont__cover-btn :global(.ep-cont__cover) {
-      height: clamp(118px, 21vh, 148px);
+      height: clamp(126px, 21.5vh, 144px);
+    }
+
+    .ep-cont__title {
+      font-size: clamp(18px, 2.3cqw, 21px);
     }
 
     .ep-head__acts {
@@ -1776,24 +1845,24 @@
     }
 
     .ep-item__t {
-      font-size: 12px;
-      line-height: 16px;
+      font-size: 11.5px;
+      line-height: 15px;
     }
 
     .ep-item__m {
-      font-size: 11px;
+      font-size: 10.5px;
       line-height: 14px;
     }
 
     .ep-item__plus,
     .ep-item__left {
-      font-size: 12.5px;
+      font-size: 12px;
       line-height: 16px;
     }
 
     .ep-item__left small,
     .ep-item__pct {
-      font-size: 11px;
+      font-size: 10.5px;
     }
 
     .ep-item__tx {
@@ -1806,11 +1875,11 @@
 
     .ep-sys__v {
       margin-top: 4px;
-      font-size: 12px;
+      font-size: 11.5px;
     }
 
     .ep-sys__m {
-      font-size: 11px;
+      font-size: 10.5px;
     }
   }
 

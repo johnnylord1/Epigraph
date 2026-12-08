@@ -100,9 +100,13 @@ describe("first-run startup gate", () => {
 
   it("opens the normal shell after completing setup and keeps it on the next mount", async () => {
     resolveRuntime();
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), welcomePending: true }));
     render(Layout);
+    await fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
+    expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.welcomePending).toBe(false);
     await fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     await fireEvent.click(screen.getByRole("button", { name: "Set up from scratch" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     const install = await screen.findByRole("button", { name: "Install Test extension" });
     await waitFor(() => expect(install.hasAttribute("disabled")).toBe(false));
     expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
@@ -115,7 +119,10 @@ describe("first-run startup gate", () => {
     store.books = [{ id: "book-1" } as (typeof store.books)[number]];
     await waitFor(() => expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    const openLibrary = screen.getByRole("button", { name: "Open library" });
+    await waitFor(() => expect(openLibrary.hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(openLibrary);
+    expect(store.navPage).toBe("library");
     await waitFor(() => expect(document.querySelector(".epigraph-app-shell")).not.toBeNull());
 
     cleanup();

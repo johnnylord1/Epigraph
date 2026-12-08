@@ -10,7 +10,7 @@ const THEME_FILES = [
 const EXPECTED_FAMILY_COUNTS = {
   activity: 74,
   app: 17,
-  browse: 444,
+  browse: 430,
   button: 3,
   card: 3,
   chip: 2,
@@ -213,10 +213,10 @@ describe("exhaustive component theme inventory", () => {
   const scoped = inventory.entries;
 
   test("classifies every definition without inferring dead tokens", () => {
-    expect(inventory.entries).toHaveLength(2614);
-    expect(scoped).toHaveLength(2614);
-    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(2510);
-    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(104);
+    expect(inventory.entries).toHaveLength(2600);
+    expect(scoped).toHaveLength(2600);
+    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(2325);
+    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(275);
     expect(inventory.entries.every(({ status }) => ["Active", "Legacy"].includes(status))).toBe(true);
     expect(inventory.entries.some(({ status }) => (status as string) === "Dead")).toBe(false);
   });
@@ -229,7 +229,7 @@ describe("exhaustive component theme inventory", () => {
     );
     expect(families).toEqual(EXPECTED_FAMILY_COUNTS);
     // Identical :root values live once in the fallback layer; Nocturne only defines differences.
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1980);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1966);
     expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(634);
     expect(scoped.filter(({ layers }) => layers.join("+") === "nocturne")).toHaveLength(0);
   });
@@ -241,16 +241,26 @@ describe("exhaustive component theme inventory", () => {
     const unconsumed = legacy.filter(({ consumption }) => consumption === "none");
     const dynamic = scoped.filter(({ consumption }) => consumption === "dynamic");
 
-    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2493);
+    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2308);
     expect(active.filter(({ consumption }) => consumption === "dynamic")).toHaveLength(1);
     expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(16);
     expect(legacyOnly).toHaveLength(0);
-    // Home (69) and layout-main-sidebar-offset (1) migrated to --ep-* in Phase 2 and await Phase 5 cleanup.
+    // Home, Downloads, Library, Reader, Search, and layout-main-sidebar-offset tokens migrated to --ep-* and await Phase 5 cleanup.
+    const migratedPrefixes = [
+      "--component-home-",
+      "--component-downloads-",
+      "--component-library-",
+      "--component-reader-",
+      "--component-search-",
+    ];
     const nonMigratedUnconsumed = unconsumed
       .map(({ token }) => token)
-      .filter((token) => !token.startsWith("--component-home-") && token !== "--component-layout-main-sidebar-offset")
+      .filter((token) =>
+        !migratedPrefixes.some((prefix) => token.startsWith(prefix))
+        && token !== "--component-layout-main-sidebar-offset",
+      )
       .sort();
-    expect(unconsumed).toHaveLength(104);
+    expect(unconsumed).toHaveLength(275);
     expect(nonMigratedUnconsumed).toEqual([
       "--component-settings-overlay-blur",
       "--component-toast-accent-inset",

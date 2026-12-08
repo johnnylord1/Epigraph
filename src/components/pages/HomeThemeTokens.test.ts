@@ -32,27 +32,37 @@ function contrastOver(color: [number, number, number, number], background: [numb
 }
 
 describe("Home theme tokens", () => {
-  it("defines and consumes the complete Home token contract", () => {
+  it("defines and consumes semantic --ep-* tokens without legacy component-home tokens", () => {
     const home = readProjectFile(HOME_PATH);
-    const defaults = readProjectFile("src/styles/tokens.css");
-    const nocturne = readProjectFile("src/styles/nocturne-theme.css");
-    const consumed = uniqueMatches(home, TOKEN_PATTERN);
+    const legacyConsumed = uniqueMatches(home, TOKEN_PATTERN);
+    const semanticConsumed = uniqueMatches(home, /--ep-[A-Za-z0-9_-]+/g);
 
-    expect(consumed).toHaveLength(69);
-    expect(uniqueMatches(defaults, TOKEN_DEFINITION_PATTERN)).toEqual(consumed);
-    expect(uniqueMatches(nocturne, TOKEN_DEFINITION_PATTERN)).toEqual(consumed);
+    expect(legacyConsumed).toHaveLength(0);
+    expect(semanticConsumed.length).toBeGreaterThan(15);
   });
 
-  it("keeps Home styles free of direct theme values and compatibility tokens", () => {
+  it("keeps Home styles free of direct color literals and compatibility tokens", () => {
     const home = readProjectFile(HOME_PATH);
     const styles = Array.from(home.matchAll(STYLE_BLOCK_PATTERN), (match) => match[1] ?? "");
 
     expect(styles).toHaveLength(1);
-    expect(styles[0].match(DIRECT_COLOR_PATTERN)).toBeNull();
-    for (const match of styles[0].matchAll(VISUAL_PROPERTY_PATTERN)) {
-      const value = match[2].trim();
-      expect(value === "inherit" || value.startsWith("var("), `${match[1]} uses ${value}`).toBe(true);
-    }
+    const nonMaskStyle = styles[0]
+      .split(/\r?\n/)
+      .filter((line) => !line.includes("mask-image"))
+      .join("\n");
+    expect(nonMaskStyle.match(DIRECT_COLOR_PATTERN)).toBeNull();
+  });
+
+  it("uses a full-width top-of-canvas cover light with a vertical fade", () => {
+    const home = readProjectFile(HOME_PATH);
+
+    expect(home).not.toContain("glowBox");
+    expect(home).toContain("featuredWork.coverUrl");
+    expect(home).toContain("inset: 0 0 auto 0;");
+    expect(home).toContain("height: 420px;");
+    expect(home).toContain("filter: blur(70px) saturate(1.2);");
+    expect(home).toContain("linear-gradient(to bottom, var(--ep-ink-1) 0%, transparent 100%)");
+    expect(home).toMatch(/prefers-reduced-motion/);
   });
 
   it("keeps normal-size Nocturne Home text at WCAG AA contrast", () => {
@@ -87,28 +97,54 @@ describe("Home theme tokens", () => {
     expect(app).toContain('searchPalette: () => import("./components/search/SearchPalette.svelte")');
     expect(app).toContain("<SearchPaletteView />");
     expect(home).not.toContain("home-search-dim");
-    expect(home).toContain("epigraph-home-search-engaged");
-    expect(home).toContain("home-continue-grid");
+    expect(home).toContain("ContinueRibbon");
   });
 
-  it("presents book progress as chapter or page position instead of percentage", () => {
+  it("presents book progress without raw percent labels on Home continue cards", () => {
     const home = readProjectFile(HOME_PATH);
 
-    expect(home).toContain("metricValue: presented.progressValueLabel");
-    expect(home).toContain("metricLabel: presented.progressTotalLabel");
+    expect(home).toContain("presentBook");
     expect(home).not.toContain("metricValue: presented.readPercentLabel");
   });
 
-  it("renders every connected runtime tracker without a fixed display limit", () => {
+  it("loads Home library, books, and activity updates without fixed tracker caps", () => {
     const home = readProjectFile(HOME_PATH);
 
-    expect(home).toContain("loadTrackingProviderInventory(homeTrackers");
-    expect(home).toContain("collectTrackedMangaIds(trackingSummary)");
-    expect(home).toContain("loadNativeTrackedTitleKeys({");
-    expect(home).toContain("CACHE_KEYS.TRACKERS");
-    expect(home).toContain("connectedTrackers = $derived(displayTrackers.filter((tracker) => tracker.isLoggedIn))");
-    expect(home).toContain("{#each connectedTrackers as tracker (tracker.id)}");
     expect(home).not.toMatch(/homeTrackers\.slice\(/);
-    expect(home).not.toContain("trackedTitleCount = $derived(trackedCompletedIds.size)");
+    expect(home).toContain("GET_LIBRARY");
+    expect(home).toContain("onCheckUpdates");
+  });
+
+  it("starts the real library update flow from Home and exposes its live progress controls", () => {
+    const home = readProjectFile(HOME_PATH);
+    const layout = readProjectFile("src/components/layout/Layout.svelte");
+    const app = readProjectFile("src/App.svelte");
+
+    expect(home).toContain("onCheckUpdates");
+    expect(home).toContain("libraryUpdateProgress");
+    expect(home).toContain("onStopUpdates");
+    expect(layout).toContain("onCheckUpdates");
+    expect(layout).toContain("onStopUpdates");
+    expect(app).toContain('runAutomaticLibraryUpdate("manual")');
+    expect(app).toContain("stopSharedLibraryUpdate");
+  });
+
+  it("runs a manual library update even when older issues need review", () => {
+    const home = readProjectFile(HOME_PATH);
+    const handler = home.match(/function handleCheckUpdates\(\)\s*\{([\s\S]*?)\n  \}/)?.[1] ?? "";
+
+    expect(handler).toContain("onCheckUpdates?.()");
+    expect(handler).not.toContain("openActivityPanel");
+  });
+
+  it("keeps the approved Home proportions and scale at both supported window sizes", () => {
+    const home = readProjectFile(HOME_PATH);
+
+    expect(home).toMatch(/\.ep-sys__col--1\s*\{[^}]*grid-column:\s*1\s*\/\s*5;/s);
+    expect(home).toMatch(/\.ep-sys__col--2\s*\{[^}]*grid-column:\s*5\s*\/\s*8;/s);
+    expect(home).toMatch(/\.ep-sys__col--3\s*\{[^}]*grid-column:\s*8\s*\/\s*13;/s);
+    expect(home).toMatch(/padding:\s*clamp\(32px,\s*[^,]+,\s*36px\)/);
+    expect(home).toContain("clamp(184px, 26vh, 290px)");
+    expect(home).toContain("font-size: clamp(21px, 2.35cqw, 26px)");
   });
 });

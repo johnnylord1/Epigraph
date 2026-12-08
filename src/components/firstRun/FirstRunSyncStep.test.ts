@@ -387,7 +387,7 @@ describe("FirstRunSyncStep", () => {
     render(FirstRunSyncStep, { props: { profileId: "main", onSkip, onContinue } });
     await screen.findByText("OFFICE-PC");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Set up later" }));
     expect(onSkip).toHaveBeenCalledOnce();
     expect(onContinue).not.toHaveBeenCalled();
     expect(sync.background).not.toHaveBeenCalled();

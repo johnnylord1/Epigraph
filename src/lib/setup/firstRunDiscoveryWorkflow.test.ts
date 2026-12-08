@@ -86,7 +86,7 @@ describe("first-run discovery workflow", () => {
     }));
     await workflow.loadPopular();
     expect(workflow.items.some((item) => item.title === "Popular novel")).toBe(true);
-    expect(workflow.items.length).toBeLessThanOrEqual(8);
+    expect(workflow.items).toHaveLength(18);
   });
   it("serializes distinct novel writes so both additions survive", async () => {
     let release!: () => void;

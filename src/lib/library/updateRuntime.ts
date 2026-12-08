@@ -226,7 +226,7 @@ function actionUrlForMangas(mangas: Manga[]) {
   return mangas.find((manga) => typeof manga.realUrl === "string" && manga.realUrl.trim())?.realUrl?.trim();
 }
 
-function excludedMangaIdsFromCategories(categories = store.categories) {
+export function excludedMangaIdsFromCategories(categories = store.categories) {
   const excluded = new Set<number>();
   for (const category of categories) {
     if (String(category.includeInUpdate).toUpperCase() !== "EXCLUDE") continue;

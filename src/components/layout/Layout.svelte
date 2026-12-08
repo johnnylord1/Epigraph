@@ -1,20 +1,29 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
+  import { subpageBack } from "../../lib/shell/subpageBack.svelte";
   import { _ } from "../../lib/i18n/runtime";
   import {
+    closeActivityPanel,
     hadPersistedStoreAtStartup,
     openSearchBrowseFeatured,
     openSearchSources,
     setNavPage,
+    setRuntimeSettingsTab,
     setSettingsOpen,
     store,
     updateSettings,
   } from "../../store/state.svelte";
   import type { EpigraphRestorePlan } from "../../lib/backup/epigraphRestorePlanner";
   import type { BackupLaunchIntent } from "../../lib/backup/backupRollout";
+  import {
+    syncdGetSyncProgressIfRunning,
+    syncdListPairedDevicesIfRunning,
+    type SyncdPairedDeviceView,
+    type SyncdSyncProgress,
+  } from "../../lib/syncdDesktop";
   import Sidebar from "./Sidebar.svelte";
   import ShellTitleBar from "./ShellTitleBar.svelte";
-  import ActivityPopover from "./ActivityPopover.svelte";
+  import SyncDetailsModal from "../settings/SyncDetailsModal.svelte";
   import SkyField from "../ui/SkyField.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import { isEditableKeyboardTarget } from "../../lib/keybinds";
@@ -27,16 +36,69 @@
   import { enterView, fadeOutView, handOver, playShellEntrance } from "../../lib/motion/motion";
 
   interface Props {
-    onOpenThemeEditor?: (id?: string | null) => void;
+    onOpenThemeEditor?: (id?: string | null, importFile?: File, modal?: boolean) => void;
+    themeEditor?: Snippet<[embedded: boolean]>;
+    onCloseThemeEditor?: () => void;
+    onPreviewTheme?: (id: string) => void;
+    onSelectSystemTheme?: () => void;
+    themePreview?: Snippet;
+    onCloseThemePreview?: (apply?: boolean) => void;
+    onCheckUpdates?: () => void;
+    onStopUpdates?: () => void;
+    onRetrySource?: (sourceId: string, issueIds: string[], contentKind: "manga" | "novel") => Promise<boolean>;
     backupAuditPlan?: EpigraphRestorePlan | null;
     backupRestoreLaunchIntent?: BackupLaunchIntent | null;
   }
 
   let {
     onOpenThemeEditor,
+    themeEditor,
+    onCloseThemeEditor,
+    onPreviewTheme,
+    onSelectSystemTheme,
+    themePreview,
+    onCloseThemePreview,
+    onCheckUpdates,
+    onStopUpdates,
+    onRetrySource,
     backupAuditPlan = null,
     backupRestoreLaunchIntent = null,
   }: Props = $props();
+
+  let syncDetailsOpen = $state(false);
+  let syncDetailsDevice = $state<SyncdPairedDeviceView | null>(null);
+  let syncDetailsProgress = $state<SyncdSyncProgress | null>(null);
+
+  async function refreshSyncDetailsData() {
+    try {
+      const [devices, progress] = await Promise.all([
+        syncdListPairedDevicesIfRunning().catch(() => [] as SyncdPairedDeviceView[]),
+        syncdGetSyncProgressIfRunning().catch(() => null),
+      ]);
+      const active = devices.find((d) => !d.inactive);
+      syncDetailsDevice = active ?? devices[0] ?? null;
+      syncDetailsProgress = progress;
+    } catch {
+      syncDetailsDevice = null;
+      syncDetailsProgress = null;
+    }
+  }
+
+  function toggleSyncDetails() {
+    if (syncDetailsOpen) {
+      syncDetailsOpen = false;
+      return;
+    }
+    closeActivityPanel();
+    syncDetailsOpen = true;
+    void refreshSyncDetailsData();
+  }
+
+  function openSyncPairingFromDetails() {
+    syncDetailsOpen = false;
+    setRuntimeSettingsTab("sync-pair");
+    setSettingsOpen(true);
+  }
 
   const firstRunPendingAtLaunch = readFirstRunPending();
   let firstRunPending = $state(firstRunPendingAtLaunch);
@@ -223,8 +285,9 @@
       && !readerActive
       && (Boolean(store.activeManga) || Boolean(store.activeNovelDetail) || hasActiveBook),
   );
-  const canGoBack = $derived(hasDetailLayer || navHistoryIndex > 0);
-  const canGoForward = $derived(!hasDetailLayer && navHistoryIndex < navHistory.length - 1);
+  const canGoBack = $derived(Boolean(themeEditor) || hasDetailLayer || Boolean(subpageBack.handler) || navHistoryIndex > 0);
+  const canGoForward = $derived(!themeEditor && !hasDetailLayer && navHistoryIndex < navHistory.length - 1);
+  const settingsFullscreen = $derived(navPage === "settings" && !hasDetailLayer);
   const detailBreadcrumb = $derived.by(() => {
     if (!hasDetailLayer) return "";
     if (navPage === "home") return $_("shell.navigation.home");
@@ -235,6 +298,14 @@
   });
 
   function handleNavBack() {
+    if (themeEditor) {
+      onCloseThemeEditor?.();
+      return;
+    }
+    if (!hasDetailLayer && subpageBack.handler) {
+      subpageBack.handler();
+      return;
+    }
     if (hasDetailLayer) {
       store.activeManga = null;
       store.activeNovelDetail = null;
@@ -256,6 +327,48 @@
 
   let activitySeenBeforeOpen = $state(0);
   let activityAnchorRight = $state(152);
+  let activityPanelMounted = $state(false);
+  let activityPanelClosing = $state(false);
+  let ActivityPopoverComponent = $state<any>(null);
+  let activityOverlayPromise: Promise<any> | null = null;
+  let activityOverlayError = $state<string | null>(null);
+
+  function ensureActivityOverlay() {
+    activityOverlayError = null;
+    activityOverlayPromise ??= import("./ActivityPopover.svelte")
+      .then((module) => module.default)
+      .catch((error) => {
+        activityOverlayPromise = null;
+        activityOverlayError = error instanceof Error ? error.message : String(error);
+        console.error("Failed to load the activity overlay:", error);
+        return null;
+      });
+    return activityOverlayPromise;
+  }
+
+  $effect(() => {
+    if (activityPanelMounted && !ActivityPopoverComponent && !activityOverlayError) {
+      void ensureActivityOverlay().then((component) => {
+        ActivityPopoverComponent = component;
+      });
+    }
+  });
+
+  $effect(() => {
+    const shouldBeOpen = store.activityPanelOpen && !readerActive;
+    if (shouldBeOpen) {
+      activityPanelMounted = true;
+      activityPanelClosing = false;
+      return;
+    }
+    if (!activityPanelMounted) return;
+    activityPanelClosing = true;
+    const timer = window.setTimeout(() => {
+      activityPanelMounted = false;
+      activityPanelClosing = false;
+    }, 140);
+    return () => window.clearTimeout(timer);
+  });
 
   function handleBellOpen(seenBeforeAt: number, anchorRight: number) {
     activitySeenBeforeOpen = seenBeforeAt;
@@ -499,6 +612,11 @@
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (readerActive || isEditableKeyboardTarget(event.target)) return;
+      if (themePreview && (event.key === "Escape" || (event.key === "Enter" && event.target === document.body))) {
+        event.preventDefault();
+        onCloseThemePreview?.(event.key === "Enter");
+        return;
+      }
       const mod = event.ctrlKey || event.metaKey;
       if (mod && !event.altKey && !event.shiftKey) {
         const key = event.key.toLowerCase();
@@ -621,7 +739,7 @@
 <div
   class="root epigraph-app-shell ep-shell"
   class:is-rail={sidebarRail}
-  class:is-full={hasDetailLayer}
+  class:is-full={hasDetailLayer || settingsFullscreen}
   use:arriveAfterFirstRun
 >
   {#if !hasDetailLayer}
@@ -633,12 +751,15 @@
     breadcrumb={detailBreadcrumb}
     {canGoBack}
     {canGoForward}
+    {syncDetailsOpen}
+    {themePreview}
     onToggleRail={toggleSidebarRail}
     onBack={handleNavBack}
     onForward={handleNavForward}
     onBellOpen={handleBellOpen}
+    onToggleSyncDetails={toggleSyncDetails}
   />
-  {#if !hasDetailLayer}
+  {#if !hasDetailLayer && !settingsFullscreen}
     <Sidebar rail={sidebarRail} />
   {/if}
   <div class="main ep-canvas" class:main--settings={navPage === "settings"} bind:this={mainElement}>
@@ -653,6 +774,8 @@
         >
           <KeptPage
             {onOpenThemeEditor}
+            {onCheckUpdates}
+            {onStopUpdates}
             {backupAuditPlan}
             {backupRestoreLaunchIntent}
           />
@@ -713,6 +836,13 @@
           {@const Page = cachedPageForNav ?? pageComponent}
           <Page
             {onOpenThemeEditor}
+            {themeEditor}
+            {onCloseThemeEditor}
+            {onPreviewTheme}
+            {onSelectSystemTheme}
+            systemThemeSelected={store.settings.themeFollowsSystem === true}
+            {onCheckUpdates}
+            {onStopUpdates}
             {backupAuditPlan}
             {backupRestoreLaunchIntent}
           />
@@ -734,10 +864,41 @@
     {@render detailSurface()}
   </div>
 
-  {#if store.activityPanelOpen && !readerActive}
-    <ActivityPopover
-      seenBeforeAt={activitySeenBeforeOpen}
-      anchorRight={activityAnchorRight}
+  {#if activityPanelMounted}
+    {#if ActivityPopoverComponent}
+      {@const ActivityPopoverView = ActivityPopoverComponent}
+      <ActivityPopoverView
+        seenBeforeAt={activitySeenBeforeOpen}
+        anchorRight={activityAnchorRight}
+        closing={activityPanelClosing}
+        {onRetrySource}
+      />
+    {:else if activityOverlayError}
+      <div class="activity-overlay-pending">
+        <NocturneState
+          layout="center"
+          tone="danger"
+          icon="warning"
+          eyebrow={$_("shell.detailState.status")}
+          title={$_("shell.pageState.failedTitle")}
+          body={activityOverlayError}
+          actions={[{
+            label: $_("shell.pageState.retry"),
+            kind: "primary",
+            icon: "retry",
+            onClick: () => void ensureActivityOverlay().then((component) => { ActivityPopoverComponent = component; }),
+          }]}
+        />
+      </div>
+    {/if}
+  {/if}
+
+  {#if syncDetailsOpen}
+    <SyncDetailsModal
+      device={syncDetailsDevice}
+      progress={syncDetailsProgress}
+      onClose={() => { syncDetailsOpen = false; }}
+      onPairAgain={openSyncPairingFromDetails}
     />
   {/if}
 </div>
@@ -786,6 +947,12 @@
     z-index: var(--ep-z-canvas);
   }
 
+  .root.is-full .main.main--settings {
+    background: transparent;
+    box-shadow: none;
+    border-radius: var(--component-layout-main-radius, 0);
+  }
+
   .root.is-full .main {
     grid-column: 1;
     grid-row: 2;
@@ -794,11 +961,23 @@
     background: var(--ep-bg-base);
   }
 
-  /* Legacy pages not yet migrated in Phase 4 still render their own inline window controls and bell;
-     ShellTitleBar owns them persistently across the window so nothing duplicates during transition. */
+  /* ShellTitleBar owns the persistent window chrome (brand, nav buttons, Sync, Activity, caption).
+     Hide legacy page-level .n-topbar left/right controls always, and reveal only the centered search
+     field when Command Palette / global search is engaged. */
   .main :global(.window-controls-inline),
-  .main :global(.n-topbar .activity-btn) {
+  .main :global(.n-topbar .activity-btn),
+  .main :global(.n-topbar__left),
+  .main :global(.n-topbar__right) {
     display: none;
+  }
+
+  :global(body:not(.epigraph-search-engaged)) .main :global(.n-topbar) {
+    display: none;
+  }
+
+  .main :global(.n-content) {
+    margin-top: 0;
+    height: 100%;
   }
 
   .main--settings {

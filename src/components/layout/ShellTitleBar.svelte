@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { Bell, CaretLeft, CaretRight, DeviceMobile, SidebarSimple, Sparkle } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { invoke } from "../../lib/bridge";
@@ -33,6 +33,9 @@
     onBack?: () => void;
     onForward?: () => void;
     onBellOpen?: (seenBeforeAt: number, anchorRight: number) => void;
+    syncDetailsOpen?: boolean;
+    onToggleSyncDetails?: () => void;
+    themePreview?: Snippet;
   }
 
   let {
@@ -45,6 +48,9 @@
     onBack,
     onForward,
     onBellOpen,
+    syncDetailsOpen = false,
+    onToggleSyncDetails,
+    themePreview,
   }: Props = $props();
 
   const ACTIVITY_SEEN_STORAGE_KEY = "epigraph.home.activity.lastSeenReadAt";
@@ -232,8 +238,16 @@
   }
 
   function openSyncSettings() {
+    setRuntimeSettingsTab("sync");
     setSettingsOpen(true);
-    setRuntimeSettingsTab("security");
+  }
+
+  function toggleSyncDetails() {
+    if (onToggleSyncDetails) {
+      onToggleSyncDetails();
+      return;
+    }
+    openSyncSettings();
   }
 
   function restartToUpdate() {
@@ -254,7 +268,18 @@
   onmousedown={handleMouseDown}
   bind:this={headerEl}
 >
-  {#if !fullScreen}
+  {#if fullScreen}
+    <button
+      type="button"
+      class="ep-tb__brand ep-tb__brand--mark-only"
+      title={$_("shell.navigation.home")}
+      aria-label={$_("shell.navigation.goHome")}
+      onclick={() => openHomeDashboard()}
+      data-no-window-drag
+    >
+      <EpigraphMark size={22} />
+    </button>
+  {:else}
     <button
       type="button"
       class="ep-tb__brand"
@@ -294,22 +319,28 @@
     >
       <CaretLeft size={16} weight="regular" aria-hidden="true" />
     </button>
-    <button
-      type="button"
-      class="ep-ib"
-      disabled={!canGoForward}
-      title={$_("shell_forward")}
-      aria-label={$_("shell_forward")}
-      onclick={() => onForward?.()}
-    >
-      <CaretRight size={16} weight="regular" aria-hidden="true" />
-    </button>
+    {#if !fullScreen}
+      <button
+        type="button"
+        class="ep-ib"
+        disabled={!canGoForward}
+        title={$_("shell_forward")}
+        aria-label={$_("shell_forward")}
+        onclick={() => onForward?.()}
+      >
+        <CaretRight size={16} weight="regular" aria-hidden="true" />
+      </button>
+    {/if}
     {#if fullScreen && breadcrumb}
       <span class="ep-tb__crumb ep-trunc">{breadcrumb}</span>
     {/if}
   </div>
 
-  <TitleBarNotice />
+  {#if themePreview}
+    {@render themePreview()}
+  {:else}
+    <TitleBarNotice />
+  {/if}
 
   <div class="ep-tb__right" data-no-window-drag>
     {#if appUpdateReady}
@@ -323,10 +354,13 @@
       <button
         type="button"
         class="ep-ib ep-tb__sync"
+        class:is-active={syncDetailsOpen}
         class:is-syncing={syncState.mode === "syncing"}
         title={`${syncState.title} · ${syncState.subtitle}`}
         aria-label={$_("shell_sync")}
-        onclick={openSyncSettings}
+        aria-haspopup="dialog"
+        aria-expanded={syncDetailsOpen}
+        onclick={toggleSyncDetails}
       >
         <DeviceMobile size={16} weight="regular" aria-hidden="true" />
         {#if syncState.mode !== "none"}
@@ -408,6 +442,12 @@
     justify-content: center;
   }
 
+  .ep-tb__brand--mark-only {
+    width: auto;
+    padding-left: 22px;
+    padding-right: 4px;
+  }
+
   .ep-tb__wordmark {
     font-family: var(--ep-font-ui);
     font-size: 13px;
@@ -420,7 +460,7 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    margin-left: 4px;
+    margin-left: 8px;
   }
 
   .ep-tb.is-rail .ep-tb__nav {
@@ -563,7 +603,7 @@
   }
 
   .ep-tb__caption {
-    margin-left: 8px;
+    margin-left: 10px;
     display: flex;
     align-items: center;
     height: var(--ep-tb-h);

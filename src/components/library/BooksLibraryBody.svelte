@@ -8,7 +8,7 @@
   import { onMount, type ComponentProps } from "svelte";
   import { getCurrentWindow, openDialog as openFileDialog } from "../../lib/bridge";
   import { Books, CheckSquare, Folder, FolderSimplePlus, ShareNetwork, Trash, UploadSimple, X } from "phosphor-svelte";
-  import { addToast, removeBook, setActiveBookId, setLibraryScrollTop, store, updateSettings, upsertBook } from "../../store/state.svelte";
+  import { addToast, openBookReader, removeBook, setActiveBookId, setLibraryScrollTop, store, updateSettings, upsertBook } from "../../store/state.svelte";
   import { hasBookLocalAsset, MISSING_BOOK_ASSET_MESSAGE } from "../../lib/books/availability";
   import { BookAssetResolver } from "../../lib/books/assets";
   import { removeBookAssets } from "../../lib/books/storage";
@@ -454,6 +454,18 @@
       return;
     }
     setActiveBookId(book.id);
+  }
+
+  function resumeBook(cardId: string) {
+    const novel = novelByCardId.get(cardId);
+    if (novel) {
+      onOpenNovel(novel.id);
+      return;
+    }
+    const book = bookByCardId.get(cardId);
+    if (!book || !hasBookLocalAsset(book)) return;
+    setActiveBookId(book.id);
+    openBookReader(book.id);
   }
 
   function openBookContext(cardId: string, event: MouseEvent) {
@@ -1065,6 +1077,7 @@
       {showOutline}
       showSelectableState={selectMode}
       onOpen={(cardId, event) => openBook(cardId, event)}
+      onResume={resumeBook}
       onContextMenu={openBookContext}
       onPointerDown={onCardPointerDown}
       onPointerUp={() => clearLongPress()}
@@ -1112,6 +1125,7 @@
     position: relative;
     flex: 1;
     overflow-y: auto;
+    scrollbar-width: none;
     padding:
       var(--library-content-padding-top, var(--sp-5))
       var(--library-shell-padding-x, var(--sp-6))
@@ -1120,6 +1134,7 @@
     will-change: scroll-position;
     -webkit-overflow-scrolling: touch;
   }
+  .content::-webkit-scrollbar { display: none; }
 
   .center {
     position: relative;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { LibraryCardVM } from "../../lib/library/contracts";
+  import { store } from "../../store/state.svelte";
   import LibraryCard from "./LibraryCard.svelte";
 
   /**
@@ -15,6 +16,7 @@
     showOutline?: boolean;
     showSelectableState?: boolean;
     onOpen?: (id: string, event: MouseEvent | KeyboardEvent) => void;
+    onResume?: (id: string) => void;
     onContextMenu?: (id: string, event: MouseEvent) => void;
     onPointerDown?: (id: string, event: PointerEvent) => void;
     onPointerUp?: (id: string, event: PointerEvent) => void;
@@ -31,6 +33,7 @@
     showOutline = true,
     showSelectableState = false,
     onOpen = () => {},
+    onResume,
     onContextMenu,
     onPointerDown,
     onPointerUp,
@@ -46,7 +49,7 @@
   );
 </script>
 
-<div class="grid" class:grid-compact={viewMode === "compact_grid"} class:grid-list={viewMode === "list"} style={gridStyle}>
+<div class="grid" class:grid-auto={viewMode === "grid" && store.settings.libraryPreferredGridColumns === "auto"} class:grid-compact={viewMode === "compact_grid"} class:grid-list={viewMode === "list"} style={gridStyle}>
   {#each items as vm (vm.id)}
     <LibraryCard
       {vm}
@@ -55,6 +58,7 @@
       {showOutline}
       {showSelectableState}
       {onOpen}
+      {onResume}
       {onContextMenu}
       {onPointerDown}
       {onPointerUp}
@@ -79,6 +83,11 @@
 
   .grid-compact {
     gap: var(--library-grid-compact-row-gap, 32px) var(--library-grid-compact-column-gap, 18px);
+  }
+
+  .grid-auto {
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 24px 18px;
   }
 
   .grid-list {

@@ -12,6 +12,16 @@ function styleBlock(source: string) {
   return source.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
 }
 
+function lastStyleRule(styles: string, selector: string) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(styles.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g")), (match) => match[1] ?? "").at(-1) ?? "";
+}
+
+function styleRules(styles: string, selector: string) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(styles.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g")), (match) => match[1] ?? "");
+}
+
 describe("BrowseV3 theme token contract", () => {
   test("keeps BrowseV3 visual styles on component tokens", () => {
     const source = readRepoFile("src/components/pages/BrowseV3.svelte");
@@ -71,12 +81,37 @@ describe("BrowseV3 theme token contract", () => {
   test("keeps the taste profile inside the visible Search viewport", () => {
     const source = readRepoFile("src/components/pages/BrowseV3.svelte");
     const styles = styleBlock(source);
-    const landingRule = styles.match(/\.searchLanding\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-    const panelRule = styles.match(/\.searchInsightPanel\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const landingRules = Array.from(styles.matchAll(/\.searchLanding\s*\{([\s\S]*?)\}/g), (match) => match[1] ?? "");
+    const panelRules = Array.from(styles.matchAll(/\.searchInsightPanel\s*\{([\s\S]*?)\}/g), (match) => match[1] ?? "");
 
-    expect(landingRule).toContain("container-type: size");
-    expect(panelRule).toContain("height: var(--component-browse-searchinsightpanel-max-height)");
-    expect(panelRule).toContain("max-height: var(--component-browse-searchinsightpanel-max-height)");
-    expect(panelRule).not.toMatch(/overflow(?:-y)?\s*:\s*(?:auto|scroll)/);
+    expect(landingRules.some((rule) => rule.includes("container-type: size"))).toBe(true);
+    expect(panelRules.some((rule) => rule.includes("height: var(--component-browse-searchinsightpanel-max-height)"))).toBe(true);
+    expect(panelRules.some((rule) => rule.includes("max-height: var(--component-browse-searchinsightpanel-max-height)"))).toBe(true);
+    expect(styles).toMatch(/@container\s*\(width\s*<\s*1100px\)[\s\S]*?\.searchInsightPanel\s*\{\s*display:\s*none;/);
+  });
+
+  test("keeps Discover filters horizontal and the cover catalog full width", () => {
+    const source = readRepoFile("src/components/pages/BrowseV3.svelte");
+    const styles = styleBlock(source);
+    const dbarRules = styleRules(styles, ".dbar").join("\n");
+    const triggerRule = lastStyleRule(styles, ".fs");
+    const popoverRule = lastStyleRule(styles, ".discoverFilterPopover");
+    const genreListRule = lastStyleRule(styles, ".genrePickerList");
+    const gridRule = lastStyleRule(styles, ".discoverPanel .tagGrid");
+
+    expect(source).toContain('class="dbar"');
+    expect(source).not.toContain('class="splitSidebar catalogSidebar"');
+    expect(dbarRules).toContain("display: flex;");
+    expect(dbarRules).toContain("flex-wrap: wrap;");
+    expect(triggerRule).toContain("border: 0;");
+    expect(triggerRule).toContain("background: transparent;");
+    expect(popoverRule).toContain("var(--ep-win-hair)");
+    expect(popoverRule).toContain("var(--ep-win-stars)");
+    expect(popoverRule).toContain("var(--ep-win-fill)");
+    expect(popoverRule).toContain("var(--ep-win-shadow)");
+    expect(genreListRule).toContain("repeat(3, minmax(0, 1fr))");
+    expect(gridRule).toContain("repeat(auto-fill, minmax(132px, 1fr))");
+    expect(gridRule).toContain("gap: 28px 22px;");
+    expect(gridRule).toContain("margin-top: 16px;");
   });
 });

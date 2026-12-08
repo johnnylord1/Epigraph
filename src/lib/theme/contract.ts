@@ -127,12 +127,21 @@ export interface EpThemeTokens {
   "ep-canvas-rim": string;
   "ep-lit-shadow": string;
   "ep-lit-title": string;
+  "ep-lit-dlg-glow": string;
+  "ep-band-scrim": string;
+  "ep-band-ink": string;
+  "ep-band-ring": string;
+  "ep-reader-frost": string;
   "ep-scrim": string;
   "ep-cal-0": string;
   "ep-cal-1": string;
   "ep-cal-2": string;
   "ep-cal-3": string;
   "ep-cover-ring": string;
+  "ep-fr-sky-a": string;
+  "ep-fr-sky-b": string;
+  "ep-fr-sky-c": string;
+  "ep-fr-vig": string;
 }
 
 export interface LegacyCustomTheme {
@@ -221,7 +230,8 @@ export const EP_THEME_TOKEN_KEYS = [
   "ep-shadow-cover", "ep-shadow-overlay",
   "ep-win-fill", "ep-win-frost", "ep-win-hair", "ep-win-stars", "ep-win-shadow",
   "ep-star", "ep-star-glow", "ep-sky-wash", "ep-sky-opacity",
-  "ep-canvas-glow", "ep-canvas-rim", "ep-lit-shadow", "ep-lit-title", "ep-scrim",
+  "ep-canvas-glow", "ep-canvas-rim", "ep-lit-shadow", "ep-lit-title", "ep-lit-dlg-glow",
+  "ep-band-scrim", "ep-band-ink", "ep-band-ring", "ep-reader-frost", "ep-scrim",
   "ep-cal-0", "ep-cal-1", "ep-cal-2", "ep-cal-3", "ep-cover-ring",
 ] as const satisfies readonly (keyof EpThemeTokens)[];
 
@@ -481,18 +491,33 @@ function buildEpThemeTokens(spec: EpThemeSpec): EpThemeTokens {
     "ep-star-glow": starGlow,
     "ep-sky-wash": `radial-gradient(70% 55% at -10% 108%, color-mix(in oklch, ${wash} 40%, transparent), transparent 70%), radial-gradient(45% 50% at 108% -12%, color-mix(in oklch, ${wash} 32%, transparent), transparent 70%)`,
     "ep-sky-opacity": lite ? "1" : "0.7",
-    "ep-canvas-glow": `radial-gradient(110% 80% at 82% -6%, color-mix(in oklch, ${washHi} ${lite ? 48 : 62}%, transparent), transparent 60%), radial-gradient(60% 50% at -6% 104%, color-mix(in oklch, ${wash2} ${lite ? 35 : 45}%, transparent), transparent 70%)`,
+    "ep-canvas-glow": `radial-gradient(120% 70% at 75% 0%, color-mix(in oklch, ${washHi} ${lite ? 18 : 58}%, transparent), transparent 60%)`,
     "ep-canvas-rim": lite ? "inset 0 1px 0 oklch(1 0 0 / 0.75), 0 0 0 1px oklch(0 0 0 / 0.04)" : "inset 0 1px 0 oklch(1 0 0 / 0.045)",
-    "ep-lit-shadow": `${coverShadow}, 0 24px 48px -16px color-mix(in oklch, ${accent} ${lite ? 24 : 40}%, transparent)`,
-    "ep-lit-title": lite
-      ? `linear-gradient(100deg, color-mix(in oklch, ${accent} 38%, oklch(${inkBase})) 0%, oklch(${inkBase}) 80%)`
-      : `linear-gradient(100deg, color-mix(in oklch, ${accent} 32%, oklch(${inkBase})) 0%, oklch(${inkBase}) 80%)`,
+    "ep-lit-shadow": `${coverShadow}, 0 24px 48px -16px oklch(${lite ? "0.52 0.11" : "0.6 0.12"} var(--ep-lit-hue, ${hue}) / ${lite ? 0.28 : 0.42})`,
+    "ep-lit-title": `linear-gradient(100deg, oklch(${lite ? "0.42 0.07" : "0.88 0.045"} var(--ep-lit-hue, ${hue})) 0%, oklch(${inkBase}) 80%)`,
+    "ep-lit-dlg-glow": `radial-gradient(closest-side, oklch(${lite ? "0.55 0.1" : "0.62 0.09"} var(--ep-lit-hue, ${hue}) / ${lite ? 0.11 : 0.13}), transparent)`,
+    "ep-band-scrim": "linear-gradient(to top, oklch(0.13 0.01 290 / 0.82), oklch(0.13 0.01 290 / 0))",
+    "ep-band-ink": "oklch(0.98 0 0)",
+    "ep-band-ring": "oklch(0.13 0.01 290 / 0.55)",
+    "ep-reader-frost": lite ? "oklch(0.97 0.008 287 / 0.84)" : "oklch(0.155 0.012 287 / 0.8)",
     "ep-scrim": lite ? "oklch(0.16 0.01 287 / 0.32)" : "oklch(0.09 0.012 287 / 0.64)",
     "ep-cal-0": lite ? `oklch(${inkBase} / 0.08)` : "oklch(1 0 0 / 0.07)",
     "ep-cal-1": `color-mix(in oklch, ${accent} 30%, transparent)`,
     "ep-cal-2": `color-mix(in oklch, ${accent} 60%, transparent)`,
     "ep-cal-3": accent,
     "ep-cover-ring": lite ? "oklch(0 0 0 / 0.08)" : "oklch(1 0 0 / 0.08)",
+    "ep-fr-sky-a": !lite && hue === 287 && chroma === 0.016
+      ? "oklch(0.45 0.16 292)"
+      : `color-mix(in oklch, ${accent} 52%, ${lay(L[0])})`,
+    "ep-fr-sky-b": !lite && hue === 287 && chroma === 0.016
+      ? "oklch(0.36 0.12 262)"
+      : `color-mix(in oklch, ${accent} 30%, ${lay(L[0])})`,
+    "ep-fr-sky-c": !lite && hue === 287 && chroma === 0.016
+      ? "oklch(0.38 0.12 335)"
+      : `color-mix(in oklch, ${accent} 40%, oklch(0.42 0.12 335))`,
+    "ep-fr-vig": lite
+      ? "none"
+      : "radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, oklch(0.08 0.01 287 / 0.7))",
   };
 }
 

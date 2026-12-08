@@ -130,7 +130,7 @@ describe("FirstRunBackupStep", () => {
     const selected = new File(["backup"], "mihon.tachibk", { lastModified: 1 });
     render(FirstRunBackupStep, { props: { workflow, picker: async () => [selected], onRestored } });
 
-    expect(screen.getByRole("heading", { name: "Select your backups." })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Restore your backups" })).toBeTruthy();
     expect(screen.getByText("Epigraph, Mihon, Tachiyomi and LNReader")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Review import" }).hasAttribute("disabled")).toBe(true);
 

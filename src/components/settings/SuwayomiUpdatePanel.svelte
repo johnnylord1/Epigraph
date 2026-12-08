@@ -52,6 +52,15 @@
   const hasChangelog = $derived(Boolean(releaseNotes));
   const currentVersion = $derived(checkResult?.currentVersion ?? runtime?.version ?? $_("suwayomi.update.unknown"));
   const latestVersion = $derived(checkResult?.latestCompatibleVersion ?? $_("suwayomi.update.none"));
+  const runtimeModeLabel = $derived.by(() => {
+    switch (runtime?.mode) {
+      case "managed-bundled":
+      case "managed-runtime": return "Managed by Epigraph";
+      case "managed-user-binary": return "Your own server binary";
+      case "external": return "External server";
+      default: return $_("suwayomi.update.runtimeChecking");
+    }
+  });
   const lastCheckedLabel = $derived(formatDateTime(suwayomiUpdateUx.lastCheckedAt));
 
   function applyRuntimeStatus(status: SuwayomiRuntimeStatus) {
@@ -289,8 +298,8 @@
 <div class="settings-card settings-card--wide suwayomi-update-panel suwayomi-update-panel--compact" data-testid="suwayomi-update-panel">
   <div class="settings-row settings-mini-row suwayomi-update-summary">
     <div class="settings-mini-row__body">
-      <p class="settings-mini-row__label">Suwayomi</p>
-      <p class="settings-mini-row__hint">{currentVersion} - {runtime?.mode ?? $_("suwayomi.update.runtimeChecking")}</p>
+      <p class="settings-mini-row__label">Version {currentVersion}</p>
+      <p class="settings-mini-row__hint">{runtimeModeLabel}{#if uiState === "updateAvailable" && checkResult?.latestCompatibleVersion} · <span class="suwayomi-update-next">{checkResult.latestCompatibleVersion} available</span>{/if}</p>
     </div>
     <span class="suwayomi-update-pill" data-state={uiState}>{stateLabel(uiState)}</span>
     <button
@@ -419,6 +428,7 @@
     margin: var(--component-updater-summary-margin);
   }
 
+  .suwayomi-update-next { color: var(--ep-warn); }
   .suwayomi-update-summary .suwayomi-update-pill {
     margin-left: auto;
   }

@@ -291,6 +291,6 @@ describe("builtin theme matrix", () => {
         "base64",
       );
     }
-    expect(BUILTIN_THEMES).toHaveLength(8);
+    expect(BUILTIN_THEMES).toHaveLength(15);
   });
 });

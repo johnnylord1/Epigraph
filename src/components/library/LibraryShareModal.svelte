@@ -1,7 +1,7 @@
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
   import { invoke } from "../../lib/bridge";
-  import { Check, Copy, Image as ImageIcon, X } from "phosphor-svelte";
+  import { Check, Copy, Image as ImageIcon } from "phosphor-svelte";
   import { onMount } from "svelte";
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { glideHeight } from "../../lib/motion/motion";
@@ -35,7 +35,6 @@
 
   let overlayEl = $state<HTMLDivElement | null>(null);
   let modalEl = $state<HTMLDivElement | null>(null);
-  let closeButtonEl = $state<HTMLButtonElement | null>(null);
   let imageBlob = $state<Blob | null>(null);
   let imageUrl = $state<string | null>(null);
   let imageFailed = $state(false);
@@ -134,7 +133,7 @@
     })();
 
     const releaseFocus = overlayEl && modalEl
-      ? createDialogFocusBoundary({ dialog: modalEl, isolationRoot: overlayEl, initialFocus: closeButtonEl })
+      ? createDialogFocusBoundary({ dialog: modalEl, isolationRoot: overlayEl, initialFocus: modalEl })
       : undefined;
 
     return () => {
@@ -210,7 +209,7 @@
   <button class="mg-backdrop" type="button" aria-label={$_("common.close")} onclick={onClose}></button>
   <div
     bind:this={modalEl}
-    class="mg-modal"
+    class="mg-modal share-modal"
     role="dialog"
     aria-modal="true"
     aria-labelledby="library-share-title"
@@ -221,7 +220,6 @@
       <div class="mg-heading">
         <h2 id="library-share-title" class="mg-title">{heading}</h2>
       </div>
-      <button bind:this={closeButtonEl} class="mg-close" type="button" onclick={onClose} aria-label={$_("common.close")}><X size={16} weight="bold" /></button>
     </header>
 
     <div class="mg-body">
@@ -272,6 +270,29 @@
 </div>
 
 <style>
+  :global(.mg-overlay[data-library-share]) {
+    z-index: var(--component-library-modal-z-index, 1000);
+    background: transparent;
+    backdrop-filter: none;
+  }
+
+  :global(.mg-overlay[data-library-share] .mg-backdrop) { background: var(--ep-scrim); }
+  :global(.mg-overlay[data-library-share] .mg-modal) {
+    border-color: var(--ep-line);
+    border-radius: var(--ep-radius-layer);
+    background: var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+  }
+  :global(.mg-overlay[data-library-share] .mg-title) {
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-display);
+    font-size: 19px;
+    font-weight: 500;
+  }
+  :global(.mg-overlay[data-library-share] .mg-note) { color: var(--ep-ink-3); }
+
   .share-actions {
     flex-wrap: wrap;
     justify-content: flex-end;

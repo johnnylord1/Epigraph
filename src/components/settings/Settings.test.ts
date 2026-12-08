@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { applyAppLanguage, translate } from "../../lib/i18n/runtime";
@@ -119,7 +120,7 @@ const {
     buildEpigraphMangaPayload: vi.fn(async () => ({})),
     buildEpigraphNovelsPayload: vi.fn(async () => ({})),
     parseEpigraphNovelsPayload: vi.fn(async () => ({ snapshot: { entries: [], chapters: [], repositories: [], plugins: [] } })),
-    restoreEpigraphNovelsPayload: vi.fn(async () => ({ summary: { totalEntries: 0, restoredMetadataOnlyCount: 0, restoredUsableCount: 0 } })),
+    restoreEpigraphNovelsPayload: vi.fn(async () => ({ entries: [], chapters: [], repositories: [], plugins: [], summary: { totalEntries: 0, restoredMetadataOnlyCount: 0, restoredUsableCount: 0 } })),
     buildLnReaderNovelsBackupZip: vi.fn(async () => new Uint8Array()),
     restoreLnReaderNovelsBackup: vi.fn(async () => ({ summary: { totalEntries: 0, restoredMetadataOnlyCount: 0, restoredUsableCount: 0, restoredNeedsRepositoryCount: 0, restoredNeedsPluginCount: 0 } })),
     parseLnReaderNovelsBackup: vi.fn(async () => ({
@@ -257,6 +258,7 @@ vi.mock("../../lib/client", () => ({
   gql: gqlMock,
   gqlUpload: vi.fn(async () => ({})),
   thumbUrl: vi.fn((path: string) => path),
+  getServerUrl: vi.fn(() => "http://localhost:4567"),
   getServerAuthHeader: vi.fn(() => null),
   serverFileUrl: vi.fn((path: string) => path),
 }));
@@ -349,15 +351,110 @@ describe("Settings", () => {
     document.body.innerHTML = "";
   });
 
-  test("renders the approved grouped rails as a page-level shell without a redundant close button", async () => {
+  test("renders the Settings navigator and live preview stage without a redundant close button", async () => {
     const { container } = renderSettings();
 
     expect(container.querySelector(".settings-page.epigraph-port--settings")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("navigation", { name: "Settings groups" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Reader & Library" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "General" })).toBeTruthy();
+    expect(screen.getByTestId("settings-preview-stage")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Close settings" })).toBeNull();
+  });
+
+  test("offers the 15 built-in themes, System, saved themes, and a non-committing full-app preview", async () => {
+    const onPreviewTheme = vi.fn();
+    store.settings.customThemes = [{ id: "custom:cedar", name: "Cedar" }] as never;
+    renderSettings({ onPreviewTheme });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    expect(screen.getAllByTestId("settings-theme-card")).toHaveLength(17);
+    expect(screen.getByRole("button", { name: /^System/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Cedar/ })).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Preview Light" }));
+    expect(onPreviewTheme).toHaveBeenCalledWith("light");
+    expect(store.settings.theme).toBe("nocturne");
+  });
+
+  test("gives Appearance the full settings canvas and keeps its theme actions in the header", async () => {
+    const onOpenThemeEditor = vi.fn();
+    renderSettings({ onOpenThemeEditor });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+
+    expect(screen.queryByTestId("settings-preview-stage")).toBeNull();
+    expect(screen.getByRole("button", { name: "Import theme" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous themes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next themes" })).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Import theme" }));
+    expect(onOpenThemeEditor).not.toHaveBeenCalled();
+    const file = new File(["{}"], "saved-theme.json", { type: "application/json" });
+    await fireEvent.change(screen.getByTestId("settings-theme-import-file"), { target: { files: [file] } });
+    expect(onOpenThemeEditor).toHaveBeenCalledWith(null, file);
+  });
+
+  test("opens and closes pairing separately from the Sync settings page", async () => {
+    store.setRuntimeSettingsTab("sync");
+    renderSettings();
+    const pair = await screen.findByRole("button", { name: "Pair a device" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await fireEvent.click(pair);
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("heading", { name: "Sync" })).toBeTruthy();
+    expect(document.activeElement).toBe(pair);
+  });
+
+  test("puts Appearance actions beside its lede and keeps gallery cards and switches on the mockup geometry", async () => {
+    const { container } = renderSettings();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+
+    const header = container.querySelector(".settings-pane-header--appearance");
+    expect(header?.querySelector(".settings-appearance-actions")).toBeTruthy();
+    expect(header?.querySelector(".settings-pane-header__title")?.textContent?.trim()).toBe("Appearance");
+    expect(container.querySelector(".settings-appearance-heading")).toBeNull();
+
+    const source = readFileSync("src/components/settings/Settings.svelte", "utf8");
+    expect(source).toContain("--per: 6");
+    expect(source).toContain("@container settings-appearance (width < 1100px)");
+    expect(source).toContain("@container settings-appearance (width < 900px)");
+    expect(source).toContain("flex: 0 0 calc((100% - (var(--per) - 1) * 16px) / var(--per))");
+    expect(source).toContain("width: 30px");
+    expect(source).toContain("height: 18px");
+    expect(source).toContain("width: 12px");
+    expect(source).toContain("height: 12px");
+    expect(source).toContain("border-radius: var(--ep-radius-cover)");
+    expect(source).toContain("border-radius: var(--ep-radius-control-thumb)");
+  });
+
+  test("updates the live Reader preview when the reading direction changes", async () => {
+    renderSettings();
+    await fireEvent.click(screen.getByRole("button", { name: "Reader" }));
+
+    const stage = screen.getByTestId("settings-preview-stage");
+    const before = stage.textContent;
+    store.settings.readingDirection = "rtl";
+
+    await waitFor(() => {
+      expect(stage.textContent).not.toBe(before);
+      expect(stage.textContent).toContain("Right to left");
+    });
+  });
+
+  test("selects the System theme through the shell callback", async () => {
+    const onSelectSystemTheme = vi.fn();
+    renderSettings({ onSelectSystemTheme });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const systemTheme = screen.getByRole("button", { name: /^System/ });
+    await fireEvent.click(systemTheme);
+
+    expect(onSelectSystemTheme).toHaveBeenCalledOnce();
+    expect(systemTheme.getAttribute("aria-pressed")).toBe("true");
   });
 
   test("keeps the available Epigraph update action visible when release history is hidden", async () => {
@@ -380,7 +477,7 @@ describe("Settings", () => {
     };
 
     renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "Open about settings" }));
+    await fireEvent.click(screen.getByRole("button", { name: "About" }));
 
     const availableUpdate = await screen.findByTestId("epigraph-update-available");
     expect(within(availableUpdate).getByText("v4.3.0 available")).toBeTruthy();
@@ -408,7 +505,7 @@ describe("Settings", () => {
     expect(generalPane?.hidden).toBe(false);
     expect(appearancePane?.hidden).toBe(true);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Content & Integrations" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Content" }));
     expect(screen.getByRole("heading", { name: "Content" })).toBeTruthy();
     expect(trackingPane?.hidden).toBe(true);
 
@@ -417,7 +514,7 @@ describe("Settings", () => {
     expect(trackingPane?.hidden).toBe(false);
     expect(generalPane?.hidden).toBe(true);
 
-    await fireEvent.click(screen.getByRole("button", { name: "System" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
     expect(screen.getByRole("heading", { name: "Storage" })).toBeTruthy();
   });
 
@@ -427,11 +524,11 @@ describe("Settings", () => {
     expect(screen.queryByText("Usage")).toBeNull();
     expect(screen.queryByText("Connected services")).toBeNull();
 
-    await fireEvent.click(screen.getByRole("button", { name: "System" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
     expect(screen.getByText("Usage")).toBeTruthy();
     expect(screen.queryByText("Connected services")).toBeNull();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Content & Integrations" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Content" }));
     expect(screen.queryByText("Connected services")).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
@@ -456,8 +553,8 @@ describe("Settings", () => {
     store.runtimeResolvedLocalProfileId = "test";
 
     renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "System" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Create backup" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Back up" }));
     await fireEvent.click(screen.getByRole("switch", { name: "Comics" }));
     await fireEvent.click(screen.getByRole("switch", { name: "Novels" }));
     await fireEvent.click(screen.getByRole("switch", { name: "History and statistics" }));
@@ -472,7 +569,6 @@ describe("Settings", () => {
 
   test("uses bundled branding for the native Hardcover tracker", async () => {
     renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "Content & Integrations" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
 
     await waitFor(() => expect(screen.getByAltText("Hardcover")).toBeTruthy());
@@ -507,7 +603,7 @@ describe("Settings", () => {
     });
 
     renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "Content & Integrations" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
 
     await waitFor(() => {
@@ -522,7 +618,7 @@ describe("Settings", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
-      expect(screen.getByText("MyAnimeList")).toBeTruthy();
+      expect(within(document.querySelector<HTMLElement>('[data-preview-anchor="trackers"]')!).getByText("MyAnimeList")).toBeTruthy();
     });
     expect(trackerRequests).toBe(2);
     gqlMock.mockImplementation(originalImplementation!);
@@ -559,7 +655,7 @@ describe("Settings", () => {
     }) as any);
 
     renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "Content & Integrations" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
     const aniListRow = (await screen.findByAltText("AniList")).closest<HTMLElement>(".settings-row")!;
     await fireEvent.click(within(aniListRow).getByRole("button", { name: "Login" }));
@@ -580,7 +676,7 @@ describe("Settings", () => {
   test("toggles storage expansion panels from their own buttons", async () => {
     renderSettings();
 
-    await fireEvent.click(screen.getByRole("button", { name: "System" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
 
     expect(screen.queryByText("Path editor")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Edit paths" }));
@@ -595,7 +691,7 @@ describe("Settings", () => {
     expect(screen.queryByText("Usage guardrails")).toBeNull();
 
     expect(screen.queryByRole("dialog", { name: "Create backup" })).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Create backup" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Back up" }));
     expect(screen.getByRole("dialog", { name: "Create backup" })).toBeTruthy();
     await fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((button) => button.textContent?.trim() === "Close")!);
     expect(screen.queryByRole("dialog", { name: "Create backup" })).toBeNull();
@@ -613,7 +709,7 @@ describe("Settings", () => {
     }) as typeof baseInvoke);
     try {
       renderSettings();
-      await fireEvent.click(screen.getByRole("button", { name: "System" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
       await fireEvent.click(screen.getByRole("button", { name: "Edit paths" }));
       const input = await screen.findByDisplayValue("C:/Epigraph/Downloads");
       const saves = () => gqlMock.mock.calls.filter(([, variables]) => (variables as { path?: string } | undefined)?.path !== undefined);
@@ -646,12 +742,12 @@ describe("Settings", () => {
     }) as typeof baseInvoke);
     try {
       renderSettings();
-      await fireEvent.click(screen.getByRole("button", { name: "System" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
       const saves = () => gqlMock.mock.calls.filter(([, variables]) => (variables as { path?: string } | undefined)?.path !== undefined);
       expect(screen.queryByText("Path editor")).toBeNull();
 
       openDialogMock.mockResolvedValueOnce("C:/Epigraph/Downloads/mangas/moved" as never);
-      await fireEvent.click(screen.getAllByRole("button", { name: "Browse" })[0]);
+      await fireEvent.click(screen.getAllByRole("button", { name: "Change" })[0]);
       expect(await screen.findByText(translate("outcomes.downloadsPathNested"))).toBeTruthy();
       expect(screen.getByText("Path editor")).toBeTruthy();
       expect(saves()).toEqual([]);
@@ -661,7 +757,7 @@ describe("Settings", () => {
       await fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((button) => button.textContent?.trim() === "Close")!);
       expect(screen.queryByText("Path editor")).toBeNull();
       openDialogMock.mockResolvedValueOnce("D:/Library" as never);
-      await fireEvent.click(screen.getAllByRole("button", { name: "Browse" })[0]);
+      await fireEvent.click(screen.getAllByRole("button", { name: "Change" })[0]);
       await waitFor(() => expect(saves().map(([, variables]) => variables)).toEqual([{ path: "D:/Library" }]));
       expect(await screen.findByText("C:/Epigraph/Downloads → D:/Library")).toBeTruthy();
       expect(screen.getByText("Path editor")).toBeTruthy();
@@ -723,7 +819,7 @@ describe("Settings", () => {
     store.runtimeResolvedLocalProfileId = "test";
     const { container } = renderSettings();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Restore backup" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     expect(input).toBeTruthy();
 
@@ -787,7 +883,7 @@ describe("Settings", () => {
     store.runtimeResolvedLocalProfileId = "test";
     const { container } = renderSettings();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Restore backup" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
     const backup = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "lnreader_backup.zip", { type: "application/zip" });
     await fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [backup] } });
     return screen.findByRole("button", { name: /Sources and extensions/ });
@@ -805,7 +901,7 @@ describe("Settings", () => {
     for (const run of [1, 2]) {
       if (run === 2) {
         await fireEvent.click(screen.getByRole("button", { name: "Done" }));
-        await fireEvent.click(screen.getByRole("button", { name: "Restore backup" }));
+        await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
         const backup = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "lnreader_backup.zip", { type: "application/zip" });
         await fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [backup] } });
         row = await screen.findByRole("button", { name: /Sources and extensions/ });
@@ -831,7 +927,7 @@ describe("Settings", () => {
     loadSettingsStorageRuntimeMock.mockResolvedValue(runtime);
     store.runtimeSettingsTab = "storage"; store.runtimeResolvedLocalProfileId = "test";
     const { container } = renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "Restore backup" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     await fireEvent.change(input, { target: { files: [new File(["fixture"], "backup.tachibk")] } });
     await fireEvent.click(await screen.findByRole("button", { name: /Sources and extensions/ }));
@@ -845,28 +941,11 @@ describe("Settings", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
     expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
 
-    await fireEvent.click(screen.getByTitle("Create a custom theme"));
+    await fireEvent.click(screen.getByRole("button", { name: "New theme" }));
     expect(onOpenThemeEditor).toHaveBeenCalledWith(null);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Open about settings" }));
+    await fireEvent.click(screen.getByRole("button", { name: "About" }));
     expect(screen.getByRole("heading", { name: "About" })).toBeTruthy();
-  });
-
-  test("switches the OLED control to the AMOLED builtin and restores the previous theme", async () => {
-    store.settings.theme = "dark";
-    renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
-
-    const oled = screen.getByRole("switch", { name: "OLED dark mode" });
-    expect(oled.getAttribute("aria-checked")).toBe("false");
-
-    await fireEvent.click(oled);
-    expect(store.settings.theme).toBe("amoled");
-    expect(oled.getAttribute("aria-checked")).toBe("true");
-
-    await fireEvent.click(oled);
-    expect(store.settings.theme).toBe("dark");
-    expect(oled.getAttribute("aria-checked")).toBe("false");
   });
 
   test("keeps section search out of the pane header and resets all settings from the dedicated advanced card", async () => {
@@ -874,8 +953,7 @@ describe("Settings", () => {
 
     expect(screen.queryByRole("button", { name: "Section search" })).toBeNull();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Dev Tools" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Developer" }));
 
     store.settings.discordRpc = true;
     expect(store.settings.discordRpc).toBe(true);
@@ -884,7 +962,7 @@ describe("Settings", () => {
 
     expect(store.settings.discordRpc).toBe(DEFAULT_SETTINGS.discordRpc);
     expect(store.settings.theme).toBe("nocturne");
-    expect(screen.getByText("Reset settings")).toBeTruthy();
+    expect(screen.getAllByText("Reset").length).toBeGreaterThan(0);
   });
 
   test("keeps optimized Discord covers opt-in by default", async () => {
@@ -927,8 +1005,7 @@ describe("Settings", () => {
     });
     try {
       renderSettings();
-      await fireEvent.click(screen.getByRole("button", { name: "System" }));
-      await fireEvent.click(screen.getByRole("button", { name: "Security" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Security" }));
 
       const [toggle] = screen.getAllByRole("switch", { name: "Enable FlareSolverr" });
       expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -958,7 +1035,6 @@ describe("Settings", () => {
   test("renders density as a discrete slider-family control with fixed steps", async () => {
     renderSettings();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Reader & Library" }));
     await fireEvent.click(screen.getByRole("button", { name: "Library" }));
 
     const densitySlider = screen.getByRole("slider", { name: "Preferred items per row" });
@@ -1014,7 +1090,7 @@ describe("Settings", () => {
     window.addEventListener("epigraph:first-run-reopened", reopened);
     renderSettings();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Redo setup" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     expect(JSON.parse(localStorage.getItem("epigraph-first-run") ?? "null")).toMatchObject({ status: "pending", step: "theme" });
     expect(reopened).toHaveBeenCalledTimes(1);

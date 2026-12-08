@@ -12,13 +12,16 @@
     CircleNotch,
     FileArrowUp,
     GitBranch,
+    GearSix,
+    GlobeHemisphereWest,
     MagnifyingGlass,
     Package,
     Plus,
+    Trash,
     X,
   } from "phosphor-svelte";
   import { gqlUpload } from "../../lib/client";
-  import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
+import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { INSTALL_EXTERNAL_EXTENSION } from "../../lib/queries";
   import { inspectExternalExtensionApk } from "../../lib/manga/apkPreflight";
   import {
@@ -108,7 +111,6 @@
   const FILTERS: { id: Filter; labelKey: string }[] = [
     { id: "installed", labelKey: "sources.filters.installed" },
     { id: "available", labelKey: "sources.filters.available" },
-    { id: "updates", labelKey: "sources.filters.updates" },
   ];
 
   const renderLimit = 60;
@@ -170,6 +172,27 @@
   const activeFilters = $derived(FILTERS.map((item) => ({ ...item, label: $_(item.labelKey) })));
   const searchPlaceholder = $derived(isNovelMode ? $_("sources.search.novelSources") : $_("sources.search.extensions"));
   const sourceTitle = $derived(isNovelMode ? $_("sources.title.novelSources") : $_("sources.title.extensions"));
+
+  function extensionInitial(name: string) {
+    return name.trim().slice(0, 1).toLocaleUpperCase() || "?";
+  }
+
+  function extensionSubtitle(extension: ManagedExtension, languageCount: number) {
+    if (extension.kind === "novels") {
+      return extension.site?.trim()
+        || (extension.repositoryUrl ? repositoryLabel(extension.repositoryUrl) : "LNReader");
+    }
+    if (languageCount > 1) return `${languageCount} languages`;
+    const lang = extension.lang.toLowerCase();
+    return lang === "all" || lang === "multi" ? "Multi-language" : "1 source";
+  }
+
+  function extensionTone(name: string): string {
+    const tones = ["accent", "ok", "warn", "danger"];
+    let hash = 0;
+    for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+    return tones[Math.abs(hash) % tones.length];
+  }
   const novelRepositoryCount = $derived.by<number>(() => {
     const state = novelRepositoryState;
     return state ? state.repositories.length : 0;
@@ -192,6 +215,15 @@
     document.body.classList.toggle("epigraph-sources-modal-open", utilityPanel !== null);
     return () => document.body.classList.remove("epigraph-sources-modal-open");
   });
+
+  function matchesExtensionSearch(extension: ManagedExtension, query: string) {
+    return (
+      !query ||
+      extension.name.toLowerCase().includes(query) ||
+      extension.lang.toLowerCase().includes(query) ||
+      extension.pkgName.toLowerCase().includes(query)
+    );
+  }
 
   const updateCount = $derived(extensions.filter((extension) => extension.hasUpdate).length);
   const installedCount = $derived(extensions.filter((extension) => extension.isInstalled).length);
@@ -221,13 +253,20 @@
   const localSearchTerm = $derived(search.trim());
   const effectiveSearch = $derived(topbarSearchTerm || localSearchTerm);
 
+  const pendingUpdates = $derived.by(() => {
+    const query = effectiveSearch.toLowerCase();
+    return extensions.filter((extension) => (
+      extension.isInstalled
+      && extension.hasUpdate
+      && matchesExtensionSearch(extension, query)
+    ));
+  });
+
+  const pendingUpdatePkgNames = $derived(new Set(pendingUpdates.map((extension) => extension.pkgName)));
+
   const filtered = $derived(extensions.filter((extension) => {
     const query = effectiveSearch.toLowerCase();
-    const matchesSearch =
-      !query ||
-      extension.name.toLowerCase().includes(query) ||
-      extension.lang.toLowerCase().includes(query) ||
-      extension.pkgName.toLowerCase().includes(query);
+    const matchesSearch = matchesExtensionSearch(extension, query);
     const matchesFilter =
       query && filter === "installed" ? true :
       filter === "installed" ? extension.isInstalled :
@@ -261,9 +300,15 @@
     });
   });
 
-  const visibleGroups = $derived(groups.slice(0, renderVisible));
-  const hasMore = $derived(groups.length > renderVisible);
-  const remainingCount = $derived(Math.max(0, groups.length - renderVisible));
+  const listGroups = $derived(
+    filter === "installed"
+      ? groups.filter((group) => !pendingUpdatePkgNames.has(group.primary.pkgName))
+      : groups,
+  );
+  const visibleGroups = $derived(listGroups.slice(0, renderVisible));
+  const hasMore = $derived(listGroups.length > renderVisible);
+  const remainingCount = $derived(Math.max(0, listGroups.length - renderVisible));
+  const hasPendingUpdatesSection = $derived(filter === "installed" && pendingUpdates.length > 0);
   const showLoadError = $derived(Boolean(extensionLoadError && !loading && groups.length === 0));
   const awaitingFirstMangaCatalog = $derived(
     !isNovelMode
@@ -1515,6 +1560,15 @@
     }
   }
 
+  function toggleInstalledState(event: MouseEvent, extension: ManagedExtension) {
+    event.stopPropagation();
+    if (extension.isInstalled) {
+      void removeExtension(extension);
+    } else {
+      void installExtension(extension);
+    }
+  }
+
   function toggleExpand(event: MouseEvent, base: string) {
     event.stopPropagation();
     const next = new Set(expanded);
@@ -1638,65 +1692,39 @@
 >
   <section class="sourcesMain">
     <div class="sourcesHeader">
-      <div class="sourcesTitle">
-        <h2>{sourceTitle}</h2>
-      </div>
+      <h2 class="sourcesSrOnly">{sourceTitle}</h2>
+    </div>
 
-      <div class="headerActions">
-        {#if isNovelMode}
-          <button class="headerAction" class:active={utilityPanel === "novelRepos"} type="button" title={$_("sources.repositories.manageNovel")} onclick={() => openUtilityPanel("novelRepos")}>
-            <GitBranch size={15} weight="bold" />
-            <span>{$_("sources.repositories.novelTitle")}</span>
-          </button>
-        {:else}
-          <button class="headerAction" class:active={utilityPanel === "repos"} type="button" title={$_("sources.repositories.manageManga")} onclick={() => openUtilityPanel("repos")}>
-            <GitBranch size={15} weight="bold" />
-            <span>{$_("sources.repositories.mangaTitle")}</span>
-          </button>
-          <button class="headerAction headerActionPrimary" class:active={utilityPanel === "apk"} type="button" title={$_("sources.apk.title")} onclick={() => openUtilityPanel("apk")}>
-            <Plus size={15} weight="bold" />
-            <span>{$_("sources.actions.install")} APK</span>
-          </button>
-        {/if}
-      </div>
+    <div class="sourceTabs" role="tablist" aria-label={sourceTitle}>
+      {#each activeFilters as item, index}
+        {#if index > 0}<span class="sourceTabSeparator" aria-hidden="true"></span>{/if}
+        <button
+          class="sourceTab"
+          class:active={filter === item.id}
+          type="button"
+          role="tab"
+          aria-label={item.label}
+          aria-selected={filter === item.id}
+          tabindex={filter === item.id ? 0 : -1}
+          onclick={() => {
+            selectedPkgName = null;
+            filter = item.id;
+          }}
+        >
+          {item.label}
+          <span class="sourceTabCount" aria-hidden="true">{item.id === "installed" ? installedCount : availableCount}</span>
+        </button>
+      {/each}
     </div>
 
     <div class="sourcesSurface">
       <div class="sourceTools">
-        <div class="tabs">
-          {#each activeFilters as item}
-            <button
-              class="tab"
-              class:active={filter === item.id}
-              type="button"
-              aria-label={item.label}
-              aria-current={filter === item.id ? "page" : undefined}
-              onclick={() => {
-                selectedPkgName = null;
-                filter = item.id;
-              }}
-            >
-              {item.label}
-            </button>
-          {/each}
-        </div>
-
         <div class="searchWrap">
           <MagnifyingGlass size={13} weight="bold" />
           <input aria-label={searchPlaceholder} bind:value={search} placeholder={searchPlaceholder} />
         </div>
 
         <div class="sourceToolActions">
-          {#if filter === "updates" && updateCount > 0}
-            <button class="toolbarActionBtn" type="button" disabled={updatingAll} onclick={updateAllExtensions}>
-              {#if updatingAll}
-                <CircleNotch size={13} weight="bold" class="anim-spin" />
-                {$_("sources.actions.updating")}
-              {:else}
-                {updateAllLabel}
-              {/if}
-            </button>
-          {/if}
           <button
             class="refreshAction"
             type="button"
@@ -1707,6 +1735,21 @@
           >
             {#if refreshing}<CircleNotch size={13} weight="bold" class="anim-spin" />{:else}<ArrowsClockwise size={13} weight="bold" />{/if}
           </button>
+          {#if isNovelMode}
+            <button class="headerAction sourceActionLink" class:active={utilityPanel === "novelRepos"} type="button" title={$_("sources.repositories.manageNovel")} onclick={() => openUtilityPanel("novelRepos")}>
+              <GitBranch size={15} weight="bold" />
+              <span>{$_("sources.repositories.novelTitle")}</span>
+            </button>
+          {:else}
+            <button class="headerAction sourceActionLink" class:active={utilityPanel === "repos"} type="button" title={$_("sources.repositories.manageManga")} onclick={() => openUtilityPanel("repos")}>
+              <GitBranch size={15} weight="bold" />
+              <span>{$_("sources.repositories.mangaTitle")}</span>
+            </button>
+            <button class="headerAction sourceActionLink" class:active={utilityPanel === "apk"} type="button" title={$_("sources.apk.title")} onclick={() => openUtilityPanel("apk")}>
+              <Plus size={15} weight="bold" />
+              <span>{$_("sources.actions.install")} APK</span>
+            </button>
+          {/if}
         </div>
       </div>
 
@@ -1947,7 +1990,71 @@
         {/if}
       </div>
     {:else}
-      <div class="extensionList" data-sources-list={filter}>
+      {#if hasPendingUpdatesSection}
+        <section class="pendingUpdates" data-pending-updates aria-label={$_("sources.filters.updates")}>
+          <div class="pendingUpdatesHeading">
+            <div class="pendingUpdatesLabel">
+              <span class="ep-dot ep-dot--warn" aria-hidden="true"></span>
+              <span>{$_("sources.filters.updates")}</span>
+              <span class="pendingUpdatesCount">{updateCount}</span>
+            </div>
+            <button class="toolbarActionBtn updateAllPending" type="button" disabled={updatingAll} onclick={updateAllExtensions}>
+              {#if updatingAll}
+                <CircleNotch size={13} weight="bold" class="anim-spin" />
+                {$_("sources.actions.updating")}
+              {:else}
+                {updateAllLabel}
+              {/if}
+            </button>
+          </div>
+          <div class="pendingUpdatesRows">
+            {#each pendingUpdates as extension (extension.pkgName)}
+              <div
+                class="extensionCard pendingUpdateCard"
+                class:selected={selectedPkgName === extension.pkgName}
+                role="button"
+                tabindex="0"
+                onclick={() => openExtensionSettings(extension)}
+                onkeydown={(event) => event.key === "Enter" && openExtensionSettings(extension)}
+              >
+                <span class="extensionIconWrap">
+                  <span class="extensionCardIcon extensionInitial" data-tone={extensionTone(extension.name)} aria-hidden="true">{extensionInitial(extension.name)}</span>
+                  {#if extension.iconUrl}
+                    <img
+                      class="extensionCardIcon extensionImage"
+                      src={resolveServiceIconUrl(extension.iconUrl, { kind: "extension" })}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      onerror={(event) => (event.currentTarget.hidden = true)}
+                    />
+                  {/if}
+                </span>
+                <div class="extensionCardCopy">
+                  <h3>{extension.name}</h3>
+                  <p>{extensionSubtitle(extension, 1)}</p>
+                </div>
+                <span class="extensionLanguage">
+                  <GlobeHemisphereWest size={13} weight="regular" aria-hidden="true" />
+                  {extension.lang.toLowerCase() === "all" || extension.lang.toLowerCase() === "multi" ? "Multi" : extension.lang.toUpperCase()}
+                </span>
+                <span class="extensionVersion">{extension.versionName}</span>
+                <div class="cardActions extensionRowActions">
+                  <button class="actionBtn" type="button" disabled={isExtensionWorking(extension.pkgName)} onclick={(event) => updateExtension(event, extension)}>
+                    {$_("sources.actions.update")}
+                  </button>
+                </div>
+                {#if operationErrors.get(extension.pkgName)}
+                  <p class="extensionOperationError">{readableErrorText(operationErrors.get(extension.pkgName) ?? "")}</p>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+      {#if visibleGroups.length > 0}
+        <div class="sourcesSectionLabel">{filter === "installed" ? $_("sources.filters.installed") : $_("sources.filters.available")}</div>
+        <div class="extensionList" data-sources-list={filter}>
         {#each visibleGroups as { base, primary, variants }}
           {@const isExpanded = expanded.has(base)}
           {@const hasVariants = variants.length > 0}
@@ -1959,38 +2066,74 @@
             onclick={() => openExtensionSettings(primary)}
             onkeydown={(event) => event.key === "Enter" && openExtensionSettings(primary)}
           >
-            <img
-              class="extensionCardIcon"
-              src={resolveServiceIconUrl(primary.iconUrl, { kind: "extension" })}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              onerror={(event) => applyServiceIconFallback(event, "extension")}
-            />
+            <span class="extensionIconWrap">
+              <span class="extensionCardIcon extensionInitial" data-tone={extensionTone(primary.name)} aria-hidden="true">{extensionInitial(primary.name)}</span>
+              {#if primary.iconUrl}
+                <img
+                  class="extensionCardIcon extensionImage"
+                  src={resolveServiceIconUrl(primary.iconUrl, { kind: "extension" })}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  onerror={(event) => (event.currentTarget.hidden = true)}
+                />
+              {/if}
+            </span>
             <div class="extensionCardCopy">
               <h3>{base}</h3>
-              <p>{primary.kind === "novels" ? primary.site || "LNReader" : primary.apkName || "Suwayomi"}</p>
+              <p title={primary.apkName}>{extensionSubtitle(primary, variants.length + 1)}</p>
             </div>
 
-            <span class="extensionLanguage">{primary.lang.toUpperCase()}{#if hasVariants} · {variants.length + 1}{/if}</span>
+            <span class="extensionLanguage">
+              <GlobeHemisphereWest size={13} weight="regular" aria-hidden="true" />
+              {primary.lang.toLowerCase() === "all" || primary.lang.toLowerCase() === "multi" ? "Multi" : primary.lang.toUpperCase()}
+            </span>
 
-            <div class="extensionState" aria-hidden="true">
-              {#if primary.hasUpdate}
-                <ArrowCircleUp size={16} weight="bold" />
-              {:else if primary.isInstalled}
-                <CheckCircle size={16} weight="bold" />
-              {:else}
-                <Package size={16} weight="bold" />
-              {/if}
-            </div>
+            <span class="extensionVersion">{primary.versionName}</span>
 
-            <div class="cardActions">
+            <div class="cardActions extensionRowActions">
               {#if isExtensionWorking(primary.pkgName)}
                 <CircleNotch size={16} weight="bold" class="anim-spin" />
-              {:else if primary.hasUpdate}
+              {:else if primary.hasUpdate && filter !== "installed"}
                 <button class="actionBtn" type="button" onclick={(event) => updateExtension(event, primary)}>{$_("sources.actions.update")}</button>
               {:else if !primary.isInstalled}
                 <button class="actionBtn" type="button" onclick={(event) => installFromList(event, primary)}>{$_("sources.actions.install")}</button>
+              {/if}
+
+              {#if primary.isInstalled}
+                <button
+                  class="extensionRowAction"
+                  type="button"
+                  aria-label={`Settings for ${base}`}
+                  title={`Settings for ${base}`}
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    openExtensionSettings(primary);
+                  }}
+                >
+                  <GearSix size={15} weight="bold" />
+                </button>
+                <button
+                  class="extensionRowAction"
+                  type="button"
+                  aria-label={`${$_("sources.actions.remove")} ${base}`}
+                  title={`${$_("sources.actions.remove")} ${base}`}
+                  onclick={(event) => removeExtension(primary, event)}
+                >
+                  <Trash size={15} weight="bold" />
+                </button>
+                <button
+                  class="extensionInstallSwitch"
+                  class:is-active={primary.isInstalled}
+                  type="button"
+                  role="switch"
+                  aria-checked={primary.isInstalled}
+                  aria-label={`Installed ${base}`}
+                  title={`Installed ${base}`}
+                  onclick={(event) => toggleInstalledState(event, primary)}
+                >
+                  <span aria-hidden="true"></span>
+                </button>
               {/if}
 
               {#if hasVariants}
@@ -2051,6 +2194,7 @@
           </button>
         {/if}
       </div>
+      {/if}
     {/if}
     </div>
   </section>
@@ -2124,7 +2268,6 @@
 </div>
 
 <style>
-  /* Approved Nocturne Sources composition: full-area workspace, flat rows and a quiet rail. */
   .sourcesRoot {
     position: relative;
     display: grid;
@@ -3088,4 +3231,385 @@
       padding-left: 0;
     }
   }
+  .sourcesRoot {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 18px 24px 20px;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+  }
+
+  .sourcesOverview { display: none; }
+
+  .sourcesSurface {
+    overflow-y: auto;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+  }
+
+  .sourceTools {
+    min-height: 44px;
+    flex-basis: 44px;
+    padding: 0;
+    border-bottom: 1px solid var(--ep-line);
+  }
+
+  .tabs { gap: 20px; }
+
+  .tab {
+    color: var(--ep-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .tab.active { color: var(--ep-ink-1); }
+  .tab.active::after { background: var(--ep-accent); }
+
+  .searchWrap {
+    height: 32px;
+    border: 0;
+    border-bottom: 1px solid var(--ep-line);
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+    color: var(--ep-ink-3);
+  }
+
+  .searchWrap input { color: var(--ep-ink-1); }
+  .searchWrap input::placeholder { color: var(--ep-ink-3); }
+
+  .pendingUpdates {
+    display: grid;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0 0 14px;
+    border-bottom: 1px solid var(--ep-line);
+  }
+
+  .pendingUpdatesHeading,
+  .pendingUpdateRow {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .pendingUpdatesHeading { justify-content: space-between; gap: 12px; }
+  .pendingUpdatesHeading > div { display: grid; gap: 2px; }
+  .pendingUpdatesHeading strong { color: var(--ep-ink-1); font-size: 13px; font-weight: 600; }
+  .pendingUpdatesHeading .ep-eyebrow { color: var(--ep-ink-3); }
+
+  .pendingUpdatesCount {
+    color: var(--ep-warn);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pendingUpdatesRows { display: grid; }
+  .pendingUpdateRow { min-height: 34px; gap: 10px; border-top: 1px solid var(--ep-line); }
+  .pendingUpdateName { flex: 1; min-width: 0; overflow: hidden; color: var(--ep-ink-1); text-overflow: ellipsis; white-space: nowrap; }
+  .pendingUpdateVersion { color: var(--ep-ink-3); font-size: 12px; }
+
+  .extensionList { overflow: visible; padding: 2px 0 12px; }
+  .extensionCard { border-bottom-color: var(--ep-line); }
+  .sourcesHeader { min-height: 54px; padding-bottom: 10px; }
+  .sourcesTitle { min-width: 0; }
+  .sourcesTitle h2 { color: var(--ep-ink-1); font-size: 17px; font-weight: 600; }
+
+  @media (max-width: 720px) {
+    .sourcesRoot { padding: 12px 14px; }
+    .sourceTools { flex-wrap: wrap; min-height: 78px; flex-basis: auto; align-content: center; }
+    .searchWrap { width: min(100%, 240px); min-width: 120px; margin-left: auto; }
+    .sourceToolActions { margin-left: 0; }
+    .pendingUpdateVersion { display: none; }
+  }
+
+  .sourcesRoot {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    height: 100%;
+    min-height: 0;
+    padding: 0 40px 24px;
+    overflow: hidden;
+  }
+
+  .sourcesMain { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .sourcesHeader { display: contents; min-height: 0; padding: 0; }
+  .sourcesSrOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .sourceTabs {
+    display: flex;
+    flex: 0 0 38px;
+    align-items: stretch;
+    gap: 20px;
+    border-bottom: 1px solid var(--ep-line);
+  }
+
+  .sourceTab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .sourceTab:hover,
+  .sourceTab.active { color: var(--ep-ink-1); }
+  .sourceTab.active::after {
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    background: var(--ep-accent);
+    content: "";
+  }
+  .sourceTabCount { color: var(--ep-ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .sourceTabSeparator {
+    align-self: center;
+    height: 16px;
+    border-left: 1px solid var(--ep-line);
+  }
+
+  .sourceTools {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 16px;
+    min-height: 54px;
+    padding: 8px 0;
+    border: 0;
+  }
+
+  .searchWrap {
+    width: min(300px, 34vw);
+    min-width: 180px;
+    height: 32px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--ep-line);
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+  }
+
+  .sourceToolActions { gap: 18px; margin-left: auto; }
+  .headerAction.sourceActionLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+    color: var(--ep-ink-2);
+    font-size: 13px;
+    font-weight: 500;
+    text-transform: none;
+  }
+
+  .headerAction.sourceActionLink:hover,
+  .headerAction.sourceActionLink.active { border: 0; background: transparent; color: var(--ep-accent); }
+
+  .sourcesSurface { min-height: 0; flex: 1; overflow: auto; }
+  .extensionList { display: grid; gap: 0; padding: 0 0 12px; }
+  .extensionCard {
+    grid-template-columns: 34px minmax(180px, 1fr) minmax(90px, 130px) minmax(84px, 110px) minmax(130px, auto);
+    column-gap: 14px;
+    min-height: 56px;
+    padding: 8px 10px;
+    margin: 0 -10px;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+  }
+
+  .extensionCard:hover,
+  .extensionCard.selected { border: 0; background: var(--ep-hover); }
+  .extensionCard:last-of-type { border-bottom: 0; }
+  .extensionCardIcon { width: 30px; height: 30px; border: 0; border-radius: var(--ep-radius-sm); }
+  .extensionCardCopy { gap: 3px; }
+  .extensionCardCopy h3 { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
+  .extensionCardCopy p { color: var(--ep-ink-3); font-size: 12px; }
+  .extensionLanguage { color: var(--ep-ink-2); font-size: 12px; text-align: left; }
+  .extensionVersion { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .extensionRowActions { justify-content: flex-end; gap: 8px; opacity: 0; }
+  .extensionCard:hover .extensionRowActions,
+  .extensionCard:focus-within .extensionRowActions { opacity: 1; }
+
+  .extensionRowAction {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+    color: var(--ep-ink-3);
+  }
+
+  .extensionRowAction:hover,
+  .extensionRowAction:focus-visible { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .extensionInstallSwitch {
+    display: flex;
+    align-items: center;
+    width: 30px;
+    height: 18px;
+    padding: 2px;
+    border: 1px solid var(--ep-line);
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-track);
+  }
+
+  .extensionInstallSwitch > span {
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-xs);
+    background: var(--ep-ink-3);
+  }
+
+  .extensionInstallSwitch.is-active {
+    justify-content: flex-end;
+    border-color: var(--ep-accent);
+    background: var(--ep-accent);
+  }
+
+  .extensionInstallSwitch.is-active > span { background: var(--ep-on-accent); }
+
+  @media (max-width: 760px) {
+    .sourcesRoot { padding: 0 14px 12px; }
+    .sourceTools { flex-wrap: wrap; min-height: 68px; }
+    .sourceToolActions { margin-left: 0; gap: 12px; }
+    .extensionCard {
+      grid-template-columns: 30px minmax(0, 1fr) minmax(64px, auto);
+      column-gap: 10px;
+    }
+    .extensionLanguage,
+    .extensionVersion { display: none; }
+    .extensionRowActions { grid-column: 3; }
+  }
+
+  /* Approved Nocturne Sources composition: full-area workspace, flat rows and a quiet rail. */
+
+
+  /* Source rows use the same quiet columns and soft controls as the mockup. */
+  .sourceTools { gap: 22px; margin-top: 24px; }
+  .searchWrap { width: 280px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--ep-radius-md); background: var(--ep-hover); }
+  .pendingUpdates { border-bottom: 0; padding-bottom: 0; margin-top: 22px; gap: 4px; }
+  .sourcesSectionLabel { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 24px 0 4px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
+  .pendingUpdatesHeading { align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 4px; }
+  .pendingUpdatesLabel { display: flex; align-items: center; gap: 8px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
+.pendingUpdatesHeading > .pendingUpdatesLabel { display: flex; align-items: center; gap: 8px; }
+  .pendingUpdatesHeading .updateAllPending {
+    min-height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-accent);
+    color: var(--ep-on-accent);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pendingUpdatesHeading .updateAllPending:hover:not(:disabled),
+  .extensionRowActions .actionBtn:hover:not(:disabled) { background: var(--ep-accent); color: var(--ep-on-accent); }
+  .extensionCard {
+    grid-template-columns: 34px minmax(0, 1fr) 130px 150px 150px;
+    align-items: center;
+    column-gap: 14px;
+    height: 54px;
+    min-height: 54px;
+    padding: 0 10px;
+    margin: 0 -10px;
+    border-radius: var(--ep-radius-md);
+  }
+  .extensionCard:hover,
+  .extensionCard.selected { background: var(--ep-hover); }
+  .extensionIconWrap { position: relative; display: grid; place-items: center; width: 34px; height: 34px; }
+  .extensionCardIcon {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: var(--ep-radius-lg);
+    background: var(--ep-accent-soft);
+    object-fit: cover;
+  }
+  .extensionInitial { color: var(--ep-accent); font-size: 14px; font-weight: 600; }
+  .extensionInitial[data-tone="ok"] { background: var(--ep-ok-soft); color: var(--ep-ok); }
+  .extensionInitial[data-tone="warn"] { background: var(--ep-warn-soft); color: var(--ep-warn); }
+  .extensionInitial[data-tone="danger"] { background: var(--ep-danger-soft); color: var(--ep-danger); }
+  .extensionImage { position: absolute; inset: 0; background: transparent; }
+  .extensionCardCopy { gap: 2px; }
+  .extensionCardCopy h3 { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
+  .extensionCardCopy p { color: var(--ep-ink-3); font-size: 12px; }
+  .extensionLanguage { display: flex; align-items: center; gap: 7px; color: var(--ep-ink-2); font-size: 12px; text-align: left; }
+  .extensionLanguage svg { flex: none; color: var(--ep-ink-3); }
+  .extensionVersion { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .extensionRowActions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; opacity: 1; }
+  .extensionRowAction { opacity: 0; transition: opacity 140ms var(--ep-ease-out), background 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out); }
+  .extensionCard:hover .extensionRowAction,
+  .extensionCard:focus-within .extensionRowAction { opacity: 1; }
+  .extensionRowActions .actionBtn {
+    min-height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .extensionRowAction:focus-visible,
+  .extensionInstallSwitch:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .extensionInstallSwitch {
+    flex: none;
+    justify-content: flex-start;
+    width: 30px;
+    height: 18px;
+    margin-left: 8px;
+    padding: 3px;
+    border: 0;
+    border-radius: var(--ep-radius-cover);
+    background: var(--ep-track);
+  }
+  .extensionInstallSwitch > span {
+    width: 12px;
+    height: 12px;
+    border-radius: var(--ep-radius-control-thumb);
+    background: var(--ep-ink-3);
+  }
+  .extensionInstallSwitch.is-active { border: 0; background: var(--ep-accent); }
+  .extensionInstallSwitch.is-active > span { background: var(--ep-on-accent); }
+
+  @media (max-width: 900px) {
+    .extensionCard { grid-template-columns: 34px minmax(0, 1fr) 110px 150px; }
+    .extensionVersion { display: none; }
+  }
+  @media (max-width: 760px) {
+    .sourceTools { margin-top: 16px; }
+    .extensionCard { grid-template-columns: 34px minmax(0, 1fr) 150px; }
+    .extensionLanguage { display: none; }
+    .extensionRowActions { grid-column: 3; }
+  }
+
 </style>

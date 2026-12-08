@@ -135,6 +135,8 @@ export type RuntimeSettingsTab =
   | "storage"
   | "folders"
   | "tracking"
+  | "sync"
+  | "sync-pair"
   | "security"
   | "content"
   | "about"
@@ -476,6 +478,8 @@ export interface PausedDownloadItem {
 
 
 export interface Settings {
+  readerChrome?: Partial<Record<import("../lib/reader/readerSettingsScope").ReaderKind, import("../lib/reader/readerChrome").ReaderChromeSettings>>;
+  novelCustomization?: import("../lib/reader/novelCustomization").NovelCustomization;
   pageStyle:               PageStyle;
   readingDirection:        ReadingDirection;
   fitMode:                 FitMode;
@@ -538,6 +542,14 @@ export interface Settings {
   chapterSortMode:         ChapterSortMode;
   chapterPageSize:         number;
   readerBrightness:        number;
+  readerBackground?:       "black" | "gray" | "white" | "auto";
+  readerColorFilter?:      "off" | "gray" | "invert" | "sepia";
+  accentHue?:              number | null;
+  windowMaterial?:         "mica" | "acrylic" | "solid";
+  titleFont?:              "newsreader" | "literata" | "inter";
+  syncAppearance?:         boolean;
+  coverGlow?:              boolean;
+  blurDialogs?:            boolean;
   /**
    * UI zoom level — unitless float multiplier applied on top of the
    * platform scale factor from the OS/monitor. 1.0 = no user adjustment.
@@ -578,6 +590,7 @@ export interface Settings {
   readerDebounceMs:        number;
   autoBookmark:            boolean;
   theme:                   Theme;
+  themeFollowsSystem?:     boolean;
   libraryBranches:         boolean;
   renderLimit:             number;
   heroSlots:               (number | null)[];
@@ -639,6 +652,56 @@ export interface Settings {
   serverDownloadsPath:     string;
   /** Cached local source path from Suwayomi, kept in sync on storage tab load. */
   serverLocalSourcePath:   string;
+  performanceMode?:        "eco" | "balanced" | "fast";
+  animationsMode?:         "system" | "on" | "reduced";
+  libraryShowCounts?:      boolean;
+  libraryCropCovers?:      boolean;
+  askBeforeRefreshing?:    boolean;
+  readerZoomStart?:        "auto" | "left" | "right" | "center";
+  readerZoomWidePages?:    boolean;
+  readerDoubleInWideWindows?: boolean;
+  readerSplitWidePages?:   boolean;
+  readerSplitRightFirst?:  boolean;
+  readerRememberPerTitle?: boolean;
+  readerShowPageNumber?:   boolean;
+  readerCropBorders?:      boolean;
+  readerAnimateTurns?:     boolean;
+  readerChapterEndPage?:   boolean;
+  readerKeepAwake?:        boolean;
+  readerOpenFullscreen?:   boolean;
+  readerDebug?:            boolean;
+  trackAutoUpdate?:        boolean;
+  trackPrivateByDefault?:  boolean;
+  trackPreferOauth?:       boolean;
+  syncScopeLibrary?:       boolean;
+  syncScopeCategories?:    boolean;
+  syncScopeTrackers?:      boolean;
+  syncScopeExtensions?:    boolean;
+  syncScopeSettings?:      boolean;
+  saveChaptersAsCbz?:      boolean;
+  downloadsConcurrent?:    number;
+  downloadWhileReading?:   "off" | "2" | "3" | "5" | "10";
+  deleteChaptersAfterReading?: "never" | "immediately" | "7d" | "30d";
+  deleteChaptersWhenMarkedRead?: boolean;
+  keepBookmarkedChapters?: boolean;
+  autoBackupSchedule?:     "off" | "daily" | "weekly";
+  contentSourceLanguages?: string[];
+  updateChannel?:          "stable" | "beta";
+  libraryDensityPreset?:   "compact" | "default" | "comfort";
+  novelColorFilter?:       "off" | "gray" | "invert" | "sepia";
+  novelCustomColors?:      boolean;
+  novelCustomTint?:        boolean;
+  novelParagraphSpacing?:  number;
+  novelFirstLineIndent?:   number;
+  novelSourceFonts?:       boolean;
+  bookStyles?:             boolean;
+  bookScripts?:            boolean;
+  bookOwnTextSettings?:    boolean;
+  pdfFlowMode?:            "page" | "scroll" | "sideways";
+  pdfTwoPages?:            boolean;
+  pdfReflow?:              boolean;
+  downloadNewChapters?:    "never" | "wifi" | "always";
+  localImageProxy?:        boolean;
 }
 
 
@@ -949,6 +1012,7 @@ function updateSettingsWithProfileScope(
   const nextSettings = {
     ...rememberedCurrent,
     ...patch,
+    themeFollowsSystem: patch.themeFollowsSystem ?? (patch.theme === undefined && rememberedCurrent.themeFollowsSystem === true),
     profileScopedSettings: normalizeProfileScopedSettings({
       ...rememberedCurrent.profileScopedSettings,
       ...(patch.profileScopedSettings ?? {}),
@@ -1161,7 +1225,7 @@ export const hadPersistedStoreAtStartup = saved !== null;
 if (!hadPersistedStoreAtStartup && !DETACHED_READER_WINDOW) {
   try {
     if (localStorage.getItem(FIRST_RUN_STORAGE_KEY) === null) {
-      localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify(createFirstRunState()));
+      localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), welcomePending: true }));
     }
   } catch { /* Storage failures must not prevent opening the app. */ }
 }
@@ -1180,7 +1244,7 @@ function mergeSettings(saved: any): Settings {
   const savedServerUrl = normalizeServerUrl(saved?.settings?.serverUrl);
   const coercedDefaultProfileId = getLocalProfileMeta(savedDefaultProfileId, customLocalProfiles)?.id ?? DEFAULT_SETTINGS.defaultLocalProfileId;
   const coercedServerUrl = savedServerUrl ?? DEFAULT_SETTINGS.serverUrl;
-  const savedTheme = saved?.settings?.theme ?? (firstRunPendingAtStartup ? "light" : undefined);
+  const savedTheme = saved?.settings?.theme ?? (firstRunPendingAtStartup ? "nocturne" : undefined);
   const coercedTheme = normalizeThemeSelection(savedTheme, savedCustomThemes);
   const savedFlareSolverrSessionName = saved?.settings?.flareSolverrSessionName;
   const coercedFlareSolverrSessionName =
@@ -1241,6 +1305,7 @@ function mergeSettings(saved: any): Settings {
     customLocalProfiles,
     serverUrl:             coercedServerUrl,
     theme:                 coercedTheme,
+    themeFollowsSystem:    saved?.settings?.themeFollowsSystem === true,
     flareSolverrSessionName: coercedFlareSolverrSessionName,
     launchIntoLibrary:    saved?.settings?.launchIntoLibrary ?? DEFAULT_SETTINGS.launchIntoLibrary,
     appLanguage:          normalizeAppLanguage(saved?.settings?.appLanguage),
@@ -2873,7 +2938,10 @@ class Store {
   setLibraryTagFilter(next: string[])            { this.libraryTagFilter = next; }
   setSettingsOpen(next: boolean) {
     if (next) {
-      if (this.navPage !== "settings") this.lastPrimaryNavPage = this.navPage;
+      if (this.navPage !== "settings") {
+        this.lastPrimaryNavPage = this.navPage;
+        this.runtimeSettingsTab ??= "general";
+      }
       clearSearchEngagedBodyClasses();
       this.clearActiveDetailState();
       this.activityPanelOpen = false;

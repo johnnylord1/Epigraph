@@ -68,6 +68,7 @@
     recordComicsUpdateNotifications,
     recordNovelUpdateNotifications,
     recordLibraryUpdateIssues,
+    dismissLibraryUpdateIssues,
     recordLibraryRunResult,
     refreshAppReadingStateFromPersistence,
     setRuntimeSettingsTab,
@@ -109,7 +110,9 @@
   import type { EpigraphUpdateStatus } from "./lib/epigraphUpdater";
   import { _, applyAppLanguage, translate } from "./lib/i18n/runtime";
   import { operationFailure, presentOperationFailure, restorePlanSummary, type OperationFailure } from "./lib/i18n/operationPresentation";
-  import { DEFAULT_BUILTIN_THEME_ID, normalizeThemeSelection } from "./lib/theme/contract";
+  import { BUILTIN_THEMES, DEFAULT_BUILTIN_THEME_ID, normalizeThemeSelection } from "./lib/theme/contract";
+  import { builtinThemeLabel } from "./lib/theme/themeLabels";
+  import { CaretLeft, CaretRight, Eye } from "phosphor-svelte";
   import SplashScreen from "./components/layout/SplashScreen.svelte";
   import { playShellEntrance, pointerEffects, setAnimationPreference, SPLASH_EXIT_EVENT } from "./lib/motion/motion";
   import { NOVEL_RUNTIME_HOST_LABEL } from "./lib/novels/runtimeConstants";
@@ -150,8 +153,61 @@
     return (await discordRuntimePromise).destroyRpc();
   }
 
+  let themePreviewId = $state<string | null>(null);
+  let systemLight = $state(false);
+  const previewThemeIds = $derived([...BUILTIN_THEMES.map((theme) => theme.id), "system", ...store.settings.customThemes.map((theme) => theme.id)]);
+
+  onMount(() => {
+    const colorScheme = window.matchMedia("(prefers-color-scheme: light)");
+    const updateScheme = () => (systemLight = colorScheme.matches);
+    updateScheme();
+    colorScheme.addEventListener("change", updateScheme);
+    return () => colorScheme.removeEventListener("change", updateScheme);
+  });
+
+  function resolvePreviewTheme(id: string) {
+    return id === "system" ? (systemLight ? "light" : "nocturne") : id;
+  }
+
+  function selectSystemTheme() {
+    updateSettings({ theme: systemLight ? "light" : "nocturne", themeFollowsSystem: true });
+  }
+
+  function previewThemeLabel(id: string) {
+    const builtin = BUILTIN_THEMES.find((theme) => theme.id === id);
+    if (builtin) return builtinThemeLabel(builtin, $_);
+    return store.settings.customThemes.find((theme) => theme.id === id)?.name ?? "System";
+  }
+
+  function openThemePreview(id: string) {
+    themePreviewId = id;
+    store.setNavPage("library");
+  }
+
+  function stepThemePreview(direction: number) {
+    if (!themePreviewId) return;
+    const current = previewThemeIds.indexOf(themePreviewId);
+    themePreviewId = previewThemeIds[(current + direction + previewThemeIds.length) % previewThemeIds.length];
+  }
+
+  function closeThemePreview(apply = false) {
+    const theme = themePreviewId && resolvePreviewTheme(themePreviewId);
+    if (apply && themePreviewId === "system") selectSystemTheme();
+    else if (apply && theme) updateSettings({ theme: normalizeThemeSelection(theme, store.settings.customThemes) });
+    themePreviewId = null;
+    setRuntimeSettingsTab("appearance");
+    setSettingsOpen(true);
+  }
+
   $effect(() => {
-    const themeId  = normalizeThemeSelection(store.settings.theme, store.settings.customThemes ?? []);
+    if (!themePreviewId || store.navPage === "library") return;
+    if (store.navPage === "settings") setRuntimeSettingsTab("appearance");
+    themePreviewId = null;
+  });
+
+  $effect(() => {
+    const selected = resolvePreviewTheme(themePreviewId ?? (store.settings.themeFollowsSystem ? "system" : store.settings.theme));
+    const themeId = normalizeThemeSelection(selected, store.settings.customThemes ?? []);
     const isCustom = themeId.startsWith("custom:");
     const root = document.documentElement;
 
@@ -271,7 +327,10 @@
   });
 
   let themeEditorOpen   = $state(false);
+  let themeEditorModal = $state(false);
   let themeEditorEditId = $state<string | null>(null);
+  let themeEditorImportFile = $state<File>();
+  let themeEditorTrigger: HTMLElement | null = null;
   let pendingShareImportLink = $state<string | null>(null);
   const activeReaderChapter = $derived(store.activeChapter);
   const activeReaderChapterId = $derived(store.activeChapter?.id ?? null);
@@ -363,15 +422,28 @@
     return pending;
   }
 
-  function openThemeEditor(id?: string | null) {
+  function openThemeEditor(id?: string | null, importFile?: File, modal = false) {
+    themeEditorTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     themeEditorEditId = id ?? null;
+    themeEditorImportFile = importFile;
+    themeEditorModal = modal;
     themeEditorOpen   = true;
   }
 
   function closeThemeEditor() {
+    const trigger = themeEditorTrigger;
+    themeEditorTrigger = null;
     themeEditorOpen   = false;
     themeEditorEditId = null;
+    themeEditorImportFile = undefined;
+    if (trigger) void tick().then(() => {
+      if (trigger.isConnected && store.navPage === "settings" && !themeEditorOpen) trigger.focus({ preventScroll: true });
+    });
   }
+
+  $effect(() => {
+    if (store.navPage !== "settings" && themeEditorOpen) closeThemeEditor();
+  });
 
   const STARTUP_FAILSAFE_MS = 300_000;
   let win: TauriWindow | null = null;
@@ -585,7 +657,7 @@
   let lastRuntimeTrimAt = 0;
   let libraryBootstrapScopeKey: string | null = null;
   let libraryBootstrapInFlight: Promise<void> | null = null;
-  let automaticLibraryUpdateInFlight: Promise<void> | null = null;
+  let automaticLibraryUpdateInFlight: Promise<boolean> | null = null;
   let standbyInFlight = false;
   let standbyRetryAt = 0;
   let staleLibraryUpdateCheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1068,7 +1140,7 @@
     return true;
   }
 
-  async function runAutomaticLibraryUpdate(reason: "startup" | "focus" | "interval") {
+  async function runAutomaticLibraryUpdate(reason: "startup" | "focus" | "interval" | "manual", sourceIds?: string[]) {
     if (automaticLibraryUpdateInFlight) return automaticLibraryUpdateInFlight;
     const updateRuntime = await loadLibraryUpdateRuntime();
     if (store.libraryUpdateInFlight) {
@@ -1078,15 +1150,18 @@
     if (!store.runtimeResolvedLocalProfileId || !store.runtimeServerUrl) return null;
     // Setup is still open: no source traffic (and no Cloudflare solves) until the user finishes it.
     if (readFirstRunPending(hadPersistedStoreAtStartup)) return null;
-    if (!nextLibraryUpdateDue()) return null;
-    if (!canRunAutomaticLibraryUpdateNow(reason)) return null;
-    if (shouldKeepServerAwake() && reason !== "startup") return null;
+    if (reason !== "manual" && !nextLibraryUpdateDue()) return null;
+    if (reason !== "manual" && !canRunAutomaticLibraryUpdateNow(reason)) return null;
+    if (reason !== "manual" && shouldKeepServerAwake() && reason !== "startup") return null;
 
     setLibraryUpdateInFlight(true);
     const stopSignal = updateRuntime.beginLibraryUpdateSession();
     automaticLibraryUpdateInFlight = (async () => {
       const beforeUpdate = [...store.libraryMangaSnapshot];
-      const updateRun = await updateRuntime.runSharedLibraryUpdate({ reason: "auto-library-update" });
+      const updateRun = await updateRuntime.runSharedLibraryUpdate({
+        reason: reason === "manual" ? "manual-library-update" : "auto-library-update",
+        sourceIds,
+      });
       const updatedAt = updateRun.updatedAt;
       updateSettings({ lastLibraryUpdateAt: updatedAt });
       cache.clearGroup(CACHE_GROUPS.LIBRARY);
@@ -1098,7 +1173,7 @@
           body: translate("libraryUpdate.stoppedPlain"),
           progress: updateRuntime.libraryUpdateProgressNumbers(updateRun.jobsInfo),
         });
-        return;
+        return false;
       }
       updateRuntime.showLibraryUpdateProgress(translate("libraryUpdate.reconciling"));
       const comicsReconcile = await reconcileLibrarySnapshotChaptersAfterUpdate(
@@ -1204,6 +1279,7 @@
         });
       }
       await maybeStandbyAfterIdle("auto-library-update");
+      return !stopSignal.aborted;
     })()
       .catch((error) => {
         console.warn("Automatic library update failed:", error);
@@ -1218,6 +1294,7 @@
           body: error instanceof Error ? error.message : $_("feedback.libraryRefreshFailed"),
         });
         void notifyInBackground("library", $_("feedback.automaticLibraryUpdateFailed"), $_("feedback.libraryRefreshFailed"));
+        return false;
       })
       .finally(() => {
         updateRuntime.endLibraryUpdateSession(stopSignal);
@@ -1226,6 +1303,101 @@
       });
 
     return automaticLibraryUpdateInFlight;
+  }
+
+  function checkLibraryUpdatesFromHome() {
+    void runAutomaticLibraryUpdate("manual");
+  }
+
+  async function stopLibraryUpdatesFromHome() {
+    const updateRuntime = await loadLibraryUpdateRuntime();
+    await updateRuntime.stopSharedLibraryUpdate();
+  }
+
+  async function retryLibrarySourceFromActivity(
+    sourceId: string,
+    previousIssueIds: string[],
+    contentKind: "manga" | "novel",
+  ) {
+    if (contentKind === "novel") {
+      if (store.libraryUpdateInFlight) return false;
+      const updateRuntime = await loadLibraryUpdateRuntime();
+      if (!store.runtimeResolvedLocalProfileId || !store.runtimeServerUrl) return false;
+      setLibraryUpdateInFlight(true);
+      const stopSignal = updateRuntime.beginLibraryUpdateSession();
+      const updatedAt = Date.now();
+      try {
+        const { groupRefreshedNovelChaptersForNotifications, refreshNovelLibraryFromSources } = await import("./lib/novels/libraryRefresh");
+        updateRuntime.showLibraryUpdateProgress(translate("libraryUpdate.refreshingBooks"));
+        const result = await refreshNovelLibraryFromSources({
+          profileId: store.runtimeResolvedLocalProfileId,
+          serverUrl: store.runtimeServerUrl,
+        }, {
+          sourceIds: [sourceId],
+          concurrency: 1,
+          downloadNewChapters: store.settings.downloadNewNovelChapters,
+          onlyOngoing: store.settings.onlyUpdateOngoingNovels,
+          pauseMs: 800,
+          onProgress: updateRuntime.showNovelLibraryRefreshProgress,
+          signal: stopSignal,
+        });
+        recordNovelUpdateNotifications(groupRefreshedNovelChaptersForNotifications(result.newChapterEntries), updatedAt);
+        const retriedIssues = recordLibraryUpdateIssues(result.failures.map((failure) => ({
+          runId: `activity-novel-retry:${updatedAt}:${sourceId}`,
+          contentKind: "novel" as const,
+          title: failure.title,
+          itemId: failure.novelId,
+          sourceId: failure.sourceId,
+          sourceName: failure.sourceName,
+          extensionName: failure.sourceName,
+          message: failure.error,
+          errorType: failure.errorType ?? "source-error" as const,
+          actionUrl: failure.actionUrl,
+          retrySourceId: failure.retrySourceId,
+          retryKind: failure.retryKind,
+          recoveryHint: failure.recoveryHint,
+        })), updatedAt);
+        updateSettings({ lastLibraryUpdateAt: updatedAt });
+        const previousIds = new Set(previousIssueIds);
+        const remainingIssues = retriedIssues.filter((issue) => (
+          store.matchesRuntimeProfile(issue)
+          && !previousIds.has(issue.id)
+          && ((issue.retrySourceId || issue.sourceId) === sourceId || issue.sourceId === sourceId)
+        ));
+        dismissPreviousIssues();
+        updateRuntime.finishLibraryUpdateToast({
+          kind: remainingIssues.length > 0 ? "info" : "success",
+          title: remainingIssues.length > 0 ? translate("ui_sourceRetryFinishedWithIssues") : translate("ui_sourceRetryFinished"),
+          body: translate("activity.novelRetryBody", {
+            updated: result.updated,
+            checked: result.checked,
+            newChapters: result.newChapters,
+          }),
+        });
+        return !result.stopped && remainingIssues.length === 0;
+      } catch (error) {
+        updateRuntime.finishLibraryUpdateToast({
+          kind: "error",
+          title: translate("ui_couldNotRetrySource"),
+          body: error instanceof Error ? error.message : translate("ui_epigraphCouldNotRetryThisSource"),
+        });
+        return false;
+      } finally {
+        updateRuntime.endLibraryUpdateSession(stopSignal);
+        setLibraryUpdateInFlight(false);
+      }
+    }
+
+    const completed = await runAutomaticLibraryUpdate("manual", [sourceId]);
+    if (!completed) return false;
+    const previousIds = new Set(previousIssueIds);
+    const remainingIssues = store.libraryUpdateIssues.filter((issue) => (
+      store.matchesRuntimeProfile(issue)
+      && !previousIds.has(issue.id)
+      && ((issue.retrySourceId || issue.sourceId) === sourceId || issue.sourceId === sourceId)
+    ));
+    dismissPreviousIssues();
+    return remainingIssues.length === 0;
   }
 
   $effect(() => {
@@ -3657,7 +3829,34 @@
       window.dispatchEvent(new CustomEvent("epigraph:boot-ready"));
     });
   });
-  </script>
+</script>
+
+{#snippet renderThemeEditor(embedded: boolean)}
+  {#if ThemeEditorComponent}
+    {@const ThemeEditorView = ThemeEditorComponent}
+    <ThemeEditorView
+      bind:editingId={themeEditorEditId}
+      initialImport={themeEditorImportFile}
+      {embedded}
+      onClose={closeThemeEditor}
+    />
+  {:else}
+    <div class="page-loading" aria-busy="true" aria-live="polite">{$_("ui_loading")}</div>
+  {/if}
+{/snippet}
+
+{#snippet themePreviewNotice()}
+  {#if themePreviewId}
+    <div class="epigraph-theme-preview-notice" data-no-window-drag>
+      <Eye size={15} aria-hidden="true" />
+      <span role="status">Previewing <b>{previewThemeLabel(themePreviewId)}</b></span>
+      <button type="button" aria-label="Previous theme" onclick={() => stepThemePreview(-1)}><CaretLeft size={14} /></button>
+      <button type="button" aria-label="Next theme" onclick={() => stepThemePreview(1)}><CaretRight size={14} /></button>
+      <button type="button" onclick={() => closeThemePreview(true)}>Use theme <kbd>Enter</kbd></button>
+      <button type="button" onclick={() => closeThemePreview()}>Back <kbd>Esc</kbd></button>
+    </div>
+  {/if}
+{/snippet}
 
   {#if isNovelRuntimeHostWindow}
     {#if NovelRuntimeHostComponent}
@@ -3701,6 +3900,15 @@
             {@const LayoutView = LayoutComponent}
             <LayoutView
               onOpenThemeEditor={openThemeEditor}
+              themeEditor={themeEditorOpen && !themeEditorModal ? renderThemeEditor : undefined}
+              onCloseThemeEditor={closeThemeEditor}
+              onPreviewTheme={openThemePreview}
+              onSelectSystemTheme={selectSystemTheme}
+              themePreview={themePreviewId ? themePreviewNotice : undefined}
+              onCloseThemePreview={closeThemePreview}
+              onCheckUpdates={checkLibraryUpdatesFromHome}
+              onStopUpdates={stopLibraryUpdatesFromHome}
+              onRetrySource={retryLibrarySourceFromActivity}
               {backupAuditPlan}
               {backupRestoreLaunchIntent}
             />
@@ -3712,6 +3920,15 @@
             {@const LayoutView = LayoutComponent}
             <LayoutView
               onOpenThemeEditor={openThemeEditor}
+              themeEditor={themeEditorOpen && !themeEditorModal ? renderThemeEditor : undefined}
+              onCloseThemeEditor={closeThemeEditor}
+              onPreviewTheme={openThemePreview}
+              onSelectSystemTheme={selectSystemTheme}
+              themePreview={themePreviewId ? themePreviewNotice : undefined}
+              onCloseThemePreview={closeThemePreview}
+              onCheckUpdates={checkLibraryUpdatesFromHome}
+              onStopUpdates={stopLibraryUpdatesFromHome}
+              onRetrySource={retryLibrarySourceFromActivity}
               {backupAuditPlan}
               {backupRestoreLaunchIntent}
             />
@@ -3747,14 +3964,8 @@
           {$_("ui_exitFullscreen")}
         </button>
       {/if}
-      {#if themeEditorOpen}
-        {#if ThemeEditorComponent}
-          {@const ThemeEditorView = ThemeEditorComponent}
-          <ThemeEditorView
-            bind:editingId={themeEditorEditId}
-            onClose={closeThemeEditor}
-          />
-        {/if}
+      {#if themeEditorOpen && themeEditorModal}
+        {@render renderThemeEditor(false)}
       {/if}
       {#if MangaPreviewComponent}
         {@const MangaPreviewView = MangaPreviewComponent}
@@ -3793,6 +4004,24 @@
 {/if}
 
 <style>
+  .epigraph-theme-preview-notice {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    color: var(--ep-ink-2);
+    font-size: var(--text-xs);
+    min-width: 0;
+  }
+  .epigraph-theme-preview-notice button {
+    color: var(--ep-ink-1);
+    cursor: default;
+    white-space: nowrap;
+  }
+  .epigraph-theme-preview-notice button:hover { color: var(--ep-accent); }
+  .epigraph-theme-preview-notice kbd { color: var(--ep-ink-3); }
+  @media (max-width: 850px) {
+    .epigraph-theme-preview-notice kbd { display: none; }
+  }
   .dev-build-badge {
     position: fixed;
     left: 16px;

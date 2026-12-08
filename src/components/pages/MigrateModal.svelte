@@ -2,7 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
   import { X, CircleNotch, ArrowRight, ArrowLeft, Globe } from "phosphor-svelte";
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { gql } from "../../lib/client";
   import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
@@ -27,6 +27,7 @@
   import MigrationResultList from "./MigrationResultList.svelte";
   import MigrationGlobalResults from "./MigrationGlobalResults.svelte";
   import MigrationConfirm from "./MigrationConfirm.svelte";
+  import { beginMigrationPeek, type MigrationPeekHandler, type MigrationPeekTarget } from "./migrationPeek";
   import { enterOnMount, glideHeight } from "../../lib/motion/motion";
   import "./migrationModal.css";
 
@@ -35,8 +36,9 @@
     currentChapters: Chapter[];
     onClose:         () => void;
     onMigrated:      (newManga: Manga) => void;
+    onPeek?: MigrationPeekHandler;
   }
-  let { manga, currentChapters, onClose, onMigrated }: Props = $props();
+  let { manga, currentChapters, onClose, onMigrated, onPeek }: Props = $props();
 
   type Step = "source" | "search" | "confirm";
   // "all" searches every listed source at once; each source's results arrive on their own.
@@ -122,6 +124,7 @@
   let loadingMatchId: number | null = $state(null);
   let migrating             = $state(false);
   let error: string | null  = $state(null);
+  let isPeeking = $state(false);
   let overlayEl: HTMLDivElement | undefined = $state();
   let modalEl: HTMLDivElement | undefined = $state();
   let closeButtonEl: HTMLButtonElement | undefined = $state();
@@ -224,16 +227,25 @@
     };
   });
 
-  function onKey(e: KeyboardEvent) { if (e.key === "Escape" && !migrating) onClose(); }
+  function onKey(e: KeyboardEvent) { if (isPeeking) return; if (e.key === "Escape" && !migrating) onClose(); }
 
-  onMount(() => {
-    if (!overlayEl || !modalEl) return;
-    return createDialogFocusBoundary({
-      dialog: modalEl,
-      isolationRoot: overlayEl,
-      initialFocus: closeButtonEl,
-    });
+  $effect(() => {
+    const peeking = isPeeking;
+    const overlay = overlayEl;
+    const dialog = modalEl;
+    if (peeking || !overlay || !dialog) return;
+    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, initialFocus: closeButtonEl });
   });
+
+  function peekCandidate(target: MigrationPeekTarget) {
+    beginMigrationPeek(onPeek, target, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
+  }
+
+  function peekGlobalResult(sourceId: string, resultId: string) {
+    const group = sourceGroups.find((candidate) => candidate.source.id === sourceId);
+    const picked = group?.results.find((candidate) => String(candidate.manga.id) === resultId);
+    if (picked) peekCandidate({ kind: "manga", manga: picked.manga });
+  }
 
   async function searchSource(src: Source, q: string) {
     if (!src || !q.trim()) return;
@@ -456,7 +468,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={overlayEl} class="mg-overlay" onclick={(e) => { if (e.target === e.currentTarget && !migrating) onClose(); }}>
+<div bind:this={overlayEl} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking} onclick={(e) => { if (e.target === e.currentTarget && !migrating) onClose(); }}>
   <div
     bind:this={modalEl}
     class="mg-modal"
@@ -531,6 +543,7 @@
           onSearchManually={showSourceResults}
           onDismiss={dismissSource}
           onApplyNow={(sourceId, mode) => void applyBestNow(sourceId, mode)}
+          onPeek={onPeek ? peekGlobalResult : undefined}
         />
 
       {:else if step === "search"}
@@ -551,6 +564,7 @@
           warning={confirmWarning}
           note={$_("ui_theCurrentEntryWillBeRemovedFromYour")}
           {error}
+          onPeek={onPeek ? () => peekCandidate({ kind: "manga", manga: selectedMatch!.manga }) : undefined}
         >
           {#snippet summary()}{$_("migrate.confirmSummary", { chapters: selectedMatch?.chapters.length ?? 0, read: selectedMatch?.readCount ?? 0 })}{/snippet}
         </MigrationConfirm>

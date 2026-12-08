@@ -36,9 +36,9 @@ html, body, #app { width: 100%; min-height: 100%; overflow: hidden; }
 }
 
 body {
-  background: var(--bg-void);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
+  background: var(--ep-bg-base);
+  color: var(--ep-ink-1);
+  font-family: var(--ep-font-ui);
   font-size: var(--text-base);
   line-height: var(--leading-base);
   -webkit-font-smoothing: auto;

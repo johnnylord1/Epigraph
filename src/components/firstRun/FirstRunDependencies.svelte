@@ -331,28 +331,28 @@
 
 <style>
   .first-run-dependencies { display: grid; gap: 12px; margin-top: 14px; }
-  .dep-heading { margin: 0; color: var(--text-secondary); font-size: var(--text-base); font-weight: 700; }
-  .dep-note { margin: 0; padding: 4px 8px; color: var(--text-muted); font-size: var(--text-base); }
+  .dep-heading { margin: 0; color: var(--ep-ink-2); font-size: 13px; font-weight: 700; }
+  .dep-note { margin: 0; padding: 4px 8px; color: var(--ep-ink-3); font-size: 13px; }
   .dep-group { display: grid; gap: 8px; }
-  .dep-label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-  .dep-label b { min-width: 20px; padding: 1px 7px; border-radius: 999px; color: var(--text-secondary); background: var(--fr-surface-strong); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+  .dep-label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ep-ink-3); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .dep-label b { min-width: 20px; padding: 1px 7px; border-radius: 999px; color: var(--ep-ink-2); background: var(--ep-pressed); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
   .dep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; max-height: 196px; margin: 0; padding: 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
-  .dep-item { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border-radius: 12px; background: var(--fr-surface); transition: background .3s, opacity .3s; }
+  .dep-item { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border-radius: 12px; background: var(--ep-hover); transition: background .3s, opacity .3s; }
   .dep-item.is-working { animation: dep-pulse 1.2s ease-in-out infinite; }
   .dep-item.is-failed { opacity: .6; }
-  .dep-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; object-fit: cover; background: var(--fr-surface-strong); }
-  .dep-icon--glyph { display: grid; place-items: center; color: var(--accent-fg); }
+  .dep-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; object-fit: cover; background: var(--ep-pressed); }
+  .dep-icon--glyph { display: grid; place-items: center; color: var(--ep-accent); }
   .dep-copy { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
   .dep-copy strong, .dep-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dep-copy strong { color: var(--text-primary); font-size: 13px; font-weight: 600; }
-  .dep-copy small { color: var(--text-muted); font-size: 11px; }
-  .dep-copy .dep-reason { color: var(--color-warning, var(--color-danger)); }
+  .dep-copy strong { color: var(--ep-ink-1); font-size: 13px; font-weight: 600; }
+  .dep-copy small { color: var(--ep-ink-3); font-size: 11px; }
+  .dep-copy .dep-reason { color: var(--ep-warn); }
   .dep-item :global(.dep-state) { flex: none; }
-  .dep-item :global(.dep-state--done) { color: var(--color-success); }
-  .dep-item :global(.dep-state--failed) { color: var(--color-warning, var(--color-danger)); }
-  .dep-choice { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px 10px; border-radius: 12px; background: var(--fr-surface); font-size: 13px; }
-  .dep-choice strong { flex: 1; min-width: 0; overflow: hidden; color: var(--text-primary); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-  .dep-choice select { flex-shrink: 0; max-width: 50%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 8px; color: var(--text-primary); background: var(--fr-surface-strong); font: inherit; }
-  @keyframes dep-pulse { 50% { background: var(--fr-surface-strong); } }
+  .dep-item :global(.dep-state--done) { color: var(--ep-ok); }
+  .dep-item :global(.dep-state--failed) { color: var(--ep-danger); }
+  .dep-choice { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px 10px; border-radius: 12px; background: var(--ep-hover); font-size: 13px; }
+  .dep-choice strong { flex: 1; min-width: 0; overflow: hidden; color: var(--ep-ink-1); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .dep-choice select { flex-shrink: 0; max-width: 50%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 8px; color: var(--ep-ink-1); background: var(--ep-pressed); font: inherit; }
+  @keyframes dep-pulse { 50% { background: var(--ep-pressed); } }
   @media (prefers-reduced-motion: reduce) { .dep-item.is-working { animation: none; } }
 </style>

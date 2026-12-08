@@ -14,18 +14,19 @@
   import { recommendationTagTokens } from "../../lib/recommendations/metadata";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
-  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY_SEARCH_SNAPSHOT, GET_ALL_TRACKER_RECORDS } from "../../lib/queries";
+  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY_SEARCH_SNAPSHOT, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
   import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
   import { fetchSourceFilters, searchSourceManga, type SourceFilter, type SourceFilterChange } from "../../lib/manga/runtime";
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
   import { cache, CACHE_KEYS, getPageSet } from "../../lib/cache";
   import { loadLibrarySnapshot } from "../../lib/library/snapshot";
   import { dedupeSources, dedupeMangaById, dedupeMangaByTitle, shouldHideNsfw, shouldHideSource } from "../../lib/util";
-  import { store, updateSettings, setSearchPrefill, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, setNavPage } from "../../store/state.svelte";
-  import type { Manga, Source, Tracker, TrackRecord, TrackSearch } from "../../lib/types";
+  import { store, updateSettings, setSearchPrefill, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, openReader, setNavPage } from "../../store/state.svelte";
+  import type { Chapter, Manga, Source, Tracker, TrackRecord, TrackSearch } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
   import SetupStatusCard from "../shared/SetupStatusCard.svelte";
   import SourcesView from "./SourcesView.svelte";
+  import BrowseQuickPreviewModal from "./BrowseQuickPreviewModal.svelte";
   import TasteInsightsModal from "./TasteInsightsModal.svelte";
   import { detectSetupState, isSuwayomiSchemaInitializingError, type SetupState } from "../../lib/setupState";
   import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
@@ -110,8 +111,8 @@
 
   // Section copy lives in the catalogs; the ranking only decides which sections exist.
   const RECOMMENDATION_SECTION_COPY: Record<string, { title: string; reason: string }> = {
-    becauseYouRatedHighly: { title: "recommendations.sections.profile.title", reason: "recommendations.sections.profile.reason" },
     highConfidence: { title: "recommendations.sections.confidence.title", reason: "recommendations.sections.confidence.reason" },
+    becauseYouRatedHighly: { title: "recommendations.sections.profile.title", reason: "recommendations.sections.profile.reason" },
     trendingNearYourTaste: { title: "recommendations.sections.trending.title", reason: "recommendations.sections.trending.reason" },
     freshInYourSources: { title: "recommendations.sections.fresh.title", reason: "recommendations.sections.fresh.reason" },
     outsideYourUsualReads: { title: "recommendations.sections.outside.title", reason: "recommendations.sections.outside.reason" },
@@ -735,7 +736,7 @@
   let searchRecommendationsReady = $state(false);
   const SEARCH_RECOMMENDATIONS_BOOT_DELAY_MS = 450;
   let searchQuery = $state("");
-  let browseSearchInput: HTMLInputElement | null = null;
+  let browseSearchInput: HTMLInputElement | null = $state(null);
   let selectedSource = $state("");
   let discoverSelectedSource = $state("");
   let discoverSelectedTracker = $state<number | null>(null);
@@ -745,10 +746,11 @@
   let catalogFeed: CatalogFeed = $state("all");
   const includeNsfwSources = $derived(store.settings.showNsfw);
   let includeInLibrary = $state(true);
-  let catalogGenresOpen = $state(true);
+  let catalogGenresOpen = $state(false);
   let catalogSourcePickerOpen = $state(false);
   let catalogLanguagePickerOpen = $state(false);
   let catalogTrackingPickerOpen = $state(false);
+  let catalogMoreOpen = $state(false);
   let consumedGenreHint = $state("");
   let setupState: SetupState | null = $state(null);
   let setupLoading = $state(true);
@@ -1921,6 +1923,7 @@
   }
 
   let tag_activeTags:       string[] = $state([]);
+  let tag_excludedTags:     string[] = $state([]);
   let tag_tagMode:          TagMode  = $state("AND");
   let tag_tagFilter                  = $state("");
 
@@ -1951,13 +1954,16 @@
     tagToggleTag(genre);
   }
 
-  const tag_hasActiveTags = $derived(tag_activeTags.length > 0);
+  const tag_hasActiveTags = $derived(tag_activeTags.length > 0 || tag_excludedTags.length > 0);
   const tag_localIds      = $derived(new Set(tag_localResults.map((m) => m.id)));
   const tag_mergedResults = $derived(dedupeMangaByTitle(dedupeMangaById(
     tag_searchSources
       ? [...tag_localResults, ...tag_sourceResults.filter((m) => !tag_localIds.has(m.id))]
       : tag_localResults
-  ), store.settings.mangaLinks));
+  ), store.settings.mangaLinks).filter((manga) => {
+    const genres = (manga.genre ?? []).map((genre) => genre.trim().toLowerCase());
+    return !tag_excludedTags.some((excluded) => genres.includes(excluded.trim().toLowerCase()));
+  }));
   const tag_totalVisible  = $derived(tag_mergedResults.length);
   const tag_sourceHasMore = $derived(tag_searchSources && [...tag_srcNextPage.values()].some((p) => p > 0));
 
@@ -2837,6 +2843,19 @@
     });
   });
 
+  let searchSectionFilter = $state<string | null>(null);
+  const searchViewSections = $derived(
+    Object.keys(RECOMMENDATION_SECTION_COPY)
+      .map((key) => searchRecommendationSections.find((section) => section.key === key))
+      .filter((section) => section !== undefined),
+  );
+  const activeSearchSection = $derived(searchViewSections.find((section) => section.key === searchSectionFilter));
+  const filledSearchSections = $derived(searchViewSections.filter((section) => section.items.length > 0));
+  const visibleSearchSections = $derived(activeSearchSection
+    ? [activeSearchSection]
+    : filledSearchSections.length > 0 ? filledSearchSections : searchViewSections.slice(0, 1));
+
+
   const searchRecommendationItems = $derived.by(() =>
     searchRecommendationSections.flatMap((section) => section.items),
   );
@@ -2844,6 +2863,73 @@
   const searchDisplayedRecommendationCount = $derived(searchRecommendationItems.length);
 
   let isInsightsOpen = $state(false);
+  const tasteActivity = $derived.by(() => {
+    if (activeContentType === "novels") {
+      return {
+        chaptersRead: novelLibraryState?.history.length ?? 0,
+        minutesRead: null,
+        streakDays: null,
+      };
+    }
+    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return {
+      chaptersRead: store.readingStats.totalChaptersRead,
+      minutesRead: store.readingStats.totalMinutesRead,
+      streakDays: store.readingStats.currentStreakDays,
+      recentChapters: store.readLog.filter((entry) => entry.readAt >= thirtyDaysAgo).length,
+    };
+  });
+  let quickPreviewManga = $state<Manga | null>(null);
+  let quickPreviewBusy = $state(false);
+
+  function showQuickPreview(manga: Manga) {
+    quickPreviewManga = manga;
+  }
+
+  async function addQuickPreviewToLibrary() {
+    const manga = quickPreviewManga;
+    if (!manga || quickPreviewBusy || manga.inLibrary) return;
+    quickPreviewBusy = true;
+    try {
+      await gql(UPDATE_MANGA, { id: manga.id, inLibrary: true });
+      quickPreviewManga = { ...manga, inLibrary: true };
+      cache.clear(CACHE_KEYS.LIBRARY);
+      addToast({ kind: "success", title: translate("ui_addedToLibrary") });
+    } catch (error) {
+      addToast({
+        kind: "info",
+        title: translate("outcomes_failed"),
+        body: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      quickPreviewBusy = false;
+    }
+  }
+
+  async function readQuickPreview() {
+    const manga = quickPreviewManga;
+    if (!manga || quickPreviewBusy) return;
+    quickPreviewBusy = true;
+    try {
+      const response = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: manga.id });
+      const chapters = [...response.chapters.nodes].sort((left, right) => left.sourceOrder - right.sourceOrder);
+      const firstChapter = chapters.find((chapter) => chapter.chapterNumber === 1) ?? chapters[0];
+      if (!firstChapter) {
+        addToast({ kind: "info", title: translate("detail_empty_noChapters") });
+        return;
+      }
+      quickPreviewManga = null;
+      openReader(firstChapter, chapters, manga);
+    } catch (error) {
+      addToast({
+        kind: "info",
+        title: translate("outcomes_failed"),
+        body: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      quickPreviewBusy = false;
+    }
+  }
 
   const searchHasAnyRecommendationCandidates = $derived.by(() =>
     activeContentType === "novels"
@@ -3698,7 +3784,7 @@
         setNavPage("library");
         setActiveManga(manga);
       } else {
-        openMangaDetail(manga);
+        showQuickPreview(manga);
       }
       return;
     }
@@ -3989,6 +4075,19 @@
       : [...tag_activeTags, tag];
   }
 
+  function cycleDiscoverGenre(tag: string) {
+    tag_srcNextPage = new Map();
+    tag_sourceResults = [];
+    if (tag_activeTags.includes(tag)) {
+      tag_activeTags = tag_activeTags.filter((genre) => genre !== tag);
+      tag_excludedTags = [...tag_excludedTags, tag];
+    } else if (tag_excludedTags.includes(tag)) {
+      tag_excludedTags = tag_excludedTags.filter((genre) => genre !== tag);
+    } else {
+      tag_activeTags = [...tag_activeTags, tag];
+    }
+  }
+
   function tagToggleSearchSources() {
     tag_searchSources = !tag_searchSources;
     if (tag_searchSources && tag_activeTags.length > 0 && !loadingSources) {
@@ -4009,16 +4108,21 @@
     resetTrackerCatalogState();
     src_selectedLang = "all";
     tag_activeTags = [];
+    tag_excludedTags = [];
     tag_tagFilter = "";
+    catalogGenresOpen = false;
     catalogSourcePickerOpen = false;
     catalogLanguagePickerOpen = false;
     catalogTrackingPickerOpen = false;
+    catalogMoreOpen = false;
   }
 
   function closeCatalogPickers() {
+    catalogGenresOpen = false;
     catalogSourcePickerOpen = false;
     catalogLanguagePickerOpen = false;
     catalogTrackingPickerOpen = false;
+    catalogMoreOpen = false;
   }
 
   function resetTrackerCatalogState() {
@@ -4040,6 +4144,8 @@
     if (!target.closest(".browseLanguageField")) catalogLanguagePickerOpen = false;
     if (!target.closest(".browseSourceField")) catalogSourcePickerOpen = false;
     if (!target.closest(".browseTrackingField")) catalogTrackingPickerOpen = false;
+    if (!target.closest(".browseGenresField")) catalogGenresOpen = false;
+    if (!target.closest(".browseMoreField")) catalogMoreOpen = false;
   }
 
   onMount(() => {
@@ -4804,6 +4910,16 @@
     return entry.displayName.endsWith(langSuffix)
       ? entry.displayName.slice(0, -langSuffix.length).trim()
       : entry.displayName;
+  }
+
+  function discoverMangaCaption(manga: Manga) {
+    const sourceName = manga.source?.displayName ?? $_("ui_source");
+    const status = manga.chapterCount
+      ? $_("browse_chapterShort", { count: manga.chapterCount })
+      : manga.status
+        ? formatWorkStatus(manga.status)
+        : "";
+    return status ? `${sourceName} · ${status}` : sourceName;
   }
 
   function selectDiscoverSourceFilter(entry: BrowseSourceEntry) {
@@ -7122,54 +7238,8 @@
 
 <div class="root" class:root--embedded={presentation === "embedded"} bind:this={browseRoot}>
   <AppTopbar className="browse-topbar">
-    {#snippet left()}
-      <nav class="n-segmented" data-active={shownContentType === "novels" ? "novels" : "manga"} aria-label={$_("browse.contentType")}>
-        <span class="n-segmented__thumb" aria-hidden="true"></span>
-        <button
-          type="button"
-          class="n-segmented__btn"
-          class:is-active={shownContentType === "manga"}
-          onclick={() => pickContentType("manga")}
-        >
-          {$_("common.comics")}
-        </button>
-        <button
-          type="button"
-          class="n-segmented__btn"
-          class:is-active={shownContentType === "novels"}
-          onclick={() => pickContentType("novels")}
-        >
-          {$_("common.books")}
-        </button>
-      </nav>
-    {/snippet}
-
     {#snippet center()}
-      <div class="browse-topbar__center">
-        <div class="n-search n-search--browse">
-          <span class="n-search__icon material-symbols-outlined" aria-hidden="true">search</span>
-          <input
-            bind:this={browseSearchInput}
-            value={searchQuery}
-            class="n-search__input"
-            role="combobox"
-            aria-expanded={store.searchOpen}
-            aria-controls="epigraph-search-results"
-            aria-activedescendant={store.searchOpen ? store.searchActiveResultId ?? undefined : undefined}
-            aria-autocomplete="list"
-            placeholder={browseSearchPlaceholder()}
-            oninput={(event) => {
-              const value = (event.currentTarget as HTMLInputElement).value;
-              handleTopbarSearchInput(value);
-              openBrowseSearchPalette(value);
-            }}
-            onfocus={handleBrowseSearchFocus}
-            onclick={handleBrowseSearchFocus}
-            onblur={handleBrowseSearchBlur}
-            onkeydown={(event) => event.key === "Enter" && handleSearch(searchQuery)}
-          />
-        </div>
-      </div>
+      <div class="browse-topbar__center" aria-hidden="true"></div>
     {/snippet}
 
     {#snippet right()}
@@ -7182,16 +7252,63 @@
     {/snippet}
   </AppTopbar>
 
-  <div class="browseSubtabs">
-    <button class="browseSubtab" class:browseSubtabActive={activeBrowseTab === "keyword"} onclick={() => selectBrowseTab("keyword")}>
-      {browseTabLabel("keyword")}
-    </button>
-    <button class="browseSubtab" class:browseSubtabActive={activeBrowseTab === "browse"} onclick={() => selectBrowseTab("browse")}>
-      {browseTabLabel("browse")}
-    </button>
-    <button class="browseSubtab" class:browseSubtabActive={activeBrowseTab === "source"} onclick={() => selectBrowseTab("source")}>
-      {browseTabLabel("source")}
-    </button>
+  <div class="browseHeader" class:browseHeaderSource={activeBrowseTab === "source"}>
+    <nav class="browseKindSwitch browseKindInline" aria-label={$_("browse.contentType")}>
+      <button
+        type="button"
+        class="browseKindButton"
+        class:is-active={shownContentType === "manga"}
+        aria-pressed={shownContentType === "manga"}
+        onclick={() => pickContentType("manga")}
+      >
+        {$_("common.comics")}
+      </button>
+      <button
+        type="button"
+        class="browseKindButton"
+        class:is-active={shownContentType === "novels"}
+        aria-pressed={shownContentType === "novels"}
+        onclick={() => pickContentType("novels")}
+      >
+        {$_("common.books")}
+      </button>
+    </nav>
+
+    {#if activeBrowseTab !== "source"}
+      <div class="browseTabRow browseSubtabs">
+        <div class="browseTabs" aria-label="Browse views">
+          <button class="browseHeaderTab browseSubtab" class:browseSubtabActive={activeBrowseTab === "keyword"} class:is-active={activeBrowseTab === "keyword"} aria-pressed={activeBrowseTab === "keyword"} onclick={() => selectBrowseTab("keyword")}>
+            {browseTabLabel("keyword")}
+          </button>
+          <button class="browseHeaderTab browseSubtab" class:browseSubtabActive={activeBrowseTab === "browse"} class:is-active={activeBrowseTab === "browse"} aria-pressed={activeBrowseTab === "browse"} onclick={() => selectBrowseTab("browse")}>
+            {browseTabLabel("browse")}
+          </button>
+        </div>
+        <label class="browseHeaderSearch">
+          <span class="material-symbols-outlined" aria-hidden="true">search</span>
+          <input
+            bind:this={browseSearchInput}
+            value={searchQuery}
+            role="combobox"
+            aria-expanded={store.searchOpen}
+            aria-controls="epigraph-search-results"
+            aria-activedescendant={store.searchOpen ? store.searchActiveResultId ?? undefined : undefined}
+            aria-autocomplete="list"
+            aria-label={activeBrowseTab === "keyword" ? "Search all sources" : browseSearchPlaceholder()}
+            placeholder={activeBrowseTab === "keyword" ? "Search all sources" : browseSearchPlaceholder()}
+            oninput={(event) => {
+              const value = (event.currentTarget as HTMLInputElement).value;
+              handleTopbarSearchInput(value);
+              openBrowseSearchPalette(value);
+            }}
+            onfocus={handleBrowseSearchFocus}
+            onclick={handleBrowseSearchFocus}
+            onblur={handleBrowseSearchBlur}
+            onkeydown={(event) => event.key === "Enter" && handleSearch(searchQuery)}
+          />
+        </label>
+      </div>
+    {/if}
   </div>
 
   {#if activeBrowseTab === "keyword"}
@@ -7199,11 +7316,19 @@
       <section class="searchLanding">
         <div class="searchCanvas">
           <main class="searchMainColumn">
-          <div class="searchHeroCopy">
-            <span class="n-eyebrow">{$_("browse.search.eyebrow")}</span>
-            <h2>{$_("browse.search.title")}</h2>
-            <p>{searchHeroStatusText}</p>
-          </div>
+          <p class="searchSrOnly" role="status">{searchHeroStatusText}</p>
+          {#if searchViewSections.length > 0}
+            <div class="searchPickFilters" role="group" aria-label={$_("browse.search.title")}>
+              <button type="button" aria-pressed={!activeSearchSection} onclick={() => { searchSectionFilter = null; }}>
+                {$_("browse.search.allPicks")}
+              </button>
+              {#each searchViewSections as section (section.key)}
+                <button type="button" aria-pressed={activeSearchSection?.key === section.key} onclick={() => { searchSectionFilter = section.key; }}>
+                  {recommendationSectionTitle(section)}
+                </button>
+              {/each}
+            </div>
+          {/if}
 
           {#if searchRecommendationHydrating}
             <div class="searchRecommendationSkeleton" role="status" use:trackSearchSkeleton>
@@ -7249,13 +7374,10 @@
               />
             {/if}
           {:else}
-            {#each searchRecommendationSections as section, sectionIndex (section.key)}
+            {#each visibleSearchSections as section, sectionIndex (section.key)}
               <section class="searchRecommendationSection" use:arriveAfterSearchSkeleton={sectionIndex}>
                 <div class="searchRecommendationHeader">
                   <div>
-                    <span class="searchSectionIcon material-symbols-outlined" aria-hidden="true">
-                      {section.key === "outsideYourUsualReads" ? "explore" : section.key === "freshInYourSources" ? "local_fire_department" : "star"}
-                    </span>
                     <h3>{recommendationSectionTitle(section)}</h3>
                     <p>{recommendationSectionReason(section)}</p>
                   </div>
@@ -7273,6 +7395,7 @@
                 {#if section.items.length > 0}
                   <div
                     class="searchRecommendationRow"
+                    class:searchRecommendationRow--grid={Boolean(activeSearchSection)}
                     data-search-row={section.key}
                     use:railScroll
                     aria-busy={isSearchSectionLoadingMore(section.key)}
@@ -7689,160 +7812,247 @@
       <div class="catalogShell">
     <div class="splitRoot catalogRoot">
 
-      <div class="splitSidebar catalogSidebar">
-        <section class="browseFilterSection browseFilterCard">
-          <div class="browseCardHeader">
-            <h3 class="browseCardTitle">{$_("ui_filters")}</h3>
-            <button class="browseResetButton" type="button" onclick={resetBrowseSidebarFilters}>
-              {$_("ui_reset")}
-              <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
-            </button>
-          </div>
-          <div class="browseField">
-            <p class="browseFieldLabel">{$_("downloads_summary_status")}</p>
-            <div class="browseSegment">
-              <button class:is-active={catalogFeed === "all"} onclick={() => selectCatalogFeed("all")}>{$_("downloads_filter_all")}</button>
-              <button class:is-active={catalogFeed === "popular"} onclick={() => selectCatalogFeed("popular")}>{$_("ui_popular")}</button>
-              <button class:is-active={catalogFeed === "latest"} onclick={() => selectCatalogFeed("latest")}>{$_("ui_latest")}</button>
-            </div>
-          </div>
-          <div class="browseField browsePickerField browseLanguageField">
-            <p class="browseFieldLabel">{$_("sources_table_language")}</p>
-            <button class="browseSelectRow" class:is-open={catalogLanguagePickerOpen} type="button" onclick={() => { catalogLanguagePickerOpen = !catalogLanguagePickerOpen; catalogSourcePickerOpen = false; catalogTrackingPickerOpen = false; }}>
-              <span>{src_selectedLang === "all" ? $_("ui_allLanguages") : src_selectedLang.toUpperCase()}</span>
-              <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-            </button>
-            {#if catalogLanguagePickerOpen}
-              <div class="browseInlinePicker browseLanguagePicker n-popover-surface n-popover-menu">
-                {#if src_selectedLang !== "all"}
-                  <button class="n-popover-item" onclick={() => { src_selectedLang = "all"; catalogLanguagePickerOpen = false; }}>{$_("ui_allLanguages")}</button>
-                {/if}
-                {#each src_availableLangs.filter((lang) => lang !== src_selectedLang) as lang (lang)}
-                  <button class="n-popover-item" onclick={() => { src_selectedLang = lang; catalogLanguagePickerOpen = false; }}>{lang.toUpperCase()}</button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-          <div class="browseField browsePickerField browseSourceField">
-            <p class="browseFieldLabel">{$_("detail_fields_source")}</p>
-            <button class="browseSelectRow" class:is-open={catalogSourcePickerOpen} class:is-paused={!!discoverFocusedTracker} type="button" onclick={() => { if (discoverFocusedTracker) return; catalogSourcePickerOpen = !catalogSourcePickerOpen; catalogLanguagePickerOpen = false; catalogTrackingPickerOpen = false; }}>
-              <span>{discoverFocusedTracker ? $_("ui_usingTrackingCatalog") : discoverFocusedSource ? sourceNameWithoutLanguage(discoverFocusedSource) : $_("ui_allSources")}</span>
+      <div class="dbar">
+        <span class="discoverSrOnly">{$_("ui_filters")}</span>
+        <div class="filt browseSegment" role="group" aria-label={$_("browse.tabs.discover")}>
+          <button class:is-active={catalogFeed === "all"} type="button" aria-pressed={catalogFeed === "all"} onclick={() => selectCatalogFeed("all")}>{$_("downloads_filter_all")}</button>
+          <button class:is-active={catalogFeed === "popular"} type="button" aria-pressed={catalogFeed === "popular"} onclick={() => selectCatalogFeed("popular")}>{$_("ui_popular")}</button>
+          <button class:is-active={catalogFeed === "latest"} type="button" aria-pressed={catalogFeed === "latest"} onclick={() => selectCatalogFeed("latest")}>{$_("ui_latest")}</button>
+        </div>
+
+        <div class="discoverFilterGroup">
+          <div class="discoverFilterField browsePickerField browseSourceField">
+            <button
+              class="fs"
+              class:open={catalogSourcePickerOpen}
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={catalogSourcePickerOpen}
+              disabled={!!discoverFocusedTracker}
+              onclick={() => {
+                catalogSourcePickerOpen = !catalogSourcePickerOpen;
+                catalogLanguagePickerOpen = false;
+                catalogTrackingPickerOpen = false;
+                catalogGenresOpen = false;
+                catalogMoreOpen = false;
+              }}
+            >
+              <span class="keep">{$_("detail_fields_source")}</span>
+              <b>{discoverFocusedTracker ? $_("ui_usingTrackingCatalog") : discoverFocusedSource ? sourceNameWithoutLanguage(discoverFocusedSource) : $_("ui_allSources")}</b>
               <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
             </button>
             {#if catalogSourcePickerOpen}
-              <div class="browseInlinePicker browseSourcePicker n-popover-surface n-popover-menu">
-                {#if discoverSelectedSource}
-                  <button class="n-popover-item" onclick={() => { discoverSelectedSource = ""; catalogSourcePickerOpen = false; }}>
+              <div class="discoverFilterPopover ep-layer ep-layer--titled sourceFilterPopover" role="dialog" aria-label={$_("detail_fields_source")}>
+                <div class="discoverFilterHeader">
+                  <strong>{$_("detail_fields_source")}</strong>
+                  <button class="ep-ib ep-ib--sm" type="button" aria-label={$_("ui_close")} onclick={() => (catalogSourcePickerOpen = false)}>?</button>
+                </div>
+                <div class="discoverFilterOptions">
+                  <button class="discoverFilterOption" class:is-selected={!discoverSelectedSource} type="button" aria-pressed={!discoverSelectedSource} onclick={() => { discoverSelectedSource = ""; catalogSourcePickerOpen = false; }}>
                     <span>{$_("ui_allSources")}</span>
-                    <span>{$_("ui_all")}</span>
+                    <span class="ep-meta">{src_visibleSources.length}</span>
                   </button>
-                {/if}
-                {#each src_visibleSources.filter((src) => src.id !== discoverSelectedSource) as src (src.id)}
-                  <button class="n-popover-item" onclick={() => selectDiscoverSourceFilter(src)}>
-                    <span>{sourceNameWithoutLanguage(src)}</span>
-                    <span>{src.lang.toUpperCase()}</span>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-          <div class="browseField browsePickerField browseTrackingField">
-            <p class="browseFieldLabel">{$_("home_sections_tracking")}</p>
-            <button class="browseSelectRow" class:is-open={catalogTrackingPickerOpen} type="button" onclick={() => { catalogTrackingPickerOpen = !catalogTrackingPickerOpen; catalogLanguagePickerOpen = false; catalogSourcePickerOpen = false; }}>
-              <span>{discoverFocusedTracker?.name ?? $_("common_off")}</span>
-              <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-            </button>
-            <p class="browseFieldHint">{discoverFocusedTracker ? $_("ui_browsingThisTrackerCatalogInsteadOfExtensionSources") : $_("ui_turnOnATrackerCatalogWhenYouWant")}</p>
-            {#if catalogTrackingPickerOpen}
-              <div class="browseInlinePicker browseTrackingPicker n-popover-surface n-popover-menu">
-                {#if discoverSelectedTracker !== null}
-                  <button class="n-popover-item" onclick={() => { discoverSelectedTracker = null; catalogTrackingPickerOpen = false; }}>
-                    <span>{$_("ui_trackingOff")}</span>
-                    <span>{$_("ui_off")}</span>
-                  </button>
-                {/if}
-                {#if loadingTrackers}
-                  <button class="n-popover-item" disabled>
-                    <span>{$_("ui_loadingTracking")}</span>
-                    <span></span>
-                  </button>
-                {:else if trackingFilterOptions.length === 0}
-                  <button class="n-popover-item" disabled>
-                    <span>{$_("ui_noTrackingReady")}</span>
-                    <span></span>
-                  </button>
-                {:else}
-                  {#each trackingFilterOptions.filter((tracker) => tracker.id !== discoverSelectedTracker) as tracker (tracker.id)}
-                    <button class="n-popover-item" onclick={() => selectDiscoverTrackerFilter(tracker)}>
-                      <span>{tracker.name}</span>
-                      <span>{$_("ui_on")}</span>
+                  {#each src_visibleSources as source (source.id)}
+                    <button class="discoverFilterOption" class:is-selected={discoverSelectedSource === source.id} type="button" aria-pressed={discoverSelectedSource === source.id} onclick={() => selectDiscoverSourceFilter(source)}>
+                      <span>{sourceNameWithoutLanguage(source)}</span>
+                      <span class="ep-meta">{source.lang.toUpperCase()}</span>
                     </button>
                   {/each}
-                {/if}
+                </div>
               </div>
             {/if}
           </div>
-          <button
-            class="browseToggleRow"
-            class:is-active={includeNsfwSources}
-            type="button"
-            aria-pressed={includeNsfwSources}
-            onclick={toggleIncludeNsfwSources}
-          >
-            <span>{$_("ui_includeNsfwExtensions")}</span>
-            <span class="browseSwitch" aria-hidden="true"></span>
-          </button>
-          <button
-            class="browseToggleRow"
-            class:is-active={includeInLibrary}
-            type="button"
-            aria-pressed={includeInLibrary}
-            onclick={() => (includeInLibrary = !includeInLibrary)}
-          >
-            <span>{$_("ui_includeInLibrary")}</span>
-            <span class="browseSwitch" aria-hidden="true"></span>
-          </button>
-        </section>
 
-        <section class="browseFilterSection browseGenresSection">
-          <div class="browseSectionHeader">
-            <h3 class="browseCardTitle">{$_("ui_genres")}</h3>
-          </div>
-          <div class="browseSectionBody">
-            <div class="splitSearchWrap catalogSearchWrap">
-          <svg width="12" height="12" viewBox="0 0 256 256" fill="currentColor" class="splitSearchIcon" aria-hidden="true">
-            <path d="M229.66,218.34l-50.07-50.07a88,88,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.31ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/>
-          </svg>
-          <input
-            bind:value={tag_tagFilter}
-            class="splitSearchInput"
-            placeholder={$_("ui_filterGenres")}
-          />
-          {#if tag_tagFilter}
-            <button class="splitSearchClear" title={$_("ui_clear")} onclick={() => (tag_tagFilter = "")}>x</button>
-          {/if}
-            </div>
-            <div class="catalogTagList">
-          {#each tag_filteredGenres as tag (tag)}
+          <div class="discoverFilterField browsePickerField browseLanguageField">
             <button
-              class="catalogOption"
-              class:catalogOptionActive={tag_activeTags.includes(tag)}
-              onclick={() => tagToggleTag(tag)}
+              class="fs"
+              class:open={catalogLanguagePickerOpen}
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={catalogLanguagePickerOpen}
+              onclick={() => {
+                catalogLanguagePickerOpen = !catalogLanguagePickerOpen;
+                catalogSourcePickerOpen = false;
+                catalogTrackingPickerOpen = false;
+                catalogGenresOpen = false;
+                catalogMoreOpen = false;
+              }}
             >
-              <span>{tag}</span>
-              {#if tag_activeTags.includes(tag)}<span class="tagCheckMark material-symbols-outlined" aria-hidden="true">check</span>{/if}
+              <span class="keep">{$_("sources_table_language")}</span>
+              <b class:acc={src_selectedLang !== "all"}>{src_selectedLang === "all" ? $_("ui_allLanguages") : src_selectedLang.toUpperCase()}</b>
+              <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
             </button>
-          {/each}
-          {#if tag_filteredGenres.length === 0}
-            <p class="splitEmpty">{$_("ui_noMatchingGenres")}</p>
-          {/if}
-            </div>
+            {#if catalogLanguagePickerOpen}
+              <div class="discoverFilterPopover ep-layer ep-layer--titled languageFilterPopover" role="dialog" aria-label={$_("sources_table_language")}>
+                <div class="discoverFilterHeader">
+                  <strong>{$_("sources_table_language")}</strong>
+                  <button class="ep-ib ep-ib--sm" type="button" aria-label={$_("ui_close")} onclick={() => (catalogLanguagePickerOpen = false)}>?</button>
+                </div>
+                <div class="discoverFilterOptions">
+                  <button class="discoverFilterOption" class:is-selected={src_selectedLang === "all"} type="button" aria-pressed={src_selectedLang === "all"} onclick={() => { src_selectedLang = "all"; catalogLanguagePickerOpen = false; }}>{$_("ui_allLanguages")}</button>
+                  {#each src_availableLangs as lang (lang)}
+                    <button class="discoverFilterOption" class:is-selected={src_selectedLang === lang} type="button" aria-pressed={src_selectedLang === lang} onclick={() => { src_selectedLang = lang; catalogLanguagePickerOpen = false; }}>{lang.toUpperCase()}</button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
           </div>
-        </section>
 
+          <div class="discoverFilterField browsePickerField browseGenresField genrePickerField">
+            <button
+              class="fs"
+              class:open={catalogGenresOpen}
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={catalogGenresOpen}
+              onclick={() => {
+                catalogGenresOpen = !catalogGenresOpen;
+                catalogLanguagePickerOpen = false;
+                catalogSourcePickerOpen = false;
+                catalogTrackingPickerOpen = false;
+                catalogMoreOpen = false;
+              }}
+            >
+              <span class="keep">{$_("ui_genres")}</span>
+              {#if tag_activeTags.length + tag_excludedTags.length}
+                <b class="acc">{tag_activeTags.length + tag_excludedTags.length}</b>
+              {/if}
+              <span class="material-symbols-outlined" aria-hidden="true">{catalogGenresOpen ? "expand_less" : "expand_more"}</span>
+            </button>
+            {#if catalogGenresOpen}
+              <div class="genrePickerPopover discoverFilterPopover ep-layer ep-layer--titled" role="dialog" aria-label={$_("ui_genres")}>
+                <div class="discoverFilterHeader genrePickerHeader">
+                  <strong>{$_("ui_genres")}</strong>
+                  <button class="ep-ib ep-ib--sm" type="button" aria-label={$_("ui_close")} onclick={() => (catalogGenresOpen = false)}>?</button>
+                </div>
+                <div class="genrePickerModes" aria-label="Genre match mode">
+                  <button class:active={tag_tagMode === "AND"} type="button" onclick={() => { tag_tagMode = "AND"; genreMode = "AND"; }}>{$_("ui_all")}</button>
+                  <button class:active={tag_tagMode === "OR"} type="button" onclick={() => { tag_tagMode = "OR"; genreMode = "OR"; }}>Any</button>
+                </div>
+                <div class="genrePickerSearch">
+                  <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                  <input bind:value={tag_tagFilter} aria-label={$_("ui_filterGenres")} placeholder={$_("ui_filterGenres")} />
+                </div>
+                <div class="genrePickerList">
+                  {#each tag_filteredGenres as tag (tag)}
+                    {@const state = tag_activeTags.includes(tag) ? "include" : tag_excludedTags.includes(tag) ? "exclude" : "none"}
+                    <button
+                      class="genrePickerOption"
+                      class:included={state === "include"}
+                      class:excluded={state === "exclude"}
+                      type="button"
+                      aria-label={state === "none" ? tag : `${tag}, ${state}`}
+                      aria-pressed={state !== "none"}
+                      data-genre-state={state}
+                      onclick={() => cycleDiscoverGenre(tag)}
+                    >
+                      <span>{tag}</span>
+                      <span class="genrePickerState" aria-hidden="true">{state === "include" ? "+" : state === "exclude" ? "?" : ""}</span>
+                    </button>
+                  {/each}
+                  {#if tag_filteredGenres.length === 0}<p class="ep-meta">{$_("ui_noMatchingGenres")}</p>{/if}
+                </div>
+                <div class="genrePickerFooter">
+                  <span class="ep-meta">+ include ? ? exclude</span>
+                  <button class="ep-link ep-link--accent" type="button" onclick={() => { tag_activeTags = []; tag_excludedTags = []; }}>{$_("ui_reset")}</button>
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <div class="discoverFilterField browsePickerField browseTrackingField">
+            <button
+              class="fs"
+              class:open={catalogTrackingPickerOpen}
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={catalogTrackingPickerOpen}
+              onclick={() => {
+                catalogTrackingPickerOpen = !catalogTrackingPickerOpen;
+                catalogLanguagePickerOpen = false;
+                catalogSourcePickerOpen = false;
+                catalogGenresOpen = false;
+                catalogMoreOpen = false;
+              }}
+            >
+              <span class="keep">{$_("home_sections_tracking")}</span>
+              <b class:acc={!!discoverFocusedTracker}>{discoverFocusedTracker?.name ?? $_("common_off")}</b>
+              <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+            </button>
+            {#if catalogTrackingPickerOpen}
+              <div class="discoverFilterPopover ep-layer ep-layer--titled trackingFilterPopover" role="dialog" aria-label={$_("home_sections_tracking")}>
+                <div class="discoverFilterHeader">
+                  <strong>{$_("home_sections_tracking")}</strong>
+                  <button class="ep-ib ep-ib--sm" type="button" aria-label={$_("ui_close")} onclick={() => (catalogTrackingPickerOpen = false)}>?</button>
+                </div>
+                <div class="discoverFilterOptions">
+                  <button class="discoverFilterOption" class:is-selected={discoverSelectedTracker === null} type="button" aria-pressed={discoverSelectedTracker === null} onclick={() => { discoverSelectedTracker = null; resetTrackerCatalogState(); catalogTrackingPickerOpen = false; }}>{$_("ui_trackingOff")}</button>
+                  {#if loadingTrackers}
+                    <button class="discoverFilterOption" type="button" disabled>{$_("ui_loadingTracking")}</button>
+                  {:else if trackingFilterOptions.length === 0}
+                    <button class="discoverFilterOption" type="button" disabled>{$_("ui_noTrackingReady")}</button>
+                  {:else}
+                    {#each trackingFilterOptions as tracker (tracker.id)}
+                      <button class="discoverFilterOption" class:is-selected={discoverSelectedTracker === tracker.id} type="button" aria-pressed={discoverSelectedTracker === tracker.id} onclick={() => selectDiscoverTrackerFilter(tracker)}>{tracker.name}</button>
+                    {/each}
+                  {/if}
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          <div class="discoverFilterField browsePickerField browseMoreField">
+            <button
+              class="fs"
+              class:open={catalogMoreOpen}
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={catalogMoreOpen}
+              onclick={() => {
+                catalogMoreOpen = !catalogMoreOpen;
+                catalogLanguagePickerOpen = false;
+                catalogSourcePickerOpen = false;
+                catalogTrackingPickerOpen = false;
+                catalogGenresOpen = false;
+              }}
+            >
+              <span class="keep">More</span>
+              <span class="material-symbols-outlined" aria-hidden="true">{catalogMoreOpen ? "expand_less" : "expand_more"}</span>
+            </button>
+            {#if catalogMoreOpen}
+              <div class="discoverFilterPopover ep-layer ep-layer--titled moreFilterPopover" role="dialog" aria-label="More filters">
+                <div class="discoverFilterHeader">
+                  <strong>More filters</strong>
+                  <button class="ep-ib ep-ib--sm" type="button" aria-label={$_("ui_close")} onclick={() => (catalogMoreOpen = false)}>?</button>
+                </div>
+                <button
+                  class="browseToggleRow"
+                  class:is-active={includeNsfwSources}
+                  type="button"
+                  aria-pressed={includeNsfwSources}
+                  onclick={toggleIncludeNsfwSources}
+                >
+                  <span>{$_("ui_includeNsfwExtensions")}</span>
+                  <span class="browseSwitch" aria-hidden="true"></span>
+                </button>
+                <button
+                  class="browseToggleRow"
+                  class:is-active={includeInLibrary}
+                  type="button"
+                  aria-pressed={includeInLibrary}
+                  onclick={() => (includeInLibrary = !includeInLibrary)}
+                >
+                  <span>{$_("ui_includeInLibrary")}</span>
+                  <span class="browseSwitch" aria-hidden="true"></span>
+                </button>
+                <button class="discoverResetButton ep-link ep-link--accent" type="button" onclick={resetBrowseSidebarFilters}>{$_("ui_reset")}</button>
+              </div>
+            {/if}
+          </div>
+        </div>
       </div>
 
-      
+
       <div class="splitContent">
         {#if src_activeSource || src_activeNovelSource}
           <div class="splitContentHeader">
@@ -7919,7 +8129,7 @@
           {:else if src_activeSource && src_browseResults.length > 0}
             <div class="tagGrid" onscroll={handleCatalogGridScroll}>
               {#each src_browseResults.filter(shouldShowCatalogManga) as m (m.id)}
-                <button class="n-library-card" onclick={() => openMangaDetail(m)}>
+                <button class="n-library-card" onclick={() => showQuickPreview(m)}>
                   <div class="card-cover-container">
                     <div class="n-library-card__cover">
                       <img src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} loading="lazy" decoding="async" />
@@ -8019,29 +8229,13 @@
           {/if}
         {:else}
           <section class="discoverPanel">
-            <div class="splitContentHeader discoverPanelHeader">
-              <div class="catalogHeaderCopy">
-                <span class="n-eyebrow">{$_("ui_discoverNewSeries")}</span>
-                <p class="catalogSubtitle">
-                  {#if tag_hasActiveTags}
-                    {catalogActiveSummary} {$_("ui_genresManga")}{#if tag_searchSources}{$_("ui_sourcesEnabled")}{/if}
-                  {:else if discoverFocusedTracker}
-                    {discoverFocusedTracker.name} - {catalogFeedLabel(catalogFeed)} {$_("ui_mangaCatalog")}{:else}
-                  {discoverSourceLabel} - {catalogFeedLabel(catalogFeed)} - {activeContentTypeLabel()}
-                  {/if}
-                </p>
-              </div>
-              {#if tag_hasActiveTags ? (tag_loadingLocal || tag_loadingSourceSearch) : (discoverFocusedTracker ? trackerCatalogLoading : discoverLoading)}
-                <svg width="13" height="13" viewBox="0 0 256 256" fill="currentColor" class="anim-spin" style="color:var(--text-faint)" aria-hidden="true">
+            <div class="discoverCountLine" aria-live="polite">
+              <span class="discoverSrOnly">{$_("ui_discoverNewSeries")}</span>
+              <span>{tag_hasActiveTags ? tag_totalVisible : discoverResultCount}{tag_hasActiveTags ? (tag_localHasNext || tag_sourceHasMore ? "+" : "") : discoverHasNextPage ? "+" : ""} {$_("ui_titles")} from {$_("browse_sourceCount", { count: discoverFocusedTracker || discoverSelectedSource ? 1 : discoverFeedSources.length })}</span>
+              {#if tag_hasActiveTags ? (tag_loadingLocal || tag_loadingSourceSearch) : discoverFocusedTracker ? trackerCatalogLoading : discoverLoading}
+                <svg width="13" height="13" viewBox="0 0 256 256" fill="currentColor" class="anim-spin discoverCountSpinner" aria-label={$_("ui_loading")} role="status">
                   <path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>
                 </svg>
-              {:else}
-                <span class="catalogCountBadge">
-                  {#if tag_hasActiveTags}
-                    {tag_totalVisible}{tag_localHasNext || tag_sourceHasMore ? "+" : ""} {$_("ui_titles")}{:else if discoverFocusedTracker}
-                    {discoverResultCount} {$_("ui_titles")}{:else}
-                    {discoverResultCount}{discoverHasNextPage ? "+" : ""} {$_("ui_titles")}{/if}
-                </span>
               {/if}
             </div>
 
@@ -8057,24 +8251,21 @@
             {:else if tag_hasActiveTags && tag_mergedResults.length > 0}
               <div class="tagGrid" onscroll={handleCatalogGridScroll}>
                 {#each tag_mergedResults.filter(shouldShowCatalogManga) as m (m.id)}
-                  <button class="n-library-card" onclick={() => openMangaDetail(m)}>
+                  <button class="n-library-card" onclick={() => showQuickPreview(m)}>
                     <div class="card-cover-container">
                       <div class="n-library-card__cover">
                         <img src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} loading="lazy" decoding="async" />
                       </div>
-                      {#if m.inLibrary}
-                        <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                          <div class="source-metric-pill">
-                            <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                          </div>
-                        </div>
-                      {/if}
+
                     </div>
                     <div class="n-library-card__info">
                       <p class="n-library-card__title">{m.title}</p>
                       <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{m.source?.displayName ?? $_("common_browse")}</span>
-                        <span class="n-library-card__vol">{m.chapterCount ? $_("browse_chapterShort", { count: m.chapterCount }) : m.status ? formatWorkStatus(m.status) : ""}</span>
+                        {#if m.inLibrary}
+                          <span class="discoverCaption is-library">{$_("detail_status_inLibrary")}</span>
+                        {:else}
+                          <span class="discoverCaption">{discoverMangaCaption(m)}</span>
+                        {/if}
                       </div>
                     </div>
                   </button>
@@ -8112,12 +8303,17 @@
                       {:else}
                         <div class="coverFallback">{$_("ui_manga")}</div>
                       {/if}
+                      {#if item.score != null}
+                        <div class="discoverScoreBand" aria-label={`${discoverFocusedTracker.name} ${item.score.toFixed(1)}`}>
+                          <span class="discoverTrackerMark" aria-hidden="true">{discoverFocusedTracker.name.slice(0, 1).toUpperCase()}</span>
+                          <span>{item.score.toFixed(1)}</span>
+                        </div>
+                      {/if}
                     </div>
                     <div class="n-library-card__info">
                       <p class="n-library-card__title">{item.title}</p>
                       <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{discoverFocusedTracker.name}</span>
-                        <span class="n-library-card__vol">{item.publishingStatus ?? item.publishingType ?? (item.totalChapters ? `${item.totalChapters} CH` : $_("ui_reading"))}</span>
+                        <span class="discoverCaption">{discoverFocusedTracker.name} ? {item.publishingStatus ?? item.publishingType ?? (item.totalChapters ? $_("browse_chapterShort", { count: item.totalChapters }) : $_("ui_reading"))}</span>
                       </div>
                     </div>
                   </a>
@@ -8167,6 +8363,7 @@
             {:else if activeContentType === "novels" && discoverNovelResults.length > 0}
               <div class="tagGrid" onscroll={handleCatalogGridScroll}>
                 {#each discoverNovelResults as result (`${result.sourceId}:${result.path}`)}
+                  {@const inLibrary = Boolean(novelLibraryState && isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path)))}
                   <button class="n-library-card" disabled={src_openingNovelPath !== null} onclick={() => srcOpenNovelDetail(result)}>
                     <div class="card-cover-container">
                       <div class="n-library-card__cover">
@@ -8176,19 +8373,16 @@
                           <div class="coverFallback">{$_("ui_book")}</div>
                         {/if}
                       </div>
-                      {#if novelLibraryState && isNovelInLibrary(novelLibraryState, createNovelLibraryId(result.sourceId, result.path))}
-                        <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                          <div class="source-metric-pill">
-                            <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                          </div>
-                        </div>
-                      {/if}
+
                     </div>
                     <div class="n-library-card__info">
                       <p class="n-library-card__title">{result.title}</p>
                       <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{discoverFocusedSource?.name ?? $_("browse.tabs.discover")}</span>
-                        <span class="n-library-card__vol">{src_openingNovelPath === result.path ? $_("ui_opening") : $_("ui_novel")}</span>
+                        {#if inLibrary}
+                          <span class="discoverCaption is-library">{$_("detail_status_inLibrary")}</span>
+                        {:else}
+                          <span class="discoverCaption">{discoverFocusedSource?.name ?? $_("browse.tabs.discover")} ? {src_openingNovelPath === result.path ? $_("ui_opening") : $_("ui_novel")}</span>
+                        {/if}
                       </div>
                     </div>
                   </button>
@@ -8202,24 +8396,21 @@
             {:else if activeContentType === "manga" && discoverMangaResults.length > 0}
               <div class="tagGrid" onscroll={handleCatalogGridScroll}>
                 {#each discoverMangaResults.filter(shouldShowCatalogManga) as m (m.id)}
-                  <button class="n-library-card" onclick={() => openMangaDetail(m)}>
+                <button class="n-library-card" onclick={() => showQuickPreview(m)}>
                     <div class="card-cover-container">
                       <div class="n-library-card__cover">
                         <img src={resolveMangaCoverUrl(m, { context: "browse", persistence: m.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} loading="lazy" decoding="async" />
                       </div>
-                      {#if m.inLibrary}
-                        <div class="source-metric-banner" aria-label={$_("detail_status_inLibrary")}>
-                          <div class="source-metric-pill">
-                            <span class="source-metric-unread pill-only">{$_("detail_status_inLibrary")}</span>
-                          </div>
-                        </div>
-                      {/if}
+
                     </div>
                     <div class="n-library-card__info">
                       <p class="n-library-card__title">{m.title}</p>
                       <div class="n-library-card__meta">
-                        <span class="n-library-card__author">{m.source?.displayName ?? $_("browse_tabs_discover")}</span>
-                        <span class="n-library-card__vol">{m.chapterCount ? $_("browse_chapterShort", { count: m.chapterCount }) : m.status ? formatWorkStatus(m.status) : ""}</span>
+                        {#if m.inLibrary}
+                          <span class="discoverCaption is-library">{$_("detail_status_inLibrary")}</span>
+                        {:else}
+                          <span class="discoverCaption">{discoverMangaCaption(m)}</span>
+                        {/if}
                       </div>
                     </div>
                   </button>
@@ -8248,7 +8439,7 @@
     </div>
 
   {:else if activeBrowseTab === "source"}
-    <div class="browseShell">
+    <div class="browseShell browseShell--sources">
       <SourcesView contentType={activeContentType} topbarSearch={searchQuery} />
     </div>
   {/if}
@@ -8259,7 +8450,22 @@
       profile={searchRecommendationResult.profile}
       items={searchRecommendationItems}
       contentType={activeContentType}
+      activity={tasteActivity}
       onClose={() => isInsightsOpen = false}
+    />
+  {/if}
+  {#if quickPreviewManga}
+    <BrowseQuickPreviewModal
+      manga={quickPreviewManga}
+      busy={quickPreviewBusy}
+      onClose={() => (quickPreviewManga = null)}
+      onAddToLibrary={addQuickPreviewToLibrary}
+      onRead={readQuickPreview}
+      onOpenDetails={() => {
+        const manga = quickPreviewManga;
+        quickPreviewManga = null;
+        if (manga) openMangaDetail(manga);
+      }}
     />
   {/if}
 </div>
@@ -8319,6 +8525,14 @@
     flex-shrink: 0;
     border-bottom: var(--component-browse-browsesubtabs-border-bottom);
   }
+  .browseSubtabsSpacer {
+    flex: 1 1 auto;
+  }
+  .browseKindInline {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-3);
+  }
   .browseSubtab {
     background: none;
     border: none;
@@ -8339,6 +8553,104 @@
     color: var(--component-browse-browsesubtabactive-color);
     padding-bottom: var(--component-browse-browsesubtabactive-padding-bottom);
     border-bottom: var(--component-browse-browsesubtabactive-border-bottom);
+  }
+  .browseHeader {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    flex-shrink: 0;
+    padding: 32px var(--browse-gutter) 0;
+    color: var(--ep-ink-1);
+  }
+  .browseHeader.browseHeaderSource { padding-bottom: var(--sp-4); }
+  .browseKindSwitch { align-items: baseline; gap: var(--sp-4); }
+  .browseKindButton {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 30px;
+    letter-spacing: -0.022em;
+    transition: color 120ms var(--ep-ease-out);
+  }
+  .browseKindButton:hover,
+  .browseKindButton.is-active { color: var(--ep-ink-1); }
+  .browseKindButton:focus-visible,
+  .browseHeaderTab:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 4px;
+  }
+  .browseTabRow.browseSubtabs {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-5);
+    min-width: 0;
+    height: 26px;
+    padding: 0;
+    border-bottom: 1px solid var(--ep-line);
+  }
+  .browseTabs { display: flex; align-self: stretch; align-items: stretch; gap: 22px; }
+  .browseHeaderTab {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    min-height: 100%;
+    padding: 0 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    letter-spacing: 0;
+    transition: color 120ms var(--ep-ease-out);
+  }
+  .browseHeaderTab:hover,
+  .browseHeaderTab.is-active { color: var(--ep-ink-1); }
+  .browseHeaderTab.is-active::after {
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    background: var(--ep-accent);
+    content: "";
+  }
+  .browseHeaderSearch {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    width: min(260px, 36vw);
+    min-width: 0;
+    height: 28px;
+    align-self: flex-start;
+    margin-top: -4px;
+    margin-left: auto;
+    padding: 0 10px;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-hover);
+    color: var(--ep-ink-3);
+  }
+  .browseHeaderSearch:focus-within { color: var(--ep-ink-1); }
+  .browseHeaderSearch .material-symbols-outlined { font-size: 14px; }
+  .browseHeaderSearch input {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+  }
+  .browseHeaderSearch input::placeholder { color: var(--ep-ink-3); }
+  @container canvas (width < 900px) {
+    .browseHeaderSearch { width: min(200px, 32vw); }
   }
   .setup-banner {
     width: 100%;
@@ -8452,19 +8764,19 @@
     overflow-y: auto;
     padding: var(--component-browse-searchlanding-padding);
     background: var(--component-browse-searchlanding-background);
-    scrollbar-width: thin;
+    scrollbar-width: none;
     scrollbar-color: var(--component-browse-searchlanding-scrollbar-color);
   }
+  .searchLanding::-webkit-scrollbar { display: none; }
   .searchCanvas {
-    --search-card-width: clamp(124px, 13.2vw, 180px);
-    --search-card-gap: clamp(15px, 0.95vw, 17px);
-    --search-rail-width: calc((var(--search-card-width) * 7) + (var(--search-card-gap) * 6));
-    --search-panel-width: clamp(286px, 18vw, 328px);
+    --search-card-width: clamp(120px, 12.2vw, 156px);
+    --search-card-gap: 20px;
+    --search-rail-width: 100%;
+    --search-panel-width: 248px;
     display: grid;
-    grid-template-columns: minmax(0, var(--search-rail-width)) minmax(var(--search-panel-width), 1fr);
-    gap: var(--component-browse-searchcanvas-gap);
+    grid-template-columns: minmax(0, 1fr) 248px;
+    gap: 56px;
     align-items: start;
-    justify-content: start;
   }
   .searchMainColumn {
     min-width: 0;
@@ -8472,36 +8784,18 @@
     max-width: 100%;
     display: flex;
     flex-direction: column;
-    gap: var(--component-browse-searchmaincolumn-gap);
+    gap: 30px;
   }
-  .searchHeroCopy {
-    display: flex;
-    flex-direction: column;
-    gap: var(--component-browse-searchherocopy-gap);
-    min-width: 0;
-    max-width: var(--component-browse-searchherocopy-max-width);
-    margin-bottom: var(--component-browse-searchherocopy-margin-bottom);
-  }
-  .searchHeroCopy h2,
   .searchRecommendationHeader h3 {
     margin: 0;
     color: var(--component-browse-searchherocopy-searchrecommendationheader-color);
-    font-weight: 760;
-    letter-spacing: 0;
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
-  .searchHeroCopy h2 {
-    font-size: var(--component-browse-searchherocopy-font-size);
-    line-height: 1.08;
-  }
-  .searchHeroCopy p,
   .searchRecommendationHeader p {
     margin: 0;
     color: var(--component-browse-searchherocopy-searchrecommendationheader-color-2);
     line-height: 1.45;
-  }
-  .searchHeroCopy p {
-    font-size: var(--component-browse-searchherocopy-font-size-2);
-    max-width: var(--component-browse-searchherocopy-max-width-2);
   }
   .searchRecommendationSection {
     min-width: 0;
@@ -8513,20 +8807,24 @@
   .searchRecommendationHeader {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     gap: var(--component-browse-searchrecommendationheader-gap);
     margin-bottom: var(--component-browse-searchrecommendationheader-margin-bottom);
-    width: min(100%, var(--search-rail-width));
+    width: 100%;
     min-width: 0;
   }
-  .searchRecommendationHeader > div {
-    display: grid;
-    grid-template-columns: var(--component-browse-searchrecommendationheader-grid-template-columns);
-    column-gap: var(--component-browse-searchrecommendationheader-column-gap);
-    align-items: center;
+  .searchRecommendationHeader > div:first-child {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    min-width: 0;
+    padding: 0;
   }
+  .searchRecommendationHeader > div:first-child h3 { flex: none; }
+  .searchRecommendationHeader > div:first-child p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .searchRecommendationHeader h3 {
     font-size: var(--component-browse-searchrecommendationheader-font-size);
-    line-height: 1.1;
+    line-height: 20px;
   }
   .searchRecommendationHeader p {
     grid-column: 2;
@@ -8564,10 +8862,6 @@
   .searchRailControls .material-symbols-outlined {
     font-size: var(--component-browse-searchrailcontrols-material-symbols-outlined-font-size);
   }
-  .searchSectionIcon {
-    color: var(--component-browse-searchsectionicon-color);
-    font-size: var(--component-browse-searchsectionicon-font-size);
-  }
   .searchTastePills span {
     display: inline-flex;
     align-items: center;
@@ -8585,17 +8879,18 @@
   }
   .searchRecommendationRow {
     display: flex;
-    gap: var(--search-card-gap);
-    width: min(100%, var(--search-rail-width));
+    gap: 20px;
+    width: 100%;
     max-width: 100%;
     box-sizing: border-box;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-padding-inline: var(--component-browse-searchrecommendationrow-scroll-padding-inline);
-    padding: var(--component-browse-searchrecommendationrow-padding);
-    scrollbar-width: thin;
+    padding: 0;
+    scrollbar-width: none;
     scrollbar-color: var(--component-browse-searchrecommendationrow-scrollbar-color);
   }
+  .searchRecommendationRow::-webkit-scrollbar { display: none; }
   .searchRecommendationRow[data-search-row],
   .sourceRow[data-keyword-source-row] {
     cursor: grab;
@@ -8624,20 +8919,31 @@
     width: var(--component-browse-searchrecommendationrow-n-library-card-width);
     height: var(--component-browse-searchrecommendationrow-n-library-card-height);
     min-width: 0;
+    padding: 0;
   }
   .searchRecommendationRow .n-library-card__cover {
     flex: 0 0 auto;
+    width: 100%;
     aspect-ratio: var(--component-browse-searchrecommendationrow-n-library-card-cover-aspect-ratio);
+    border: 0;
+    border-radius: var(--ep-radius-cover);
+    box-shadow: var(--ep-shadow-cover);
   }
   .searchRecommendationRow .n-library-card__info {
     flex: var(--component-browse-searchrecommendationrow-n-library-card-info-flex);
+    margin-top: 9px;
+    gap: 2px;
     overflow: hidden;
   }
   .searchRecommendationRow .n-library-card__title {
     min-height: var(--component-browse-searchrecommendationrow-n-library-card-title-min-height);
     max-height: var(--component-browse-searchrecommendationrow-n-library-card-title-max-height);
-    line-height: 1.16;
-    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .searchRecommendationRow .n-library-card__meta {
     min-width: 0;
@@ -8869,7 +9175,7 @@
   }
   .searchInsights p:first-of-type {
     border-top: 0;
-    padding-top: 0;
+    padding-top: var(--component-browse-root-padding-top);
   }
   .searchInsights p .material-symbols-outlined {
     color: var(--component-browse-searchinsights-material-symbols-outlined-color);
@@ -9728,7 +10034,7 @@
       display: none;
     }
     .catalogRoot {
-      flex-direction: row !important;
+      flex-direction: row;
     }
     .catalogSidebar {
       flex: var(--component-browse-catalogsidebar-flex-2);
@@ -9864,9 +10170,6 @@
       padding-top: var(--component-browse-searchknowntoggle-padding-top-2);
       border-top: var(--component-browse-searchknowntoggle-border-top);
     }
-    .searchHeroCopy h2 {
-      font-size: var(--component-browse-searchherocopy-font-size-3);
-    }
     .catalogSidebar {
       flex-basis: var(--component-browse-catalogsidebar-flex-basis);
       width: var(--component-browse-catalogsidebar-width-4);
@@ -9897,9 +10200,6 @@
     .searchCanvas {
       --search-card-width: min(132px, 42vw);
     }
-    .searchHeroCopy h2 {
-      font-size: var(--component-browse-searchherocopy-font-size-4);
-    }
     .searchRecommendationHeader {
       flex-direction: column;
       align-items: stretch;
@@ -9911,6 +10211,504 @@
       grid-template-columns: 1fr;
     }
   }
+  .root {
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+  }
+
+  .searchLanding { color: var(--ep-ink-1); }
+  .searchPickFilters { display: flex; gap: 22px; margin-bottom: -8px; overflow-x: auto; scrollbar-width: none; }
+  .searchPickFilters button {
+    position: relative;
+    flex: none;
+    min-height: 28px;
+    padding: 0;
+    color: var(--ep-ink-2);
+    font-weight: 500;
+    cursor: default;
+  }
+  .searchPickFilters button:hover,
+  .searchPickFilters button[aria-pressed="true"] { color: var(--ep-ink-1); }
+  .searchPickFilters button[aria-pressed="true"]::after {
+    position: absolute;
+    bottom: 1px;
+    left: calc(50% - 8px);
+    width: 16px;
+    height: 2px;
+    border-radius: var(--radius-full);
+    background: var(--ep-accent);
+    content: "";
+  }
+  .searchRecommendationRow { --search-card-width: 116px; }
+  @supports (width: calc(round(down, (100cqw + 20px) / 136px, 1) * 1px)) {
+    .searchRecommendationRow {
+      --search-row-count: max(1, round(down, calc((100cqw + 20px) / 136px), 1));
+      --search-rail-card-width: calc((100% - (var(--search-row-count) - 1) * 20px) / var(--search-row-count));
+    }
+  }
+  .searchRecommendationRow .n-library-card {
+    flex: 0 0 var(--search-rail-card-width, var(--search-card-width));
+    width: var(--search-rail-card-width, var(--search-card-width));
+  }
+  .searchRecommendationRow--grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+    gap: 26px 20px;
+  }
+  .searchRecommendationRow--grid .n-library-card { width: 100%; }
+  .searchRecommendationHeader p { color: var(--ep-ink-3); }
+  .searchRecommendationHeader h3 { color: var(--ep-ink-1); }
+  .searchInsightPanel { color: var(--ep-ink-1); }
+  .searchTasteCard {
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    background: transparent;
+    box-shadow: none;
+  }
+  .searchPanelTitle,
+  .searchPanelLabel,
+  .searchInsights p,
+  .searchKnownToggle p { color: var(--ep-ink-2); }
+  .searchTastePills { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+  .searchTastePills span {
+    padding: 0;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+    color: var(--ep-ink-1);
+  }
+  .searchTastePills span.is-muted { color: var(--ep-ink-3); }
+  .searchDiversityTrack { background: var(--ep-track); }
+  .searchDiversityTrack span { background: var(--ep-accent); }
+  .searchDiversityTrack i { background: var(--ep-ink-1); }
+  .searchInsightsButton { color: var(--ep-accent); }
+
+  .browseShell,
+  .catalogShell,
+  .catalogRoot,
+  .splitContent { color: var(--ep-ink-1); }
+  .catalogShell {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .catalogRoot { background: transparent; border: 0; box-shadow: none; }
+  .catalogSidebar { border-right: 1px solid var(--ep-line); background: transparent; }
+  .browseFilterSection,
+  .browseGenresSection {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .discoverPanel {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .discoverPanelHeader { border-bottom: 0; }
+  .catalogCountBadge {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .browseCardTitle,
+  .splitContentTitle { color: var(--ep-ink-1); }
+  .browseFieldLabel,
+  .browseFieldHint { color: var(--ep-ink-3); }
+  .browseSelectRow,
+  .browseToggleRow,
+  .browseResetButton { color: var(--ep-ink-2); }
+  .browseSelectRow { border: 0; }
+  .browseSelectRow:hover,
+  .browseToggleRow:hover { background: var(--ep-hover); }
+  .browseSegment {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .browseSegment button {
+    min-height: 30px;
+    padding: 0 var(--sp-2);
+    border: 0;
+    border-bottom: 1px solid transparent;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .browseSegment button:hover:not(.is-active) { background: transparent; color: var(--ep-ink-1); }
+  .browseSegment button.is-active {
+    border-bottom: 1px solid var(--ep-accent);
+    background: transparent;
+    color: var(--ep-ink-1);
+    box-shadow: none;
+  }
+  .browseSwitch { border-radius: var(--ep-radius-sm); background: var(--ep-track); }
+  .browseToggleRow.is-active .browseSwitch { background: var(--ep-accent); }
+
+  .genrePickerField { position: relative; }
+  .genrePickerTrigger { width: 100%; }
+  .genrePickerPopover {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: var(--component-browse-browseinlinepicker-z-index);
+    display: grid;
+    gap: 12px;
+    width: min(360px, calc(100vw - 32px));
+    max-height: min(480px, 70vh);
+    padding: 16px;
+    overflow: hidden;
+    border-radius: var(--ep-radius-layer);
+    background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+  }
+  .genrePickerHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .genrePickerHeader h3 { margin: 2px 0 0; color: var(--ep-ink-1); font-size: 15px; font-weight: 600; }
+  .genrePickerModes { display: flex; gap: 18px; border-bottom: 1px solid var(--ep-line); }
+  .genrePickerModes button { min-height: 30px; border-bottom: 1px solid transparent; color: var(--ep-ink-3); }
+  .genrePickerModes button.active { border-bottom-color: var(--ep-accent); color: var(--ep-ink-1); }
+  .genrePickerSearch { display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--ep-line); color: var(--ep-ink-3); }
+  .genrePickerSearch input { flex: 1; min-width: 0; color: var(--ep-ink-1); background: transparent; }
+  .genrePickerSearch input::placeholder { color: var(--ep-ink-3); }
+  .genrePickerList { min-height: 0; overflow-y: auto; }
+  .genrePickerOption { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 32px; padding: 0 8px; border-bottom: 1px solid var(--ep-line); color: var(--ep-ink-2); text-align: left; }
+  .genrePickerOption:hover { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .genrePickerOption.included { color: var(--ep-accent); }
+  .genrePickerOption.excluded { color: var(--ep-danger); }
+  .genrePickerState { min-width: 18px; text-align: center; }
+  .genrePickerFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+  .n-library-card { border: 0; border-radius: var(--ep-radius-cover); background: transparent; box-shadow: none; padding: 0; }
+  .n-library-card:hover { background: transparent; }
+  .n-library-card__title { color: var(--ep-ink-1); }
+  .n-library-card__author,
+  .n-library-card__vol { color: var(--ep-ink-3); }
+
+  @container (width < 1100px) {
+    .searchCanvas { grid-template-columns: minmax(0, 1fr); }
+    .searchInsightPanel { display: none; }
+  }
+
+  @media (max-width: 860px) {
+    .catalogRoot { flex-direction: column; }
+    .catalogSidebar {
+      display: flex;
+      flex: none;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      width: 100%;
+      max-height: none;
+      overflow: visible;
+      padding: 0;
+      border-right: 0;
+      border-bottom: 1px solid var(--ep-line);
+      padding-bottom: var(--sp-3);
+      gap: 8px 12px;
+    }
+    .catalogSidebar .browseFilterSection {
+      display: flex;
+      flex: 1 1 100%;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      gap: 8px 12px;
+    }
+    .browseCardHeader { display: contents; }
+    .browseCardTitle,
+    .browseFieldLabel,
+    .browseFieldHint { display: none; }
+    .browseResetButton { order: 99; margin-left: auto; }
+    .browseField { flex: 0 1 138px; min-width: 118px; flex-direction: row; align-items: center; gap: 8px; }
+    .browseSegment { min-width: 150px; }
+    .browseToggleRow { width: auto; flex: 0 1 140px; min-height: 32px; }
+    .catalogSidebar .browseGenresSection { display: block; flex: 0 0 128px; margin: 0; }
+    .browseSelectRow { min-height: 32px; border: 0; background: transparent; }
+    .genrePickerPopover { position: fixed; top: auto; right: 16px; bottom: 16px; left: 16px; width: auto; max-height: min(68vh, 420px); }
+  }
+
+
+
+  /* Discover follows the mockup's single filter line above a full-width cover wall. */
+  .catalogRoot { display: flex; flex-direction: column; overflow: visible; }
+  .catalogShell { overflow: visible; }
+  .dbar {
+    position: relative;
+    z-index: var(--component-browse-browseinlinepicker-z-index);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    margin: 26px -8px 0 0;
+  }
+  .dbar .browseSegment {
+    display: inline-flex;
+    align-items: center;
+    gap: 18px;
+    margin-right: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .dbar .browseSegment button {
+    position: relative;
+    min-height: 28px;
+    padding: 0 0 6px;
+    border: 0;
+    border-radius: var(--radius-none, 0);
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .dbar .browseSegment button:hover:not(.is-active) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--ep-ink-1);
+  }
+  .dbar .browseSegment button.is-active {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ep-ink-1);
+  }
+  .dbar .browseSegment button.is-active::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 16px;
+    height: 2px;
+    margin-left: -8px;
+    border-radius: var(--radius-full);
+    background: var(--ep-accent);
+  }
+  .discoverFilterGroup { display: flex; align-items: center; gap: 4px; }
+  .discoverFilterField { position: relative; flex: none; }
+  .fs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px 0 10px;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .fs:hover,
+  .fs.open { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .fs:disabled { opacity: 0.6; }
+  .fs b { color: var(--ep-ink-1); font-weight: 500; }
+  .fs b.acc { color: var(--ep-accent); }
+  .fs .material-symbols-outlined { color: var(--ep-ink-3); font-size: 16px; }
+  .fs.open .material-symbols-outlined { color: var(--ep-ink-1); }
+  .discoverFilterPopover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: var(--component-browse-browseinlinepicker-z-index);
+    display: grid;
+    gap: 10px;
+    min-width: 220px;
+    max-height: min(420px, 68vh);
+    padding: 14px;
+    overflow: hidden;
+    border-radius: var(--ep-radius-layer);
+    background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+    color: var(--ep-ink-1);
+  }
+  .discoverFilterHeader { display: flex; align-items: center; gap: 10px; }
+  .discoverFilterHeader strong { color: var(--ep-ink-1); font-size: 14px; font-weight: 600; }
+  .discoverFilterHeader .ep-ib { margin-left: auto; }
+  .discoverFilterOptions { min-height: 0; overflow-y: auto; }
+  .discoverFilterOption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 32px;
+    gap: 12px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
+    color: var(--ep-ink-2);
+    text-align: left;
+  }
+  .discoverFilterOption:hover,
+  .discoverFilterOption.is-selected { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .discoverFilterOption .ep-meta { color: var(--ep-ink-3); }
+  .sourceFilterPopover { width: 280px; }
+  .languageFilterPopover,
+  .trackingFilterPopover { width: 220px; }
+  .genrePickerPopover { width: 440px; padding: 18px 18px 14px; gap: 12px; }
+  .genrePickerHeader { margin: 0; }
+  .genrePickerModes { display: flex; gap: 18px; border-bottom: 1px solid var(--ep-line); }
+  .genrePickerModes button { min-height: 30px; border-bottom: 1px solid transparent; color: var(--ep-ink-3); }
+  .genrePickerModes button.active { border-bottom-color: var(--ep-accent); color: var(--ep-ink-1); }
+  .genrePickerSearch { margin: 0 0 2px; }
+  .genrePickerList {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 12px;
+    min-height: 30px;
+    padding-left: 19px;
+    overflow-y: auto;
+  }
+  .genrePickerOption { min-height: 30px; padding: 0 2px; border: 0; border-radius: var(--ep-radius-sm); }
+  .genrePickerOption.included { color: var(--ep-accent); }
+  .genrePickerOption.excluded { color: var(--ep-danger); }
+  .genrePickerFooter { display: flex; align-items: center; gap: 10px; }
+  .genrePickerFooter .ep-link { margin-left: auto; }
+  .moreFilterPopover { width: 280px; }
+  .moreFilterPopover .browseToggleRow { min-height: 34px; color: var(--ep-ink-1); font-size: 13px; font-weight: 400; }
+  .moreFilterPopover .browseSwitch { flex: none; }
+  .discoverResetButton { justify-self: end; min-height: 30px; padding: 0 8px; }
+  .splitContent { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+  .discoverPanel { gap: 0; padding: 0 0 var(--sp-4); }
+  .discoverCountLine {
+    position: relative;
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 18px;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .discoverCountSpinner { color: var(--ep-ink-3); }
+  .discoverSrOnly {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .discoverPanel .tagGrid {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 28px 22px;
+    margin-top: 16px;
+    padding: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    align-content: start;
+  }
+  .discoverPanel .tagGrid::-webkit-scrollbar { display: none; }
+  .discoverPanel .n-library-card {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    transition: transform var(--t-fast), box-shadow var(--t-fast);
+  }
+  .discoverPanel .n-library-card:hover .n-library-card__cover {
+    box-shadow: var(--ep-shadow-cover);
+  }
+  .discoverPanel .n-library-card__cover {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--ep-radius-cover);
+    box-shadow: var(--ep-shadow-cover);
+  }
+  .discoverPanel .n-library-card__cover::after {
+    --discover-cover-specular-shadow: inset 0 0 0 1px var(--ep-line);
+    position: absolute;
+    z-index: var(--component-browse-browseinlinepicker-z-index);
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--discover-cover-specular-shadow);
+    content: "";
+    pointer-events: none;
+  }
+  .discoverPanel .n-library-card__info { display: grid; gap: 2px; margin-top: 9px; }
+  .discoverPanel .n-library-card__title {
+    min-height: 0;
+    overflow: hidden;
+    color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .discoverPanel .n-library-card__meta { min-width: 0; }
+  .discoverCaption {
+    display: block;
+    overflow: hidden;
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .discoverCaption.is-library { color: var(--ep-accent); }
+  .discoverScoreBand {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--component-browse-browseinlinepicker-z-index);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 6px 8px;
+    background: var(--ep-win-frost);
+    color: var(--ep-ink-1);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .discoverTrackerMark {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--ep-radius-control-thumb);
+    background: var(--ep-accent);
+    color: var(--ep-on-accent);
+    font-size: 9px;
+    font-weight: 700;
+  }
+  @media (max-width: 1000px) {
+    .fs > b,
+    .fs > .material-symbols-outlined { display: none; }
+  }
+  @media (max-width: 860px) {
+    .dbar { flex-wrap: wrap; }
+    .dbar .browseSegment { margin-right: auto; }
+    .discoverFilterGroup { flex-wrap: wrap; }
+    .genrePickerPopover { position: fixed; top: auto; right: 16px; bottom: 16px; left: 16px; width: auto; max-height: min(68vh, 420px); }
+  }
+
 </style>
 
 <script module lang="ts">

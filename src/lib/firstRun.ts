@@ -11,6 +11,7 @@ export interface FirstRunState {
   status: "pending" | "complete";
   step: FirstRunStep;
   path: FirstRunPath | null;
+  welcomePending?: boolean;
   backupRestored?: true;
   backupNeedsSources?: boolean;
   backupSourceTypes?: Array<"manga" | "novels">;
@@ -128,6 +129,7 @@ export function normalizeFirstRunState(savedStore: unknown): FirstRunState {
     status: "pending",
     step,
     path,
+    ...(step === "theme" && typeof candidate.welcomePending === "boolean" ? { welcomePending: candidate.welcomePending } : {}),
     ...(candidate.backupRestored === true ? { backupRestored: true as const } : {}),
     ...(typeof candidate.backupNeedsSources === "boolean" ? { backupNeedsSources: candidate.backupNeedsSources } : {}),
     ...(Array.isArray(candidate.backupSourceTypes) && candidate.backupSourceTypes.length > 0
@@ -141,14 +143,14 @@ export function normalizeFirstRunState(savedStore: unknown): FirstRunState {
 
 export function updateFirstRunState(
   current: FirstRunState,
-  patch: Partial<Pick<FirstRunState, "step" | "path" | "backupRestored" | "backupNeedsSources" | "backupSourceTypes" | "sourceContentType">>,
+  patch: Partial<Pick<FirstRunState, "step" | "path" | "welcomePending" | "backupRestored" | "backupNeedsSources" | "backupSourceTypes" | "sourceContentType">>,
 ): FirstRunState {
   if (current.status === "complete") return current;
   return { ...current, ...patch };
 }
 
 export function completeFirstRunState(current: FirstRunState): FirstRunState {
-  const { cancellable: _cancellable, ...rest } = current;
+  const { cancellable: _cancellable, welcomePending: _welcomePending, ...rest } = current;
   return {
     ...rest,
     version: FIRST_RUN_VERSION,

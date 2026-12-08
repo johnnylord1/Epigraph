@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { ArrowRight } from "phosphor-svelte";
 
   interface Props {
@@ -8,6 +9,7 @@
     actionLabel: string;
     onAction: () => void;
     className?: string;
+    afterAction?: Snippet;
   }
 
   let {
@@ -17,6 +19,7 @@
     actionLabel,
     onAction,
     className = "",
+    afterAction,
   }: Props = $props();
 </script>
 
@@ -27,10 +30,20 @@
   {:else if detail}
     <div class="ep-rib__at">{detail}</div>
   {/if}
-  <button type="button" class="ep-rib__go" onclick={onAction}>
-    <span>{actionLabel}</span>
-    <ArrowRight size={17} weight="regular" aria-hidden="true" />
-  </button>
+  {#if afterAction}
+    <div class="ep-rib__foot">
+      <button type="button" class="ep-rib__go" onclick={onAction}>
+        <span>{actionLabel}</span>
+        <ArrowRight size={15} weight="regular" aria-hidden="true" />
+      </button>
+      {@render afterAction()}
+    </div>
+  {:else}
+    <button type="button" class="ep-rib__go" onclick={onAction}>
+      <span>{actionLabel}</span>
+      <ArrowRight size={17} weight="regular" aria-hidden="true" />
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -53,9 +66,9 @@
 
   .ep-rib__eyebrow {
     font-family: var(--ep-font-ui);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 500;
-    line-height: 16px;
+    line-height: 15px;
     color: var(--ep-ink-3);
   }
 
@@ -64,17 +77,17 @@
     font-family: var(--ep-font-display);
     font-style: italic;
     font-weight: 400;
-    font-size: 17px;
-    line-height: 25px;
+    font-size: 16px;
+    line-height: 23px;
     color: var(--ep-ink-1);
     text-wrap: pretty;
   }
 
   .ep-rib__at {
-    margin-top: 6px;
+    margin-top: 5px;
     font-family: var(--ep-font-ui);
     font-weight: 600;
-    font-size: var(--ep-rib-detail-size, 17px);
+    font-size: var(--ep-rib-detail-size, 14.5px);
     line-height: 1.3;
     color: var(--ep-ink-1);
     white-space: nowrap;
@@ -82,18 +95,29 @@
     text-overflow: ellipsis;
   }
 
+  .ep-rib__foot {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-top: var(--ep-rib-go-gap, 10px);
+  }
+
+  .ep-rib__foot .ep-rib__go {
+    margin-top: 0;
+  }
+
   .ep-rib__go {
     position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-top: var(--ep-rib-go-gap, 12px);
+    margin-top: var(--ep-rib-go-gap, 10px);
     padding: 0 0 7px;
     white-space: nowrap;
     font-family: var(--ep-font-display);
     font-weight: 500;
-    font-size: var(--ep-rib-go-size, 19.5px);
-    line-height: 1.24;
+    font-size: var(--ep-rib-go-size, 16.5px);
+    line-height: 21px;
     letter-spacing: -0.005em;
     color: var(--ep-accent);
     background: transparent;
@@ -128,7 +152,7 @@
     width: 44px;
     height: 2px;
     border-radius: 2px;
-    background: linear-gradient(90deg, var(--ep-accent), transparent);
+    background: linear-gradient(90deg, var(--ep-accent), color-mix(in oklch, var(--ep-accent) 70%, transparent) 40%, transparent);
     transition: width 180ms var(--ep-ease-out);
   }
 

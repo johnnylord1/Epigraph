@@ -43,25 +43,28 @@ describe("Downloads theme token contract", () => {
     expect(violations).toEqual([]);
   });
 
-  it("consumes every component Downloads token defined for the milestone", () => {
-    const definitions = new Set<string>();
-    for (const file of TOKEN_SOURCE_FILES) {
-      const contents = read(file);
-      for (const match of contents.matchAll(/--component-downloads-[A-Za-z0-9_-]+\s*:/g)) {
-        definitions.add(match[0].slice(0, -1).trim());
-      }
-    }
-
-    const componentContents = ACTIVE_DOWNLOADS_FILES.map(read).join("\n");
-    const tokenGraphContents = TOKEN_SOURCE_FILES.map(read)
-      .join("\n")
-      .replace(/--component-downloads-[A-Za-z0-9_-]+\s*:[^;]+;/g, "");
-    const consumedContents = `${componentContents}\n${tokenGraphContents}`;
-    const unused = [...definitions].filter((token) => {
-      const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return !new RegExp(`var\\(${escaped}(?:[,)]|\\s)`).test(consumedContents);
-    });
-
-    expect(unused).toEqual([]);
+  it("uses only the shared semantic redesign tokens for the Downloads surface", () => {
+    const source = ACTIVE_DOWNLOADS_FILES.map(read).join("\n");
+    expect(source).toMatch(/var\(--ep-(?:bg|ink|line|hover|pressed|track|accent|ok|warn|danger|font|radius)-[\w-]+/);
+    expect(source).not.toContain("--component-downloads-");
+    expect(source).toMatch(/class="downloads-progress ep-line ep-line--ok"/);
   });
+
+  it("matches the approved compact Downloads title, work groups, rows, and progress motion", () => {
+    const source = read("src/components/pages/Downloads.svelte");
+
+    expect(source).toContain('<h1 class="ep-h1">');
+    expect(source).toContain("font-family: var(--ep-font-ui)");
+    expect(source).toContain("font-size: 24px");
+    expect(source).toContain("line-height: 30px");
+    expect(source).toContain("font-family: var(--ep-font-display)");
+    expect(source).toContain("font-size: 17px");
+    expect(source).toContain("grid-template-columns: 60px minmax(0, 1fr)");
+    expect(source).toContain("height: 90px");
+    expect(source).toContain("height: 32px");
+    expect(source).toContain("@keyframes dl-flow");
+    expect(source).toContain(".downloads-item:focus-within .downloads-item__actions");
+    expect(source).toContain('data-epigraph-reduced-motion="true"');
+  });
+
 });

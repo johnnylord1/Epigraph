@@ -1,18 +1,60 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryCardVM } from "../../lib/library/contracts";
+import ContextMenu from "../shared/ContextMenu.svelte";
 import LibraryCardGrid from "./LibraryCardGrid.svelte";
 import VirtualLibraryCardGrid from "./VirtualLibraryCardGrid.svelte";
+import { groupLibraryTimeline } from "./libraryTimeline";
 import {
   DEFAULT_LIBRARY_MOTION_ENVIRONMENT,
   setLibraryMotionEnvironment,
 } from "../../lib/library/motionGate";
+import { store } from "../../store/state.svelte";
 
 describe("LibraryCardGrid", () => {
   afterEach(() => {
     cleanup();
     setLibraryMotionEnvironment(DEFAULT_LIBRARY_MOTION_ENVIRONMENT);
     vi.unstubAllGlobals();
+  });
+
+  test("uses the auto-fill layout when the automatic default grid is selected", () => {
+    const previous = store.settings.libraryPreferredGridColumns;
+    store.settings.libraryPreferredGridColumns = "auto";
+    try {
+      const { container } = render(LibraryCardGrid, {
+        props: { items: [], viewMode: "grid", effectiveColumns: 6 },
+      });
+
+      expect(container.querySelector(".grid")?.classList.contains("grid-auto")).toBe(true);
+    } finally {
+      store.settings.libraryPreferredGridColumns = previous;
+    }
+  });
+
+  test("groups recent items into newest-first day bands for the virtual wall", () => {
+    const now = new Date(2026, 11, 6, 12).getTime();
+    const result = groupLibraryTimeline([
+      { id: "earlier", at: new Date(2026, 10, 20, 9).getTime() },
+      { id: "yesterday", at: new Date(2026, 11, 5, 20).getTime() },
+      { id: "today-late", at: new Date(2026, 11, 6, 10).getTime() },
+      { id: "today-early", at: new Date(2026, 11, 6, 8).getTime() },
+      { id: "week", at: new Date(2026, 11, 2, 8).getTime() },
+    ], now);
+
+    expect(result.items.map((item) => item.id)).toEqual([
+      "today-late",
+      "today-early",
+      "yesterday",
+      "week",
+      "earlier",
+    ]);
+    expect(result.groups).toEqual([
+      { label: "Today", startIndex: 0, endIndex: 1 },
+      { label: "Yesterday", startIndex: 2, endIndex: 2 },
+      { label: "This week", startIndex: 3, endIndex: 3 },
+      { label: "Earlier", startIndex: 4, endIndex: 4 },
+    ]);
   });
 
   test("renders shared cards with stable identity and keyboard activation", async () => {
@@ -71,6 +113,92 @@ describe("LibraryCardGrid", () => {
     expect(onOpen).toHaveBeenCalledWith("book:2", expect.any(KeyboardEvent));
   });
 
+  test("renders the title and chapter counts on one row, then author and source without status", () => {
+    const item: LibraryCardVM = {
+      id: "comic:metadata",
+      title: "The Lantern Keeper",
+      subtitle: "Mira Sol",
+      coverSrc: null,
+      coverFit: "cover",
+      badges: [],
+      metaChips: ["Ongoing"],
+      progress: null,
+      selectable: false,
+      selected: false,
+      disabled: false,
+      sourceMetricBanner: {
+        flagLabel: "en",
+        downloadedCount: 2,
+        newCount: 5,
+        sourceName: "MangaDex",
+      },
+    };
+
+    const { container } = render(LibraryCardGrid, { props: { items: [item], viewMode: "grid" } });
+    const titleRow = container.querySelector(".card-title-row");
+    const counts = container.querySelector(".card-counts");
+    const metadata = container.querySelector(".n-library-card__meta");
+
+    expect(titleRow?.querySelector(".title")?.textContent).toBe("The Lantern Keeper");
+    expect(titleRow?.contains(counts)).toBe(true);
+    expect(Array.from(counts?.children ?? []).map((child) => child.textContent)).toEqual(["5", "2"]);
+    expect(counts?.getAttribute("title")).toBe("5 unread · 2 downloaded");
+    expect(metadata?.textContent?.replace(/\s+/g, " ").trim()).toBe("Mira Sol · MangaDex");
+    expect(metadata?.textContent).not.toContain("Ongoing");
+  });
+
+  test("portals a context menu to the document body and removes it on teardown", async () => {
+    const onClose = vi.fn();
+    const onOpen = vi.fn();
+    const view = render(ContextMenu, {
+      props: {
+        x: 24,
+        y: 24,
+        items: [{ label: "Open", onClick: onOpen }],
+        onClose,
+      },
+    });
+
+    const menu = document.body.querySelector(".menu");
+    expect(menu).toBeTruthy();
+    expect(view.container.contains(menu)).toBe(false);
+    await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    expect(document.body.querySelector(".menu")).toBeNull();
+  });
+
+  test("exposes a separate bare resume action without changing card activation", async () => {
+    const onOpen = vi.fn();
+    const onResume = vi.fn();
+    render(LibraryCardGrid, {
+      props: {
+        items: [{
+          id: "comic:resume",
+          title: "Resume Card",
+          subtitle: "Source Name",
+          coverSrc: null,
+          coverFit: "cover",
+          badges: [],
+          metaChips: [],
+          progress: null,
+          selectable: true,
+          selected: false,
+          disabled: false,
+        }],
+        onOpen,
+        onResume,
+      },
+    });
+
+    const resume = screen.getByRole("button", { name: "▶ Resume" });
+    await fireEvent.click(resume);
+    expect(onResume).toHaveBeenCalledWith("comic:resume");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   test("applies explicit items-per-row density to the grid style", () => {
     const items: LibraryCardVM[] = [{
       id: "comic:1",
@@ -126,7 +254,7 @@ describe("LibraryCardGrid", () => {
     expect(fill?.getAttribute("style")?.replace(/\s/g, "")).toContain("--cover-progress-width:30%");
   });
 
-  test("keeps compact mode to cover, title, and numeric chapter badges", () => {
+  test("keeps compact mode chapter counts as plain text without a source flag", () => {
     const items: LibraryCardVM[] = [{
       id: "comic:compact",
       title: "Compact Card",
@@ -159,9 +287,9 @@ describe("LibraryCardGrid", () => {
     expect(screen.queryByText("Source Name")).toBeNull();
     expect(container.querySelector(".cover-progress-track")).toBeNull();
     expect(container.querySelector(".source-metric-flag")).toBeNull();
-    expect(container.querySelector(".source-metric-pill")?.textContent).toContain("2");
-    expect(container.querySelector(".source-metric-pill")?.textContent).toContain("8");
-    expect(container.querySelector(".source-metric-unread")?.classList.contains("has-flag")).toBe(false);
+    expect(container.querySelector(".card-counts")?.textContent).toContain("2");
+    expect(container.querySelector(".card-counts")?.textContent).toContain("8");
+    expect(container.querySelector(".card-counts__unread")?.classList.contains("has-flag")).toBe(false);
   });
 
   test("updates the virtual window from the external scroll container after remount-like scroll changes", async () => {
@@ -268,6 +396,47 @@ describe("LibraryCardGrid", () => {
       });
       await waitFor(() => expect(onVisibleRangeChange).toHaveBeenCalled());
       expect(screen.getByRole("button", { name: "Quiet Card" })).toBe(retainedCard);
+    } finally {
+      scroller.remove();
+    }
+  });
+
+  test("keeps a visible card after switching Comics to Books and back", async () => {
+    const scroller = document.createElement("div");
+    Object.defineProperty(scroller, "clientHeight", { value: 600, configurable: true });
+    Object.defineProperty(scroller, "scrollTop", { value: 0, writable: true, configurable: true });
+    document.body.appendChild(scroller);
+    const comic: LibraryCardVM = {
+      id: "comic:switch",
+      title: "Comics stay visible",
+      subtitle: undefined,
+      coverSrc: null,
+      coverFit: "cover",
+      badges: [],
+      metaChips: [],
+      progress: null,
+      selectable: false,
+      selected: false,
+      disabled: false,
+    };
+    const book: LibraryCardVM = {
+      ...comic,
+      id: "book:switch",
+      title: "Books stay visible",
+    };
+
+    try {
+      const view = render(VirtualLibraryCardGrid, {
+        props: { items: [comic], scrollElement: scroller, active: true, virtualizeAfter: 20 },
+      });
+      expect(await screen.findByRole("button", { name: "Comics stay visible" })).toBeTruthy();
+
+      await view.rerender({ items: [book], scrollElement: scroller, active: true, virtualizeAfter: 20 });
+      expect(await screen.findByRole("button", { name: "Books stay visible" })).toBeTruthy();
+
+      await view.rerender({ items: [comic], scrollElement: scroller, active: true, virtualizeAfter: 20 });
+      expect(await screen.findByRole("button", { name: "Comics stay visible" })).toBeTruthy();
+      expect(document.querySelectorAll(".n-library-card")).toHaveLength(1);
     } finally {
       scroller.remove();
     }

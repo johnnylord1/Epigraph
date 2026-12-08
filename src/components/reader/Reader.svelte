@@ -34,6 +34,8 @@
   import type { Manga } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
+  import Switch from "../ui/Switch.svelte";
+  import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
 
   /** Page URLs the main window already fetched for the chapter it handed to this detached window. */
   let { initialPages = null }: { initialPages?: { chapterId: number; urls: string[] } | null } = $props();
@@ -262,6 +264,8 @@
   let zoomOpen         = $state(false);
   let toolsOpen        = $state(false);
   let activeSubPanel   = $state<"main" | "reading" | "display" | "behavior" | "downloads">("main");
+  let inspectorTab = $state("reader");
+  let chapterEndScreen = $state(false);
   let uiVisible        = $state(true);
   let pageReady        = $state(false);
   let pageGroups: number[][] = $state([]);
@@ -274,6 +278,8 @@
   let appending        = false;
   let abortCtrl:       AbortController | null = null;
   let hasNavigated     = false;
+  let previousInspectorTab = "reader";
+  let previousEndScreenChapterId: number | null = null;
   let resumePage        = $state(0);
   let resumeDismissed   = $state(false);
   let resumeTimer:      ReturnType<typeof setTimeout> | null = null;
@@ -355,6 +361,18 @@
   );
   const currentBookmark = $derived(displayChapter ? store.bookmarks.find(b => b.chapterId === displayChapter!.id) : undefined);
   const isBookmarked = $derived(!!currentBookmark && currentBookmark.pageNumber === store.pageNumber);
+  const chapterSheetItems = $derived.by<ReaderChapterItem[]>(() => store.activeChapterList.map((chapter) => {
+    const total = chapter.pageCount ?? 0;
+    const readPages = chapter.id === displayChapter?.id ? store.pageNumber : (chapter.lastPageRead ?? 0);
+    return {
+      id: chapter.id,
+      title: chapter.name,
+      percent: total > 0 ? (chapter.isRead ? 100 : Math.min(100, (readPages / total) * 100)) : undefined,
+      current: chapter.id === displayChapter?.id,
+      read: chapter.isRead,
+      detail: chapter.isDownloaded ? $_("ui_alreadyDownloaded") : undefined,
+    };
+  }));
 
   const showResumeBanner = $derived(
     resumeVisible && resumePage > 1 &&
@@ -371,6 +389,45 @@
       remaining: store.activeChapterList.slice(idx + 1),
     };
   });
+
+  $effect(() => {
+    const tab = inspectorTab;
+    if (tab !== previousInspectorTab) {
+      previousInspectorTab = tab;
+      activeSubPanel = "main";
+    }
+  });
+
+  $effect(() => {
+    const chapterId = store.activeChapter?.id ?? null;
+    if (chapterId !== previousEndScreenChapterId) {
+      previousEndScreenChapterId = chapterId;
+      chapterEndScreen = false;
+    }
+    if (style === "longstrip") chapterEndScreen = false;
+  });
+
+  function selectComicChapter(id: string | number) {
+    const chapter = store.activeChapterList.find((entry) => entry.id === Number(id));
+    if (!chapter) return;
+    chapterEndScreen = false;
+    openReader(chapter, store.activeChapterList);
+  }
+
+  function advancePastChapterEnd() {
+    chapterEndScreen = false;
+    if (adjacent.next) {
+      store.pageNumber = 1;
+      openReader(adjacent.next, store.activeChapterList);
+    } else {
+      exitReader();
+    }
+  }
+
+  function showChapterEnd() {
+    maybeMarkCurrentRead();
+    chapterEndScreen = true;
+  }
 
   const visibleChunkLastPage = $derived.by(() => {
     if (style !== "longstrip") return lastPage;
@@ -1161,8 +1218,7 @@
     const gi = pageGroups.findIndex(g => g.includes(store.pageNumber));
     if (forward) {
       if (gi < pageGroups.length - 1) store.pageNumber = pageGroups[gi + 1][0];
-      else if (adjacent.next) { store.pageNumber = 1; openReader(adjacent.next, store.activeChapterList); }
-        else exitReader();
+      else showChapterEnd();
     } else {
       if (gi > 0) store.pageNumber = pageGroups[gi - 1][0];
       else if (adjacent.prev) openReader(adjacent.prev, store.activeChapterList);
@@ -1181,6 +1237,10 @@
   function goForward() {
     if (loading) return;
     hasNavigated = true;
+    if (chapterEndScreen) {
+      advancePastChapterEnd();
+      return;
+    }
     if (style === "longstrip") {
       if (adjacent.next) { maybeMarkCurrentRead(); openReader(adjacent.next, store.activeChapterList); }
       return;
@@ -1190,16 +1250,16 @@
     if (store.pageNumber < lastPage) {
       if (style === "fade") { animateFade(() => { store.pageNumber++; }); }
       else { store.pageNumber++; }
-    } else if (adjacent.next) {
-      maybeMarkCurrentRead();
-      store.pageNumber = 1;
-      openReader(adjacent.next, store.activeChapterList);
-    } else { exitReader(); }
+    } else showChapterEnd();
   }
 
   function goBack() {
     if (loading) return;
     hasNavigated = true;
+    if (chapterEndScreen) {
+      chapterEndScreen = false;
+      return;
+    }
     if (style === "longstrip") {
       if (adjacent.prev) openReader(adjacent.prev, store.activeChapterList);
       return;
@@ -1215,9 +1275,21 @@
   const goNext = $derived(rtl ? goBack    : goForward);
   const goPrev = $derived(rtl ? goForward : goBack);
 
+  function goToPreviousChapter() {
+    if (loading || !adjacent.prev) return;
+    openReader(adjacent.prev, store.activeChapterList);
+  }
+
+  function goToNextChapter() {
+    if (loading || !adjacent.next) return;
+    maybeMarkCurrentRead();
+    openReader(adjacent.next, store.activeChapterList);
+  }
+
   function jumpToPage(page: number) {
     if (loading) return;
     hasNavigated = true;
+    chapterEndScreen = false;
     if (style === "longstrip") {
       const chId = visibleChapterId ?? store.activeChapter?.id;
       const target = containerEl?.querySelector<HTMLImageElement>(`img[data-local-page="${page}"][data-chapter="${chId}"]`);
@@ -1439,11 +1511,30 @@
     closeReaderWebView().catch(() => {});
     resetReaderSessionCaches();
   });
+  const readerBackground = $derived(store.settings.readerBackground ?? "black");
+  const readerColorFilter = $derived(store.settings.readerColorFilter ?? "off");
+
+  function resetReaderViewSettings() {
+    setZoom(1);
+    updateSettings({
+      readerBrightness: 1,
+      readerBackground: "black",
+      readerColorFilter: "off",
+      optimizeContrast: false,
+    });
+  }
 </script>
 
 <ReaderHud
   bind:toolsOpen={toolsOpen}
+  bind:inspectorTab
+  inspectorTabs={[{ id: "reader", label: $_("ui_reader") }, { id: "view", label: "View" }]}
+  inspectorActionLabel={inspectorTab === "view" ? "Reset" : "All titles"}
+  oninspectoraction={inspectorTab === "view" ? resetReaderViewSettings : undefined}
   readerKind="manga"
+  scrollable={style === "longstrip"}
+  scrollContainer={containerEl}
+  actionHandlers={{ download: () => { dlOpen = true; } }}
   zoom={{ value: zoom, min: ZOOM_MIN, max: ZOOM_MAX, step: ZOOM_STEP, label: `${zoomPct}%`, set: setZoom }}
   title={store.activeManga?.title}
   chapterTitle={displayChapter?.name}
@@ -1453,8 +1544,15 @@
   sliderPct={sliderPct}
   bookmarkPct={isBookmarked && currentBookmark ? (sliderMax > 1 ? ((currentBookmark.pageNumber - 1) / (sliderMax - 1)) * 100 : 0) : null}
   isBookmarked={isBookmarked}
-  prevDisabled={loading || (style === "longstrip" ? !adjacent.prev : (store.pageNumber === 1 && !adjacent.prev))}
-  nextDisabled={loading || (style === "longstrip" ? !adjacent.next : (store.pageNumber === lastPage && !adjacent.next))}
+  prevDisabled={loading || (chapterEndScreen ? false : style === "longstrip" ? !adjacent.prev : (store.pageNumber === 1 && !adjacent.prev))}
+  nextDisabled={loading || (style === "longstrip" ? !adjacent.next : (!store.pageUrls.length || (chapterEndScreen && !adjacent.next)))}
+  prevChapterLabel={adjacent.prev?.name}
+  nextChapterLabel={adjacent.next?.name}
+  prevChapterDisabled={loading || !adjacent.prev}
+  nextChapterDisabled={loading || !adjacent.next}
+  chapterItems={chapterSheetItems}
+  chapterFooterLabel={`${store.activeChapterList.filter((chapter) => chapter.isRead).length} / ${store.activeChapterList.length} ${$_("ui_chapters")}`}
+  onchapterselect={selectComicChapter}
   uiVisible={uiVisible}
   rtl={rtl}
   onMouseMove={(e) => { if (e.clientY < 60 || window.innerHeight - e.clientY < 60) showUi(); }}
@@ -1462,30 +1560,131 @@
   ondetach={inDetachedWindow ? undefined : detachReader}
   onprev={goPrev}
   onnext={goNext}
+  onprevchapter={goToPreviousChapter}
+  onnextchapter={goToNextChapter}
   onjump={jumpToPage}
   onbookmark={toggleBookmark}
   onHudMouseEnter={keepHudVisible}
   onHudMouseLeave={releaseHudVisibility}
 >
   {#snippet settingsPopover()}
+    {#if inspectorTab === "view"}
+      <dl>
+        <div class="rp-layer">
+          <div class="rp-row">
+            <span class="rp-k">Background</span>
+            <div class="rp-bg" role="radiogroup" aria-label="Background">
+              {#each [
+                { id: "black", label: "Black" },
+                { id: "gray", label: "Gray" },
+                { id: "white", label: "White" },
+                { id: "auto", label: "Auto" },
+              ] as bg (bg.id)}
+                <button
+                  type="button"
+                  class={`rp-bg-dot rp-bg-dot--${bg.id}`}
+                  class:on={readerBackground === bg.id}
+                  aria-label={bg.label}
+                  aria-pressed={readerBackground === bg.id}
+                  title={bg.label}
+                  onclick={() => updateSettings({ readerBackground: bg.id as "black" | "gray" | "white" | "auto" })}
+                ></button>
+              {/each}
+            </div>
+          </div>
+          <div class="rp-row">
+            <span class="rp-k">Filter</span>
+            <div class="rp-seg" role="radiogroup" aria-label="Filter">
+              {#each [
+                { id: "off", label: "Off" },
+                { id: "gray", label: "Gray" },
+                { id: "invert", label: "Invert" },
+                { id: "sepia", label: "Sepia" },
+              ] as flt (flt.id)}
+                <button
+                  type="button"
+                  class:on={readerColorFilter === flt.id}
+                  aria-pressed={readerColorFilter === flt.id}
+                  onclick={() => updateSettings({ readerColorFilter: flt.id as "off" | "gray" | "invert" | "sepia" })}
+                >{flt.label}</button>
+              {/each}
+            </div>
+          </div>
+          <div class="rp-row">
+            <span class="rp-k">Optimize contrast</span>
+            <Switch checked={Boolean(store.settings.optimizeContrast)} label={$_("ui_toggleContrastOptimization")} onchange={(v) => updateSettings({ optimizeContrast: v })} />
+          </div>
+        </div>
+        <p class="rp-note">Ctrl + wheel zooms · Shift + wheel dims</p>
+        <button type="button" class="rp-all" onclick={() => { inspectorTab = "reader"; activeSubPanel = "behavior"; }}>
+          All reader settings ›
+        </button>
+      </dl>
+    {:else}
     <dl>
       {#if activeSubPanel === "main"}
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "reading"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "reading"; }}>
-          <dt>{$_("ui_reading")}</dt>
-          <dd>{style === "longstrip" ? $_("ui_strip") : style === "double" ? $_("ui_double") : style === "fade" ? $_("ui_fade") : $_("ui_single")} · {rtl ? $_("settings_reader_rtlShort") : $_("settings_reader_ltrShort")} <span class="popover-chevron">&gt;</span></dd>
+        <div class="rp-modes" role="radiogroup" aria-label={$_("ui_style")}>
+          <button type="button" class="rp-mode" class:on={style === "single"} onclick={() => updateSettings({ pageStyle: "single" })}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="6" y="3.5" width="12" height="17" rx="1.8" /></svg>
+            <span>{$_("ui_single")}</span>
+          </button>
+          <button type="button" class="rp-mode" class:on={style === "double"} onclick={() => updateSettings({ pageStyle: "double" })}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4.5" width="8" height="15" rx="1.5" /><rect x="13" y="4.5" width="8" height="15" rx="1.5" /></svg>
+            <span>{$_("ui_double")}</span>
+          </button>
+          <button type="button" class="rp-mode" class:on={style === "longstrip"} onclick={() => updateSettings({ pageStyle: "longstrip" })}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="8" rx="1.4" /><rect x="6.5" y="13.5" width="11" height="8" rx="1.4" /></svg>
+            <span>{$_("ui_strip")}</span>
+          </button>
+          <button type="button" class="rp-mode" class:on={style === "fade"} onclick={() => updateSettings({ pageStyle: "fade" })}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="4" width="10" height="16" rx="1.5" opacity="0.45" /><rect x="9" y="4" width="10" height="16" rx="1.5" /></svg>
+            <span>{$_("ui_fade")}</span>
+          </button>
         </div>
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "display"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "display"; }}>
-          <dt>{$_("library_display_title")}</dt>
-          <dd>{fitLabel} · {zoomPct}% <span class="popover-chevron">&gt;</span></dd>
+
+        <div class="rp-layer">
+          {#if style !== "longstrip"}
+            <div class="rp-row">
+              <span class="rp-k">{$_("ui_direction")}</span>
+              <div class="rp-seg">
+                <button type="button" class:on={!rtl} onclick={() => updateSettings({ readingDirection: "ltr" })}>Left to right</button>
+                <button type="button" class:on={rtl} onclick={() => updateSettings({ readingDirection: "rtl" })}>Right to left</button>
+              </div>
+            </div>
+          {/if}
+          <div class="rp-row">
+            <span class="rp-k">Fit</span>
+            <div class="rp-seg">
+              <button type="button" class:on={fit === "width"} onclick={() => updateSettings({ fitMode: "width" })}>Width</button>
+              <button type="button" class:on={fit === "height"} onclick={() => updateSettings({ fitMode: "height" })}>Height</button>
+              <button type="button" class:on={fit === "screen"} onclick={() => updateSettings({ fitMode: "screen" })}>Screen</button>
+              <button type="button" class:on={fit === "original"} onclick={() => updateSettings({ fitMode: "original" })}>1:1</button>
+            </div>
+          </div>
         </div>
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "behavior"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "behavior"; }}>
-          <dt>{$_("ui_behavior")}</dt>
-          <dd>{store.settings.preloadPages ?? 2} {$_("ui_preload")} <span class="popover-chevron">&gt;</span></dd>
+
+        <div class="rp-layer">
+          {#if style === "double"}
+            <div class="rp-row">
+              <span class="rp-k">{$_("ui_spreadOffset")}</span>
+              <Switch checked={Boolean(store.settings.offsetDoubleSpreads)} label={$_("ui_toggleOffsetSpreads")} onchange={(v) => updateSettings({ offsetDoubleSpreads: v })} />
+            </div>
+          {/if}
+          {#if style === "longstrip"}
+            <div class="rp-row">
+              <span class="rp-k">{$_("ui_pageGap")}</span>
+              <Switch checked={Boolean(store.settings.pageGap)} label={$_("ui_togglePageGap")} onchange={(v) => updateSettings({ pageGap: v })} />
+            </div>
+          {/if}
+          <div class="rp-row">
+            <span class="rp-k">Optimize contrast</span>
+            <Switch checked={Boolean(store.settings.optimizeContrast)} label={$_("ui_toggleContrastOptimization")} onchange={(v) => updateSettings({ optimizeContrast: v })} />
+          </div>
         </div>
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "downloads"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "downloads"; }}>
-          <dt>{$_("downloads_eyebrow")}</dt>
-          <dd>{$_("ui_manager")} <span class="popover-chevron">&gt;</span></dd>
-        </div>
+
+        <button type="button" class="rp-all" onclick={() => activeSubPanel = "behavior"}>
+          All reader settings ›
+        </button>
       {:else if activeSubPanel === "reading"}
         <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "main"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
           <dt>{$_("ui_back_f13dfaca")}</dt>
@@ -1657,6 +1856,7 @@
       </div>
       {/if}
     </dl>
+    {/if}
   {/snippet}
 
   {#if showResumeBanner}
@@ -1675,6 +1875,8 @@
     bind:this={containerEl}
     class="viewer"
     class:strip={style === "longstrip"}
+    data-reader-bg={readerBackground}
+    data-reader-filter={readerColorFilter}
     style={effectiveWidth != null ? `--effective-width:${effectiveWidth}px` : ""}
     role="presentation"
     tabindex="-1"
@@ -1719,8 +1921,37 @@
       </div>
     {/if}
 
-    {#if style === "longstrip"}
-      {#each stripToRender as chunk}
+    {#if chapterEndScreen}
+      <section class="chapter-end-screen" aria-label="Chapter complete">
+        <div class="chapter-end-content">
+          <BookOpen size={24} weight="light" aria-hidden="true" />
+          <p class="chapter-end-kicker">{$_("reader_chapterFallback")}</p>
+          <h2>Chapter complete</h2>
+          <p class="chapter-end-copy">
+            {#if adjacent.next}
+              Next up: {adjacent.next.name}
+            {:else}
+              You have reached the end of the available chapters.
+            {/if}
+          </p>
+          {#if adjacent.next}
+            <button class="reader-end-action" onclick={advancePastChapterEnd}>
+              <span>Next chapter</span>
+              <CaretRight size={16} weight="regular" />
+            </button>
+          {:else}
+            <button class="reader-end-action" onclick={advancePastChapterEnd}>{$_("ui_back")}</button>
+          {/if}
+          <button class="reader-end-secondary" onclick={() => chapterEndScreen = false}>{$_("ui_previous")}</button>
+        </div>
+      </section>
+    {:else if style === "longstrip"}
+      {#each stripToRender as chunk, chunkIndex}
+        {#if chunkIndex > 0}
+          <div class="strip-chapter-seam" aria-label={chunk.chapterName}>
+            <span>{chunk.chapterName}</span>
+          </div>
+        {/if}
         {#each chunk.urls as url, i}
           <img
             use:resolvedImage={url}
@@ -1834,15 +2065,22 @@
   }
 
   /* `safe` keeps a page taller than the viewer scrollable from its top instead of centering it past the top edge. */
-  .viewer { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; justify-content: safe center; -webkit-overflow-scrolling: touch; position: relative; }
-  .viewer.strip { justify-content: flex-start; padding: var(--sp-4) 0; }
+  .viewer { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; justify-content: safe center; -webkit-overflow-scrolling: touch; position: relative; background: var(--ep-reader-bg-black); }
+  .viewer[data-reader-bg="gray"] { background: var(--ep-reader-bg-gray); }
+  .viewer[data-reader-bg="white"] { background: var(--ep-reader-bg-white); }
+  .viewer[data-reader-bg="auto"] { background: var(--ep-bg-base); }
+  .viewer[data-reader-filter="gray"] .img { filter: grayscale(1); }
+  .viewer[data-reader-filter="invert"] .img { filter: invert(1); }
+  .viewer[data-reader-filter="sepia"] .img { filter: sepia(0.65); }
+  .viewer.strip { justify-content: flex-start; padding: 0; }
   .viewer:focus { outline: none; }
 
   .img { display: block; user-select: none; image-rendering: auto; }
   .img.optimize-contrast { image-rendering: -webkit-optimize-contrast; }
   .fit-width    { max-width: var(--effective-width, 100%); width: 100%; height: auto; }
-  .fit-height   { max-height: calc(100vh - 80px); width: auto; max-width: var(--effective-width, 100%); height: auto; }
-  .fit-screen   { max-width: var(--effective-width, 100%); max-height: calc(100vh - 80px); object-fit: contain; height: auto; }
+  .viewer.strip .fit-width { max-width: min(var(--effective-width, 720px), 720px); }
+  .fit-height   { max-height: 100vh; width: auto; max-width: var(--effective-width, 100%); height: auto; }
+  .fit-screen   { max-width: var(--effective-width, 100%); max-height: 100vh; object-fit: contain; height: auto; }
   .fit-original { max-width: 100%; width: auto; height: auto; }
   /* A strip page is one slice of a continuous image: capping each slice to the viewport height
      shrank the tall ones to a narrower width than their neighbours. Cap the width only. */
@@ -1967,6 +2205,102 @@
     justify-content: center;
   }
 
+  .chapter-end-screen {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    min-height: 100%;
+    padding: var(--sp-6) var(--sp-5);
+    background: var(--component-reader-bg-layer);
+    color: var(--component-reader-fg);
+    text-align: center;
+  }
+
+  .chapter-end-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--sp-3);
+    width: min(100%, 26rem);
+  }
+
+  .chapter-end-content :global(svg) {
+    color: var(--component-reader-core-download-title-fg);
+  }
+
+  .chapter-end-kicker {
+    margin: 0;
+    color: var(--component-reader-core-download-sub-fg);
+    font-size: var(--component-reader-core-download-sub-font-size);
+    letter-spacing: var(--component-reader-core-download-sub-letter-spacing);
+    text-transform: uppercase;
+  }
+
+  .chapter-end-content h2 {
+    margin: 0;
+    font-size: clamp(1.25rem, 3vw, 1.75rem);
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  .chapter-end-copy {
+    margin: 0;
+    color: var(--component-reader-core-download-sub-fg);
+  }
+
+  .reader-end-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--component-reader-core-action-gap);
+    min-height: var(--component-reader-core-action-min-height);
+    margin-top: var(--sp-2);
+    padding: var(--component-reader-core-action-padding);
+    border: var(--component-reader-core-action-border);
+    border-radius: var(--component-reader-core-action-radius);
+    background: var(--component-reader-core-action-bg);
+    color: var(--component-reader-core-action-fg);
+    font: var(--component-reader-core-action-font-weight) var(--component-reader-core-action-font-size) var(--component-reader-core-action-font);
+    letter-spacing: var(--component-reader-core-action-letter-spacing);
+    cursor: pointer;
+    transition: var(--component-reader-core-action-transition);
+  }
+
+  .reader-end-action:hover {
+    border: var(--component-reader-core-action-hover-border);
+    background: var(--component-reader-core-action-hover-bg);
+    transform: var(--component-reader-core-action-hover-transform);
+  }
+
+  .reader-end-secondary {
+    min-height: var(--component-reader-core-action-min-height);
+    padding: var(--component-reader-core-action-padding);
+    border: var(--component-reader-core-action-subtle-border);
+    border-radius: var(--component-reader-core-action-radius);
+    background: var(--component-reader-core-action-subtle-bg);
+    color: var(--component-reader-core-action-subtle-fg);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .reader-end-secondary:hover {
+    border: var(--component-reader-core-action-subtle-hover-border);
+    color: var(--component-reader-core-action-subtle-hover-fg);
+  }
+
+  .strip-chapter-seam {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    min-height: var(--sp-8);
+    margin: var(--sp-4) var(--sp-5) var(--sp-3);
+    padding-top: var(--sp-3);
+    border-top: var(--component-reader-core-download-title-border);
+    color: var(--component-reader-core-download-sub-fg);
+    font-size: var(--component-reader-core-download-sub-font-size);
+    letter-spacing: var(--component-reader-core-download-sub-letter-spacing);
+  }
+
   @keyframes scaleIn { from { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-scale-in-from-transform) } to { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-scale-in-to-transform) } }
   @keyframes readerToolsIn { from { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-tools-in-from-transform) } to { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-tools-in-to-transform) } }
 
@@ -1974,5 +2308,174 @@
     .reader-tools-panel {
       display: none;
     }
+  }
+
+  /* Reader frosted sheet inline controls (3 layers separated by 22px whitespace) */
+  .rp-modes {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+
+  .rp-mode {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 62px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: default;
+    transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+  }
+
+  .rp-mode:hover {
+    background: var(--ep-hover);
+    color: var(--ep-ink-2);
+  }
+
+  .rp-mode.on {
+    background: var(--ep-accent-soft);
+    color: var(--ep-ink-1);
+  }
+
+  .rp-mode.on svg {
+    color: var(--ep-accent);
+  }
+
+  .rp-mode svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .rp-layer {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 4px;
+    width: 100%;
+    margin-top: 22px;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+
+  .rp-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 36px;
+  }
+
+  .rp-k {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--ep-ink-2);
+    white-space: nowrap;
+  }
+
+  .rp-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    flex: none;
+  }
+
+  .rp-seg button {
+    position: relative;
+    padding: 2px 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: default;
+    transition: color 140ms var(--ep-ease-out);
+  }
+
+  .rp-seg button:hover {
+    color: var(--ep-ink-2);
+  }
+
+  .rp-seg button.on {
+    color: var(--ep-ink-1);
+  }
+
+  .rp-seg button.on::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 14px;
+    height: 2px;
+    transform: translateX(-50%);
+    border-radius: var(--ep-radius-sm);
+    background: var(--ep-accent);
+  }
+
+  .rp-bg {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .rp-bg-dot {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--component-reader-pill-radius);
+    box-shadow: var(--ep-reader-dot-border);
+    cursor: default;
+  }
+
+  .rp-bg-dot--black { background: var(--ep-reader-bg-black); }
+  .rp-bg-dot--gray { background: var(--ep-reader-bg-gray); }
+  .rp-bg-dot--white { background: var(--ep-reader-bg-white); }
+  .rp-bg-dot--auto { background: var(--ep-reader-bg-auto); }
+
+  .rp-bg-dot.on {
+    box-shadow: var(--ep-reader-dot-ring);
+  }
+
+  .rp-note {
+    margin: 14px 0 0;
+    padding: 0;
+    border: 0;
+    font-size: 11.5px;
+    line-height: 16px;
+    color: var(--ep-ink-3);
+  }
+
+  .rp-all {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 18px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-3);
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: default;
+    transition: color 140ms var(--ep-ease-out);
+  }
+
+  .rp-all:hover {
+    color: var(--ep-ink-1);
   }
 </style>

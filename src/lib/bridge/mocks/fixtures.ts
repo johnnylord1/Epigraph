@@ -116,9 +116,34 @@ export const MOCK_DOWNLOAD_QUEUE: DownloadQueueItem[] = [
     progress: 0.64,
   },
   {
+    chapter: queuedChapter(10102, "Chapter 46: Ash over Harbor", 101, "Ironbound Meridian", 26),
+    state: "QUEUED",
+    progress: 0,
+  },
+  {
     chapter: queuedChapter(10301, "Chapter 53: Northern Crossing", 103, "The Seventh Cartographer of the Northern Wastes", 31),
     state: "ERROR",
     progress: 0.2,
+  },
+  {
+    chapter: queuedChapter(10100, "Chapter 44: Night Ledger", 101, "Ironbound Meridian", 24),
+    state: "FINISHED",
+    progress: 1,
+  },
+  {
+    chapter: queuedChapter(10401, "Chapter 35: Ash & Glass", 104, "Vespera", 22),
+    state: "FINISHED",
+    progress: 1,
+  },
+  {
+    chapter: queuedChapter(10501, "Chapter 17: Salt Harbor", 105, "Salt & Copper", 20),
+    state: "FINISHED",
+    progress: 1,
+  },
+  {
+    chapter: queuedChapter(10601, "Chapter 28: Distant Bells", 106, "A Quiet Geometry of Falling Ash and Distant Bells", 28),
+    state: "FINISHED",
+    progress: 1,
   },
 ];
 

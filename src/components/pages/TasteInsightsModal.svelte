@@ -4,13 +4,14 @@
   import { fade, fly } from "svelte/transition";
   import { onMount } from "svelte";
   import type { TasteProfile, RecommendationItem } from "../../lib/recommendations/types";
-  import { X, Info, BookOpen, Sparkle, Star } from "phosphor-svelte";
-  import { openSearchSources } from "../../store/state.svelte";
+  import { X, Info, BookOpen, Sparkle } from "phosphor-svelte";
+  import { store } from "../../store/state.svelte";
 
-  let { profile, items, contentType, onClose } = $props<{
+  let { profile, items, contentType, activity = null, onClose } = $props<{
     profile: TasteProfile;
     items: RecommendationItem[];
     contentType: "manga" | "novels";
+    activity?: { chaptersRead: number; minutesRead: number | null; streakDays: number | null } | null;
     onClose: () => void;
   }>();
 
@@ -141,25 +142,16 @@
     };
   });
 
-  // Extension Recommendations
-  const recommendedExtensions = $derived(
-    contentType === "novels"
-      ? [
-          { name: "Royal Road", detail: translate("ui_unlocks15RecommendedLnTitles"), pkg: "ext.royalroad" },
-          { name: "Scribble Hub", detail: translate("ui_unlocks8RecommendedLnTitles"), pkg: "ext.scribblehub" },
-          { name: "NovelFull", detail: translate("ui_unlocks5RecommendedLnTitles"), pkg: "ext.novelfull" }
-        ]
-      : [
-          { name: "MangaDex", detail: translate("ui_unlocks24RecommendedMangaTitles"), pkg: "ext.mangadex" },
-          { name: "Asura Scans", detail: translate("ui_unlocks12RecommendedMangaTitles"), pkg: "ext.asura" },
-          { name: "MangaLife", detail: translate("ui_unlocks9RecommendedMangaTitles"), pkg: "ext.mangalife" }
-        ]
-  );
-
-  function goToExtensions() {
-    openSearchSources("extensions");
-    onClose();
-  }
+  const actualActivity = $derived(activity ?? {
+    chaptersRead: store.readingStats.totalChaptersRead,
+    minutesRead: store.readingStats.totalMinutesRead,
+    streakDays: store.readingStats.currentStreakDays,
+  });
+  const activityMetrics = $derived([
+    { label: translate("home_metrics_chaptersRead"), value: String(actualActivity.chaptersRead) },
+    { label: translate("home_metrics_readTime"), value: actualActivity.minutesRead === null ? "—" : `${actualActivity.minutesRead} min` },
+    { label: translate("home_streak"), value: actualActivity.streakDays === null ? "—" : `${actualActivity.streakDays} ${translate(actualActivity.streakDays === 1 ? "home_dayOne" : "home_dayMany")}` },
+  ]);
 </script>
 
 <div
@@ -293,23 +285,17 @@
           </div>
         </section>
 
-        <!-- Extensions Recommendations -->
+        <!-- Reading activity from the active library profile -->
         <section class="insights-card insights-card--span">
           <div class="insights-section-title">
-            <Star size={16} weight="fill" style="color: var(--component-taste-insights-accent)" />
-            <h3>{$_("ui_recommendedExtensions")}</h3>
+            <BookOpen size={16} weight="fill" style="color: var(--component-taste-insights-accent)" />
+            <h3>{$_("ui_readingHistory")}</h3>
           </div>
-          <p class="section-desc">{$_("ui_unlockMoreRecommendationPicksByInstallingTheseContent")}</p>
-          <div class="ext-rec-list">
-            {#each recommendedExtensions as ext}
-              <div class="ext-rec-row">
-                <div class="ext-rec-info">
-                  <span class="ext-rec-name">{ext.name}</span>
-                  <span class="ext-rec-detail">{ext.detail}</span>
-                </div>
-                <button class="ext-rec-btn" onclick={goToExtensions}>
-                  {$_("ui_browseExtensions")}
-                </button>
+          <div class="activityMetrics">
+            {#each activityMetrics as metric (metric.label)}
+              <div class="activityMetric">
+                <span>{metric.label}</span>
+                <strong>{metric.value}</strong>
               </div>
             {/each}
           </div>
@@ -709,4 +695,70 @@
     text-align: center;
     margin: 16px 0;
   }
+  .insights-backdrop {
+    padding: 24px;
+    background: var(--ep-scrim);
+    backdrop-filter: var(--component-taste-insights-backdrop-blur);
+  }
+
+  .insights-surface {
+    max-width: 880px;
+    max-height: min(680px, 92vh);
+    border: 0;
+    border-radius: var(--ep-radius-sheet);
+    background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+    color: var(--ep-ink-1);
+    font-family: var(--ep-font-ui);
+  }
+
+  .insights-header { padding: 20px 24px 16px; border-bottom-color: var(--ep-line); }
+  .insights-header-text h2 { color: var(--ep-ink-1); font-size: 20px; font-weight: 600; }
+  .insights-header-text .subtitle { color: var(--ep-ink-3); }
+  .insights-close-btn { border: 0; border-radius: var(--ep-radius-md); background: transparent; color: var(--ep-ink-2); }
+  .insights-close-btn:hover { border-color: transparent; background: var(--ep-hover); color: var(--ep-ink-1); }
+  .insights-close-btn:focus-visible,
+  .ext-rec-btn:focus-visible { outline: 1.5px solid var(--ep-accent); box-shadow: var(--component-taste-insights-focus-ring); }
+
+  .insights-content { padding: 20px 24px 24px; }
+  .insights-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 28px; }
+  .insights-card { padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: var(--ep-radius-sm); background: transparent; }
+  .insights-card--span { grid-column: span 2; }
+  .insights-section-title h3 { color: var(--ep-ink-1); font-size: 14px; font-weight: 600; }
+  .section-desc { margin-bottom: 12px; color: var(--ep-ink-3); }
+  .affinity-list { gap: 9px; }
+  .affinity-tag { color: var(--ep-ink-2); font-weight: 500; }
+  .affinity-track { height: 3px; border-radius: var(--ep-radius-sm); background: var(--ep-track); }
+  .affinity-fill { border-radius: var(--ep-radius-sm); background: var(--ep-accent); }
+  .affinity-fill.is-negative { background: var(--ep-danger); }
+  .affinity-val { color: var(--ep-accent); }
+  .affinity-val.is-negative { color: var(--ep-danger); }
+  .format-list { gap: 11px; }
+  .format-name { color: var(--ep-ink-1); font-weight: 500; }
+  .format-badge { padding: 0; border: 0; border-radius: var(--ep-radius-sm); background: transparent; color: var(--ep-ink-3); }
+  .format-badge.is-active { border: 0; background: transparent; color: var(--ep-accent); }
+  .format-gauge-fill { height: 3px; border-radius: var(--ep-radius-sm); background: var(--ep-accent); }
+  .format-val { color: var(--ep-ink-1); }
+  .breakdown-grid { gap: 16px; }
+  .breakdown-item { align-items: flex-start; padding: 10px 0; border: 0; border-radius: var(--ep-radius-sm); background: transparent; text-align: left; }
+  .breakdown-label { margin-bottom: 6px; color: var(--ep-ink-3); }
+  .metric-circle-container { display: inline; border: 0; border-radius: var(--ep-radius-sm); background: transparent; }
+  .metric-number { color: var(--ep-ink-1); }
+  .breakdown-metric p { color: var(--ep-ink-2); }
+  .activityMetrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .activityMetric { display: grid; gap: 5px; padding-top: 10px; border-top: 1px solid var(--ep-line); }
+  .activityMetric span { color: var(--ep-ink-3); font-size: 12px; }
+  .activityMetric strong { color: var(--ep-ink-1); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .empty-state { color: var(--ep-ink-3); }
+
+  @media (max-width: 700px) {
+    .insights-backdrop { padding: 12px; }
+    .insights-header { padding: 16px; }
+    .insights-content { padding: 16px; }
+    .insights-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .insights-card--span { grid-column: auto; }
+    .activityMetrics { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  }
+
+
 </style>

@@ -16,14 +16,27 @@
   } from "../../lib/queries";
   import { addToast } from "../../store/state.svelte";
   import NocturneState from "./NocturneState.svelte";
+  import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
   import { cachedLibraryTitleCandidate, cachedLibraryTitleMatch } from "../../lib/recommendations/titleProviders";
   import type { Tracker, TrackRecord, TrackSearch } from "../../lib/types";
 
-  let { mangaId, mangaTitle, onClose }: {
+  let { mangaId, mangaTitle, coverUrl = null, progressLabel = null, progressPercent = null, onClose }: {
     mangaId:    number;
     mangaTitle: string;
+    coverUrl?: string | null;
+    progressLabel?: string | null;
+    progressPercent?: number | null;
     onClose:    () => void;
   } = $props();
+  const clampedProgress = $derived(Math.max(0, Math.min(100, progressPercent ?? 0)));
+  let coverHue = $state<number>(293);
+  $effect(() => {
+    if (!coverUrl) { coverHue = 293; return; }
+    coverHue = peekCoverHue(coverUrl, mangaTitle);
+    let cancelled = false;
+    void resolveCoverHue(coverUrl, mangaTitle).then((h) => { if (!cancelled) coverHue = h; });
+    return () => { cancelled = true; };
+  });
 
   // ── State ──────────────────────────────────────────────────────────────────
 
@@ -55,13 +68,15 @@
     loading = true;
     try {
       const [tRes, rRes] = await Promise.all([
-        gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS),
-        gql<{ manga: { trackRecords: { nodes: TrackRecord[] } } }>(
+        gql<{ trackers?: { nodes?: Tracker[] | null } | null }>(GET_TRACKERS),
+        gql<{ manga?: { trackRecords?: { nodes?: TrackRecord[] | null } | null } | null }>(
           GET_MANGA_TRACK_RECORDS, { mangaId }
         ),
       ]);
-      trackers = tRes.trackers.nodes;
-      records  = rRes.manga.trackRecords.nodes;
+      const trackerNodes = tRes?.trackers?.nodes;
+      const recordNodes = rRes?.manga?.trackRecords?.nodes;
+      trackers = Array.isArray(trackerNodes) ? trackerNodes : [];
+      records = Array.isArray(recordNodes) ? recordNodes : [];
     } catch (e: any) {
       addToast({ kind: "error", title: translate("ui_failedToLoadTracking"), body: e?.message });
     } finally {
@@ -303,22 +318,43 @@
   role="presentation"
   onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
 >
-  <div class="modal" role="dialog" aria-label={$_("home_sections_tracking")}>
+  <div class="modal" style={`--ep-lit-hue: ${coverHue};`} role="dialog" aria-label={$_("home_sections_tracking")}>
 
     <!-- ── Header ─────────────────────────────────────────────────────────── -->
-    <div class="modal-header">
+    <div class="modal-header" hidden>
       <div class="header-left">
         <span class="modal-title">{$_("home_sections_tracking")}</span>
-        <span class="modal-subtitle">{mangaTitle}</span>
       </div>
       <button class="close-btn" onclick={onClose}><X size={15} weight="light" /></button>
     </div>
 
+    <div class="tracking-work-header">
+      {#if coverUrl}
+        <div class="tracking-work-ambient" aria-hidden="true"><img src={coverUrl} alt="" /></div>
+        <img class="tracking-work-cover" src={coverUrl} alt="" />
+      {:else}
+        <span class="tracking-work-cover tracking-work-cover--empty" aria-hidden="true"></span>
+      {/if}
+      <div class="tracking-work-copy">
+        <h2 class="tracking-dialog-heading">{$_("home_sections_tracking")}</h2>
+        <div class="tracking-work-title">{mangaTitle}</div>
+        {#if progressLabel && progressPercent !== null && progressPercent !== undefined}
+          <div class="tracking-work-progress" role="progressbar" aria-label={progressLabel} aria-valuemin="0" aria-valuemax="100" aria-valuenow={clampedProgress}>
+            <span class="tracking-work-progress__fill" style={`--tracking-progress: ${clampedProgress}%`}></span>
+          </div>
+          <span class="tracking-work-progress-label">{progressLabel}</span>
+        {/if}
+      </div>
+    </div>
+
     {#if loading}
-      <NocturneState layout="compact" tone="info" icon="retry" eyebrow={$_("detail.actions.tracking")} title={$_("ui_loadingTrackers")} />
+      <p class="tracking-empty-note">{$_("ui_loadingTrackers")}</p>
 
     {:else if loggedInTrackers.length === 0}
-      <NocturneState layout="compact" tone="info" icon="info" eyebrow={$_("detail.actions.tracking")} title={$_("ui_noTrackersConnected")} body={$_("ui_trackingGoToSettings")} />
+      <div class="tracking-empty">
+        <p class="tracking-empty-title">{$_("ui_noTrackersConnected")}</p>
+        <p class="tracking-empty-body">{$_("ui_trackingGoToSettings")}</p>
+      </div>
 
     {:else}
       <!-- ── Tabs ──────────────────────────────────────────────────────────── -->
@@ -702,4 +738,57 @@
 
   @keyframes fadeIn  { from { opacity: 0 }                         to { opacity: 1 } }
   @keyframes scaleIn { from { opacity: var(--component-tracking-keyframes-scalein-from-opacity); transform: scale(0.97) } to { opacity: var(--component-tracking-to-opacity); transform: scale(1) } }
+
+  /* Work detail redesign styles */
+
+  .backdrop { --tracking-scrim-filter: blur(3px); --tracking-backdrop-filter: var(--tracking-scrim-filter); background: var(--ep-scrim); backdrop-filter: var(--tracking-backdrop-filter); -webkit-backdrop-filter: var(--tracking-backdrop-filter); }
+  .modal { position: relative; isolation: isolate; overflow: hidden; width: min(600px, calc(100vw - 48px)); gap: 22px; padding: 30px 32px 26px; border: 0; border-radius: var(--ep-radius-sheet); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); }
+  .modal::before { content: ""; position: absolute; z-index: -1; left: -50px; top: -60px; width: 260px; height: 220px; pointer-events: none; background: var(--ep-lit-dlg-glow); }
+  .modal-header { display: none; }
+  .modal-title { color: var(--ep-ink-1); font-size: 15px; font-weight: 600; letter-spacing: 0; }
+  .modal-subtitle { color: var(--ep-ink-3); font-size: 12px; }
+  .tracking-work-header { position: relative; display: flex; align-items: center; gap: 20px; min-height: 84px; padding: 0; }
+  .tracking-work-ambient { display: none; }
+  .tracking-work-ambient img { width: 100%; height: 100%; object-fit: cover; filter: blur(36px) saturate(1.2); opacity: var(--ep-glow-opacity); mask-image: radial-gradient(closest-side, var(--ep-ink-1) 0%, transparent 100%); -webkit-mask-image: radial-gradient(closest-side, var(--ep-ink-1) 0%, transparent 100%); }
+  .tracking-work-cover { position: relative; z-index: var(--ep-z-canvas); display: block; flex: none; width: 56px; height: 84px; border-radius: var(--ep-radius-cover); object-fit: cover; box-shadow: var(--ep-shadow-cover); }
+  .tracking-work-cover--empty { background: var(--ep-bg-lift); }
+  .tracking-work-copy { position: relative; z-index: var(--ep-z-canvas); display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; flex: 1; }
+  .tracking-dialog-heading { margin: 0; color: var(--ep-ink-1); font-family: var(--ep-font-ui); font-size: 20px; font-weight: 600; line-height: 26px; letter-spacing: -0.018em; }
+  .tracking-work-title { overflow: hidden; color: var(--ep-ink-2); font-family: var(--ep-font-display); font-size: 17px; font-weight: 400; line-height: 23px; text-overflow: ellipsis; white-space: nowrap; }
+  .tracking-empty { padding: 4px 0 2px; }
+  .tracking-empty-title { margin: 0; color: var(--ep-ink-1); font-size: 14px; font-weight: 500; line-height: 20px; }
+  .tracking-empty-body, .tracking-empty-note { margin: 6px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 20px; }
+  .tracking-work-copy h2 { overflow: hidden; margin: 0; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: 17px; font-weight: 500; line-height: 22px; text-overflow: ellipsis; }
+  .tracking-work-progress { width: min(240px, 100%); height: 2px; overflow: hidden; border-radius: var(--ep-radius-cover); background: var(--ep-line); }
+  .tracking-work-progress__fill { display: block; width: var(--tracking-progress); height: 100%; background: var(--ep-accent); }
+  .tracking-work-progress-label { color: var(--ep-ink-3); font-size: 11px; line-height: 14px; }
+  .close-btn { border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; }
+  .close-btn:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .tabs { gap: 16px; border-bottom: 1px solid var(--ep-line); }
+  .tab { min-height: 38px; padding: 7px 0; border: 0; border-radius: inherit; color: var(--ep-ink-3); background: transparent; font-size: 12px; font-weight: 500; letter-spacing: 0; }
+  .tab:hover { color: var(--ep-ink-1); background: transparent; }
+  .tab-active { color: var(--ep-accent); background: transparent; box-shadow: inset 0 -2px var(--ep-accent); }
+  .tab-badge, .tab-dot { border-radius: inherit; color: var(--ep-ink-3); background: transparent; box-shadow: none; }
+  .record-row { gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--ep-line); border-radius: inherit; }
+  .record-title, .record-title-plain { color: var(--ep-ink-1); }
+  .record-meta, .result-meta { gap: 8px; }
+  .record-tag, .result-tag { padding: 0; border: 0; border-radius: inherit; color: var(--ep-ink-3); background: transparent; font-size: 11px; letter-spacing: 0; }
+  .record-tag-likely, .result-tag-likely { color: var(--ep-accent); }
+  .record-progress { color: var(--ep-ink-2); }
+  .record-progress-track { background: var(--ep-line); }
+  .record-progress-fill { background: var(--ep-accent); }
+  .search-bar { min-height: 38px; border-bottom: 1px solid var(--ep-line); }
+  .search-input { color: var(--ep-ink-1); }
+  .search-input::placeholder { color: var(--ep-ink-3); }
+  .result-row { gap: 14px; min-height: 76px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: inherit; background: transparent; }
+  .result-row:hover:not(:disabled), .result-bound { border-color: var(--ep-line); background: var(--ep-hover); }
+  .result-title { color: var(--ep-ink-1); }
+  .result-meta, .result-summary { color: var(--ep-ink-3); }
+  .result-action { padding: 4px 0; border: 0; border-radius: inherit; color: var(--ep-accent); background: transparent; font-size: 12px; letter-spacing: 0; text-decoration: underline; text-underline-offset: 3px; }
+  .result-row:hover:not(:disabled) .result-action, .result-action-on { border: 0; color: var(--ep-ink-1); background: transparent; }
+  .record-select, .chapter-input, .search-input { border-color: var(--ep-line); color: var(--ep-ink-1); background: var(--ep-bg-lift); }
+  .record-select:focus, .chapter-input:focus { border-color: var(--ep-accent); outline-color: var(--ep-accent); box-shadow: none; }
+  @media (max-width: 600px) {
+    .modal { width: calc(100vw - 32px); max-height: calc(100vh - 32px); padding: 16px; }
+  }
 </style>

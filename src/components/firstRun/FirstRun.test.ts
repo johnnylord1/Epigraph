@@ -132,6 +132,7 @@ describe("FirstRun", () => {
   });
   beforeEach(() => {
     const values = new Map<string, string>();
+    values.set("epigraph-first-run", JSON.stringify(createFirstRunState()));
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,
       value: {
@@ -154,7 +155,7 @@ describe("FirstRun", () => {
     serverLibrary.comicCount = null;
   });
 
-  afterEach(() => { cleanup(); applyAppLanguage("en"); vi.restoreAllMocks(); });
+  afterEach(() => { cleanup(); applyAppLanguage("en"); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it("waits for the runtime target before creating the backup operation and retains it afterward", async () => {
     store.runtimeResolvedLocalProfileId = null;
@@ -174,6 +175,7 @@ describe("FirstRun", () => {
     store.runtimeServerUrl = "http://localhost:6789";
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await fireEvent.click(screen.getByRole("button", { name: "Restore backups" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Choose backups" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Review import" })).toBeTruthy());
     // The existing operation must retain its frozen target/replay protection.
     expect(createProductionFirstRunBackupWorkflow).toHaveBeenCalledTimes(1);
@@ -185,19 +187,82 @@ describe("FirstRun", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(createProductionFirstRunBackupWorkflow).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Restore backups" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Choose backups" }));
+    await waitFor(() => expect(createProductionFirstRunBackupWorkflow).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows Welcome only for a genuinely fresh first run and can start restore directly", async () => {
+    localStorage.removeItem("epigraph-first-run");
+    render(FirstRun);
+    expect(screen.getByRole("heading", { name: "Welcome to Epigraph" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get started" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "I have a backup" }));
+    expect(screen.getByRole("heading", { name: "Restore your backups" })).toBeTruthy();
     await waitFor(() => expect(createProductionFirstRunBackupWorkflow).toHaveBeenCalledTimes(1));
   });
 
   it("applies a selected built-in theme and advances with accessible progress", async () => {
     render(FirstRun);
 
-    expect(store.settings.theme).toBe("light");
+    expect(store.settings.theme).toBe(DEFAULT_SETTINGS.theme);
     await fireEvent.click(screen.getByRole("button", { name: "Light" }));
     expect(store.settings.theme).toBe("light");
     expect(screen.getByText("Appearance").closest("li")?.getAttribute("aria-current")).toBe("step");
 
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByRole("heading", { name: "How do you want to begin?" })).toBeTruthy();
+  });
+
+  it("centers the setup stepper and progress hairline in the titlebar", () => {
+    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const titlebar = container.querySelector(".first-run-titlebar");
+
+    expect(titlebar?.querySelector(".first-run-identity")).not.toBeNull();
+    expect(titlebar?.querySelector(".first-run-progress")).not.toBeNull();
+    expect(titlebar?.querySelector(".first-run-progress-rail b")).not.toBeNull();
+    expect(titlebar?.querySelector(".first-run-titlebar-actions")).not.toBeNull();
+    expect(container.querySelector(".first-run-body > .first-run-progress")).toBeNull();
+  });
+
+  it("renders the theme choices as miniature library previews", () => {
+    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const preview = container.querySelector(".theme-option .mini-library-preview");
+
+    expect(preview?.querySelector(".mini-library-top")).not.toBeNull();
+    expect(preview?.querySelector(".mini-library-hero .mini-library-cover")).not.toBeNull();
+    expect(preview?.querySelectorAll(".mini-library-cover-grid .mini-library-cover")).toHaveLength(6);
+  });
+
+  it("rotates the chosen entry scene to the center and updates its primary action", async () => {
+    const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
+    const syncChoice = container.querySelector<HTMLButtonElement>('[data-entry-choice="sync"]');
+
+    expect(container.querySelector('.entry-card[data-entry-choice="fresh"]')?.classList.contains("is-center")).toBe(true);
+    expect(syncChoice).not.toBeNull();
+    if (syncChoice) await fireEvent.click(syncChoice);
+    expect(syncChoice?.classList.contains("is-center")).toBe(true);
+    expect(syncChoice?.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector(".entry-choice-subtitle")?.textContent).toContain("another Epigraph");
+    expect(screen.getByRole("button", { name: "Pair a device" })).toBeTruthy();
+
+    const backupChoice = screen.getByRole("button", { name: "Restore backups" });
+    await fireEvent.click(backupChoice);
+    expect(backupChoice.classList.contains("is-center")).toBe(true);
+    expect(screen.getByRole("button", { name: "Choose backups" })).toBeTruthy();
+    await fireEvent.keyDown(backupChoice, { key: "ArrowLeft" });
+    expect(container.querySelector('[data-entry-choice="fresh"]')?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("uses the operating system theme when System is selected", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true }) as MediaQueryList));
+    render(FirstRun);
+
+    const systemChoice = screen.getByRole("button", { name: /System/ });
+    await fireEvent.click(systemChoice);
+
+    expect(store.settings.theme).toBe("light");
+    expect(systemChoice.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Light" }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("keeps an appearance choice when the app closes before Continue", async () => {
@@ -212,13 +277,14 @@ describe("FirstRun", () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
 
     await fireEvent.click(screen.getByRole("button", { name: "Set up from scratch" }));
-    expect(screen.getByRole("heading", { name: "Add repositories" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("heading", { name: "Add repositories and extensions" })).toBeTruthy();
   });
 
   it("resumes the exact persisted task", () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "backup" } } });
 
-    expect(screen.getByRole("heading", { name: "Would you like to connect a tracker?" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Connect your trackers" })).toBeTruthy();
     expect(screen.getByText("Trackers").closest("li")?.getAttribute("aria-current")).toBe("step");
   });
 
@@ -227,7 +293,7 @@ describe("FirstRun", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByRole("heading", { name: "Select your backups." })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Restore your backups" })).toBeTruthy();
   });
 
   it("does not equate visiting repositories with completing a backup restore", async () => {
@@ -236,15 +302,15 @@ describe("FirstRun", () => {
     const reviewButton = screen.getByRole("button", { name: "Review import" });
     expect(reviewButton.hasAttribute("disabled")).toBe(true);
     await fireEvent.click(reviewButton);
-    expect(screen.getByRole("heading", { name: "Select your backups." })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Restore your backups" })).toBeTruthy();
   });
 
   it("completes without a library title", async () => {
     const onComplete = vi.fn();
     render(FirstRun, { props: { onComplete, initialState: { ...createFirstRunState(), step: "complete", path: "sync" } } });
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Get started" }).hasAttribute("disabled")).toBe(false));
-    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open library" }).hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(screen.getByRole("button", { name: "Open library" }));
     expect(onComplete).toHaveBeenCalledOnce();
   });
 
@@ -253,11 +319,11 @@ describe("FirstRun", () => {
     store.books = [{ id: "book-1" } as (typeof store.books)[number]];
     render(FirstRun, { props: { onComplete, initialState: { ...createFirstRunState(), step: "complete", path: "fresh" } } });
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Get started" }).hasAttribute("disabled")).toBe(false));
-    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open library" }).hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(screen.getByRole("button", { name: "Open library" }));
     expect(onComplete).toHaveBeenCalledOnce();
     expect(JSON.parse(localStorage.getItem("epigraph-first-run") ?? "{}").status).toBe("complete");
-    expect(store.navPage).toBe("home");
+    expect(store.navPage).toBe("library");
     expect(store.librarySection).toBe("books");
   });
 
@@ -275,8 +341,8 @@ describe("FirstRun", () => {
     store.librarySection = "books";
     store.libraryMangaSnapshot = [{ id: 1 } as (typeof store.libraryMangaSnapshot)[number]];
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "complete", path: "fresh" } } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Get started" }).hasAttribute("disabled")).toBe(false));
-    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open library" }).hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(screen.getByRole("button", { name: "Open library" }));
     expect(store.librarySection).toBe("comics");
   });
 
@@ -285,8 +351,8 @@ describe("FirstRun", () => {
     store.books = [{ id: "book-1" } as (typeof store.books)[number]];
     store.libraryMangaSnapshot = [{ id: 1 } as (typeof store.libraryMangaSnapshot)[number]];
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "complete", path: "backup" } } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Get started" }).hasAttribute("disabled")).toBe(false));
-    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open library" }).hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(screen.getByRole("button", { name: "Open library" }));
     expect(store.librarySection).toBe(section);
   });
 
@@ -301,7 +367,7 @@ describe("FirstRun", () => {
     store.libraryMangaSnapshot = [{ id: 1 } as (typeof store.libraryMangaSnapshot)[number]];
     const onComplete = vi.fn();
     render(FirstRun, { props: { onComplete, initialState: { ...createFirstRunState(), step: "complete", path: "backup" } } });
-    const open = screen.getByRole("button", { name: "Get started" });
+    const open = screen.getByRole("button", { name: "Open library" });
     expect(open.hasAttribute("disabled")).toBe(true);
     await fireEvent.click(open);
     expect(onComplete).not.toHaveBeenCalled();
@@ -317,7 +383,7 @@ describe("FirstRun", () => {
     const onComplete = vi.fn();
     render(FirstRun, { props: { onComplete, initialState: { ...createFirstRunState(), step: "complete", path: "backup" } } });
     await screen.findByRole("alert");
-    const open = screen.getByRole("button", { name: "Get started" });
+    const open = screen.getByRole("button", { name: "Open library" });
     expect(open.hasAttribute("disabled")).toBe(true);
     await fireEvent.click(open);
     expect(onComplete).not.toHaveBeenCalled();
@@ -328,14 +394,14 @@ describe("FirstRun", () => {
     expect(store.librarySection).toBe("books");
   });
 
-  it("keeps the existing pairing options for sync and waits for their connection callback", async () => {
+  it("opens phone pairing directly and proceeds to completion after the connection callback", async () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sync", path: "sync" } } });
-    await fireEvent.click(await screen.findByRole("button", { name: "Other ways to connect" }));
     const connect = await screen.findByRole("button", { name: "Connect test device" });
     expect(screen.getByTestId("first-run-surface").getAttribute("data-profile-id")).toBe("main");
-    expect(screen.getByRole("button", { name: "Continue" }).getAttribute("data-ready")).toBe("false");
+    expect(screen.getByRole("button", { name: "Devices on your network" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Set up later" })).toBeTruthy();
     await fireEvent.click(connect);
-    expect(screen.getByRole("button", { name: "Continue" }).getAttribute("data-ready")).toBe("true");
+    expect(await screen.findByRole("heading", { name: "Everything is ready" }, { timeout: 3000 })).toBeTruthy();
   });
 
   it("keeps the selected backup while repositories are configured", async () => {
@@ -348,9 +414,9 @@ describe("FirstRun", () => {
     const restore = await screen.findByRole("button", { name: "Restore all" }, { timeout: 5000 });
     await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false), { timeout: 5000 });
     await fireEvent.click(restore);
-    expect(await screen.findByRole("heading", { name: "Add repositories" }, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Add repositories and extensions" }, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
-    await fireEvent.click(screen.getByRole("button", { name: "Novels" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Books" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Install Novels test extension" }, { timeout: 5000 }));
     expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Comics" }));
@@ -367,8 +433,8 @@ describe("FirstRun", () => {
     const restore = await screen.findByRole("button", { name: "Restore all" }, { timeout: 5000 });
     await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false), { timeout: 5000 });
     await fireEvent.click(restore);
-    expect(await screen.findByRole("heading", { name: "Would you like to connect a tracker?" }, { timeout: 5000 })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Add repositories" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Everything is ready" }, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Add repositories and extensions" })).toBeNull();
     expect(JSON.parse(localStorage.getItem("epigraph-first-run") ?? "null")).toMatchObject({ backupNeedsSources: false });
   }, 15_000);
 
@@ -394,9 +460,7 @@ describe("FirstRun", () => {
     }));
     render(FirstRun);
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByRole("heading", { name: "Would you like to connect a tracker?" })).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByRole("heading", { name: translate("ui_backupRestored") })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Everything is ready" })).toBeTruthy();
   });
 
   it("lets discovery finish empty and counts a novel saved before Library has ever mounted", async () => {
@@ -409,8 +473,8 @@ describe("FirstRun", () => {
     expect(store.searchNovelLibraryEntries).toEqual([]);
     cleanup();
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "complete", path: "backup" } } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Get started" }).hasAttribute("disabled")).toBe(false));
-    await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open library" }).hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(screen.getByRole("button", { name: "Open library" }));
     expect(store.librarySection).toBe("books");
   });
 
@@ -433,7 +497,7 @@ describe("FirstRun", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(await screen.findByRole("button", { name: "Install Comics test extension" }));
     expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
-    await fireEvent.click(screen.getByRole("button", { name: "Novels" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Books" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Install Novels test extension" }));
     expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false);
   });
@@ -452,6 +516,29 @@ describe("FirstRun", () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "sync" } } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue without a tracker" }).hasAttribute("disabled")).toBe(false));
     await fireEvent.click(screen.getByRole("button", { name: "Continue without a tracker" }));
-    expect(await screen.findByRole("heading", { name: "Add titles to your library" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Add a few to start" })).toBeTruthy();
+  });
+
+  it("goes from the sync deferral directly to Ready", async () => {
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sync", path: "sync" } } });
+    await fireEvent.click(screen.getByRole("button", { name: translate("firstRun.sync.doLater") }));
+    expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("opens phone pairing first and continues directly to Ready on success", async () => {
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sync", path: "sync" } } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Connect test device" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
+  });
+
+  it("keeps the add-titles step on the fresh path when the library already has books", async () => {
+    store.books = [{ id: "existing-book" } as (typeof store.books)[number]];
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "fresh" } } });
+    const proceed = await screen.findByRole("button", { name: "Continue without a tracker" });
+    await waitFor(() => expect(proceed.hasAttribute("disabled")).toBe(false));
+    await fireEvent.click(proceed);
+    expect(await screen.findByRole("heading", { name: "Add a few to start" })).toBeTruthy();
   });
 });

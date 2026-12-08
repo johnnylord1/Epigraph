@@ -514,9 +514,9 @@ html[data-epigraph-reduced-motion="true"] .epigraph-port--splash .line span {
 }
 
 .epigraph-app-shell {
-  background: var(--component-app-bg);
-  color: var(--component-app-fg);
-  font-family: var(--component-app-font);
+  background: var(--ep-bg-base, var(--component-app-bg));
+  color: var(--ep-ink-1, var(--component-app-fg));
+  font-family: var(--ep-font-ui, var(--component-app-font));
 }
 
 .epigraph-app-shell::after {
@@ -1839,6 +1839,7 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   --settings-card-radius: calc(18px * var(--hud-scale));
   --settings-card-padding: calc(18px * var(--hud-scale));
   --font-ui: var(--component-settings-font);
+  --font-sans: var(--component-settings-font);
   --accent-fg: var(--component-settings-accent-fg);
   --accent-bright: var(--component-settings-accent-bright);
   --accent-muted: var(--component-settings-accent-muted);
