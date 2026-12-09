@@ -5,7 +5,7 @@
     <string name="onboarding_finish">始める</string>
     <string name="onboarding_storage_info">%1$s がチャプターのダウンロードやバックアップなどを保存するフォルダを選択してください。\n\n専用フォルダを推奨します。\n\n選択したフォルダ: %2$s</string>
     <string name="onboarding_storage_action_select">フォルダーを選択</string>
-    <string name="onboarding_storage_help_info">旧バージョンからアップデートし、何を選ぶべきか分からない場合は、MihonストレージガイドのTachiyomi upgradeセクションを参照してください。</string>
+    <string name="onboarding_storage_help_info">以前のアプリから移行しますか？ バックアップや共有フォルダを使ってライブラリを移す方法を確認できます。</string>
     <string name="onboarding_storage_help_action">ストレージガイド</string>
     <string name="onboarding_permission_type_required">必須</string>
     <string name="onboarding_permission_type_optional">オプションですが、お勧めします</string>
@@ -176,8 +176,8 @@
     <!-- Library update service notifications -->
     <string name="allow_notifications_recommended">ライブラリとアプリを最新の状態に保つために、通知を許可することをお勧めします。</string>
     <string name="new_chapters_found">新しい章が見つかりました</string>
-    <string name="notification_size_warning">大規模なアップデートは電池を急激に消耗し、ソースを遅くする可能性があります。タップして詳細をご確認ください。</string>
-    <string name="download_queue_size_warning">警告：大量の一括ダウンロードにより、ソースは遅くなったり、Tachiyomiを接続禁止したりする恐れがあります。詳しくはタップでご覧ください。</string>
+    <string name="notification_size_warning">大規模なアップデートは電池を急激に消耗し、ソースを遅くする可能性があります。</string>
+    <string name="download_queue_size_warning">警告：大量の一括ダウンロードにより、ソースは遅くなったり、Epigraphを接続禁止したりする恐れがあります。</string>
     <string name="notification_update_error">%1$d件の更新に失敗しました</string>
     <string name="notification_update_skipped">%1$d件の更新がスキップされました</string>
     <string name="skipped_reason_completed">完結済みの為スキップしました</string>
@@ -302,7 +302,6 @@
     <string name="untrusted_extension">信頼できない拡張</string>
     <string name="untrusted_extension_message">悪意のある拡張機能は、保存されたログイン情報を読み取ったり、任意のコードを実行することができます。\n\nこの拡張機能を信頼することにより、あなたは、これらのリスクを受け入れることになります。</string>
     <string name="obsolete_extension_message">この拡張機能は利用不可になりました。</string>
-    <string name="unofficial_extension_message">この拡張機能はTachiyomiの公式拡張機能リストに含まれていません。</string>
     <string name="version_">バージョン：%1$s</string>
     <string name="language_">言語： %1$s</string>
     <string name="nsfw_short">成人向け</string>
@@ -816,7 +815,6 @@
     <string name="faq_and_guides">よくあるご質問とガイド</string>
     <string name="whats_new_this_release">このリリースの更新情報</string>
     <string name="help_translate">翻訳に協力</string>
-    <string name="helpful_translation_links">役に立つ翻訳リンク</string>
     <string name="website">Webサイト</string>
     <string name="open_source_licenses">オープンソースライセンス</string>
     <string name="action_open_repo">ソース リポジトリを開く</string>
@@ -982,7 +980,6 @@
     <string name="install">インストール</string>
     <string name="keep">保持</string>
     <string name="keep_in_">%1$sにキープ</string>
-    <string name="learn_why">原因を表示</string>
     <string name="left">左</string>
     <string name="less">詳細を非表示</string>
     <string name="loading">読み込み中…</string>
@@ -1088,7 +1085,6 @@
     <string name="pref_mark_as_read_duplicate_read_chapter_new">新しい章を取得した後</string>
     <string name="enable_chapter_swipe_action">章のスワイプ操作を有効にする</string>
     <string name="failed_to_bypass_cloudflare">Cloudflare をバイパスできませんでした</string>
-    <string name="information_cloudflare_help">Cloudflare に関するヘルプについてはここをタップしてください</string>
     <string name="please_update_webview">互換性を高めるために WebView アプリを更新してください</string>
     <string name="information_webview_required">アプリが機能するには WebView が必要です</string>
     <string name="webview_is_required">Epigraph には WebView が必要です</string>

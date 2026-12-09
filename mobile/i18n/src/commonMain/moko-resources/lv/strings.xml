@@ -206,7 +206,7 @@
     <string name="restore_content_full">Dati no dublējuma faila būs atjaunoti.
 \n
 \nJums būs nepieciešams instalēt jebkādus trūkstošos paplašinājumus un pēc tam pieslēgties izsekošanas pakalpojumiem.</string>
-    <string name="webview_is_required">Tachiyomi ir nepieciešams WebView</string>
+    <string name="webview_is_required">Epigraph ir nepieciešams WebView</string>
     <string name="name">Nosaukums</string>
     <string name="ascending">Augoši</string>
     <string name="descending">Dilstoši</string>
@@ -218,7 +218,6 @@
     <string name="pref_update_only_started">Kas nav sāktas</string>
     <string name="cancel_all_for_series">Atcelt visu šai sērijai</string>
     <string name="untrusted_extension">Neuzticams paplašinājums</string>
-    <string name="unofficial_extension_message">Šis paplašinājums nav no oficiālo Tachiyomi paplašinājumu saraksta.</string>
     <string name="ext_installer_shizuku_stopped">Shizuku nedarbojas</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Instalējiet un startējiet Shizuku, lai izmantotu Shizuku kā paplašinājuma instalētāju.</string>
     <string name="pref_update_only_completely_read">Ar nelasītu(ām) nodaļu(ām)</string>
@@ -389,7 +388,7 @@
     <string name="no_chapters_error">Nav atrastu nodaļu</string>
     <string name="remove_from_library">Noņemt no bibliotēkas</string>
     <string name="channel_errors">Kļūdas</string>
-    <string name="download_queue_size_warning">Brīdinājums: liela apjoma lejupielāde var izraisīt to, ka avoti kļūst lēnāki un/vai bloķē Tachiyomi. Pieskarieties, lai uzzinātu vairāk.</string>
+    <string name="download_queue_size_warning">Brīdinājums: liela apjoma lejupielāde var izraisīt to, ka avoti kļūst lēnāki un/vai bloķē Epigraph.</string>
     <string name="plan_to_read">Plānoju lasīt</string>
     <string name="source_unsupported">Avots netiek atbalstīts</string>
     <string name="no_results_found">Rezultāti nav atrasti</string>

@@ -67,6 +67,7 @@ All notable changes to this project will be documented in this file.
 - Sync V4 local-edit passes upload only items whose content digest changed since the last baseline, instead of every local item. Migration `68.sqm` (68 → 69) adds the `v4_local_digest` table.
 
 ### Fixes
+- Android help opens Epigraph's support and migration pages or shows instructions in the app. Download and WebView messages now use the Epigraph name.
 - Library categories sync for comics, novels and books. A folder used by several libraries keeps one desktop category per library. A rename, reorder or delete of the folder reaches all of them, and books no longer take over the comic category.
 - A desktop category with the same name as an existing folder joins that folder instead of creating a duplicate, in every library.
 - Removing a comic from the library on the phone removes it from the desktop library too, whatever desktop folder it was in (Default and Completed included), and adding it back restores it on both sides. This also covers comics the desktop sent, which previously did not start a sync.

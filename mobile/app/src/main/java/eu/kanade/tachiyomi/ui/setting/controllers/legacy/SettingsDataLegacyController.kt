@@ -15,6 +15,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceScreen
 import com.hippo.unifile.UniFile
+import epigraph.support.MobileHelp
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.create.BackupCreatorJob
@@ -50,7 +51,6 @@ import yokai.domain.backup.BackupPreferences
 import yokai.domain.storage.StorageManager
 import yokai.domain.storage.StoragePreferences
 import yokai.i18n.MR
-import yokai.presentation.settings.screen.BACKUPS_HELP_URL
 import yokai.util.lang.getString
 import android.R as AR
 import eu.kanade.tachiyomi.ui.setting.summaryMRes as summaryRes
@@ -228,7 +228,7 @@ class SettingsDataLegacyController : SettingsLegacyController() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            R.id.action_backup_help -> activity?.openInBrowser(BACKUPS_HELP_URL)
+            R.id.action_backup_help -> activity?.openInBrowser(MobileHelp.dataMigrationUrl)
         }
         return super.onOptionsItemSelected(item)
     }

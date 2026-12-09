@@ -528,7 +528,6 @@
     <string name="bottom">Bawah</string>
     <string name="migration">Pemindahan</string>
     <string name="unlock">Buka kunci</string>
-    <string name="unofficial_extension_message">Sambungan ini bukan daripada senarai sambungan Tachiyomi yang rasmi.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Tidak rasmi</string>
     <string name="may_contain_nsfw">Mungkin mengandungi kandungan 18+ tahun keatas</string>
@@ -615,7 +614,7 @@
     <string name="beta">BETA</string>
     <string name="added_to_">Ditambah ke %1$s</string>
     <string name="add_to_">Tambah ke %1$s</string>
-    <string name="webview_is_required">WebView diperlukan untuk Tachiyomi</string>
+    <string name="webview_is_required">WebView diperlukan untuk Epigraph</string>
     <string name="disabled">Dinyahkan</string>
     <string name="doh">DNS daripada HTTPS</string>
     <string name="follow_system_theme">Ikut tema sistem</string>
@@ -735,7 +734,7 @@
     <string name="name">Nama</string>
     <string name="warning">Amaran</string>
     <string name="every_3_days">Setiap 3 hari</string>
-    <string name="download_queue_size_warning">Amaran: muat turun secara pukal besar boleh menyebabkan sumber menjadi lebih perlahan dan/atau menyekat Tachiyomi. Ketik untuk ketahui selebihnya.</string>
+    <string name="download_queue_size_warning">Amaran: muat turun secara pukal besar boleh menyebabkan sumber menjadi lebih perlahan dan/atau menyekat Epigraph.</string>
     <string name="publishing_finished">Penerbitan selesai</string>
     <string name="cancelled">Dibatalkan</string>
     <string name="on_hiatus">Dalam hiatus</string>
@@ -858,7 +857,7 @@
     <string name="default_behavior">Perilaku lalai</string>
     <string name="use_suggested_date">Guna tarikh disarankan</string>
     <string name="restrictions_">Batasan: %1$s</string>
-    <string name="notification_size_warning">Kemaskini besar berkemungkinan meningkatkan penggunaan bateri dan menjadikan sumber semakin perlahan. Ketik untuk maklumat lanjut.</string>
+    <string name="notification_size_warning">Kemaskini besar berkemungkinan meningkatkan penggunaan bateri dan menjadikan sumber semakin perlahan.</string>
     <string name="split_double_pages">Pisah dwihalaman</string>
     <string name="series_opens_new_chapters">Pintasan siri membuka bab baru</string>
     <string name="default_orientation">Orientasi lalai</string>
@@ -880,7 +879,6 @@
     <string name="auto_update_extensions">Auto-kemas kini sambungan</string>
     <string name="some_extensions_may_not_update">Sesetengah sambungan mungkin tidak dikemas kini sekiranya ia dipasang di luar apl ini</string>
     <string name="download_ahead_info">Hanya berguna pada kemasukan dalam pustaka dan sekiranya bab sekarang dan seterusnya telah dimuat turun</string>
-    <string name="learn_why">Ketahui mengapa</string>
     <string name="recently_updated">Baru dikemas kini</string>
     <string name="remove_from_">Buang daripada %1$s</string>
     <string name="show_larger_toolbar">Paparkan bar alat besar yang berkembang pada atas kebanyakan halaman (tidak dipaparkan pada peranti kecil tanpa mengira tetapan)</string>
@@ -900,7 +898,6 @@
     <string name="select_uninstalled_sources">Pilih sumber ternyahpasang</string>
     <string name="downloads_swipe_tutorial">Muat turun boleh dibatalkan dengan meleretnya jauh
 \nLeret tip ini untuk membuangnya</string>
-    <string name="helpful_translation_links">Pautan terjemahan berguna</string>
     <string name="keep_in_">Simpan dalam %1$s</string>
     <string name="auto_download_while_reading">Muat turun automatik semasa membaca</string>
     <string name="downloaded_chapters">Bab dimuat turun</string>

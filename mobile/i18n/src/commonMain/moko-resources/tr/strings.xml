@@ -450,7 +450,6 @@
     <string name="no_chapters_error">Bölüm bulunamadı</string>
     <string name="badges">Rozetler</string>
     <string name="last_used">Son kullanılan</string>
-    <string name="unofficial_extension_message">Bu uzantı resmi Tachiyomi uzantıları dizelgesinden değil.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Resmi olmayan</string>
     <string name="may_contain_nsfw">Yetişkin (18+) içerik içerebilir</string>
@@ -655,7 +654,7 @@
     <string name="enable">Etkinleştir</string>
     <string name="change">Değiştir</string>
     <string name="clear_filters">Filtreleri temizle</string>
-    <string name="webview_is_required">WebView, Tachiyomi için gereklidir</string>
+    <string name="webview_is_required">WebView, Epigraph için gereklidir</string>
     <string name="disabled">Devre dışı</string>
     <string name="doh">HTTPS üzerinden DNS</string>
     <string name="pauses_reading_history">Okuma geçmişini duraklatır</string>
@@ -782,7 +781,6 @@
     <string name="sapphire_dusk">Safir Alacakaranlık</string>
     <string name="teal_ocean">Mavi Okyanus</string>
     <string name="appearance">Görünüm</string>
-    <string name="helpful_translation_links">Yararlı çeviri bağlantıları</string>
     <string name="help_translate">Çeviriye yardım edin</string>
     <string name="filter_groups">Tarama gruplarını filtrele</string>
     <string name="remove_from_">%1$s ögesinden kaldır</string>
@@ -796,13 +794,13 @@
     <string name="keep_in_">%1$s içinde kal</string>
     <string name="scanlators">Tarayıcılar</string>
     <string name="channel_errors">Hatalar</string>
-    <string name="notification_size_warning">Büyük güncellemeler pil kullanımının artmasına ve kaynakların yavaşlamasına neden olabilir. Daha fazlasını öğrenmek için dokunun.</string>
+    <string name="notification_size_warning">Büyük güncellemeler pil kullanımının artmasına ve kaynakların yavaşlamasına neden olabilir.</string>
     <string name="show_in_sources_and_extensions">Kaynaklar ve uzantılar listesinde göster</string>
     <string name="show_outline_around_covers">Kapakların etrafında anahattı göster</string>
     <string name="ext_installer_shizuku_stopped">Shizuku çalışmıyor</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Uzantı kurucusu olarak kullanmak için Shizuku\'yu kurun ve başlatın.</string>
     <string name="every_3_days">Her 3 günde</string>
-    <string name="download_queue_size_warning">Uyarı: Büyük toplu indirmeler kaynakların yavaşlamasına ve/veya Tachiyomi\'yi engellemesine neden olabilir. Daha çok öğrenmek için dokunun.</string>
+    <string name="download_queue_size_warning">Uyarı: Büyük toplu indirmeler kaynakların yavaşlamasına ve/veya Epigraph\'yi engellemesine neden olabilir.</string>
     <string name="lime_time">Limon Zamanı</string>
     <string name="save_chapters_as_cbz">CBZ arşivi olarak kaydet</string>
     <string name="classic_blue">Klasik Mavi</string>
@@ -876,7 +874,6 @@
     <string name="pref_manage_notifications">Bildirimleri yönet</string>
     <string name="battery_not_low">Pil düşük değil</string>
     <string name="faq_and_guides">SSS ve Kılavuzlar</string>
-    <string name="learn_why">Nedenini öğrenin</string>
     <string name="secure_screen_summary">Güvenli ekran, uygulamalar arasında geçiş yaparken uygulama içeriğini gizler ve ekran görüntüsü alınmasını engeller</string>
     <string name="open_in_app">Uygulamada aç</string>
     <string name="pref_hide_threshold">Kaydırmada komut-seçenek dizelgesini gizleme duyarlılığı</string>

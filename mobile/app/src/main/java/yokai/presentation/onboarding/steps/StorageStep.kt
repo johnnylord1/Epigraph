@@ -28,6 +28,7 @@ import eu.kanade.tachiyomi.R
 import yokai.i18n.MR
 import yokai.util.lang.getString
 import dev.icerock.moko.resources.compose.stringResource
+import epigraph.support.MobileHelp
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.collectLatest
 import org.koin.core.component.KoinComponent
@@ -109,11 +110,7 @@ internal class StorageStep : OnboardingStep, KoinComponent {
             TextButton(
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.offset(x = -Size.smedium),
-                onClick = {
-                    handler.openUri(
-                        "https://mihon.app/docs/faq/storage#migrating-from-tachiyomi-v0-14-x-or-earlier"
-                    )
-                },
+                onClick = { handler.openUri(MobileHelp.dataMigrationUrl) },
             ) {
                 Text(stringResource(MR.strings.onboarding_storage_help_action))
             }

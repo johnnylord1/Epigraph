@@ -544,7 +544,6 @@
     <string name="file_picker_error">لم يتم العثور على تطبيق منتقي الملفات</string>
     <string name="open_log">فتح السجل</string>
     <string name="badges">شارات</string>
-    <string name="unofficial_extension_message">هذه الإضافة ليست من قائمة إضافات Tachiyomi الرسمية.</string>
     <string name="nsfw_short">١٨+</string>
     <string name="unofficial">غير رسمي</string>
     <string name="may_contain_nsfw">قد تحتوى على محتوًى خادش للحياء (١٨+)</string>
@@ -624,7 +623,7 @@
     <string name="cancel_all_for_series">إلغاء الكل لهذه السلسلة</string>
     <string name="add_to_">إضافة إلى%1$s</string>
     <string name="added_to_">أُضيف إلى%1$s</string>
-    <string name="webview_is_required">نظام المتصفح مطلوب لتاتشيومي</string>
+    <string name="webview_is_required">نظام المتصفح مطلوب لEpigraph</string>
     <string name="flat_lime">ليمون أخضر مسطَّح</string>
     <string name="save_combined_pages">احفظ الصفحات المجمَّعة</string>
     <string name="share_combined_pages">شارك الصفحات المجمَّعة</string>
@@ -782,9 +781,8 @@
     <string name="clear_filters">مسح المرشحات</string>
     <string name="sapphire_dusk">غسق ياقوتي</string>
     <string name="teal_ocean">محيط أزرق مخضرٌّ</string>
-    <string name="helpful_translation_links">روابط مساعدة للترجمة</string>
     <string name="help_translate">ساعد بالترجمة</string>
-    <string name="notification_size_warning">قد تؤدي التحديثات الكبيرة إلى زيادة استخدام البطارية، وقد تبطِّئ المصادر. اضغط هنا للمزيد من المعلومات.</string>
+    <string name="notification_size_warning">قد تؤدي التحديثات الكبيرة إلى زيادة استخدام البطارية، وقد تبطِّئ المصادر.</string>
     <string name="use_suggested_date">استخدم التاريخ المقترح</string>
     <string name="log_in">تسجيل الدخول</string>
     <string name="log_out">تسجيل الخروج</string>
@@ -798,7 +796,7 @@
     <string name="theme_buttons_based_on_cover">سَمْ الأزرار حسب الغُلُف</string>
     <string name="show_in_sources_and_extensions">أظهر في قائمة المصادر و الملحقات</string>
     <string name="every_3_days">كل ثلاثة ايام</string>
-    <string name="download_queue_size_warning">تحذير: يمكن أن تؤدِّي التنزيلات كبيرة الحجم والعدد إلى إبطاء المصادر، وقد يُحظر Tachiyomi منها بسبب ذلك. اضغط لمعرفة المزيد۔</string>
+    <string name="download_queue_size_warning">تحذير: يمكن أن تؤدِّي التنزيلات كبيرة الحجم والعدد إلى إبطاء المصادر، وقد يُحظر Epigraph منها بسبب ذلك.</string>
     <string name="ext_installer_shizuku_unavailable_dialog">ثبِّت «شيزوكو» وشغِّله لتستخدمه مثبِّت إضافات.</string>
     <string name="ext_installer_shizuku_stopped">«Shizuku» لا يعمل</string>
     <string name="lime_time">وقت الليمون الأخضر</string>
@@ -876,7 +874,6 @@
     <string name="faq_and_guides">الأسئلة الشائعة والشروحات</string>
     <string name="download_ahead_info">يعمل فقط على الإدخالات في المكتبة وإذا كان الفصل الحالي بالإضافة إلى الفصل التالي قد تم تنزيلهم بالفعل</string>
     <string name="download_ahead">التنزيل المسبق</string>
-    <string name="learn_why">لماذا</string>
     <string name="secure_screen_summary">تُخفي الشاشة الآمنة محتوى التطبيق عند التبديل بين التطبيقات، وتمنع التقاط الشاشة كذلك</string>
     <string name="open_in_app">افتح في التطبيق</string>
     <string name="pref_hide_threshold">حساسية التمرير لإخفاء القائمة</string>

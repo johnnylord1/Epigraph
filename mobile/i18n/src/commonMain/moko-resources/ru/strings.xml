@@ -559,7 +559,6 @@
     <string name="error_sharing_cover">Ошибка отправки обложки</string>
     <string name="error_saving_cover">Ошибка сохранения обложки</string>
     <string name="cover_saved">Обложка сохранена</string>
-    <string name="unofficial_extension_message">Это расширение не входит в официальный список расширений Tachiyomi.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Неофициальное</string>
     <string name="may_contain_nsfw">Может содержать контент NSFW (18+)</string>
@@ -689,7 +688,7 @@
     <string name="when_grouping_by_sources_tags">При группировке библиотеки по источникам, статусу, и т.д.</string>
     <string name="move_dynamic_to_bottom">Переместить вниз свёрнутые категории</string>
     <string name="clear_filters">Сбросить фильтры</string>
-    <string name="webview_is_required">Для Tachiyomi необходим WebView</string>
+    <string name="webview_is_required">Для Epigraph необходим WebView</string>
     <string name="disabled">Отключено</string>
     <string name="doh">DNS по HTTPS</string>
     <string name="pauses_reading_history">Приостанавливает историю чтения</string>
@@ -812,7 +811,6 @@
     <string name="by_default_side_nav_info">По умолчанию, боковая навигация используется для определенных телефонов и небольших планшетов в альбомной ориентации и всегда используется на больших планшетах</string>
     <string name="default_behavior">По умолчанию</string>
     <string name="use_side_navigation">Использовать боковую панель навигации</string>
-    <string name="helpful_translation_links">Полезные ссылки на перевод</string>
     <string name="help_translate">Помочь с переводом</string>
     <string name="filter_groups">Фильтровать группы переводчиков</string>
     <string name="use_suggested_date">Использовать предложенную дату</string>
@@ -826,7 +824,7 @@
     <string name="log_out_from_">Выйти из %1$s\?</string>
     <string name="scanlators">Переводчики</string>
     <string name="channel_errors">Ошибки</string>
-    <string name="notification_size_warning">Большие обновления могут привести к повышенному расходу батареи и замедлению работы источников. Нажмите, чтобы узнать больше.</string>
+    <string name="notification_size_warning">Большие обновления могут привести к повышенному расходу батареи и замедлению работы источников.</string>
     <string name="show_in_sources_and_extensions">Показать в списке источников и расширений</string>
     <string name="show_outline_around_covers">Показать контур вокруг обложек</string>
     <string name="ext_installer_shizuku_stopped">Shizuku не работает</string>
@@ -834,7 +832,7 @@
     <string name="classic_blue">Классический Синий</string>
     <string name="lime_time">Время Лайма</string>
     <string name="save_chapters_as_cbz">Сохранить как архив CBZ</string>
-    <string name="download_queue_size_warning">Предупреждение: Большое количество загрузок может привести к замедлению работы источников и/или блокировке Tachiyomi. Нажмите для подробностей.</string>
+    <string name="download_queue_size_warning">Предупреждение: Большое количество загрузок может привести к замедлению работы источников и/или блокировке Epigraph.</string>
     <string name="every_3_days">Каждые 3 дня</string>
     <string name="publishing_finished">Публикация завершена</string>
     <string name="cancelled">Отменено</string>
@@ -922,7 +920,6 @@
     <string name="download_ahead">Загрузить наперёд</string>
     <string name="download_ahead_info">Работает только с элементами в библиотеке, а также если текущая и следующая главы уже загружены</string>
     <string name="sort_fetched_time">Сортировка по времени поиска</string>
-    <string name="learn_why">Узнайте, почему</string>
     <string name="open_in_app">Открыть в приложении</string>
     <string name="tap_zones">Зоны касания</string>
     <string name="lavender">Лаванда</string>
@@ -999,7 +996,7 @@
     <string name="onboarding_description">Давайте установим начальные параметры. Вы всегда можете позже изменить их в настройках.</string>
     <string name="page_x_of_y">Стр. %1$d из %2$d</string>
     <string name="resume_progress_percent">Продолжить %1$d%%</string>
-    <string name="onboarding_storage_help_info">Обновились со старой версии и не уверены, что выбрать? Для более подробного объяснения прочтите пункт \"обновление с Tachiyomi\" в инструкции по настройке хранилища Mihon.</string>
+    <string name="onboarding_storage_help_info">Переходите с прежнего приложения? Узнайте, как перенести библиотеку с помощью резервной копии или общей папки.</string>
     <string name="onboarding_permission_install_apps_description">Переустановка при обновлении.</string>
     <string name="crop_borders_long_strip">Обрезать поля (Длинные страницы)</string>
     <string name="pref_legacy_cutout">Открыть устаревшие настройки области выреза</string>
@@ -1060,7 +1057,6 @@
     <string name="source_repos">Репозитории расширений</string>
     <string name="action_replace_repo">Заменить</string>
     <string name="action_replace_repo_title">Отпечаток ключа подписи уже существует</string>
-    <string name="information_cloudflare_help">Тапните здесь для помощи с Cloudflare</string>
     <string name="crash_screen_restart_application">Перезапустить приложение</string>
     <string name="refresh">Обновить</string>
     <string name="crash_screen_title">Возникла неожиданная ошибка</string>

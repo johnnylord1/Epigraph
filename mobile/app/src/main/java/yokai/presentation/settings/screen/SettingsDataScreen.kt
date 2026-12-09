@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import co.touchlab.kermit.Logger
 import dev.icerock.moko.resources.StringResource
 import dev.icerock.moko.resources.compose.stringResource
+import epigraph.support.MobileHelp
 import eu.kanade.tachiyomi.core.storage.preference.collectAsState
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.create.BackupCreatorJob
@@ -70,7 +71,7 @@ object SettingsDataScreen : ComposableSettings() {
         ToolTipButton(
             toolTipLabel = stringResource(MR.strings.help),
             icon = Icons.AutoMirrored.Outlined.Help,
-            buttonClicked = { context.openInBrowser(BACKUPS_HELP_URL) },
+            buttonClicked = { context.openInBrowser(MobileHelp.dataMigrationUrl) },
         )
     }
 
@@ -299,5 +300,3 @@ object SettingsDataScreen : ComposableSettings() {
         )
     }
 }
-
-const val BACKUPS_HELP_URL = "https://mihon.app/docs/guides/backups"

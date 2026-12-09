@@ -312,7 +312,6 @@
     <string name="no_chapters_error">هیچ قسمتی پیدا نشد</string>
     <string name="badges">تعداد</string>
     <string name="last_used">آخرین استفاده</string>
-    <string name="unofficial_extension_message">این افزونه در لیست افزونه‌های رسمی تاچیومی نیست.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">غیررسمی</string>
     <string name="finished_chapter">تمام شده:</string>
@@ -421,7 +420,7 @@
     <string name="by_update_date">بر اساس تاریخ آپلود</string>
     <string name="channel_errors">خطاها</string>
     <string name="landscape">افقی</string>
-    <string name="webview_is_required">WebView برای Tachiyomi مورد نیاز است</string>
+    <string name="webview_is_required">WebView برای Epigraph مورد نیاز است</string>
     <string name="no_pages_found">صفحه ای یافت نشد</string>
     <string name="name">نام</string>
     <string name="set_as_default">تنظیم به عنوان پیشفرض</string>

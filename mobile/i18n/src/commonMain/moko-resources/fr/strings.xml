@@ -572,7 +572,6 @@
     <string name="badges">Badges</string>
     <string name="file_picker_error">L’application de sélection de fichier est introuvable</string>
     <string name="open_log">Ouvrir le fichier journal</string>
-    <string name="unofficial_extension_message">Cette extension ne fait pas partie de la liste des extensions officielles de Tachiyomi.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Non officiel</string>
     <string name="may_contain_nsfw">Peut contenir du contenu +18</string>
@@ -686,7 +685,7 @@
     <string name="shift_one_page_over">Décaler une page</string>
     <string name="series">Séries</string>
     <string name="clear_filters">Effacer les filtres</string>
-    <string name="webview_is_required">Webview est requis pour Tachiyomi</string>
+    <string name="webview_is_required">Webview est requis pour Epigraph</string>
     <string name="disabled">Désactivé</string>
     <string name="doh">DNS via HTTPS</string>
     <string name="pauses_reading_history">Met en pause l\'historique de lecture</string>
@@ -816,7 +815,6 @@
     <string name="by_default_side_nav_info">Par défaut, la navigation latérale est utilisée pour certains téléphones et petites tablettes en mode paysage, et elle s\'affiche toujours sur les tablettes plus grandes</string>
     <string name="default_behavior">Comportement par défaut</string>
     <string name="use_side_navigation">Utiliser la navigation latérale</string>
-    <string name="helpful_translation_links">Liens utiles pour la traduction</string>
     <string name="help_translate">Aider à traduire</string>
     <string name="filter_groups">Filtrer les groupes de scanlateurs</string>
     <string name="log_out_from_">Se déconnecter de %1$s \?</string>
@@ -830,7 +828,7 @@
     <string name="keep_in_">Conserver dans %1$s</string>
     <string name="scanlators">Scanlateurs</string>
     <string name="channel_errors">Erreurs</string>
-    <string name="notification_size_warning">Les mises à jour importantes peuvent entraîner une augmentation de la consommation de la batterie et un ralentissement des sources. Appuyez pour en savoir plus.</string>
+    <string name="notification_size_warning">Les mises à jour importantes peuvent entraîner une augmentation de la consommation de la batterie et un ralentissement des sources.</string>
     <string name="show_in_sources_and_extensions">Afficher dans les listes de sources et d\'extensions</string>
     <string name="show_outline_around_covers">Afficher le contour des couvertures</string>
     <string name="ext_installer_shizuku_stopped">Shizuku n\'est pas en cours d\'exécution</string>
@@ -838,7 +836,7 @@
     <string name="classic_blue">Bleu classique</string>
     <string name="lime_time">Temps citron vert</string>
     <string name="every_3_days">Tous les 3 jours</string>
-    <string name="download_queue_size_warning">Attention : les téléchargements massifs peuvent entraîner un ralentissement des sources ou le blocage de Tachiyomi. Appuyez pour en savoir plus.</string>
+    <string name="download_queue_size_warning">Attention : les téléchargements massifs peuvent entraîner un ralentissement des sources ou le blocage de Epigraph.</string>
     <string name="save_chapters_as_cbz">Enregistrer comme archive CBZ</string>
     <string name="publishing_finished">Publication terminée</string>
     <string name="cancelled">Annulé</string>
@@ -909,7 +907,6 @@
     <string name="pref_manage_notifications">Notifications</string>
     <string name="faq_and_guides">FAQ et guides</string>
     <string name="download_ahead">Téléchargement anticipé</string>
-    <string name="learn_why">Apprendre pourquoi</string>
     <string name="download_ahead_info">Fonctionne seulement sur les entrées de la bibliothèque et si le chapitre actuel et le suivant sont déjà téléchargés</string>
     <string name="secure_screen_summary">L\'écran sécurisé cache le contenu lors du changement d\'application et bloque les captures d\'écran</string>
     <string name="open_in_app">Ouvrir dans l\'application</string>
@@ -1005,7 +1002,7 @@
     <string name="no_location_set">Aucun emplacement de stockage défini</string>
     <string name="invalid_location">Emplacement non valide: %s</string>
     <string name="invalid_location_generic">Emplacement invalide</string>
-    <string name="onboarding_storage_help_info">Vous effectuez une mise à jour à partir d\'une ancienne version et vous ne savez pas quoi sélectionner ? Reportez-vous à la section Mise à niveau Tachiyomi dans le guide de stockage Mihon pour plus d\'information.</string>
+    <string name="onboarding_storage_help_info">Vous passez d’une ancienne application à Epigraph ? Consultez le guide pour transférer votre bibliothèque avec une sauvegarde ou un dossier partagé.</string>
     <string name="onboarding_permission_install_apps_description">Pour installer l\'application sur les mises à jour.</string>
     <string name="recents_nav_action_download_queue">Montrer la queue de téléchargement</string>
     <string name="crop_borders_long_strip">Rogner les bords (Bande longue)</string>
@@ -1045,7 +1042,6 @@
     <string name="action_replace_repo">Remplacer</string>
     <string name="action_replace_repo_title">Empreinte de connection déjà existante</string>
     <string name="move_series_to_bottom">Déplacé la série vers le bas</string>
-    <string name="information_cloudflare_help">Appuyé ici pour avoir de l\'aide avec Cloudflare</string>
     <string name="information_webview_required">WebView est requis pour que l\'appli fonctionne</string>
     <string name="action_webview_back">Retour</string>
     <string name="action_webview_forward">Avancer</string>
