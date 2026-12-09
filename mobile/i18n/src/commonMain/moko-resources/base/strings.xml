@@ -1297,6 +1297,13 @@
     <string name="open_in_browser">Open in browser</string>
     <string name="open_log">Open log</string>
     <string name="open_in_webview">Open in WebView</string>
+    <string name="comments">Comments</string>
+    <string name="comments_close">Close comments</string>
+    <string name="comments_page_loading">Loading source page…</string>
+    <string name="comments_no_public_page">No public chapter page is available.</string>
+    <string name="comments_secure_view_unavailable">Comments cannot be opened safely on this WebView.</string>
+    <string name="comments_load_failed">The source page could not be loaded.</string>
+    <string name="comments_not_located">Comments section not found. Showing the full page.</string>
     <string name="options">Options</string>
     <string name="pause">Pause</string>
     <string name="picture_saved">Picture saved</string>

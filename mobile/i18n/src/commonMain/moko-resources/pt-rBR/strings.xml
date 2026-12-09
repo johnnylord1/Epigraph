@@ -581,6 +581,13 @@
     <string name="oldest">Mais antigo</string>
     <string name="open_in_browser">Abrir no navegador</string>
     <string name="open_in_webview">Abra em webview</string>
+    <string name="comments">Comentários</string>
+    <string name="comments_close">Fechar comentários</string>
+    <string name="comments_page_loading">Carregando página da fonte…</string>
+    <string name="comments_no_public_page">Não há uma página pública para este capítulo.</string>
+    <string name="comments_secure_view_unavailable">Não é possível abrir comentários com segurança nesta WebView.</string>
+    <string name="comments_load_failed">Não foi possível carregar a página da fonte.</string>
+    <string name="comments_not_located">Seção de comentários não encontrada. Mostrando a página inteira.</string>
     <string name="options">Opções</string>
     <string name="pause">Pausar</string>
     <string name="picture_saved">Imagem salva</string>

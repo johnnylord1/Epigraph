@@ -1,6 +1,13 @@
 # Comentários no leitor — plano técnico (mobile primeiro)
 
-Status: proposta, nada implementado. Escrito em 2026-10-25.
+Proposta original de 2026-10-25, mantida como histórico.
+
+No desenho adotado em dezembro de 2026, o botão **Comentários** no leitor de quadrinhos e novels
+levanta o mesmo menu usado para os capítulos. O painel abre a página pública do capítulo atual e
+mostra a seção da discussão quando consegue identificá-la. Se não encontrar a seção, mantém a
+página navegável e avisa dentro do painel. Fechar, arrastar para baixo ou girar a tela devolve o
+controle ao leitor. Fontes sem uma URL pública utilizável e aparelhos cuja WebView não oferece
+perfis separados recebem um aviso no painel.
 
 ## 1. Objetivo
 

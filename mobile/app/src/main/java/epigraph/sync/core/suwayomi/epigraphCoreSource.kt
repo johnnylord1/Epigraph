@@ -10,6 +10,8 @@ import epigraph.sync.core.protocol.SuwayomiCatalogOperation
 import epigraph.sync.core.protocol.SuwayomiContentOperation
 import epigraph.sync.core.protocol.SuwayomiContentRequest
 import epigraph.sync.core.protocol.SuwayomiContentResponse
+import epigraph.sync.core.protocol.SuwayomiGraphqlRequest
+import epigraph.sync.core.protocol.SuwayomiGraphqlResponse
 import epigraph.sync.core.session.CoreSessionTransportFactory
 import epigraph.sync.core.session.CoreEndpointResolver
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -26,7 +28,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import okhttp3.Request
 import okhttp3.Response
 
@@ -157,6 +161,45 @@ class EpigraphCoreSource(
 
     override fun getChapterUrl(chapter: SChapter): String = chapter.url
 
+    /** Resolves a public source page without exposing the Core reference as a WebView URL. */
+    suspend fun getPublicChapterPageUrl(mangaUrl: String, chapterUrl: String): String {
+        val mangaReference = SuwayomiCoreContentReference.parseManga(mangaUrl)
+            ?: throw EpigraphCoreSourceException("Invalid Core manga reference")
+        val chapterReference = SuwayomiCoreContentReference.parseChapter(chapterUrl)
+            ?: throw EpigraphCoreSourceException("Invalid Core chapter reference")
+        if (
+            mangaReference.serverId.isNullOrBlank() ||
+            chapterReference.serverId.isNullOrBlank() ||
+            mangaReference.serverId != chapterReference.serverId ||
+            mangaReference.profileId != chapterReference.profileId
+        ) {
+            throw EpigraphCoreSourceException("Core chapter does not belong to this server and profile")
+        }
+        if (chapterReference.chapterId !in 1..Int.MAX_VALUE.toLong()) {
+            throw EpigraphCoreSourceException("Invalid Core chapter id")
+        }
+
+        val response = gateway.chapterPageUrl(
+            mangaReference.serverId,
+            mangaReference.profileId,
+            chapterReference.chapterId,
+        )
+        if (response.hasErrors) throw EpigraphCoreSourceException("Core chapter URL query failed")
+        val chapter = response.data?.objectField("chapter")
+            ?: throw EpigraphCoreSourceException("Core chapter URL response is incomplete")
+        val chapterManga = chapter["manga"] as? JsonObject
+            ?: throw EpigraphCoreSourceException("Core chapter URL response is incomplete")
+        if (
+            chapter.long("id") != chapterReference.chapterId ||
+            chapter.long("mangaId") != mangaReference.mangaId ||
+            chapterManga.long("id") != mangaReference.mangaId
+        ) {
+            throw EpigraphCoreSourceException("Core chapter does not belong to this work")
+        }
+        return chapter.string("realUrl")?.takeIf(String::isNotBlank)
+            ?: throw EpigraphCoreSourceException("Core chapter has no public source URL")
+    }
+
     override fun getFilterList(): FilterList = FilterList()
 
     override fun popularMangaRequest(page: Int): Request = unsupportedLegacyHttp()
@@ -249,6 +292,12 @@ interface EpigraphCoreSourceGateway : EpigraphCoreContentGateway {
         mangaId: Long,
     ): List<JsonObject>? = null
 
+    suspend fun chapterPageUrl(
+        serverId: String?,
+        profileId: String,
+        chapterId: Long,
+    ): SuwayomiGraphqlResponse
+
     suspend fun image(serverId: String?, profileId: String, upstreamPath: String): Response
 }
 
@@ -327,6 +376,18 @@ class AuthenticatedEpigraphCoreSourceGateway(
         chapters
     }
 
+    override suspend fun chapterPageUrl(
+        serverId: String?,
+        profileId: String,
+        chapterId: Long,
+    ): SuwayomiGraphqlResponse = withSession(serverId, profileId) { session, endpoint ->
+        val request = buildChapterSourcePageUrlQuery(chapterId)
+        when (val result = transports.create(session, endpoint).suwayomi.graphql(session, request)) {
+            is CoreHttpResult.Success -> result.value
+            is CoreHttpResult.Failure -> throw result.asSourceException()
+        }
+    }
+
     override suspend fun image(serverId: String?, profileId: String, upstreamPath: String): Response =
         withSession(serverId, profileId) { session, endpoint ->
             val result = session.withAccessTokenString { token ->
@@ -378,5 +439,15 @@ class AuthenticatedEpigraphCoreSourceGateway(
     private fun CoreErrorDetail.reason(): String =
         ((details as? JsonObject)?.get("upstreamError") as? JsonPrimitive)?.contentOrNull ?: message
 }
+
+private const val CHAPTER_SOURCE_PAGE_URL_QUERY =
+    "query ReaderChapterPageUrl(\$id: Int!) { chapter(id: \$id) { id mangaId realUrl manga { id } } }"
+
+internal fun buildChapterSourcePageUrlQuery(chapterId: Long): SuwayomiGraphqlRequest =
+    SuwayomiGraphqlRequest(
+        query = CHAPTER_SOURCE_PAGE_URL_QUERY,
+        variables = buildJsonObject { put("id", JsonPrimitive(chapterId)) },
+        operationName = "ReaderChapterPageUrl",
+    )
 
 class EpigraphCoreSourceException(message: String, cause: Throwable? = null) : Exception(message, cause)
