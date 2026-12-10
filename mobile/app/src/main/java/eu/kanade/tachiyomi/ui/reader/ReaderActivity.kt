@@ -269,7 +269,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             setBadgeGravity(BadgeDrawable.TOP_END)
             // Align the badge with the bubble's upper edge inside the full touch target.
             horizontalOffset = 25.dpToPx
-            verticalOffset = 29.dpToPx
             maxCharacterCount = 3
             setVisible(false)
         }
@@ -379,7 +378,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         config?.applyActiveFilterSnapshot()
         applyReaderSettings()
         updateCropBordersShortcut()
-        updateBottomShortcuts()
+        updateReaderShortcuts()
         toast(getString(R.string.epigraph_reader_reset_defaults))
     }
 
@@ -972,9 +971,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
     }
 
-    private fun updateBottomShortcuts() {
+    private fun updateReaderShortcuts() {
         val enabledButtons = preferences.readerBottomButtons().get()
         val isNovel = viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer
+        binding.commentsButton.isVisible =
+            viewModel.canOpenReaderComments && readerCommentsPanel == null && readerSettingsPanel == null
         with(binding.chaptersSheet) {
             // Novels repurpose these two slots for annotations and chapter search, which the
             // comic bottom-button preference does not describe; keep them on the novel HUD.
@@ -993,8 +994,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 isNovel || ReaderBottomButton.WebView.isIn(enabledButtons)
             chaptersButton.isVisible =
                 ReaderBottomButton.ViewChapters.isIn(enabledButtons)
-            commentsButton.isVisible =
-                viewModel.canOpenReaderComments && readerCommentsPanel == null && readerSettingsPanel == null
             shiftPageButton.isVisible =
                 ((viewer as? PagerViewer)?.config?.doublePages ?: false) && canShowSplitAtBottom()
             binding.toolbar.menu.findItem(R.id.action_shift_double_page)?.isVisible =
@@ -1003,7 +1002,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             if (readerCommentsPanel != null) {
                 listOf(
                     chaptersButton,
-                    commentsButton,
                     webviewButton,
                     readingMode,
                     rotationSheetButton,
@@ -1336,6 +1334,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         )
         readerSettingsHost = host
         readerSettingsPanel = panel
+        binding.commentsButton.isVisible = false
 
         root.binding.chapterRecycler.isVisible = false
         root.backgroundTintList = ColorStateList.valueOf(currentReaderThemeColors().surface)
@@ -1347,7 +1346,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 height = 20.dpToPx
             }
             chaptersButton.isVisible = false
-            commentsButton.isVisible = false
             webviewButton.isVisible = false
             readingMode.isVisible = false
             rotationSheetButton.isVisible = false
@@ -1448,7 +1446,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
         with(binding.chaptersSheet) {
             chaptersButton.isVisible = true
-            commentsButton.isVisible = true
             webviewButton.isVisible = true
             readingMode.isVisible = true
             rotationSheetButton.isVisible = false
@@ -1462,7 +1459,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         binding.navLayout.isVisible = true
         novelActionBarComposeView?.isVisible = viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer
         readerSettingsPanel = null
-        updateBottomShortcuts()
+        updateReaderShortcuts()
 
         binding.chaptersSheet.topbarLayout.updateLayoutParams<ViewGroup.LayoutParams> {
             height = readerSettingsTopbarHeight?.takeIf { it > 0 } ?: 56.dpToPx
@@ -1514,6 +1511,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             onClose = ::closeReaderCommentsPanel,
         )
         readerCommentsPanel = panel
+        binding.commentsButton.isVisible = false
         reEnableBackPressedCallBack()
         root.binding.chapterRecycler.isVisible = false
         root.backgroundTintList = ColorStateList.valueOf(colors.surface)
@@ -1524,7 +1522,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             }
             listOf(
                 chaptersButton,
-                commentsButton,
                 webviewButton,
                 readingMode,
                 rotationSheetButton,
@@ -1576,7 +1573,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         if (count != null) readerCommentsBadge.number = count
         readerCommentsBadge.setVisible(count != null)
         ViewCompat.setStateDescription(
-            binding.chaptersSheet.commentsButton,
+            binding.commentsButton,
             count?.let { getString(MR.plurals.reader_comments_count, it, it) },
         )
     }
@@ -1649,9 +1646,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
         readerCommentsTopbarHeight = null
         readerCommentsRootHeight = null
-        // updateBottomShortcuts() leaves the display-options entry alone, so it is restored here.
+        // updateReaderShortcuts() leaves the display-options entry alone, so it is restored here.
         binding.chaptersSheet.displayOptions.isVisible = true
-        updateBottomShortcuts()
+        updateReaderShortcuts()
         applyReaderChromeTheme()
         behavior.isHideable = false
         behavior.isDraggable = false
@@ -1683,6 +1680,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             viewModel.manga?.id?.let { id ->
                 val intent = SearchActivity.openMangaIntent(this, id)
                 startActivity(intent)
+            }
+        }
+
+        binding.commentsButton.apply {
+            compatToolTipText = getString(MR.strings.comments)
+            setOnClickListener { showReaderCommentsPanel() }
+            addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                readerCommentsBadge.verticalOffset = view.height / 2 + 1.dpToPx
+                BadgeUtils.attachBadgeDrawable(readerCommentsBadge, view)
             }
         }
 
@@ -1740,14 +1746,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                     showNovelChapterSearch()
                 } else {
                     openMangaInBrowser()
-                }
-            }
-
-            commentsButton.apply {
-                compatToolTipText = getString(MR.strings.comments)
-                setOnClickListener { showReaderCommentsPanel() }
-                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                    BadgeUtils.attachBadgeDrawable(readerCommentsBadge, view)
                 }
             }
 
@@ -2510,7 +2508,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
         invalidateOptionsMenu()
         updateCropBordersShortcut()
-        updateBottomShortcuts()
+        updateReaderShortcuts()
         // The novel HUD reuses this slot for annotations; its icon was set with the viewer.
         if (newViewer !is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer) {
             val viewerMode = ReadingModeType.fromPreference(viewModel.state.value.manga?.readingModeType ?: 0)
@@ -3867,7 +3865,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 }
                 .launchIn(scope)
 
-            preferences.readerBottomButtons().changesIn(scope) { updateBottomShortcuts() }
+            preferences.readerBottomButtons().changesIn(scope) { updateReaderShortcuts() }
 
             preferences.readerVerticalSeekbarModes().changesIn(scope) { applyReaderNavRailLayout() }
             preferences.novelVerticalSeekbar().changesIn(scope) { applyReaderNavRailLayout() }
