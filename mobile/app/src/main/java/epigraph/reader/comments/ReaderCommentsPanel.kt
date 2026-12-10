@@ -42,6 +42,8 @@ import androidx.webkit.WebViewClientCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.google.android.material.button.MaterialButton
+import epigraph.novel.reader.security.NovelHtmlSanitizer
+import epigraph.novel.reader.security.NovelRemoteImageBroker
 import epigraph.reader.settings.ReaderThemeColors
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.system.dpToPx
@@ -68,14 +70,22 @@ internal class ReaderCommentsPanel(
 ) : LinearLayout(context) {
 
     private val profileName = "epigraph-comments-${UUID.randomUUID()}"
+    private val previewImages = NovelRemoteImageBroker()
     private val darkSurface = isDark(colors.surface)
     private val darkening = darkSurface && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
-    private val positionerScript = CommentsSectionPositioner.script(darkSurface, darkening)
+    private val positionerScript = CommentsSectionPositioner.script(
+        darkSurface,
+        darkening,
+        context.getString(MR.strings.comments_write),
+    )
 
     private val handle = GradientDrawable().apply { cornerRadius = 2.dpToPx.toFloat() }
+    private val badgeBackground = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val badge = ImageView(context)
     private val title = TextView(context)
     private val subtitle = TextView(context)
     private val closeButton = ImageButton(context)
+    private val divider = View(context)
     private val notice = TextView(context)
     private val skeleton = CommentsSkeletonView(context)
     private val statusGroup = LinearLayout(context)
@@ -102,6 +112,7 @@ internal class ReaderCommentsPanel(
         setBackgroundColor(Color.TRANSPARENT)
         addView(createHandle())
         addView(createHeader(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, 1.dpToPx))
         addView(createNotice(), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val content = FrameLayout(context)
@@ -164,7 +175,7 @@ internal class ReaderCommentsPanel(
     override fun onTouchEvent(event: MotionEvent): Boolean = true
 
     fun loadUrl(rawUrl: String?) {
-        val url = CommentsPageTarget.normalize(rawUrl)
+        val url = CommentsPageTarget.normalize(rawUrl)?.let(MangaPlusCommentsTarget::normalize)
         val webView = commentsWebView
         if (!canEmbed || webView == null) return
         if (url == null) {
@@ -201,6 +212,7 @@ internal class ReaderCommentsPanel(
     fun destroy() {
         if (isDestroyed) return
         isDestroyed = true
+        previewImages.cancelAll()
         commentsWebView?.let { webView ->
             webView.stopLoading()
             webView.webViewClient = WebViewClient()
@@ -222,14 +234,19 @@ internal class ReaderCommentsPanel(
     }
 
     private fun createHeader(): View {
-        // The start inset matches the usual 16dp margin of mobile sites, so the title lines up
-        // with the discussion below it.
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = 56.dpToPx
-            setPadding(16.dpToPx, 2.dpToPx, 4.dpToPx, 4.dpToPx)
+            minimumHeight = 64.dpToPx
+            setPaddingRelative(16.dpToPx, 4.dpToPx, 8.dpToPx, 8.dpToPx)
         }
+        badge.apply {
+            setImageResource(R.drawable.ic_comments_24dp)
+            scaleType = ImageView.ScaleType.CENTER
+            background = badgeBackground
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        header.addView(badge, LayoutParams(40.dpToPx, 40.dpToPx).apply { marginEnd = 12.dpToPx })
         val titles = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -264,7 +281,7 @@ internal class ReaderCommentsPanel(
     private fun createNotice(): View = notice.apply {
         TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Epigraph_Caption)
         text = context.getString(MR.strings.comments_not_located)
-        setPadding(16.dpToPx, 0, 16.dpToPx, 10.dpToPx)
+        setPadding(16.dpToPx, 12.dpToPx, 16.dpToPx, 12.dpToPx)
         isVisible = false
     }
 
@@ -318,6 +335,9 @@ internal class ReaderCommentsPanel(
         if (palette == chrome) return
         chrome = palette
         handle.setColor(ColorUtils.setAlphaComponent(palette.foreground, 64))
+        badgeBackground.setColor(ColorUtils.setAlphaComponent(palette.foreground, 22))
+        badge.imageTintList = ColorStateList.valueOf(palette.foreground)
+        divider.setBackgroundColor(ColorUtils.setAlphaComponent(palette.foreground, 32))
         title.setTextColor(palette.foreground)
         subtitle.setTextColor(palette.mutedForeground)
         notice.setTextColor(palette.mutedForeground)
@@ -384,15 +404,21 @@ internal class ReaderCommentsPanel(
                 view: WebView,
                 request: WebResourceRequest,
             ): WebResourceResponse? {
-                return if (CommentsPageTarget.normalize(request.url.toString()) == null) {
-                    WebResourceResponse(
-                        "text/plain",
-                        "utf-8",
-                        ByteArrayInputStream(ByteArray(0)),
-                    )
-                } else {
-                    null
+                val url = request.url.toString()
+                if (url.startsWith(CommentsMediaEnhancer.PREVIEW_PREFIX)) {
+                    val encoded = url.removePrefix(CommentsMediaEnhancer.PREVIEW_PREFIX)
+                    val image = if (request.isForMainFrame) {
+                        null
+                    } else {
+                        previewImages.load("${NovelHtmlSanitizer.REMOTE_IMAGE_SCHEME}://$encoded")
+                    }
+                    return if (image == null) {
+                        blockedResource()
+                    } else {
+                        WebResourceResponse(image.mimeType, null, ByteArrayInputStream(image.bytes))
+                    }
                 }
+                return if (CommentsPageTarget.normalize(url) == null) blockedResource() else null
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
@@ -482,6 +508,12 @@ internal class ReaderCommentsPanel(
             }
         }
     }
+
+    private fun blockedResource() = WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        ByteArrayInputStream(ByteArray(0)),
+    )
 
     private fun revealPage(view: WebView, wholePage: Boolean) {
         if (isDestroyed || pageLoadFailed || commentsWebView !== view) return

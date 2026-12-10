@@ -43,7 +43,7 @@ internal object CommentsSectionPositioner {
      * [darkSurface] is the reader surface's scheme; [darkening] says whether the WebView may
      * darken light-only pages, which changes how a light page is finally shown.
      */
-    fun script(darkSurface: Boolean, darkening: Boolean): String = """
+    fun script(darkSurface: Boolean, darkening: Boolean, composerLabel: String = "Write a comment"): String = """
         (() => {
           const darkSurface = $darkSurface;
           const darkening = $darkening;
@@ -54,6 +54,8 @@ internal object CommentsSectionPositioner {
           const sections = [
             '#comments', '#disqus_thread', '#wpdcom', '#commentArea', '#comment-section',
             '#commentSection', '.comment-list', '.comments-section', '[data-comments]',
+            '#viewerBestComment', '.comment_area',
+            'main:has([class*="Comments-module_commentListContainer_"])',
             'iframe[src*="disqus.com"]',
           ].join(',');
           const reveal = /^(?:click to reveal comments|show comments|view comments|mostrar coment[aá]rios|ver coment[aá]rios)$/i;
@@ -105,6 +107,8 @@ internal object CommentsSectionPositioner {
           style.textContent = rules.join('\n');
           (document.head || root).appendChild(style);
           root.setAttribute('data-epigraph-comments-ready', pageColor);
+          ${CommentsMediaEnhancer.script}
+          ${CommentsPagePresentation.script(composerLabel)}
           keep.scrollIntoView({ block: 'start' });
           return ('$READY ' + pageColor).trim();
         })();

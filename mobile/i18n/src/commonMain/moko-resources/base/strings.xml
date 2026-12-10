@@ -1304,6 +1304,7 @@
     <string name="comments_secure_view_unavailable">Comments cannot be opened safely on this WebView.</string>
     <string name="comments_load_failed">The source page could not be loaded.</string>
     <string name="comments_not_located">Comments section not found. Showing the full page.</string>
+    <string name="comments_write">Write a comment</string>
     <string name="options">Options</string>
     <string name="pause">Pause</string>
     <string name="picture_saved">Picture saved</string>

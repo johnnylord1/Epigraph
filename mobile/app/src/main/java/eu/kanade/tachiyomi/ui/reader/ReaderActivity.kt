@@ -2405,7 +2405,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             }
         } else {
             binding.chaptersSheet.webviewButton.apply {
-                setImageResource(R.drawable.ic_open_in_webview_24dp)
+                setImageResource(R.drawable.ic_reader_source_page_24dp)
                 contentDescription = getString(MR.strings.open_in_webview)
                 compatToolTipText = getString(MR.strings.open_in_webview)
             }

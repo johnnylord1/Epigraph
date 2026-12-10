@@ -9,6 +9,11 @@ página navegável e avisa dentro do painel. Fechar, arrastar para baixo ou gira
 controle ao leitor. Fontes sem uma URL pública utilizável e aparelhos cuja WebView não oferece
 perfis separados recebem um aviso no painel.
 
+O painel preserva imagens e GIFs embutidos e mostra prévias para links HTTPS diretos de imagens
+quando eles podem ser carregados. O link de origem permanece disponível. Quando a página oferece
+um formulário de comentário compatível, o botão **Escrever um comentário** abre o formulário
+original e mantém a conversa visível durante a leitura.
+
 ## 1. Objetivo
 
 Um botão **Comentários** no leitor que mostra, num painel do próprio app, os comentários que os
