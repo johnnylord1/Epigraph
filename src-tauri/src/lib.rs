@@ -8473,6 +8473,7 @@ pub fn run() {
             reader_comments_webview::reader_comments_resize,
             reader_comments_webview::reader_comments_focus,
             reader_comments_webview::reader_comments_close,
+            reader_comments_webview::reader_comments_clear_sign_ins,
             reader_comments_count::reader_comments_count,
             check_path_exists,
             create_directory,
