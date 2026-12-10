@@ -65,6 +65,7 @@ internal class ReaderCommentsPanel(
     context: Context,
     private val colors: ReaderThemeColors,
     private val onSurfaceChange: (Int) -> Unit,
+    private val onCommentCount: (Int) -> Unit,
     private val onRetry: () -> Unit,
     private val onClose: () -> Unit,
 ) : LinearLayout(context) {
@@ -103,6 +104,7 @@ internal class ReaderCommentsPanel(
     private var locateGeneration = 0
     private var locateAttempts = 0
     private var attemptsSinceFinish = 0
+    private var countProbeStarted = false
 
     var canEmbed: Boolean = false
         private set
@@ -183,6 +185,7 @@ internal class ReaderCommentsPanel(
             return
         }
         setSubtitle(Uri.parse(url).host?.removePrefix("www."))
+        countProbeStarted = false
         showLoading()
         webView.loadUrl(url)
     }
@@ -439,6 +442,7 @@ internal class ReaderCommentsPanel(
                 // is shown without waiting for the chapter's images to finish loading.
                 if (!isDestroyed && !pageLoadFailed && CommentsPageTarget.normalize(url) != null) {
                     startLocatingComments(view)
+                    startReadingCommentCount(view, url)
                 }
             }
 
@@ -447,6 +451,7 @@ internal class ReaderCommentsPanel(
                     // Discussions rendered after load get a short grace before the page fallback.
                     pageFinished = true
                     startLocatingComments(view)
+                    startReadingCommentCount(view, url)
                 }
             }
 
@@ -529,6 +534,36 @@ internal class ReaderCommentsPanel(
         locateAttempts = 0
         attemptsSinceFinish = 0
         locateComments(view, locateGeneration)
+    }
+
+    private fun startReadingCommentCount(view: WebView, url: String) {
+        if (countProbeStarted || view.url != url) return
+        // Read the chapter's first document. Links followed inside the panel can lead elsewhere.
+        countProbeStarted = true
+        readCommentCount(view, url, locateGeneration, attemptsRemaining = 30)
+    }
+
+    private fun readCommentCount(
+        view: WebView,
+        url: String,
+        generation: Int,
+        attemptsRemaining: Int,
+        previousCount: Int? = null,
+    ) {
+        fun isCurrentPage() = !isDestroyed && !pageLoadFailed && commentsWebView === view &&
+            generation == locateGeneration && view.url == url
+
+        if (!isCurrentPage()) return
+        view.evaluateJavascript(CommentsCount.script) { result ->
+            if (!isCurrentPage()) return@evaluateJavascript
+            val count = CommentsCount.parse(result) ?: previousCount
+            if (count != null && count != previousCount) {
+                onCommentCount(count)
+            }
+            if (attemptsRemaining > 1) {
+                view.postDelayed({ readCommentCount(view, url, generation, attemptsRemaining - 1, count) }, 1_000)
+            }
+        }
     }
 
     private fun locateComments(view: WebView, generation: Int) {

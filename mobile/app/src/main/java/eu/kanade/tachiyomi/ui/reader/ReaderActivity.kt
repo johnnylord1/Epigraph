@@ -74,6 +74,9 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import co.touchlab.kermit.Logger
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import com.google.android.material.badge.BadgeDrawable
+import com.google.android.material.badge.BadgeUtils
+import com.google.android.material.badge.ExperimentalBadgeUtils
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.slider.Slider
@@ -261,6 +264,16 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
 
     /** Public source comments are mounted inside the same sheet used by chapters and settings. */
     private var readerCommentsPanel: ReaderCommentsPanel? = null
+    private val readerCommentsBadge by lazy {
+        BadgeDrawable.create(this).apply {
+            setBadgeGravity(BadgeDrawable.TOP_END)
+            // The anchor is the full touch target. Inset the badge to the corner of the glyph.
+            horizontalOffset = 26.dpToPx
+            verticalOffset = 23.dpToPx
+            maxCharacterCount = 3
+            setVisible(false)
+        }
+    }
     private var readerCommentsCallback: BottomSheetBehavior.BottomSheetCallback? = null
     private var readerCommentsRootHeight: Int? = null
     private var readerCommentsTopbarHeight: Int? = null
@@ -1395,7 +1408,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     }
 
     private fun applyReaderChromeTheme() {
-        binding.applyReaderTheme(currentReaderThemeColors())
+        val colors = currentReaderThemeColors()
+        binding.applyReaderTheme(colors)
+        readerCommentsBadge.backgroundColor = colors.accent
+        readerCommentsBadge.badgeTextColor =
+            if (ColorUtils.calculateLuminance(colors.accent) > 0.179) Color.BLACK else Color.WHITE
     }
 
     private fun currentReaderThemeColors(): ReaderThemeColors {
@@ -1471,6 +1488,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     private fun showReaderCommentsPanel() {
         if (!viewModel.canOpenReaderComments || readerCommentsPanel != null || readerSettingsPanel != null) return
         val chapter = viewModel.getCurrentChapter()?.chapter ?: return
+        val chapterId = chapter.id
         val root = binding.chaptersSheet.root
         val behavior = BottomSheetBehavior.from(root)
         readerCommentsRootHeight = root.layoutParams.height.takeIf { it > 0 } ?: root.height
@@ -1484,6 +1502,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             // The panel takes on a site's own colour when it differs from the reader theme; the
             // sheet repaints from themedSurface while dragged, so the colour goes there.
             onSurfaceChange = { surface -> root.themedSurface = surface },
+            onCommentCount = { count ->
+                if (chapterId != null) {
+                    viewModel.rememberReaderCommentCount(chapterId, count)
+                    if (viewModel.getCurrentChapter()?.chapter?.id == chapterId) {
+                        updateReaderCommentsBadge(chapterId)
+                    }
+                }
+            },
             onRetry = { readerCommentsPanel?.let { loadReaderCommentsPage(it, chapter) } },
             onClose = ::closeReaderCommentsPanel,
         )
@@ -1543,6 +1569,16 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
 
         loadReaderCommentsPage(panel, chapter)
+    }
+
+    private fun updateReaderCommentsBadge(chapterId: Long?) {
+        val count = chapterId?.let(viewModel::readerCommentCount)
+        if (count != null) readerCommentsBadge.number = count
+        readerCommentsBadge.setVisible(count != null)
+        ViewCompat.setStateDescription(
+            binding.chaptersSheet.commentsButton,
+            count?.let { getString(MR.plurals.reader_comments_count, it, it) },
+        )
     }
 
     /** Resolves the chapter's public page and loads it; also backs the panel's Retry action. */
@@ -1627,6 +1663,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
      * Initializes the reader menu. It sets up click listeners and the initial visibility.
      */
     @SuppressLint("ClickableViewAccessibility")
+    @androidx.annotation.OptIn(ExperimentalBadgeUtils::class)
     private fun initializeMenu() {
         // Set binding.toolbar
         setSupportActionBar(binding.toolbar)
@@ -1709,6 +1746,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             commentsButton.apply {
                 compatToolTipText = getString(MR.strings.comments)
                 setOnClickListener { showReaderCommentsPanel() }
+                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                    BadgeUtils.attachBadgeDrawable(readerCommentsBadge, view)
+                }
             }
 
             displayOptions.setOnClickListener {
@@ -2613,6 +2653,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             binding.chaptersSheet.chaptersBottomSheet.refreshList()
         }
         val chapter = viewerChapters.currChapter.chapter
+        updateReaderCommentsBadge(chapter.id)
         binding.toolbar.subtitle = if (isNovelViewer) {
             formatNovelChapterTitle(chapter, viewModel.manga!!)
         } else {
@@ -3013,6 +3054,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     @SuppressLint("SetTextI18n")
     fun onPageSelected(page: ReaderPage, hasExtraPage: Boolean) {
         viewModel.onPageSelected(page, hasExtraPage)
+        updateReaderCommentsBadge(page.chapter.chapter.id)
 
         if (viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer) {
             if (binding.chaptersSheet.chaptersBottomSheet.selectedChapterId != page.chapter.chapter.id) {

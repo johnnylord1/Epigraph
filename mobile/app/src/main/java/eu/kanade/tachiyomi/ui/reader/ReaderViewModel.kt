@@ -157,6 +157,14 @@ class ReaderViewModel(
     val canOpenReaderComments: Boolean
         get() = source?.let { it !is LocalSource } == true
 
+    private val readerCommentCounts = mutableMapOf<Long, Int>()
+
+    fun readerCommentCount(chapterId: Long): Int? = readerCommentCounts[chapterId]
+
+    fun rememberReaderCommentCount(chapterId: Long, count: Int) {
+        readerCommentCounts[chapterId] = count
+    }
+
     /**
      * The chapter id of the currently loaded chapter. Used to restore from process kill.
      */

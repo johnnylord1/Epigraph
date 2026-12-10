@@ -14,6 +14,10 @@ quando eles podem ser carregados. O link de origem permanece disponível. Quando
 um formulário de comentário compatível, o botão **Escrever um comentário** abre o formulário
 original e mantém a conversa visível durante a leitura.
 
+Quando a fonte informa o total, o botão mostra um selo numérico para aquele capítulo depois que
+o painel é aberto. A contagem é mantida na sessão do leitor e a página continua sendo carregada
+sob demanda.
+
 ## 1. Objetivo
 
 Um botão **Comentários** no leitor que mostra, num painel do próprio app, os comentários que os

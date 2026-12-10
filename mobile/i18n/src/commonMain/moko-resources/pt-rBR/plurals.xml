@@ -148,4 +148,8 @@
         <item quantity="many">+%d mais</item>
         <item quantity="other">+%d mais</item>
     </plurals>
+    <plurals name="reader_comments_count">
+        <item quantity="one">%d comentário</item>
+        <item quantity="other">%d comentários</item>
+    </plurals>
 </resources>
