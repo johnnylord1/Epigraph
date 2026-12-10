@@ -11,7 +11,7 @@ import { createDetachedReaderHost, detachedWindowPlacement, rememberedWindowPlac
 const LABEL = "detached-reader-one";
 const TARGET: DetachedReaderTarget = { kind: "book", bookId: "book-1" };
 
-async function setup(options: { leaseTtlMs?: number } = {}) {
+async function setup(options: { leaseTtlMs?: number; target?: DetachedReaderTarget } = {}) {
   const { key } = await createDetachedChannelKey();
   const replies: DetachedToReaderMessage[] = [];
   const bridge = {
@@ -35,7 +35,7 @@ async function setup(options: { leaseTtlMs?: number } = {}) {
     replies.push(await openDetachedMessage<DetachedToReaderMessage>(key, "to-reader", sealed));
   });
   const host = createDetachedReaderHost({ bridge, invokeCommand, send, leaseTtlMs: options.leaseTtlMs });
-  host.register(LABEL, key, TARGET);
+  host.register(LABEL, key, options.target ?? TARGET);
   let seq = 0;
   const post = async (message: Record<string, unknown>, options: { seq?: number; sealKey?: CryptoKey } = {}) => {
     host.receive(await sealDetachedMessage(options.sealKey ?? key, "to-main", LABEL, { ...message, seq: options.seq ?? ++seq }));
@@ -75,6 +75,42 @@ describe("detached reader host", () => {
     expect(reply(1)).toMatchObject({ ok: true, value: { cmd: "read_book_library_state", args: { x: 1 } } });
     expect(reply(2)).toMatchObject({ ok: false, error: "DETACHED_READER_COMMAND_UNAVAILABLE:write_book_library_state" });
     expect(invokeCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the chapter registered for the detached reader, ignoring URLs supplied by the caller", async () => {
+    const chapter = {
+      id: 9, name: "Chapter 9", sourceOrder: 9, chapterNumber: 9, mangaId: 3, pageCount: 10,
+      isRead: false, isDownloaded: false, isBookmarked: false, realUrl: "https://source.example/9",
+    };
+    const { post, settle, reply, invokeCommand } = await setup({
+      target: { kind: "manga", chapter, chapterList: [chapter], manga: null },
+    });
+    const command = { kind: "invoke", cmd: "reader_comments_open" };
+    await post({ ...command, id: 1, args: { kind: "manga", chapterId: 9, owner: "main", url: "https://other.example/10", dark: true } });
+    await post({ ...command, id: 2, args: { kind: "manga", chapterId: 10, url: "https://source.example/10" } });
+    await settle();
+    expect(invokeCommand).toHaveBeenCalledTimes(1);
+    expect(invokeCommand).toHaveBeenCalledWith("reader_comments_open", expect.objectContaining({
+      owner: LABEL, url: "https://source.example/9", dark: true,
+    }));
+    expect(reply(2)).toMatchObject({ ok: true, value: false });
+  });
+
+  it("asks the comment count for the registered chapter's page only", async () => {
+    const chapter = {
+      id: 9, name: "Chapter 9", sourceOrder: 9, chapterNumber: 9, mangaId: 3, pageCount: 10,
+      isRead: false, isDownloaded: false, isBookmarked: false, realUrl: "https://source.example/9",
+    };
+    const { post, settle, reply, invokeCommand } = await setup({
+      target: { kind: "manga", chapter, chapterList: [chapter], manga: null },
+    });
+    const command = { kind: "invoke", cmd: "reader_comments_count" };
+    await post({ ...command, id: 1, args: { kind: "manga", chapterId: 9, url: "https://other.example/9" } });
+    await post({ ...command, id: 2, args: { kind: "manga", chapterId: 10, url: "https://source.example/10" } });
+    await settle();
+    expect(invokeCommand).toHaveBeenCalledTimes(1);
+    expect(invokeCommand).toHaveBeenCalledWith("reader_comments_count", { url: "https://source.example/9" });
+    expect(reply(2)).toMatchObject({ ok: true, value: null });
   });
 
   it("ignores replays, unknown windows and messages sealed with another key", async () => {

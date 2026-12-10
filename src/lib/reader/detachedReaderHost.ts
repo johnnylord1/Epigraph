@@ -8,6 +8,7 @@ import type { Monitor } from "../bridge";
 import type { Chapter, Manga } from "../types";
 import type { ActiveNovelDetailState, ActiveNovelReaderState } from "../novels/domain";
 import { requestProgressMirror } from "../syncdProgressMirror";
+import { commentPageUrl } from "./comments";
 import {
   createDetachedChannelKey,
   DETACHED_READER_LABEL_PREFIX,
@@ -59,6 +60,7 @@ interface DetachedReaderSession {
   key: CryptoKey;
   lastSeq: number;
   target: DetachedReaderTarget;
+  connection: DetachedReaderConnection;
   chain: Promise<void>;
   /** Suwayomi operation leases this window holds, with the timer that returns each one if the window hangs. */
   leases: Map<string, ReturnType<typeof setTimeout>>;
@@ -101,9 +103,49 @@ export function createDetachedReaderHost(deps: DetachedReaderHostDeps) {
       );
   }
 
+  /** The public page of a chapter this window was opened on. The window names the chapter, never the URL. */
+  async function registeredChapterPage(session: DetachedReaderSession, fields: Record<string, unknown>) {
+    const target = session.target;
+    let url: string | null = null;
+    if (target.kind === "manga" && fields.kind === "manga" && typeof fields.chapterId === "number") {
+      const chapter = target.chapterList.find((chapter) => chapter.id === fields.chapterId)
+        ?? (target.chapter.id === fields.chapterId ? target.chapter : null);
+      url = chapter?.realUrl ?? null;
+    } else if (target.kind === "novel" && fields.kind === "novel" && typeof fields.chapterId === "string") {
+      const path = target.detail?.novel.chapters.find((chapter) => chapter.id === fields.chapterId)?.path
+        ?? (target.reader.chapterId === fields.chapterId ? target.reader.chapterPath : null);
+      if (path) {
+        const { resolveInstalledNovelChapterUrl } = await import("../novels/sources");
+        url = await resolveInstalledNovelChapterUrl({
+          profileId: session.connection.runtimeResolvedLocalProfileId,
+          serverUrl: session.connection.runtimeServerUrl,
+        }, target.reader.sourceId, path);
+      }
+    }
+    return commentPageUrl(url);
+  }
+
   async function runCommand(session: DetachedReaderSession, cmd: string, args: unknown) {
     if (!DETACHED_READER_RELAYED_COMMANDS.has(cmd)) throw new Error(`DETACHED_READER_COMMAND_UNAVAILABLE:${cmd}`);
     const fields = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+    if (cmd === "reader_comments_open") {
+      const publicUrl = await registeredChapterPage(session, fields);
+      if (!publicUrl || sessions.get(session.label) !== session) return false;
+      return deps.invokeCommand(cmd, {
+        owner: session.label, sessionId: fields.sessionId, bounds: fields.bounds, url: publicUrl,
+        dark: typeof fields.dark === "boolean" ? fields.dark : null,
+      });
+    }
+    if (cmd === "reader_comments_count") {
+      const publicUrl = await registeredChapterPage(session, fields);
+      if (!publicUrl || sessions.get(session.label) !== session) return null;
+      return deps.invokeCommand(cmd, { url: publicUrl });
+    }
+    if (cmd === "reader_comments_resize" || cmd === "reader_comments_close" || cmd === "reader_comments_focus") {
+      return deps.invokeCommand(cmd, {
+        owner: session.label, sessionId: fields.sessionId, bounds: fields.bounds, refocus: fields.refocus === true,
+      });
+    }
     if (cmd === BEGIN_LEASE_COMMAND) {
       // A reader only writes chapter progress; the other scopes guard maintenance that belongs to the main window.
       if (fields.scope !== "mutation") throw new Error(`DETACHED_READER_COMMAND_UNAVAILABLE:${cmd}`);
@@ -168,7 +210,9 @@ export function createDetachedReaderHost(deps: DetachedReaderHostDeps) {
     sessions,
     receive,
     register(label: string, key: CryptoKey, target: DetachedReaderTarget) {
-      sessions.set(label, { label, key, lastSeq: 0, target, chain: Promise.resolve(), leases: new Map() });
+      sessions.set(label, {
+        label, key, lastSeq: 0, target, connection: deps.bridge.connection(), chain: Promise.resolve(), leases: new Map(),
+      });
     },
     forget(label: string) {
       const session = sessions.get(label);

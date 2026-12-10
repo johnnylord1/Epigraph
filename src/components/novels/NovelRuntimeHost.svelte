@@ -40,6 +40,7 @@
     } | null;
     url?: string;
     isNovel?: boolean;
+    sourceSite?: string;
     novelPath?: string;
     chapterPath?: string;
     searchTerm?: string;

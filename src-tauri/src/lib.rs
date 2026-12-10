@@ -7,6 +7,8 @@ mod library_share;
 mod library_sqlite;
 mod migration_journal;
 mod offline_chapter;
+mod reader_comments_count;
+mod reader_comments_webview;
 mod renderer_recovery;
 mod restore_commands;
 mod session_control;
@@ -8467,6 +8469,11 @@ pub fn run() {
             get_storage_info,
             get_default_downloads_path,
             offline_chapter::open_downloaded_chapter,
+            reader_comments_webview::reader_comments_open,
+            reader_comments_webview::reader_comments_resize,
+            reader_comments_webview::reader_comments_focus,
+            reader_comments_webview::reader_comments_close,
+            reader_comments_count::reader_comments_count,
             check_path_exists,
             create_directory,
             check_downloads_move,

@@ -143,6 +143,14 @@ Fullscreen, TTS e atalhos dependem das permissões e capacidades disponíveis no
 
 Cada janela tem o próprio fullscreen (Esc sai dele) e salva o progresso normalmente: ao reabrir o capítulo, na janela principal ou em outra janela, a leitura continua de onde parou. Uma nova janela abre no tamanho e na posição em que a última foi deixada. Se a fonte de uma novel pedir o FlareSolverr, o botão **Iniciar FlareSolverr** também funciona na janela separada. Fechar a janela principal fecha o Epigraph e todas as janelas de leitura. Os capítulos de novel continuam sendo carregados pela janela principal, então ela precisa ficar aberta.
 
+### Ver os comentários do capítulo
+
+1. Num capítulo de quadrinho ou de novel lido de uma fonte, clique no ícone de **Comentários** na barra inferior do leitor, logo depois da contagem de páginas. Em capítulos do MangaDex, WEBTOON, Asura e Weeb Central, o número ao lado do ícone mostra quantos comentários o capítulo tem ("9+" quando só a primeira página foi contada).
+2. O painel abre à direita com a página pública do capítulo no site da fonte. Quando o leitor encontra a seção de comentários, ele rola até ela; alguns sites pedem que você revele a discussão na própria página.
+3. Use os três ícones no topo do painel para colocá-lo à direita, à esquerda ou embaixo, e arraste a borda interna para mudar o tamanho. A posição e o tamanho ficam salvos.
+
+A página, as barras e os outros painéis do leitor abrem espaço para os comentários, e você continua lendo com o painel aberto; ao mudar de capítulo, ele acompanha. **Esc** fecha primeiro um painel do leitor que esteja aberto e depois os comentários, e você volta ao mesmo ponto da leitura. O botão também funciona na janela separada. No MangaDex, o painel abre o tópico do capítulo no fórum, onde ficam os comentários. EPUB, PDF e capítulos sem página pública não têm comentários. O painel só abre páginas `https` públicas, numa sessão privada: logins feitos nele não ficam salvos.
+
 ## Regras de conteúdo
 
 ### Onde encontrar

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default permissions for Epigraph",
-  "windows": ["main"],
+  "webviews": ["main"],
   "permissions": [
     "core:default",
     "library-share:allow-upload-card",

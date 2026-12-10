@@ -375,6 +375,7 @@ export async function mockGraphql<T>(
         lastPageRead: isCurrent ? 11 : 0,
         pageCount: 22 + ((chNum * 5) % 14),
         scanlator: chNum > totalCount - 4 ? "Lumen Scans" : "Moonrise Team",
+        realUrl: `https://lamplight.example/series/${mangaId}/chapter-${chNum}`,
         uploadDate: String(now - daysAgo * 86400000),
       };
     });

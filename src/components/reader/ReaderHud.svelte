@@ -11,14 +11,21 @@
 </script>
 
 <script lang="ts">
-  import { _ } from "../../lib/i18n/runtime";
-  import type { Snippet } from "svelte";
-  import { CaretLeft, CaretRight, BookmarkSimple, DotsThree, DownloadSimple, Globe, List, MagnifyingGlass, PictureInPicture, Play, SlidersHorizontal, SpeakerHigh } from "phosphor-svelte";
+  import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
+  import { tick, type Snippet } from "svelte";
+  import { CaretLeft, CaretRight, BookmarkSimple, ChatCircle, DotsThree, DownloadSimple, Globe, List, MagnifyingGlass, PictureInPicture, Play, SlidersHorizontal, SpeakerHigh } from "phosphor-svelte";
   import { store, updateSettings } from "../../store/state.svelte";
   import { READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
   import { readerChromeSettings, READER_CHROME_LABELS, type ReaderChromeAction } from "../../lib/reader/readerChrome";
+  import {
+    clampCommentsSize, commentsBadge, readCommentsPosition, readCommentsSize, readerCommentsStorage, saveCommentsPosition,
+    saveCommentsSize, type CommentsPosition, type ReaderCommentsTarget,
+  } from "../../lib/reader/comments";
+  import { chapterCommentsCount } from "../../lib/reader/commentsCount";
+  import type { ReaderCommentsCount } from "../../lib/bridge/readerComments";
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
   import ReaderChapterSheet, { type ReaderChapterItem } from "./ReaderChapterSheet.svelte";
+  import ReaderCommentsPanel from "./ReaderCommentsPanel.svelte";
 
   type ReaderInspectorTab = { id: string; label: string };
 
@@ -60,6 +67,8 @@
     onbookmark?: () => void;
     /** Moves this reader into its own window; the button is shown only when set. */
     ondetach?: () => void;
+    /** The chapter in view, for the comments sheet; the Comments action is shown only when set. */
+    comments?: ReaderCommentsTarget;
     toolsOpen?: boolean;
     inspectorTabs?: ReaderInspectorTab[];
     inspectorTab?: string;
@@ -113,6 +122,7 @@
     onjump = () => {},
     onbookmark = () => {},
     ondetach,
+    comments,
     inspectorTabs = [],
     inspectorTab = $bindable("reader"),
     inspectorActionLabel = "",
@@ -136,7 +146,45 @@
   let scrubHoverPage = $state<number | null>(null);
   let scrubDragging = $state(false);
   const chrome = $derived(readerChromeSettings(readerKind, store.settings.readerChrome?.[readerKind]));
+  // A chapter that is briefly missing (between chapters) keeps the sheet and its page instead of closing them.
+  let lastComments: ReaderCommentsTarget | undefined;
+  const commentsTarget = $derived.by(() => (comments ? (lastComments = comments) : lastComments));
   const toolbarActions = $derived(chrome.actions.filter(({ id }) => id !== "detach" || ondetach));
+  // The number beside the comments button. It is asked once the chapter settles; another chapter hides it at once.
+  const commentsKey = $derived(commentsTarget ? `${commentsTarget.kind}:${commentsTarget.id}` : "");
+  let commentsCount = $state.raw<{ key: string; value: ReaderCommentsCount | null } | null>(null);
+  const commentsCountLabel = $derived(
+    commentsCount && commentsCount.key === commentsKey ? commentsBadge(commentsCount.value, appliedAppLanguage() ?? undefined) : null,
+  );
+  $effect(() => {
+    const target = commentsTarget;
+    const key = commentsKey;
+    if (!target || !key) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void chapterCommentsCount(target).then((value) => { if (live) commentsCount = { key, value }; });
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  });
+
+  // The comments sheet docks beside the page; the page, the bottom bar and the edge controls give way to it.
+  const commentsStorage = readerCommentsStorage();
+  let rootElement = $state<HTMLDivElement>();
+  let areaWidth = $state(0);
+  let areaHeight = $state(0);
+  let commentsOpen = $state(false);
+  let commentsAutofocus = $state(false);
+  let commentsDock = $state<CommentsPosition>(readCommentsPosition(commentsStorage));
+  let commentsWidth = $state(readCommentsSize(commentsStorage, "right"));
+  let commentsHeight = $state(readCommentsSize(commentsStorage, "bottom"));
+  const commentsArea = $derived({ width: areaWidth, height: areaHeight });
+  const commentsSize = $derived(clampCommentsSize(commentsDock, commentsDock === "bottom" ? commentsHeight : commentsWidth, commentsArea));
+  const commentsMin = $derived(clampCommentsSize(commentsDock, 0, commentsArea));
+  const commentsMax = $derived(clampCommentsSize(commentsDock, Infinity, commentsArea));
+  const commentsRoom = $derived(commentsOpen && commentsTarget ? `${commentsSize + 24}px` : "0px");
   let scrollPercent = $state<number | null>(null);
   let chapterMarks = $state<number[]>([]);
   $effect(() => {
@@ -258,6 +306,53 @@
     moreOpen = false;
   }
 
+  function toggleComments(fromKeyboard: boolean) {
+    if (commentsOpen) {
+      void closeComments();
+      return;
+    }
+    commentsAutofocus = fromKeyboard;
+    commentsOpen = true;
+    closeHudSheets();
+  }
+
+  /** Closes the sheet and hands the keyboard back to its button, or to the page when the bar is away. */
+  async function closeComments() {
+    if (!commentsOpen) return;
+    commentsOpen = false;
+    await tick();
+    const toggle = effectiveHudVisible ? rootElement?.querySelector<HTMLElement>('[data-reader-action="comments"]') : null;
+    (toggle ?? rootElement?.querySelector<HTMLElement>("[data-reader-surface]"))?.focus({ preventScroll: true });
+  }
+
+  /** The reader area the comments sheet is clamped to, in the page's own CSS pixels (zoom included). */
+  function trackArea(root: HTMLDivElement) {
+    const measureArea = () => {
+      areaWidth = root.clientWidth;
+      areaHeight = root.clientHeight;
+    };
+    measureArea();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measureArea);
+      return () => window.removeEventListener("resize", measureArea);
+    }
+    const observer = new ResizeObserver(measureArea);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }
+
+  function dockComments(position: CommentsPosition) {
+    commentsDock = position;
+    saveCommentsPosition(commentsStorage, position);
+  }
+
+  function resizeComments(size: number, done: boolean) {
+    const next = clampCommentsSize(commentsDock, size, commentsArea);
+    if (commentsDock === "bottom") commentsHeight = next;
+    else commentsWidth = next;
+    if (done) saveCommentsSize(commentsStorage, commentsDock, next);
+  }
+
   // Ctrl + wheel zooms and Shift + wheel dims, wherever the pointer is in the reader. Windows turns
   // Shift + wheel into a horizontal scroll, so its delta can arrive on either axis.
   function onHotkeyWheel(event: WheelEvent) {
@@ -312,11 +407,19 @@
   }
 
   $effect(() => {
-    if (!chaptersOpen && !toolsOpen && !moreOpen) return;
+    if (!chaptersOpen && !toolsOpen && !moreOpen && !commentsOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (chaptersOpen || toolsOpen || moreOpen) {
+        event.stopPropagation();
+        closeHudSheets();
+        return;
+      }
+      // A reader dialog over the page closes before the sheet beside it.
+      if (rootElement?.querySelector("[data-reader-dialog]")) return;
       event.stopPropagation();
-      closeHudSheets();
+      event.preventDefault();
+      void closeComments();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -326,7 +429,7 @@
 {#snippet toolbarAction(id: ReaderChromeAction, inMenu: boolean)}
   {@const label = id === "chapters" ? chaptersLabel : id === "settings" ? $_("shell_navigation_settings") :
     id === "bookmark" ? $_("bookDetail_filter_bookmark") : id === "detach" ? $_("reader_detach") : READER_CHROME_LABELS[id]}
-  <button type="button" class:reader-top-action={!inMenu}
+  <button type="button" class:reader-top-action={!inMenu} data-reader-action={id}
     class:active={id === "chapters" && chaptersOpen || id === "settings" && toolsOpen || id === "bookmark" && isBookmarked}
     aria-pressed={id === "bookmark" ? isBookmarked : id === "auto-scroll" ? autoScrolling : undefined}
     title={label} aria-label={id === "settings" && !inMenu ? $_("ui_reader") : label}
@@ -360,7 +463,10 @@
   </button>
 {/snippet}
 
-<div class="root" role="presentation" onmousemove={onMouseMove}
+<div class="root" role="presentation" onmousemove={onMouseMove} bind:this={rootElement} {@attach trackArea}
+  style:--cm-l={commentsDock === "left" ? commentsRoom : "0px"}
+  style:--cm-r={commentsDock === "right" ? commentsRoom : "0px"}
+  style:--cm-b={commentsDock === "bottom" ? commentsRoom : "0px"}
   data-reader-progress={chrome.progress} data-reader-progress-side={chrome.progressSide} data-reader-side-length={chrome.sideLength}>
   <!-- Main Reading Viewport Content -->
   <div
@@ -550,6 +656,16 @@
       {/if}
       {/if}
 
+      {#if commentsTarget}
+        {@const commentsLabel = commentsCountLabel ? `${$_("reader_comments")} · ${commentsCountLabel}` : $_("reader_comments")}
+        <button type="button" class={["reader-comments-toggle", { active: commentsOpen }]} data-reader-action="comments"
+          aria-pressed={commentsOpen} title={commentsLabel} aria-label={commentsLabel}
+          onclick={(event) => toggleComments(event.detail === 0)}>
+          <ChatCircle size={16} weight={commentsOpen ? "fill" : "regular"} />
+          {#if commentsCountLabel}<span>{commentsCountLabel}</span>{/if}
+        </button>
+      {/if}
+
       {#if readerKind === "manga"}
         <button class="reader-chapter-link reader-chapter-link--next" onclick={() => onnextchapter?.()} disabled={nextChapterDisabled || !onnextchapter} title={nextChapterLabel || $_("settings_keybind_chapterRight")} aria-label={$_("settings_keybind_chapterRight")}>
           <span>{nextChapterLabel || $_("settings_keybind_chapterRight")}</span>
@@ -563,6 +679,10 @@
       {/if}
     </footer>
   </div>
+  {#if commentsOpen && commentsTarget}
+    <ReaderCommentsPanel target={commentsTarget} position={commentsDock} size={commentsSize} min={commentsMin} max={commentsMax}
+      autofocus={commentsAutofocus} onposition={dockComments} onresize={resizeComments} onclose={closeComments} />
+  {/if}
   {#if chrome.edgeBrightness}
     <label class="reader-edge-brightness" data-edge={chrome.brightnessSide} data-place={chrome.brightnessPlace}
       class:is-hover-only={chrome.brightnessVisibility === "hover"}>
@@ -590,7 +710,7 @@
 
 <style>
   [data-reader-progress="top"] .reader-capsule-bar {
-    inset: 50px 0 auto;
+    inset: 50px var(--cm-r) auto var(--cm-l);
     height: 48px;
     padding-block: 0 10px;
     background: var(--ep-reader-bg, var(--component-reader-bg-layer));
@@ -607,14 +727,14 @@
   .reader-side-progress { inset: 82px 32px 74px auto; gap: 6px; grid-template-rows: minmax(0, 1fr) auto; font-size: 11px; }
   [data-reader-side-length="half"] .reader-side-progress { inset-block: 27% 27%; }
   [data-reader-progress-side="left"] .reader-side-progress { left: 32px; right: auto; }
-  .reader-edge-brightness, .reader-edge-scrollbar { left: 5px; }
-  .reader-edge-brightness[data-edge="right"], .reader-edge-scrollbar[data-edge="right"] { left: auto; right: 5px; }
-  .reader-edge-brightness { height: 94px; top: calc(50% - 47px); }
+  .reader-edge-brightness, .reader-edge-scrollbar { left: calc(5px + var(--cm-l)); }
+  .reader-edge-brightness[data-edge="right"], .reader-edge-scrollbar[data-edge="right"] { left: auto; right: calc(5px + var(--cm-r)); }
+  .reader-edge-brightness { height: 94px; top: calc((100% - var(--cm-b)) / 2 - 47px); }
   .reader-edge-brightness[data-place="top"] { top: 76px; }
-  .reader-edge-brightness[data-place="bottom"] { top: auto; bottom: 70px; }
+  .reader-edge-brightness[data-place="bottom"] { top: auto; bottom: calc(70px + var(--cm-b)); }
   .reader-edge-brightness.is-hover-only { opacity: 0; transition: opacity 120ms; }
   .reader-edge-brightness:hover, .reader-edge-brightness:focus-within { opacity: 1; }
-  .reader-edge-scrollbar { inset-block: 72px; margin-inline: 14px; }
+  .reader-edge-scrollbar { inset-block: 72px calc(72px + var(--cm-b)); margin-inline: 14px; }
   .reader-edge-scrollbar i { position: absolute; width: 9px; height: 1px; background: var(--reader-text-dim, currentColor); pointer-events: none; }
   .reader-side-progress input, .reader-edge-brightness input, .reader-edge-scrollbar input {
     writing-mode: vertical-lr; direction: ltr; height: 100%; width: 15px; margin: 0; accent-color: var(--reader-accent, var(--ep-accent));
@@ -625,8 +745,8 @@
   .reader-speech-bar {
     position: absolute;
     z-index: calc(var(--component-reader-chrome-z-index) + 1);
-    bottom: 60px;
-    left: 50%;
+    bottom: calc(60px + var(--cm-b));
+    left: calc(var(--cm-l) + (100% - var(--cm-l) - var(--cm-r)) / 2);
     transform: translateX(-50%);
     padding: 3px 7px;
     color: var(--reader-text);
@@ -634,7 +754,7 @@
   }
   .reader-speech-bar[data-place="top"] { bottom: auto; top: 57px; }
   [data-reader-progress="top"] .reader-speech-bar[data-place="top"] { top: 104px; }
-  .reader-speech-bar[data-place="corner"] { left: auto; right: 25px; transform: none; }
+  .reader-speech-bar[data-place="corner"] { left: auto; right: calc(25px + var(--cm-r)); transform: none; }
 
   .root {
     --reader-void: var(--component-reader-bg);
@@ -678,8 +798,10 @@
   .reader-viewport-wrapper {
     flex: 1;
     min-height: 0;
-    width: 100%;
+    width: auto;
     height: 100%;
+    /* The comments sheet takes its room beside the page at once; the page never slides. */
+    margin: 0 var(--cm-r) var(--cm-b) var(--cm-l);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -1210,9 +1332,9 @@
 
   .reader-calm-line {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    left: var(--cm-l);
+    right: var(--cm-r);
+    bottom: var(--cm-b);
     height: 2px;
     z-index: var(--component-reader-chrome-z-index);
     pointer-events: none;
@@ -1231,7 +1353,7 @@
   .reader-more-menu {
     position: absolute;
     top: 52px;
-    right: 16px;
+    right: calc(16px + var(--cm-r));
     bottom: auto;
     left: auto;
     z-index: var(--component-reader-popover-z-index);
@@ -1250,8 +1372,8 @@
   .reader-chapters-sheet {
     display: flex;
     flex-direction: column;
-    width: min(348px, calc(100vw - 32px));
-    height: min(500px, calc(100vh - 112px));
+    width: min(348px, calc(100% - 32px - var(--cm-l) - var(--cm-r)));
+    height: min(500px, calc(100% - 112px - var(--cm-b)));
     padding: 0 0 12px;
   }
 
@@ -1277,8 +1399,8 @@
   }
 
   .reader-settings-popover {
-    width: min(332px, calc(100vw - 32px));
-    max-height: calc(100vh - 112px);
+    width: min(332px, calc(100% - 32px - var(--cm-l) - var(--cm-r)));
+    max-height: calc(100% - 112px - var(--cm-b));
     overflow-y: auto;
     padding: 18px 22px 18px;
   }
@@ -1434,7 +1556,7 @@
   .reader-more-menu {
     display: flex;
     flex-direction: column;
-    width: min(238px, calc(100vw - 32px));
+    width: min(238px, calc(100% - 32px - var(--cm-l) - var(--cm-r)));
     padding: 6px;
   }
 
@@ -1471,12 +1593,12 @@
 
   .reader-capsule-bar {
     position: absolute;
-    inset: auto 0 0;
+    inset: auto var(--cm-r) var(--cm-b) var(--cm-l);
     z-index: var(--component-reader-chrome-z-index);
     display: flex;
     align-items: flex-end;
     gap: 18px;
-    width: 100%;
+    width: auto;
     height: 96px;
     padding: 0 20px 18px;
     border: 0;
@@ -1621,6 +1743,30 @@
 
   .reader-page-count b { color: var(--ep-ink-1); font-weight: 600; }
 
+  /* The chapter's comments sit with the page count, where a chapter ends and the next one begins. */
+  .reader-comments-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: var(--ep-ink-2);
+    font: 400 12px/18px var(--ep-font-ui);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--component-reader-transition-fast);
+  }
+
+  .reader-comments-toggle:hover { color: var(--ep-ink-1); }
+  .reader-comments-toggle.active { color: var(--reader-accent-bright); }
+
+  /* Without the scrubber it keeps beside the next-chapter link instead of drifting to the middle. */
+  [data-reader-progress="off"] .reader-comments-toggle,
+  [data-reader-progress="side"] .reader-comments-toggle { margin-inline-start: auto; }
+
   .reader-sr-only {
     position: absolute;
     width: 1px;
@@ -1659,12 +1805,12 @@
     }
 
     .reader-chapters-sheet {
-      left: 8px;
+      left: calc(8px + var(--cm-l));
     }
 
     .reader-settings-popover,
     .reader-more-menu {
-      right: 8px;
+      right: calc(8px + var(--cm-r));
     }
 
     .reader-capsule-bar {
@@ -1681,6 +1827,8 @@
     }
 
     .reader-page-count { min-width: 42px; font-size: 10px; }
+
+    .reader-comments-toggle { gap: 3px; font-size: 10px; }
 
     .reader-scrub-tip { bottom: 23px; font-size: 11px; }
 

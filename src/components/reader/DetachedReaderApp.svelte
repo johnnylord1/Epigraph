@@ -120,7 +120,7 @@
   }
 
   function handleFullscreenEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !store.isFullscreen) return;
+    if (event.key !== "Escape" || !store.isFullscreen || document.querySelector("[data-reader-comments-panel]")) return;
     event.preventDefault();
     event.stopPropagation();
     void exitFullscreen();

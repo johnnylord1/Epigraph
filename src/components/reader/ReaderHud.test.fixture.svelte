@@ -1,5 +1,6 @@
 <script lang="ts">
   import ReaderHud, { type ReaderHudZoom } from "./ReaderHud.svelte";
+  import type { ReaderCommentsTarget } from "../../lib/reader/comments";
 
   type Props = {
     domain: "comics" | "books";
@@ -7,9 +8,10 @@
     isBookmarked?: boolean;
     ondetach?: () => void;
     zoom?: ReaderHudZoom;
+    comments?: ReaderCommentsTarget;
   };
 
-  let { domain, uiVisible = true, isBookmarked = false, ondetach, zoom }: Props = $props();
+  let { domain, uiVisible = true, isBookmarked = false, ondetach, zoom, comments }: Props = $props();
   let inspectorTab = $state("reader");
 </script>
 
@@ -29,6 +31,7 @@
   {uiVisible}
   {ondetach}
   {zoom}
+  {comments}
 >
   <div data-testid="hud-content">{domain} content</div>
   {#snippet settingsPopover()}

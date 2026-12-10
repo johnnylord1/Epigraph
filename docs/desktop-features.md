@@ -286,6 +286,20 @@ the user one operational workspace:
   application commands and persistence, and closing it closes every reader
   window. Design and limits:
   [detached reader windows](audit-2026-09-26.md#detached-reader-windows-2026-09-27).
+- Comic and novel chapters read from a source can show the source site's
+  discussion for the chapter in view (**Comments** in the reader's bottom bar,
+  after the page count). For MangaDex, WEBTOON, Asura, and Weeb Central
+  chapters the button also shows the chapter's comment count, read from each
+  site's public API once the chapter settles and cached for five minutes;
+  MangaDex chapters open their forum thread.
+  The public chapter page opens in a native child WebView inside a panel docked
+  to the right, left, or bottom of the reader; the page, bars, and other reader
+  panels make room for it, the panel follows the chapter in view, and its dock
+  and size are remembered. Only public `https` pages load (no local, private,
+  or credential-bearing addresses), in a private session without devtools,
+  popups, or navigation off public `https`. Books and chapters without a
+  public page have no comments. Detached reader windows show their own panel,
+  resolved through the main window.
 - Downloads expose queued, active, finished, failed, pause, resume, cancel,
   retry, and local/offline states.
 

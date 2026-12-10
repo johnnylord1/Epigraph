@@ -222,6 +222,18 @@
     profileId: store.runtimeResolvedLocalProfileId,
     serverUrl: store.runtimeServerUrl,
   });
+  // the open chapter's page on the source site, resolved through its plugin when the comments panel asks
+  const commentsTarget = $derived.by(() => {
+    const chapter = activeReader;
+    if (!chapter) return undefined;
+    const scope = { ...scopeInput };
+    return {
+      kind: "novel" as const,
+      id: chapter.chapterId,
+      title: chapter.chapterTitle,
+      resolve: async () => (await import("../../lib/novels/sources")).resolveInstalledNovelChapterUrl(scope, chapter.sourceId, chapter.chapterPath),
+    };
+  });
   const currentNovel = $derived.by(() => {
     if (!activeReader) return null;
     if (activeDetail?.novel.id === activeReader.novelId) return activeDetail.novel;
@@ -1033,6 +1045,7 @@
     onHudMouseLeave={releaseHudVisibility}
     onclose={requestClose}
     ondetach={inDetachedWindow ? undefined : detachReader}
+    comments={commentsTarget}
     onprev={() => openRelativeChapter("prev")}
     onnext={() => openRelativeChapter("next")}
     onjump={(val) => openChapterByIndex(val - 1)}

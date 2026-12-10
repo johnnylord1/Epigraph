@@ -1,4 +1,4 @@
-import { cleanup, render, screen, fireEvent } from "@testing-library/svelte";
+import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,6 +7,41 @@ import ReaderHudFixture from "./ReaderHud.test.fixture.svelte";
 import ReaderChapterSheet from "./ReaderChapterSheet.svelte";
 import { store } from "../../store/state.svelte";
 import { readerChromeSettings } from "../../lib/reader/readerChrome";
+import {
+  readCommentsPosition, readerCommentsStorage, saveCommentsPosition, saveCommentsSize, type ReaderCommentsTarget,
+} from "../../lib/reader/comments";
+
+const commentsBridge = vi.hoisted(() => ({
+  listeners: new Map<string, (state: "ready" | "failed" | "close", host: string | null) => void>(),
+  open: vi.fn(async (_request: { sessionId: string; kind: string; chapterId: number | string; url: string | null }) => true),
+  close: vi.fn(async (_sessionId: string, _refocus?: boolean) => {}),
+  count: vi.fn(async (_request: { kind: string; chapterId: number | string; url: string | null }) =>
+    ({ total: 86, more: false, page: null }) as { total: number; more: boolean; page: string | null } | null),
+}));
+
+vi.mock("../../lib/bridge/readerComments", () => ({
+  canShowReaderCommentsWebview: () => true,
+  openReaderComments: commentsBridge.open,
+  resizeReaderComments: vi.fn(async () => {}),
+  focusReaderComments: vi.fn(async () => {}),
+  closeReaderComments: commentsBridge.close,
+  readerCommentsCount: commentsBridge.count,
+  listenReaderComments: vi.fn(async (sessionId: string, listener: (state: "ready" | "failed" | "close", host: string | null) => void) => {
+    commentsBridge.listeners.set(sessionId, listener);
+    return () => commentsBridge.listeners.delete(sessionId);
+  }),
+}));
+
+function commentsTarget(url: string | null = "https://www.example.test/chapter/7"): ReaderCommentsTarget {
+  return { kind: "manga", id: 7, title: "Chapter 7", resolve: async () => url };
+}
+
+/** The page the open sheet asked for, once it has asked. */
+async function openedComments() {
+  await waitFor(() => expect(commentsBridge.open).toHaveBeenCalled());
+  const request = commentsBridge.open.mock.calls.at(-1)![0];
+  return { request, send: (state: "ready" | "failed" | "close", host: string | null = null) => commentsBridge.listeners.get(request.sessionId)?.(state, host) };
+}
 
 const READER_HUD_COMPONENT_FILES = [
   "src/components/reader/ReaderHud.svelte",
@@ -45,6 +80,14 @@ function contrastRatio(left: readonly number[], right: readonly number[]) {
 describe("ReaderHud", () => {
   afterEach(() => {
     cleanup();
+    commentsBridge.open.mockClear();
+    commentsBridge.close.mockClear();
+    commentsBridge.count.mockClear();
+    commentsBridge.listeners.clear();
+    const storage = readerCommentsStorage();
+    saveCommentsPosition(storage, "right");
+    saveCommentsSize(storage, "right", 0);
+    saveCommentsSize(storage, "bottom", 0);
   });
 
   it("renders the same HUD chrome with comics adapter content", () => {
@@ -214,6 +257,107 @@ describe("ReaderHud", () => {
     expect(detachBtn).not.toBeNull();
     await fireEvent.click(detachBtn);
     expect(ondetach).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers chapter comments beside the page count, with the count the source reports", async () => {
+    const first = render(ReaderHudFixture, { props: { domain: "comics" } });
+    expect(first.container.querySelector('[data-reader-action="comments"]')).toBeNull();
+    first.unmount();
+
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget() } });
+    const actions = [...container.querySelectorAll(".reader-top-actions button")];
+    expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual(["Chapters", "Reader", "More"]);
+    const toggle = container.querySelector<HTMLElement>('.reader-bottom-bar [data-reader-action="comments"]')!;
+    expect(toggle.previousElementSibling?.classList.contains("reader-page-count")).toBe(true);
+    expect(toggle.getAttribute("aria-label")).toBe("Comments");
+    await waitFor(() => expect(toggle.textContent?.trim()).toBe("86"));
+    expect(toggle.getAttribute("aria-label")).toBe("Comments · 86");
+    expect(commentsBridge.count).toHaveBeenCalledWith({ kind: "manga", chapterId: 7, url: "https://www.example.test/chapter/7" });
+  });
+
+  it("shows no count when the source reports none", async () => {
+    commentsBridge.count.mockResolvedValueOnce({ total: 0, more: false, page: null });
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget() } });
+    await waitFor(() => expect(commentsBridge.count).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const toggle = container.querySelector<HTMLElement>('[data-reader-action="comments"]')!;
+    expect(toggle.textContent?.trim()).toBe("");
+    expect(toggle.getAttribute("aria-label")).toBe("Comments");
+  });
+
+  it("docks the comments sheet beside the page, loads the chapter page and gives the page its room", async () => {
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget() } });
+    const root = container.querySelector<HTMLElement>(".root")!;
+    const toggle = screen.getByRole("button", { name: /^Comments/ });
+    expect(root.style.getPropertyValue("--cm-r")).toBe("0px");
+
+    await fireEvent.click(toggle);
+    const panel = container.querySelector<HTMLElement>("[data-reader-comments-panel]")!;
+    expect(panel.dataset.position).toBe("right");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    // Opened from the keyboard, the sheet takes focus at its close button.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close comments" }));
+    const room = `${Number.parseFloat(panel.style.getPropertyValue("--cm-size")) + 24}px`;
+    expect(root.style.getPropertyValue("--cm-r")).toBe(room);
+    expect(root.style.getPropertyValue("--cm-l")).toBe("0px");
+
+    const { request, send } = await openedComments();
+    expect(request).toMatchObject({ kind: "manga", chapterId: 7, url: "https://www.example.test/chapter/7" });
+    expect(panel.getAttribute("aria-label")).toBe("Comments");
+    expect(panel.textContent).toContain("Loading comments");
+    send("ready", "example.test");
+    await waitFor(() => expect(panel.querySelector(".cm-msg")).toBeNull());
+    expect(screen.getByTitle("example.test")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("radio", { name: "Bottom" }));
+    expect(container.querySelector<HTMLElement>("[data-reader-comments-panel]")!.dataset.position).toBe("bottom");
+    expect(root.style.getPropertyValue("--cm-r")).toBe("0px");
+    expect(root.style.getPropertyValue("--cm-b")).not.toBe("0px");
+    expect(readCommentsPosition(readerCommentsStorage())).toBe("bottom");
+  });
+
+  it("says so when the chapter has no public page", async () => {
+    render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget(null) } });
+    await fireEvent.click(screen.getByRole("button", { name: /^Comments/ }));
+    await screen.findByText("This chapter has no public page the reader can open.");
+    expect(commentsBridge.open).not.toHaveBeenCalled();
+  });
+
+  it("closes a reader sheet before the comments, and the comments on the next Escape", async () => {
+    render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget() } });
+    const toggle = screen.getByRole("button", { name: /^Comments/ });
+    await fireEvent.click(toggle);
+    const { request } = await openedComments();
+    await fireEvent.click(screen.getByRole("button", { name: "Chapters" }));
+    expect(document.querySelector(".reader-chapters-sheet")).not.toBeNull();
+
+    const escape = () => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+    escape();
+    await waitFor(() => expect(document.querySelector(".reader-chapters-sheet")).toBeNull());
+    expect(document.querySelector("[data-reader-comments-panel]")).not.toBeNull();
+
+    expect(escape().defaultPrevented).toBe(true);
+    await waitFor(() => expect(document.querySelector("[data-reader-comments-panel]")).toBeNull());
+    expect(commentsBridge.close).toHaveBeenCalledWith(request.sessionId, false);
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("closes the sheet when Escape is pressed inside the site page", async () => {
+    render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget() } });
+    await fireEvent.click(screen.getByRole("button", { name: /^Comments/ }));
+    const { request, send } = await openedComments();
+    send("close");
+    await waitFor(() => expect(document.querySelector("[data-reader-comments-panel]")).toBeNull());
+    expect(commentsBridge.close).toHaveBeenCalledWith(request.sessionId, true);
+  });
+
+  it("keeps the comments sheet free of direct colors", () => {
+    expect(source("src/components/reader/ReaderCommentsPanel.svelte")).not.toMatch(DIRECT_COLOR_PATTERN);
   });
 
   it("toggles HUD chrome when the reading viewport is clicked", async () => {

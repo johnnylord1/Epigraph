@@ -8,8 +8,10 @@
 /*SHELL*/
 /* Novels and EPUBs. The text column is the page; controls float at the edges and fade while reading.
    Reading text follows the reader's Font setting (Georgia by default); the controls stay in the UI face. */
-.rd { position: absolute; inset: 0; background: oklch(0.165 0.012 287); overflow: hidden; }
-.text { position: absolute; inset: 0; overflow: hidden; padding: 92px 24px 0; }
+.rd { position: absolute; inset: 0; background: oklch(0.165 0.012 287); overflow: hidden; --cm-l: 0px; --cm-r: 0px; --cm-b: 0px; }
+/* docked comments (Comments in the top bar) take their room from the text column's side; the column re-centres */
+.text { position: absolute; inset: 0 var(--cm-r) var(--cm-b) var(--cm-l); overflow: hidden; padding: 92px 24px 0; }
+.rd .hair { left: var(--cm-l); bottom: var(--cm-b); width: calc((100% - var(--cm-l) - var(--cm-r)) * var(--hp, 0)); }
 .col { max-width: 620px; margin: 0 auto; font: 400 18px/1.75 Georgia, serif; color: oklch(0.93 0.012 300 / 0.9); letter-spacing: 0.002em; }
 .col .eyebrow { font-family: var(--ui); }
 .col h1 { font: 500 30px/36px var(--display); letter-spacing: -0.015em; color: var(--ink-1); margin: 8px 0 30px; }
@@ -37,7 +39,7 @@
 
 /* the foot: progress, and while read aloud runs its controls join the same line. No player box: icons in the quiet ink,
    pause in accent, the paragraph count and speed as text, close on the right. A scrim keeps the text from running under it. */
-.prog { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; display: flex; align-items: center; gap: 14px; padding: 14px 20px 0; font-size: 12px; color: var(--ink-3);
+.prog { position: absolute; left: var(--cm-l); right: var(--cm-r); bottom: var(--cm-b); height: 64px; display: flex; align-items: center; gap: 14px; padding: 14px 20px 0; font-size: 12px; color: var(--ink-3);
   background: linear-gradient(transparent, oklch(0.165 0.012 287 / 0.9) 45%, oklch(0.165 0.012 287)); }
 .prog .line { flex: 1; }
 .prog b { color: var(--ink-2); font-weight: 500; }
@@ -50,6 +52,11 @@
 .prog .say .sp { padding: 0 6px; color: var(--ink-2); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .prog .x { margin-right: -8px; color: var(--ink-3); }
 .prog .left { white-space: nowrap; }
+/* the chapter's comments sit beside the progress, with the count when the source reports one */
+.cmb { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transition: color 0.12s; }
+.cmb svg { width: 16px; height: 16px; }
+.cmb:hover { color: var(--ink-1); }
+.cmb.on { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -83,11 +90,12 @@ document.getElementById("root").innerHTML = `<div class="stage"><div class="win"
   <div class="prog">
     <span class="say"><span class="ib sm">${ico("prev")}</span><span class="ib sm pl">${ico("pause")}</span><span class="ib sm">${ico("next")}</span><span class="st"><b>Reading aloud</b> · paragraph 6 of 41</span><span class="sp">1.2×</span></span>
     <span class="line"><i style="width:41%"></i></span>
-    <span class="left"><b>41%</b> · 12 min left in chapter</span><span class="ib sm x">${ico("x")}</span>
+    <span class="left"><b>41%</b> · 12 min left in chapter</span><span class="cmb" data-p="comments" title="Comments · 34">${ico("chat")}<span>34</span></span><span class="ib sm x">${ico("x")}</span>
   </div>
-  <i class="hair" style="width:41%"></i>
+  <i class="hair" style="--hp:0.41"></i>
 </div></div></div>`;
 wireReaderPanels(OPEN);
+wireComments(document.querySelector(".rd"), "right", false);
 </script>
 </body>
 </html>

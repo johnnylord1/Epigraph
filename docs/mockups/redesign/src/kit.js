@@ -61,6 +61,11 @@ const I = {
   cloud: '<path d="M7.5 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6 3.7 3.7 0 0 1-.8 7.4z"/>',
   drag: '<path d="M9.5 6h.01M14.5 6h.01M9.5 12h.01M14.5 12h.01M9.5 18h.01M14.5 18h.01" stroke-width="2.6"/>',
   sidebar: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M9.5 5v14"/>',
+  // chapter comments: a speech bubble, and the three places its sheet can dock (the docked side lightly filled)
+  chat: '<path d="M12 4a8 8 0 0 0-6.9 12L4 20l4-1.1A8 8 0 1 0 12 4z"/>',
+  dockR: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M14 5v14"/><path d="M14 5h3.5A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5H14z" fill="currentColor" stroke="none" opacity=".3"/>',
+  dockL: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M10 5v14"/><path d="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v9A2.5 2.5 0 0 0 6.5 19H10z" fill="currentColor" stroke="none" opacity=".3"/>',
+  dockB: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 13.5h16"/><path d="M4 13.5h16v3A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" fill="currentColor" stroke="none" opacity=".3"/>',
   min: '<path d="M1 5.5h8"/>', max: '<path d="M1.5 1.5h7v7h-7z"/>', close: '<path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/>',
 };
 I.sources = I.puzzle;
@@ -1230,6 +1235,93 @@ const READER_PANELS = {
   contentsPdf: contentsPanel(true),
 };
 
+// Chapter comments (2026-12-09): the source site's own discussion page for the chapter in view, in a sheet docked beside
+// the page. The page inside is the site's document (a native view in the app), so the sheet only frames it: what it is and
+// where it comes from, then the dock places, Reload and Close. Its inner edge drags to resize. The page column gives way.
+const CM_DOCKS = [["right", "Dock right", "dockR"], ["left", "Dock left", "dockL"], ["bottom", "Dock at the bottom", "dockB"]];
+const CM_HOST = "lamplight.example";
+const cmPost = (name, hue, when, text, votes, reply = false) => `<div class="cs-c${reply ? " re" : ""}">
+    <span class="cs-av" style="--h:${hue}">${name[0].toUpperCase()}</span>
+    <div><div class="cs-who"><b>${name}</b><span>${when}</span></div><p>${text}</p><div class="cs-act"><span>&#9650; ${votes}</span><span>Reply</span><span>Share</span></div></div>
+  </div>`;
+// an invented site in its own dark style (the app asks the page for its dark scheme): not the app's look, on purpose
+const CM_SITE = `<div class="cs">
+  <div class="cs-hd"><b>128 comments</b><span>Newest &#9662;</span></div>
+  <div class="cs-in">Join the discussion&#8230;</div>
+  ${cmPost("mirelle", 20, "2 hours ago", "The ledger scene finally paid off. The lamps going out one by one across that last spread gave me chills.", 214)}
+  ${cmPost("kestrel_09", 200, "1 hour ago", "Re-read 87 right after. The foreshadowing was there the whole time, in the margins of the register.", 38, true)}
+  ${cmPost("quietpaper", 140, "3 hours ago", "Translator's note: the &#8220;ledger&#8221; here is the night watch's register, not an account book. Chapter 89 leans on it.", 96)}
+  ${cmPost("Oren", 300, "5 hours ago", "Is it just me or did the keeper already know? Page 31, she isn't surprised at all.", 57)}
+  ${cmPost("lumen", 80, "4 hours ago", "Page 31 is the keeper reading the ledger upside down. She knew.", 21, true)}
+  ${cmPost("ash and ink", 250, "8 hours ago", "Best chapter since the bridge arc. The quiet ones always hit hardest.", 44)}
+</div>`;
+const commentsSheet = (state = "ready", dock = "right") => `<section class="cm" data-dock="${dock}" data-state="${state}" aria-label="Comments">
+  <span class="cm-grip" title="Drag to resize"></span>
+  <header class="cm-hd">
+    <span class="cm-t">Comments</span><span class="cm-s">${state === "none" ? "Chapter 88" : CM_HOST}</span>
+    <span class="cm-tools">
+      <span class="cm-docks">${CM_DOCKS.map(([d, t, i]) => `<span class="ib sm${d === dock ? " on" : ""}" data-dock="${d}" title="${t}">${ico(i)}</span>`).join("")}</span>
+      <span class="ib sm" data-cm="reload" title="Reload">${ico("refresh")}</span><span class="ib sm" data-cm="close" title="Close comments">${ico("x")}</span>
+    </span>
+  </header>
+  <div class="cm-body">${
+    state === "ready" ? `<div class="cm-web">${CM_SITE}</div>` :
+    state === "loading" ? `<span class="cm-load"><i></i></span><p class="cm-msg">Loading comments&#8230;</p>` :
+    state === "failed" ? `<p class="cm-msg">The comments page didn&#8217;t load.</p><span class="link acc cm-retry" data-cm="reload">Try again</span>` :
+    `<p class="cm-msg">This chapter has no comments page.</p>`}</div>
+</section>`;
+// The comments button beside the page count opens the sheet docked where it was last; the reader keeps its page and scroll.
+function wireComments(rd, initialDock, open = true) {
+  // until dragged, the sheet takes 400px on a side (300 along the bottom), less in a small window; the page keeps at
+  // least 440px across and 200px down, so it stays readable beside or above the sheet
+  let dock = initialDock || "right", size = {}, sheet = null, timer;
+  const btn = rd.querySelector('[data-p="comments"]');
+  const clamp = (d, v) => d === "bottom" ? Math.max(180, Math.min(rd.clientHeight - 52 - 24 - 200, v)) : Math.max(300, Math.min(rd.clientWidth - 40 - 440, v));
+  const want = (d) => size[d] ?? (d === "bottom" ? Math.min(300, Math.round(rd.clientHeight * 0.4)) : 400);
+  const apply = () => {
+    const v = sheet ? clamp(dock, want(dock)) : 0, room = v ? v + 24 + "px" : "0px";
+    rd.style.setProperty("--cm-r", dock === "right" ? room : "0px");
+    rd.style.setProperty("--cm-l", dock === "left" ? room : "0px");
+    rd.style.setProperty("--cm-b", dock === "bottom" ? room : "0px");
+    if (sheet) sheet.style.setProperty("--cm-size", v + "px");
+    rd.classList.toggle("cm-open", !!sheet);
+    if (btn) btn.classList.toggle("on", !!sheet);
+  };
+  const show = (state = "ready") => {
+    const next = document.createRange().createContextualFragment(commentsSheet(state, dock)).firstElementChild;
+    if (sheet) sheet.replaceWith(next); else rd.append(next);
+    sheet = next; apply();
+  };
+  const load = () => { clearTimeout(timer); show("loading"); timer = setTimeout(() => sheet && show("ready"), 1400); };
+  const close = () => { clearTimeout(timer); if (!sheet) return; const s = sheet; sheet = null; apply(); s.classList.add("out"); setTimeout(() => s.remove(), 160); };
+  rd.addEventListener("click", (e) => {
+    if (e.target.closest('[data-p="comments"]')) { if (sheet) close(); else load(); return; }
+    if (!sheet || !sheet.contains(e.target)) return;
+    const d = e.target.closest("[data-dock]:not(.cm)");
+    if (d && d.dataset.dock !== dock) { dock = d.dataset.dock; show(sheet.dataset.state); return; }
+    const a = e.target.closest("[data-cm]");
+    if (a && a.dataset.cm === "reload") load();
+    if (a && a.dataset.cm === "close") close();
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) close(); });
+  // the grip: drag along the axis the sheet docks on; the page column follows live
+  rd.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest(".cm-grip");
+    if (!grip || !sheet) return;
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); grip.classList.add("drag");
+    const box = rd.getBoundingClientRect(), z = box.width / rd.offsetWidth || 1;
+    const move = (ev) => {
+      const x = (ev.clientX - box.left) / z, y = (ev.clientY - box.top) / z;
+      size[dock] = clamp(dock, dock === "right" ? rd.clientWidth - 16 - x : dock === "left" ? x - 16 : rd.clientHeight - 16 - y);
+      apply();
+    };
+    const up = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up);
+  });
+  addEventListener("resize", apply);
+  if (open) { show("ready"); sheet.classList.add("still"); }
+}
+
 // Position a floating reader inspector cleanly on the right edge (out of the page/text column's way).
 // Compact context menus (.rmenu) anchor directly under their trigger button.
 const anchorPanel = (key) => {
@@ -1240,7 +1332,8 @@ const anchorPanel = (key) => {
     let x = 0, el = btn; while (el && el !== rd) { x += el.offsetLeft; el = el.offsetParent; }
     lay.style.right = Math.max(16, rd.offsetWidth - x - btn.offsetWidth) + "px";
   } else {
-    lay.style.right = "16px";
+    // beside docked comments, the inspector keeps to the reading side (the site page would sit over it in the app)
+    lay.style.right = "calc(16px + var(--cm-r, 0px))";
   }
 };
 

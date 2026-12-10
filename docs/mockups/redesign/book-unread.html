@@ -1896,13 +1896,87 @@ html, body { background: oklch(0.12 0.01 287); overflow: hidden; }
    hairline stays on the bottom edge. Never while a panel is open or at a chapter's end. */
 .rd .top, .rd .bot, .rd .prog { transition: opacity 0.35s ease; }
 .rd.calm .top, .rd.calm .bot, .rd.calm .prog { opacity: 0; pointer-events: none; }
-.rd.calm { cursor: none; }
+.rd.calm { cursor: none; } .rd.calm .cm { cursor: default; }
 .rd .hair { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: 0; transition: opacity 0.35s ease; z-index: 2; pointer-events: none; }
 .rd.calm .hair { opacity: 0.5; }
 
 /* Reader panels are sheets: frosted glass with nothing around it. No lit hairline, no stars, no 1px ring, only a
    soft drop shadow, so the panel reads as a pane of the page rather than a box on top of it. */
 .layer.frost.rp, .layer.frost.rmenu { background: oklch(0.155 0.012 287 / 0.8); backdrop-filter: blur(32px) saturate(1.2); -webkit-backdrop-filter: blur(32px) saturate(1.2); box-shadow: 0 30px 80px -24px oklch(0 0 0 / 0.75), 0 10px 30px -12px oklch(0 0 0 / 0.45); }
+
+/* ---------- chapter comments (2026-12-09) ----------
+   The source site's discussion page for the chapter in view, docked beside the page in a sheet cut from the same frost
+   as the other reader panels. It sits under the top bar (which keeps the window's full width) on the right or left, or
+   along the bottom; the page column, the bottom bar and the edge controls give way to it, and the page re-centres in the
+   space left. The site's page fills the sheet below a quiet header; a 10px foot keeps the rounded corners clear of it. */
+.cm { position: absolute; z-index: 3; display: flex; flex-direction: column; border-radius: 12px;
+  background: oklch(0.155 0.012 287 / 0.8); backdrop-filter: blur(32px) saturate(1.2); -webkit-backdrop-filter: blur(32px) saturate(1.2);
+  box-shadow: 0 30px 80px -24px oklch(0 0 0 / 0.75), 0 10px 30px -12px oklch(0 0 0 / 0.45);
+  animation: cm-in-r 160ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.cm.still { animation: none; }
+.cm.out { animation: cm-out-r 120ms ease-in both; pointer-events: none; }
+.cm[data-dock="right"] { top: 52px; right: 16px; bottom: 16px; width: var(--cm-size, 400px); }
+.cm[data-dock="left"] { top: 52px; left: 16px; bottom: 16px; width: var(--cm-size, 400px); animation-name: cm-in-l; }
+.cm[data-dock="bottom"] { left: 16px; right: 16px; bottom: 16px; height: var(--cm-size, 300px); animation-name: cm-in-b; }
+.cm.out[data-dock="left"] { animation-name: cm-out-l; } .cm.out[data-dock="bottom"] { animation-name: cm-out-b; }
+@keyframes cm-in-r { from { opacity: 0; transform: translateX(24px); } }
+@keyframes cm-in-l { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes cm-in-b { from { opacity: 0; transform: translateY(24px); } }
+@keyframes cm-out-r { to { opacity: 0; transform: translateX(24px); } }
+@keyframes cm-out-l { to { opacity: 0; transform: translateX(-24px); } }
+@keyframes cm-out-b { to { opacity: 0; transform: translateY(24px); } }
+.board .cm { position: relative; inset: auto; width: 380px; height: 280px; animation: none; }
+/* header: what it is (the sheet title style), where it comes from, then the tools in the bar's quiet ink */
+.cm-hd { flex: none; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 18px; min-width: 0; }
+.cm-t { flex: none; font-size: 14px; font-weight: 600; }
+/* in a narrow sheet the site's name gives way to the tools */
+.cm { container-type: inline-size; }
+@container (max-width: 359px) { .cm-s { display: none; } }
+.cm-s { min-width: 0; font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+.cm-tools .ib { color: var(--ink-2); transition: background 120ms ease-out, color 120ms ease-out; }
+.cm-tools .ib:hover { background: var(--hover); color: var(--ink-1); }
+/* the three dock places read as one choice: text-like icons, the current one in full ink over the accent underline */
+.cm-docks { display: flex; margin-right: 8px; }
+.cm-docks .ib { color: var(--ink-3); }
+.cm-docks .ib.on { background: none; color: var(--ink-1); }
+.cm-docks .ib::after { content: ""; position: absolute; bottom: 1px; left: 50%; width: 12px; height: 2px; margin-left: -6px; border-radius: 1px; background: var(--accent);
+  transform: scaleX(0); opacity: 0; transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s; }
+.cm-docks .ib.on::after { transform: none; opacity: 1; }
+.cm-body { position: relative; flex: 1; min-height: 0; margin-bottom: 10px; }
+/* loading: the site page stays hidden until it has drawn; a hairline runs under the header meanwhile */
+.cm-load { position: absolute; inset: 0 0 auto; height: 2px; overflow: hidden; }
+.cm-load i { position: absolute; inset: 0 auto 0 0; width: 32%; border-radius: 1px; background: var(--accent); animation: cm-run 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@keyframes cm-run { from { transform: translateX(-100%); } to { transform: translateX(320%); } }
+.cm-msg { padding: 18px 18px 0; color: var(--ink-2); }
+.cm-retry { margin: 8px 0 0 18px; }
+/* the inner edge drags to resize: a 9px strip straddling the edge (mostly outside the site page, which takes every
+   pointer inside its own rectangle in the app), a short line appearing on hover and lit in accent while dragging */
+.cm-grip { position: absolute; z-index: 1; top: 0; bottom: 0; left: -7px; width: 9px; cursor: col-resize; touch-action: none; }
+.cm[data-dock="left"] .cm-grip { left: auto; right: -7px; }
+.cm[data-dock="bottom"] .cm-grip { inset: -7px 0 auto; width: auto; height: 9px; cursor: row-resize; }
+.cm-grip::after { content: ""; position: absolute; top: 50%; left: 3px; width: 2px; height: 36px; margin-top: -18px; border-radius: 1px; background: var(--ink-3);
+  opacity: 0; transition: opacity 120ms ease-out, background 120ms ease-out; }
+.cm[data-dock="bottom"] .cm-grip::after { top: 3px; left: 50%; width: 36px; height: 2px; margin: 0 0 0 -18px; }
+.cm-grip:hover::after, .cm-grip.drag::after { opacity: 1; }
+.cm-grip.drag::after { background: var(--accent); }
+/* the site page itself (an invented site, in its own dark style): stands in for the native view */
+.cm-web { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: thin; background: oklch(0.17 0.004 250); color: oklch(0.9 0.005 250);
+  font: 400 13px/19px system-ui, "Segoe UI", sans-serif; letter-spacing: 0; }
+.cs { padding: 14px 16px 24px; }
+.cs-hd { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
+.cs-hd span { font-size: 12px; color: oklch(0.7 0.005 250); }
+.cs-in { margin: 12px 0 18px; padding: 9px 12px; border-radius: 6px; background: oklch(0.22 0.004 250); color: oklch(0.62 0.005 250); }
+.cs-c { display: grid; grid-template-columns: 32px 1fr; gap: 10px; margin-top: 16px; }
+.cs-c.re { margin-left: 42px; grid-template-columns: 26px 1fr; }
+.cs-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: oklch(0.2 0.03 var(--h)); background: oklch(0.78 0.08 var(--h)); }
+.cs-c.re .cs-av { width: 26px; height: 26px; font-size: 11px; }
+.cs-who { display: flex; gap: 8px; align-items: baseline; }
+.cs-who b { font-weight: 600; color: oklch(0.82 0.06 230); }
+.cs-who span { font-size: 11.5px; color: oklch(0.6 0.005 250); }
+.cs-c p { margin-top: 2px; }
+.cs-act { display: flex; gap: 14px; margin-top: 5px; font-size: 11.5px; font-weight: 600; color: oklch(0.6 0.005 250); }
+@media (prefers-reduced-motion: reduce) { .cm, .cm.out { animation: none; } .cm-load i { animation-duration: 2.4s; } }
 
 /* reader settings, after the app's own options: number steppers, the nine prose themes, custom colors, read-aloud transport */
 .rp-num { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-right: -6px; }
@@ -2351,6 +2425,11 @@ const I = {
   cloud: '<path d="M7.5 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6 3.7 3.7 0 0 1-.8 7.4z"/>',
   drag: '<path d="M9.5 6h.01M14.5 6h.01M9.5 12h.01M14.5 12h.01M9.5 18h.01M14.5 18h.01" stroke-width="2.6"/>',
   sidebar: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M9.5 5v14"/>',
+  // chapter comments: a speech bubble, and the three places its sheet can dock (the docked side lightly filled)
+  chat: '<path d="M12 4a8 8 0 0 0-6.9 12L4 20l4-1.1A8 8 0 1 0 12 4z"/>',
+  dockR: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M14 5v14"/><path d="M14 5h3.5A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5H14z" fill="currentColor" stroke="none" opacity=".3"/>',
+  dockL: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M10 5v14"/><path d="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v9A2.5 2.5 0 0 0 6.5 19H10z" fill="currentColor" stroke="none" opacity=".3"/>',
+  dockB: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 13.5h16"/><path d="M4 13.5h16v3A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" fill="currentColor" stroke="none" opacity=".3"/>',
   min: '<path d="M1 5.5h8"/>', max: '<path d="M1.5 1.5h7v7h-7z"/>', close: '<path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/>',
 };
 I.sources = I.puzzle;
@@ -3520,6 +3599,93 @@ const READER_PANELS = {
   contentsPdf: contentsPanel(true),
 };
 
+// Chapter comments (2026-12-09): the source site's own discussion page for the chapter in view, in a sheet docked beside
+// the page. The page inside is the site's document (a native view in the app), so the sheet only frames it: what it is and
+// where it comes from, then the dock places, Reload and Close. Its inner edge drags to resize. The page column gives way.
+const CM_DOCKS = [["right", "Dock right", "dockR"], ["left", "Dock left", "dockL"], ["bottom", "Dock at the bottom", "dockB"]];
+const CM_HOST = "lamplight.example";
+const cmPost = (name, hue, when, text, votes, reply = false) => `<div class="cs-c${reply ? " re" : ""}">
+    <span class="cs-av" style="--h:${hue}">${name[0].toUpperCase()}</span>
+    <div><div class="cs-who"><b>${name}</b><span>${when}</span></div><p>${text}</p><div class="cs-act"><span>&#9650; ${votes}</span><span>Reply</span><span>Share</span></div></div>
+  </div>`;
+// an invented site in its own dark style (the app asks the page for its dark scheme): not the app's look, on purpose
+const CM_SITE = `<div class="cs">
+  <div class="cs-hd"><b>128 comments</b><span>Newest &#9662;</span></div>
+  <div class="cs-in">Join the discussion&#8230;</div>
+  ${cmPost("mirelle", 20, "2 hours ago", "The ledger scene finally paid off. The lamps going out one by one across that last spread gave me chills.", 214)}
+  ${cmPost("kestrel_09", 200, "1 hour ago", "Re-read 87 right after. The foreshadowing was there the whole time, in the margins of the register.", 38, true)}
+  ${cmPost("quietpaper", 140, "3 hours ago", "Translator's note: the &#8220;ledger&#8221; here is the night watch's register, not an account book. Chapter 89 leans on it.", 96)}
+  ${cmPost("Oren", 300, "5 hours ago", "Is it just me or did the keeper already know? Page 31, she isn't surprised at all.", 57)}
+  ${cmPost("lumen", 80, "4 hours ago", "Page 31 is the keeper reading the ledger upside down. She knew.", 21, true)}
+  ${cmPost("ash and ink", 250, "8 hours ago", "Best chapter since the bridge arc. The quiet ones always hit hardest.", 44)}
+</div>`;
+const commentsSheet = (state = "ready", dock = "right") => `<section class="cm" data-dock="${dock}" data-state="${state}" aria-label="Comments">
+  <span class="cm-grip" title="Drag to resize"></span>
+  <header class="cm-hd">
+    <span class="cm-t">Comments</span><span class="cm-s">${state === "none" ? "Chapter 88" : CM_HOST}</span>
+    <span class="cm-tools">
+      <span class="cm-docks">${CM_DOCKS.map(([d, t, i]) => `<span class="ib sm${d === dock ? " on" : ""}" data-dock="${d}" title="${t}">${ico(i)}</span>`).join("")}</span>
+      <span class="ib sm" data-cm="reload" title="Reload">${ico("refresh")}</span><span class="ib sm" data-cm="close" title="Close comments">${ico("x")}</span>
+    </span>
+  </header>
+  <div class="cm-body">${
+    state === "ready" ? `<div class="cm-web">${CM_SITE}</div>` :
+    state === "loading" ? `<span class="cm-load"><i></i></span><p class="cm-msg">Loading comments&#8230;</p>` :
+    state === "failed" ? `<p class="cm-msg">The comments page didn&#8217;t load.</p><span class="link acc cm-retry" data-cm="reload">Try again</span>` :
+    `<p class="cm-msg">This chapter has no comments page.</p>`}</div>
+</section>`;
+// The comments button beside the page count opens the sheet docked where it was last; the reader keeps its page and scroll.
+function wireComments(rd, initialDock, open = true) {
+  // until dragged, the sheet takes 400px on a side (300 along the bottom), less in a small window; the page keeps at
+  // least 440px across and 200px down, so it stays readable beside or above the sheet
+  let dock = initialDock || "right", size = {}, sheet = null, timer;
+  const btn = rd.querySelector('[data-p="comments"]');
+  const clamp = (d, v) => d === "bottom" ? Math.max(180, Math.min(rd.clientHeight - 52 - 24 - 200, v)) : Math.max(300, Math.min(rd.clientWidth - 40 - 440, v));
+  const want = (d) => size[d] ?? (d === "bottom" ? Math.min(300, Math.round(rd.clientHeight * 0.4)) : 400);
+  const apply = () => {
+    const v = sheet ? clamp(dock, want(dock)) : 0, room = v ? v + 24 + "px" : "0px";
+    rd.style.setProperty("--cm-r", dock === "right" ? room : "0px");
+    rd.style.setProperty("--cm-l", dock === "left" ? room : "0px");
+    rd.style.setProperty("--cm-b", dock === "bottom" ? room : "0px");
+    if (sheet) sheet.style.setProperty("--cm-size", v + "px");
+    rd.classList.toggle("cm-open", !!sheet);
+    if (btn) btn.classList.toggle("on", !!sheet);
+  };
+  const show = (state = "ready") => {
+    const next = document.createRange().createContextualFragment(commentsSheet(state, dock)).firstElementChild;
+    if (sheet) sheet.replaceWith(next); else rd.append(next);
+    sheet = next; apply();
+  };
+  const load = () => { clearTimeout(timer); show("loading"); timer = setTimeout(() => sheet && show("ready"), 1400); };
+  const close = () => { clearTimeout(timer); if (!sheet) return; const s = sheet; sheet = null; apply(); s.classList.add("out"); setTimeout(() => s.remove(), 160); };
+  rd.addEventListener("click", (e) => {
+    if (e.target.closest('[data-p="comments"]')) { if (sheet) close(); else load(); return; }
+    if (!sheet || !sheet.contains(e.target)) return;
+    const d = e.target.closest("[data-dock]:not(.cm)");
+    if (d && d.dataset.dock !== dock) { dock = d.dataset.dock; show(sheet.dataset.state); return; }
+    const a = e.target.closest("[data-cm]");
+    if (a && a.dataset.cm === "reload") load();
+    if (a && a.dataset.cm === "close") close();
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) close(); });
+  // the grip: drag along the axis the sheet docks on; the page column follows live
+  rd.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest(".cm-grip");
+    if (!grip || !sheet) return;
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); grip.classList.add("drag");
+    const box = rd.getBoundingClientRect(), z = box.width / rd.offsetWidth || 1;
+    const move = (ev) => {
+      const x = (ev.clientX - box.left) / z, y = (ev.clientY - box.top) / z;
+      size[dock] = clamp(dock, dock === "right" ? rd.clientWidth - 16 - x : dock === "left" ? x - 16 : rd.clientHeight - 16 - y);
+      apply();
+    };
+    const up = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up);
+  });
+  addEventListener("resize", apply);
+  if (open) { show("ready"); sheet.classList.add("still"); }
+}
+
 // Position a floating reader inspector cleanly on the right edge (out of the page/text column's way).
 // Compact context menus (.rmenu) anchor directly under their trigger button.
 const anchorPanel = (key) => {
@@ -3530,7 +3696,8 @@ const anchorPanel = (key) => {
     let x = 0, el = btn; while (el && el !== rd) { x += el.offsetLeft; el = el.offsetParent; }
     lay.style.right = Math.max(16, rd.offsetWidth - x - btn.offsetWidth) + "px";
   } else {
-    lay.style.right = "16px";
+    // beside docked comments, the inspector keeps to the reading side (the site page would sit over it in the app)
+    lay.style.right = "calc(16px + var(--cm-r, 0px))";
   }
 };
 

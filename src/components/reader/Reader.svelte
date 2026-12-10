@@ -361,6 +361,14 @@
   );
   const currentBookmark = $derived(displayChapter ? store.bookmarks.find(b => b.chapterId === displayChapter!.id) : undefined);
   const isBookmarked = $derived(!!currentBookmark && currentBookmark.pageNumber === store.pageNumber);
+  // the chapter in view (in a strip, the one on screen) and its page on the source site, for the comments panel
+  const commentsTarget = $derived.by(() => {
+    const chapter = displayChapter;
+    if (!chapter) return undefined;
+    const chapterId = style === "longstrip" ? visibleChapterId ?? chapter.id : chapter.id;
+    const url = chapter.id === chapterId ? chapter.realUrl ?? null : null;
+    return { kind: "manga" as const, id: chapterId, title: chapter.id === chapterId ? chapter.name : "", resolve: async () => url };
+  });
   const chapterSheetItems = $derived.by<ReaderChapterItem[]>(() => store.activeChapterList.map((chapter) => {
     const total = chapter.pageCount ?? 0;
     const readPages = chapter.id === displayChapter?.id ? store.pageNumber : (chapter.lastPageRead ?? 0);
@@ -1436,7 +1444,9 @@
 
   function handleTap(e: MouseEvent) {
     if (style === "longstrip") return;
-    const x = e.clientX / window.innerWidth;
+    // measured on the page area, which gives way to docked comments
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = box.width > 0 ? (e.clientX - box.left) / box.width : 0.5;
     if (!rtl) {
       if (x > 0.6) { e.stopPropagation(); goForward(); }
       else if (x < 0.4) { e.stopPropagation(); goBack(); }
@@ -1558,6 +1568,7 @@
   onMouseMove={(e) => { if (e.clientY < 60 || window.innerHeight - e.clientY < 60) showUi(); }}
   onclose={exitReader}
   ondetach={inDetachedWindow ? undefined : detachReader}
+  comments={commentsTarget}
   onprev={goPrev}
   onnext={goNext}
   onprevchapter={goToPreviousChapter}
@@ -1999,7 +2010,7 @@
 
   {#if dlOpen && store.activeChapter}
     {@const queueable = adjacent.remaining.filter(c => !c.isDownloaded)}
-    <div class="dl-backdrop" role="presentation" onclick={() => dlOpen = false}>
+    <div class="dl-backdrop" role="presentation" data-reader-dialog onclick={() => dlOpen = false}>
       <div class="dl-modal" role="presentation" onclick={(e) => e.stopPropagation()}>
         <p class="dl-title">{$_("detail_actions_download")}</p>
         <button class="dl-option" disabled={dlBusy || !!store.activeChapter.isDownloaded}
@@ -2079,8 +2090,8 @@
   .img.optimize-contrast { image-rendering: -webkit-optimize-contrast; }
   .fit-width    { max-width: var(--effective-width, 100%); width: 100%; height: auto; }
   .viewer.strip .fit-width { max-width: min(var(--effective-width, 720px), 720px); }
-  .fit-height   { max-height: 100vh; width: auto; max-width: var(--effective-width, 100%); height: auto; }
-  .fit-screen   { max-width: var(--effective-width, 100%); max-height: 100vh; object-fit: contain; height: auto; }
+  .fit-height   { max-height: calc(100vh - var(--cm-b, 0px)); width: auto; max-width: var(--effective-width, 100%); height: auto; }
+  .fit-screen   { max-width: var(--effective-width, 100%); max-height: calc(100vh - var(--cm-b, 0px)); object-fit: contain; height: auto; }
   .fit-original { max-width: 100%; width: auto; height: auto; }
   /* A strip page is one slice of a continuous image: capping each slice to the viewport height
      shrank the tall ones to a narrower width than their neighbours. Cap the width only. */
