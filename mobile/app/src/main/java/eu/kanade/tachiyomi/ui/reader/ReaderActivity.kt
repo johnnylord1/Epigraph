@@ -267,9 +267,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     private val readerCommentsBadge by lazy {
         BadgeDrawable.create(this).apply {
             setBadgeGravity(BadgeDrawable.TOP_END)
-            // The anchor is the full touch target. Inset the badge to the corner of the glyph.
-            horizontalOffset = 26.dpToPx
-            verticalOffset = 23.dpToPx
+            // Align the badge with the bubble's upper edge inside the full touch target.
+            horizontalOffset = 25.dpToPx
+            verticalOffset = 29.dpToPx
             maxCharacterCount = 3
             setVisible(false)
         }
