@@ -18,6 +18,7 @@
   import { _ } from "../../lib/i18n/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
+  import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
   import { presentBook } from "../../lib/books/presentation";
   import { swapPage } from "../../lib/motion/motion";
   import {
@@ -104,6 +105,8 @@
     kind: "comic" | "book";
     title: string;
     subtitle: string;
+    /** The chapter's number when its name carries one, shown as "Chapter 88". */
+    chapter: string | null;
     coverUrl: string;
     unread: number;
     readAt: number;
@@ -123,6 +126,7 @@
         kind: "comic",
         title: entry.mangaTitle,
         subtitle: entry.chapterName,
+        chapter: extractedChapterNumber(entry.chapterName),
         coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl, {
           context: "home",
           persistence: "persistent",
@@ -145,6 +149,7 @@
         kind: "book",
         title: presented.title,
         subtitle: presented.progressSummary,
+        chapter: null,
         coverUrl: presented.coverSrc ?? "",
         unread: 0,
         readAt: progress.lastReadAt,
@@ -152,7 +157,8 @@
       });
     }
 
-    return items.sort((a, b) => b.readAt - a.readAt).slice(0, 3);
+    // DESIGN.md Sidebar: the four last works read.
+    return items.sort((a, b) => b.readAt - a.readAt).slice(0, 4);
   });
 
   function commitNav(id: NavPage, commit: () => void) {
@@ -400,9 +406,9 @@
             <div class="ep-side__recent-tx">
               <div class="ep-side__recent-t ep-trunc">{item.title}</div>
               <div class="ep-side__recent-m">
-                <span class="ep-trunc">{item.subtitle}</span>
+                <span class="ep-trunc">{item.chapter ? $_("detail_chapterNumber", { value: item.chapter }) : item.subtitle}</span>
                 {#if item.unread > 0}
-                  <strong> · {item.unread}</strong>
+                  <span class="ep-side__recent-new">&nbsp;·&nbsp;<strong>{item.unread === 1 ? $_("shell_recentNewOne") : $_("activity_newCount", { count: item.unread })}</strong></span>
                 {/if}
               </div>
             </div>
@@ -451,7 +457,7 @@
   }
 
   .ep-side.is-rail {
-    padding: 4px 8px 10px;
+    padding: 4px 8px 12px;
     align-items: center;
   }
 
@@ -490,7 +496,7 @@
     height: calc(var(--ep-rail-item) - 4px);
     padding: 0;
     justify-content: center;
-    margin-bottom: 12px;
+    margin-bottom: 14px;
   }
 
   .ep-side__nav {
@@ -677,6 +683,11 @@
     transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
   }
 
+  /* shell.css .sec.sh i[data-lock]: the last glyph sits on the counts column below it. */
+  .ep-side__sec-btn:last-child {
+    margin-right: -7.5px;
+  }
+
   .ep-side__sec-btn:hover {
     background: var(--ep-hover);
     color: var(--ep-ink-1);
@@ -695,10 +706,10 @@
   .ep-shelf-dot--warn { background: var(--ep-warn); }
   .ep-shelf-dot--danger { background: var(--ep-danger); }
 
+  /* shell.css .recent: 50px rows stacked without a gap. */
   .ep-side__recent {
     display: flex;
     flex-direction: column;
-    gap: 2px;
     min-height: 0;
     overflow: hidden;
   }
@@ -711,6 +722,7 @@
     padding: 0 12px;
     border-radius: var(--ep-radius-lg);
     min-width: 0;
+    letter-spacing: inherit;
     text-align: left;
     transition: background-color 140ms var(--ep-ease-out);
   }
@@ -719,10 +731,11 @@
     background: var(--ep-hover);
   }
 
+  /* shell.css .recent .cover: 24×36, pulled 3px left so the art lines up with the nav icons. */
   .ep-side__recent-row :global(.ep-side__recent-cover) {
-    width: 28px;
-    height: 42px;
-    margin-left: -4px;
+    width: 24px;
+    height: 36px;
+    margin-left: -3px;
     border-radius: 3px;
   }
 
@@ -741,7 +754,6 @@
   .ep-side__recent-m {
     display: flex;
     align-items: baseline;
-    gap: 2px;
     font-size: 12px;
     line-height: 16px;
     color: var(--ep-ink-3);
@@ -749,8 +761,12 @@
     min-width: 0;
   }
 
-  .ep-side__recent-m strong {
+  .ep-side__recent-new {
     flex: none;
+    white-space: nowrap;
+  }
+
+  .ep-side__recent-m strong {
     font-weight: 500;
     color: var(--ep-accent);
   }
@@ -760,6 +776,11 @@
     padding-top: 12px;
     display: flex;
     flex-direction: column;
+  }
+
+  /* shell.css .app.rail .side .nav.foot a: Settings is a shorter cell under the rail. */
+  .ep-side.is-rail .ep-side__foot .ep-side__item {
+    height: 36px;
   }
 
   .ep-side__fly {

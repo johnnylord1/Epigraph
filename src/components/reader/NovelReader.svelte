@@ -26,6 +26,7 @@
   } from "../../lib/novels/libraryState";
   import { loadNovelChapterContent, relayNovelReaderChanges, type NovelReaderChange } from "../../lib/novels/readerData";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
+  import { openChapterPage } from "../../lib/reader/chapterPage";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
   import { customizeNovelHtml, scopedNovelCss } from "../../lib/reader/novelCustomization";
@@ -883,6 +884,12 @@
     return requestClose();
   }
 
+  /** More's "Open WebView" and "Open in browser": the chapter's page on its site. */
+  function openChapterPageFromMore(url: string, where: "webview" | "browser") {
+    const title = [currentNovel?.title, activeReader?.chapterTitle].filter(Boolean).join(" - ") || translate("reader_webViewTitle");
+    void openChapterPage(url, where, title);
+  }
+
   async function detachReader() {
     if (detaching || readerQuiescing || !activeReader) return;
     detaching = true;
@@ -1045,6 +1052,7 @@
     onHudMouseLeave={releaseHudVisibility}
     onclose={requestClose}
     ondetach={inDetachedWindow ? undefined : detachReader}
+    onopenpage={inDetachedWindow ? undefined : openChapterPageFromMore}
     comments={commentsTarget}
     onprev={() => openRelativeChapter("prev")}
     onnext={() => openRelativeChapter("next")}

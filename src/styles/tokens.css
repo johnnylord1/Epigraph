@@ -235,16 +235,11 @@
   --color-downloads-note-text-source: var(--text-primary);
   --color-downloads-pill-surface-source: var(--color-elevated);
   --color-browse-text-bright-source: var(--text-primary);
-  --color-browse-catalog-surface-source: var(--color-surface-ink-raised-source);
-  --color-browse-icon-accent-source: var(--accent-fg);
   --color-browse-sidebar-surface-source: var(--color-deep-panel-raised-source);
-  --color-browse-panel-title-source: var(--text-secondary);
-  --color-browse-action-text-source: var(--accent-fg);
   --color-browse-info-glow-source: var(--color-info);
   --color-browse-sidebar-deep-source: var(--color-background-void);
   --color-browse-option-accent-source: var(--accent);
   --color-browse-button-start-source: var(--accent-bright);
-  --color-browse-nsfw-source: var(--color-danger);
   --color-browse-field-open-source: var(--color-elevated);
   --color-browse-sidebar-raised-source: var(--color-elevated);
   --color-browse-button-end-source: var(--accent-fg);
@@ -252,7 +247,6 @@
   --color-browse-button-border-source: var(--accent-fg);
   --color-browse-search-surface-source: var(--color-popover);
   --color-browse-option-text-source: var(--text-primary);
-  --color-browse-source-search-surface-source: var(--color-elevated);
   --color-browse-search-raised-source: var(--color-popover);
   --color-browse-button-ink-source: var(--color-on-accent-strong);
   --color-browse-cover-placeholder-source: var(--color-popover);
@@ -1744,18 +1738,33 @@
   /* Marco 11 BrowseV3 component tokens */
   --component-browse-browsesubtab-hover-color: var(--text-secondary);
   --component-browse-catalogsidebar-backdrop-filter: none;
-  --component-browse-catalogroot-radius-flat: 0;
+  --component-browse-kwadd-radius: 7px;
+  --component-browse-discover-button-radius: 8px;
+  --component-browse-discover-dot-radius: 2px;
+  --component-browse-discover-dot-ring: 0 0 0 2px var(--ep-bg-canvas, var(--bg-base));
+  --component-browse-discover-field-radius: 7px;
+  --component-browse-discover-mark-radius: 50%;
+  --component-browse-discover-mark-ring: inset 0 0 0 1.5px currentColor;
+  --component-browse-discover-fade-end: linear-gradient(to bottom, var(--ep-bg-base, var(--bg-base)) calc(100% - 32px), transparent);
+  --component-browse-discover-fade-both: linear-gradient(to bottom, transparent, var(--ep-bg-base, var(--bg-base)) 24px, var(--ep-bg-base, var(--bg-base)) calc(100% - 32px), transparent);
+  --component-browse-discover-fade-start: linear-gradient(to bottom, transparent, var(--ep-bg-base, var(--bg-base)) 24px);
+  --component-browse-seed-radius: 7px;
+  /* Browse > Search Taste profile pane (browse-foryou.html .tp) and the filter line's fade */
+  --component-browse-taste-seed-cover-radius: 5px;
+  --component-browse-taste-bar-radius: 2px;
+  --component-browse-taste-strip-radius: 1px;
+  --component-browse-taste-strip-cap-radius: 3px;
+  --component-browse-taste-genre-dim: color-mix(in oklch, var(--ep-accent, var(--accent)) 35%, transparent);
+  --component-browse-taste-format-1: var(--ep-accent, var(--accent));
+  --component-browse-taste-format-2: color-mix(in oklch, var(--ep-accent, var(--accent)) 55%, var(--ep-bg-base, var(--bg-base)));
+  --component-browse-taste-format-3: color-mix(in oklch, var(--ep-accent, var(--accent)) 28%, var(--ep-bg-base, var(--bg-base)));
+  --component-browse-picks-fade-mask: linear-gradient(to right, var(--ep-bg-base, var(--bg-base)) calc(100% - 28px), transparent);
+  --component-browse-trackerband-also-radius: 3px;
+  --component-browse-trackerband-also-near-opacity: 0.6;
+  --component-browse-trackerband-also-far-opacity: 0.45;
   --component-browse-searchcoverplaceholder-span-z-index: 1;
-  --component-browse-searchtastepills-radius-flat: 0;
-  --component-browse-searchpaneltoggle-radius-flat: 0;
-  --component-browse-searchdiversitytrack-radius-flat: 0;
-  --component-browse-searchdiversitytrack-thumb-radius: var(--radius-full);
-  --component-browse-searchdivergentnote-radius-flat: 0;
-  --component-browse-showmorebtn-disabled-opacity: 0.4;
-  --component-browse-nsfwbadge-background: var(--color-danger-bg);
   --component-browse-browsefield-picker-z-index: var(--z-dropdown);
   --component-browse-browseinlinepicker-z-index: var(--z-popover);
-  --component-browse-discoverpanelheader-radius-flat: 0;
   --component-browse-root-padding-top:  0;
   --component-browse-root-browse-topbar-grid-template-columns:
     minmax(0, 1fr)
@@ -1833,14 +1842,6 @@
   --component-browse-searchrailcontrols-background:  color-mix(in srgb, var(--accent-bright) 8%, transparent);
   --component-browse-searchrailcontrols-transform:  translateY(-1px);
   --component-browse-searchrailcontrols-material-symbols-outlined-font-size:  20px;
-  --component-browse-searchtastepills-min-height:  20px;
-  --component-browse-searchtastepills-padding:  0 8px;
-  --component-browse-searchtastepills-border:  1px solid color-mix(in srgb, var(--accent-bright) 20%, transparent);
-  --component-browse-searchtastepills-border-radius:  999px;
-  --component-browse-searchtastepills-background:  color-mix(in srgb, var(--accent-bright) 10%, transparent);
-  --component-browse-searchtastepills-color:  color-mix(in srgb, var(--color-accent-soft-emphasis-source) 88%, transparent);
-  --component-browse-searchtastepills-font-size:  10px;
-  --component-browse-searchtastepills-letter-spacing:  0;
   --component-browse-searchrecommendationrow-scroll-padding-inline:  0;
   --component-browse-searchrecommendationrow-scrollbar-color:  color-mix(in srgb, var(--accent-bright) 24%, transparent) transparent;
   --component-browse-searchrecommendationrow-height:  7px;
@@ -1865,90 +1866,12 @@
     34px -36px 0 color-mix(in srgb, var(--color-highlight-source) 3.5%, transparent);
   --component-browse-searchcoverplaceholder-color:  color-mix(in srgb, var(--color-browse-text-bright-source) 90%, transparent);
   --component-browse-searchcoverplaceholder-font-size:  13px;
-  --component-browse-searchinsightpanel-top:  18px;
-  --component-browse-searchinsightpanel-gap:  14px;
-  --component-browse-searchinsightpanel-max-height:  min(100cqh, 770px);
-  --component-browse-searchinsightcard-padding:  clamp(12px, calc(5cqh - 18px), 22px) clamp(14px, calc(5cqh - 18px), 22px) clamp(12px, calc(5cqh - 18px), 20px);
-  --component-browse-searchinsightcard-border: 0;
-  --component-browse-searchinsightcard-border-radius:  12px;
-  --component-browse-searchinsightcard-background: var(--ui-surface);
-  --component-browse-searchinsightcard-box-shadow: none;
-  --component-browse-searchpaneltitle-searchdiversityheader-searchdiversitylabels-gap:  10px;
-  --component-browse-searchpaneltitle-color:  color-mix(in srgb, var(--color-browse-panel-title-source) 68%, transparent);
-  --component-browse-searchpaneltitle-font-size:  clamp(10.5px, calc(0.52cqh + 7.5px), 11.5px);
-  --component-browse-searchpaneltitle-letter-spacing:  0;
-  --component-browse-searchpaneltitle-material-symbols-outlined-font-size:  14px;
-  --component-browse-searchpaneltitle-material-symbols-outlined-color:  color-mix(in srgb, var(--color-browse-panel-title-source) 42%, transparent);
-  --component-browse-searchpanellabel-margin:  clamp(8px, calc(6cqh - 28px), 24px) 0 0;
-  --component-browse-searchpanellabel-color:  color-mix(in srgb, var(--text-primary) 60%, transparent);
-  --component-browse-searchpanellabel-font-size:  clamp(11px, calc(1cqh + 5px), 13px);
-  --component-browse-searchtastepills-gap:  clamp(2px, calc(2.6cqh - 14px), 7px) clamp(7px, calc(3cqh - 8px), 12px);
-  --component-browse-searchtastepills-margin-top:  clamp(5px, calc(3.7cqh - 18px), 12px);
-  --component-browse-searchtastepills-padding-bottom:  clamp(0px, calc(2cqh - 9px), 4px);
-  --component-browse-searchtastepills-padding-2:  0 0 0 clamp(7px, calc(2.2cqh - 4px), 10px);
-  --component-browse-searchtastepills-border-left:  2px solid color-mix(in srgb, var(--accent-bright) 42%, transparent);
-  --component-browse-searchtastepills-color-2:  color-mix(in srgb, var(--color-accent-soft-emphasis-source) 74%, transparent);
-  --component-browse-searchtastepills-font-size-2:  clamp(9.5px, calc(0.8cqh + 5px), 11.5px);
-  --component-browse-searchtastepills-letter-spacing-2:  0;
-  --component-browse-searchknowntoggle-gap:  clamp(5px, calc(1cqh + 1px), 7px);
-  --component-browse-searchknowntoggle-margin-top:  clamp(8px, calc(6cqh - 28px), 24px);
-  --component-browse-searchknowntoggle-padding-top:  clamp(8px, calc(5cqh - 22px), 18px);
-  --component-browse-searchknowntoggle-border-top:  1px solid color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
-  --component-browse-searchpaneltoggle-min-height:  clamp(20px, calc(3.1cqh + 1px), 26px);
-  --component-browse-searchknowntoggle-color:  color-mix(in srgb, var(--text-primary) 42%, transparent);
-  --component-browse-searchknowntoggle-font-size:  clamp(9.5px, calc(1.4cqh + 1px), 12.5px);
-  --component-browse-searchdiversity-searchinsights-gap:  clamp(5px, calc(4cqh - 18px), 11px);
-  --component-browse-searchdiversity-searchinsights-margin-top:  clamp(8px, calc(7.5cqh - 39px), 28px);
-  --component-browse-searchdiversity-searchinsights-padding-top:  clamp(8px, calc(5cqh - 22px), 20px);
-  --component-browse-searchdiversity-searchinsights-border-top:  1px solid color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
-  --component-browse-searchdiversityheader-color:  color-mix(in srgb, var(--text-primary) 62%, transparent);
-  --component-browse-searchdiversityheader-font-size:  clamp(10px, calc(1.2cqh + 3px), 13px);
-  --component-browse-searchdiversitytrack-height:  3px;
-  --component-browse-searchdiversitytrack-background:  color-mix(in srgb, var(--color-highlight-source) 9%, transparent);
-  --component-browse-searchdiversitytrack-background-2:  color-mix(in srgb, var(--accent-bright) 82%, transparent);
-  --component-browse-searchdiversitytrack-width:  10px;
-  --component-browse-searchdiversitytrack-height-2:  10px;
-  --component-browse-searchdiversitytrack-border:  2px solid color-mix(in srgb, var(--color-deep-panel-source) 95%, transparent);
-  --component-browse-searchdiversitytrack-background-3:  color-mix(in srgb, var(--color-accent-soft-emphasis-source) 95%, transparent);
-  --component-browse-searchdiversitylabels-color:  color-mix(in srgb, var(--text-primary) 32%, transparent);
-  --component-browse-searchdiversitylabels-font-size:  clamp(8.5px, calc(1cqh + 4px), 11px);
-  --component-browse-searchdivergentnote-grid-template-columns:  20px minmax(0, 1fr);
-  --component-browse-searchdivergentnote-gap:  clamp(5px, calc(2cqh - 4px), 9px);
-  --component-browse-searchdivergentnote-margin-top:  clamp(8px, calc(7cqh - 34px), 22px);
-  --component-browse-searchdivergentnote-material-symbols-outlined-color:  color-mix(in srgb, var(--color-browse-icon-accent-source) 68%, transparent);
-  --component-browse-searchdivergentnote-material-symbols-outlined-font-size:  clamp(13px, calc(1.5cqh + 5px), 16px);
-  --component-browse-searchdivergentnote-searchinsights-color:  color-mix(in srgb, var(--text-primary) 48%, transparent);
-  --component-browse-searchdivergentnote-searchinsights-font-size:  clamp(9.5px, calc(1.7cqh - 1px), 13px);
-  --component-browse-searchinsights-grid-template-columns:  14px minmax(0, 1fr);
-  --component-browse-searchinsights-gap:  clamp(5px, calc(2cqh - 5px), 8px);
-  --component-browse-searchinsights-padding-top:  clamp(5px, calc(3cqh - 12px), 10px);
-  --component-browse-searchinsights-border-top:  1px solid color-mix(in srgb, var(--color-highlight-source) 4%, transparent);
-  --component-browse-searchinsights-material-symbols-outlined-color:  color-mix(in srgb, var(--color-browse-icon-accent-source) 68%, transparent);
-  --component-browse-searchinsights-material-symbols-outlined-font-size:  12px;
-  --component-browse-searchinsights-material-symbols-outlined-margin-top:  1px;
-  --component-browse-searchinsightsbutton-gap:  8px;
-  --component-browse-searchinsightsbutton-border:  1px solid color-mix(in srgb, var(--accent-bright) 14%, transparent);
-  --component-browse-searchinsightsbutton-color:  color-mix(in srgb, var(--color-browse-action-text-source) 78%, transparent);
-  --component-browse-searchinsightsbutton-font-size:  clamp(8.5px, calc(1.3cqh + 2px), 11px);
-  --component-browse-searchinsightsbutton-letter-spacing:  0;
-  --component-browse-searchinsightsbutton-min-height:  clamp(27px, calc(4cqh + 2px), 36px);
-  --component-browse-searchinsightsbutton-margin-top:  clamp(8px, calc(5cqh - 22px), 18px);
-  --component-browse-searchinsightsbutton-border-radius:  7px;
-  --component-browse-searchinsightsbutton-color-2:  color-mix(in srgb, var(--color-browse-text-bright-source) 92%, transparent);
-  --component-browse-searchinsightsbutton-border-color:  color-mix(in srgb, var(--accent-bright) 20%, transparent);
-  --component-browse-searchinsightsbutton-background:  color-mix(in srgb, var(--accent-bright) 6%, transparent);
-  --component-browse-sourcesection-border-bottom:  1px solid var(--border-dim);
-  --component-browse-sourceicon-width:  18px;
-  --component-browse-sourceicon-height:  18px;
-  --component-browse-sourcelang-border:  1px solid var(--border-dim);
-  --component-browse-sourcelang-padding:  1px 5px;
   --component-browse-skcard-width:  110px;
   --component-browse-splitsidebar-width:  180px;
   --component-browse-splitsidebar-border-right:  1px solid var(--border-dim);
   --component-browse-splitsearchwrap-border-bottom:  1px solid var(--border-dim);
   --component-browse-splitsearchclear-font-size:  13px;
   --component-browse-splitsearchclear-padding:  2px;
-  --component-browse-splitcontentheader-border-bottom:  1px solid var(--border-dim);
   --component-browse-catalogcountbadge-min-height:  24px;
   --component-browse-catalogcountbadge-padding:  0 9px;
   --component-browse-catalogcountbadge-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 5.5%, transparent);
@@ -1957,46 +1880,13 @@
   --component-browse-catalogcountbadge-color:  color-mix(in srgb, var(--text-primary) 44%, transparent);
   --component-browse-catalogcountbadge-font-size:  11px;
   --component-browse-catalogcountbadge-letter-spacing:  0.02em;
-  --component-browse-splitsourceicon-width:  18px;
-  --component-browse-splitsourceicon-height:  18px;
   --component-browse-tagcheckmark-font-size:  14px;
   --component-browse-tagcheckmark-color:  color-mix(in srgb, var(--color-accent-soft-emphasis-source) 92%, transparent);
   --component-browse-catalogoptionactive-tagcheckmark-color:  color-mix(in srgb, var(--color-accent-soft-emphasis-source) 96%, transparent);
-  --component-browse-taggrid-grid-template-columns:  repeat(auto-fill, minmax(110px, 1fr));
-  --component-browse-showmorebtn-min-height:  34px;
-  --component-browse-showmorebtn-padding:  0 14px;
-  --component-browse-showmorebtn-border-radius:  8px;
-  --component-browse-showmorebtn-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 7%, transparent);
-  --component-browse-showmorebtn-background:  color-mix(in srgb, var(--color-highlight-source) 2.6%, transparent);
-  --component-browse-showmorebtn-font-size:  10px;
-  --component-browse-showmorebtn-letter-spacing:  0;
-  --component-browse-showmorebtn-color:  color-mix(in srgb, var(--color-browse-action-text-source) 88%, transparent);
-  --component-browse-showmorebtn-background-2:  color-mix(in srgb, var(--accent-bright) 7.5%, transparent);
-  --component-browse-showmorebtn-color-2:  color-mix(in srgb, var(--color-browse-text-bright-source) 90%, transparent);
-  --component-browse-showmorebtn-border-color:  color-mix(in srgb, var(--accent-bright) 24%, transparent);
-  --component-browse-loadmorerow-border-top:  1px solid var(--border-dim);
-  --component-browse-sourcebrowsebar-gap:  10px;
-  --component-browse-sourcebrowsebar-padding:  12px clamp(14px, 1.2vw, 20px);
-  --component-browse-sourcebrowsebar-border-bottom:  1px solid color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
-  --component-browse-sourcebrowsebar-background:  color-mix(in srgb, var(--color-deepest-panel-source) 18%, transparent);
-  --component-browse-nsfwbadge-border:  1px solid color-mix(in srgb, var(--color-browse-nsfw-source) 25%, transparent);
-  --component-browse-nsfwbadge-padding:  1px 5px;
   --component-browse-browseshell-padding:
     0
     var(--browse-gutter)
     24px;
-  --component-browse-catalogshell-border-radius:  calc(24px * var(--hud-scale));
-  --component-browse-catalogshell-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 5.5%, transparent);
-  --component-browse-catalogshell-background:
-    radial-gradient(circle at 18% 8%, color-mix(in srgb, var(--accent-bright) 6.5%, transparent), transparent 34%),
-    color-mix(in srgb, var(--color-browse-catalog-surface-source) 72%, transparent);
-  --component-browse-catalogshell-box-shadow:  0 22px 60px color-mix(in srgb, var(--color-shadow-source) 18%, transparent);
-  --component-browse-discoverpanelheader-box-shadow:  none;
-  --component-browse-catalogroot-border-radius:  clamp(18px, 1.6vw, 26px);
-  --component-browse-catalogroot-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 5.5%, transparent);
-  --component-browse-catalogroot-background:
-    radial-gradient(circle at 20% 0%, color-mix(in srgb, var(--accent-bright) 5.5%, transparent), transparent 30%),
-    color-mix(in srgb, var(--color-browse-catalog-surface-source) 70%, transparent);
   --component-browse-catalogsidebar-flex:  0 0 clamp(226px, 13vw, 248px);
   --component-browse-catalogsidebar-width-2:  clamp(226px, 13vw, 248px);
   --component-browse-catalogsidebar-padding-2:  clamp(13px, 0.85vw, 16px) clamp(11px, 0.7vw, 14px);
@@ -2029,34 +1919,6 @@
   --component-browse-browsefieldhint-margin:  -2px 1px 0;
   --component-browse-browsefieldhint-color:  color-mix(in srgb, var(--text-primary) 42%, transparent);
   --component-browse-browsefieldhint-font-size:  11px;
-  --component-browse-browsesegment-gap:  3px;
-  --component-browse-browsesegment-min-height:  38px;
-  --component-browse-browsesegment-padding:  4px;
-  --component-browse-browsesegment-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 6%, transparent);
-  --component-browse-browsesegment-border-radius:  14px;
-  --component-browse-browsesegment-background:  color-mix(in srgb, var(--color-deepest-panel-source) 46%, transparent);
-  --component-browse-browsesegment-box-shadow:  inset 0 1px 0 color-mix(in srgb, var(--color-highlight-source) 1.8%, transparent);
-  --component-browse-browsesegment-min-height-2:  30px;
-  --component-browse-browsesegment-border-2:  1px solid transparent;
-  --component-browse-browsesegment-border-radius-2:  10px;
-  --component-browse-browsesegment-color:  color-mix(in srgb, var(--text-secondary) 66%, transparent);
-  --component-browse-browsesegment-font-size:  12px;
-  --component-browse-browsesegment-transition:
-    background 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease,
-    transform 120ms ease;
-  --component-browse-browsesegment-is-active-color:  color-mix(in srgb, var(--color-text-bright-source) 90%, transparent);
-  --component-browse-browsesegment-is-active-background:  color-mix(in srgb, var(--color-highlight-source) 3.5%, transparent);
-  --component-browse-browsesegment-is-active-border-color:  color-mix(in srgb, var(--color-highlight-source) 5.5%, transparent);
-  --component-browse-browsesegment-is-active-color-2:  var(--color-on-accent-strong);
-  --component-browse-browsesegment-is-active-border-color-2:  color-mix(in srgb, var(--accent) 34%, transparent);
-  --component-browse-browsesegment-is-active-background-2:  var(--accent);
-  --component-browse-browsesegment-is-active-box-shadow:
-    0 4px 14px color-mix(in srgb, var(--accent-bright) 18%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--color-highlight-source) 18%, transparent);
-  --component-browse-browsesegment-transform:  scale(0.97);
   --component-browse-browseselectrow-min-height:  36px;
   --component-browse-browseselectrow-padding:  0 12px;
   --component-browse-browseselectrow-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 6%, transparent);
@@ -2079,32 +1941,10 @@
   --component-browse-browsefield-browseselectrow-is-open-background:  color-mix(in srgb, var(--color-browse-field-open-source) 72%, transparent);
   --component-browse-browseinlinepicker-top:  calc(100% + 4px);
   --component-browse-browseinlinepicker-max-height:  min(204px, 38vh);
-  --component-browse-searchtastepills-is-muted-color:  color-mix(in srgb, var(--text-primary) 48%, transparent);
   --component-browse-browselanguagepicker-font-size:  11px;
-  --component-browse-browsetogglerow-min-height:  32px;
-  --component-browse-browsetogglerow-color:  color-mix(in srgb, var(--text-primary) 72%, transparent);
-  --component-browse-browsetogglerow-font-size:  12px;
-  --component-browse-browseswitch-width:  28px;
-  --component-browse-browseswitch-height:  16px;
-  --component-browse-browseswitch-border-radius:  999px;
-  --component-browse-browseswitch-background:  color-mix(in srgb, var(--color-highlight-source) 16%, transparent);
-  --component-browse-browseswitch-box-shadow:  inset 0 0 0 1px color-mix(in srgb, var(--color-highlight-source) 8%, transparent);
-  --component-browse-browseswitch-transition:  background 160ms ease;
-  --component-browse-browseswitch-top:  3px;
-  --component-browse-browseswitch-left:  3px;
-  --component-browse-browseswitch-width-2:  10px;
-  --component-browse-browseswitch-height-2:  10px;
-  --component-browse-browseswitch-background-2:  color-mix(in srgb, var(--color-browse-text-bright-source) 86%, transparent);
-  --component-browse-browseswitch-transition-2:  transform 160ms ease, background 160ms ease;
-  --component-browse-browsetogglerow-is-active-browseswitch-background:  color-mix(in srgb, var(--accent-bright) 82%, transparent);
-  --component-browse-browsetogglerow-is-active-browseswitch-transform:  translateX(12px);
-  --component-browse-browsetogglerow-is-active-browseswitch-background-2:  var(--color-highlight-source);
   --component-browse-browsesectionbody-transition:
     max-height 220ms ease,
     opacity 170ms ease;
-  --component-browse-splitsourceicon-sourceicon-width:  calc(18px * var(--hud-scale));
-  --component-browse-splitsourceicon-sourceicon-height:  calc(18px * var(--hud-scale));
-  --component-browse-splitsourceicon-sourceicon-border-radius:  calc(5px * var(--hud-scale));
   --component-browse-browsegenressection-margin-bottom:  clamp(12px, 0.75vw, 15px);
   --component-browse-browsegenressection-gap:  4px;
   --component-browse-browsegenressection-browsesectionbody-margin-top:  -5px;
@@ -2139,26 +1979,6 @@
   --component-browse-catalogsearchwrap-splitsearchinput-color:  color-mix(in srgb, var(--text-primary) 64%, transparent);
   --component-browse-catalogsearchwrap-splitsearchinput-color-2:  color-mix(in srgb, var(--text-primary) 32%, transparent);
   --component-browse-catalogsearchwrap-splitsearchicon-color:  color-mix(in srgb, var(--text-primary) 28%, transparent);
-  --component-browse-splitcontent-background:  color-mix(in srgb, var(--color-deep-input-source) 12%, transparent);
-  --component-browse-splitcontentheader-sourcebrowsebar-border-bottom-color:  color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
-  --component-browse-taggrid-grid-template-columns-2:  repeat(auto-fill, minmax(clamp(104px, 7.1vw, 138px), 1fr));
-  --component-browse-taggrid-gap:  clamp(14px, 1.05vw, 20px) clamp(12px, 0.9vw, 17px);
-  --component-browse-taggrid-padding:  clamp(8px, 0.75vw, 14px) clamp(10px, 0.8vw, 16px) clamp(14px, 1vw, 20px);
-  --component-browse-sourcerow-n-library-card-flex:  0 0 clamp(108px, 7.4vw, 136px);
-  --component-browse-sourcesection-margin:  0 calc(22px * var(--hud-scale)) calc(12px * var(--hud-scale));
-  --component-browse-sourcesection-padding:  calc(10px * var(--hud-scale)) calc(14px * var(--hud-scale)) calc(14px * var(--hud-scale));
-  --component-browse-sourcesection-border:  1px solid color-mix(in srgb, var(--color-highlight-source) 5%, transparent);
-  --component-browse-sourcesection-border-radius:  calc(18px * var(--hud-scale));
-  --component-browse-sourcesection-background:  color-mix(in srgb, var(--color-browse-catalog-surface-source) 64%, transparent);
-  --component-browse-results-padding-top:  calc(10px * var(--hud-scale));
-  --component-browse-sourcebrowsebar-searchbar-min-height:  calc(40px * var(--hud-scale));
-  --component-browse-sourcebrowsebar-searchbar-border-color:  color-mix(in srgb, var(--color-highlight-source) 5.5%, transparent);
-  --component-browse-sourcebrowsebar-searchbar-background:  color-mix(in srgb, var(--color-browse-source-search-surface-source) 70%, transparent);
-  --component-browse-discoverpanel-gap:  clamp(10px, 0.8vw, 14px);
-  --component-browse-discoverpanel-padding:  clamp(12px, 1vw, 18px) clamp(18px, 1.55vw, 28px) clamp(16px, 1.35vw, 24px);
-  --component-browse-discoverpanelheader-min-height:  36px;
-  --component-browse-discoverpanelheader-padding:  0 0 6px;
-  --component-browse-discoverpanelheader-border-bottom:  1px solid color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
   --component-browse-catalogheadercopy-gap:  4px;
   --component-browse-catalogheadercopy-n-eyebrow-color:  color-mix(in srgb, var(--color-browse-text-bright-source) 80%, transparent);
   --component-browse-catalogheadercopy-n-eyebrow-font-size:  12px;
@@ -2167,30 +1987,16 @@
   --component-browse-catalogsubtitle-font-size:  12px;
   --component-browse-browseshell-padding-inline:  var(--browse-gutter);
   --component-browse-searchlanding-padding-2:  22px var(--browse-gutter) 36px;
-  --component-browse-searchinsightcard-padding-2:  18px;
-  --component-browse-searchpanellabel-margin-top:  18px;
-  --component-browse-searchtastepills-grid-template-columns:  repeat(auto-fit, minmax(108px, 1fr));
-  --component-browse-searchtastepills-gap-2:  8px 10px;
-  --component-browse-searchknowntoggle-margin-top-2:  18px;
-  --component-browse-searchknowntoggle-padding-top-2:  14px;
-  --component-browse-searchdiversity-padding-top:  14px;
   --component-browse-catalogsidebar-flex-2:  0 0 clamp(204px, 28vw, 220px);
   --component-browse-catalogsidebar-width-3:  clamp(204px, 28vw, 220px);
   --component-browse-catalogsidebar-padding-3:  12px 10px;
   --component-browse-browsefiltersection-padding-2:  12px;
-  --component-browse-browsesegment-gap-2:  5px;
-  --component-browse-browsesegment-font-size-2:  11.5px;
   --component-browse-browseselectrow-min-height-2:  33px;
   --component-browse-browseselectrow-font-size-2:  11px;
-  --component-browse-browsetogglerow-min-height-2:  30px;
-  --component-browse-browsetogglerow-font-size-2:  11px;
   --component-browse-catalogtaglist-max-height-2:  132px;
   --component-browse-catalogoption-min-height-2:  27px;
   --component-browse-catalogoption-padding-inline:  10px;
   --component-browse-catalogoption-font-size-2:  11px;
-  --component-browse-taggrid-grid-template-columns-3:  repeat(auto-fill, minmax(clamp(92px, 15vw, 116px), 1fr));
-  --component-browse-taggrid-gap-2:  12px 10px;
-  --component-browse-taggrid-padding-2:  12px;
   --component-browse-root-browse-topbar-gap-2:  8px;
   --component-browse-root-browse-topbar-n-segmented-max-width:  190px;
   --component-browse-browsesubtabs-gap-2:  18px;
@@ -2199,13 +2005,10 @@
   --component-browse-searchrecommendationheader-gap-2:  8px;
   --component-browse-searchrailcontrols-width-2:  26px;
   --component-browse-searchrailcontrols-height-2:  26px;
-  --component-browse-searchinsightcard-row-gap:  12px;
-  --component-browse-searchinsightcard-padding-3:  16px;
   --component-browse-catalogsidebar-flex-basis:  188px;
   --component-browse-catalogsidebar-width-4:  188px;
   --component-browse-browsecardtitle-font-size-2:  13px;
   --component-browse-browseresetbutton-browsefieldlabel-browsesegment-font-size:  11.5px;
-  --component-browse-taggrid-grid-template-columns-4:  repeat(auto-fill, minmax(86px, 1fr));
   --component-library-scale: var(--hud-scale, var(--app-resolution-scale));
   --component-library-topbar-height: calc(56px * var(--component-library-scale));
   --component-library-surface: var(--color-surface);
@@ -2308,11 +2111,6 @@
   --component-sources-tab-active-fg: var(--color-text-tab-active);
   --component-sources-primary-ink: var(--text-inverse);
   --component-sources-search-radius: var(--radius-md);
-  --component-sources-search-bg: var(--component-input-bg);
-  --component-sources-search-border: var(--component-input-border);
-  --component-sources-search-icon-fg: var(--text-tertiary);
-  --component-sources-search-fg: var(--component-input-fg);
-  --component-sources-search-placeholder: var(--component-input-placeholder);
   --component-sources-control-radius: var(--radius-md);
   --component-sources-control-bg: var(--component-button-bg);
   --component-sources-control-border: transparent;
@@ -2481,9 +2279,9 @@
   --component-migrate-modal-width: min(720px, calc(100vw - 48px));
   --component-novel-migrate-modal-z-index: 1;
   --component-migrate-modal-height: min(820px, calc(100vh - 64px));
-  --component-migration-mass-width: min(1080px, calc(100vw - 48px));
+  --component-migration-mass-width: min(900px, calc(100vw - 48px));
   --component-migration-compact-width: min(460px, calc(100vw - 48px));
-  --component-migration-mass-height: min(860px, calc(100vh - 64px));
+  --component-migration-mass-height: min(920px, calc(100vh - 72px));
   /* Result and queue covers follow the dialog's height cap so four to five rows fill the body:
      the cap minus the header, toolbar and footer (280px), split into 4.5 rows, minus each row's
      padding, then turned from a 2:3 cover height into its width. */
@@ -2503,10 +2301,13 @@
   --component-migration-good-fg: var(--color-success);
   --component-migration-warn-fg: var(--color-warning);
   --component-migration-bad-fg: var(--color-danger);
+  /* A match's cover lifts under the pointer: a click opens its page. */
+  --component-migration-peek-cover-shadow: 0 0 0 1.5px var(--component-migration-focus-border), var(--shadow-md);
   --component-migration-transition-slow: var(--duration-slow) var(--easing-standard);
   --component-migration-transition-spring: 460ms var(--ui-spring);
   --component-migration-skeleton: linear-gradient(90deg, var(--component-migration-surface) 0%, var(--component-migration-surface-strong) 50%, var(--component-migration-surface) 100%);
   --component-migration-primary-hover-filter: brightness(1.08);
+  --component-migration-list-fade: linear-gradient(var(--text-primary) calc(100% - 44px), transparent);
   --component-manga-preview-font-ui: var(--font-ui);
   --component-manga-preview-backdrop-bg: var(--component-overlay-bg);
   --component-manga-preview-backdrop-z-index: var(--z-settings);
@@ -3263,6 +3064,21 @@
   --ep-danger: oklch(0.74 0.11 0);
   --ep-danger-soft: color-mix(in oklch, oklch(0.74 0.11 0) 16%, transparent);
   --ep-on-danger: oklch(0.20 0.05 0);
+  /* Title bar notice: its pill, and per tone the docked circle, its hover, the ring track and the arrival glow */
+  --ep-notice-bg: color-mix(in oklch, var(--ep-bg-overlay) 50%, var(--ep-bg-canvas));
+  --ep-notice-rim: inset 0 0 0 1px color-mix(in oklch, var(--ep-ink-1) 4%, transparent);
+  --ep-notice-ok-chip: color-mix(in oklch, var(--ep-ok) 16%, var(--ep-bg-base));
+  --ep-notice-ok-chip-hover: color-mix(in oklch, var(--ep-ok) 24%, var(--ep-bg-base));
+  --ep-notice-ok-soft: color-mix(in oklch, var(--ep-ok) 22%, transparent);
+  --ep-notice-ok-glow: color-mix(in oklch, var(--ep-ok) 28%, transparent);
+  --ep-notice-danger-chip: color-mix(in oklch, var(--ep-danger) 16%, var(--ep-bg-base));
+  --ep-notice-danger-chip-hover: color-mix(in oklch, var(--ep-danger) 24%, var(--ep-bg-base));
+  --ep-notice-danger-soft: color-mix(in oklch, var(--ep-danger) 22%, transparent);
+  --ep-notice-danger-glow: color-mix(in oklch, var(--ep-danger) 28%, transparent);
+  --ep-notice-accent-chip: color-mix(in oklch, var(--ep-accent) 16%, var(--ep-bg-base));
+  --ep-notice-accent-chip-hover: color-mix(in oklch, var(--ep-accent) 24%, var(--ep-bg-base));
+  --ep-notice-accent-soft: color-mix(in oklch, var(--ep-accent) 22%, transparent);
+  --ep-notice-accent-glow: color-mix(in oklch, var(--ep-accent) 28%, transparent);
   --ep-shadow-cover: 0 1px 2px oklch(0 0 0 / 0.35), 0 8px 24px -6px oklch(0 0 0 / 0.55);
   --ep-shadow-overlay: 0 0 0 1px oklch(1 0 0 / 0.06), 0 24px 64px -12px oklch(0 0 0 / 0.7), 0 4px 12px oklch(0 0 0 / 0.3);
   --ep-win-fill: linear-gradient(180deg, oklch(0.225 0.019 287), oklch(0.205 0.016 287));
@@ -3279,14 +3095,29 @@
   --ep-lit-shadow: 0 1px 2px oklch(0 0 0 / 0.35), 0 8px 24px -6px oklch(0 0 0 / 0.55), 0 24px 48px -16px oklch(0.6 0.12 var(--ep-lit-hue, 287) / 0.42);
   --ep-lit-title: linear-gradient(100deg, oklch(0.88 0.045 var(--ep-lit-hue, 287)) 0%, oklch(0.95 0.012 300) 80%);
   --ep-cover-title-channels: 0.88 0.045;
+  --ep-cover-halo-channels: 0.6 0.12;
+  --ep-cover-halo-alpha: 0.42;
+  --ep-cover-dlg-channels: 0.62 0.09;
+  --ep-cover-dlg-alpha: 0.13;
   --ep-lit-dlg-glow: radial-gradient(closest-side, oklch(0.62 0.09 var(--ep-lit-hue, 287) / 0.13), transparent);
   --ep-band-scrim: linear-gradient(to top, oklch(0.13 0.01 290 / 0.82), oklch(0.13 0.01 290 / 0));
   --ep-band-ink: oklch(0.98 0 0);
   --ep-band-ring: oklch(0.13 0.01 290 / 0.55);
+  /* Bare glyphs on cover art (Browse Add and In library, in the Library's Resume style): the same in every theme,
+     since the art under them does not change with it, lifted off it by a thin dark halo (legible on pale covers)
+     and a soft shadow. */
+  --ep-band-ok: oklch(0.80 0.09 160);
+  --ep-band-glyph-shadow: drop-shadow(0 0 1px oklch(0 0 0 / 0.75)) drop-shadow(0 1px 3px oklch(0 0 0 / 0.65));
   --ep-reader-frost: oklch(0.155 0.012 287 / 0.8);
   --ep-reader-bg: oklch(0.1 0.008 287);
   --ep-reader-top-scrim: linear-gradient(oklch(0.1 0.008 287 / 0.92), oklch(0.1 0.008 287 / 0.6) 45%, transparent);
   --ep-reader-bot-scrim: linear-gradient(transparent, oklch(0.1 0.008 287 / 0.6) 55%, oklch(0.1 0.008 287 / 0.92));
+  /* The reader's bars sit on its own dark scrims in every theme, so their ink stays light in light themes too. */
+  --ep-reader-ink-1: oklch(0.95 0.012 300);
+  --ep-reader-ink-2: oklch(0.95 0.012 300 / 0.68);
+  --ep-reader-ink-3: oklch(0.95 0.012 300 / 0.5);
+  --ep-reader-hover: oklch(0.95 0.012 300 / 0.08);
+  --ep-reader-track: oklch(1 0 0 / 0.09);
   --ep-reader-panel-bg: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-frost);
   --ep-reader-bg-black: oklch(0.1 0.008 287);
   --ep-reader-bg-gray: oklch(0.32 0.008 287);
@@ -3415,7 +3246,11 @@
   --ep-fr-cover-tint: oklch(0.55 0.12 var(--cover-hue) / 0.3);
 }
 
-.ep-cover-lit {
-  /* Define the gradient where the work's sampled hue is set. */
+.ep-cover-lit,
+.ep-wl.is-lit {
+  /* Define the hue-tinted tokens where the work's sampled hue is set. A custom property resolves its var()s where
+     it is declared, so the :root copies keep the theme's hue and would never take the cover's. */
   --ep-lit-title: linear-gradient(100deg, oklch(var(--ep-cover-title-channels) var(--ep-lit-hue, 287)) 0%, var(--ep-ink-1) 80%);
+  --ep-lit-shadow: var(--ep-shadow-cover), 0 24px 48px -16px oklch(var(--ep-cover-halo-channels) var(--ep-lit-hue, 287) / var(--ep-cover-halo-alpha));
+  --ep-lit-dlg-glow: radial-gradient(closest-side, oklch(var(--ep-cover-dlg-channels) var(--ep-lit-hue, 287) / var(--ep-cover-dlg-alpha)), transparent);
 }

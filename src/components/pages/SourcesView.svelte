@@ -14,7 +14,6 @@
     GitBranch,
     GearSix,
     GlobeHemisphereWest,
-    MagnifyingGlass,
     Package,
     Plus,
     Trash,
@@ -71,7 +70,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     type NovelPluginSetting,
     type NovelPluginSettingValues,
   } from "../../lib/novels/pluginSettings";
-  import { addToast, bumpContentSetupVersion, setExtensionsPanelHint, store } from "../../store/state.svelte";
+  import { addToast, bumpContentSetupVersion, setExtensionsPanelHint, setNavPage, store } from "../../store/state.svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { ensureServerAwakeFor, maybeStandbyLocalServer, SERVER_READY_EVENT } from "../../lib/serverLifecycle";
   import { waitForSuwayomiGraphqlReady } from "../../lib/suwayomiReadiness";
@@ -81,6 +80,9 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import SetupStatusCard from "../shared/SetupStatusCard.svelte";
   import ExtensionSettingsPanel from "./ExtensionSettingsPanel.svelte";
   import MassMigrateModal from "./MassMigrateModal.svelte";
+  import NovelMassMigrateModal from "./NovelMassMigrateModal.svelte";
+  import { migrationLayer, startMigrationPeek } from "./migrationLayer.svelte";
+  import type { MigrationPeekHandler } from "./migrationPeek";
   import { isFirstRunSourceSetupReady } from "../../lib/firstRun";
   import {
     comicRepositoryBaseUrl,
@@ -123,7 +125,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   let loading = $state(true);
   let refreshing = $state(false);
   let filter: Filter = $state("installed");
-  let search = $state("");
   let activeOperations = $state(new Map<string, ExtensionOperation>());
   let operationErrors = $state(new Map<string, string>());
   let expanded = $state(new Set<string>());
@@ -170,7 +171,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   const isNovelMode = $derived(contentType === "novels");
   const activeFilters = $derived(FILTERS.map((item) => ({ ...item, label: $_(item.labelKey) })));
-  const searchPlaceholder = $derived(isNovelMode ? $_("sources.search.novelSources") : $_("sources.search.extensions"));
   const sourceTitle = $derived(isNovelMode ? $_("sources.title.novelSources") : $_("sources.title.extensions"));
 
   function extensionInitial(name: string) {
@@ -249,9 +249,8 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     ? $_("sources.actions.updateAllCount", { count: updateCount })
     : $_("sources.actions.updateAll"));
 
-  const topbarSearchTerm = $derived((topbarSearch ?? "").trim());
-  const localSearchTerm = $derived(search.trim());
-  const effectiveSearch = $derived(topbarSearchTerm || localSearchTerm);
+  // Typed in Browse's title-row field (BrowseV3 clears it when Comics or Books changes).
+  const effectiveSearch = $derived((topbarSearch ?? "").trim());
 
   const pendingUpdates = $derived.by(() => {
     const query = effectiveSearch.toLowerCase();
@@ -1297,9 +1296,19 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   function openMassMigration(extension: ManagedExtension) {
-    if (extension.kind !== "manga" || !extension.isInstalled) return;
+    if (!extension.isInstalled) return;
+    if (extension.kind !== "manga" && !(extension.kind === "novels" && extension.novelPluginId)) return;
     massMigrationExtension = extension;
   }
+
+  // The mass migration dialog lives on this page. A work it opened can lead elsewhere (a related
+  // series opens in Library); coming back to the dialog brings Browse forward again so it shows.
+  const peekFromMassMigration: MigrationPeekHandler = (target, returnToMigration) => {
+    startMigrationPeek(target, () => {
+      if (store.navPage !== "search") setNavPage("search");
+      returnToMigration();
+    });
+  };
 
   function closeExtensionSettings() {
     preferenceLoadRun += 1;
@@ -1597,7 +1606,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     selectedPkgName = null;
     utilityPanel = null;
     massMigrationExtension = null;
-    search = "";
     loading = true;
     refreshing = false;
     extensionLoadError = null;
@@ -1695,63 +1703,58 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
       <h2 class="sourcesSrOnly">{sourceTitle}</h2>
     </div>
 
-    <div class="sourceTabs" role="tablist" aria-label={sourceTitle}>
-      {#each activeFilters as item, index}
-        {#if index > 0}<span class="sourceTabSeparator" aria-hidden="true"></span>{/if}
+    <div class="sourceTabRow">
+      <div class="sourceTabs" role="tablist" aria-label={sourceTitle}>
+        {#each activeFilters as item}
+          <button
+            class="sourceTab"
+            class:active={filter === item.id}
+            type="button"
+            role="tab"
+            aria-label={item.label}
+            aria-selected={filter === item.id}
+            tabindex={filter === item.id ? 0 : -1}
+            onclick={() => {
+              selectedPkgName = null;
+              filter = item.id;
+            }}
+          >
+            {item.label}
+            <span class="sourceTabCount" aria-hidden="true">{item.id === "installed" ? installedCount : availableCount}</span>
+          </button>
+        {/each}
+      </div>
+
+      <div class="sourceToolActions">
         <button
-          class="sourceTab"
-          class:active={filter === item.id}
+          class="refreshAction"
           type="button"
-          role="tab"
-          aria-label={item.label}
-          aria-selected={filter === item.id}
-          tabindex={filter === item.id ? 0 : -1}
-          onclick={() => {
-            selectedPkgName = null;
-            filter = item.id;
-          }}
+          aria-label={$_("sources.actions.refresh")}
+          title={$_("sources.actions.refresh")}
+          disabled={refreshing}
+          onclick={fetchFromRepo}
         >
-          {item.label}
-          <span class="sourceTabCount" aria-hidden="true">{item.id === "installed" ? installedCount : availableCount}</span>
+          {#if refreshing}<CircleNotch size={13} weight="bold" class="anim-spin" />{:else}<ArrowsClockwise size={13} weight="bold" />{/if}
         </button>
-      {/each}
+        {#if isNovelMode}
+          <button class="headerAction sourceActionLink" class:active={utilityPanel === "novelRepos"} type="button" title={$_("sources.repositories.manageNovel")} onclick={() => openUtilityPanel("novelRepos")}>
+            <GitBranch size={15} weight="bold" />
+            <span>{$_("sources.repositories.novelTitle")}</span>
+          </button>
+        {:else}
+          <button class="headerAction sourceActionLink" class:active={utilityPanel === "repos"} type="button" title={$_("sources.repositories.manageManga")} onclick={() => openUtilityPanel("repos")}>
+            <GitBranch size={15} weight="bold" />
+            <span>{$_("sources.repositories.mangaTitle")}</span>
+          </button>
+          <button class="headerAction sourceActionLink" class:active={utilityPanel === "apk"} type="button" title={$_("sources.apk.title")} onclick={() => openUtilityPanel("apk")}>
+            <Plus size={15} weight="bold" />
+            <span>{$_("sources.actions.install")} APK</span>
+          </button>
+        {/if}
+      </div>
     </div>
 
     <div class="sourcesSurface">
-      <div class="sourceTools">
-        <div class="searchWrap">
-          <MagnifyingGlass size={13} weight="bold" />
-          <input aria-label={searchPlaceholder} bind:value={search} placeholder={searchPlaceholder} />
-        </div>
-
-        <div class="sourceToolActions">
-          <button
-            class="refreshAction"
-            type="button"
-            aria-label={$_("sources.actions.refresh")}
-            title={$_("sources.actions.refresh")}
-            disabled={refreshing}
-            onclick={fetchFromRepo}
-          >
-            {#if refreshing}<CircleNotch size={13} weight="bold" class="anim-spin" />{:else}<ArrowsClockwise size={13} weight="bold" />{/if}
-          </button>
-          {#if isNovelMode}
-            <button class="headerAction sourceActionLink" class:active={utilityPanel === "novelRepos"} type="button" title={$_("sources.repositories.manageNovel")} onclick={() => openUtilityPanel("novelRepos")}>
-              <GitBranch size={15} weight="bold" />
-              <span>{$_("sources.repositories.novelTitle")}</span>
-            </button>
-          {:else}
-            <button class="headerAction sourceActionLink" class:active={utilityPanel === "repos"} type="button" title={$_("sources.repositories.manageManga")} onclick={() => openUtilityPanel("repos")}>
-              <GitBranch size={15} weight="bold" />
-              <span>{$_("sources.repositories.mangaTitle")}</span>
-            </button>
-            <button class="headerAction sourceActionLink" class:active={utilityPanel === "apk"} type="button" title={$_("sources.apk.title")} onclick={() => openUtilityPanel("apk")}>
-              <Plus size={15} weight="bold" />
-              <span>{$_("sources.actions.install")} APK</span>
-            </button>
-          {/if}
-        </div>
-      </div>
 
     {#if isNovelMode && utilityPanel === "novelRepos"}
       <div class="repoOverlay" role="presentation">
@@ -2245,6 +2248,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
       {novelSettingValues}
       {selectedPreferenceSourceId}
       dismissible={!massMigrationExtension}
+      suspended={Boolean(massMigrationExtension && migrationLayer.peek)}
       onSelectPreferenceSource={loadPreferenceSource}
       onUpdatePreference={updateSourcePreference}
       onUpdateNovelSetting={(setting, value) => void updateNovelSetting(setting, value)}
@@ -2254,7 +2258,17 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     />
   {/if}
 
-  {#if massMigrationExtension}
+  {#if massMigrationExtension?.kind === "novels"}
+    <NovelMassMigrateModal
+      extension={massMigrationExtension}
+      onClose={() => (massMigrationExtension = null)}
+      onCompleted={() => {
+        massMigrationExtension = null;
+        void loadExtensions();
+      }}
+      onPeek={peekFromMassMigration}
+    />
+  {:else if massMigrationExtension}
     <MassMigrateModal
       extension={massMigrationExtension}
       installedExtensionPkgNames={extensions.filter((extension) => extension.kind === "manga" && extension.isInstalled).map((extension) => extension.pkgName)}
@@ -2263,6 +2277,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
         massMigrationExtension = null;
         void loadExtensions();
       }}
+      onPeek={peekFromMassMigration}
     />
   {/if}
 </div>
@@ -2355,17 +2370,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     background: var(--component-sources-root-bg);
   }
 
-  .sourceTools {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    flex: 0 0 46px;
-    justify-content: flex-start;
-    padding: 0 13px;
-    border-bottom: 1px solid var(--component-sources-header-divider);
-  }
-
   .sourceToolActions {
     display: flex;
     align-items: center;
@@ -2411,35 +2415,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   .tab.active::after { background: var(--component-sources-primary-bg); }
-
-  .searchWrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: min(320px, 31vw);
-    min-width: 170px;
-    height: 30px;
-    margin-left: 18px;
-    padding: 0 11px;
-    border-radius: var(--component-sources-search-radius);
-    border: 1px solid var(--component-sources-search-border);
-    background: var(--component-sources-search-bg);
-    color: var(--component-sources-search-icon-fg);
-  }
-
-  .searchWrap input {
-    width: 100%;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    color: var(--component-sources-search-fg);
-    background: transparent;
-    font-size: 13px;
-  }
-
-  .searchWrap input::placeholder {
-    color: var(--component-sources-search-placeholder);
-  }
 
   .refreshAction {
     display: grid;
@@ -3193,18 +3168,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
       flex-direction: row;
     }
 
-    .sourceTools {
-      flex-wrap: wrap;
-      justify-content: flex-start;
-    }
-
-    .searchWrap {
-      flex: 1;
-      min-width: 220px;
-    }
-
-    .sourceToolActions { margin-left: 0; }
-
     .extensionCard {
       grid-template-columns: 30px minmax(0, 1fr) minmax(60px, 90px) 18px minmax(68px, auto);
     }
@@ -3248,13 +3211,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     background: transparent;
   }
 
-  .sourceTools {
-    min-height: 44px;
-    flex-basis: 44px;
-    padding: 0;
-    border-bottom: 1px solid var(--ep-line);
-  }
-
   .tabs { gap: 20px; }
 
   .tab {
@@ -3265,18 +3221,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   .tab.active { color: var(--ep-ink-1); }
   .tab.active::after { background: var(--ep-accent); }
-
-  .searchWrap {
-    height: 32px;
-    border: 0;
-    border-bottom: 1px solid var(--ep-line);
-    border-radius: var(--ep-radius-sm);
-    background: transparent;
-    color: var(--ep-ink-3);
-  }
-
-  .searchWrap input { color: var(--ep-ink-1); }
-  .searchWrap input::placeholder { color: var(--ep-ink-3); }
 
   .pendingUpdates {
     display: grid;
@@ -3317,9 +3261,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   @media (max-width: 720px) {
     .sourcesRoot { padding: 12px 14px; }
-    .sourceTools { flex-wrap: wrap; min-height: 78px; flex-basis: auto; align-content: center; }
-    .searchWrap { width: min(100%, 240px); min-width: 120px; margin-left: auto; }
-    .sourceToolActions { margin-left: 0; }
     .pendingUpdateVersion { display: none; }
   }
 
@@ -3382,34 +3323,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     content: "";
   }
   .sourceTabCount { color: var(--ep-ink-3); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .sourceTabSeparator {
-    align-self: center;
-    height: 16px;
-    border-left: 1px solid var(--ep-line);
-  }
-
-  .sourceTools {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 16px;
-    min-height: 54px;
-    padding: 8px 0;
-    border: 0;
-  }
-
-  .searchWrap {
-    width: min(300px, 34vw);
-    min-width: 180px;
-    height: 32px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-bottom: 1px solid var(--ep-line);
-    border-radius: var(--ep-radius-sm);
-    background: transparent;
-  }
-
   .sourceToolActions { gap: 18px; margin-left: auto; }
   .headerAction.sourceActionLink {
     display: inline-flex;
@@ -3423,6 +3336,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     color: var(--ep-ink-2);
     font-size: 13px;
     font-weight: 500;
+    line-height: 18px;
     text-transform: none;
   }
 
@@ -3497,8 +3411,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   @media (max-width: 760px) {
     .sourcesRoot { padding: 0 14px 12px; }
-    .sourceTools { flex-wrap: wrap; min-height: 68px; }
-    .sourceToolActions { margin-left: 0; gap: 12px; }
     .extensionCard {
       grid-template-columns: 30px minmax(0, 1fr) minmax(64px, auto);
       column-gap: 10px;
@@ -3512,8 +3424,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
 
   /* Source rows use the same quiet columns and soft controls as the mockup. */
-  .sourceTools { gap: 22px; margin-top: 24px; }
-  .searchWrap { width: 280px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--ep-radius-md); background: var(--ep-hover); }
   .pendingUpdates { border-bottom: 0; padding-bottom: 0; margin-top: 22px; gap: 4px; }
   .sourcesSectionLabel { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 24px 0 4px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
   .pendingUpdatesHeading { align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 4px; }
@@ -3606,10 +3516,32 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     .extensionVersion { display: none; }
   }
   @media (max-width: 760px) {
-    .sourceTools { margin-top: 16px; }
     .extensionCard { grid-template-columns: 34px minmax(0, 1fr) 150px; }
     .extensionLanguage { display: none; }
     .extensionRowActions { grid-column: 3; }
+  }
+
+  /* Browse's tab line (BrowseV3 .browseTabRow): 26px, 12px under the Comics / Books title and flush with it, the
+     hairline inside so the active underline covers it, the labels on its top 18px. The list's actions sit on that
+     line at its right end; the search is the title row's field (BrowseV3 .browseHeaderSearch). */
+  .sourcesRoot { padding: 0; }
+  .sourceTabRow {
+    display: flex;
+    flex: 0 0 26px;
+    align-items: flex-start;
+    gap: 22px;
+    min-width: 0;
+    height: 26px;
+    box-shadow: inset 0 -1px var(--ep-line);
+  }
+  .sourceTabs { display: flex; flex: none; align-self: stretch; align-items: stretch; gap: 22px; border: 0; }
+  .sourceTab { align-items: baseline; padding: 0 0 8px; line-height: 18px; }
+  .sourceTab.active::after { bottom: 0; }
+  .sourceTabCount { font-size: 12px; font-weight: 500; }
+  .sourceToolActions { display: flex; align-items: center; gap: 18px; height: 18px; margin-left: auto; }
+  .sourceToolActions .refreshAction { width: 24px; height: 24px; margin: -3px 0; }
+  @container canvas (width < 1000px) {
+    .headerAction.sourceActionLink > span { display: none; }
   }
 
 </style>

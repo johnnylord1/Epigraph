@@ -298,10 +298,10 @@
     ["Text on surface", "text-primary", "bg-surface"],
   ] as const;
   const sampleBooks = [
-    ["The Lantern", setupCovers.lantern.src, "46%"],
-    ["Kingdom", setupCovers.kingdom.src, "100%"],
-    ["Hollow Orchard", setupCovers.orchard.src, "12%"],
-    ["Starling", setupCovers.starling.src, "70%"],
+    [setupCovers.frieren.title, setupCovers.frieren.src, "46%"],
+    [setupCovers.onepiece.title, setupCovers.onepiece.src, "100%"],
+    [setupCovers.chainsaw.title, setupCovers.chainsaw.src, "12%"],
+    [setupCovers.spyfamily.title, setupCovers.spyfamily.src, "70%"],
   ] as const;
 
   function measureContrast(foreground: string, background: string): number | null {

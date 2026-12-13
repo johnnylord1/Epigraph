@@ -204,7 +204,7 @@ export interface BuiltinThemeMetadata {
 }
 
 export const BUILTIN_THEMES: readonly BuiltinThemeMetadata[] = [
-  { id: "nocturne", label: "Nocturne", description: "Night graphite with a violet cast", swatches: ["#0d0b14", "#171420", "#b8a6eb", "#f1eefc"] },
+  { id: "nocturne", label: "Nocturne", description: "Violet graphite. The default.", swatches: ["#0d0b14", "#171420", "#b8a6eb", "#f1eefc"] },
   { id: "dark", label: "Dark", description: "Near-black neutral graphite", swatches: ["#080809", "#0e0e11", "#9f8ed9", "#e9e7ed"] },
   { id: "amoled", label: "AMOLED", description: "True black with neutral dark-gray layers", swatches: ["#000000", "#000000", "#a88bd8", "#eeeeee"] },
   { id: "midnight", label: "Midnight", description: "Blue-black with muted periwinkle", swatches: ["#0c0f1a", "#161b2d", "#92a3dc", "#eceef8"] },

@@ -352,7 +352,7 @@
   const lazyLoaders: Record<LazyKey, () => Promise<LazyModule>> = {
     novelRuntimeHost: () => import("./components/novels/NovelRuntimeHost.svelte"),
     layout: () => import("./components/layout/Layout.svelte"),
-    toaster: () => import("./components/layout/Toaster.svelte"),
+    toaster: () => import("./components/ui/TitleBarNotice.svelte"),
     mangaReader: () => import("./components/reader/Reader.svelte"),
     bookReader: () => import("./components/reader/BookReader.svelte"),
     novelReader: () => import("./components/reader/NovelReader.svelte"),
@@ -3980,8 +3980,9 @@
         />
       {/if}
       {#if ToasterComponent && (activeReaderChapter || store.activeBookReaderId || store.activeNovelReader || firstRunOpen)}
-        {@const ToasterView = ToasterComponent}
-        <ToasterView />
+        <!-- No shell title bar here: the same single title-bar notice floats where that bar sits. -->
+        {@const NoticeView = ToasterComponent}
+        <div class="floating-notice" class:is-below-header={firstRunOpen && !activeReaderChapter && !store.activeBookReaderId && !store.activeNovelReader}><NoticeView /></div>
       {/if}
     </div>
 
@@ -4004,6 +4005,19 @@
 {/if}
 
 <style>
+  /* The single title-bar notice, for screens that draw their own top bar. */
+  /* A full-width strip the height of the bar: the notice centres itself in it. */
+  .floating-notice {
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--ep-tb-h, 44px);
+    z-index: var(--z-toast);
+    pointer-events: none;
+  }
+  /* First run keeps its step rail in the bar, so the notice sits just under it. */
+  .floating-notice.is-below-header { top: 52px; }
+  /* No bar sits behind it here, so the open pill needs a solid fill; with no dock it folds where it stands. */
+  .floating-notice :global(.ep-notice:not(.is-cmp)) { background: var(--ep-bg-lift); }
   .epigraph-theme-preview-notice {
     display: flex;
     align-items: center;

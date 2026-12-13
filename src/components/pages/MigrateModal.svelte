@@ -1,14 +1,14 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { X, CircleNotch, ArrowRight, ArrowLeft, Globe } from "phosphor-svelte";
+  import { ArrowRight, CaretDown, Check, CircleNotch, MagnifyingGlass } from "phosphor-svelte";
   import { untrack } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { gql } from "../../lib/client";
-  import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
+  import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { GET_SOURCES } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
-  import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
   import { ensureServerAwakeFor } from "../../lib/serverLifecycle";
   import { waitForSuwayomiGraphqlReady } from "../../lib/suwayomiReadiness";
   import { setMigrationPresence } from "../../lib/discord";
@@ -20,15 +20,11 @@
   } from "../../lib/migration/manga";
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { createStoreMigrationIdentityBridge } from "../../lib/migration/storeIdentity.svelte";
-  import { bestTitleScore } from "../../lib/migration/titleMatcher";
   import { searchSourcesLive, type ScoredMangaResult } from "../../lib/migration/globalSearch";
   import NocturneState from "../shared/NocturneState.svelte";
-  import MigrationSourcePicker from "./MigrationSourcePicker.svelte";
-  import MigrationResultList from "./MigrationResultList.svelte";
-  import MigrationGlobalResults from "./MigrationGlobalResults.svelte";
-  import MigrationConfirm from "./MigrationConfirm.svelte";
-  import { beginMigrationPeek, type MigrationPeekHandler, type MigrationPeekTarget } from "./migrationPeek";
-  import { enterOnMount, glideHeight } from "../../lib/motion/motion";
+  import { beginMigrationPeek, type MigrationPeekHandler } from "./migrationPeek";
+  import { fadeWhileClipped } from "./migrationFade";
+  import { glideHeight, listFlip } from "../../lib/motion/motion";
   import "./migrationModal.css";
 
   interface Props {
@@ -40,16 +36,30 @@
   }
   let { manga, currentChapters, onClose, onMigrated, onPeek }: Props = $props();
 
-  type Step = "source" | "search" | "confirm";
-  // "all" searches every listed source at once; each source's results arrive on their own.
-  type SearchScope = "source" | "all";
-  // "copy" adds the new title and keeps the current one in the library.
-  type MigrationMode = "migrate" | "copy";
+  // One screen, as in migrate.html: the move as an old > new pair, one field that searches every
+  // installed source (or one of them), plain-word filters, then every match two to a row. A round
+  // mark picks the match; a press on its cover or name opens its page.
+
+  // A migration always moves the work: there is no "Keep both" (user, 2026-12-13).
+  type Filter = "all" | "same" | "more";
 
   interface SourceGroup {
     source: Source;
     status: "searching" | "done" | "failed";
     results: ScoredMangaResult[];
+  }
+
+  interface Candidate {
+    key: string;
+    source: Source;
+    manga: Manga;
+    similarity: number;
+  }
+
+  interface ChapterInfo {
+    status: "loading" | "done" | "failed";
+    chapters: Chapter[];
+    error: string | null;
   }
 
   interface Match {
@@ -61,37 +71,46 @@
     chaptersError: string | null;
   }
 
-  let step: Step            = $state("source");
-  let sources: Source[]     = $state([]);
+  // Below this score a source's closest title is another work, so the search across every source
+  // leaves that source out; one source searched alone still lists everything it found.
+  const MIN_SIMILARITY = 0.35;
+  const SAME_TITLE = 0.95;
+  const CHAPTER_LOADS = 3;
+  const SINGLE_SOURCE_CAP = 24;
+
+  let sources: Source[]     = $state.raw([]);
   let loadingSources        = $state(true);
   let sourceLoadError: string | null = $state(null);
-  let selectedSource = $state<Source | null>(null);
-  let searchScope: SearchScope = $state("source");
-  let sourceGroups: SourceGroup[] = $state([]);
-  // A source's full list opened from the search across every source; Back returns to that search.
-  let fromAllSources = $state(false);
-  let globalSearchController: AbortController | null = null;
+  // "all" searches every listed source at once; otherwise the id of the one source searched.
+  let scope                 = $state("all");
+  let groups: SourceGroup[] = $state.raw([]);
+  let query                 = $state(untrack(() => manga.title));
+  let filter = $state<Filter>("all");
+  // The match picked by hand; until then the best match is picked.
+  let pickedKey: string | null = $state(null);
+  let migrating             = $state(false);
+  let error: string | null  = $state(null);
+  let isPeeking = $state(false);
+  let overlayEl: HTMLDivElement | undefined = $state();
+  let modalEl: HTMLDivElement | undefined = $state();
+  let closeButtonEl: HTMLButtonElement | undefined = $state();
 
-  // Lang filter: "en" first, then alphabetical
-  let selectedLang: string       = $state("all");
-  const availableLangs           = $derived.by(() => {
-    const langs = Array.from(new Set<string>(sources.map(s => s.lang))).sort();
-    const en = langs.indexOf("en");
-    if (en > 0) { langs.splice(en, 1); langs.unshift("en"); }
-    return langs;
-  });
-  const hasMultipleLangs         = $derived(availableLangs.length > 1);
+  // Chapter counts load a few at a time as matches arrive, and stay cached for the migration.
+  const chapterInfo = new SvelteMap<number, ChapterInfo>();
+  const chapterController = new AbortController();
+  let chapterQueue: Candidate[] = [];
+  let chapterLoads = 0;
+  let searchController: AbortController | null = null;
 
-  // With every language shown, one row per source name: the current work's language wins, then the
-  // preferred extension language, then English, then the first alphabetically.
+  // One entry per source name: the current work's language wins, then the preferred extension
+  // language, then English, then the first alphabetically.
   function langRank(lang: string): number {
     if (lang === manga.source?.lang) return 0;
     if (lang === store?.settings?.preferredExtensionLang) return 1;
     if (lang === "en") return 2;
     return 3;
   }
-  const visibleSources           = $derived.by(() => {
-    if (selectedLang !== "all") return sources.filter(s => s.lang === selectedLang);
+  const visibleSources = $derived.by(() => {
     const map = new Map<string, Source>();
     for (const s of sources) {
       const existing = map.get(s.name);
@@ -101,81 +120,87 @@
     }
     return Array.from(map.values());
   });
-  const sourceOptions = $derived(visibleSources.map((s) => ({
-    id: s.id,
-    name: s.displayName,
-    iconSrc: resolveServiceIconUrl(s, { kind: "source" }),
-  })));
+  const scopeOptions = $derived([...visibleSources].sort((a, b) => a.displayName.localeCompare(b.displayName)));
+  const scopeLabel = $derived.by(() => {
+    if (scope !== "all") return visibleSources.find((s) => s.id === scope)?.displayName ?? "";
+    return visibleSources.length === 1 ? $_("migrate.scopeAllOne") : $_("migrate.scopeAll", { count: visibleSources.length });
+  });
 
-  const languageNames = (() => {
-    try { return new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language" }); }
-    catch { return null; }
-  })();
-  function languageLabel(lang: string): string {
-    if (lang === "all") return $_("migrate.allLanguages");
-    try { return languageNames?.of(lang) ?? lang.toUpperCase(); }
-    catch { return lang.toUpperCase(); }
-  }
-
-  let query                         = $state(untrack(() => manga.title));
-  let results: { manga: Manga; similarity: number }[] = $state([]);
-  let searching             = $state(false);
-  let selectedMatch: Match | null = $state(null);
-  let loadingMatchId: number | null = $state(null);
-  let migrating             = $state(false);
-  let error: string | null  = $state(null);
-  let isPeeking = $state(false);
-  let overlayEl: HTMLDivElement | undefined = $state();
-  let modalEl: HTMLDivElement | undefined = $state();
-  let closeButtonEl: HTMLButtonElement | undefined = $state();
-  const totalCount  = $derived(currentChapters.length);
-  const chapterDiff = $derived(chapterDifference(selectedMatch, totalCount));
+  const totalCount   = $derived(currentChapters.length);
+  const readCount    = $derived(currentChapters.filter((chapter) => chapter.isRead).length);
   const currentSourceName = $derived(manga.source?.displayName ?? $_("libraryUpdate.unknownSource"));
-  const selectedSourceName = $derived(selectedSource?.displayName ?? $_("libraryUpdate.unknownSource"));
-  const resultOptions = $derived(results.map(({ manga: m, similarity }, idx) => resultOption(m, similarity, idx === 0 && similarity > 0.5)));
-  // Across every source, only the single closest title is marked as the best match.
-  const bestGlobalId = $derived.by(() => {
-    let best: ScoredMangaResult | null = null;
-    for (const group of sourceGroups) {
-      const top = group.results[0];
-      if (top && top.similarity > 0.5 && (!best || top.similarity > best.similarity)) best = top;
-    }
-    return best ? best.manga.id : null;
-  });
-  const groupOptions = $derived(sourceGroups.map((group) => ({
-    id: group.source.id,
-    name: group.source.displayName,
-    iconSrc: resolveServiceIconUrl(group.source, { kind: "source" }),
-    status: group.status,
-    results: group.results.map(({ manga: m, similarity }) => resultOption(m, similarity, m.id === bestGlobalId)),
-  })));
+  const currentCover = $derived(resolveMangaCoverUrl(manga, { context: "migration", persistence: "persistent", cacheGeneration: store.libraryCoverCacheGeneration }));
 
-  function resultOption(m: Manga, similarity: number, best: boolean) {
-    const match = $_("migrate.matchPercent", { percent: percent(similarity) });
-    return {
-      id: String(m.id),
-      title: m.title,
-      coverSrc: resolveMangaCoverUrl(m, { context: "migration", persistence: "memory" }),
-      hint: best ? `${$_("ui_bestMatch")} · ${match}` : match,
-      best,
-    };
+  function normalizeTitle(title: string): string {
+    return title.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   }
-  const confirmWarning = $derived.by(() => {
-    if (!selectedMatch) return null;
-    if (selectedMatch.chaptersError) {
-      return $_("migrate.chaptersUnavailable", { source: selectedSourceName });
-    }
-    if (chapterDiff < -5) return `${$_("ui_newSourceHas")} ${Math.abs(chapterDiff)} ${$_("ui_fewerChaptersSomeContentMayBeMissing")}`;
-    if (selectedMatch.similarity < 0.5) return `${$_("ui_lowConfidenceMatch")}. ${$_("feedback.reviewMigration")}`;
-    return null;
-  });
+  const ownTitle = $derived(normalizeTitle(manga.title));
 
-  function chapterDifference(match: Match | null, currentTotal: number): number {
-    return match && !match.chaptersError ? match.chapters.length - currentTotal : 0;
+  function isSameTitle(candidate: Candidate): boolean {
+    return candidate.similarity >= SAME_TITLE || normalizeTitle(candidate.manga.title) === ownTitle;
   }
 
-  function percent(similarity: number): number {
-    return Math.round(similarity * 100);
+  function chapterCount(candidate: Candidate): number | null {
+    const info = chapterInfo.get(candidate.manga.id);
+    return info?.status === "done" ? info.chapters.length : null;
+  }
+
+  // Best first: the same title, then the most chapters, then the closest title.
+  const candidates = $derived.by(() => {
+    const list: Candidate[] = [];
+    for (const group of groups) {
+      const results = scope === "all"
+        ? group.results.slice(0, 1).filter((result) => result.similarity >= MIN_SIMILARITY)
+        : group.results.slice(0, SINGLE_SOURCE_CAP);
+      for (const result of results) {
+        list.push({ key: `${group.source.id}:${result.manga.id}`, source: group.source, manga: result.manga, similarity: result.similarity });
+      }
+    }
+    return list
+      .map((candidate) => ({ candidate, same: isSameTitle(candidate), count: chapterCount(candidate) ?? -1 }))
+      .sort((a, b) => Number(b.same) - Number(a.same) || b.count - a.count || b.candidate.similarity - a.candidate.similarity)
+      .map(({ candidate }) => candidate);
+  });
+  const sameCount = $derived(candidates.filter(isSameTitle).length);
+  const moreCount = $derived(candidates.filter((candidate) => (chapterCount(candidate) ?? -Infinity) > totalCount).length);
+  const shown = $derived(
+    filter === "same" ? candidates.filter(isSameTitle)
+    : filter === "more" ? candidates.filter((candidate) => (chapterCount(candidate) ?? -Infinity) > totalCount)
+    : candidates,
+  );
+  const picked = $derived((pickedKey ? candidates.find((candidate) => candidate.key === pickedKey) : null) ?? candidates[0] ?? null);
+  const pickedInfo = $derived(picked ? chapterInfo.get(picked.manga.id) ?? null : null);
+
+  const searchedCount = $derived(groups.filter((group) => group.status !== "searching").length);
+  const searching = $derived(loadingSources || groups.some((group) => group.status === "searching"));
+  const failedNames = $derived(groups.filter((group) => group.status === "failed").map((group) => group.source.displayName));
+
+  const footNote = $derived.by((): { text: string; tone: "" | "is-warn" | "is-bad" } => {
+    if (error) return { text: error, tone: "is-bad" };
+    if (picked && pickedInfo?.status === "failed") return { text: $_("migrate.chaptersRetryNote"), tone: "is-warn" };
+    const count = picked ? chapterCount(picked) : null;
+    if (count !== null && totalCount - count > 5) return { text: $_("migrate.fewerNote", { count: totalCount - count }), tone: "is-warn" };
+    if (picked && picked.similarity < 0.5) return { text: $_("migrate.lowConfidenceNote"), tone: "is-warn" };
+    return { text: $_("migrate.carryNote"), tone: "" };
+  });
+
+  function chaptersLabel(count: number): string {
+    return count === 1 ? $_("preview.chapterCountOne") : $_("detail.chapterCount", { count });
+  }
+
+  function diffLabel(count: number): { text: string; tone: "" | "is-good" | "is-warn" } {
+    const diff = count - totalCount;
+    if (diff > 0) return { text: $_("migrate.diffMore", { count: diff }), tone: "is-good" };
+    if (diff < 0) return { text: $_("migrate.diffFewer", { count: -diff }), tone: "is-warn" };
+    return { text: $_("migrate.diffSame"), tone: "" };
+  }
+
+  function sourceIcon(source: Source | null | undefined): string {
+    return source ? resolveServiceIconUrl(source, { kind: "source" }) : "";
+  }
+
+  function coverOf(match: Manga): string {
+    return resolveMangaCoverUrl(match, { context: "migration", persistence: "memory" });
   }
 
   function markBrokenImage(event: Event) {
@@ -204,17 +229,14 @@
       const ready = await waitForSuwayomiGraphqlReady("sources", { attempts: 8, delayMs: 800, timeoutMs: 5000 });
       if (!ready) throw new Error("Suwayomi is still starting. Try loading migration sources again in a moment.");
       const d = await gql<{ sources: { nodes: Source[] } }>(GET_SOURCES);
-      const filtered = d.sources.nodes.filter((s) => s.id !== "0" && s.id !== manga.source?.id);
-      sources = filtered;
-      const prefLang = store?.settings?.preferredExtensionLang ?? "";
-      const langs = new Set(filtered.map(s => s.lang));
-      if (prefLang && langs.has(prefLang) && langs.size > 1) selectedLang = prefLang;
+      sources = d.sources.nodes.filter((s) => s.id !== "0" && s.id !== manga.source?.id);
     } catch (loadError) {
       console.error(loadError);
       sourceLoadError = loadError instanceof Error ? loadError.message : String(loadError);
     } finally {
       loadingSources = false;
     }
+    if (!sourceLoadError) runSearch();
   }
 
   $effect(() => {
@@ -223,224 +245,164 @@
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      globalSearchController?.abort();
+      searchController?.abort();
+      chapterController.abort();
     };
   });
 
-  function onKey(e: KeyboardEvent) { if (isPeeking) return; if (e.key === "Escape" && !migrating) onClose(); }
+  function onKey(e: KeyboardEvent) {
+    if (isPeeking) return;
+    if (e.key === "Escape" && !migrating) onClose();
+    if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || migrating || !picked) return;
+    // Enter migrates unless a field or a button of its own takes it.
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest("input, select, textarea, a, .mgd-btn, .mgd-peek, .mgd-ent, .mgd-filter")) return;
+    if (target && target !== document.body && !modalEl?.contains(target)) return;
+    e.preventDefault();
+    void migrate();
+  }
 
   $effect(() => {
     const peeking = isPeeking;
     const overlay = overlayEl;
     const dialog = modalEl;
     if (peeking || !overlay || !dialog) return;
-    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, initialFocus: closeButtonEl });
+    // The dialog holds the first focus: Enter migrates, as its hint says, and the search field stays quiet until used.
+    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, focusDialog: true });
   });
 
-  function peekCandidate(target: MigrationPeekTarget) {
-    beginMigrationPeek(onPeek, target, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
+  // The match's page names this migration and the extension it was found on in its crumb.
+  function peekCandidate(match: Manga, source: Source | null) {
+    const trail = {
+      migration: translate("migrate_peekTrailWork", { title: manga.title }),
+      source: source?.displayName ?? match.source?.displayName ?? "",
+      sourceIconSrc: source ? resolveServiceIconUrl(source, { kind: "source" }) : null,
+    };
+    beginMigrationPeek(onPeek, { kind: "manga", manga: match, trail }, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
   }
 
-  function peekGlobalResult(sourceId: string, resultId: string) {
-    const group = sourceGroups.find((candidate) => candidate.source.id === sourceId);
-    const picked = group?.results.find((candidate) => String(candidate.manga.id) === resultId);
-    if (picked) peekCandidate({ kind: "manga", manga: picked.manga });
+  function openCandidate(candidate: Candidate) {
+    if (onPeek) peekCandidate(candidate.manga, candidate.source);
+    else pickedKey = candidate.key;
   }
 
-  async function searchSource(src: Source, q: string) {
-    if (!src || !q.trim()) return;
-    searching = true; results = []; error = null;
-    try {
-      const mangas = await fetchSourceMangaSearchWithFallback({
-        sourceId: src.id,
-        query: q.trim(),
-      });
-      const scored = mangas.map((m) => ({
-        manga: m,
-        similarity: bestTitleScore(manga.title, m.title),
-      }));
-      scored.sort((a, b) => b.similarity - a.similarity);
-      results = scored;
-    } catch (e: any) {
-      error = e.message;
-    } finally {
-      searching = false;
+  function requestChapters(candidate: Candidate) {
+    if (chapterInfo.has(candidate.manga.id) || chapterQueue.some((queued) => queued.manga.id === candidate.manga.id)) return;
+    chapterQueue.push(candidate);
+    pumpChapters();
+  }
+
+  function pumpChapters() {
+    while (chapterLoads < CHAPTER_LOADS && chapterQueue.length > 0 && !chapterController.signal.aborted) {
+      const candidate = chapterQueue.shift()!;
+      const id = candidate.manga.id;
+      if (chapterInfo.has(id)) continue;
+      chapterLoads += 1;
+      chapterInfo.set(id, { status: "loading", chapters: [], error: null });
+      fetchSourceMangaChapters({ mangaId: id, sourceId: candidate.manga.source?.id ?? candidate.source.id }, chapterController.signal)
+        .then((d) => { chapterInfo.set(id, { status: "done", chapters: d.fetchChapters.chapters ?? [], error: null }); })
+        .catch((chapterError) => {
+          if (chapterController.signal.aborted) return;
+          chapterInfo.set(id, { status: "failed", chapters: [], error: chapterError instanceof Error ? chapterError.message : String(chapterError) });
+        })
+        .finally(() => { chapterLoads -= 1; pumpChapters(); });
     }
   }
 
-  async function searchAllSources(q: string) {
-    if (!q.trim()) return;
-    globalSearchController?.abort();
+  function runSearch() {
+    const q = query.trim();
+    if (!q) return;
+    searchController?.abort();
     const controller = new AbortController();
-    globalSearchController = controller;
-    const targets = visibleSources;
+    searchController = controller;
+    chapterQueue = [];
+    pickedKey = null;
     error = null;
-    sourceGroups = targets.map((source) => ({ source, status: "searching", results: [] }));
-    await searchSourcesLive({
+    const targets = scope === "all" ? visibleSources : visibleSources.filter((source) => source.id === scope);
+    groups = targets.map((source) => ({ source, status: "searching", results: [] }));
+    if (targets.length === 0) return;
+    void searchSourcesLive({
       sourceIds: targets.map((source) => source.id),
       query: q,
       title: manga.title,
       signal: controller.signal,
       onSourceDone: (sourceId, outcome) => {
-        sourceGroups = sourceGroups.map((group) => group.source.id === sourceId
+        groups = groups.map((group) => group.source.id === sourceId
           ? { ...group, status: outcome.error ? "failed" : "done", results: outcome.results }
           : group);
+        const group = groups.find((candidate) => candidate.source.id === sourceId);
+        if (!group) return;
+        const results = scope === "all"
+          ? group.results.slice(0, 1).filter((result) => result.similarity >= MIN_SIMILARITY)
+          : group.results.slice(0, SINGLE_SOURCE_CAP);
+        for (const result of results) {
+          requestChapters({ key: `${sourceId}:${result.manga.id}`, source: group.source, manga: result.manga, similarity: result.similarity });
+        }
       },
     });
   }
 
-  function pickAllSources() {
-    selectedSource = null;
-    searchScope = "all";
-    fromAllSources = false;
-    error = null;
-    step = "search";
-    void searchAllSources(query);
+  function changeScope(next: string) {
+    scope = next;
+    filter = "all";
+    runSearch();
   }
 
-  function pickSource(id: string) {
-    const src = sources.find((s) => s.id === id);
-    if (!src) return;
-    globalSearchController?.abort();
-    searchScope = "source";
-    fromAllSources = false;
-    selectedSource = src;
-    error = null;
-    step = "search";
-    searchSource(src, query);
-  }
-
-  // Searches one source by hand from the search across every source, starting from what it already
-  // found; the other sources keep answering in the background.
-  function showSourceResults(sourceId: string) {
-    const group = sourceGroups.find((candidate) => candidate.source.id === sourceId);
-    if (!group) return;
-    selectedSource = group.source;
-    results = group.results;
-    error = null;
-    fromAllSources = true;
-    searchScope = "source";
-  }
-
-  // "Don't migrate" drops the source from this search; a search that is still running leaves it out.
-  function dismissSource(sourceId: string) {
-    sourceGroups = sourceGroups.filter((group) => group.source.id !== sourceId);
-  }
-
-  function backFromSearch() {
-    if (searchScope === "source" && fromAllSources) {
-      fromAllSources = false;
-      selectedSource = null;
-      results = [];
-      error = null;
-      searchScope = "all";
-      return;
+  async function loadMatch(candidate: Candidate): Promise<Match> {
+    // A source that cannot list its chapters right now (WebView, captcha) does not block the
+    // choice; the migration tries again before applying.
+    let info = chapterInfo.get(candidate.manga.id);
+    if (!info || info.status !== "done") {
+      try {
+        const d = await fetchSourceMangaChapters({ mangaId: candidate.manga.id, sourceId: candidate.manga.source?.id ?? candidate.source.id });
+        info = { status: "done", chapters: d.fetchChapters.chapters ?? [], error: null };
+      } catch (chapterError) {
+        info = { status: "failed", chapters: [], error: chapterError instanceof Error ? chapterError.message : String(chapterError) };
+      }
+      chapterInfo.set(candidate.manga.id, info);
     }
-    backToSources();
-  }
-
-  function backToSources() {
-    globalSearchController?.abort();
-    fromAllSources = false;
-    step = "source";
-    results = [];
-    sourceGroups = [];
-    error = null;
-  }
-
-  function pickResult(id: string) {
-    const picked = results.find((r) => String(r.manga.id) === id);
-    if (picked) void selectMatch(picked.manga, picked.similarity);
-  }
-
-  function pickGlobalResult(sourceId: string, id: string) {
-    const group = sourceGroups.find((candidate) => candidate.source.id === sourceId);
-    const picked = group?.results.find((r) => String(r.manga.id) === id);
-    if (!group || !picked) return;
-    selectedSource = group.source;
-    void selectMatch(picked.manga, picked.similarity);
-  }
-
-  async function loadMatch(m: Manga, similarity: number): Promise<Match> {
-    // The search already found the title. A source that cannot list its chapters right now
-    // (WebView, captcha) does not block the choice; the migration tries again before applying.
-    let chapters: Chapter[] = [];
-    let chaptersError: string | null = null;
-    try {
-      const d = await fetchSourceMangaChapters({ mangaId: m.id, sourceId: m.source?.id });
-      chapters = d.fetchChapters.chapters ?? [];
-    } catch (chapterError) {
-      chaptersError = chapterError instanceof Error ? chapterError.message : String(chapterError);
-    }
+    const chapters = info.chapters;
     const matchReadCount = chapters.filter((c) => {
       const old = currentChapters.find((o) => Math.abs(o.chapterNumber - c.chapterNumber) < 0.01);
       return old?.isRead;
     }).length;
-    return { manga: m, chapters, readCount: matchReadCount, similarity, chaptersError };
+    return { manga: candidate.manga, chapters, readCount: matchReadCount, similarity: candidate.similarity, chaptersError: info.error };
   }
 
-  async function selectMatch(m: Manga, similarity: number) {
-    loadingMatchId = m.id; error = null;
-    try {
-      selectedMatch = await loadMatch(m, similarity);
-      step = "confirm";
-    } catch (e: any) {
-      error = e.message;
-    } finally {
-      loadingMatchId = null;
-    }
-  }
-
-  // "Migrate now" and "Copy now" apply a source's closest title without the confirmation step.
-  async function applyBestNow(sourceId: string, mode: MigrationMode) {
-    const group = sourceGroups.find((candidate) => candidate.source.id === sourceId);
-    const best = group?.results[0];
-    if (!group || !best) return;
-    selectedSource = group.source;
-    loadingMatchId = best.manga.id; error = null;
-    try {
-      selectedMatch = await loadMatch(best.manga, best.similarity);
-      await migrate(mode);
-    } catch (e: any) {
-      error = e.message;
-    } finally {
-      loadingMatchId = null;
-    }
-  }
-
-  async function migrate(mode: MigrationMode = "migrate") {
-    if (!selectedMatch) return;
+  async function migrate() {
+    const candidate = picked;
+    if (!candidate || migrating) return;
     migrating = true; error = null;
     void setMigrationPresence(true, store.settings, "library");
     try {
+      const match = await loadMatch(candidate);
       const identityBridge = createStoreMigrationIdentityBridge(
         store.runtimeResolvedLocalProfileId ?? store.settings.defaultLocalProfileId,
       );
       const result = await applyMangaMigrationWithJournal({
         currentManga: manga,
         currentChapters,
-        targetSourceId: selectedSource?.id ?? selectedMatch.manga.source?.id ?? "unknown",
-        match: selectedMatch,
-        mode,
+        targetSourceId: candidate.source.id ?? match.manga.source?.id ?? "unknown",
+        match,
+        mode: "migrate",
         profileId: store.runtimeResolvedLocalProfileId,
         identityBridge,
       });
 
-      const target = selectedMatch.manga.source?.displayName ?? selectedSource?.displayName ?? translate("ui_theNewSource");
+      const target = match.manga.source?.displayName ?? candidate.source.displayName ?? translate("ui_theNewSource");
       addToast({
         kind: "success",
-        title: translate(mode === "copy" ? "migrate.copyDone" : "ui_sourceMigrated"),
-        body: mode === "copy"
-          ? translate("migrate.copiedTo", { title: manga.title, source: target })
-          : translate("migrate.movedTo", { title: manga.title, source: target }),
+        title: translate("ui_sourceMigrated"),
+        body: translate("migrate.movedTo", { title: manga.title, source: target }),
         duration: 7000,
+        undo: true,
         action: {
           label: translate("ui_undo"),
           run: () => {
             void undoMangaMigration(result.journalEntryId, identityBridge).then(() => {
               addToast({
                 kind: "info",
-                title: translate(mode === "copy" ? "migrate.copyUndone" : "ui_migrationUndone"),
+                title: translate("ui_migrationUndone"),
                 body: manga.title,
               });
               onMigrated({ ...manga, inLibrary: true });
@@ -463,36 +425,101 @@
       void setMigrationPresence(false, store.settings, "library");
     }
   }
-
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
+{#snippet sourceBadge(source: Source | null | undefined)}
+  {#if sourceIcon(source)}
+    <img class="mgd-badge" src={sourceIcon(source)} alt="" onerror={(event) => applyServiceIconFallback(event, "source")} />
+  {/if}
+{/snippet}
+
+{#snippet chapterLine(candidate: Candidate)}
+  {@const info = chapterInfo.get(candidate.manga.id)}
+  {#if info?.status === "done"}
+    {@const diff = diffLabel(info.chapters.length)}
+    {chaptersLabel(info.chapters.length)} · <em class="mgd-em {diff.tone}">{diff.text}</em>
+  {:else if info?.status === "failed"}
+    <em class="mgd-em is-warn">{$_("migrate.chaptersUnavailableShort")}</em>
+  {:else}
+    {$_("migrate.countingChapters")}
+  {/if}
+{/snippet}
+
 <div bind:this={overlayEl} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking} onclick={(e) => { if (e.target === e.currentTarget && !migrating) onClose(); }}>
   <div
     bind:this={modalEl}
-    class="mg-modal"
+    class="mg-modal mgd"
     role="dialog"
     aria-modal="true"
-    aria-label={$_("ui_migrateSource")}
+    aria-labelledby="mgd-title"
     tabindex="-1"
     use:glideHeight
   >
-    <header class="mg-header">
-      <span class="mg-header-cover">
-        <img src={resolveMangaCoverUrl(manga, { context: "migration", persistence: "persistent", cacheGeneration: store.libraryCoverCacheGeneration })} alt="" onerror={markBrokenImage} />
-      </span>
-      <div class="mg-heading">
-        <h2 class="mg-title" title={manga.title}>{manga.title}</h2>
-        <p class="mg-subtitle">{step === "source" ? $_("migrate.fromSource", { source: currentSourceName, count: totalCount }) : step === "search" && searchScope === "all" ? $_("ui_allSources") : selectedSourceName}</p>
-      </div>
-      <button bind:this={closeButtonEl} class="mg-close" type="button" onclick={onClose} disabled={migrating} aria-label={$_("ui_closeMigrationModal")}><X size={16} weight="bold" /></button>
-    </header>
+    <h2 id="mgd-title" class="mgd-title" title={manga.title}>{$_("migrate.dialogTitle", { title: manga.title, source: currentSourceName })}</h2>
 
-    <div class="mg-body">
-      {#key step}<div class="mg-step" use:enterOnMount={{ y: 10, blur: 4, duration: 560 }}>
-      {#if step === "source"}
-        {#if sourceLoadError}
+    <div class="mgd-pair">
+      <div class="mgd-ent">
+        <span class="mgd-ent-cover"><img src={currentCover} alt="" onerror={markBrokenImage} /></span>
+        <span class="mgd-ent-copy">
+          <span class="mgd-ent-title">{manga.title}</span>
+          <span class="mgd-ent-src">{@render sourceBadge(manga.source as Source | null)}{currentSourceName}</span>
+          <span class="mgd-ent-meta">{chaptersLabel(totalCount)} · {$_("migrate.readCount", { count: readCount })}</span>
+        </span>
+      </div>
+      <span class="mgd-go" aria-hidden="true"><ArrowRight size={14} weight="bold" /></span>
+      {#if picked}
+        <button class="mgd-ent mgd-ent--to" type="button" onclick={() => openCandidate(picked!)} aria-label={onPeek ? `${$_("migrate.openDetails")}: ${picked.manga.title}` : picked.manga.title} data-migration-picked={picked.key}>
+          <span class="mgd-ent-cover"><img src={coverOf(picked.manga)} alt="" onerror={markBrokenImage} /></span>
+          <span class="mgd-ent-copy">
+            <span class="mgd-ent-title">{picked.manga.title}</span>
+            <span class="mgd-ent-src">{@render sourceBadge(picked.source)}{picked.source.displayName}</span>
+            <span class="mgd-ent-meta">{@render chapterLine(picked)}</span>
+          </span>
+        </button>
+      {:else}
+        <div class="mgd-ent is-empty">
+          <span class="mgd-ent-cover mgd-ph" class:is-wait={searching}>{#if !searching}<MagnifyingGlass size={18} />{/if}</span>
+          <span class="mgd-ent-copy">
+            <span class="mgd-ent-title is-quiet">{searching ? $_("migrate.findingMatch") : $_("migrate.noMatch")}</span>
+          </span>
+        </div>
+      {/if}
+    </div>
+
+    <form class="mgd-find" onsubmit={(event) => { event.preventDefault(); runSearch(); }}>
+      <label class="mgd-field">
+        <MagnifyingGlass size={15} />
+        <input bind:value={query} type="search" aria-label={$_("migrate.searchTitle")} placeholder={$_("migrate.searchTitle")} disabled={migrating} />
+      </label>
+      {#if visibleSources.length > 0}
+        <span class="mgd-scope">
+          <span class="mgd-scope-label">{scopeLabel}</span>
+          <CaretDown size={12} weight="bold" />
+          <select aria-label={$_("migrate.scopeLabel")} value={scope} onchange={(event) => changeScope(event.currentTarget.value)} disabled={migrating}>
+            <option value="all">{visibleSources.length === 1 ? $_("migrate.scopeAllOne") : $_("migrate.scopeAll", { count: visibleSources.length })}</option>
+            {#each scopeOptions as option (option.id)}<option value={option.id}>{option.displayName}</option>{/each}
+          </select>
+        </span>
+      {/if}
+    </form>
+
+    <div class="mgd-top">
+      <div class="mgd-filters" role="group" aria-label={$_("migrate.filtersLabel")}>
+        <button class="mgd-filter" type="button" aria-pressed={filter === "all"} onclick={() => filter = "all"}>{$_("migrate.filterAll")}<b>{candidates.length}</b></button>
+        <button class="mgd-filter" type="button" aria-pressed={filter === "same"} onclick={() => filter = "same"}>{$_("migrate.filterSameTitle")}<b>{sameCount}</b></button>
+        <button class="mgd-filter" type="button" aria-pressed={filter === "more"} onclick={() => filter = "more"}>{$_("migrate.filterMoreChapters")}<b>{moreCount}</b></button>
+      </div>
+      {#if groups.length > 0}
+        <span class="mgd-prog" aria-live="polite">
+          <span class="mgd-line"><i style:width="{Math.round((searchedCount / groups.length) * 100)}%"></i></span>
+          {$_("migrate.searched", { done: searchedCount, total: groups.length })}
+        </span>
+      {/if}
+    </div>
+
+    <div class="mgd-list" role="radiogroup" aria-label={$_("migrate.matchesLabel")} {@attach fadeWhileClipped}>
+      {#if sourceLoadError}
+        <div class="mgd-empty">
           <NocturneState
             layout="compact"
             tone="danger"
@@ -502,94 +529,53 @@
             body={sourceLoadError}
             actions={[{ label: $_("sources.actions.refresh"), kind: "primary", icon: "retry", onClick: loadSources }]}
           />
+        </div>
+      {:else if !loadingSources && visibleSources.length === 0}
+        <p class="mgd-empty">{$_("ui_noOtherSourcesInstalled")}</p>
+      {:else}
+        {#each shown as candidate, index (candidate.key)}
+          {@const on = picked?.key === candidate.key}
+          <div class="mgd-card" class:is-on={on} style:--mg-i={index} data-migration-result={candidate.key} animate:listFlip>
+            <button class="mgd-radio" type="button" role="radio" aria-checked={on} aria-label={$_("migrate.useSource", { source: candidate.source.displayName })} onclick={() => pickedKey = candidate.key} disabled={migrating}>
+              <Check size={16} weight="bold" />
+            </button>
+            <button class="mgd-peek" type="button" onclick={() => openCandidate(candidate)} aria-label={onPeek ? `${$_("migrate.openDetails")}: ${candidate.manga.title} · ${candidate.source.displayName}` : candidate.source.displayName}>
+              <span class="mgd-card-cover"><img src={coverOf(candidate.manga)} alt="" onerror={markBrokenImage} /></span>
+              <span class="mgd-tx">
+                <span class="mgd-src">{@render sourceBadge(candidate.source)}<span class="mgd-src-name">{candidate.source.displayName}</span></span>
+                {#if normalizeTitle(candidate.manga.title) !== ownTitle}<span class="mgd-alt">{candidate.manga.title}</span>{/if}
+                <span class="mgd-meta">{@render chapterLine(candidate)}</span>
+              </span>
+            </button>
+          </div>
         {:else}
-          <MigrationSourcePicker
-            sources={sourceOptions}
-            loading={loadingSources}
-            emptyLabel={$_("ui_noOtherSourcesInstalled")}
-            onPick={pickSource}
-          >
-            {#snippet lead()}
-              <button class="mg-row mg-row--lead" type="button" data-migration-all-sources onclick={pickAllSources} disabled={!query.trim()}>
-                <span class="mg-mark"><Globe size={17} weight="duotone" /></span>
-                <span class="mg-row-copy">
-                  <strong>{$_("migrate.searchAllSources")}</strong>
-                  <small>{$_("migrate.searchAllSourcesHint")}</small>
-                </span>
-                <span class="mg-row-end"><ArrowRight size={16} weight="bold" /></span>
-              </button>
-            {/snippet}
-            {#snippet tools()}
-              {#if hasMultipleLangs}
-                <label class="mg-field mg-field--select">
-                  <select bind:value={selectedLang} aria-label={$_("migrate.allLanguages")}>
-                    <option value="all">{languageLabel("all")}</option>
-                    {#each availableLangs as lang (lang)}<option value={lang}>{languageLabel(lang)}</option>{/each}
-                  </select>
-                </label>
-              {/if}
-            {/snippet}
-          </MigrationSourcePicker>
-        {/if}
-
-      {:else if step === "search" && searchScope === "all"}
-        <MigrationGlobalResults
-          bind:query
-          groups={groupOptions}
-          pendingId={loadingMatchId === null ? null : String(loadingMatchId)}
-          {error}
-          onSearch={() => void searchAllSources(query)}
-          onPick={pickGlobalResult}
-          onSearchManually={showSourceResults}
-          onDismiss={dismissSource}
-          onApplyNow={(sourceId, mode) => void applyBestNow(sourceId, mode)}
-          onPeek={onPeek ? peekGlobalResult : undefined}
-        />
-
-      {:else if step === "search"}
-        <MigrationResultList
-          bind:query
-          {searching}
-          results={resultOptions}
-          pendingId={loadingMatchId === null ? null : String(loadingMatchId)}
-          {error}
-          onSearch={() => { if (selectedSource) searchSource(selectedSource, query); }}
-          onPick={pickResult}
-        />
-
-      {:else if step === "confirm" && selectedMatch}
-        <MigrationConfirm
-          from={{ title: manga.title, caption: currentSourceName, coverSrc: resolveMangaCoverUrl(manga, { context: "migration", persistence: "persistent", cacheGeneration: store.libraryCoverCacheGeneration }) }}
-          to={{ title: selectedMatch.manga.title, caption: selectedSourceName, coverSrc: resolveMangaCoverUrl(selectedMatch.manga, { context: "migration", persistence: "memory" }) }}
-          warning={confirmWarning}
-          note={$_("ui_theCurrentEntryWillBeRemovedFromYour")}
-          {error}
-          onPeek={onPeek ? () => peekCandidate({ kind: "manga", manga: selectedMatch!.manga }) : undefined}
-        >
-          {#snippet summary()}{$_("migrate.confirmSummary", { chapters: selectedMatch?.chapters.length ?? 0, read: selectedMatch?.readCount ?? 0 })}{/snippet}
-        </MigrationConfirm>
+          {#if searching}
+            {#each [0, 1, 2, 3] as slot (slot)}
+              <div class="mgd-card is-wait" aria-hidden="true">
+                <span class="mgd-radio"></span>
+                <span class="mgd-card-cover mgd-ph is-wait"></span>
+                <span class="mgd-tx"><span class="mgd-bar"></span><span class="mgd-bar is-short"></span></span>
+              </div>
+            {/each}
+          {:else if candidates.length > 0}
+            <p class="mgd-empty">{$_("migrate.noFilterMatches")}</p>
+          {:else}
+            <p class="mgd-empty">{failedNames.length > 0 && failedNames.length === groups.length ? $_("migrate.couldNotSearch", { sources: failedNames.join(", ") }) : $_("migrate.noMatches")}</p>
+          {/if}
+        {/each}
       {/if}
-      </div>{/key}
     </div>
 
-    <footer class="mg-footer">
-      {#if step === "source"}
-        <span class="mg-spacer"></span>
-        <button class="mg-btn" type="button" onclick={onClose}>{$_("ui_cancel")}</button>
-      {:else if step === "search"}
-        <button class="mg-btn" type="button" onclick={backFromSearch} disabled={loadingMatchId !== null}><ArrowLeft size={15} weight="bold" class="mg-arrow-back" /> {$_("ui_back")}</button>
-        <span class="mg-spacer"></span>
-      {:else}
-        <button class="mg-btn" type="button" onclick={() => step = "search"} disabled={migrating}><ArrowLeft size={15} weight="bold" class="mg-arrow-back" /> {$_("ui_back")}</button>
-        <span class="mg-spacer"></span>
-        <button class="mg-btn mg-btn--primary" type="button" onclick={() => migrate()} disabled={migrating || !selectedMatch}>
-          {#if migrating}
-            <CircleNotch size={15} weight="bold" class="anim-spin" /> {$_("ui_migrating")}
-          {:else}
-            {$_("detail_actions_migrate")} <ArrowRight size={15} weight="bold" class="mg-arrow-next" />
-          {/if}
-        </button>
-      {/if}
+    <footer class="mgd-foot">
+      <span class="mgd-note {footNote.tone}" title={footNote.text}>{footNote.text}</span>
+      <button bind:this={closeButtonEl} class="mgd-btn" type="button" onclick={onClose} disabled={migrating} aria-keyshortcuts="Escape">{$_("ui_cancel")}<span class="mgd-key" aria-hidden="true">Esc</span></button>
+      <button class="mgd-btn mgd-btn--primary" type="button" onclick={() => migrate()} disabled={migrating || !picked} aria-keyshortcuts="Enter">
+        {#if migrating}
+          <CircleNotch size={15} weight="bold" class="anim-spin" /> {$_("ui_migrating")}
+        {:else}
+          {$_("detail_actions_migrate")}<span class="mgd-key" aria-hidden="true">Enter</span>
+        {/if}
+      </button>
     </footer>
   </div>
 </div>

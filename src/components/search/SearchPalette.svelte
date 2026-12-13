@@ -1211,6 +1211,9 @@
         paletteView = "browse";
         browseCanGoBack = false;
         browseContentType = store.searchBrowseContentType;
+        // Opened straight into Browse (Ctrl K over the Browse page) there is no global view to grow from.
+        browseStartHeight = 0;
+        browseViewExpanded = true;
       }
       document.body.classList.add("epigraph-search-engaged");
       if (justOpened || store.searchQuery !== renderedQuery) {

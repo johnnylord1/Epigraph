@@ -52,6 +52,8 @@ export interface SearchRecommendationResult {
   profile: TasteProfile;
   candidates: RecommendationCandidate[];
   sections: RecommendationSection[];
+  /** The library and tracker items the profile was built from, so the page can show what shaped it. */
+  seeds: TasteProfileSeedItem[];
 }
 
 export function buildSearchRecommendations(
@@ -117,5 +119,6 @@ export function buildSearchRecommendations(
     profile,
     candidates,
     sections: buildRecommendationSections(candidates, profile, options),
+    seeds,
   };
 }

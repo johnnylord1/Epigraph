@@ -68,6 +68,14 @@ function matched(current: Manga, title: string): MassMangaMigrationPreviewItem {
 
 const works = [manga(1, "Solo Leveling"), manga(2, "Omniscient Reader")];
 
+// jsdom has no Web Animations; rows slide to their new place with animate:listFlip.
+Element.prototype.getAnimations ??= () => [];
+Element.prototype.animate ??= function animate() {
+  const animation = { onfinish: null as null | (() => void), cancel() {}, currentTime: 0, finished: Promise.resolve() };
+  queueMicrotask(() => animation.onfinish?.());
+  return animation as unknown as Animation;
+};
+
 beforeEach(() => {
   gqlMock.mockImplementation(async (query: string) => {
     if (query === "GET_SOURCES_WITH_EXTENSIONS") {
@@ -110,17 +118,19 @@ describe("MassMigrateModal", () => {
     const secondCard = document.querySelector<HTMLElement>('[data-migration-candidate="2"]')!;
     expect(secondCard.classList.contains("is-pending")).toBe(true);
     expect(within(secondCard).getByText("Omniscient Reader")).toBeTruthy();
-    expect(screen.getByText("1/2")).toBeTruthy();
-    // Nothing can be chosen or migrated until every search ends.
+    expect(document.querySelector(".mgd-prog")?.textContent).toContain("1 of 2");
+    // The count grows as matches come in, but nothing migrates until every search ends.
     expect(within(firstCard).getByRole("button", { name: /Solo Leveling/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /Migrate 1/ }).hasAttribute("disabled")).toBe(true);
 
     finishSecond();
     await waitFor(() => {
       expect(within(secondCard).getByText("Omniscient Reader (Target)")).toBeTruthy();
       expect(secondCard.classList.contains("is-pending")).toBe(false);
     });
-    // Once the whole preview is in, the live status gives way to the selection controls.
-    await waitFor(() => expect(document.querySelector(".mg-live-status")).toBeNull());
+    // Once the whole preview is in, every match is ready to migrate.
+    await waitFor(() => expect(screen.getByRole("button", { name: /Migrate 2/ }).hasAttribute("disabled")).toBe(false));
+    expect(document.querySelector(".mgd-prog")?.textContent).toContain("2 of 2");
     expect(document.querySelectorAll("[data-migration-candidate]")).toHaveLength(2);
   });
 });

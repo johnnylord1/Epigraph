@@ -5,15 +5,14 @@
   import {
     Archive,
     ArrowClockwise,
-    ArrowLeft,
-    ArrowRight,
+    CaretLeft,
+    CaretRight,
     CheckCircle,
-    FileArchive,
-    Files,
-    FolderOpen,
+    Check,
     GitMerge,
-    Trash,
+    Plus,
     WarningCircle,
+    X,
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { operationError, restoreNote } from "../../lib/i18n/operationPresentation";
@@ -177,6 +176,14 @@
     return labels.length > 0 ? labels.join(", ") : $_("firstRun.backup.none");
   }
 
+  /* The chip and app on each backup row, from the file's extension. */
+  function backupFormat(name: string): { tag: string; app: string } {
+    const lower = name.toLowerCase();
+    if (lower.endsWith(".epigraphbk") || lower.endsWith(".aethonbk") || lower.endsWith(".epb")) return { tag: "EPB", app: "Epigraph" };
+    if (lower.endsWith(".zip")) return { tag: "LNR", app: "LNReader" };
+    return { tag: "MIH", app: "Mihon" };
+  }
+
   const BACKUP_STREAM_COVERS = Object.values(setupCovers).slice(0, 8).map((cover, i) => ({
     ...cover,
     d: i,
@@ -187,22 +194,18 @@
 
 {#snippet backupFiles(editable: boolean)}
       <div class="backup-list" aria-live="polite">
-        {#if files.length === 0}
-          <div class="fr-empty">{$_("firstRun.backup.noFiles")}</div>
-        {:else}
-          {#each files as file (file.key)}
-            <div class="fr-row backup-row" class:is-invalid={file.status === "invalid"} in:arrive>
-              <span class="fr-mark">{#if file.status === "invalid"}<WarningCircle size={19} />{:else}<FileArchive size={19} />{/if}</span>
-              <span class="fr-row-copy">
-                <strong>{file.name}</strong>
-                <small>{#if file.status === "inspecting"}<span class="inspecting" aria-label={$_("firstRun.backup.inspecting")}></span>{:else}{kindLabel(file)}{/if}</small>
-                {#if file.error}<small class="file-error" role="alert">{operationError(file.cause ?? file.error, "outcomes.invalidBackup", $_)}</small>{/if}
-              </span>
-              {#if file.status === "ready"}<span class="tag" in:arrive>{$_("firstRun.backup.titleCount", { count: file.workCount })}</span>{/if}
-              {#if editable}<button class="fr-link fr-link--quiet fr-link--danger" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} onclick={() => removeFile(file.key)}><Trash size={16} /></button>{:else if file.status === "ready"}<CheckCircle size={15} aria-hidden="true" />{/if}
-            </div>
-          {/each}
-        {/if}
+        {#each files as file (file.key)}
+          <div class="fr-row backup-row" class:is-invalid={file.status === "invalid"} in:arrive>
+            <span class="backup-format" aria-hidden="true">{#if file.status === "invalid"}<WarningCircle size={15} />{:else}{backupFormat(file.name).tag}{/if}</span>
+            <span class="fr-row-copy">
+              <strong>{file.name}</strong>
+              <small>{#if file.status === "inspecting"}<span class="inspecting" aria-label={$_("firstRun.backup.inspecting")}></span>{:else}{backupFormat(file.name).app} · {file.status === "ready" ? $_("firstRun.backup.titleCount", { count: file.workCount }) : kindLabel(file)}{/if}</small>
+              {#if file.error}<small class="file-error" role="alert">{operationError(file.cause ?? file.error, "outcomes.invalidBackup", $_)}</small>{/if}
+            </span>
+            {#if file.status === "ready"}<span class="backup-read" in:arrive><Check size={13} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
+            {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} onclick={() => removeFile(file.key)}><X size={14} weight="bold" /></button>{/if}
+          </div>
+        {/each}
       </div>
 {/snippet}
 
@@ -242,30 +245,23 @@
     <div class="backup-col-main">
       <FirstRunTitle text={$_("firstRun.backup.selectTitle")} effect="glide" />
       <p class="fr-lede" data-enter>{$_("firstRun.backup.selectLede")}</p>
-      <div class="upload-zone" data-enter data-spotlight>
-        <span class="upload-icon"><Files size={22} aria-hidden="true" /></span>
-        <div class="upload-copy">
-          <strong>{$_("firstRun.backup.supportedApps")}</strong>
-          <small>{$_("firstRun.backup.supportedFormats")}</small>
-        </div>
-        <button class="fr-btn fr-btn--primary" type="button" disabled={working} onclick={chooseFiles}>
-          <FolderOpen size={15} /> {$_("firstRun.backup.select")}
-        </button>
+      <div class="backup-files" data-enter>
+        <div class="fr-section-label">{$_("firstRun.backup.backupsLabel")}</div>
+        {@render backupFiles(true)}
+        <button class="fr-link backup-add" type="button" disabled={working} onclick={chooseFiles}><Plus size={13} weight="bold" />{files.length ? $_("firstRun.backup.addAnother") : $_("firstRun.backup.add")}</button>
         <input bind:this={fileInput} class="native-file-input" type="file" multiple accept=".epigraphbk,.aethonbk,.tachibk,.proto,.gz,.zip" onchange={onInputChange} />
       </div>
-
-      {@render backupFiles(true)}
     </div>
 
     {@render backupArt()}
   </div>
 
   <div class="fr-footer">
-    <button class="fr-btn" type="button" onclick={onBack}><ArrowLeft class="fr-arrow-back" size={16} /> {$_("firstRun.backup.back")}</button>
+    <button class="fr-btn" type="button" onclick={onBack}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.backup.back")}</button>
     <span class="fr-spacer"></span>
     <button class="fr-btn" type="button" onclick={onDefer}>{$_("firstRun.backup.doLater")}</button>
     <button class="fr-btn fr-btn--primary" type="button" disabled={working || readyFiles.length === 0} onclick={reviewImport}>
-      {$_("firstRun.backup.reviewImport")} <ArrowRight class="fr-arrow-next" size={16} />
+      {$_("firstRun.backup.reviewImport")}
     </button>
   </div>
 {:else}
@@ -280,9 +276,6 @@
   {/if}
   {#if !completedResult}
     {@render backupFiles(false)}
-    <button class="fr-link fr-link--quiet" type="button" disabled={working} onclick={() => { view = "select"; }}>
-      {$_("firstRun.backup.select")}
-    </button>
   {/if}
   <div class="summary-strip">
     <div><strong aria-label={String(summary.workCount)} use:countUp={summary.workCount}></strong><span>{$_("firstRun.backup.titles")}</span></div>
@@ -336,13 +329,13 @@
   </div>
 
   <div class="fr-footer">
-    <button class="fr-btn" type="button" disabled={working || completedResult !== null} onclick={() => view = "select"}><ArrowLeft class="fr-arrow-back" size={16} /> {$_("firstRun.backup.back")}</button>
+    <button class="fr-btn" type="button" disabled={working || completedResult !== null} onclick={() => view = "select"}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.backup.back")}</button>
     <span class="fr-spacer"></span>
     {#if working}
       <button class="fr-btn" type="button" disabled={cancellationRequested} onclick={cancelRestore}>{$_("ui_cancel")}</button>
     {/if}
     {#if completedResult && restoreWarnings.length > 0}
-      <button class="fr-btn fr-btn--primary" type="button" onclick={() => { if (completedResult) onRestored(completedResult); }}>{$_("firstRun.sources.continue")} <ArrowRight class="fr-arrow-next" size={16} /></button>
+      <button class="fr-btn fr-btn--primary" type="button" onclick={() => { if (completedResult) onRestored(completedResult); }}>{$_("firstRun.sources.continue")}</button>
     {:else}
       <button class="fr-btn fr-btn--primary" type="button" disabled={working || readyFiles.length === 0} onclick={restoreAll}><ArrowClockwise size={16} /> {$_("firstRun.backup.restoreAll")}</button>
     {/if}
@@ -361,27 +354,6 @@
   }
   .review { min-width: 0; }
   .backup-col-main { min-width: 0; display: flex; flex-direction: column; }
-  .upload-zone {
-    --fr-spot-x: 50%;
-    --fr-spot-y: 50%;
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 14px 16px;
-    border-radius: var(--ep-radius-md);
-    color: var(--ep-ink-2);
-    background: color-mix(in srgb, var(--ep-ink-1) 4%, transparent);
-    text-align: left;
-  }
-  .upload-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .upload-zone::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(300px circle at var(--fr-spot-x) var(--fr-spot-y), color-mix(in srgb, var(--ep-accent) 12%, transparent), transparent 65%); opacity: 0; transition: opacity .35s; }
-  .upload-zone:hover::before { opacity: 1; }
-  .upload-icon { flex: none; color: var(--ep-accent); }
-  .upload-zone strong { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
-  .upload-zone small { color: var(--ep-ink-3); font-size: 11.5px; }
   .backup-art {
     position: relative;
     display: grid;
@@ -468,6 +440,15 @@
     100% { opacity: 0; transform: translate(var(--x), -220px) scale(1) rotate(var(--r)); }
   }
   .native-file-input { display: none; }
+  .backup-files { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 26px; max-width: 400px; }
+  .backup-files .backup-list { align-self: stretch; margin-top: 0; }
+  .backup-format { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--ep-radius-control-thumb); color: var(--ep-ink-2); background: var(--ep-pressed); font-size: 8.5px; font-weight: 700; letter-spacing: .02em; }
+  .backup-row.is-invalid .backup-format { color: var(--ep-danger); background: color-mix(in srgb, var(--ep-danger) 12%, transparent); }
+  .backup-read { display: inline-flex; align-items: center; gap: 5px; color: var(--ep-ink-3); font-size: 11px; }
+  .backup-read :global(svg) { color: var(--ep-ok); }
+  .backup-remove { padding: 4px; color: var(--ep-ink-3); }
+  .backup-remove:hover { color: var(--ep-danger); }
+  .backup-add { display: inline-flex; align-items: center; gap: 7px; padding: 4px 0; color: var(--ep-ink-2); font-size: 12px; }
   .backup-list { display: grid; gap: 2px; margin-top: 10px; }
   @media (width < 1180px) {
     .backup-split { grid-template-columns: 1fr; }
@@ -478,8 +459,9 @@
   .file-error { color: var(--ep-danger) !important; }
   .tag { padding: 4px 9px; border-radius: 8px; color: var(--ep-ink-2); background: var(--ep-pressed); font-size: 11px; font-weight: 700; }
   .review { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-  .summary-strip > div { display: grid; gap: 4px; padding: 16px; border-radius: 16px; background: var(--ep-hover); }
+  /* Plain figures on the page, no tiles (DESIGN.md: no stacked boxes). */
+  .summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 24px; margin-top: 20px; }
+  .summary-strip > div { display: grid; gap: 2px; }
   .summary-strip strong { color: var(--ep-ink-1); font-size: 26px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
   .summary-strip span { color: var(--ep-ink-3); font-size: 12px; }
   .review-list { list-style: none; display: grid; margin: 16px 0 0; padding: 0; }

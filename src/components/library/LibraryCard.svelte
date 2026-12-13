@@ -576,8 +576,9 @@
     background: transparent;
   }
 
-  .card-compact {
-    gap: calc(6px * var(--component-library-scale, 1));
+  .card-compact,
+  .card.n-library-card.card-compact {
+    gap: 7px;
   }
 
   .card:hover .cover {
@@ -963,7 +964,7 @@
   .card-title-row {
     display: flex;
     align-items: baseline;
-    gap: var(--sp-2);
+    gap: 10px;
     width: 100%;
     min-width: 0;
   }
@@ -981,16 +982,17 @@
 
   .card-counts {
     display: flex;
-    align-items: center;
-    gap: var(--sp-2);
+    align-items: baseline;
+    gap: 8px;
     flex: 0 0 auto;
     min-height: 0;
     margin: 0;
     white-space: nowrap;
     font-family: var(--ep-font-ui);
-    font-size: 11px;
+    font-size: 12px;
+    font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
+    line-height: 16px;
     text-shadow: var(--component-library-card-title-shadow);
   }
 
@@ -1036,7 +1038,7 @@
     color: var(--component-library-card-title-fg);
     font-size: var(--library-card-title-font-size, var(--text-xs));
     font-weight: var(--weight-medium);
-    line-height: var(--leading-snug);
+    line-height: 18px;
     text-shadow: var(--component-library-card-title-shadow);
   }
 
@@ -1064,12 +1066,17 @@
     min-height: calc(var(--leading-snug) * 2em);
   }
 
+  .card-compact .card-title-row .title.n-library-card__title {
+    font-size: 12px;
+  }
+
   .n-library-card__meta {
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
+    line-height: 16px;
   }
 
   .n-library-card__author,
@@ -1078,7 +1085,7 @@
     font-size: var(--library-card-meta-font-size, 9px);
     letter-spacing: 0;
     text-transform: none;
-    color: var(--ep-ink-3, var(--component-library-card-meta-fg));
+    color: var(--ep-ink-2, var(--component-library-card-meta-fg));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

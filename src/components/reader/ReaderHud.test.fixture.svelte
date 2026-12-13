@@ -7,11 +7,14 @@
     uiVisible?: boolean;
     isBookmarked?: boolean;
     ondetach?: () => void;
+    onopenpage?: (url: string, where: "webview" | "browser") => void;
     zoom?: ReaderHudZoom;
     comments?: ReaderCommentsTarget;
+    prevChapterLabel?: string;
+    nextChapterLabel?: string;
   };
 
-  let { domain, uiVisible = true, isBookmarked = false, ondetach, zoom, comments }: Props = $props();
+  let { domain, uiVisible = true, isBookmarked = false, ondetach, onopenpage, zoom, comments, prevChapterLabel, nextChapterLabel }: Props = $props();
   let inspectorTab = $state("reader");
 </script>
 
@@ -30,8 +33,11 @@
   {isBookmarked}
   {uiVisible}
   {ondetach}
+  {onopenpage}
   {zoom}
   {comments}
+  {prevChapterLabel}
+  {nextChapterLabel}
 >
   <div data-testid="hud-content">{domain} content</div>
   {#snippet settingsPopover()}

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
-  import { formatAppDate, formatWorkStatus } from "../../lib/i18n/format";
+  import { currentAppLocale, formatAppDate, formatWorkStatus } from "../../lib/i18n/format";
+  import { languageFlagName } from "../../lib/i18n/languageFlags";
   import { _ } from "../../lib/i18n/runtime";
   import { invoke } from "../../lib/bridge";
-  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, ChartLineUp, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, List, Play, SquaresFour, Trash, X, ShareNetwork } from "phosphor-svelte";
+  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, Play, Plus, Target, Trash, X, ShareNetwork } from "phosphor-svelte";
   import ChapterListOptions, { EMPTY_CHAPTER_FILTERS, type ChapterStatusFilters } from "../shared/ChapterListOptions.svelte";
   import {
     addToast,
@@ -23,9 +24,12 @@
     getNovelLastReadChapterId,
     getNovelLibraryChapters,
     getNovelLibraryEntry,
+    getNovelPartialChapterFraction,
+    getNovelProgressEntry,
     getNovelReadStats,
     getNovelResumeChapter,
     loadNovelLibraryState,
+    parseNovelScrollLocator,
     peekNovelLibraryState,
     removeNovelFromLibraryState,
     saveNovelLibraryState,
@@ -34,6 +38,7 @@
   } from "../../lib/novels/libraryState";
   import { loadNovelSourceClassificationState, peekNovelSourceClassificationState, type PersistedNovelSourceClassificationState } from "../../lib/novels/sourceClassificationState";
   import { getNovelMigrationBlockerKind } from "../../lib/novels/migrationSafe";
+  import { findHardcoverRecordForNovel, loadHardcoverState } from "../../lib/novels/hardcover";
   import { classifyUnclassifiedNovelSources } from "../../lib/novels/automaticClassification";
   import { loadInstalledNovelSources } from "../../lib/novels/sources";
   import {
@@ -52,7 +57,7 @@
     sortBooksCategories,
     toggleBookCategoryAssignment,
   } from "../../lib/library/domainCategories";
-  import NovelMigrateModal from "./NovelMigrateModal.svelte";
+  import { migrationPeekFor, openMigrationDialog } from "./migrationLayer.svelte";
   import ContextMenu, { type MenuEntry } from "../shared/ContextMenu.svelte";
   import NovelTrackingPanel from "../shared/NovelTrackingPanel.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
@@ -63,12 +68,11 @@
 
   const activeDetail = $derived(store.activeNovelDetail);
   const metadataOnly = $derived(activeDetail?.metadataOnly === true);
-  let migrateOpen = $state(false);
   let trackingOpen = $state(false);
   let chapterSortDir: "asc" | "desc" = $state("desc");
   let chapterSortByDate = $state(false);
   let chapterFilters = $state<ChapterStatusFilters>({ ...EMPTY_CHAPTER_FILTERS });
-  let viewMode: "list" | "grid" = $state("list");
+  let viewMode = $state<"list" | "grid">("list");
   let chapterMenu = $state<{ x: number; y: number; chapterId: string } | null>(null);
   let chapterPage = $state(1);
   let folderPickerOpen = $state(false);
@@ -175,10 +179,78 @@
   });
   const downloadedCount = $derived(sortedNovelChapters.filter(isChapterDownloaded).length);
   const sourceName = $derived(activeDetail?.novel.source.sourceName ?? activeDetail?.novel.source.pluginName ?? null);
+  // Opened from a migration dialog: a match on another extension, shown as that extension has it
+  // until it is added (no tracking, no read counts; Back returns to the dialog).
+  const migrationPeek = $derived(migrationPeekFor("novel", activeDetail?.novel.id));
+  const peekNotInLibrary = $derived(Boolean(migrationPeek) && activeDetail?.inLibrary === false);
+  const peekSourceName = $derived(migrationPeek?.trail.source || sourceName || "");
+
+  function openMigration() {
+    if (!activeDetail) return;
+    openMigrationDialog({
+      kind: "novel",
+      active: activeDetail,
+      onMigrated: (next) => {
+        setActiveNovelDetail(next);
+        bumpContentSetupVersion();
+      },
+    });
+  }
   const allBookCategories = $derived(sortBooksCategories(store.settings.booksCategories ?? []));
   const assignedNovelCategoryIds = $derived(activeDetail ? store.settings.booksCategoryAssignments[activeDetail.novel.id] ?? [] : []);
   const hasFolders = $derived(assignedNovelCategoryIds.length > 0);
   const linkedNovelIds = $derived(activeDetail ? store.settings.novelLinks?.[activeDetail.novel.id] ?? [] : []);
+  const linkedNovels = $derived(libraryState.entries.filter((entry) => linkedNovelIds.includes(entry.id)));
+  const assignedFolderNames = $derived(allBookCategories.filter((category) => assignedNovelCategoryIds.includes(category.id)).map((category) => category.name));
+  const statusText = $derived(localizeNovelStatus(displayedNovel?.status ?? null));
+  // Release times bound the facts: the first chapter dates the start, the newest one the last update.
+  const releaseBounds = $derived.by(() => {
+    let first = 0;
+    let last = 0;
+    for (const chapter of displayedNovel?.chapters ?? []) {
+      const time = chapter.releaseTime ?? 0;
+      if (time <= 0) continue;
+      if (first === 0 || time < first) first = time;
+      if (time > last) last = time;
+    }
+    return { first, last };
+  });
+  const startedYear = $derived(releaseBounds.first > 0 ? toDate(releaseBounds.first).getFullYear() : null);
+  const addedAt = $derived(activeDetail?.inLibrary ? getNovelLibraryEntry(libraryState, activeDetail.novel.id)?.addedAt ?? 0 : 0);
+  // "Novel · Ongoing · 2022 · Royal Road", then the language on its own line.
+  const metaLine = $derived.by(() => {
+    const first = [$_("ui_novel"), statusText, startedYear ? String(startedYear) : null, sourceName].filter(Boolean).join(" · ");
+    const lang = activeDetail?.novel.source.lang;
+    return lang ? `${first}\n${languageFlagName(lang, currentAppLocale())}` : first;
+  });
+  // How far into the chapter the reader stopped, for the "40% in" cell and the row bar.
+  const resumeFraction = $derived.by(() => {
+    if (!activeDetail?.inLibrary || !lastReadChapterId) return null;
+    const chapter = getNovelResumeChapter(libraryState, activeDetail.novel.id);
+    if (!chapter || chapter.id !== lastReadChapterId || !chapter.unread) return null;
+    const locator = getNovelProgressEntry(libraryState, activeDetail.novel.id)?.locator;
+    const fraction = parseNovelScrollLocator(locator, chapter.id) ?? getNovelPartialChapterFraction(chapter);
+    return fraction !== null && fraction > 0 && fraction < 1 ? fraction : null;
+  });
+  const untitledList = $derived(pageChapters.length > 0 && pageChapters.every((chapter) => !chapterSecondaryLabel(chapter)));
+  const HARDCOVER_STATUS_KEYS: Record<string, string> = {
+    "Want to Read": "hardcover_statusWantToRead",
+    "Currently Reading": "hardcover_statusCurrentlyReading",
+    Read: "hardcover_statusRead",
+    "Did Not Finish": "hardcover_statusDidNotFinish",
+  };
+  // Read again when the tracking panel closes, so a change made there shows in About.
+  const hardcoverState = $derived.by(() => {
+    void trackingOpen;
+    return loadHardcoverState(scopeInput);
+  });
+  const hardcoverRow = $derived.by(() => {
+    if (!activeDetail || metadataOnly || !hardcoverState.auth.connected || !hardcoverState.auth.token) return null;
+    const record = findHardcoverRecordForNovel(hardcoverState.records, { novelId: activeDetail.novel.id, title: activeDetail.novel.title });
+    const status = record?.status ? (HARDCOVER_STATUS_KEYS[record.status] ? $_(HARDCOVER_STATUS_KEYS[record.status]) : record.status) : null;
+    const rating = record?.rating ? record.rating.toFixed(1) : null;
+    return { record, status, rating };
+  });
   const linkPickerResults = $derived.by(() => {
     if (!activeDetail) return [];
     const query = linkSearch.trim().toLowerCase();
@@ -226,6 +298,12 @@
     } catch (error) {
       console.error(error);
     }
+  }
+
+  async function toggleAllRead() {
+    const markRead = novelCounts.unread > 0;
+    const ids = (displayedNovel?.chapters ?? []).filter((chapter) => chapter.unread === markRead).map((chapter) => chapter.id);
+    await setChaptersRead(ids, markRead);
   }
 
   function openChapterMenu(event: MouseEvent, chapterId: string) {
@@ -291,9 +369,22 @@
     });
   }
 
+  function toDate(ts: number): Date {
+    return new Date(ts > 1e10 ? ts : ts * 1000);
+  }
+
   function formatDate(ts: number | null | undefined): string {
     if (!ts) return "";
-    const d = new Date(ts > 1e10 ? ts : ts * 1000);
+    const d = toDate(ts);
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((startOfToday - startOfDay) / 86400000);
+    if (dayDiff === 0) return $_("time_today");
+    if (dayDiff === 1) return $_("time_yesterday");
+    if (d.getFullYear() === now.getFullYear()) {
+      return formatAppDate(d, { month: "short", day: "numeric" });
+    }
     return formatAppDate(d, { year: "numeric", month: "short", day: "numeric" });
   }
 
@@ -331,8 +422,14 @@
     return number !== null && shouldShowChapterNumber(chapter) ? chapterNumberLabel(number) : chapterTitle(chapter);
   }
 
+  // The number has its own column, so "Chapter 12 · The Reeds" reads "The Reeds".
   function chapterSecondaryLabel(chapter: { title: string; order: number; chapterNumber?: number | null }): string {
-    return shouldShowChapterNumber(chapter) ? chapterTitle(chapter) : "";
+    const number = chapterNumberFor(chapter);
+    if (number === null || !shouldShowChapterNumber(chapter)) return "";
+    const raw = chapterTitle(chapter).trim();
+    const escaped = String(number).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const stripped = raw.replace(new RegExp(`^(?:chapter|ch\\.?)\\s*${escaped}\\s*[:·\\-–—]\\s*`, "i"), "").trim();
+    return stripped || raw;
   }
 
   function closeFolderPicker() {
@@ -737,25 +834,32 @@
     subtitle={displayedNovel?.author ?? null}
     coverUrl={displayedNovel?.coverUrl ?? null}
     fallbackLabel={$_("detail.fallbackNovel")}
-    statusLabel={localizeNovelStatus(displayedNovel?.status ?? null)}
+    statusLabel={statusText}
     sourceLabel={sourceName}
-    sourceLine={sourceName ? $_("detail.novelSourceLine", { source: sourceName }) : null}
+    sourceLine={metaLine}
     languageLabel={activeDetail.novel.source.lang ? activeDetail.novel.source.lang.toUpperCase() : null}
     description={displayedNovel?.description ?? null}
     tags={displayedNovel?.tags ?? []}
-    progressLabel={novelCounts.total > 0 ? $_("detail.novelProgress", { read: novelCounts.read, total: novelCounts.total }) : null}
+    progressLabel={!peekNotInLibrary && novelCounts.total > 0 && novelCounts.read > 0 ? $_("detail.novelProgress", { read: novelCounts.read, total: novelCounts.total }) : null}
     progressPercent={(readStats && activeDetail.inLibrary ? readStats.progressPercent : novelCounts.progressPercent) * 100}
-    metrics={[
-      { label: $_("detail.metric.chapters"), value: String(novelCounts.total) },
-      { label: $_("detail.metric.unread"), value: String(novelCounts.unread) },
+    metrics={peekNotInLibrary ? [] : [
+      { label: $_("detail.stats.chapters"), value: String(novelCounts.total) },
+      { label: $_("detail.stats.unread"), value: String(novelCounts.unread) },
       { label: $_("detail.stats.downloaded"), value: String(downloadedCount) },
     ]}
-    continueEyebrow={lastReadChapterId ? $_("home_continue_resume") : $_("detail.actions.startReading")}
-    continueDetail={resumeChapter?.title ?? ""}
+    summaryLabel={peekNotInLibrary && novelCounts.total > 0
+      ? novelCounts.total === 1 ? $_("preview.chapterCountOne") : $_("detail.chapterCount", { count: novelCounts.total })
+      : null}
+    continueEyebrow={peekNotInLibrary
+      ? peekSourceName ? $_("detail.ribbon.notInLibrary", { source: peekSourceName }) : $_("detail.ribbon.notInLibraryPlain")
+      : lastReadChapterId ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
+    continueDetail={resumeChapter
+      ? chapterSecondaryLabel(resumeChapter)
+        ? `${chapterPrimaryLabel(resumeChapter)} · ${chapterSecondaryLabel(resumeChapter)}`
+        : chapterPrimaryLabel(resumeChapter)
+      : ""}
     continueActionLabel={resumeChapter
-      ? lastReadChapterId && chapterNumberFor(resumeChapter) !== null
-        ? $_("detail.continueNovelChapter", { number: chapterNumberFor(resumeChapter)! })
-        : $_("detail_actions_startReading")
+      ? lastReadChapterId ? $_("home_continueReading") : $_("detail_actions_startReading")
       : $_("detail_empty_noChapters")}
     onContinue={resumeChapter ? () => openChapter(resumeChapter.id, resumeChapter.path, resumeChapter.title) : undefined}
   >
@@ -783,12 +887,48 @@
 
     {#snippet secondaryActions()}
       {#if !metadataOnly}
-        <button class="series-action series-icon-action" class:active={activeDetail.inLibrary} onclick={activeDetail.inLibrary ? removeFromLibrary : addToLibrary} title={activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")} aria-label={activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}>
-          <BookmarkSimple size={13} weight={activeDetail.inLibrary ? "fill" : "light"} />
+        <button class="series-action" class:active={activeDetail.inLibrary} type="button" onclick={activeDetail.inLibrary ? removeFromLibrary : addToLibrary} title={activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")} aria-label={activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}>
+          {#if activeDetail.inLibrary}<Check size={14} weight="bold" />{:else}<Plus size={14} weight="regular" />{/if}
+          {activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}
         </button>
-        <button class="series-action series-icon-action" type="button" onclick={() => trackingOpen = true} title={$_("home_sections_tracking")} aria-label={$_("home_sections_tracking")}>
-          <ChartLineUp size={13} weight="light" />
+        <button class="series-action" type="button" onclick={() => trackingOpen = true} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
+          <Target size={14} weight="regular" />
+          {$_("detail.actions.tracking")}
         </button>
+        {#if novelCounts.total > 0}
+        <div class="dl-wrap">
+          <button class="series-action dl-unified-btn" class:active={dlOpen} class:dl-downloading={downloadingNovel} type="button" onclick={() => dlOpen = !dlOpen} title={$_("detail_download_options")} aria-label={$_("detail.actions.download")}>
+            {#if downloadingNovel}<CircleNotch size={14} weight="regular" class="anim-spin" />{:else}<DownloadSimple size={14} weight="regular" />{/if}
+            {$_("detail.actions.download")}
+            {#if downloadingNovel}<span class="dl-unified-count">{downloadingIds.size}</span>{/if}
+          </button>
+          {#if dlOpen}
+            <DetailDownloadMenu
+              downloaded={downloadedCount}
+              total={novelCounts.total}
+              status={downloadProgress ? $_("novelDetail_download_progress", { done: downloadProgress.done, total: downloadProgress.total }) : null}
+              nextFrom={resumeChapter ? chapterNumberFor(resumeChapter) : null}
+              nextOptions={downloadNextOptions}
+              unreadCount={sortedNovelChapters.filter((chapter) => chapter.unread && !isChapterDownloaded(chapter)).length}
+              notDownloadedCount={Math.max(0, novelCounts.total - downloadedCount)}
+              busy={downloadingNovel}
+              deleting={deletingAll}
+              extraActions={[{
+                label: $_("novelDetail_download_exportHtml"),
+                count: downloadedCount,
+                disabled: downloadedCount === 0 || downloadingNovel,
+                onSelect: () => void exportDownloadedAsHtml(),
+              }]}
+              onNext={downloadNext}
+              onRange={downloadRange}
+              onUnread={downloadUnread}
+              onAll={downloadAll}
+              onDeleteAll={() => void deleteAllDownloads()}
+              onClose={() => dlOpen = false}
+            />
+          {/if}
+        </div>
+        {/if}
       {/if}
     {/snippet}
 
@@ -831,42 +971,12 @@
         <Link size={13} weight={linkedNovelIds.length > 0 ? "fill" : "light"} />
         {$_("ui_link")}{linkedNovelIds.length > 0 ? ` (${linkedNovelIds.length})` : ""}
       </button>
-      <div class="dl-wrap">
-        <button class="series-utility dl-unified-btn" class:active={dlOpen || downloadingNovel} class:dl-downloading={downloadingNovel} type="button" onclick={() => dlOpen = !dlOpen} title={$_("detail_download_options")}>
-          {#if downloadingNovel}<CircleNotch size={13} weight="light" class="anim-spin" />{:else}<DownloadSimple size={13} weight={downloadedCount > 0 ? "fill" : "light"} />{/if}
-          {$_("detail_actions_download")}
-          <span class="dl-unified-count" class:dl-unified-count-empty={!downloadingNovel && downloadedCount === 0}>{downloadingNovel ? downloadingIds.size : downloadedCount}</span>
+      {#if !migrationPeek}
+        <button class="series-utility" disabled={!activeDetail.inLibrary || Boolean(migrationBlocker)} title={migrationBlocker ?? $_("novelDetail_migrateTitle")} aria-label={$_("ui_migrateThisNovelToAnotherSource")} onclick={openMigration}>
+          <ArrowsLeftRight size={15} weight="light" />
+          {$_("detail_actions_migrate")}
         </button>
-        {#if dlOpen}
-          <DetailDownloadMenu
-            downloaded={downloadedCount}
-            total={novelCounts.total}
-            status={downloadProgress ? $_("novelDetail_download_progress", { done: downloadProgress.done, total: downloadProgress.total }) : null}
-            nextFrom={resumeChapter ? chapterNumberFor(resumeChapter) : null}
-            nextOptions={downloadNextOptions}
-            unreadCount={sortedNovelChapters.filter((chapter) => chapter.unread && !isChapterDownloaded(chapter)).length}
-            notDownloadedCount={Math.max(0, novelCounts.total - downloadedCount)}
-            busy={downloadingNovel}
-            deleting={deletingAll}
-            extraActions={[{
-              label: $_("novelDetail_download_exportHtml"),
-              count: downloadedCount,
-              disabled: downloadedCount === 0 || downloadingNovel,
-              onSelect: () => void exportDownloadedAsHtml(),
-            }]}
-            onNext={downloadNext}
-            onRange={downloadRange}
-            onUnread={downloadUnread}
-            onAll={downloadAll}
-            onDeleteAll={() => void deleteAllDownloads()}
-            onClose={() => dlOpen = false}
-          />
-        {/if}
-      </div>
-      <button class="series-utility" disabled={!activeDetail.inLibrary || Boolean(migrationBlocker)} title={migrationBlocker ?? $_("novelDetail_migrateTitle")} aria-label={$_("ui_migrateThisNovelToAnotherSource")} onclick={() => migrateOpen = true}>
-        <ArrowsLeftRight size={15} weight="light" />
-        {$_("detail_actions_migrate")}
-      </button>
+      {/if}
       {#if novelUrl}
         <button class="series-utility" type="button" onclick={() => void shareNovelLink()}>
           <ShareNetwork size={14} weight="light" />
@@ -883,17 +993,49 @@
     {/snippet}
 
     {#snippet detailsExtra()}
+      {#if hardcoverRow && !peekNotInLibrary}
+        <div class="v3-track">
+          <div class="v3-track-row">
+            <span class={["v3-track-dot", hardcoverRow.record && "is-bound"]}></span>
+            <span class="v3-track-name">Hardcover</span>
+            {#if hardcoverRow.status}<span class="v3-track-status">{hardcoverRow.status}</span>{/if}
+            {#if hardcoverRow.rating}
+              <span class="v3-track-end">{$_("detail_tracking_rating", { rating: hardcoverRow.rating })}</span>
+            {:else if !hardcoverRow.record}
+              <button type="button" class="v3-track-end" onclick={() => trackingOpen = true}>{$_("detail_tracking_link")}</button>
+            {/if}
+          </div>
+        </div>
+      {/if}
       <div class="v3-details-stack">
-        {#if sourceName}<div class="detail-row"><span class="detail-key">{$_("detail_fields_source")}</span><span class="detail-val">{sourceName}</span></div>{/if}
-        {#if displayedNovel?.status}<div class="detail-row"><span class="detail-key">{$_("downloads_summary_status")}</span><span class="detail-val">{localizeNovelStatus(displayedNovel.status)}</span></div>{/if}
-        {#if displayedNovel?.author}<div class="detail-row"><span class="detail-key">{$_("library_sort_author")}</span><span class="detail-val">{displayedNovel.author}</span></div>{/if}
-        {#if activeDetail.novel.source.lang}<div class="detail-row"><span class="detail-key">{$_("sources_table_language")}</span><span class="detail-val">{activeDetail.novel.source.lang.toUpperCase()}</span></div>{/if}
-        {#if activeDetail.inLibrary && lastReadChapterId}<div class="detail-row"><span class="detail-key">{$_("home_continue_resume")}</span><span class="detail-val">{$_("ui_lastSavedChapterAvailable")}</span></div>{/if}
+        {#each linkedNovels as novel (novel.id)}
+          {@const linkedSource = novel.source?.sourceName ?? novel.source?.pluginName ?? null}
+          <div class="detail-row">
+            <span class="detail-key">{$_("detail_facts_sameSeries")}</span>
+            <span class="detail-val detail-val-link">
+              <span class="detail-link-title">{novel.title}</span>
+              {#if linkedSource}<span class="detail-link-source">{$_("detail_facts_onSource", { source: linkedSource })}</span>{/if}
+              <button type="button" class="detail-link-unlink" onclick={() => toggleNovelLink(novel.id)}>{$_("ui_unlink")}</button>
+            </span>
+          </div>
+        {/each}
+        {#if assignedFolderNames.length > 0}<div class="detail-row"><span class="detail-key">{$_("detail_actions_folders")}</span><span class="detail-val">{assignedFolderNames.join(", ")}</span></div>{/if}
+        {#if statusText}<div class="detail-row"><span class="detail-key">{$_("detail_table_status")}</span><span class="detail-val">{statusText}</span></div>{/if}
+        {#if startedYear}<div class="detail-row"><span class="detail-key">{$_("detail_facts_started")}</span><span class="detail-val">{startedYear}</span></div>{/if}
+        {#if novelCounts.total > 0}<div class="detail-row"><span class="detail-key">{$_("detail_facts_length")}</span><span class="detail-val">{$_("detail_chapterCount", { count: novelCounts.total })}</span></div>{/if}
+        {#if releaseBounds.last > 0}<div class="detail-row"><span class="detail-key">{$_("detail_facts_updated")}</span><span class="detail-val">{formatDate(releaseBounds.last)}</span></div>{/if}
+        {#if addedAt > 0}<div class="detail-row"><span class="detail-key">{$_("detail_facts_added")}</span><span class="detail-val">{formatAppDate(addedAt, { month: "long", year: "numeric" })}</span></div>{/if}
       </div>
     {/snippet}
 
     {#snippet chapterControls()}
       <div class="list-header-left">
+        {#if activeDetail.inLibrary && novelCounts.total > 0}
+          <button class="series-toolbar-btn" type="button" onclick={toggleAllRead} aria-label={novelCounts.unread > 0 ? $_("detail_markAllRead") : $_("detail_markAllUnread")} title={novelCounts.unread > 0 ? $_("detail_markAllRead") : $_("detail_markAllUnread")}>
+            <Check size={14} weight="bold" />
+            <span class="chapter-control-label">{novelCounts.unread > 0 ? $_("detail_markAllRead") : $_("detail_markAllUnread")}</span>
+          </button>
+        {/if}
         <ChapterListOptions direction={chapterSortDir} dateSort={chapterSortByDate}
           dateLabel={$_("chapter_list_release_date")} filters={chapterFilters}
           onDirection={setSortDir}
@@ -905,12 +1047,7 @@
           onFilter={(key, checked) => { chapterFilters[key] = checked; chapterPage = 1; }}
           onReset={() => { chapterFilters = { ...EMPTY_CHAPTER_FILTERS }; setSortDir("desc"); }} />
       </div>
-      <div class="list-header-right">
-        <div class="view-segmented" aria-label={$_("detail_chapterView")}>
-          <button class="series-icon" class:active={viewMode === "list"} onclick={() => viewMode = "list"} title={$_("detail_view_list")}><List size={14} weight="light" /></button>
-          <button class="series-icon" class:active={viewMode === "grid"} onclick={() => viewMode = "grid"} title={$_("detail_view_grid")}><SquaresFour size={14} weight="light" /></button>
-        </div>
-      </div>
+      <div class="list-header-right"></div>
     {/snippet}
 
     {#snippet chapterList()}
@@ -919,7 +1056,7 @@
       {:else if visibleNovelChapters.length === 0}
         <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("detail.stats.chapters")} title={$_("detail.empty.noChaptersMatch")} body={$_("chapter_list_clear_filters")} />
       {:else}
-        <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : "ch-list v3-ch-list"}>
+        <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : ["ch-list v3-ch-list", untitledList && "is-untitled"]}>
           {#if viewMode === "grid"}
             {#each visibleNovelChapters as chapter (chapter.id)}
               {@const isCurrent = chapter.id === lastReadChapterId}
@@ -934,34 +1071,26 @@
               </button>
             {/each}
           {:else}
-            <div class="chapter-table-header">
-              <span>{$_("detail_table_chapter")}</span>
-              <span>{$_("detail_fields_source")}</span>
-              <span>{$_("detail_table_date")}</span>
-              <span>{$_("downloads_summary_status")}</span>
-            </div>
             {#each pageChapters as chapter (chapter.id)}
               {@const isCurrent = chapter.id === lastReadChapterId}
               {@const isBookmarked = bookmarkedChapterIds.has(chapter.id)}
               {@const isDownloaded = isChapterDownloaded(chapter)}
               {@const displayNumber = chapterNumberFor(chapter) ?? chapter.order ?? (novelReadingOrder.indexOf(chapter) + 1)}
               {@const secondaryTitle = chapterSecondaryLabel(chapter)}
+              {@const partial = isCurrent ? resumeFraction : null}
+              {@const rowProgress = chapter.unread ? (partial ?? 0) * 100 : 100}
               <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={!chapter.unread} class:is-current={isCurrent} onclick={() => openChapter(chapter.id, chapter.path, chapter.title)} onkeydown={(event) => event.key === "Enter" && openChapter(chapter.id, chapter.path, chapter.title)} oncontextmenu={(event) => openChapterMenu(event, chapter.id)}>
                 <div class="ch-left">
                   <span class="ch-number">{displayNumber}</span>
                   <span class="ch-title">
                     <span class="ch-name">{secondaryTitle || chapterPrimaryLabel(chapter)}</span>
-                    {#if chapter.unread}<span class="ch-unread-dot" title={$_("ui_markAsUnread")}></span>{/if}
+                    {#if chapter.unread && !peekNotInLibrary}<span class="ch-unread-dot" title={$_("ui_markAsUnread")}></span>{/if}
                     {#if isBookmarked}<span class="ch-bookmark" role="img" title={$_("bookDetail_filter_bookmarked")} aria-label={$_("bookDetail_filter_bookmarked")}><BookmarkSimple size={12} weight="fill" /></span>{/if}
                   </span>
-                  {#if isCurrent}
-                    <div class="ch-meta">
-                      <span class="ch-meta-item">{$_("bookDetail_filter_current")}</span>
-                    </div>
-                  {/if}
-                  <div class="chapter-progress" class:is-empty={chapter.unread}><div class="chapter-progress__fill" style={`width: ${chapter.unread ? 0 : 100}%`}></div></div>
+                  <div class="chapter-progress" class:is-empty={rowProgress <= 0}><div class="chapter-progress__fill" style={`width: ${rowProgress}%`}></div></div>
                 </div>
-                <span class="ch-provider">{sourceName ?? ""}</span>
+                {#if isCurrent}<span class="rp" style={`--row-progress: ${rowProgress}%`} aria-hidden="true"></span>{/if}
+                <span class="ch-provider" class:is-page={partial !== null}>{partial !== null ? $_("detail_row_percentIn", { percent: Math.round(partial * 100) }) : ""}</span>
                 <span class="ch-date">{formatDate(chapter.releaseTime)}</span>
                 <div class="ch-status" class:ch-status-downloaded-row={isDownloaded} class:ch-status-downloading-row={downloadingIds.has(chapter.id)} class:ch-status-read-row={!chapter.unread}>
                   <span class="ch-status-read">
@@ -1112,10 +1241,6 @@
     background: var(--component-detail-dl-unified-count-background);
     font-size: 9px;
     font-variant-numeric: tabular-nums;
-  }
-
-  .dl-unified-count-empty {
-    display: none;
   }
 
   .link-backdrop {
@@ -1298,15 +1423,3 @@
   :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { background: var(--ep-accent-deep); }
   :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: var(--ep-hover); }
 </style>
-
-{#if migrateOpen && activeDetail}
-  <NovelMigrateModal
-    active={activeDetail}
-    onClose={() => migrateOpen = false}
-    onMigrated={(next) => {
-      setActiveNovelDetail(next);
-      migrateOpen = false;
-      bumpContentSetupVersion();
-    }}
-  />
-{/if}

@@ -105,7 +105,7 @@ describe("first-run startup gate", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
     expect(JSON.parse(localStorage.getItem(FIRST_RUN_STORAGE_KEY) ?? "null")?.welcomePending).toBe(false);
     await fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Set up from scratch" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Start fresh" }));
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     const install = await screen.findByRole("button", { name: "Install Test extension" });
     await waitFor(() => expect(install.hasAttribute("disabled")).toBe(false));

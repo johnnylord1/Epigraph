@@ -318,7 +318,7 @@
   role="presentation"
   onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
 >
-  <div class="modal" style={`--ep-lit-hue: ${coverHue};`} role="dialog" aria-label={$_("home_sections_tracking")}>
+  <div class="modal ep-cover-lit" style={`--ep-lit-hue: ${coverHue};`} role="dialog" aria-label={$_("home_sections_tracking")}>
 
     <!-- ── Header ─────────────────────────────────────────────────────────── -->
     <div class="modal-header" hidden>

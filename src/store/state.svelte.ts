@@ -396,8 +396,11 @@ export interface ToastAction { label: string; run: () => void }
 
 /**
  * Toast rules. Every toast goes through `addToast` or the progress helpers next to it:
- * - A one-off message calls `addToast`. It closes itself after `duration` ms (3500 by default, 0 keeps
- *   it until closed); the same kind and title (and body) refreshes the open toast instead of stacking.
+ * - A one-off message calls `addToast`. The title bar shows it for a few seconds, then folds it into an icon
+ *   that later slips into Activity; `duration: 0` keeps that icon until the user handles it. The same kind and
+ *   title (and body) refreshes the open toast instead of stacking.
+ * - A toast whose action takes something back sets `undo`: its `duration` (6000 ms by default) is the window
+ *   in which the action and Ctrl/Cmd+Z still work.
  * - A long task calls `showProgressToast(id, ...)` on each report and `finishProgressToast(id, ...)` once
  *   at the end (`clearProgressToast` when it ends with nothing to say), always with the same stable id.
  *   While it runs the toast stays open and in place, shows a bar (a moving one without `percent`), and
@@ -417,6 +420,8 @@ export interface Toast {
   progress?: ToastProgress & { active: boolean };
   /** A running task's toast the user closed; it stays out of view until the task finishes. */
   hidden?:   boolean;
+  /** The action takes the change back; the notice counts its window down and Ctrl/Cmd+Z runs it. */
+  undo?:     boolean;
   updatedAt?: number;
 }
 
@@ -632,6 +637,8 @@ export interface Settings {
   nsfwFilteredTags:      string[];
   nsfwAllowedSourceIds:  string[];
   nsfwBlockedSourceIds:  string[];
+  /** Genres picked in Browse while the library is empty; they stand in for a taste profile (taste tokens). */
+  browseSeedGenres:      string[];
   /** Per-tab sort/filter state — keyed by libraryFilter value (e.g. "library", "downloaded", "42"). */
   libraryTabSort:   Record<string, { mode: LibrarySortMode; dir: LibrarySortDir }>;
   libraryTabStatus: Record<string, LibraryStatusFilter>;
@@ -824,6 +831,7 @@ export const DEFAULT_SETTINGS: Settings = {
   nsfwFilteredTags:      [],
   nsfwAllowedSourceIds:  [],
   nsfwBlockedSourceIds:  [],
+  browseSeedGenres:      [],
   libraryTabSort:         {},
   libraryTabStatus:       {},
   libraryViewMode:        "grid",
@@ -1852,6 +1860,8 @@ class Store {
   activeNovelDetail: ActiveNovelDetailState | null = $state(null);
   activeNovelReader: ActiveNovelReaderState | null = $state(null);
   previewManga:      Manga | null     = $state(null);
+  /** The work page opens its Link as same series picker once for this work (the Browse quick preview asks for it). */
+  seriesLinkPickerFor: number | null  = $state(null);
   activeSource:      Source | null    = $state(null);
   pageUrls:          string[]         = $state([]);
   pageNumber:        number           = $state(1);
@@ -2779,11 +2789,12 @@ class Store {
     this.emitNavigationChange();
   }
 
-  openMangaDetail(next: Manga) {
+  openMangaDetail(next: Manga, options?: { linkPicker?: boolean }) {
     this.preparePrimaryNavigation("library");
     this.navPage = "library";
     this.settingsOpen = false;
     this.librarySection = "comics";
+    this.seriesLinkPickerFor = options?.linkPicker ? next.id : null;
     this.activeManga = next;
     this.emitNavigationChange();
   }
@@ -3360,7 +3371,7 @@ export function closeSearchPalette()                                      { stor
 export function clearSearchPaletteQuery()                                 { store.clearSearchPaletteQuery(); }
 export function setSearchQuery(next: string)                              { store.setSearchQuery(next); }
 export function setActiveManga(next: Manga | null)                       { store.setActiveManga(next); }
-export function openMangaDetail(next: Manga)                             { store.openMangaDetail(next); }
+export function openMangaDetail(next: Manga, options?: { linkPicker?: boolean }) { store.openMangaDetail(next, options); }
 export function setActiveBookId(next: string | null)                     { store.setActiveBookId(next); }
 export function openBookReader(bookId: string)                           { store.openBookReader(bookId); }
 export function closeBookReader()                                        { store.closeBookReader(); }

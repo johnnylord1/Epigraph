@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
-  import { Bell, CaretLeft, CaretRight, DeviceMobile, SidebarSimple, Sparkle } from "phosphor-svelte";
+  import { Bell, CaretLeft, CaretRight, DeviceMobile, SidebarSimple } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
-  import { invoke } from "../../lib/bridge";
+  import { applyServiceIconFallback } from "../../lib/assets/serviceIconResolver";
   import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
   import { groupReadingSessions } from "../../lib/history/sessions";
   import {
@@ -27,6 +27,8 @@
     rail?: boolean;
     fullScreen?: boolean;
     breadcrumb?: string;
+    /** A page opened from another place's flow: "Migrate 24 works > [mark] Comick". Wins over breadcrumb. */
+    crumbTrail?: { parent: string; current: string; iconSrc?: string | null } | null;
     canGoBack?: boolean;
     canGoForward?: boolean;
     onToggleRail?: () => void;
@@ -42,6 +44,7 @@
     rail = false,
     fullScreen = false,
     breadcrumb = "",
+    crumbTrail = null,
     canGoBack = false,
     canGoForward = false,
     onToggleRail,
@@ -69,6 +72,8 @@
   ].join(",");
 
   let bellButton = $state<HTMLButtonElement>();
+  // where notices land once they fold, left of sync
+  let noticeDock = $state<HTMLElement>();
   let headerEl = $state<HTMLElement>();
   let lastActivitySeenAt = $state(0);
   let bellWiggling = $state(false);
@@ -118,10 +123,6 @@
       subtitle: $_("shell_syncSynced"),
     };
   });
-
-  const appUpdateReady = $derived(
-    store.toasts.some((toast) => toast.id === "app-update-install" && toast.kind === "success"),
-  );
 
   const historyEntries = $derived(store.history ?? []);
   const updateNotifications = $derived((store.libraryUpdateNotifications ?? []).filter((e) => store.matchesRuntimeProfile(e)));
@@ -250,10 +251,6 @@
     openSyncSettings();
   }
 
-  function restartToUpdate() {
-    void invoke("restart_app").catch(() => {});
-  }
-
   function handleMouseDown(event: MouseEvent) {
     handleWindowDragMouseDown(event, interactiveSelector);
   }
@@ -331,24 +328,38 @@
         <CaretRight size={16} weight="regular" aria-hidden="true" />
       </button>
     {/if}
-    {#if fullScreen && breadcrumb}
+    {#if fullScreen && crumbTrail}
+      <span class="ep-tb__crumb ep-tb__crumb--trail">
+        <span class="ep-trunc">{crumbTrail.parent}</span>
+        <CaretRight size={12} weight="regular" aria-hidden="true" />
+        <span class="ep-tb__crumb-current">
+          {#if crumbTrail.iconSrc}
+            <img
+              class="ep-tb__crumb-mark"
+              src={crumbTrail.iconSrc}
+              alt=""
+              draggable="false"
+              onerror={(event) => applyServiceIconFallback(event, "source")}
+            />
+          {:else if crumbTrail.current}
+            <span class="ep-tb__crumb-mark ep-tb__crumb-mark--glyph" aria-hidden="true">{crumbTrail.current.slice(0, 1)}</span>
+          {/if}
+          <span class="ep-trunc">{crumbTrail.current}</span>
+        </span>
+      </span>
+    {:else if fullScreen && breadcrumb}
       <span class="ep-tb__crumb ep-trunc">{breadcrumb}</span>
     {/if}
   </div>
 
   {#if themePreview}
     {@render themePreview()}
-  {:else}
-    <TitleBarNotice />
+  {:else if noticeDock}
+    <TitleBarNotice dock={noticeDock} bell={bellButton} left=".ep-tb__brand, .ep-tb__nav" />
   {/if}
 
   <div class="ep-tb__right" data-no-window-drag>
-    {#if appUpdateReady}
-      <button type="button" class="ep-tb__upd" onclick={restartToUpdate}>
-        <Sparkle size={14} weight="regular" aria-hidden="true" />
-        <span>{$_("shell_restartToUpdate")}</span>
-      </button>
-    {/if}
+    <span class="ep-tb__dock" bind:this={noticeDock} data-no-window-drag></span>
 
     {#if !fullScreen}
       <button
@@ -399,6 +410,7 @@
         <span
           class="ep-tb__pip"
           class:ep-tb__pip--danger={hasIssuePip}
+          data-pip
           aria-hidden="true"
         ></span>
       {/if}
@@ -424,13 +436,14 @@
     user-select: none;
   }
 
+  /* shell.css .brand: the drop centers on the sidebar icons (x 35), the name starts on their labels (x 58). */
   .ep-tb__brand {
     width: var(--ep-side-w);
     height: var(--ep-tb-h);
-    padding-left: 27px;
+    padding-left: 28px;
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 16px;
     flex: none;
     color: var(--ep-ink-1);
     text-align: left;
@@ -479,23 +492,43 @@
     max-width: 220px;
   }
 
-  .ep-tb__upd {
-    display: inline-flex;
+  .ep-tb__crumb--trail {
+    display: flex;
     align-items: center;
-    gap: 6px;
-    height: var(--ep-ib-size, 30px);
-    padding: 0 10px;
-    margin-right: 4px;
-    border-radius: var(--ep-radius-md);
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--ep-accent);
-    white-space: nowrap;
-    transition: background-color 140ms var(--ep-ease-out);
+    gap: 8px;
+    min-width: 0;
+    max-width: 420px;
   }
 
-  .ep-tb__upd:hover {
-    background: var(--ep-hover);
+  .ep-tb__crumb--trail > :global(svg) {
+    flex: none;
+    color: var(--ep-ink-3);
+  }
+
+  .ep-tb__crumb-current {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--ep-ink-1);
+  }
+
+  .ep-tb__crumb-mark {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    object-fit: cover;
+  }
+
+  .ep-tb__crumb-mark--glyph {
+    display: inline-grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--ep-ink-1);
+    background: var(--ep-pressed);
   }
 
   .ep-tb__sync-hl {
@@ -539,6 +572,20 @@
     display: flex;
     align-items: center;
     gap: 4px;
+  }
+
+  /* folded notices: one circle per kind, the newest nearest sync */
+  .ep-tb__dock {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-right: 2px;
+  }
+
+  /* An empty dock stays laid out with no width (its edge is where the open notice must stop) and gives back
+     the row's gap, so the icons beside it do not move. */
+  .ep-tb__dock:empty {
+    margin-right: -4px;
   }
 
   .ep-tb__sync {

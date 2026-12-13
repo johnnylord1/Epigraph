@@ -108,7 +108,7 @@ test("keeps setup choices inside the mockup surface instead of nesting productio
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
 
   expect(container.querySelector(".first-run-choice-list")).not.toBeNull();
-  expect(screen.getByRole("button", { name: /Restore backups/i })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Restore a backup/i })).toBeTruthy();
   expect(container.querySelector(".settings-page, .browse-topbar, .sources-page, .rail")).toBeNull();
 });
 
@@ -270,7 +270,7 @@ test("backup review keeps the mockup's open summary instead of a segmented panel
     restore: async () => {},
   });
   const { container } = render(FirstRunBackupStep, { props: { workflow, picker: async () => [new File(["layout fixture"], "novels.epigraphbk")] } });
-  await fireEvent.click(screen.getByRole("button", { name: "Select" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
   await screen.findByText("novels.epigraphbk");
   await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
   expect(screen.getByText("9", { exact: true })).toBeTruthy();
@@ -281,14 +281,11 @@ test("backup review keeps the mockup's open summary instead of a segmented panel
 
 test("uses the quiet titlebar and a borderless file selection area", () => {
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "backup", path: "backup" } } });
-  const probe = document.createElement("span");
-  probe.style.backgroundColor = "color-mix(in srgb, var(--ep-ink-1) 4%, transparent)";
-  container.appendChild(probe);
   const titlebar = container.querySelector(".first-run-titlebar")!;
-  const upload = container.querySelector(".upload-zone")!;
+  const files = container.querySelector(".backup-files")!;
   expect(getComputedStyle(titlebar).backgroundColor).toBe("rgba(0, 0, 0, 0)");
-  expect(getComputedStyle(upload).backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
-  expect(getComputedStyle(upload).borderTopWidth).toBe("0px");
+  expect(getComputedStyle(files).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(getComputedStyle(files).borderTopWidth).toBe("0px");
 });
 
 test("preserves readable step labels for assistive technology in a narrow window", async () => {

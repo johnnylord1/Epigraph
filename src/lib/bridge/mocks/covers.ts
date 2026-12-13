@@ -8,36 +8,6 @@ function hashId(id: string | number): number {
   return hash >>> 0;
 }
 
-function escapeXml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-}
-
-function wrapTitle(title: string, maxChars = 14, maxLines = 3): string[] {
-  const words = title.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    if (!current) {
-      current = word.slice(0, maxChars);
-    } else if (current.length + 1 + word.length <= maxChars) {
-      current += ` ${word}`;
-    } else {
-      lines.push(current);
-      current = word.slice(0, maxChars);
-      if (lines.length === maxLines - 1) break;
-    }
-  }
-  if (current && lines.length < maxLines) {
-    lines.push(current);
-  }
-  return lines;
-}
-
 interface CoverPalette {
   top: string;
   mid: string;
@@ -140,17 +110,9 @@ export function generateMockCoverDataUri(
   const width = 240;
   const height = kind === "book" ? 340 : 360;
 
-  const lines = wrapTitle(title);
-  const baseTextY = height - 26 - (lines.length - 1) * 24;
-  const textEls = lines
-    .map(
-      (line, idx) =>
-        `<text x="20" y="${baseTextY + idx * 24}" fill="${palette.ink}" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-weight="600" letter-spacing="-0.2" opacity="0.97">${escapeXml(line)}</text>`,
-    )
-    .join("");
-
+  // Art only, like the mockups' covers: the card prints the title under the cover, so the
+  // placeholder must not print it again.
   const artwork = buildArtwork(hash >>> 4, width, height, palette, hash);
-  const issueTag = kind === "book" ? "BOOK" : kind === "novel" ? "NOVEL" : `VOL. ${1 + (hash % 18)}`;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <defs>
@@ -173,8 +135,6 @@ export function generateMockCoverDataUri(
     <rect width="${width}" height="${height}" fill="url(#bg)"/>
     ${artwork}
     <rect y="${Math.round(height * 0.54)}" width="${width}" height="${Math.round(height * 0.46)}" fill="url(#scrim)"/>
-    <text x="20" y="34" fill="${palette.ink}" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.6" opacity="0.7">${issueTag}</text>
-    ${textEls}
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

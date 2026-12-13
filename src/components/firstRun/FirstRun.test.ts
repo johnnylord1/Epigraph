@@ -174,7 +174,7 @@ describe("FirstRun", () => {
     store.runtimeResolvedLocalProfileId = "another-profile";
     store.runtimeServerUrl = "http://localhost:6789";
     await fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Restore backups" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Restore a backup" }));
     await fireEvent.click(screen.getByRole("button", { name: "Choose backups" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Review import" })).toBeTruthy());
     // The existing operation must retain its frozen target/replay protection.
@@ -186,7 +186,7 @@ describe("FirstRun", () => {
     expect(createProductionFirstRunBackupWorkflow).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(createProductionFirstRunBackupWorkflow).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Restore backups" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Restore a backup" }));
     await fireEvent.click(screen.getByRole("button", { name: "Choose backups" }));
     await waitFor(() => expect(createProductionFirstRunBackupWorkflow).toHaveBeenCalledTimes(1));
   });
@@ -245,7 +245,7 @@ describe("FirstRun", () => {
     expect(container.querySelector(".entry-choice-subtitle")?.textContent).toContain("another Epigraph");
     expect(screen.getByRole("button", { name: "Pair a device" })).toBeTruthy();
 
-    const backupChoice = screen.getByRole("button", { name: "Restore backups" });
+    const backupChoice = screen.getByRole("button", { name: "Restore a backup" });
     await fireEvent.click(backupChoice);
     expect(backupChoice.classList.contains("is-center")).toBe(true);
     expect(screen.getByRole("button", { name: "Choose backups" })).toBeTruthy();
@@ -276,7 +276,7 @@ describe("FirstRun", () => {
   it("routes each entry choice into the real setup task", async () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Set up from scratch" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Start fresh" }));
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByRole("heading", { name: "Add repositories and extensions" })).toBeTruthy();
   });
@@ -394,14 +394,14 @@ describe("FirstRun", () => {
     expect(store.librarySection).toBe("books");
   });
 
-  it("opens phone pairing directly and proceeds to completion after the connection callback", async () => {
+  it("opens phone pairing directly and continues to Trackers after the connection callback", async () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sync", path: "sync" } } });
     const connect = await screen.findByRole("button", { name: "Connect test device" });
     expect(screen.getByTestId("first-run-surface").getAttribute("data-profile-id")).toBe("main");
     expect(screen.getByRole("button", { name: "Devices on your network" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Set up later" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Do this later" })).toBeTruthy();
     await fireEvent.click(connect);
-    expect(await screen.findByRole("heading", { name: "Everything is ready" }, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Connect your trackers" }, { timeout: 3000 })).toBeTruthy();
   });
 
   it("keeps the selected backup while repositories are configured", async () => {
@@ -433,7 +433,7 @@ describe("FirstRun", () => {
     const restore = await screen.findByRole("button", { name: "Restore all" }, { timeout: 5000 });
     await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false), { timeout: 5000 });
     await fireEvent.click(restore);
-    expect(await screen.findByRole("heading", { name: "Everything is ready" }, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Connect your trackers" }, { timeout: 5000 })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Add repositories and extensions" })).toBeNull();
     expect(JSON.parse(localStorage.getItem("epigraph-first-run") ?? "null")).toMatchObject({ backupNeedsSources: false });
   }, 15_000);
@@ -460,7 +460,7 @@ describe("FirstRun", () => {
     }));
     render(FirstRun);
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByRole("heading", { name: "Everything is ready" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Connect your trackers" })).toBeTruthy();
   });
 
   it("lets discovery finish empty and counts a novel saved before Library has ever mounted", async () => {
@@ -519,26 +519,41 @@ describe("FirstRun", () => {
     expect(await screen.findByRole("heading", { name: "Add a few to start" })).toBeTruthy();
   });
 
-  it("goes from the sync deferral directly to Ready", async () => {
+  it("sends a deferred sync to the fresh setup, like the original app", async () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sync", path: "sync" } } });
     await fireEvent.click(screen.getByRole("button", { name: translate("firstRun.sync.doLater") }));
-    expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Add repositories and extensions" })).toBeTruthy();
+    expect(screen.getByText("Set up").closest("li")?.getAttribute("aria-current")).toBe("step");
+    expect(screen.getByText("Library")).toBeTruthy();
   });
 
-  it("opens phone pairing first and continues directly to Ready on success", async () => {
+  it("continues a paired sync to Trackers", async () => {
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sync", path: "sync" } } });
     await fireEvent.click(await screen.findByRole("button", { name: "Connect test device" }));
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Connect your trackers" })).toBeTruthy();
   });
 
-  it("keeps the add-titles step on the fresh path when the library already has books", async () => {
+  it("skips Add titles whenever the library already has books", async () => {
     store.books = [{ id: "existing-book" } as (typeof store.books)[number]];
     render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "fresh" } } });
     const proceed = await screen.findByRole("button", { name: "Continue without a tracker" });
     await waitFor(() => expect(proceed.hasAttribute("disabled")).toBe(false));
     await fireEvent.click(proceed);
-    expect(await screen.findByRole("heading", { name: "Add a few to start" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Everything is ready" })).toBeTruthy();
+  });
+
+  it("hides the steps each path skips from the stepper", () => {
+    const labels = () => [...document.querySelectorAll(".first-run-progress-label")].map((item) => item.textContent?.trim());
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
+    expect(labels()).toEqual(["Appearance", "Your data", "Set up", "Trackers", "Library"]);
+    cleanup();
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "sync", path: "sync" } } });
+    expect(labels()).toEqual(["Appearance", "Your data", "Sync", "Trackers"]);
+    cleanup();
+    render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "backup", path: "backup" } } });
+    expect(labels()).toEqual(["Appearance", "Your data", "Restore", "Trackers"]);
+    const restoreItem = [...document.querySelectorAll(".first-run-progress li")].find((item) => item.textContent?.includes("Restore"));
+    expect(restoreItem?.getAttribute("aria-current")).toBe("step");
   });
 });

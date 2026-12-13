@@ -21,7 +21,9 @@ describe("taste tags across languages", () => {
   it("names tags in the app language", () => {
     expect(tasteTagLabel("action", "pt-BR")).toBe("Ação");
     expect(tasteTagLabel("sci fi", "ja")).toBe("SF");
-    expect(tasteTagLabel("sci fi", "en")).toBe("Sci Fi");
+    expect(tasteTagLabel("sci fi", "en")).toBe("Sci-fi");
+    expect(tasteTagLabel("slice of life", "en-US")).toBe("Slice of life");
+    expect(tasteTagLabel("isekai", "ja")).toBe("異世界");
     expect(tasteTagLabel("shounen", "pt-BR")).toBe("Shounen");
   });
 

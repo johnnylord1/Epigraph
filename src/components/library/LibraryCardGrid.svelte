@@ -49,7 +49,7 @@
   );
 </script>
 
-<div class="grid" class:grid-auto={viewMode === "grid" && store.settings.libraryPreferredGridColumns === "auto"} class:grid-compact={viewMode === "compact_grid"} class:grid-list={viewMode === "list"} style={gridStyle}>
+<div class="grid" class:grid-auto={viewMode === "grid" && store.settings.libraryPreferredGridColumns === "auto"} class:grid-compact={viewMode === "compact_grid"} class:grid-compact-auto={viewMode === "compact_grid" && store.settings.libraryPreferredGridColumns === "auto"} class:grid-list={viewMode === "list"} style={gridStyle}>
   {#each items as vm (vm.id)}
     <LibraryCard
       {vm}
@@ -82,12 +82,15 @@
   }
 
   .grid-compact {
-    gap: var(--library-grid-compact-row-gap, 32px) var(--library-grid-compact-column-gap, 18px);
+    gap: var(--library-grid-compact-row-gap, 18px) var(--library-grid-compact-column-gap, 14px);
   }
 
   .grid-auto {
-    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-    gap: 24px 18px;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+
+  .grid-compact-auto {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   }
 
   .grid-list {

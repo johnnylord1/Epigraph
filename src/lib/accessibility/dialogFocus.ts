@@ -12,6 +12,8 @@ interface DialogFocusBoundaryOptions {
   dialog: HTMLElement;
   isolationRoot: HTMLElement;
   initialFocus?: HTMLElement | null;
+  /** The dialog itself takes the first focus, so no control looks active and Enter reaches the dialog's own keys. */
+  focusDialog?: boolean;
 }
 
 function isFocusable(element: HTMLElement): boolean {
@@ -30,6 +32,7 @@ export function createDialogFocusBoundary({
   dialog,
   isolationRoot,
   initialFocus = null,
+  focusDialog = false,
 }: DialogFocusBoundaryOptions): () => void {
   const ownerDocument = dialog.ownerDocument;
   const ownerWindow = ownerDocument.defaultView ?? window;
@@ -51,9 +54,11 @@ export function createDialogFocusBoundary({
   }
 
   const initialFocusTimer = ownerWindow.setTimeout(() => {
-    const target = initialFocus && isFocusable(initialFocus)
-      ? initialFocus
-      : focusableElements(dialog)[0] ?? dialog;
+    const target = focusDialog
+      ? dialog
+      : initialFocus && isFocusable(initialFocus)
+        ? initialFocus
+        : focusableElements(dialog)[0] ?? dialog;
     target.focus({ preventScroll: true });
   });
 

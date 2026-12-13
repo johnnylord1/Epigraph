@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { subpageBack } from "../../lib/shell/subpageBack.svelte";
+  import { PANE_WIDE_MIN, shellPane } from "../../lib/shell/shellPane.svelte";
   import { _ } from "../../lib/i18n/runtime";
   import {
     closeActivityPanel,
@@ -24,6 +25,8 @@
   import Sidebar from "./Sidebar.svelte";
   import ShellTitleBar from "./ShellTitleBar.svelte";
   import SyncDetailsModal from "../settings/SyncDetailsModal.svelte";
+  import MigrationDialogLayer from "../pages/MigrationDialogLayer.svelte";
+  import { endMigrationPeek, migrationLayer } from "../pages/migrationLayer.svelte";
   import SkyField from "../ui/SkyField.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import { isEditableKeyboardTarget } from "../../lib/keybinds";
@@ -288,6 +291,11 @@
   const canGoBack = $derived(Boolean(themeEditor) || hasDetailLayer || Boolean(subpageBack.handler) || navHistoryIndex > 0);
   const canGoForward = $derived(!themeEditor && !hasDetailLayer && navHistoryIndex < navHistory.length - 1);
   const settingsFullscreen = $derived(navPage === "settings" && !hasDetailLayer);
+  // The docked side pane belongs to the front page; detail layers, full-screen Settings and readers cover it.
+  const paneHosted = $derived(
+    !!shellPane.content && shellPane.owner === navPage && !hasDetailLayer && !settingsFullscreen && !readerActive,
+  );
+  const paneOpen = $derived(paneHosted && shellPane.open);
   const detailBreadcrumb = $derived.by(() => {
     if (!hasDetailLayer) return "";
     if (navPage === "home") return $_("shell.navigation.home");
@@ -295,6 +303,21 @@
     if (navPage === "search") return $_("shell.navigation.browse");
     if (navPage === "downloads") return $_("shell.navigation.downloads");
     return "";
+  });
+  // A work opened from a migration dialog names the migration and the extension it was found on.
+  const detailCrumbTrail = $derived.by(() => {
+    const peek = migrationLayer.peek;
+    if (!peek || !hasDetailLayer || !peek.trail.migration) return null;
+    return { parent: peek.trail.migration, current: peek.trail.source, iconSrc: peek.trail.sourceIconSrc ?? null };
+  });
+
+  // Something other than Back closed the work's page (a link elsewhere, a reader that ended on
+  // nothing): the dialog comes back over whatever is showing now.
+  $effect(() => {
+    if (!migrationLayer.peek) return;
+    const showingWork = Boolean(store.activeManga || store.activeNovelDetail || store.activeBookId);
+    const reading = readerActive;
+    if (!showingWork && !reading) untrack(() => endMigrationPeek({ restore: false }));
   });
 
   function handleNavBack() {
@@ -304,6 +327,10 @@
     }
     if (!hasDetailLayer && subpageBack.handler) {
       subpageBack.handler();
+      return;
+    }
+    if (hasDetailLayer && migrationLayer.peek) {
+      endMigrationPeek();
       return;
     }
     if (hasDetailLayer) {
@@ -609,6 +636,7 @@
   onMount(() => {
     const onResize = () => {
       viewportNarrow = window.innerWidth < 1180;
+      shellPane.wide = window.innerWidth >= PANE_WIDE_MIN;
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (readerActive || isEditableKeyboardTarget(event.target)) return;
@@ -740,6 +768,8 @@
   class="root epigraph-app-shell ep-shell"
   class:is-rail={sidebarRail}
   class:is-full={hasDetailLayer || settingsFullscreen}
+  class:has-pane={paneOpen}
+  class:pane-glide={shellPane.gliding}
   use:arriveAfterFirstRun
 >
   {#if !hasDetailLayer}
@@ -749,6 +779,7 @@
     rail={sidebarRail}
     fullScreen={hasDetailLayer}
     breadcrumb={detailBreadcrumb}
+    crumbTrail={detailCrumbTrail}
     {canGoBack}
     {canGoForward}
     {syncDetailsOpen}
@@ -864,6 +895,12 @@
     {@render detailSurface()}
   </div>
 
+  {#if paneHosted && shellPane.content}
+    <aside class="shell-pane" class:is-open={paneOpen} aria-label={shellPane.label} inert={!paneOpen}>
+      <div class="shell-pane__in">{@render shellPane.content()}</div>
+    </aside>
+  {/if}
+
   {#if activityPanelMounted}
     {#if ActivityPopoverComponent}
       {@const ActivityPopoverView = ActivityPopoverComponent}
@@ -901,6 +938,8 @@
       onPairAgain={openSyncPairingFromDetails}
     />
   {/if}
+
+  <MigrationDialogLayer />
 </div>
 {/if}
 
@@ -914,14 +953,28 @@
     position: relative;
     height: 100%;
     display: grid;
-    grid-template-columns: var(--ep-side-w) minmax(0, 1fr);
+    --shell-pane-w: 256px;
+    /* Hiding or showing the pane: the column and the canvas edge glide, the pane's content fades. */
+    --shell-pane-glide-columns: grid-template-columns 0.28s var(--ep-ease-out);
+    --shell-pane-glide-edge: margin-right 0.28s var(--ep-ease-out);
+    --shell-pane-glide-hide: visibility 0s 0.28s;
+    --shell-pane-glide-fade: opacity 0.16s;
+    grid-template-columns: var(--ep-side-w) minmax(0, 1fr) 0px;
     grid-template-rows: var(--ep-tb-h) minmax(0, 1fr);
     background: var(--ep-bg-base);
     overflow: hidden;
   }
 
   .root.is-rail {
-    grid-template-columns: var(--ep-rail-w) minmax(0, 1fr);
+    grid-template-columns: var(--ep-rail-w) minmax(0, 1fr) 0px;
+  }
+
+  .root.has-pane {
+    grid-template-columns: var(--ep-side-w) minmax(0, 1fr) var(--shell-pane-w);
+  }
+
+  .root.is-rail.has-pane {
+    grid-template-columns: var(--ep-rail-w) minmax(0, 1fr) var(--shell-pane-w);
   }
 
   .root.is-full {
@@ -945,6 +998,60 @@
     box-shadow: var(--ep-canvas-rim);
     overscroll-behavior: contain;
     z-index: var(--ep-z-canvas);
+  }
+
+  .root.has-pane .main {
+    margin-right: 0;
+  }
+
+  /* Hiding or showing the pane glides the column and the canvas edge; every other column change stays instant. */
+  .root.pane-glide {
+    transition: var(--shell-pane-glide-columns);
+  }
+
+  .root.pane-glide .main {
+    transition: var(--shell-pane-glide-edge);
+  }
+
+  /* The pane sits on the window, outside the canvas. Its content keeps its width while the column opens, so it is
+     uncovered from the canvas edge rather than reflowed. */
+  .shell-pane {
+    grid-column: 3;
+    grid-row: 2;
+    position: relative;
+    display: flex;
+    justify-content: flex-end;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+
+  .shell-pane.is-open {
+    visibility: visible;
+  }
+
+  .pane-glide .shell-pane:not(.is-open) {
+    transition: var(--shell-pane-glide-hide);
+  }
+
+  .shell-pane__in {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    width: var(--shell-pane-w);
+    padding: 37px 20px 16px 18px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    opacity: 0;
+  }
+
+  .shell-pane.is-open .shell-pane__in {
+    opacity: 1;
+  }
+
+  .pane-glide .shell-pane__in {
+    transition: var(--shell-pane-glide-fade);
   }
 
   .root.is-full .main.main--settings {

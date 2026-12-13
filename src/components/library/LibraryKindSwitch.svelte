@@ -36,9 +36,9 @@
     color: var(--ep-ink-3);
     background: transparent;
     font-family: var(--ep-font-ui);
-    font-size: 15px;
+    font-size: 17px;
     font-weight: 600;
-    line-height: 20px;
+    line-height: 22px;
     letter-spacing: -0.015em;
     white-space: nowrap;
     transition: color 120ms var(--ep-ease-out);
@@ -57,9 +57,9 @@
 
   .kind-count {
     color: var(--ep-ink-3);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
-    line-height: 15px;
+    line-height: 16px;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
   }

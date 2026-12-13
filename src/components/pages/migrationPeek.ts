@@ -1,9 +1,18 @@
 import type { Manga } from "../../lib/types";
 import type { NovelDetailRecord } from "../../lib/novels/domain";
 
+/** What the work page's crumb says while the dialog waits behind it: "Migrate 24 works > Comick". */
+export interface MigrationPeekTrail {
+  /** The migration, named as its dialog is: "Migrate 24 works", "Migrate The Lantern Keeper". */
+  migration: string;
+  /** The extension the work was found on. */
+  source: string;
+  sourceIconSrc?: string | null;
+}
+
 export type MigrationPeekTarget =
-  | { kind: "manga"; manga: Manga }
-  | { kind: "novel"; novel: NovelDetailRecord };
+  | { kind: "manga"; manga: Manga; trail?: MigrationPeekTrail }
+  | { kind: "novel"; novel: NovelDetailRecord; trail?: MigrationPeekTrail };
 
 /** The host keeps the migration modal mounted and calls returnToMigration when its preview closes. */
 export type MigrationPeekHandler = (

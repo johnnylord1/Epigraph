@@ -34,7 +34,7 @@
     <div class="ep-rib__foot">
       <button type="button" class="ep-rib__go" onclick={onAction}>
         <span>{actionLabel}</span>
-        <ArrowRight size={15} weight="regular" aria-hidden="true" />
+        <ArrowRight size={17} weight="regular" aria-hidden="true" />
       </button>
       {@render afterAction()}
     </div>
@@ -64,11 +64,12 @@
     opacity: 0.75;
   }
 
+  /* Sizes are the mockups' shared `.rib` (docs/mockups/redesign/src/shell.css). */
   .ep-rib__eyebrow {
     font-family: var(--ep-font-ui);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
-    line-height: 15px;
+    line-height: 16px;
     color: var(--ep-ink-3);
   }
 
@@ -84,11 +85,11 @@
   }
 
   .ep-rib__at {
-    margin-top: 5px;
+    margin-top: 8px;
     font-family: var(--ep-font-ui);
     font-weight: 600;
-    font-size: var(--ep-rib-detail-size, 14.5px);
-    line-height: 1.3;
+    font-size: var(--ep-rib-detail-size, 17px);
+    line-height: 22px;
     color: var(--ep-ink-1);
     white-space: nowrap;
     overflow: hidden;
@@ -98,8 +99,8 @@
   .ep-rib__foot {
     display: flex;
     align-items: center;
-    gap: 20px;
-    margin-top: var(--ep-rib-go-gap, 10px);
+    gap: var(--ep-rib-foot-gap, 22px);
+    margin-top: var(--ep-rib-go-gap, 12px);
   }
 
   .ep-rib__foot .ep-rib__go {
@@ -110,18 +111,22 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    margin-top: var(--ep-rib-go-gap, 10px);
-    padding: 0 0 7px;
+    gap: 9px;
+    margin-top: var(--ep-rib-go-gap, 14px);
+    padding: 0 0 9px;
     white-space: nowrap;
     font-family: var(--ep-font-display);
     font-weight: 500;
-    font-size: var(--ep-rib-go-size, 16.5px);
-    line-height: 21px;
+    font-size: var(--ep-rib-go-size, 19.5px);
+    line-height: 24px;
     letter-spacing: -0.005em;
     color: var(--ep-accent);
     background: transparent;
     transition: color 140ms var(--ep-ease-out);
+  }
+
+  .ep-rib__at + .ep-rib__go {
+    margin-top: var(--ep-rib-go-gap, 12px);
   }
 
   .ep-rib__go:hover {

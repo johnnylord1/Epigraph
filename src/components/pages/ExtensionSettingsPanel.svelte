@@ -37,6 +37,7 @@
     novelSettingValues = {},
     selectedPreferenceSourceId = "",
     dismissible = true,
+    suspended = false,
     onClose,
     onCheckCompatibility,
     onInstall,
@@ -61,6 +62,8 @@
     selectedPreferenceSourceId?: string;
     /** False while another dialog (mass migration) sits on top and owns Escape. */
     dismissible?: boolean;
+    /** True while a work opened from the mass migration dialog shows in the page's place. */
+    suspended?: boolean;
     onClose: () => void;
     onCheckCompatibility?: (extension: ManagedExtension) => void;
     onInstall: (extension: ManagedExtension) => void;
@@ -108,15 +111,17 @@
     panel?.focus({ preventScroll: true });
   });
 
+  // Everything around the panel is inert while it is open, except while it steps aside for a
+  // work opened from the mass migration dialog: that page and its Back have to work.
+  const inerted: HTMLElement[] = [];
+
   onMount(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const inerted: HTMLElement[] = [];
     let branch: HTMLElement = panel!;
     while (branch.parentElement) {
       const parent = branch.parentElement;
       for (const sibling of Array.from(parent.children)) {
         if (sibling === branch || !(sibling instanceof HTMLElement) || sibling.inert) continue;
-        sibling.inert = true;
         inerted.push(sibling);
       }
       branch = parent;
@@ -126,6 +131,11 @@
       for (const sibling of inerted) sibling.inert = false;
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
+  });
+
+  $effect(() => {
+    const inert = !suspended;
+    for (const sibling of inerted) sibling.inert = inert;
   });
 
   function onWindowKeydown(event: KeyboardEvent) {
@@ -198,7 +208,8 @@
     return Array.isArray(current) && current.includes(value);
   }
 
-  const canMassMigrate = $derived(extension.kind === "manga" && extension.isInstalled);
+  // A novel source moves its novels as a comics source moves its works.
+  const canMassMigrate = $derived(extension.isInstalled && (extension.kind === "manga" || (extension.kind === "novels" && Boolean(extension.novelPluginId))));
   const selectedPreferenceGroup = $derived(
     preferenceGroups.find((group) => group.source.id === selectedPreferenceSourceId)
       ?? preferenceGroups[0]
@@ -245,7 +256,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="settingsLayer">
+<div class="settingsLayer" class:is-suspended={suspended} aria-hidden={suspended} inert={suspended}>
 <div class="settingsBackdrop" onclick={onClose} aria-hidden="true"></div>
 
 <div
@@ -672,6 +683,8 @@
     place-items: center;
     padding: 64px 32px 28px;
   }
+
+  .settingsLayer.is-suspended { display: none; }
 
   .settingsBackdrop {
     position: absolute;

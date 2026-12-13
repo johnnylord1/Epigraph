@@ -13,7 +13,10 @@
 <script lang="ts">
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { tick, type Snippet } from "svelte";
-  import { CaretLeft, CaretRight, BookmarkSimple, ChatCircle, DotsThree, DownloadSimple, Globe, List, MagnifyingGlass, PictureInPicture, Play, SlidersHorizontal, SpeakerHigh } from "phosphor-svelte";
+  import {
+    AppWindow, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, List,
+    MagnifyingGlass, Play, SlidersHorizontal, SpeakerHigh,
+  } from "phosphor-svelte";
   import { store, updateSettings } from "../../store/state.svelte";
   import { READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
   import { readerChromeSettings, READER_CHROME_LABELS, type ReaderChromeAction } from "../../lib/reader/readerChrome";
@@ -21,7 +24,7 @@
     clampCommentsSize, commentsBadge, readCommentsPosition, readCommentsSize, readerCommentsStorage, saveCommentsPosition,
     saveCommentsSize, type CommentsPosition, type ReaderCommentsTarget,
   } from "../../lib/reader/comments";
-  import { chapterCommentsCount } from "../../lib/reader/commentsCount";
+  import { chapterCommentsCount, chapterPageUrl } from "../../lib/reader/commentsCount";
   import type { ReaderCommentsCount } from "../../lib/bridge/readerComments";
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
   import ReaderChapterSheet, { type ReaderChapterItem } from "./ReaderChapterSheet.svelte";
@@ -67,6 +70,9 @@
     onbookmark?: () => void;
     /** Moves this reader into its own window; the button is shown only when set. */
     ondetach?: () => void;
+    /** Opens the chapter's page on its site, in the app's web view or the system browser. More offers both only
+     * when this is set and the chapter in view has a public page. */
+    onopenpage?: (url: string, where: "webview" | "browser") => void;
     /** The chapter in view, for the comments sheet; the Comments action is shown only when set. */
     comments?: ReaderCommentsTarget;
     toolsOpen?: boolean;
@@ -122,6 +128,7 @@
     onjump = () => {},
     onbookmark = () => {},
     ondetach,
+    onopenpage,
     comments,
     inspectorTabs = [],
     inspectorTab = $bindable("reader"),
@@ -150,8 +157,14 @@
   let lastComments: ReaderCommentsTarget | undefined;
   const commentsTarget = $derived.by(() => (comments ? (lastComments = comments) : lastComments));
   const toolbarActions = $derived(chrome.actions.filter(({ id }) => id !== "detach" || ondetach));
-  // The number beside the comments button. It is asked once the chapter settles; another chapter hides it at once.
+  const moreActions = $derived(toolbarActions.filter((action) => !action.visible));
+  // The chapter links are arrows only (the top bar already names the chapter); the tooltip says where they lead.
+  const chapterHint = (action: string, name: string | undefined) => (name ? `${action} · ${name}` : action);
+  // The chapter's public page, for More, and the number beside the comments button. Both are asked once the chapter
+  // settles; another chapter hides them at once.
   const commentsKey = $derived(commentsTarget ? `${commentsTarget.kind}:${commentsTarget.id}` : "");
+  let chapterPage = $state.raw<{ key: string; url: string | null } | null>(null);
+  const pageUrl = $derived(onopenpage && chapterPage && chapterPage.key === commentsKey ? chapterPage.url : null);
   let commentsCount = $state.raw<{ key: string; value: ReaderCommentsCount | null } | null>(null);
   const commentsCountLabel = $derived(
     commentsCount && commentsCount.key === commentsKey ? commentsBadge(commentsCount.value, appliedAppLanguage() ?? undefined) : null,
@@ -161,8 +174,12 @@
     const key = commentsKey;
     if (!target || !key) return;
     let live = true;
-    const timer = setTimeout(() => {
-      void chapterCommentsCount(target).then((value) => { if (live) commentsCount = { key, value }; });
+    const timer = setTimeout(async () => {
+      const url = await chapterPageUrl(target);
+      if (!live) return;
+      chapterPage = { key, url };
+      const value = await chapterCommentsCount(target, url);
+      if (live) commentsCount = { key, value };
     }, 400);
     return () => {
       live = false;
@@ -450,7 +467,7 @@
     {#if id === "chapters"}<List size={17} />
     {:else if id === "settings"}<SlidersHorizontal size={17} />
     {:else if id === "bookmark"}<BookmarkSimple size={16} weight={isBookmarked ? "fill" : "regular"} />
-    {:else if id === "detach"}<PictureInPicture size={16} />
+    {:else if id === "detach"}<AppWindow size={17} />
     {:else if id === "download"}<DownloadSimple size={17} />
     {:else if id === "auto-scroll"}<Play size={17} weight={autoScrolling ? "fill" : "regular"} />
     {:else if id === "search"}<MagnifyingGlass size={17} />
@@ -587,9 +604,22 @@
 
     {#if moreOpen}
       <section class="reader-more-menu" aria-label={moreLabel} onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave}>
-        {#each toolbarActions.filter((action) => !action.visible) as action (action.id)}
+        {#each moreActions as action (action.id)}
           {@render toolbarAction(action.id, true)}
         {/each}
+        {#if pageUrl}
+          {@const url = pageUrl}
+          {#if moreActions.length}<div class="reader-more-rule" role="separator"></div>{/if}
+          <button type="button" data-reader-page="webview" onclick={() => { moreOpen = false; onopenpage?.(url, "webview"); }}>
+            <Compass size={17} />
+            <span>{$_("ui_openWebview")}</span>
+          </button>
+          <button type="button" data-reader-page="browser" onclick={() => { moreOpen = false; onopenpage?.(url, "browser"); }}>
+            <ArrowSquareOut size={17} />
+            <span>{$_("ui_openInBrowser")}</span>
+          </button>
+        {/if}
+        {#if moreActions.length || pageUrl}<div class="reader-more-rule" role="separator"></div>{/if}
         <button type="button" onclick={onclose}>
           <CaretLeft size={15} weight="regular" />
           <span>{$_("ui_back")}</span>
@@ -599,9 +629,9 @@
 
     <footer class="reader-capsule-bar reader-bottom-bar" onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave}>
       {#if readerKind === "manga"}
-        <button class="reader-chapter-link reader-chapter-link--previous" onclick={() => onprevchapter?.()} disabled={prevChapterDisabled || !onprevchapter} title={prevChapterLabel || $_("settings_keybind_chapterLeft")} aria-label={$_("settings_keybind_chapterLeft")}>
-          <CaretLeft size={14} weight="regular" />
-          <span>{prevChapterLabel || $_("settings_keybind_chapterLeft")}</span>
+        <button class="reader-chapter-link reader-chapter-link--previous" onclick={() => onprevchapter?.()} disabled={prevChapterDisabled || !onprevchapter}
+          title={chapterHint($_("settings_keybind_chapterLeft"), prevChapterLabel)} aria-label={$_("settings_keybind_chapterLeft")}>
+          <CaretLeft size={16} weight="regular" />
         </button>
       {:else}
         <button class="reader-page-link reader-chapter-link--previous" onclick={onprev} disabled={prevDisabled} title={$_("ui_previous")} aria-label={$_("ui_previous")}>
@@ -661,15 +691,17 @@
         <button type="button" class={["reader-comments-toggle", { active: commentsOpen }]} data-reader-action="comments"
           aria-pressed={commentsOpen} title={commentsLabel} aria-label={commentsLabel}
           onclick={(event) => toggleComments(event.detail === 0)}>
-          <ChatCircle size={16} weight={commentsOpen ? "fill" : "regular"} />
-          {#if commentsCountLabel}<span>{commentsCountLabel}</span>{/if}
+          <ChatTeardrop size={18} weight={commentsOpen ? "fill" : "regular"} />
+          {#if commentsCountLabel}
+            <span class="reader-comments-count">{commentsCountLabel}</span>
+          {/if}
         </button>
       {/if}
 
       {#if readerKind === "manga"}
-        <button class="reader-chapter-link reader-chapter-link--next" onclick={() => onnextchapter?.()} disabled={nextChapterDisabled || !onnextchapter} title={nextChapterLabel || $_("settings_keybind_chapterRight")} aria-label={$_("settings_keybind_chapterRight")}>
-          <span>{nextChapterLabel || $_("settings_keybind_chapterRight")}</span>
-          <CaretRight size={14} weight="regular" />
+        <button class="reader-chapter-link reader-chapter-link--next" onclick={() => onnextchapter?.()} disabled={nextChapterDisabled || !onnextchapter}
+          title={chapterHint($_("settings_keybind_chapterRight"), nextChapterLabel)} aria-label={$_("settings_keybind_chapterRight")}>
+          <CaretRight size={16} weight="regular" />
         </button>
       {:else}
         <button class="reader-page-link reader-chapter-link--next" onclick={onnext} disabled={nextDisabled} title={$_("library_pagination_next")} aria-label={$_("library_pagination_next")}>
@@ -724,6 +756,8 @@
     justify-items: center;
     pointer-events: auto;
   }
+  /* The edge controls sit under the bars' layer, so an open sheet covers them instead of the other way round. */
+  .reader-edge-brightness, .reader-edge-scrollbar { z-index: calc(var(--component-reader-chrome-z-index) - 1); }
   .reader-side-progress { inset: 82px 32px 74px auto; gap: 6px; grid-template-rows: minmax(0, 1fr) auto; font-size: 11px; }
   [data-reader-side-length="half"] .reader-side-progress { inset-block: 27% 27%; }
   [data-reader-progress-side="left"] .reader-side-progress { left: 32px; right: auto; }
@@ -783,6 +817,8 @@
     --reader-blur: var(--component-reader-blur);
     --reader-popover-blur: var(--component-reader-popover-blur);
     --reader-focus-ring: var(--component-reader-focus-ring);
+    /* The theme's own ink, for the surfaces inside the bars that keep the theme's colours. */
+    --reader-theme-ink-1: var(--ep-ink-1);
     position: fixed;
     inset: 0;
     z-index: var(--z-reader);
@@ -793,6 +829,17 @@
     color: var(--reader-text);
     font-family: var(--component-reader-font);
     transform: translateZ(0);
+  }
+
+  /* Both bars sit on the reader's dark scrims whatever the theme, so they take the reader's light ink; a light
+     theme's dark ink would vanish there. */
+  .reader-top-bar,
+  .reader-capsule-bar {
+    --ep-ink-1: var(--ep-reader-ink-1);
+    --ep-ink-2: var(--ep-reader-ink-2);
+    --ep-ink-3: var(--ep-reader-ink-3);
+    --ep-hover: var(--ep-reader-hover);
+    --ep-track: var(--ep-reader-track);
   }
 
   .reader-viewport-wrapper {
@@ -1294,6 +1341,9 @@
   }
 
   .reader-window-controls {
+    --component-window-control-fg: var(--ep-reader-ink-2);
+    --component-window-control-fg-hover: var(--ep-reader-ink-1);
+    --component-window-control-bg-hover: var(--ep-reader-hover);
     display: flex;
     align-items: center;
     height: 44px;
@@ -1586,12 +1636,22 @@
     flex: 1;
   }
 
+  /* Bar actions, the chapter's page on its site, then Back. */
+  .reader-more-rule {
+    height: 1px;
+    margin: 5px 9px;
+    background: var(--reader-divider);
+  }
+
   .reader-more-state {
     color: var(--reader-accent-bright);
     font-size: 10px;
   }
 
+  /* Every item in the bar is one 28px row with its glyph or text centred, so arrows, track, page count and the
+     comments button share a centre line whatever their own size. */
   .reader-capsule-bar {
+    --reader-bar-row: 28px;
     position: absolute;
     inset: auto var(--cm-r) var(--cm-b) var(--cm-l);
     z-index: var(--component-reader-chrome-z-index);
@@ -1612,7 +1672,8 @@
     min-width: 0;
     align-items: center;
     gap: 7px;
-    padding: 4px 0;
+    height: var(--reader-bar-row);
+    padding: 0;
     border: 0;
     background: transparent;
     color: var(--ep-ink-2);
@@ -1633,13 +1694,25 @@
     cursor: default;
   }
 
+  /* arrows only: a wider hit area whose glyph still lines up with the bar's edge */
+  .reader-chapter-link {
+    flex: none;
+    justify-content: center;
+    width: 28px;
+    border-radius: var(--ep-radius-sm);
+  }
+
+  .reader-chapter-link.reader-chapter-link--previous { margin-inline-start: -6px; }
+
   .reader-chapter-link--next { justify-self: end; }
+
+  .reader-chapter-link.reader-chapter-link--next { margin-inline-end: -6px; }
 
   .reader-page-scrubber {
     position: relative;
     flex: 1 1 auto;
     min-width: 0;
-    height: 20px;
+    height: var(--reader-bar-row);
     display: flex;
     align-items: center;
     cursor: pointer;
@@ -1696,14 +1769,14 @@
 
   .reader-scrub-tip {
     position: absolute;
-    bottom: 25px;
+    bottom: 29px;
     z-index: var(--component-reader-popover-z-index);
     padding: 4px 8px;
     transform: translateX(-50%) translateY(4px);
     border-radius: var(--ep-radius-sm);
     background: var(--ep-bg-overlay);
     box-shadow: var(--ep-shadow-overlay);
-    color: var(--ep-ink-1);
+    color: var(--reader-theme-ink-1);
     font-size: 12px;
     font-weight: 600;
     line-height: 16px;
@@ -1722,7 +1795,7 @@
 
   .reader-page-scrubber input {
     position: absolute;
-    inset: -8px 0;
+    inset: -4px 0;
     z-index: var(--component-reader-slider-input-z-index);
     width: 100%;
     height: 36px;
@@ -1735,7 +1808,7 @@
     min-width: 56px;
     color: var(--ep-ink-2);
     font-size: 12px;
-    line-height: 16px;
+    line-height: var(--reader-bar-row);
     font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
@@ -1748,8 +1821,8 @@
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 5px;
-    padding: 4px 0;
+    height: var(--reader-bar-row);
+    padding: 0;
     border: 0;
     background: transparent;
     color: var(--ep-ink-2);
@@ -1762,6 +1835,16 @@
 
   .reader-comments-toggle:hover { color: var(--ep-ink-1); }
   .reader-comments-toggle.active { color: var(--reader-accent-bright); }
+
+  /* The count floats at the bubble's upper corner, small and in the accent, so the two read as one mark. It keeps its
+     own width in the row, so a long figure never runs into the next-chapter link. */
+  .reader-comments-count {
+    margin-inline-start: -1px;
+    translate: 0 -7px;
+    color: var(--reader-accent-bright);
+    font: 600 10px/1 var(--ep-font-ui);
+    font-variant-numeric: tabular-nums;
+  }
 
   /* Without the scrubber it keeps beside the next-chapter link instead of drifting to the middle. */
   [data-reader-progress="off"] .reader-comments-toggle,
@@ -1814,7 +1897,6 @@
     }
 
     .reader-capsule-bar {
-      grid-template-columns: minmax(76px, auto) minmax(64px, 1fr) auto minmax(76px, auto);
       gap: 10px;
       height: 96px;
       padding: 20px 12px 16px;
@@ -1828,9 +1910,9 @@
 
     .reader-page-count { min-width: 42px; font-size: 10px; }
 
-    .reader-comments-toggle { gap: 3px; font-size: 10px; }
+    .reader-comments-count { translate: 0 -6px; font-size: 9px; }
 
-    .reader-scrub-tip { bottom: 23px; font-size: 11px; }
+    .reader-scrub-tip { bottom: 27px; font-size: 11px; }
 
     .reader-back-link {
       width: 30px;

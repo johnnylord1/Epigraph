@@ -149,6 +149,19 @@ describe("ReaderHud", () => {
     expect(container.querySelector(".reader-progress-hairline")).toBeNull();
   });
 
+  it("keeps chapter names out of the bottom bar and in the arrows' tooltips", () => {
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics", prevChapterLabel: "First Light", nextChapterLabel: "Glass and Ember" } });
+    const footer = container.querySelector(".reader-bottom-bar");
+    const previous = footer?.querySelector('button[aria-label="Previous chapter"]');
+    const next = footer?.querySelector('button[aria-label="Next chapter"]');
+
+    expect(footer?.textContent).not.toContain("First Light");
+    expect(footer?.textContent).not.toContain("Glass and Ember");
+    expect(previous?.getAttribute("title")).toBe("Previous chapter · First Light");
+    expect(next?.getAttribute("title")).toBe("Next chapter · Glass and Ember");
+    expect(previous?.querySelector("svg")).not.toBeNull();
+  });
+
   it("filters the chapter sheet and selects the chosen section", async () => {
     const onselect = vi.fn();
     const { container } = render(ReaderChapterSheet, {
@@ -257,6 +270,38 @@ describe("ReaderHud", () => {
     expect(detachBtn).not.toBeNull();
     await fireEvent.click(detachBtn);
     expect(ondetach).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the chapter's page in More, in the web view or the browser, once it has a public page", async () => {
+    const onopenpage = vi.fn();
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget(), onopenpage } });
+    await waitFor(() => expect(commentsBridge.count).toHaveBeenCalled());
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = container.querySelector(".reader-more-menu")!;
+    const labels = [...menu.querySelectorAll("button")].map((button) => button.textContent?.trim());
+    expect(labels.slice(-3)).toEqual(["Open WebView", "Open in browser", "Back"]);
+    expect(menu.querySelector('[data-reader-page="webview"]')?.previousElementSibling?.classList.contains("reader-more-rule")).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Open WebView" }));
+    expect(onopenpage).toHaveBeenLastCalledWith("https://www.example.test/chapter/7", "webview");
+    expect(container.querySelector(".reader-more-menu")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Open in browser" }));
+    expect(onopenpage).toHaveBeenLastCalledWith("https://www.example.test/chapter/7", "browser");
+  });
+
+  it("leaves the chapter's page out of More when it has no public page or nothing can open it", async () => {
+    const resolve = vi.fn(async () => null);
+    const noPage = render(ReaderHudFixture, { props: { domain: "comics", comments: { ...commentsTarget(), resolve }, onopenpage: vi.fn() } });
+    await waitFor(() => expect(resolve).toHaveBeenCalled());
+    await new Promise((settle) => setTimeout(settle, 0));
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(noPage.container.querySelector("[data-reader-page]")).toBeNull();
+    noPage.unmount();
+
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget() } });
+    await waitFor(() => expect(commentsBridge.count).toHaveBeenCalled());
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(container.querySelector("[data-reader-page]")).toBeNull();
   });
 
   it("offers chapter comments beside the page count, with the count the source reports", async () => {

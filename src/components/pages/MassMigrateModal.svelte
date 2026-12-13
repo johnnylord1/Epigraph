@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { ArrowLeft, ArrowRight, BookOpen, Check, CircleNotch, DotsThreeVertical, MagnifyingGlass, X } from "phosphor-svelte";
+  import { ArrowLeft, ArrowRight, ArrowsClockwise, ArrowsLeftRight, BookOpen, Check, CircleNotch, DotsThreeVertical, MagnifyingGlass, X } from "phosphor-svelte";
   import { _, translate } from "../../lib/i18n/runtime";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
   import { gql } from "../../lib/client";
@@ -37,9 +37,10 @@
   import { createStoreMigrationIdentityBridge } from "../../lib/migration/storeIdentity.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import MigrationSourcePicker from "./MigrationSourcePicker.svelte";
-  import MigrationResultList from "./MigrationResultList.svelte";
+  import MigrationManualSearch from "./MigrationManualSearch.svelte";
   import { enterOnMount, glideHeight, listFlip, popIn, popOut } from "../../lib/motion/motion";
   import { floatMenu } from "./migrationMenu";
+  import { fadeWhileClipped } from "./migrationFade";
   import "./migrationModal.css";
 
   interface Props {
@@ -53,7 +54,11 @@
   let { extension, installedExtensionPkgNames = [], onClose, onCompleted = () => {}, onPeek }: Props = $props();
 
   type Step = "origin" | "target" | "review" | "migrating";
+  // "copied" only comes back from a draft saved while Keep both still existed.
   type RuntimeStatus = "excluded" | "migrating" | "migrated" | "copied" | "failed";
+  // The review's plain-word filters: what was found, what needs a look, what wasn't found.
+  type ReviewFilter = "all" | "matched" | "review" | "missing";
+  type MigrationMatch = NonNullable<MassMangaMigrationPreviewItem["match"]>;
 
   const storagePrefix = "epigraph-manga-mass-migration";
   const storageVersion = 4;
@@ -68,20 +73,23 @@
   let loading = $state(true);
   let error: string | null = $state(null);
   let sources: Source[] = $state([]);
-  let originSource: Source | null = $state(null);
-  let targetSource: Source | null = $state(null);
+  let originSource = $state<Source | null>(null);
+  let targetSource = $state<Source | null>(null);
   let sourceItems: Array<{ manga: Manga; chapters: Chapter[] }> = $state([]);
   let preview: MassMangaMigrationPreview | null = $state(null);
   let selectedIds = $state<Set<number>>(new Set());
   let runtimeStatuses = $state(new Map<number, RuntimeStatus>());
   let runtimeErrors = $state(new Map<number, string>());
-  let searchFilter = $state("");
+  let filter: ReviewFilter = $state("all");
   let manualQuery = $state(new Map<number, string>());
   // The query typed in the open manual search; saved per work when the search runs.
   let manualSearchText = $state("");
   let manualSearching = $state(new Set<number>());
   let manualResults = $state(new Map<number, Manga[]>());
   let manualSearchItemId: number | null = $state(null);
+  // The result picked in the open manual search, and the one whose chapters load before it becomes the match.
+  let manualPickedId = $state<string | null>(null);
+  let manualPending = $state<string | null>(null);
   let buildingPreview = $state(false);
   let applying = $state(false);
   let previewProgress = $state<{ stage: string; done: number; total: number } | null>(null);
@@ -119,11 +127,11 @@
       origin.lang,
     );
   });
+  // While the search runs, the count grows with every match it finds; the button waits for the last.
   const selectedMigratableCount = $derived.by<number>(() => {
     const currentPreview = preview;
-    return currentPreview
-      ? currentPreview.items.filter((item) => selectedIds.has(item.currentManga.id) && canSelect(item)).length
-      : 0;
+    if (currentPreview) return currentPreview.items.filter((item) => selectedIds.has(item.currentManga.id) && canSelect(item)).length;
+    return buildingPreview ? [...liveResults.values()].filter((item) => canSelect(item)).length : 0;
   });
   // One candidate per work: while the preview builds, every work is listed at once and its match
   // (item) stays null until that work's search ends.
@@ -132,21 +140,24 @@
     if (!buildingPreview) return [];
     return sourceItems.map(({ manga }) => ({ manga, item: liveResults.get(manga.id) ?? null }));
   });
-  const visibleReviewItems = $derived.by(() => {
-    const query = searchFilter.trim().toLowerCase();
-    if (!query) return reviewItems;
-    return reviewItems.filter(({ manga, item }) => (
-      manga.title.toLowerCase().includes(query)
-      || item?.match?.manga.title.toLowerCase().includes(query)
-      || item?.reasonCode.toLowerCase().includes(query)
-    ));
+  const filterCounts = $derived.by(() => {
+    const counts: Record<ReviewFilter, number> = { all: reviewItems.length, matched: 0, review: 0, missing: 0 };
+    for (const { item } of reviewItems) {
+      const key = filterOf(item);
+      if (key) counts[key] += 1;
+    }
+    return counts;
   });
-  const visibleSelectableIds = $derived(
-    buildingPreview ? [] : visibleReviewItems.flatMap(({ item }) => (item && canSelect(item) ? [item.currentManga.id] : [])),
-  );
-  const allVisibleSelectableSelected = $derived(
-    visibleSelectableIds.length > 0 && visibleSelectableIds.every((id) => selectedIds.has(id)),
-  );
+  const reviewFilters = $derived<Array<{ id: ReviewFilter; label: string }>>([
+    { id: "all", label: $_("migrate.filterAll") },
+    { id: "matched", label: $_("massMigration.filterMatched") },
+    { id: "review", label: $_("massMigration.filterReview") },
+    { id: "missing", label: $_("massMigration.filterNotFound") },
+  ]);
+  const visibleReviewItems = $derived(filter === "all" ? reviewItems : reviewItems.filter(({ item }) => filterOf(item) === filter));
+  const searchedCount = $derived(reviewItems.filter(({ item }) => item !== null).length);
+  // The chapters each work had when the build loaded them, for its "140 chapters · read 88" line.
+  const sourceChapters = $derived(new Map(sourceItems.map(({ manga, chapters }) => [manga.id, chapters])));
   const manualSearchItem = $derived.by(() => (
     manualSearchItemId === null ? null : preview?.items.find((item) => item.currentManga.id === manualSearchItemId) ?? null
   ));
@@ -161,15 +172,27 @@
     name: source.displayName,
     iconSrc: resolveServiceIconUrl(source, { kind: "source" }),
   })));
-  const QUEUE_FILTER_FROM = 8;
-  const showQueueFilter = $derived.by(() => reviewItems.length > QUEUE_FILTER_FROM || searchFilter.length > 0);
-  const headerSubtitle = $derived.by(() => {
-    if (manualSearchItem) return manualSearchItem.currentManga.title;
-    if (step === "target") return originSource?.displayName ?? "";
-    if (originSource && targetSource && step !== "origin") {
-      return $_("massMigration.sourceToTarget", { values: { origin: originSource.displayName, target: targetSource.displayName } });
+  const originName = $derived(originSource?.displayName ?? extension.name);
+  const targetName = $derived(targetSource?.displayName ?? "");
+  // The title says the whole move once the works are known: "Migrate 24 works from MangaDex".
+  const dialogTitle = $derived.by(() => {
+    const count = sourceItems.length;
+    if (loading || step === "origin" || count === 0) return $_("massMigration.dialogTitleBare", { source: originName });
+    return count === 1
+      ? $_("massMigration.dialogTitleOne", { source: originName })
+      : $_("massMigration.dialogTitle", { count, source: originName });
+  });
+  const canMigrate = $derived(Boolean(preview) && !manualSearchItem && !applying && !buildingPreview && selectedMigratableCount > 0);
+  // The footer's note: what went wrong, what the build does before its search, or what comes along.
+  const footNote = $derived.by<{ text: string; tone: "" | "is-bad" }>(() => {
+    if (preview && manualSearchItem) return { text: "", tone: "" };
+    if (error && (preview || buildingPreview)) return { text: readableErrorText(error), tone: "is-bad" };
+    if (buildingPreview && previewProgress && searchedCount === 0) {
+      const { stage, done, total } = previewProgress;
+      return { text: total > 1 ? `${stage} · ${$_("massMigration.progress", { done, total })}` : stage, tone: "" };
     }
-    return "";
+    if (preview || buildingPreview) return { text: $_("migrate.carryNote"), tone: "" };
+    return { text: "", tone: "" };
   });
   // Each body view gets its own entrance, so switching steps reads as a page turn rather than a swap.
   const bodyView = $derived.by(() => {
@@ -181,20 +204,50 @@
     if (preview) return manualSearchItem ? "manual" : "review";
     return "none";
   });
+  // Until a target is picked the dialog only lists sources, so it stays narrow, as the novel one does.
+  const picking = $derived(!preview && !buildingPreview);
 
-  function statusTone(item: MassMangaMigrationPreviewItem): string {
-    const runtime = runtimeStatuses.get(item.currentManga.id);
-    if (runtime === "migrated" || runtime === "copied") return "mg-pill--good";
-    if (runtime === "failed") return "mg-pill--bad";
-    if (runtime === "excluded") return "";
-    if (runtime === "migrating") return "mg-pill--accent";
-    if (item.status === "matched") return "mg-pill--good";
-    if (item.status === "needs_review") return "mg-pill--warn";
-    return "mg-pill--bad";
+  function filterOf(item: MassMangaMigrationPreviewItem | null): ReviewFilter | null {
+    if (!item) return null;
+    if (item.status === "matched") return "matched";
+    if (item.status === "needs_review") return "review";
+    return "missing";
   }
 
-  function chapterCountLabel(count: number | null | undefined) {
-    return count ? translate("detail.chapterCount", { count }) : "";
+  function chaptersLabel(count: number): string {
+    return count === 1 ? translate("preview.chapterCountOne") : translate("detail.chapterCount", { count });
+  }
+
+  // The work as it is now: "140 chapters · read 88", or just the count until its chapters load.
+  function currentMeta(manga: Manga, item: MassMangaMigrationPreviewItem | null): string {
+    const chapters = item?.currentChapters.length ? item.currentChapters : sourceChapters.get(manga.id) ?? [];
+    const total = chapters.length || manga.chapters?.totalCount || 0;
+    if (!total) return "";
+    if (!chapters.length) return chaptersLabel(total);
+    const read = chapters.filter((chapter) => chapter.isRead).length;
+    return `${chaptersLabel(total)} · ${translate("migrate.readCount", { count: read })}`;
+  }
+
+  // What the match's line says after its chapters: how its move went, or how it compares.
+  function matchNote(item: MassMangaMigrationPreviewItem): { text: string; tone: "" | "is-good" | "is-warn" | "is-bad"; busy?: boolean } {
+    const runtime = runtimeStatuses.get(item.currentManga.id);
+    if (runtime === "migrating") return { text: translate("massMigration.rowMigrating"), tone: "", busy: true };
+    if (runtime === "migrated") return { text: translate("massMigration.rowMigrated"), tone: "is-good" };
+    if (runtime === "copied") return { text: translate("massMigration.rowCopied"), tone: "is-good" };
+    if (runtime === "failed") return { text: translate("massMigration.rowFailed"), tone: "is-bad" };
+    if (runtime === "excluded") return { text: translate("massMigration.rowExcluded"), tone: "" };
+    if (item.match?.chaptersError) return { text: translate("migrate.chaptersUnavailableShort"), tone: "is-warn" };
+    if (item.status === "needs_review") return { text: translate("massMigration.otherTitle"), tone: "is-warn" };
+    const diff = item.chapterDiff ?? 0;
+    if (diff > 0) return { text: translate("migrate.diffMore", { count: diff }), tone: "is-good" };
+    if (diff < 0) return { text: translate("migrate.diffFewer", { count: -diff }), tone: "is-warn" };
+    return { text: translate("migrate.diffSame"), tone: "" };
+  }
+
+  function missingLabel(item: MassMangaMigrationPreviewItem): string {
+    return item.status === "no_match"
+      ? translate("massMigration.notOn", { name: targetName })
+      : translate("massMigration.couldNotSearchOn", { name: targetName });
   }
 
   function markBrokenImage(event: Event) {
@@ -212,6 +265,24 @@
       return;
     }
     if (event.key === "Escape" && !applying) onClose();
+    if (event.key === "Enter" && manualSearchItemId !== null) {
+      if (event.defaultPrevented || event.isComposing || !manualPickedId || manualPending) return;
+      // Enter uses the picked result unless the field or another result's check takes it.
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, select, textarea, a")) return;
+      if (target?.closest("button") && !target.closest("[role='radio'][aria-checked='true']")) return;
+      if (target && target !== document.body && !modalEl?.contains(target)) return;
+      event.preventDefault();
+      void useManualPick();
+      return;
+    }
+    if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || !canMigrate) return;
+    // Enter migrates unless a field, a button or the row menu takes it.
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("input, select, textarea, a, button, [role='menu']")) return;
+    if (target && target !== document.body && !modalEl?.contains(target)) return;
+    event.preventDefault();
+    void applySelected();
   }
 
   function handleOverlayPointerDown(event: PointerEvent) {
@@ -469,6 +540,8 @@
     const source = targetSources.find((candidate) => candidate.id === id);
     if (!source || buildingPreview) return;
     pickTarget(source);
+    // The picked row leaves with the picker, so the dialog takes the focus back: Enter and Tab stay in it.
+    modalEl?.focus({ preventScroll: true });
     void buildPreview();
   }
 
@@ -540,13 +613,9 @@
         },
       });
       preview = nextPreview;
-      const draftSelectedIds = new Set(draft?.selectedIds ?? []);
+      // Every work with a match goes, the ones to review included; "Don't migrate" takes one out.
       selectedIds = new Set(nextPreview.items
-        .filter((item) => (
-          draftSelectedIds.size > 0
-            ? draftSelectedIds.has(item.currentManga.id) && canSelectWithRuntime(item, runtimeStatuses)
-            : item.status === "matched"
-        ))
+        .filter((item) => canSelectWithRuntime(item, runtimeStatuses))
         .map((item) => item.currentManga.id));
       step = "review";
       saveDraft(nextPreview, selectedIds, runtimeStatuses);
@@ -557,20 +626,6 @@
       previewProgress = null;
       liveResults = new Map();
     }
-  }
-
-  function statusLabel(item: MassMangaMigrationPreviewItem) {
-    const runtime = runtimeStatuses.get(item.currentManga.id);
-    if (runtime === "excluded") return translate("massMigration.statusExcluded");
-    if (runtime === "migrating") return translate("massMigration.statusMigrating");
-    if (runtime === "migrated") return translate("massMigration.statusMigrated");
-    if (runtime === "copied") return translate("massMigration.statusCopied");
-    if (runtime === "failed") return translate("massMigration.statusFailed");
-    if (item.status === "matched") return item.reasonCode === "manual_match" ? translate("massMigration.statusManualMatch") : translate("massMigration.statusReady");
-    if (item.status === "needs_review") return translate("massMigration.statusNeedsReview");
-    if (item.status === "no_match") return translate("massMigration.statusNoMatch");
-    if (isSourceMangaSearchUnavailableError(item.reasonCode)) return translate("massMigration.statusSearchUnavailable");
-    return translate("massMigration.statusSearchFailed");
   }
 
   function issueReasonLabel(item: MassMangaMigrationPreviewItem) {
@@ -599,16 +654,6 @@
       && runtime !== "excluded";
   }
 
-  function toggleItem(item: MassMangaMigrationPreviewItem, event?: MouseEvent) {
-    event?.stopPropagation();
-    if (!canSelect(item)) return;
-    const next = new Set(selectedIds);
-    if (next.has(item.currentManga.id)) next.delete(item.currentManga.id);
-    else next.add(item.currentManga.id);
-    selectedIds = next;
-    saveDraft(preview, next, runtimeStatuses);
-  }
-
   function excludeItem(item: MassMangaMigrationPreviewItem) {
     const nextStatuses = new Map(runtimeStatuses);
     nextStatuses.set(item.currentManga.id, "excluded");
@@ -620,16 +665,16 @@
     saveDraft(preview, nextSelected, nextStatuses);
   }
 
-  function toggleAllVisibleMatches() {
-    if (!preview) return;
-    const next = new Set(selectedIds);
-    if (allVisibleSelectableSelected) {
-      for (const id of visibleSelectableIds) next.delete(id);
-    } else {
-      for (const id of visibleSelectableIds) next.add(id);
-    }
-    selectedIds = next;
-    saveDraft(preview, next, runtimeStatuses);
+  // "Migrate after all" puts a work taken out back in the move.
+  function includeItem(item: MassMangaMigrationPreviewItem) {
+    const nextStatuses = new Map(runtimeStatuses);
+    nextStatuses.delete(item.currentManga.id);
+    runtimeStatuses = nextStatuses;
+    const nextSelected = new Set(selectedIds);
+    if (canSelectWithRuntime(item, nextStatuses)) nextSelected.add(item.currentManga.id);
+    selectedIds = nextSelected;
+    activeActionsMenuId = null;
+    saveDraft(preview, nextSelected, nextStatuses);
   }
 
   async function retryItem(item: MassMangaMigrationPreviewItem) {
@@ -663,7 +708,7 @@
     nextPreview.needsReviewCount = nextPreview.items.filter((entry) => entry.status === "needs_review").length;
     nextPreview.blockedCount = nextPreview.items.filter((entry) => entry.status === "no_match" || entry.status === "search_failed").length;
     preview = nextPreview;
-    if (replacement.status === "matched") {
+    if (canSelectWithRuntime(replacement, nextStatuses)) {
       selectedIds = new Set([...selectedIds, replacement.currentManga.id]);
     }
     activeActionsMenuId = null;
@@ -683,11 +728,20 @@
       manualQuery = next;
     }
     manualSearchText = manualQuery.get(item.currentManga.id) ?? item.currentManga.title;
+    manualPickedId = null;
     void searchManual(item);
   }
 
   function closeManualSearch() {
     manualSearchItemId = null;
+    manualPickedId = null;
+  }
+
+  function useManualPick() {
+    const item = manualSearchItem;
+    if (!item || !manualPickedId) return;
+    const result = manualResults.get(item.currentManga.id)?.find((candidate) => String(candidate.id) === manualPickedId);
+    if (result) return chooseManualMatch(item, result);
   }
 
   function setManualQuery(mangaId: number, value: string) {
@@ -726,19 +780,27 @@
   }
 
   async function chooseManualMatch(item: MassMangaMigrationPreviewItem, manga: Manga) {
-    if (!preview) return;
-    const match = await buildMangaMigrationMatch(item.currentManga, manga);
+    if (!preview || manualPending) return;
+    manualPending = String(manga.id);
+    let match: Awaited<ReturnType<typeof buildMangaMigrationMatch>>;
+    try {
+      match = await buildMangaMigrationMatch(item.currentManga, manga);
+    } finally {
+      manualPending = null;
+    }
+    if (!preview || manualSearchItemId !== item.currentManga.id) return;
     const nextPreview = updateMassMangaMigrationPreviewItem(preview, item.currentManga.id, match);
     preview = nextPreview;
     selectedIds = new Set([...selectedIds, item.currentManga.id]);
     const nextStatuses = new Map(runtimeStatuses);
     nextStatuses.delete(item.currentManga.id);
     runtimeStatuses = nextStatuses;
-    manualSearchItemId = null;
+    closeManualSearch();
     saveDraft(nextPreview, selectedIds, nextStatuses);
   }
 
-  async function applySelected(mode: "migrate" | "copy" = "migrate", explicitIds?: number[]) {
+  // Every match moves its work: there is no "Keep both" or "Copy now" (user, 2026-12-13).
+  async function applySelected(explicitIds?: number[]) {
     if (!preview || !targetSource) return;
     const selectedMigrationIds = new Set(
       preview.items
@@ -762,14 +824,14 @@
       const result = await applyMassMangaMigrationWithJournal({
         preview,
         selectedMangaIds: [...selectedMigrationIds],
-        mode,
+        mode: "migrate",
         profileId: store.runtimeResolvedLocalProfileId,
         identityBridge,
       });
       const completedDraftKey = storageKey(preview.sourceFrom, preview.sourceTo);
       runtimeStatuses = new Map([
         ...runtimeStatuses,
-        ...result.migratedSourceMangaIds.map((id) => [id, mode === "copy" ? "copied" as const : "migrated" as const] satisfies [number, RuntimeStatus]),
+        ...result.migratedSourceMangaIds.map((id) => [id, "migrated" as const] satisfies [number, RuntimeStatus]),
         ...result.failedItems.map(({ mangaId }) => [mangaId, "failed" as const] satisfies [number, RuntimeStatus]),
       ]);
       const nextErrors = new Map(runtimeErrors);
@@ -783,15 +845,14 @@
         kind: result.failedItems.length ? "error" : "success",
         title: result.failedItems.length
           ? translate("massMigration.toastPartiallyComplete")
-          : mode === "copy"
-            ? translate("massMigration.toastCopyComplete")
-            : translate("massMigration.toastMigrationComplete"),
-        body: translate(mode === "copy" ? "massMigration.toastCopyBody" : "massMigration.toastMigrationBody", {
+          : translate("massMigration.toastMigrationComplete"),
+        body: translate("massMigration.toastMigrationBody", {
           count: result.migratedCount,
           target: targetSource.displayName,
           failed: result.failedItems.length,
         }),
         duration: result.journalEntryId ? 30000 : 9000,
+        undo: Boolean(result.journalEntryId),
         action: result.journalEntryId ? {
           label: translate("ui_undo"),
           run: () => {
@@ -799,7 +860,7 @@
               safeLocalStorage()?.removeItem(completedDraftKey);
               addToast({
                 kind: "info",
-                title: mode === "copy" ? translate("massMigration.toastCopyUndone") : translate("ui_massMigrationUndone"),
+                title: translate("ui_massMigrationUndone"),
                 body: translate("massMigration.toastUndoBody", { count: result.migratedCount }),
               });
               onCompleted();
@@ -846,21 +907,69 @@
     const overlay = overlayEl;
     const dialog = modalEl;
     if (peeking || !overlay || !dialog) return;
-    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, initialFocus: closeButtonEl });
+    return createDialogFocusBoundary({ dialog, isolationRoot: overlay, focusDialog: true });
   });
 
+  // The match's page names this migration and the target extension in its crumb.
   function peekCandidate(manga: Manga) {
     activeActionsMenuId = null;
-    beginMigrationPeek(onPeek, { kind: "manga", manga }, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
+    const works = reviewItems.length;
+    const trail = {
+      migration: works === 1 ? translate("migrate_peekTrailWorksOne") : translate("migrate_peekTrailWorks", { count: works }),
+      source: targetSource?.displayName ?? manga.source?.displayName ?? "",
+      sourceIconSrc: targetSource ? resolveServiceIconUrl(targetSource, { kind: "source" }) : null,
+    };
+    beginMigrationPeek(onPeek, { kind: "manga", manga, trail }, (peeking) => { isPeeking = peeking; }, () => modalEl?.focus({ preventScroll: true }));
+  }
+
+  // The open row menu answers its letters: O opens the match's page, S searches by hand.
+  function rowMenuKey(event: KeyboardEvent, item: MassMangaMigrationPreviewItem) {
+    if (activeActionsMenuId !== item.currentManga.id) return;
+    if (event.key === "Escape") {
+      // Escape closes the menu first; the dialog only closes on the next one.
+      event.stopPropagation();
+      activeActionsMenuId = null;
+      (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".mg-icon-btn")?.focus();
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "o" && onPeek && item.match) {
+      event.preventDefault();
+      peekCandidate(item.match.manga);
+    } else if (key === "s") {
+      event.preventDefault();
+      openManualSearch(item);
+    }
   }
 </script>
+
+{#snippet sourceBadge(source: Source | null | undefined)}
+  {#if source}
+    <img class="mgd-badge" src={resolveServiceIconUrl(source, { kind: "source" })} alt="" onerror={(event) => applyServiceIconFallback(event, "source")} />
+  {/if}
+{/snippet}
+
+{#snippet matchCopy(item: MassMangaMigrationPreviewItem, match: MigrationMatch)}
+  {@const note = matchNote(item)}
+  <span class="mgd-ent-cover"><img src={resolveMangaCoverUrl(match.manga, { context: "migration", persistence: "memory" })} alt="" onerror={markBrokenImage} /></span>
+  <span class="mgd-ent-copy">
+    <span class="mgd-ent-title" title={match.manga.title}>{match.manga.title}</span>
+    <span class="mgd-ent-src">{@render sourceBadge(targetSource)}{targetName}</span>
+    <span class="mgd-ent-meta">
+      {#if match.chapters.length > 0}{chaptersLabel(match.chapters.length)} · {/if}
+      {#if note.busy}<CircleNotch size={12} weight="bold" class="anim-spin mgm-spin" />{/if}
+      {#if note.tone}<em class="mgd-em {note.tone}">{note.text}</em>{:else}{note.text}{/if}
+    </span>
+  </span>
+{/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={overlayEl} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking} onpointerdown={handleOverlayPointerDown} onclick={handleOverlayClick}>
   <div
     bind:this={modalEl}
-    class="mg-modal mg-modal--wide"
+    class={["mg-modal mgd mgm mgm--fit-pick", picking && "is-picking"]}
     role="dialog"
     aria-modal="true"
     aria-labelledby={dialogTitleId}
@@ -870,23 +979,15 @@
     onclick={stopModalPointerEvent}
     use:glideHeight
   >
-    <header class="mg-header">
-      <span class="mg-mark"><img src={resolveServiceIconUrl(originSource ?? extension, { kind: "source" })} alt="" onerror={(event) => applyServiceIconFallback(event, "source")} /></span>
-      <div class="mg-heading">
-        <h2 class="mg-title" id={dialogTitleId}>{extension.name}</h2>
-        <p class="mg-subtitle">{headerSubtitle || $_("massMigration.title")}</p>
-        <span id={dialogDescriptionId} class="mg-sr-only">{$_("massMigration.description")}</span>
-      </div>
-      <button bind:this={closeButtonEl} class="mg-close" type="button" onclick={onClose} disabled={applying} aria-label={$_("massMigration.close")}>
-        <X size={16} weight="bold" />
-      </button>
-    </header>
+    <h2 class="mgd-title" id={dialogTitleId} title={dialogTitle}>{dialogTitle}</h2>
+    <span id={dialogDescriptionId} class="mg-sr-only">{$_("massMigration.description")}</span>
 
-    <div class="mg-body">
-      {#key bodyView}<div class="mg-step" use:enterOnMount={{ y: 10, blur: 4, duration: 560 }}>
+    <div class="mgm-body">
+      {#key bodyView}<div class="mgm-step" use:enterOnMount={{ y: 10, blur: 4, duration: 560 }}>
       {#if loading}
-        <div class="mg-list" aria-busy="true">
-          {#each Array(5) as _, i (i)}<div class="mg-skeleton"></div>{/each}
+        <!-- The sources and works load first; the source list waits as a skeleton. -->
+        <div class="mgm-pick">
+          <MigrationSourcePicker sources={[]} loading emptyLabel="" onPick={() => {}} />
         </div>
       {:else if error && !preview && step !== "target"}
         <NocturneState
@@ -899,163 +1000,161 @@
           actions={[{ label: $_("massMigration.retry"), kind: "primary", icon: "retry", onClick: loadInitialState }]}
         />
       {:else if step === "origin"}
-        <MigrationSourcePicker
-          sources={originOptions}
-          emptyLabel={$_("massMigration.noLinkedInstalledSource")}
-          onPick={(id) => { const source = originSources.find((candidate) => candidate.id === id); if (source) void pickOrigin(source); }}
-        />
+        <p class="mgm-lede">{$_("massMigration.originLede", { name: extension.name })}</p>
+        <div class="mgm-pick">
+          <MigrationSourcePicker
+            sources={originOptions}
+            emptyLabel={$_("massMigration.noLinkedInstalledSource")}
+            onPick={(id) => { const source = originSources.find((candidate) => candidate.id === id); if (source) void pickOrigin(source); }}
+          />
+        </div>
       {:else if step === "target" && !buildingPreview}
-        {#if error}
-          <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("massMigration.targetSource")} title={$_("ui_searchFailed")} body={error} />
+        {#if sourceItems.length === 0}
+          {#if error}
+            <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("massMigration.targetSource")} title={$_("ui_searchFailed")} body={error} />
+          {:else}
+            <p class="mgd-empty">{$_("massMigration.noWorks", { source: originName })}</p>
+          {/if}
+        {:else}
+          <p class="mgm-lede">{$_("massMigration.targetLede")}</p>
+          {#if error}
+            <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("massMigration.targetSource")} title={$_("ui_searchFailed")} body={error} />
+          {/if}
+          <div class="mgm-pick">
+            <MigrationSourcePicker
+              sources={targetOptions}
+              emptyLabel={$_("massMigration.noAlternativeSource")}
+              onPick={chooseTarget}
+            />
+          </div>
         {/if}
-        <MigrationSourcePicker
-          sources={targetOptions}
-          emptyLabel={$_("massMigration.noAlternativeSource")}
-          onPick={chooseTarget}
-        />
       {:else if preview && manualSearchItem}
         {@const item = manualSearchItem}
-        <MigrationResultList
+        {@const found = manualResults.get(item.currentManga.id) ?? []}
+        <MigrationManualSearch
+          work={{
+            title: item.currentManga.title,
+            coverSrc: resolveMangaCoverUrl(item.currentManga, { context: "migration", persistence: "memory" }),
+            sourceName: originName,
+            sourceIconSrc: originSource ? resolveServiceIconUrl(originSource, { kind: "source" }) : null,
+            meta: currentMeta(item.currentManga, item),
+          }}
+          {targetName}
+          targetIconSrc={targetSource ? resolveServiceIconUrl(targetSource, { kind: "source" }) : null}
+          iconFallback="source"
           bind:query={manualSearchText}
+          bind:pickedId={manualPickedId}
           searching={manualSearching.has(item.currentManga.id)}
-          results={(manualResults.get(item.currentManga.id) ?? []).map((result) => ({
+          results={found.map((result) => ({
             id: String(result.id),
             title: result.title,
             coverSrc: resolveMangaCoverUrl(result, { context: "migration", persistence: "memory" }),
           }))}
+          pendingId={manualPending}
           error={runtimeErrors.get(item.currentManga.id) ?? null}
-          emptyLabel={$_("massMigration.noManualResults")}
-          placeholder={$_("massMigration.searchTitleOnTarget")}
           onSearch={() => { setManualQuery(item.currentManga.id, manualSearchText); void searchManual(item); }}
-          onPick={(id) => { const result = manualResults.get(item.currentManga.id)?.find((candidate) => String(candidate.id) === id); if (result) void chooseManualMatch(item, result); }}
+          onOpen={onPeek ? (id) => { const result = found.find((candidate) => String(candidate.id) === id); if (result) peekCandidate(result); } : undefined}
         />
       {:else if preview || buildingPreview}
-        <div class="mg-toolbar">
-          {#if showQueueFilter}
-            <label class="mg-field">
-              <MagnifyingGlass size={16} weight="bold" />
-              <input bind:value={searchFilter} placeholder={$_("massMigration.filterQueue")} aria-label={$_("massMigration.filterQueue")} />
-            </label>
-          {:else}
-            <span class="mg-spacer"></span>
-          {/if}
-          {#if buildingPreview}
-            <span class="mg-live-status" aria-live="polite">
-              <CircleNotch size={14} weight="bold" class="anim-spin" />
-              <span>{previewProgress?.stage ?? $_("massMigration.searchMatches")}</span>
-              {#if previewProgress}<span class="mg-live-count">{previewProgress.done}/{previewProgress.total}</span>{/if}
+        <div class="mgd-top">
+          <div class="mgd-filters" role="group" aria-label={$_("migrate.filtersLabel")}>
+            {#each reviewFilters as option (option.id)}
+              <button class="mgd-filter" type="button" aria-pressed={filter === option.id} onclick={() => filter = option.id}>{option.label}<b>{filterCounts[option.id]}</b></button>
+            {/each}
+          </div>
+          {#if reviewItems.length > 0}
+            <span class="mgd-prog" aria-live="polite">
+              <span class="mgd-line"><i style:width="{Math.round((searchedCount / reviewItems.length) * 100)}%"></i></span>
+              {$_("massMigration.progress", { done: searchedCount, total: reviewItems.length })}
             </span>
-          {:else}
-            <button class="mg-btn" type="button" onclick={toggleAllVisibleMatches} disabled={visibleSelectableIds.length === 0}>
-              {allVisibleSelectableSelected ? $_("massMigration.deselectAll") : $_("massMigration.selectAllMatches")}
-            </button>
           {/if}
         </div>
 
-        {#if error}
-          <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("massMigration.title")} title={$_("ui_massMigrationFailed")} body={error} />
-        {/if}
-
         {#if visibleReviewItems.length === 0}
-          <div class="mg-empty">{$_("massMigration.noQueueMatches")}</div>
+          <p class="mgd-empty">{$_("massMigration.noQueueMatches")}</p>
         {:else}
-          <div class="mg-queue" aria-busy={buildingPreview}>
+          <!-- A row per work: where it is now, an arrow, and the match it moves to. -->
+          <div class="mgm-rows" aria-busy={buildingPreview} {@attach fadeWhileClipped}>
             {#each visibleReviewItems as entry, i (entry.manga.id)}
               {@const item = entry.item}
               {@const runtime = runtimeStatuses.get(entry.manga.id)}
               {@const match = item?.match ?? null}
-              {@const selected = selectedIds.has(entry.manga.id)}
-              {@const done = runtime === "migrated" || runtime === "copied"}
+              {@const menuOpen = activeActionsMenuId === entry.manga.id}
+              {@const currentLine = currentMeta(entry.manga, item)}
+              {@const rowError = runtimeErrors.get(entry.manga.id)}
               <article
                 animate:listFlip
                 style:--mg-i={i}
-                class="mg-queue-item"
-                class:is-selected={selected}
-                class:is-muted={runtime === "excluded"}
+                class="mgm-row"
                 class:is-pending={!item}
+                class:is-skip={(item && !match) || runtime === "excluded"}
+                class:is-menu={menuOpen}
                 data-migration-candidate={entry.manga.id}
               >
-                <button
-                  class="mg-check"
-                  class:is-checked={selected || done}
-                  type="button"
-                  disabled={!item || buildingPreview || !canSelect(item)}
-                  onclick={(event) => { if (item) toggleItem(item, event); }}
-                  aria-pressed={selected}
-                  aria-label={$_("massMigration.selectTitle", { values: { title: entry.manga.title } })}
-                >
-                  {#if selected || done}<Check size={13} weight="bold" />{/if}
-                </button>
-                <span class="mg-side">
-                  <span class="mg-cover">
-                    <img src={resolveMangaCoverUrl(entry.manga, { context: "migration", persistence: "memory" })} alt="" onerror={markBrokenImage} />
+                <div class="mgd-ent">
+                  <span class="mgd-ent-cover"><img src={resolveMangaCoverUrl(entry.manga, { context: "migration", persistence: "memory" })} alt="" onerror={markBrokenImage} /></span>
+                  <span class="mgd-ent-copy">
+                    <span class="mgd-ent-title" title={entry.manga.title}>{entry.manga.title}</span>
+                    <span class="mgd-ent-src">{@render sourceBadge(originSource)}{originName}</span>
+                    {#if currentLine}<span class="mgd-ent-meta">{currentLine}</span>{/if}
                   </span>
-                  <span class="mg-row-copy">
-                    <strong title={entry.manga.title}>{entry.manga.title}</strong>
-                    <small>{[originSource?.displayName, chapterCountLabel(item?.currentChapters.length || entry.manga.chapters?.totalCount)].filter(Boolean).join(" · ")}</small>
-                  </span>
-                </span>
-                <span class="mg-queue-arrow" aria-hidden="true"><ArrowRight size={14} weight="bold" /></span>
-                <span class="mg-side mg-side--target">
-                  {#if !item}
-                    <span class="mg-cover mg-cover--pending"><CircleNotch size={14} weight="bold" class="anim-spin" /></span>
-                    <span class="mg-row-copy">
-                      <strong class="is-quiet">{$_("ui_searching")}</strong>
-                      <small>{targetSource?.displayName ?? ""}</small>
-                    </span>
-                  {:else if match}
-                    <span class="mg-cover">
-                      <img src={resolveMangaCoverUrl(match.manga, { context: "migration", persistence: "memory" })} alt="" onerror={markBrokenImage} />
-                    </span>
-                    <span class="mg-row-copy">
-                      <strong title={match.manga.title}>{match.manga.title}</strong>
-                      <small>{[targetSource?.displayName, chapterCountLabel(match.chapters.length)].filter(Boolean).join(" · ")}</small>
-                    </span>
-                  {:else}
-                    <span class="mg-cover"><BookOpen size={16} weight="duotone" /></span>
-                    <span class="mg-row-copy">
-                      <strong class="is-quiet" title={issueReasonLabel(item)}>{issueReasonLabel(item) || statusLabel(item)}</strong>
-                      <small>{targetSource?.displayName ?? ""}</small>
-                    </span>
-                  {/if}
-                </span>
-                {#if item}
-                  <span class="mg-pill {statusTone(item)}">{statusLabel(item)}</span>
-                {:else}
-                  <span class="mg-pill">{$_("ui_searching")}</span>
-                {/if}
-                {#if preview && item}
-                  <div class="mg-menu-wrap">
-                    <button
-                      class="mg-icon-btn"
-                      type="button"
-                      onclick={() => toggleActionsMenu(item)}
-                      aria-haspopup="menu"
-                      aria-expanded={activeActionsMenuId === item.currentManga.id}
-                      aria-label={$_("massMigration.actionsForTitle", { values: { title: item.currentManga.title } })}
-                    >
-                      <DotsThreeVertical size={18} weight="bold" />
-                    </button>
-                    {#if activeActionsMenuId === item.currentManga.id}
-                      <div class="mg-menu" role="menu" use:floatMenu={() => { activeActionsMenuId = null; }} in:popIn out:popOut>
-                        {#if onPeek && item.match}
-                          <button type="button" role="menuitem" onclick={() => peekCandidate(item.match!.manga)}>{$_("bookDetail_preview")}</button>
-                        {/if}
-                        <button type="button" role="menuitem" onclick={() => openManualSearch(item)}>{$_("migrate.searchManually")}</button>
-                        <button type="button" role="menuitem" onclick={() => excludeItem(item)}>{$_("migrate.dontMigrate")}</button>
-                        {#if canSelect(item)}
-                          <button type="button" role="menuitem" onclick={() => applySelected("migrate", [item.currentManga.id])}>{$_("massMigration.migrateNow")}</button>
-                          <button type="button" role="menuitem" onclick={() => applySelected("copy", [item.currentManga.id])}>{$_("massMigration.copyNow")}</button>
-                        {/if}
-                        <button type="button" role="menuitem" onclick={() => retryItem(item)}>{$_("massMigration.retry")}</button>
-                      </div>
-                    {/if}
+                </div>
+                <span class="mgd-go" aria-hidden="true"><ArrowRight size={14} weight="bold" /></span>
+                {#if !item}
+                  <div class="mgd-ent">
+                    <span class="mgd-ent-cover mgd-ph is-wait"></span>
+                    <span class="mgd-ent-meta mgm-lone">{$_("massMigration.searchingTarget", { name: targetName })}</span>
                   </div>
+                {:else if match && onPeek}
+                  <!-- A press on the match (cover or title) opens its page; Back returns here as it was. -->
+                  <button class="mgd-ent mgd-ent--to" type="button" onclick={() => peekCandidate(match.manga)} aria-label={`${$_("migrate.openDetails")}: ${match.manga.title}`}>
+                    {@render matchCopy(item, match)}
+                  </button>
+                {:else if match}
+                  <div class="mgd-ent">{@render matchCopy(item, match)}</div>
                 {:else}
-                  <span class="mg-menu-wrap" aria-hidden="true"></span>
+                  <div class="mgd-ent">
+                    <span class="mgd-ent-cover mgd-ph"><MagnifyingGlass size={18} /></span>
+                    <span class="mgd-ent-meta mgm-lone is-bad" title={issueReasonLabel(item)}>{missingLabel(item)}</span>
+                  </div>
                 {/if}
-                {#if runtimeErrors.get(entry.manga.id)}
-                  <small class="mg-queue-note is-error">{readableErrorText(runtimeErrors.get(entry.manga.id) ?? "")}</small>
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div class="mg-menu-wrap" onkeydown={(event) => { if (item) rowMenuKey(event, item); }}>
+                  <button
+                    class="mg-icon-btn"
+                    type="button"
+                    onclick={() => { if (item) toggleActionsMenu(item); }}
+                    disabled={!preview || !item || applying}
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    aria-label={$_("massMigration.actionsForTitle", { values: { title: entry.manga.title } })}
+                  >
+                    <DotsThreeVertical size={18} weight="bold" />
+                  </button>
+                  {#if menuOpen && preview && item}
+                    <!-- Grouped as the mockup has it: look, act, drop. -->
+                    <div class="mg-menu" role="menu" use:floatMenu={() => { activeActionsMenuId = null; }} in:popIn out:popOut>
+                      {#if onPeek && item.match}
+                        <button type="button" role="menuitem" aria-keyshortcuts="O" onclick={() => peekCandidate(item.match!.manga)}><BookOpen size={16} weight="light" />{$_("migrate.openDetails")}<kbd class="mg-menu-key" aria-hidden="true">O</kbd></button>
+                      {/if}
+                      <button type="button" role="menuitem" aria-keyshortcuts="S" onclick={() => openManualSearch(item)}><MagnifyingGlass size={16} weight="light" />{$_("migrate.searchManually")}<kbd class="mg-menu-key" aria-hidden="true">S</kbd></button>
+                      <div class="mg-menu-sep" role="separator"></div>
+                      {#if canSelect(item)}
+                        <button type="button" role="menuitem" onclick={() => applySelected([item.currentManga.id])}><ArrowsLeftRight size={16} weight="light" />{$_("massMigration.migrateNow")}</button>
+                      {/if}
+                      <button type="button" role="menuitem" onclick={() => retryItem(item)}><ArrowsClockwise size={16} weight="light" />{$_("massMigration.retry")}</button>
+                      {#if runtime === "excluded"}
+                        <div class="mg-menu-sep" role="separator"></div>
+                        <button type="button" role="menuitem" onclick={() => includeItem(item)}><Check size={16} weight="light" />{$_("massMigration.includeAgain")}</button>
+                      {:else if runtime !== "migrated" && runtime !== "copied"}
+                        <div class="mg-menu-sep" role="separator"></div>
+                        <button class="is-danger" type="button" role="menuitem" onclick={() => excludeItem(item)}><X size={16} weight="light" />{$_("migrate.dontMigrate")}</button>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+                {#if rowError}
+                  <small class="mgm-err">{readableErrorText(rowError)}</small>
                 {/if}
               </article>
             {/each}
@@ -1065,23 +1164,24 @@
       </div>{/key}
     </div>
 
-    <footer class="mg-footer">
-      {#if loading || (error && !preview && step !== "target") || step === "origin"}
-        <span class="mg-spacer"></span>
-        <button class="mg-btn" type="button" onclick={onClose}>{$_("ui_cancel")}</button>
-      {:else if step === "target" && !buildingPreview}
-        <button class="mg-btn" type="button" onclick={() => step = "origin"}><ArrowLeft size={15} weight="bold" class="mg-arrow-back" /> {$_("ui_back")}</button>
-        <span class="mg-spacer"></span>
-      {:else if preview && manualSearchItem}
-        <button class="mg-btn" type="button" onclick={closeManualSearch}><ArrowLeft size={15} weight="bold" class="mg-arrow-back" /> {$_("massMigration.backToReview")}</button>
-        <span class="mg-spacer"></span>
-      {:else if preview || buildingPreview}
-        <button class="mg-btn" type="button" onclick={() => step = applying ? "review" : "target"} disabled={buildingPreview}><ArrowLeft size={15} weight="bold" class="mg-arrow-back" /> {applying ? $_("massMigration.backToReview") : $_("ui_back")}</button>
-        <span class="mg-spacer"></span>
-        <button class="mg-btn mg-btn--primary" type="button" onclick={() => applySelected("migrate")} disabled={applying || buildingPreview || selectedMigratableCount === 0}>
-          {#if applying}<CircleNotch size={15} weight="bold" class="anim-spin" />{/if}
-          {$_("massMigration.migrateSelected", { values: { count: selectedMigratableCount } })}
+    <!-- Footer: a note on the left, then the actions; the filled one is the Enter action. -->
+    <footer class="mgd-foot">
+      <span class="mgd-note {footNote.tone}" title={footNote.text}>{footNote.text}</span>
+      {#if preview && manualSearchItem}
+        <button class="mgd-btn" type="button" onclick={closeManualSearch} aria-keyshortcuts="Escape"><ArrowLeft size={15} weight="bold" />{$_("massMigration.backToReview")}<span class="mgd-key" aria-hidden="true">Esc</span></button>
+        <button class="mgd-btn mgd-btn--primary" type="button" onclick={() => useManualPick()} disabled={!manualPickedId || manualPending !== null} aria-keyshortcuts="Enter">
+          {#if manualPending}<CircleNotch size={15} weight="bold" class="anim-spin" /> {$_("massMigration.useMatch")}{:else}{$_("massMigration.useMatch")}<span class="mgd-key" aria-hidden="true">Enter</span>{/if}
         </button>
+      {:else}
+        {#if step === "target" && !loading && !buildingPreview && originSources.length > 1}
+          <button class="mgd-btn" type="button" onclick={() => step = "origin"}><ArrowLeft size={15} weight="bold" />{$_("ui_back")}</button>
+        {/if}
+        <button bind:this={closeButtonEl} class="mgd-btn" type="button" onclick={onClose} disabled={applying} aria-keyshortcuts="Escape">{$_("ui_cancel")}<span class="mgd-key" aria-hidden="true">Esc</span></button>
+        {#if preview || buildingPreview}
+          <button class="mgd-btn mgd-btn--primary" type="button" onclick={() => applySelected()} disabled={!canMigrate} aria-keyshortcuts="Enter">
+            {#if applying}<CircleNotch size={15} weight="bold" class="anim-spin" /> {$_("ui_migrating")}{:else}{$_("massMigration.migrateCount", { count: selectedMigratableCount })}<span class="mgd-key" aria-hidden="true">Enter</span>{/if}
+          </button>
+        {/if}
       {/if}
     </footer>
   </div>

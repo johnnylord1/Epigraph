@@ -42,7 +42,7 @@ describe("SeriesDetailV3Shell", () => {
     expect(screen.queryByRole("button", { name: /series details/i })).toBeNull();
   });
 
-  test("keeps series synopsis with the work and places progress with the chapter list", () => {
+  test("gives the synopsis its own About area and places progress with the chapter list", () => {
     const { container } = render(SeriesDetailV3Shell, {
       props: {
         mediaKind: "manga",
@@ -65,7 +65,11 @@ describe("SeriesDetailV3Shell", () => {
     const chapterSummary = container.querySelector(".focus-chapter-summary");
     const progress = container.querySelector(".focus-progress");
 
-    expect(about?.closest(".focus-work")).toBe(work);
+    // About is its own grid area: under the work on narrow windows, a third column on wide ones.
+    expect(work).toBeTruthy();
+    expect(about?.closest(".focus-work")).toBeNull();
+    expect(about?.closest(".focus-chapters")).toBeNull();
+    expect(about?.parentElement?.classList.contains("detail-focus-grid")).toBe(true);
     expect(chapterSummary?.textContent).toContain("140");
     expect(chapterSummary?.textContent).toContain("53");
     expect(chapterSummary?.textContent).toContain("12");

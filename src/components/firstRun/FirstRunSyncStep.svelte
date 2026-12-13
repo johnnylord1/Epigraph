@@ -1,7 +1,7 @@
 <script lang="ts">
   import { QrCode } from "phosphor-svelte";
   import { onMount, tick, untrack, type Component } from "svelte";
-  import { ArrowLeft, ArrowRight, ArrowsClockwise, BookOpenText, Books, CaretRight, Check, Desktop, DeviceMobile, Key, Laptop, WifiHigh, WarningCircle, X } from "phosphor-svelte";
+  import { CaretLeft, ArrowsClockwise, BookOpenText, Books, CaretRight, Check, Desktop, DeviceMobile, Key, Laptop, WifiHigh, WarningCircle, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { arrive, enterElements, findByData, motionFade, motionFly, pulse, prefersReducedMotion, spring } from "../../lib/motion/firstRunMotion";
   import { firstRunSyncReadinessKey, refreshFirstRunSyncLibrary } from "../../lib/setup/firstRunSyncReadiness";
@@ -560,8 +560,13 @@
 
   <div class="sync-panel">
     {#if peerIsPhone}<p class="sync-peer-name">{targetName}</p>{/if}
-    <FirstRunTitle text={$_("firstRun.sync.title")} effect="glide" />
-    <p class="fr-lede" data-enter>{$_("firstRun.sync.lede")}</p>
+    {#if remotePairing && stage === "scan"}
+      <FirstRunTitle text={$_("firstRun.sync.phoneTitle")} effect="glide" />
+      <p class="fr-lede" data-enter>{$_("firstRun.sync.phoneLede")}</p>
+    {:else}
+      <FirstRunTitle text={$_("firstRun.sync.title")} effect="glide" />
+      <p class="fr-lede" data-enter>{$_("firstRun.sync.lede")}</p>
+    {/if}
     {#key stage}
     <div class="sync-stage" in:arrive>
       {#if stage === "scan"}
@@ -584,12 +589,12 @@
             {/if}
           </div>
           <p class="help">{$_("firstRun.sync.help")}</p>
-          <button class="fr-link fr-link--quiet other-ways" type="button" onclick={() => (remotePairing = true)}><ArrowRight size={13} />{$_("firstRun.sync.otherWays")}</button>
+          <button class="fr-link fr-link--quiet other-ways" type="button" onclick={() => (remotePairing = true)}><CaretRight size={13} />{$_("firstRun.sync.otherWays")}</button>
         {:else if OtherWaysPanel}
           <div class="first-run-sync-host" data-testid="first-run-sync-host">
-            <OtherWaysPanel {profileId} scopeLabel={$_("firstRun.shell.scope")} presentation="embedded" autoStartHost={startWithPhone} onReadyChange={(value: boolean) => (otherWaysReady = value)} onPairingSceneChange={(scene: PhoneScene) => (phoneScene = scene)} />
+            <OtherWaysPanel {profileId} scopeLabel={$_("firstRun.shell.scope")} presentation="embedded" minimal pinHint={$_("firstRun.sync.phonePinHint")} waitingLabel={$_("firstRun.sync.waitingPhone")} autoStartHost={startWithPhone} onReadyChange={(value: boolean) => (otherWaysReady = value)} onPairingSceneChange={(scene: PhoneScene) => (phoneScene = scene)} />
           </div>
-          <button class="fr-link fr-link--quiet other-ways" type="button" onclick={() => { remotePairing = false; otherWaysReady = false; phoneScene = { qr: null, code: null, connected: false }; }}><ArrowLeft size={13} />{$_("firstRun.sync.networkLabel")}</button>
+          <button class="fr-link fr-link--quiet other-ways" type="button" onclick={() => { remotePairing = false; otherWaysReady = false; phoneScene = { qr: null, code: null, connected: false }; }}><CaretLeft size={13} />{$_("firstRun.sync.networkLabel")}</button>
         {:else}
           <div class="first-run-sync-host-loading" role="status">{$_("ui_loading")}</div>
         {/if}
@@ -615,10 +620,10 @@
         </div>
         <div class="fr-field-error" class:is-visible={pinError} role="alert">{pinError ?? ""}</div>
         <div class="stage-actions">
-          <button class="fr-link fr-link--quiet" type="button" disabled={connecting} onclick={() => { connectState = null; stage = "scan"; target = null; }}><ArrowLeft size={13} />{$_("firstRun.sync.pickOther")}</button>
+          <button class="fr-link fr-link--quiet" type="button" disabled={connecting} onclick={() => { connectState = null; stage = "scan"; target = null; }}><CaretLeft size={13} />{$_("firstRun.sync.pickOther")}</button>
           <span class="fr-spacer"></span>
           <button class="fr-btn fr-btn--primary fr-sync-submit" type="button" disabled={connecting || pin.length !== PIN_LENGTH} onclick={submitPin}>
-            {#if connecting}<span class="fr-dots"><i></i><i></i><i></i></span>{$_("firstRun.sync.connecting")}{:else}{$_("firstRun.sync.connect")}<ArrowRight class="fr-arrow-next" size={16} />{/if}
+            {#if connecting}<span class="fr-dots"><i></i><i></i><i></i></span>{$_("firstRun.sync.connecting")}{:else}{$_("firstRun.sync.connect")}{/if}
           </button>
         </div>
 
@@ -665,7 +670,7 @@
           <span class="background-copy"><strong>{$_("firstRun.sync.backgroundTitle")}</strong><span>{$_("firstRun.sync.backgroundHelp")}</span></span>
           <span class="background-actions">
             <button class="fr-link fr-link--quiet" type="button" onclick={() => (backgroundPrompt = false)}>{$_("firstRun.sync.backgroundWait")}</button>
-            <button class="fr-btn fr-btn--primary fr-sync-background" type="button" onclick={continueInBackground}>{$_("firstRun.sync.backgroundConfirm")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+            <button class="fr-btn fr-btn--primary fr-sync-background" type="button" onclick={continueInBackground}>{$_("firstRun.sync.backgroundConfirm")}</button>
           </span>
         </div>
       {/if}
@@ -675,12 +680,12 @@
 </div>
 
 <div class="fr-footer">
-  <button class="fr-btn" type="button" disabled={connecting} onclick={onBack}><ArrowLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button>
+  <button class="fr-btn" type="button" disabled={connecting} onclick={onBack}><CaretLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button>
   <span class="fr-spacer"></span>
   {#if onSkip && !(ready || otherWaysReady) && (stage === "scan" || stage === "code" || stage === "rejected")}
     <button class="fr-btn" type="button" disabled={connecting} onclick={onSkip}>{$_("firstRun.sync.doLater")}</button>
   {:else}
-    <button class="fr-btn fr-btn--primary fr-sync-continue" type="button" data-ready={ready || otherWaysReady} onclick={continueSetup}>{$_("firstRun.shell.continue")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+    <button class="fr-btn fr-btn--primary fr-sync-continue" type="button" data-ready={ready || otherWaysReady} onclick={continueSetup}>{$_("firstRun.shell.continue")}</button>
   {/if}
 </div>
 

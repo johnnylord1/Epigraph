@@ -14,6 +14,7 @@
   import { ENQUEUE_DOWNLOAD, ENQUEUE_CHAPTERS_DOWNLOAD } from "../../lib/queries";
   import { fetchSourceChapterPages } from "../../lib/manga/runtime";
   import { toSuwayomiWebViewUrl } from "../../lib/suwayomiWebView";
+  import { openChapterPage } from "../../lib/reader/chapterPage";
   import { classifySourceAccessError } from "../../lib/sourceAccess";
   import { store, closeReader, openReader, addHistory, updateSettings, checkAndMarkCompleted, setSettingsOpen, addBookmark, removeBookmark, addToast } from "../../store/state.svelte";
   import { matchesKeybind, toggleFullscreen, DEFAULT_KEYBINDS } from "../../lib/keybinds";
@@ -455,14 +456,15 @@
 
   const fitLabel = $derived({ width: $_("reader_fitWidthShort"), height: $_("reader_fitHeightShort"), screen: $_("reader_fitScreenShort"), original: "1:1" }[fit]);
   const webViewUrl = $derived(displayChapter?.realUrl ?? store.activeChapter?.realUrl ?? null);
-  const suwayomiWebViewUrl = $derived.by(() => {
-    if (!webViewUrl) return null;
+  // The web view shows a page through the reading server's own browser, so a challenge solved there lets it read too.
+  function serverWebViewUrl(url: string) {
     try {
-      return toSuwayomiWebViewUrl(getServerUrl(), webViewUrl);
+      return toSuwayomiWebViewUrl(getServerUrl(), url);
     } catch {
-      return webViewUrl;
+      return url;
     }
-  });
+  }
+  const suwayomiWebViewUrl = $derived(webViewUrl ? serverWebViewUrl(webViewUrl) : null);
   // Only the main window may open the app's own web view window or the system browser.
   const inDetachedWindow = isDetachedReaderWindow();
   const canOpenWebView = $derived(!!webViewUrl && !inDetachedWindow);
@@ -962,6 +964,13 @@
       error = err instanceof Error ? err.message : String(err);
       webViewWindowOpen = false;
     }
+  }
+
+  /** More's "Open WebView" and "Open in browser": the chapter's page, in the server's web view or the system browser. */
+  async function openChapterPageFromMore(url: string, where: "webview" | "browser") {
+    const title = [store.activeManga?.title, displayChapter?.name].filter(Boolean).join(" - ") || translate("reader_webViewTitle");
+    const opened = await openChapterPage(where === "webview" ? serverWebViewUrl(url) : url, where, title);
+    if (opened && where === "webview") webViewWindowOpen = true;
   }
 
   async function toggleReaderWebView() {
@@ -1568,6 +1577,7 @@
   onMouseMove={(e) => { if (e.clientY < 60 || window.innerHeight - e.clientY < 60) showUi(); }}
   onclose={exitReader}
   ondetach={inDetachedWindow ? undefined : detachReader}
+  onopenpage={inDetachedWindow ? undefined : openChapterPageFromMore}
   comments={commentsTarget}
   onprev={goPrev}
   onnext={goNext}

@@ -7,7 +7,7 @@ import {
   suwayomiUpdateUx,
 } from "../../lib/suwayomiUpdateUx.svelte";
 import type { SuwayomiUpdateStageResult } from "../../lib/suwayomiRuntimeUpdate";
-import Toaster from "../layout/Toaster.svelte";
+import TitleBarNotice from "../ui/TitleBarNotice.svelte";
 import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
 
 const {
@@ -87,6 +87,7 @@ describe("SuwayomiUpdatePanel", () => {
     cleanup();
     vi.clearAllMocks();
     store.toasts = [];
+    store.systemNotifications = [];
     suwayomiUpdateUx.lastCheck = null;
     suwayomiUpdateUx.lastCheckedAt = null;
     suwayomiUpdateUx.dismissedToastVersion = null;
@@ -206,25 +207,30 @@ describe("SuwayomiUpdatePanel", () => {
     expect(toast?.duration).toBe(8_000);
   });
 
-  test("deduplicates the updater notification and dismisses it after the standard lifetime", async () => {
+  test("deduplicates the updater notification and moves it into Activity once it has shown", async () => {
     vi.useFakeTimers();
-    render(Toaster);
+    render(TitleBarNotice);
     const result = await checkSuwayomiRuntimeUpdateMock();
+    const updateToasts = () => store.toasts.filter((toast) => toast.id === "suwayomi-compatible-update");
 
     recordSuwayomiUpdateCheck(result, { notify: true });
     await tick();
-    expect(store.toasts.filter((toast) => toast.id === "suwayomi-compatible-update")).toHaveLength(1);
+    expect(updateToasts()).toHaveLength(1);
+    const title = updateToasts()[0]!.title;
 
-    await vi.advanceTimersByTimeAsync(4_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     recordSuwayomiUpdateCheck(result, { notify: true });
     await tick();
-    expect(store.toasts.filter((toast) => toast.id === "suwayomi-compatible-update")).toHaveLength(1);
+    expect(updateToasts()).toHaveLength(1);
+    expect(document.querySelectorAll(".ep-notice")).toHaveLength(1);
 
-    await vi.advanceTimersByTimeAsync(7_999);
-    expect(store.toasts.some((toast) => toast.id === "suwayomi-compatible-update")).toBe(true);
-    await vi.advanceTimersByTimeAsync(1);
+    // the refresh restarts its time in the title bar; once that has run, it leaves for Activity, once
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(updateToasts()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_000);
     await tick();
-    expect(store.toasts.some((toast) => toast.id === "suwayomi-compatible-update")).toBe(false);
+    expect(updateToasts()).toHaveLength(0);
+    expect(store.systemNotifications.filter((entry) => entry.title === title)).toHaveLength(1);
   });
 
   test("dismisses a visible updater notification when the update is no longer available", async () => {

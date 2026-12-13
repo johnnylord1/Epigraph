@@ -1,11 +1,16 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { invoke, listen, openExternal as openUrl, type UnlistenFn } from "../../lib/bridge";
-  import { ArrowClockwise, ArrowLeft, ArrowRight, CaretRight, Check, Key, Link, User, WarningCircle, X } from "phosphor-svelte";
+  import { ArrowClockwise, CaretLeft, CaretRight, Check, Key, Link, User, WarningCircle, X } from "phosphor-svelte";
   import { findByData, flash, motionFade, motionFly, spring } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";
 
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
+  import anilistLogo from "../../assets/service-icons/anilist.png";
+  import myanimelistLogo from "../../assets/service-icons/myanimelist.png";
+  import kitsuLogo from "../../assets/service-icons/kitsu.png";
+  import mangaupdatesLogo from "../../assets/service-icons/mangaupdates.png";
+  import hardcoverLogo from "../../assets/service-icons/hardcover.png";
   import { setupCovers } from "./setupCovers";
   import { _ } from "../../lib/i18n/runtime";
   import { operationError } from "../../lib/i18n/operationPresentation";
@@ -154,6 +159,23 @@
     error = null;
   }
 
+  async function connectHardcover(provider: FirstRunTrackerProvider) {
+    if (!mounted || busy || opening || !token.trim()) return;
+    busy = true;
+    error = null;
+    try {
+      await workflow.submitHardcover(token);
+      if (!mounted) return;
+      providers = [...workflow.providers];
+      token = "";
+      void tick().then(() => flash(findByData(document, "tracker", provider.id)));
+    } catch (cause) {
+      error = { cause, fallback: "firstRun.trackers.connectionError" };
+    } finally {
+      busy = false;
+    }
+  }
+
   async function submit(capturedCallback?: string) {
     if (!mounted || !active || busy) return;
     const provider = active;
@@ -208,11 +230,11 @@
   }
 
   const CONSTELLATION_NODES = [
-    { id: "al", match: "anilist", label: "AniList", short: "AL", x: 18, y: 22, qx: 26, qy: 44 },
-    { id: "mal", match: "myanimelist", label: "MyAnimeList", short: "MAL", x: 84, y: 20, qx: 75, qy: 27 },
-    { id: "kt", match: "kitsu", label: "Kitsu", short: "KT", x: 90, y: 70, qx: 62, qy: 68 },
-    { id: "mu", match: "mangaupdates", label: "MangaUpdates", short: "MU", x: 50, y: 92, qx: 58, qy: 63 },
-    { id: "hc", match: "hardcover", label: "Hardcover", short: "HC", x: 10, y: 72, qx: 22, qy: 69 },
+    { id: "al", match: "anilist", label: "AniList", x: 18, y: 22, qx: 26, qy: 44 },
+    { id: "mal", match: "myanimelist", label: "MyAnimeList", x: 84, y: 20, qx: 75, qy: 27 },
+    { id: "kt", match: "kitsu", label: "Kitsu", x: 90, y: 70, qx: 62, qy: 68 },
+    { id: "mu", match: "mangaupdates", label: "MangaUpdates", x: 50, y: 92, qx: 58, qy: 63 },
+    { id: "hc", match: "hardcover", label: "Hardcover", x: 10, y: 72, qx: 22, qy: 69 },
   ] as const;
 
   let brokenTrackerIcons = $state<string[]>([]);
@@ -234,10 +256,26 @@
     return { short: provider.name.slice(0, 2).toUpperCase(), tone: "mal" };
   }
 
-  function hasRealTrackerIcon(provider: FirstRunTrackerProvider): boolean {
-    if (!provider.iconUrl || brokenTrackerIcons.includes(provider.id)) return false;
+  const BUNDLED_TRACKER_LOGOS: Record<string, string> = {
+    anilist: anilistLogo,
+    myanimelist: myanimelistLogo,
+    kitsu: kitsuLogo,
+    mangaupdates: mangaupdatesLogo,
+    hardcover: hardcoverLogo,
+  };
+
+  function bundledTrackerLogo(name: string): string | null {
+    const n = name.toLowerCase().replace(/[^a-z]/g, "");
+    const key = Object.keys(BUNDLED_TRACKER_LOGOS).find((k) => n.includes(k));
+    return key ? BUNDLED_TRACKER_LOGOS[key] : null;
+  }
+
+  function trackerIconSrc(provider: FirstRunTrackerProvider): string | null {
+    const bundled = bundledTrackerLogo(provider.name);
+    if (bundled) return bundled;
+    if (!provider.iconUrl || brokenTrackerIcons.includes(provider.id)) return null;
     const resolved = resolveServiceIconUrl(provider.iconUrl, { kind: "tracker" });
-    return Boolean(resolved && !resolved.startsWith("data:image/svg+xml"));
+    return resolved && !resolved.startsWith("data:image/svg+xml") ? resolved : null;
   }
 </script>
 
@@ -247,8 +285,8 @@
     <span class="flip" class:is-on={provider.connected} aria-hidden="true">
       <span class="flip-inner">
         <span class="flip-front" data-tone={badge.tone}>
-          {#if hasRealTrackerIcon(provider)}
-            <img src={resolveServiceIconUrl(provider.iconUrl, { kind: "tracker" })} alt="" onerror={() => { brokenTrackerIcons = [...brokenTrackerIcons, provider.id]; }} />
+          {#if trackerIconSrc(provider)}
+            <img src={trackerIconSrc(provider)} alt="" onerror={() => { brokenTrackerIcons = [...brokenTrackerIcons, provider.id]; }} />
           {:else}
             <span class="tracker-initials">{badge.short}</span>
           {/if}
@@ -256,13 +294,21 @@
         <span class="flip-back"><Check size={16} weight="bold" /></span>
       </span>
     </span>
-    <span class="fr-row-copy"><strong>{provider.name}</strong><small class:is-connected={provider.connected}>{provider.connected ? $_("firstRun.trackers.connected") : provider.kind === "hardcover" ? $_("firstRun.trackers.booksNovels") : $_("firstRun.trackers.mangaProgress")}</small></span>
+    <span class="fr-row-copy"><strong>{provider.name}</strong>{#if provider.connected}<small class="is-connected">{$_("firstRun.trackers.connected")}</small>{/if}</span>
     {#if provider.connected}
       <button class="fr-link fr-link--quiet fr-link--danger" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.disconnectNamed", { name: provider.name })} onclick={() => disconnect(provider)}>{$_("firstRun.trackers.disconnect")}</button>
+    {:else if provider.kind === "hardcover"}
+      <button class="fr-link" type="button" onclick={() => openExternal("https://hardcover.app/account/api")}>{$_("firstRun.trackers.getApiKey")}</button>
     {:else}
-      <button class="fr-link" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })} onclick={() => begin(provider)}>{$_("firstRun.trackers.connect")}</button>
+      <button class="fr-btn fr-btn--small tracker-connect" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })} onclick={() => begin(provider)}>{$_("firstRun.trackers.connect")}</button>
     {/if}
   </div>
+  {#if provider.kind === "hardcover" && !provider.connected}
+    <form class="hardcover-token" onsubmit={(event) => { event.preventDefault(); void connectHardcover(provider); }}>
+      <label class="fr-field"><Key size={14} /><input type="password" bind:value={token} aria-label={$_("firstRun.trackers.hardcoverToken")} placeholder={$_("firstRun.trackers.pasteToken")} disabled={busy || opening} /></label>
+      <button class="fr-btn fr-btn--small tracker-connect" type="submit" disabled={busy || opening || !token.trim()} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })}>{$_("firstRun.trackers.connect")}</button>
+    </form>
+  {/if}
 {/snippet}
 
 <div class="tracker-layout">
@@ -326,15 +372,15 @@
         style:top={`${node.y}%`}
         style:--d={idx}
       >
-        <b data-tone={node.id}>{node.short}</b>
+        <b data-tone={node.id}><img src={BUNDLED_TRACKER_LOGOS[node.match]} alt="" /></b>
         <span>{node.label}</span>
       </div>
     {/each}
     <div class="constellation-cover">
-      <img src={setupCovers.lantern.src} alt="" />
+      <img src={setupCovers.frieren.src} alt="" />
       <span class="hub-tick">
         <span class="hub-pulse"></span>
-        Chapter
+        {$_("detail.table.chapter")}
         <b class="hub-roll"><i>88<br />89</i></b>
       </span>
     </div>
@@ -342,9 +388,9 @@
 </div>
 
 <div class="fr-footer">
-  <button class="fr-btn" type="button" disabled={busy || opening} onclick={() => navigate(onBack)}><ArrowLeft class="fr-arrow-back" size={16} /> {$_("firstRun.trackers.back")}</button>
+  <button class="fr-btn" type="button" disabled={busy || opening} onclick={() => navigate(onBack)}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.trackers.back")}</button>
   <span class="fr-spacer"></span>
-  <button class="fr-btn fr-btn--primary" type="button" disabled={busy || opening} onclick={() => navigate(onContinue)}>{providers.some((provider) => provider.connected) ? $_("firstRun.trackers.continue") : $_("firstRun.trackers.continueWithout")} <ArrowRight class="fr-arrow-next" size={16} /></button>
+  <button class="fr-btn fr-btn--primary" type="button" disabled={busy || opening} onclick={() => navigate(onContinue)}>{providers.some((provider) => provider.connected) ? $_("firstRun.trackers.continue") : $_("firstRun.trackers.continueWithout")}</button>
 </div>
 </div>
 
@@ -402,7 +448,10 @@
     padding: 8px 0;
   }
   .tracker-col-main { min-width: 0; }
-  .tracker-grid { display: grid; grid-template-columns: 1fr; gap: 2px; }
+  .tracker-grid { display: grid; grid-template-columns: 1fr; gap: 2px; max-width: 420px; }
+  .tracker-connect { min-width: 64px; justify-content: center; }
+  .hardcover-token { display: flex; align-items: center; gap: 8px; margin: 2px 0 0 44px; }
+  .hardcover-token .fr-field { flex: 1; min-width: 0; min-height: 30px; }
   .tracker-constellation {
     position: relative;
     width: min(490px, 100%, calc(100cqh - 190px));
@@ -499,9 +548,11 @@
     color: var(--ep-on-accent);
     font-size: 14px;
     font-weight: 700;
+    overflow: hidden;
     box-shadow: var(--ep-shadow-cover);
-    transition: filter 260ms var(--ep-ease-out), box-shadow 260ms var(--ep-ease-out);
+    transition: filter 240ms var(--ep-ease-out), box-shadow 240ms var(--ep-ease-out);
   }
+  .constellation-node b img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .constellation-node:not(.is-on) b {
     filter: saturate(0.42) brightness(0.68);
   }

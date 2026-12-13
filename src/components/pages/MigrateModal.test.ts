@@ -100,9 +100,23 @@ const manga: Manga = {
   },
 };
 
+// jsdom has no Web Animations; the cards slide to their new place with animate:listFlip.
+Element.prototype.getAnimations ??= () => [];
+Element.prototype.animate ??= function animate() {
+  const animation = { onfinish: null as null | (() => void), cancel() {}, currentTime: 0, finished: Promise.resolve() };
+  queueMicrotask(() => animation.onfinish?.());
+  return animation as unknown as Animation;
+};
+
+const source = (id: string, displayName: string) => ({ id, name: id.replace(/-src$/, ""), displayName, lang: "en", iconUrl: "", isNsfw: false });
+const result = (id: number, title: string, sourceId: string) => ({ id, title, thumbnailUrl: "", inLibrary: false, source: { id: sourceId } });
+
 describe("MigrateModal", () => {
   beforeEach(() => {
     gqlMock.mockReset();
+    searchMock.mockReset();
+    searchMock.mockResolvedValue([]);
+    applyMigrationMock.mockReset();
     ensureServerAwakeForMock.mockClear();
     waitForSuwayomiGraphqlReadyMock.mockReset();
     waitForSuwayomiGraphqlReadyMock.mockResolvedValue(true);
@@ -110,112 +124,99 @@ describe("MigrateModal", () => {
 
   afterEach(() => cleanup());
 
-  test("searches every source at once and shows each source as soon as it answers", async () => {
+  test("searches every other source on open and lists each match as soon as its source answers", async () => {
     let releaseSlow!: (value: unknown[]) => void;
-    searchMock.mockReset();
     searchMock.mockImplementation(async ({ sourceId }: { sourceId: string }) => {
       if (sourceId === "slow-src") return new Promise<unknown[]>((resolve) => { releaseSlow = resolve; });
-      return [{ id: 77, title: "Dangerous Dungeon Escape", thumbnailUrl: "", inLibrary: false, source: { id: sourceId } }];
+      return [result(77, "Dangerous Dungeon Escape", sourceId)];
     });
     gqlMock.mockResolvedValueOnce({
-      sources: {
-        nodes: [
-          { id: "current-src", name: "current", displayName: "Current Source", lang: "en", iconUrl: "", isNsfw: false },
-          { id: "asura-src", name: "asura", displayName: "Asura Scans", lang: "en", iconUrl: "", isNsfw: false },
-          { id: "slow-src", name: "slow", displayName: "Slow Scans", lang: "en", iconUrl: "", isNsfw: false },
-        ],
-      },
+      sources: { nodes: [source("current-src", "Current Source"), source("asura-src", "Asura Scans"), source("slow-src", "Slow Scans")] },
     });
 
     render(MigrateModal, { props: { manga, currentChapters: [], onClose: vi.fn(), onMigrated: vi.fn() } });
 
-    await fireEvent.click(await screen.findByRole("button", { name: /search all sources/i }));
-
-    const group = await screen.findByRole("region", { name: "Asura Scans" });
-    expect(group.textContent).toContain("Dangerous Dungeon Escape");
-    expect(document.querySelector('[data-migration-source-searching="slow-src"]')).toBeTruthy();
-    expect(screen.getByText("1 of 2 sources searched")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Migrate Dangerous Dungeon Escape from Current Source" })).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-migration-result="asura-src:77"]')).toBeTruthy());
+    expect(screen.getByText("1 of 2 searched")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Use Asura Scans" }).getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector('[data-migration-picked="asura-src:77"]')).toBeTruthy();
     expect(searchMock.mock.calls.map(([input]) => input.sourceId).sort()).toEqual(["asura-src", "slow-src"]);
 
     releaseSlow([]);
-    await waitFor(() => expect(screen.getByText("No results in Slow Scans.")).toBeTruthy());
-    expect(document.querySelector("[data-migration-source-searching]")).toBeNull();
+    await waitFor(() => expect(screen.getByText("2 of 2 searched")).toBeTruthy());
+    expect(document.querySelectorAll("[data-migration-result]")).toHaveLength(1);
   });
 
-  test("shows one best match per source with Mihon's actions in its menu", async () => {
+  test("keeps each source's closest title, and lists all of one source's results when it is chosen", async () => {
     const titles = ["Dangerous Dungeon Escape", "Dungeon Escape Side Story", "Escape Plan", "Dangerous Love"];
-    searchMock.mockReset();
-    searchMock.mockImplementation(async ({ sourceId }: { sourceId: string }) => titles.map((title, index) => ({
-      id: (sourceId === "asura-src" ? 100 : 200) + index, title, thumbnailUrl: "", inLibrary: false, source: { id: sourceId },
-    })));
-    gqlMock.mockResolvedValueOnce({
-      sources: {
-        nodes: [
-          { id: "asura-src", name: "asura", displayName: "Asura Scans", lang: "en", iconUrl: "", isNsfw: false },
-          { id: "flame-src", name: "flame", displayName: "Flame Scans", lang: "en", iconUrl: "", isNsfw: false },
-        ],
-      },
-    });
+    searchMock.mockImplementation(async ({ sourceId }: { sourceId: string }) => titles.map((title, index) =>
+      result((sourceId === "asura-src" ? 100 : 200) + index, title, sourceId)));
+    gqlMock.mockResolvedValueOnce({ sources: { nodes: [source("asura-src", "Asura Scans"), source("flame-src", "Flame Scans")] } });
 
     render(MigrateModal, { props: { manga, currentChapters: [], onClose: vi.fn(), onMigrated: vi.fn() } });
-    await fireEvent.click(await screen.findByRole("button", { name: /search all sources/i }));
 
-    const group = await screen.findByRole("region", { name: "Asura Scans" });
-    const rows = group.querySelectorAll("[data-migration-result]");
-    expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toContain("Dangerous Dungeon Escape");
-    expect(group.textContent).toContain("4 results");
+    await waitFor(() => expect(screen.getByText("2 of 2 searched")).toBeTruthy());
+    const cards = [...document.querySelectorAll("[data-migration-result]")].map((card) => card.getAttribute("data-migration-result")).sort();
+    expect(cards).toEqual(["asura-src:100", "flame-src:200"]);
+    expect(screen.getByRole("button", { name: /All\s*2/ }).getAttribute("aria-pressed")).toBe("true");
 
-    await fireEvent.click(screen.getByRole("button", { name: "Options for Asura Scans" }));
-    const menu = await screen.findByRole("menu");
-    expect([...menu.querySelectorAll("[role=menuitem]")].map((item) => item.textContent?.trim()))
-      .toEqual(["Search manually", "Don't migrate", "Migrate now", "Copy now"]);
+    const scope = screen.getByRole("combobox", { name: "Sources to search" });
+    expect([...scope.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["All 2 sources", "Asura Scans", "Flame Scans"]);
+    await fireEvent.change(scope, { target: { value: "asura-src" } });
 
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Search manually" }));
     await waitFor(() => expect(document.querySelectorAll("[data-migration-result]")).toHaveLength(4));
-    expect(searchMock).toHaveBeenCalledTimes(2);
-
-    await fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    await screen.findByRole("region", { name: "Asura Scans" });
-    expect(searchMock).toHaveBeenCalledTimes(2);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Options for Flame Scans" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Don't migrate" }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Flame Scans" })).toBeNull());
-    expect(screen.getByRole("region", { name: "Asura Scans" })).toBeTruthy();
+    expect(searchMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("1 of 1 searched")).toBeTruthy();
+    // A different title says so under the source; the same title does not repeat itself.
+    expect(screen.getByText("Escape Plan")).toBeTruthy();
+    expect(screen.getAllByText("Dangerous Dungeon Escape").length).toBeGreaterThan(0);
   });
 
-  test.each([
-    ["Migrate now", "migrate"],
-    ["Copy now", "copy"],
-  ])("%s applies the source's best match without the confirmation step", async (label, mode) => {
-    searchMock.mockReset();
+  test("Migrate applies the picked match, with no Keep both", async () => {
     searchMock.mockImplementation(async ({ sourceId }: { sourceId: string }) => [
-      { id: 301, title: "Dangerous Dungeon Escape", thumbnailUrl: "", inLibrary: false, source: { id: sourceId, displayName: "Asura Scans" } },
-      { id: 302, title: "Escape Plan", thumbnailUrl: "", inLibrary: false, source: { id: sourceId, displayName: "Asura Scans" } },
+      result(sourceId === "asura-src" ? 301 : 401, "Dangerous Dungeon Escape", sourceId),
     ]);
-    gqlMock.mockResolvedValueOnce({
-      sources: { nodes: [{ id: "asura-src", name: "asura", displayName: "Asura Scans", lang: "en", iconUrl: "", isNsfw: false }] },
-    });
-    const newManga = { ...manga, id: 301 };
-    applyMigrationMock.mockReset();
+    gqlMock.mockResolvedValueOnce({ sources: { nodes: [source("asura-src", "Asura Scans"), source("flame-src", "Flame Scans")] } });
+    const newManga = { ...manga, id: 401 };
     applyMigrationMock.mockResolvedValue({ journalEntryId: "journal-1", newManga });
     const onMigrated = vi.fn();
 
     render(MigrateModal, { props: { manga, currentChapters: [], onClose: vi.fn(), onMigrated } });
-    await fireEvent.click(await screen.findByRole("button", { name: /search all sources/i }));
-    await screen.findByRole("region", { name: "Asura Scans" });
+    await waitFor(() => expect(screen.getByText("2 of 2 searched")).toBeTruthy());
 
-    await fireEvent.click(screen.getByRole("button", { name: "Options for Asura Scans" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: label }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Use Flame Scans" }));
+    expect(screen.getByRole("radio", { name: "Use Flame Scans" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByRole("button", { name: /Keep both/ })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Migrate" }));
 
     await waitFor(() => expect(onMigrated).toHaveBeenCalledWith(newManga));
     expect(applyMigrationMock).toHaveBeenCalledTimes(1);
-    expect(applyMigrationMock.mock.calls[0][0]).toMatchObject({
-      targetSourceId: "asura-src",
-      mode,
-      match: { manga: { id: 301 } },
-    });
+    expect(applyMigrationMock.mock.calls[0][0]).toMatchObject({ targetSourceId: "flame-src", mode: "migrate", match: { manga: { id: 401 } } });
+  });
+
+  test("Enter migrates to the picked match and Esc closes", async () => {
+    searchMock.mockImplementation(async ({ sourceId }: { sourceId: string }) => [result(301, "Dangerous Dungeon Escape", sourceId)]);
+    gqlMock.mockResolvedValueOnce({ sources: { nodes: [source("asura-src", "Asura Scans")] } });
+    applyMigrationMock.mockResolvedValue({ journalEntryId: "journal-1", newManga: { ...manga, id: 301 } });
+    const onClose = vi.fn();
+
+    render(MigrateModal, { props: { manga, currentChapters: [], onClose, onMigrated: vi.fn() } });
+    await waitFor(() => expect(document.querySelector('[data-migration-result="asura-src:301"]')).toBeTruthy());
+
+    // Enter in the search field searches again instead of migrating.
+    await fireEvent.keyDown(screen.getByRole("searchbox", { name: "Search for this work" }), { key: "Enter" });
+    expect(applyMigrationMock).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(applyMigrationMock).toHaveBeenCalledTimes(1));
+    expect(applyMigrationMock.mock.calls[0][0]).toMatchObject({ targetSourceId: "asura-src", mode: "migrate" });
+
+    cleanup();
+    gqlMock.mockResolvedValueOnce({ sources: { nodes: [source("asura-src", "Asura Scans")] } });
+    render(MigrateModal, { props: { manga, currentChapters: [], onClose, onMigrated: vi.fn() } });
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   test("shows retry on source load failure and lists installed alternatives after retry", async () => {
@@ -224,36 +225,20 @@ describe("MigrateModal", () => {
       gqlMock
         .mockRejectedValueOnce(new Error("Database may be already in use"))
         .mockResolvedValueOnce({
-          sources: {
-            nodes: [
-              { id: "0", name: "local", displayName: "Local source", lang: "en", iconUrl: "", isNsfw: false },
-              { id: "current-src", name: "current", displayName: "Current Source", lang: "en", iconUrl: "", isNsfw: false },
-              { id: "asura-src", name: "asura", displayName: "Asura Scans", lang: "en", iconUrl: "", isNsfw: false },
-            ],
-          },
+          sources: { nodes: [source("0", "Local source"), source("current-src", "Current Source"), source("asura-src", "Asura Scans")] },
         });
 
-      render(MigrateModal, {
-        props: {
-          manga,
-          currentChapters: [],
-          onClose: vi.fn(),
-          onMigrated: vi.fn(),
-        },
-      });
+      render(MigrateModal, { props: { manga, currentChapters: [], onClose: vi.fn(), onMigrated: vi.fn() } });
 
-      await waitFor(() => {
-        expect(screen.getByText("Database may be already in use")).toBeTruthy();
-      });
+      await waitFor(() => expect(screen.getByText("Database may be already in use")).toBeTruthy());
       expect(screen.queryByText("No other sources installed.")).toBeNull();
 
       await fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
 
-      await waitFor(() => {
-        expect(screen.getByText("Asura Scans")).toBeTruthy();
-      });
-      expect(screen.queryByText("Current Source")).toBeNull();
-      expect(screen.queryByText("Local source")).toBeNull();
+      const scope = await screen.findByRole("combobox", { name: "Sources to search" });
+      expect([...scope.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["1 source", "Asura Scans"]);
+      await waitFor(() => expect(searchMock.mock.calls.map(([input]) => input.sourceId)).toEqual(["asura-src"]));
+      await waitFor(() => expect(screen.getByText("No matches on these sources. Try another title.")).toBeTruthy());
     } finally {
       errorSpy.mockRestore();
     }

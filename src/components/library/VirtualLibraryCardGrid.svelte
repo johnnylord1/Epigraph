@@ -77,10 +77,15 @@
 
   let motionEnvironment: LibraryMotionEnvironment = $state(DEFAULT_LIBRARY_MOTION_ENVIRONMENT);
 
-  const autoGrid = $derived(viewMode === "grid" && store.settings.libraryPreferredGridColumns === "auto");
+  // "Auto" fills the row like the mockup's `repeat(auto-fill, minmax(min, 1fr))`: 150px covers
+  // with a 24px gutter in the grid, 104px covers with a 14px gutter in the compact grid.
+  const autoColumns = $derived(store.settings.libraryPreferredGridColumns === "auto");
+  const autoGrid = $derived(viewMode === "grid" && autoColumns);
+  const autoCompact = $derived(viewMode === "compact_grid" && autoColumns);
   const safeColumns = $derived.by(() => {
     if (viewMode === "list") return 1;
-    if (autoGrid && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + 18) / (118 + 18)));
+    if (autoGrid && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + 24) / (150 + 24)));
+    if (autoCompact && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + 14) / (104 + 14)));
     return Math.max(1, effectiveColumns || 1);
   });
   const resolvedItemCount = $derived(itemCount ?? items.length);
@@ -96,8 +101,8 @@
   let viewportScrollTop = $state(0);
   let viewportClientHeight = $state(0);
 
-  const fallbackColumnGap = $derived(viewMode === "compact_grid" ? 18 : autoGrid ? 18 : 24);
-  const fallbackRowGap = $derived(viewMode === "list" ? 2 : viewMode === "compact_grid" ? 32 : autoGrid ? 24 : 40);
+  const fallbackColumnGap = $derived(viewMode === "compact_grid" ? 14 : 24);
+  const fallbackRowGap = $derived(viewMode === "list" ? 2 : viewMode === "compact_grid" ? 18 : 30);
   const columnGap = $derived(viewMode === "list" ? 0 : columnGapPx || fallbackColumnGap);
   const rowGap = $derived(viewMode === "list" ? 2 : rowGapPx || fallbackRowGap);
   const columnWidth = $derived.by(() => {
@@ -106,7 +111,7 @@
   });
   const estimatedItemHeight = $derived.by(() => {
     if (viewMode === "list") return estimateLibraryVirtualRowSize(viewMode, listRowHeight) - 2;
-    const copyHeight = viewMode === "compact_grid" ? 36 : 48;
+    const copyHeight = viewMode === "compact_grid" ? 25 : 47;
     return Math.max(
       estimateLibraryVirtualRowSize(viewMode) - fallbackRowGap,
       Math.ceil(columnWidth * 1.5 + copyHeight),
@@ -377,19 +382,14 @@
     top: 0;
     left: 0;
     width: var(--library-grid-column-gap, 24px);
-    height: var(--library-grid-row-gap, 40px);
+    height: var(--library-grid-row-gap, 30px);
     visibility: hidden;
     pointer-events: none;
   }
 
-  .virtual-grid.grid-auto .gap-probe {
-    width: 18px;
-    height: 24px;
-  }
-
   .virtual-grid.grid-compact .gap-probe {
-    width: var(--library-grid-compact-column-gap, 18px);
-    height: var(--library-grid-compact-row-gap, 32px);
+    width: var(--library-grid-compact-column-gap, 14px);
+    height: var(--library-grid-compact-row-gap, 18px);
   }
 
   .grid-item {

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import {
-    ArrowLeft,
-    ArrowRight,
+    CaretLeft,
+    CaretRight,
     BookOpenText,
     Books,
     Check,
@@ -172,7 +172,7 @@
     <label class="fr-field discover-search">
       <MagnifyingGlass size={15} />
       <input type="search" bind:value={query} aria-label={$_("firstRun.discover.searchLabel")} placeholder={$_("firstRun.discover.searchPlaceholder")} />
-      <button class="fr-link" type="submit" disabled={loading || saving}>{$_("firstRun.discover.search")}</button>
+      {#if query.trim()}<button class="fr-link" type="submit" disabled={loading || saving}>{$_("firstRun.discover.search")}</button>{/if}
     </label>
   </form>
 </div>
@@ -235,7 +235,7 @@
 {/if}
 
 <div class="fr-footer">
-  <button class="fr-btn" type="button" disabled={loading || saving} onclick={onBack}><ArrowLeft class="fr-arrow-back" size={16} /> {$_("firstRun.discover.back")}</button>
+  <button class="fr-btn" type="button" disabled={loading || saving} onclick={onBack}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.discover.back")}</button>
   <span class="fr-spacer"></span>
   {#if shelfStack.length > 0}
     <span class="shelf-stack" style:--n={shelfStack.length} aria-hidden="true">
@@ -254,7 +254,7 @@
   <span class="counter" class:is-empty={addedCount === 0} class:is-bumped={counterBump} bind:this={counter} aria-live="polite">
     {#if shelfStack.length === 0}<Books size={14} />{/if}<span class="counter-number">{addedCount}</span>{addedCount === 1 ? $_("firstRun.discover.addedOne") : $_("firstRun.discover.added")}
   </span>
-  <button class="fr-btn fr-btn--primary fr-discover-finish" type="button" disabled={saving} onclick={onContinue}>{$_("firstRun.discover.finish")} <ArrowRight class="fr-arrow-next" size={16} /></button>
+  <button class="fr-btn fr-btn--primary fr-discover-finish" type="button" disabled={saving} onclick={onContinue}>{$_("firstRun.discover.finish")}</button>
 </div>
 
 <style>

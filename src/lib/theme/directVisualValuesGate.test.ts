@@ -23,6 +23,7 @@ const ALLOWLIST: Record<string, AllowlistEntry> = {
   "src/components/pages/NovelDetail.svelte": { count: 5, status: "Active exception", reason: "Standalone exported HTML document palette." },
   "src/lib/reader/prosePalette.ts": { count: 27, status: "Active exception", reason: "Independent user-selectable prose palettes and swatches." },
   "src/components/settings/ThemeEditor.svelte": { count: 1, status: "Active exception", reason: "Color-input normalization fallback." },
+  "src/lib/i18n/languageFlags.ts": { count: 177, status: "Active exception", reason: "Simplified national flag artwork for source languages." },
   "src/lib/assets/serviceIconResolver.ts": { count: 3, status: "Active exception", reason: "Generated fallback service asset." },
   "src/lib/library/shareImage.ts": { count: 13, status: "Active exception", reason: "Canvas-rendered share collage PNG asset." },
   "src/lib/splashBackground.ts": { count: 11, status: "Active exception", reason: "Canvas-rendered splash asset." },

@@ -78,40 +78,41 @@ describe("BrowseV3 theme token contract", () => {
     expect(searchStyles.match(/\.setup-banner\s*\{([\s\S]*?)\}/)?.[1] ?? "").not.toMatch(/position\s*:\s*(?:fixed|absolute)/);
   });
 
-  test("keeps the taste profile inside the visible Search viewport", () => {
+  test("docks the taste profile in the shell pane beside the Search page", () => {
     const source = readRepoFile("src/components/pages/BrowseV3.svelte");
     const styles = styleBlock(source);
     const landingRules = Array.from(styles.matchAll(/\.searchLanding\s*\{([\s\S]*?)\}/g), (match) => match[1] ?? "");
-    const panelRules = Array.from(styles.matchAll(/\.searchInsightPanel\s*\{([\s\S]*?)\}/g), (match) => match[1] ?? "");
 
     expect(landingRules.some((rule) => rule.includes("container-type: size"))).toBe(true);
-    expect(panelRules.some((rule) => rule.includes("height: var(--component-browse-searchinsightpanel-max-height)"))).toBe(true);
-    expect(panelRules.some((rule) => rule.includes("max-height: var(--component-browse-searchinsightpanel-max-height)"))).toBe(true);
-    expect(styles).toMatch(/@container\s*\(width\s*<\s*1100px\)[\s\S]*?\.searchInsightPanel\s*\{\s*display:\s*none;/);
+    // browse-foryou.html: the pane takes the shell's third column (Layout .shell-pane); the filter line's button hides it.
+    expect(source).toContain('shellPane.mount("search", tastePane');
+    expect(source).not.toContain("searchInsightPanel");
+    // A window under 900px tall leaves the sources to Full insights.
+    expect(styles).toMatch(/@media\s*\(max-height:\s*899px\)\s*\{\s*\.tasteGroup--sources\s*\{\s*display:\s*none;/);
   });
 
-  test("keeps Discover filters horizontal and the cover catalog full width", () => {
+  test("keeps Discover on one filter line over a full-width cover grid", () => {
     const source = readRepoFile("src/components/pages/BrowseV3.svelte");
     const styles = styleBlock(source);
     const dbarRules = styleRules(styles, ".dbar").join("\n");
-    const triggerRule = lastStyleRule(styles, ".fs");
-    const popoverRule = lastStyleRule(styles, ".discoverFilterPopover");
-    const genreListRule = lastStyleRule(styles, ".genrePickerList");
-    const gridRule = lastStyleRule(styles, ".discoverPanel .tagGrid");
+    const windowRule = lastStyleRule(styles, ".vpop");
+    const gridRules = styleRules(styles, ".dgrid").join("\n");
 
+    // browse-discover-v2.html: Source, the filter summary and the Filters button share one 30px line.
     expect(source).toContain('class="dbar"');
     expect(source).not.toContain('class="splitSidebar catalogSidebar"');
     expect(dbarRules).toContain("display: flex;");
-    expect(dbarRules).toContain("flex-wrap: wrap;");
-    expect(triggerRule).toContain("border: 0;");
-    expect(triggerRule).toContain("background: transparent;");
-    expect(popoverRule).toContain("var(--ep-win-hair)");
-    expect(popoverRule).toContain("var(--ep-win-stars)");
-    expect(popoverRule).toContain("var(--ep-win-fill)");
-    expect(popoverRule).toContain("var(--ep-win-shadow)");
-    expect(genreListRule).toContain("repeat(3, minmax(0, 1fr))");
-    expect(gridRule).toContain("repeat(auto-fill, minmax(132px, 1fr))");
-    expect(gridRule).toContain("gap: 28px 22px;");
-    expect(gridRule).toContain("margin-top: 16px;");
+    expect(dbarRules).toContain("height: 30px;");
+    expect(dbarRules).toContain("margin-top: 16px;");
+    // Filters is the Library's 288px window; Source hangs a narrower list under its label.
+    expect(source).toContain('class="ep-layer vpop fpop"');
+    expect(source).toContain('class="ep-layer vpop spop"');
+    expect(windowRule).toContain("width: 288px;");
+    expect(lastStyleRule(styles, ".spop")).toContain("width: 248px;");
+    expect(gridRules).toContain("repeat(auto-fill, minmax(132px, 1fr))");
+    expect(gridRules).toContain("column-gap: 22px;");
+    expect(lastStyleRule(styles, ".dmix")).toContain("margin-top: 20px;");
+    // The page itself scrolls, so reaching its end keeps loading more titles.
+    expect(source).toMatch(/class="discoverPage"[^>]*onscroll=\{handleCatalogGridScroll\}/);
   });
 });

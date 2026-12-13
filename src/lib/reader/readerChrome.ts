@@ -34,7 +34,7 @@ export const READER_CHROME_LABELS: Record<ReaderChromeAction, string> = {
   "auto-scroll": "Auto-scroll",
   search: "Search in book",
   translate: "Translate",
-  detach: "Own window",
+  detach: "Open in a new window",
   "read-aloud": "Read aloud",
 };
 

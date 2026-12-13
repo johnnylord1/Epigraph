@@ -187,7 +187,7 @@
       () => window.removeEventListener("resize", applyViewportMetrics),
     );
 
-    void import("../layout/Toaster.svelte").then((module) => { if (!disposed) ToasterComponent = module.default; });
+    void import("../ui/TitleBarNotice.svelte").then((module) => { if (!disposed) ToasterComponent = module.default; });
 
     void (async () => {
       store.isFullscreen = await win.isFullscreen().catch(() => false);
@@ -305,12 +305,23 @@
     </button>
   {/if}
   {#if ToasterComponent}
-    {@const ToasterView = ToasterComponent}
-    <ToasterView />
+    {@const NoticeView = ToasterComponent}
+    <div class="floating-notice"><NoticeView /></div>
   {/if}
 </div>
 
 <style>
+  /* The single title-bar notice, for screens that draw their own top bar. */
+  /* A full-width strip the height of the bar: the notice centres itself in it. */
+  .floating-notice {
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--ep-tb-h, 44px);
+    z-index: var(--z-toast);
+    pointer-events: none;
+  }
+  /* No bar sits behind it here, so the open pill needs a solid fill; with no dock it folds where it stands. */
+  .floating-notice :global(.ep-notice:not(.is-cmp)) { background: var(--ep-bg-lift); }
   .root {
     position: relative;
     height: 100%;

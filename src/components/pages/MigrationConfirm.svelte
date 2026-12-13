@@ -48,7 +48,7 @@
 </div>
 
 {#if summary}<p class="mg-summary">{@render summary()}</p>{/if}
-{#if onPeek}<button class="mg-peek-link" type="button" onclick={onPeek}>{$_("bookDetail_preview")}</button>{/if}
+{#if onPeek}<button class="mg-peek-link" type="button" onclick={onPeek}>{$_("migrate_openDetails")}</button>{/if}
 {#if warning}<p class="mg-note is-warn"><Warning size={13} weight="bold" /> {warning}</p>{/if}
 <p class="mg-note">{note}</p>
 

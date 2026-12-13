@@ -36,6 +36,14 @@ export function buildTasteProfile(items: TasteProfileSeedItem[]): TasteProfile {
   };
 }
 
+/**
+ * Whether the profile knows any genres the reader likes. A library whose works carry no genres
+ * (not looked up yet) has seeds but nothing to match against, so it reads as no profile.
+ */
+export function hasTasteSignal(profile: TasteProfile): boolean {
+  return profile.topTags.length > 0;
+}
+
 export function preferenceWeight(item: TasteProfileSeedItem): number {
   const ratingWeight = ratingPreferenceWeight(item.userRating, item.userRatingMax);
   const statusMultiplier = statusPreferenceMultiplier(item.status);

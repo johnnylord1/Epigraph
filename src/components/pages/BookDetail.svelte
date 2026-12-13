@@ -5,13 +5,14 @@
     BookOpen,
     BookmarkSimple,
     CaretDown,
-    ChartLineUp,
     Check,
     CheckCircle,
+    FolderOpen,
     FolderSimplePlus,
     DotsThree,
     MagnifyingGlass,
     Play,
+    Target,
     Trash,
     X,
   } from "phosphor-svelte";
@@ -28,6 +29,7 @@
     upsertBook,
   } from "../../store/state.svelte";
   import { _, translate as t } from "../../lib/i18n/runtime";
+  import { currentAppLocale, formatAppDate } from "../../lib/i18n/format";
   import type { BooksCategory } from "../../store/state.svelte";
   import {
     getBookSectionCount,
@@ -52,12 +54,12 @@
   import { presentBook } from "../../lib/books/presentation";
   import { mediaAuditEnabled, traceMediaAudit } from "../../lib/mediaAudit";
   import { peekPersistedBookEntry, peekPersistedBookProgress } from "../../lib/books/libraryState";
-  import { removeBookAssets } from "../../lib/books/storage";
+  import { removeBookAssets, revealBookFile } from "../../lib/books/storage";
   import { createBooksCategory, sortBooksCategories, toggleBookCategoryAssignment } from "../../lib/library/domainCategories";
   import NocturneState from "../shared/NocturneState.svelte";
   import NovelTrackingPanel from "../shared/NovelTrackingPanel.svelte";
   import SeriesDetailV3Shell from "../shared/SeriesDetailV3Shell.svelte";
-  import BookToNovelModal from "./BookToNovelModal.svelte";
+  import { openMigrationDialog } from "./migrationLayer.svelte";
   import { getServerAuthHeader } from "../../lib/client";
   import { requiresAuthenticatedMediaFetch } from "../../lib/imageCache";
 
@@ -92,7 +94,6 @@
   let sectionPage = $state(1);
   let coverBroken = $state(false);
   let trackingOpen = $state(false);
-  let novelCopyOpen = $state(false);
   let sectionSortDir: "asc" | "desc" = $state("asc");
   let contentsMenuOpen = $state(false);
   let contentsMenuHost: HTMLDivElement | undefined = $state(undefined);
@@ -260,6 +261,41 @@
     }
     return t("bookDetail.continueReading");
   });
+  // The ribbon names the section the reader stopped in, or where an unread book starts.
+  const ribbonSection = $derived(currentSectionView ?? (activeProgress ? null : sectionViews[0] ?? null));
+  // A PDF's contents point at start pages, so each entry runs until the next one begins.
+  const pdfSectionPageCounts = $derived.by(() => {
+    const counts: Record<string, number> = {};
+    if (activeBook?.subtype !== "pdf" || usesPagesLabel) return counts;
+    const totalPages = activePresentation?.pageCount ?? 0;
+    sectionViews.forEach((item, index) => {
+      const start = item.pageNumber;
+      if (!start) return;
+      const next = sectionViews.slice(index + 1).find((other) => (other.pageNumber ?? 0) > start)?.pageNumber
+        ?? (totalPages >= start ? totalPages + 1 : null);
+      if (next && next > start) counts[item.id] = next - start;
+    });
+    return counts;
+  });
+  const fileFact = $derived.by(() => {
+    if (!activeBook) return "";
+    const pages = activeBook.subtype === "pdf" && (activePresentation?.pageCount ?? 0) > 0 ? activePresentation?.pageCountLabel : null;
+    return [activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase(), pages, formatFileSize(activeBook.byteSize)]
+      .filter(Boolean)
+      .join(" · ");
+  });
+  const addedLabel = $derived(activeBook?.createdAt ? formatAppDate(activeBook.createdAt, { month: "long", year: "numeric" }) : "");
+  const progressCaption = $derived.by(() => {
+    if (!activeBook) return null;
+    const totalPages = activeProgress?.totalPages ?? activeBook.pageCount ?? 0;
+    if (activeBook.subtype === "pdf" && activeProgress?.pageIndex && totalPages > 0) {
+      return t("detail_progress_pageOf", { page: activeProgress.pageIndex, total: totalPages });
+    }
+    if (currentSectionView && !usesPagesLabel) {
+      return t("detail_progress_chapterOf", { chapter: currentSectionView.sectionNumber, total: displaySectionCount });
+    }
+    return null;
+  });
 
   function revokeObjectUrl(url: string | null | undefined) {
     if (!url?.startsWith("blob:")) return;
@@ -411,6 +447,46 @@
   function sectionTitle(item: BookSectionView) {
     if (usesPagesLabel) return item.label;
     return splitChapterLabel(item.label).title;
+  }
+
+  function ribbonSectionLabel(item: BookSectionView) {
+    if (usesPagesLabel) return t("bookDetail.pageNumber", { number: item.pageNumber ?? item.sectionNumber });
+    const { title, subtitle } = splitChapterLabel(item.label);
+    if (subtitle) return `${title} · ${subtitle}`;
+    // Front and back matter, and entries that already carry a number, read fine on their own.
+    if (activeBook?.subtype === "pdf" || /\d|^(prologue|epilogue|preface|foreword|afterword|introduction|interlude|appendix|cover|contents|copyright|acknowledg|part\b)/i.test(title)) return title;
+    return `${t("detail_chapterNumber", { value: item.sectionNumber })} · ${title}`;
+  }
+
+  function formatFileSize(bytes: number | null | undefined) {
+    if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return "";
+    const units = ["B", "KB", "MB", "GB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit += 1;
+    }
+    const digits = unit > 0 && value < 10 ? 1 : 0;
+    return `${new Intl.NumberFormat(currentAppLocale(), { maximumFractionDigits: digits }).format(value)} ${units[unit]}`;
+  }
+
+  function sectionPagesLabel(count: number) {
+    return count === 1 ? t("books_pageCountOne") : t("bookDetail_pageCount", { count });
+  }
+
+  async function showBookFile() {
+    const assetPath = activeBook?.assetPath;
+    if (!assetPath) return;
+    try {
+      await revealBookFile(assetPath);
+    } catch (error) {
+      addToast({
+        kind: "error",
+        title: t("detail_showFileFailed"),
+        body: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   function sectionSubtitle(item: BookSectionView) {
@@ -715,30 +791,30 @@
 
 {#if activeBook}
   <SeriesDetailV3Shell
-    mediaKind="novel"
+    mediaKind="book"
     title={activePresentation?.title ?? activeBook.title}
     subtitle={activePresentation?.authorLabel ?? activeBook.author ?? $_("bookDetail.unknownAuthor")}
     coverUrl={coverSrc && !coverBroken ? coverSrc : null}
     fallbackLabel={activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase()}
     statusLabel={activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase()}
     sourceLabel={$_("common.books")}
-    sourceLine={`${$_("common.books")} - ${activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase()}`}
+    sourceLine={[
+      $_("ui_book"),
+      activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase(),
+      (activePresentation?.pageCount ?? 0) > 0 ? activePresentation?.pageCountLabel : null,
+    ].filter(Boolean).join(" · ")}
     description={activePresentation?.description ?? activeBook.description}
-    tags={[activeBook.subtype === "pdf" ? "PDF" : "EPUB"]}
-    progressLabel={showProgress ? (activePresentation?.progressSummary ?? $_("bookDetail.progressRead", { read: readSectionCount, total: displaySectionCount })) : null}
+    tags={activeBook.genres ?? []}
+    progressLabel={showProgress && activeProgress && readPercent > 0 ? (activePresentation?.progressSummary ?? $_("bookDetail.progressRead", { read: readSectionCount, total: displaySectionCount })) : null}
     progressPercent={readPercent * 100}
-    metrics={[
-      { label: usesPagesLabel ? $_("bookDetail.pages") : $_("detail.stats.chapters"), value: String(displaySectionCount) },
-      { label: $_("detail.stats.unread"), value: String(Math.max(0, displaySectionCount - readSectionCount)) },
-      { label: $_("bookDetail.filter.bookmarks"), value: String(bookBookmarks.length) },
-    ]}
-    chapterHeading={usesPagesLabel ? $_("bookDetail.pages") : $_("bookDetail.contents")}
-    progressCaption={activeProgress?.pageIndex && (activeProgress.totalPages || activeBook.pageCount)
-      ? `${$_("bookDetail.page")} ${activeProgress.pageIndex} / ${activeProgress.totalPages ?? activeBook.pageCount}`
-      : currentSectionView ? `${currentSectionView.sectionNumber} / ${displaySectionCount}` : null}
-    continueEyebrow={activeProgress ? $_("home_continue_resume") : $_("detail.actions.startReading")}
-    continueDetail={currentSectionView ? sectionTitle(currentSectionView) : ""}
-    continueActionLabel={primaryActionLabel}
+    summaryLabel={displaySectionCount > 0 ? activePresentation?.sectionCountLabel ?? null : null}
+    chapterHeading={usesPagesLabel ? $_("bookDetail.pages") : $_("detail_contents")}
+    {progressCaption}
+    continueEyebrow={activeProgress ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
+    continueDetail={ribbonSection
+      ? ribbonSectionLabel(ribbonSection)
+      : activeBook.subtype === "pdf" && activeProgress?.pageIndex ? $_("bookDetail_pageNumber", { number: activeProgress.pageIndex }) : ""}
+    continueActionLabel={previewLoading ? primaryActionLabel : activeProgress ? $_("home_continueReading") : $_("detail_actions_startReading")}
     onContinue={bookFileAvailable && !previewLoading ? openFullscreenReader : undefined}
   >
     {#snippet primaryAction()}
@@ -753,8 +829,15 @@
     {/snippet}
 
     {#snippet secondaryActions()}
-      <button class="series-action series-icon-action" type="button" onclick={() => trackingOpen = true} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
-        <ChartLineUp size={13} weight="light" />
+      <!-- Removing a book deletes its file, so this states membership instead of toggling it (Remove sits under More). -->
+      <span class="series-action active book-library-state"><Check size={14} weight="bold" />{$_("detail_status_inLibrary")}</span>
+      <button class="series-action" type="button" onclick={() => trackingOpen = true} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
+        <Target size={14} weight="regular" />
+        {$_("detail.actions.tracking")}
+      </button>
+      <button class="series-action" type="button" onclick={showBookFile} disabled={!bookFileAvailable} title={bookFileAvailable ? $_("detail_actions_showFile") : $_("bookDetail_fileMissing")}>
+        <FolderOpen size={14} weight="regular" />
+        {$_("detail_actions_showFile")}
       </button>
     {/snippet}
 
@@ -802,7 +885,7 @@
           </div>
         {/if}
       </div>
-      <button class="series-utility" type="button" onclick={() => novelCopyOpen = true} title={$_("bookToNovel_actionTitle")} aria-label={$_("bookToNovel_actionTitle")} data-book-to-novel-open>
+      <button class="series-utility" type="button" onclick={() => openMigrationDialog({ kind: "book", book: activeBook, progress: activeProgress ?? null, coverSrc })} title={$_("bookToNovel_actionTitle")} aria-label={$_("bookToNovel_actionTitle")} data-book-to-novel-open>
         <ArrowsLeftRight size={14} weight="light" />
         {$_("bookToNovel_action")}
       </button>
@@ -814,16 +897,9 @@
 
     {#snippet detailsExtra()}
       <div class="v3-details-stack">
-        <div class="detail-row"><span class="detail-key">{$_("bookDetail.type")}</span><span class="detail-val">{activePresentation?.subtypeLabel ?? activeBook.subtype.toUpperCase()}</span></div>
-        <div class="detail-row"><span class="detail-key">{usesPagesLabel ? $_("bookDetail.pages") : $_("detail.stats.chapters")}</span><span class="detail-val">{displaySectionCount}</span></div>
         {#if hasFolders}<div class="detail-row"><span class="detail-key">{$_("detail.actions.folders")}</span><span class="detail-val">{assignedBookCategories.map((category) => category.name).join(", ")}</span></div>{/if}
-        {#if activeBook.subtype === "pdf"}<div class="detail-row"><span class="detail-key">{$_("bookDetail.pages")}</span><span class="detail-val">{activePresentation?.pageCountLabel ?? $_("bookDetail.pageCount", { count: activeBook.pageCount ?? 0 })}</span></div>{/if}
-        {#if activeBook.subtype === "epub"}<div class="detail-row"><span class="detail-key">{$_("bookDetail.spineItems")}</span><span class="detail-val">{activeBook.spineCount ?? activeBook.spine?.length ?? 0}</span></div>{/if}
-        {#if activeProgress}<div class="detail-row"><span class="detail-key">{$_("bookDetail.lastProgress")}</span><span class="detail-val">{activePresentation?.progressSummary ?? `${Math.round(readPercent * 100)}%`}</span></div>{/if}
-        <div class="detail-file">
-          <span class="detail-key">{$_("bookDetail.sourceFile")}</span>
-          <p class="detail-path">{activeBook.importPath || $_("bookDetail.metadataOnlyRestore")}</p>
-        </div>
+        <div class="detail-row"><span class="detail-key">{$_("detail_facts_file")}</span><span class="detail-val" title={activeBook.importPath || undefined}>{bookFileAvailable ? fileFact : $_("bookDetail_fileMissing")}</span></div>
+        {#if addedLabel}<div class="detail-row"><span class="detail-key">{$_("detail_facts_added")}</span><span class="detail-val">{addedLabel}</span></div>{/if}
       </div>
     {/snippet}
 
@@ -838,7 +914,7 @@
                 aria-label={$_("ui_search")} placeholder={$_("ui_search")} onkeydown={closeSectionSearch} />
             </label>
           {:else}
-            <button class="series-toolbar-btn" type="button" onclick={openSectionSearch}><MagnifyingGlass size={13} /> Search</button>
+            <button class="series-toolbar-btn" type="button" onclick={openSectionSearch} aria-label={$_("shell_search")}><MagnifyingGlass size={13} /> <span class="chapter-control-label">{$_("shell_search")}</span></button>
           {/if}
           <button class="series-toolbar-btn" class:active={sectionFilter === "bookmarked"} type="button"
             aria-pressed={sectionFilter === "bookmarked"}
@@ -913,8 +989,9 @@
                     {#if item.isBookmarked}<span class="ch-bookmark" role="img" title={$_("bookDetail.filter.bookmarked")} aria-label={$_("bookDetail.filter.bookmarked")}><BookmarkSimple size={12} weight="fill" /></span>{/if}
                   </span>
                 </div>
-                <span class="book-section-position">{item.isCurrent ? $_("bookDetail.filter.current") : ""}</span>
-                <span class="book-section-page">{activeBook.subtype === "pdf" && item.pageNumber && !usesPagesLabel ? `${$_("bookDetail.page")} ${item.pageNumber}` : ""}</span>
+                <span class="ch-provider"></span>
+                {#if pdfSectionPageCounts[item.id]}<span class="ch-pages">{sectionPagesLabel(pdfSectionPageCounts[item.id])}</span>{/if}
+                <span class="ch-date"></span>
                 <div class="ch-status ch-status-downloading-row" class:ch-status-read-row={item.isRead}>
                   <span class="ch-status-read">
                     {#if item.isRead}
@@ -948,9 +1025,6 @@
       {/if}
     {/snippet}
   </SeriesDetailV3Shell>
-  {#if novelCopyOpen}
-    <BookToNovelModal book={activeBook} progress={activeProgress ?? null} coverSrc={coverSrc} onClose={() => novelCopyOpen = false} />
-  {/if}
   {#if trackingOpen}
     <NovelTrackingPanel
       title={activePresentation?.title ?? activeBook.title}
@@ -982,10 +1056,8 @@
   .section-search { min-width: 0; }
   .book-contents-actions .contents-options { opacity: 0; transition: opacity 120ms; }
   .book-contents-actions:hover .contents-options, .contents-options:focus-visible, .contents-options[aria-expanded="true"] { opacity: 1; }
-  .book-section-position { color: var(--ep-accent); font-size: 12px; }
-  .book-section-page { color: var(--ep-ink-3); font-size: 12px; text-align: end; }
   .book-contents-row.read :global(.ch-name) { color: var(--ep-ink-3) !important; }
-  @media (max-width: 820px) { .book-section-position { display: none; } }
+  .book-library-state { pointer-events: none; }
   .section-search input {
     width: clamp(62px, 10vw, 148px);
     border: 0;
@@ -1035,22 +1107,6 @@
     font-size: var(--text-sm);
     letter-spacing: 0;
     text-transform: none;
-  }
-
-  .detail-file {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-1);
-    padding-top: var(--sp-1);
-  }
-
-  .detail-path {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-muted);
-    line-height: var(--leading-base);
-    word-break: break-all;
   }
 
   .ch-left {

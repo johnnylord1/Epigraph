@@ -144,6 +144,11 @@ export async function writeBookCover(bookId: string, bytesBase64: string, ext: s
   return invoke<string>("write_book_cover", { bookId: sanitizeBookStorageId(bookId), bytesBase64, ext });
 }
 
+/** Opens the system file manager with the book's managed file selected. */
+export async function revealBookFile(assetPath: string): Promise<void> {
+  return invoke("reveal_book_file", { assetPath });
+}
+
 export async function removeBookAssets(assetPath: string | null | undefined, coverPath: string | null | undefined): Promise<void> {
   revokeCachedFileObjectUrl(assetPath);
   revokeCachedFileObjectUrl(coverPath);

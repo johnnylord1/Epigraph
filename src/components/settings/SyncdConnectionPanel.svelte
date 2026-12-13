@@ -55,6 +55,10 @@
     initialView?: "pairing" | "details";
     onPairingSceneChange?: (scene: { qr: string | null; code: string | null; connected: boolean }) => void;
     onReadyChange?: (ready: boolean) => void;
+    /* First Run: no panel header or footer while the QR waits; the step's own title and copy explain it. */
+    minimal?: boolean;
+    pinHint?: string;
+    waitingLabel?: string;
   }
 
   let {
@@ -66,6 +70,9 @@
     initialView = "pairing",
     onPairingSceneChange,
     onReadyChange = () => {},
+    minimal = false,
+    pinHint,
+    waitingLabel,
   }: Props = $props();
 
   type SyncdModalView = "pairing" | "details" | "options";
@@ -1249,6 +1256,7 @@
 <div class:syncd-modal-backdrop--embedded={presentation === "embedded"} class="syncd-modal-backdrop" role="presentation" use:portal>
   <div bind:this={modalElement} class:syncd-modal--embedded={presentation === "embedded"} class="syncd-modal" role="dialog" aria-modal={presentation === "modal" ? "true" : undefined} aria-labelledby="syncd-modal-title" tabindex="-1" onkeydown={handleModalKeydown} use:glideWhenModal>
     <div class="syncd-panel-grid" data-testid="syncd-panel-grid" data-panel-ready={panelSubscriptionsReady ? "ready" : "loading"}>
+      {#if !minimal}
       <header class="syncd-modal__header">
         <span class="syncd-modal__glyph" aria-hidden="true"><Devices size={24} weight="duotone" /></span>
         <div class="syncd-modal__heading">
@@ -1257,6 +1265,7 @@
         </div>
         {#if presentation === "modal"}<button class="syncd-icon-btn" type="button" aria-label={$_("common_close")} onclick={closeModal}><X size={18} weight="bold" /></button>{/if}
       </header>
+      {/if}
 
       <div bind:this={modalBodyElement} class="syncd-modal__body">
         <section class="syncd-view" hidden={modalView !== "pairing"} aria-hidden={modalView !== "pairing"} data-testid="syncd-pairing-view">
@@ -1293,19 +1302,22 @@
               </div>
             {/if}
           {:else if pairingStage === "waiting" && host}
-            <div class="syncd-pairing-live syncd-pane">
+            <div class="syncd-pairing-live syncd-pane" class:is-minimal={minimal}>
               <div class="syncd-qr-surface" data-testid="syncd-host-qr-surface">{#if qrCodeDataUrl}<img class="syncd-qr-image" data-testid="syncd-host-qr-image" data-session-id={host.sessionId} data-origin={host.advertisedBaseUrl} src={qrCodeDataUrl} alt={$_("ui_syncBootstrapQrCode")} />{:else}<CircleNotch size={24} weight="bold" class="syncd-spinner" />{/if}</div>
               <div class="syncd-pairing-live__copy">
                 {#if hostPinDisplay}
                   <strong class="syncd-pairing-pin" data-testid="syncd-host-pin" aria-label={$_("syncd_modal_pinLabel")}>{hostPinDisplay}</strong>
-                  <small class="syncd-pin-hint">{$_("syncd_modal_pinHint", { name: localDeviceName })}</small>
+                  <small class="syncd-pin-hint">{pinHint ?? $_("syncd_modal_pinHint", { name: localDeviceName })}</small>
                 {:else}
                   <strong class="syncd-pairing-pin" aria-label={$_("ui_pairingCode")}>{host.pairingCode}</strong>
                 {/if}
-                <div class="syncd-pin-expiry" aria-live="off"><span class="syncd-pin-expiry__bar"><i style:transform={`scaleX(${Math.min(1, hostSecondsLeft / 300)})`}></i></span><small>{$_("syncd_modal_pinRenews", { time: formatCountdown(hostSecondsLeft) })}</small></div>
+                {#if !minimal}<div class="syncd-pin-expiry" aria-live="off"><span class="syncd-pin-expiry__bar"><i style:transform={`scaleX(${Math.min(1, hostSecondsLeft / 300)})`}></i></span><small>{$_("syncd_modal_pinRenews", { time: formatCountdown(hostSecondsLeft) })}</small></div>{/if}
               </div>
               <span class="syncd-hidden-value" aria-hidden="true" data-testid="syncd-host-status-live" data-status={host.status}>{statusLabel(host.status)}</span>
             </div>
+            {#if minimal}
+              <p class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{waitingLabel ?? headerStatus}</p>
+            {:else}
             <div class:syncd-disclosure--open={hostOptionsOpen} class="syncd-disclosure">
               <button type="button" aria-expanded={hostOptionsOpen} onclick={() => (hostOptionsOpen = !hostOptionsOpen)}><CaretRight size={13} weight="bold" class="syncd-disclosure__caret" />{$_("syncd_modal_pairingOptions")}</button>
               {#if hostOptionsOpen}
@@ -1316,6 +1328,7 @@
               {/if}
             </div>
             <p class="syncd-note"><Info size={16} />{$_("syncd_modal_keepWindowsOpen")}</p>
+            {/if}
           {:else if pairingStage === "approval" && host}
             <div class="syncd-start-copy syncd-pane"><h3>{approvalTitle}</h3></div>
             <div class="syncd-request syncd-pane"><span class="syncd-list__icon" aria-hidden="true">{#if remoteDeviceKind === "phone"}<DeviceMobile size={20} />{:else}<Desktop size={20} />{/if}</span><div><strong>{remoteDeviceName}</strong><small>{remotePlatformLabel}</small></div></div>
@@ -1391,6 +1404,7 @@
         </section>
       </div>
 
+      {#if !(minimal && pairingStage === "waiting")}
       <footer class="syncd-modal__footer">
         {#if modalView === "details"}
           <span class="syncd-spacer"></span>
@@ -1398,7 +1412,7 @@
           <button class="syncd-btn" type="button" data-testid="syncd-revalidate-sessions" onclick={revalidatePersisted} disabled={!hasProfile() || revalidateBusy}>{revalidateBusy ? $_("syncd_action_revalidating") : $_("syncd_action_revalidate")}</button>
           <button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-modal-pairing" onclick={() => initialView === "details" ? closeModal() : showView("pairing")}>{$_("sources_actions_done")}</button>
         {:else}
-          <button class="syncd-btn syncd-btn--quiet" type="button" data-testid="syncd-modal-details" onclick={() => showView("details")}><Info size={16} />{$_("syncd_modal_connectionDetails")}</button>
+          {#if !minimal}<button class="syncd-btn syncd-btn--quiet" type="button" data-testid="syncd-modal-details" onclick={() => showView("details")}><Info size={16} />{$_("syncd_modal_connectionDetails")}</button>{/if}
           <span class="syncd-spacer"></span>
           {#if pairingStage === "start"}
             {#if presentation === "modal"}<button class="syncd-btn" type="button" onclick={closeModal}>{$_("ui_cancel")}</button>{/if}
@@ -1416,6 +1430,7 @@
           {/if}
         {/if}
       </footer>
+      {/if}
     </div>
   </div>
 </div>
@@ -1910,6 +1925,14 @@
     image-rendering: pixelated;
     animation: syncd-qr-in var(--component-syncd-transition-spring) both;
   }
+
+  /* minimal: a small QR with the PIN beside it, then one waiting line */
+  .syncd-pairing-live.is-minimal { --component-syncd-qr-size: 132px; gap: 26px; }
+  .syncd-pairing-live.is-minimal .syncd-qr-surface { padding: 6px; box-shadow: none; }
+  .syncd-pairing-live.is-minimal .syncd-pin-hint { max-width: 22ch; }
+  .syncd-waiting { display: flex; align-items: center; gap: 8px; margin: 18px 0 0; color: var(--component-syncd-muted-fg); font-size: var(--text-xs); }
+  .syncd-waiting .syncd-status-dot { background: var(--component-syncd-accent-fg); animation: syncd-pulse 2.4s var(--component-syncd-easing) infinite; }
+  @media (prefers-reduced-motion: reduce) { .syncd-waiting .syncd-status-dot { animation: none; } }
 
   .syncd-pairing-live__copy {
     min-width: 0;

@@ -106,20 +106,18 @@ describe("Sources theme token contract", () => {
   it("shows count tabs, a quiet toolbar, and row actions in the Sources workspace", () => {
     const source = read("src/components/pages/SourcesView.svelte");
     const actionRule = lastStyleRule(source, ".headerAction.sourceActionLink");
-    const separatorRule = lastStyleRule(source, ".sourceTabSeparator");
 
     expect(source).toContain('class="sourceTabs"');
     expect(source).toContain('class="sourceTabCount" aria-hidden="true"');
     expect(source).toContain("installedCount");
     expect(source).toContain("availableCount");
-    expect(source).toContain('class="sourceTabSeparator" aria-hidden="true"');
+    expect(source).not.toContain("sourceTabSeparator");
     expect(source).toContain('class="headerAction sourceActionLink"');
     expect(source).toContain('class="extensionVersion"');
     expect(source).toContain('extensionRowActions');
     expect(source).toContain('role="switch"');
     expect(actionRule).toContain("border: 0;");
     expect(actionRule).toContain("background: transparent;");
-    expect(separatorRule).toContain("border-left: 1px solid var(--ep-line);");
   });
 
   it("keeps the toolbar refresh action readable as a secondary control", () => {

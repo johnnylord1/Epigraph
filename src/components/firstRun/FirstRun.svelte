@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import {
-    ArrowLeft,
-    ArrowRight,
+    CaretLeft,
+    CaretRight,
     CaretDown,
     Check,
     Compass,
@@ -75,12 +75,12 @@
   const sampleCovers = Object.values(setupCovers);
   const ENTRY_MINI_COVER_URLS = sampleCovers.map(({ src }) => src);
   const COMPLETE_FAN_COVERS = [
-    setupCovers.night, setupCovers.coral, setupCovers.moth, setupCovers.lantern,
-    setupCovers.tide, setupCovers.orchard, setupCovers.ember,
+    setupCovers.spyfamily, setupCovers.jujutsu, setupCovers.sololeveling, setupCovers.frieren,
+    setupCovers.onepiece, setupCovers.chainsaw, setupCovers.oshinoko,
   ];
   const WELCOME_WALL_COLUMNS = Array.from({ length: 9 }, (_, col) =>
     Array.from({ length: 6 }, (_, row) => ({
-      ...sampleCovers[(col * 5 + row * 3) % sampleCovers.length],
+      ...sampleCovers[(col * 6 + row) % sampleCovers.length],
       key: `${col}-${row}`,
       delay: col + row * 2,
     })),
@@ -206,8 +206,8 @@
   }
 
   function entryContinueLabel(): string {
-    if (selectedEntryPath === "sync") return textOr("shell_syncPairDevice", "Pair a device");
-    if (selectedEntryPath === "backup") return textOr("firstRun.shell.chooseBackups", "Choose backups");
+    if (selectedEntryPath === "sync") return $_("shell_syncPairDevice");
+    if (selectedEntryPath === "backup") return $_("firstRun.shell.chooseBackups");
     return $_("firstRun.shell.continue");
   }
 
@@ -233,6 +233,33 @@
     selected?.scrollIntoView?.({ inline: "center", block: "nearest", behavior: "auto" });
   });
 
+  // Sync scene: the laptop starts empty and every cover that leaves the phone lands in its next
+  // free slot until the screen is full; after a short hold it empties and the round starts again.
+  const SYNC_SLOTS = 10;
+  const SYNC_COLUMNS = 5;
+  let syncFill = $state(0);
+  $effect(() => {
+    if (welcomeVisible || firstRun.step !== "entry" || selectedEntryPath !== "sync") {
+      syncFill = 0;
+      return;
+    }
+    if (prefersReducedMotion()) {
+      syncFill = SYNC_SLOTS;
+      return;
+    }
+    syncFill = 0;
+    const timer = setInterval(() => { syncFill = (syncFill + 1) % (SYNC_SLOTS + 4); }, 720);
+    return () => clearInterval(timer);
+  });
+
+  function syncSlotOffset(slot: number): string {
+    // Slot geometry in scene ems: laptop at 1em/2em with 1em padding, 23em screen, 0.6em gaps.
+    const width = (23 - 0.6 * (SYNC_COLUMNS - 1)) / SYNC_COLUMNS;
+    const x = 2 + (slot % SYNC_COLUMNS) * (width + 0.6);
+    const y = 3 + Math.floor(slot / SYNC_COLUMNS) * (width * 1.5 + 0.6);
+    return `--dx:${(x - 31.6).toFixed(2)}em;--dy:${(y - 9).toFixed(2)}em;--ds:${(width / 3.2).toFixed(3)}`;
+  }
+
   function entryChoicePosition(path: FirstRunPath): number {
     const selectedIndex = ENTRY_CHOICES.findIndex((choice) => choice.path === selectedEntryPath);
     const choiceIndex = ENTRY_CHOICES.findIndex((choice) => choice.path === path);
@@ -245,15 +272,27 @@
     setFirstRunPath(choice.path, choice.step);
   }
 
-  const progress = [
-    { label: "appearance", icon: PaintBrush, steps: ["theme"] },
-    { label: "data", icon: FolderOpen, steps: ["entry"] },
-    { label: "setup", icon: Stack, steps: ["sync", "backup", "sources"] },
-    { label: "trackers", icon: Link, steps: ["trackers"] },
-    { label: "library", icon: Compass, steps: ["discover", "complete"] },
-  ] as const;
+  /* The rail lists only the steps the chosen path visits. Sync and restore bring the library with
+     them, so they end on Trackers (Add titles shows only when the library came back empty); their
+     middle step is named after what it does. Until a path is chosen it shows the full fresh path. */
+  let progress = $derived.by(() => {
+    const path = firstRun.step === "theme" || firstRun.step === "entry" ? null : firstRun.path;
+    const middle = path === "sync"
+      ? { label: "syncStep", icon: Stack, steps: ["sync"] }
+      : path === "backup"
+        ? { label: "restoreStep", icon: Stack, steps: ["backup", "sources"] }
+        : { label: "setup", icon: Stack, steps: ["sync", "backup", "sources"] };
+    const showLibrary = path === null || path === "fresh" || firstRun.step === "discover";
+    return [
+      { label: "appearance", icon: PaintBrush, steps: ["theme"] },
+      { label: "data", icon: FolderOpen, steps: ["entry"] },
+      middle,
+      { label: "trackers", icon: Link, steps: ["trackers"] },
+      ...(showLibrary ? [{ label: "library", icon: Compass, steps: ["discover", "complete"] }] : []),
+    ];
+  });
 
-  let activeProgressIndex = $derived(progress.findIndex((item) => (item.steps as readonly string[]).includes(firstRun.step)));
+  let activeProgressIndex = $derived(progress.findIndex((item) => item.steps.includes(firstRun.step)));
   let comicCount = $derived(comicLibraryCount ?? store.libraryMangaSnapshot.length);
   let libraryCount = $derived(comicCount + store.books.length + novelLibraryCount);
   let hasLibraryContent = $derived(libraryCount > 0);
@@ -305,10 +344,13 @@
       return setFirstRunStep("sources");
     }
     if (step === "discover") return setFirstRunStep("trackers");
+    if (step === "complete") return setFirstRunStep(hasLibraryContent ? "trackers" : "discover");
   }
 
+  /* Same rule as the original app: a library that already has titles (synced, restored or added)
+     skips Add titles. */
   function finishTrackers() {
-    setFirstRunStep(firstRun.path !== "fresh" && hasLibraryContent ? "complete" : "discover");
+    setFirstRunStep(hasLibraryContent ? "complete" : "discover");
   }
 
   function updateBackupReadiness(next: FirstRunBackupReadiness) {
@@ -345,7 +387,7 @@
       requiresSources: missing.length > 0,
       sourceTypes,
     });
-    setFirstRunStep(missing.length > 0 ? "sources" : "complete");
+    setFirstRunStep(missing.length > 0 ? "sources" : "trackers");
   }
 
   /** Leaves a setup started from Settings: the app stays as it was and Settings opens again. */
@@ -398,8 +440,8 @@
 {#snippet themeSample()}
   <span class="mini-library-top"><i></i><i></i><i></i></span>
   <span class="mini-library-hero">
-    <i class="mini-library-cover mini-library-hero-cover fr-toned-cover" style:--cover-hue={setupCovers.lantern.hue}>
-      <img src={setupCovers.lantern.src} alt="" loading="eager" decoding="async" />
+    <i class="mini-library-cover mini-library-hero-cover fr-toned-cover" style:--cover-hue={setupCovers.frieren.hue}>
+      <img src={setupCovers.frieren.src} alt="" loading="eager" decoding="async" />
     </i>
     <span class="mini-library-hero-copy"><b></b><i></i><i></i><em></em></span>
   </span>
@@ -409,7 +451,7 @@
     {/each}
   </span>
   <span class="mini-library-cover-grid">
-    {#each sampleCovers.slice(4, 7) as cover (cover.src)}
+    {#each sampleCovers.slice(7, 10) as cover (cover.src)}
       <i class="mini-library-cover fr-toned-cover" style:--cover-hue={cover.hue}><img src={cover.src} alt="" loading="eager" decoding="async" /></i>
     {/each}
   </span>
@@ -453,14 +495,14 @@
             <span class="welcome-ring" aria-hidden="true"></span>
             <span class="welcome-mark"><EpigraphMark size={84} /></span>
           </div>
-          <FirstRunTitle text={textOr("firstRun.welcome.title", "Welcome to Epigraph")} effect="focus" />
-          <p data-enter style:--enter-index={6}>{textOr("firstRun.welcome.lede", "Comics, novels and books from every source you choose, in one quiet library that follows you to your phone.")}</p>
+          <FirstRunTitle text={$_("firstRun.welcome.title")} effect="focus" />
+          <p data-enter style:--enter-index={6}>{$_("firstRun.welcome.lede")}</p>
           <div class="welcome-actions" data-enter style:--enter-index={9}>
             <button class="fr-btn fr-btn--primary fr-btn--large welcome-start" type="button" onclick={startWelcome}>
-              {textOr("firstRun.welcome.getStarted", "Get started")}<ArrowRight size={15} />
+              {$_("firstRun.welcome.getStarted")}<CaretRight size={15} />
             </button>
             <button class="welcome-backup-link" type="button" onclick={startBackupFromWelcome}>
-              {textOr("firstRun.welcome.haveBackup", "I have a backup")}
+              {$_("firstRun.welcome.haveBackup")}
             </button>
           </div>
         </div>
@@ -501,12 +543,12 @@
               </p>
             </div>
             <div class="theme-heading-arrows">
-              <button class="theme-scroll" type="button" aria-label={textOr("common_previous", "Previous themes")} onclick={() => scrollThemes(-1)}><ArrowLeft size={15} /></button>
-              <button class="theme-scroll" type="button" aria-label={textOr("common_next", "More themes")} onclick={() => scrollThemes(1)}><ArrowRight size={15} /></button>
+              <button class="theme-scroll" type="button" aria-label={$_("firstRun.theme.previous")} onclick={() => scrollThemes(-1)}><CaretLeft size={15} /></button>
+              <button class="theme-scroll" type="button" aria-label={$_("firstRun.theme.next")} onclick={() => scrollThemes(1)}><CaretRight size={15} /></button>
             </div>
           </div>
           <div class="theme-carousel" data-enter>
-            <div class="theme-row" bind:this={themeRail} role="radiogroup" aria-label={textOr("settings_general_theme", "Theme")}>
+            <div class="theme-row" bind:this={themeRail} role="radiogroup" aria-label={$_("firstRun.theme.label")}>
             {#each BUILTIN_THEMES as theme, idx (theme.id)}
               {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].ep}
               <button
@@ -540,24 +582,24 @@
           </div>
         </div>
         <div class="fr-footer theme-footer">
-          <button class="fr-btn" type="button" onclick={showWelcome}><ArrowLeft size={16} />{$_("firstRun.shell.back")}</button>
-          <span>{textOr("firstRun.theme.footer", "Change it, or make your own, in Settings")}</span>
-          <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep("entry")}>{$_("firstRun.shell.continue")}<ArrowRight size={16} /></button>
+          <button class="fr-btn" type="button" onclick={showWelcome}><CaretLeft size={16} />{$_("firstRun.shell.back")}</button>
+          <span>{$_("firstRun.theme.footer")}</span>
+          <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep("entry")}>{$_("firstRun.shell.continue")}</button>
         </div>
 
       {:else if firstRun.step === "entry"}
         <div class="entry-heading" data-enter>
-          <FirstRunTitle text={textOr("firstRun.entry.title", "How do you want to begin?")} effect="drop" />
+          <FirstRunTitle text={$_("firstRun.shell.entryTitle")} effect="drop" />
         </div>
-        <div class="entry-turntable first-run-choice-list" role="group" aria-label={textOr("firstRun.entry.title", "How do you want to begin?")}>
+        <div class="entry-turntable first-run-choice-list" role="group" aria-label={$_("firstRun.shell.entryTitle")}>
           {#each ENTRY_CHOICES as choice (choice.path)}
             <button type="button" onkeydown={handleEntryKeydown} aria-pressed={selectedEntryPath === choice.path} class="entry-card" class:is-center={entryChoicePosition(choice.path) === 1} class:is-left={entryChoicePosition(choice.path) === 0} class:is-right={entryChoicePosition(choice.path) === 2} class:is-selected={selectedEntryPath === choice.path} data-entry-choice={choice.path} aria-labelledby={`first-run-entry-${choice.key}`} aria-describedby={`first-run-entry-${choice.key}-hint`} tabindex={selectedEntryPath === choice.path ? 0 : -1} onclick={() => (selectedEntryPath = choice.path)}>
               <span class={`entry-scene entry-scene--${choice.key}`} aria-hidden="true">
                 {#if choice.key === "sync"}
                   <span class="sync-laptop">
                     <span class="sync-laptop-screen">
-                      {#each ENTRY_MINI_COVER_URLS.slice(0, 10) as src, idx (idx)}
-                        <i><img {src} alt="" loading="eager" decoding="async" /></i>
+                      {#each ENTRY_MINI_COVER_URLS.slice(0, SYNC_SLOTS) as src, idx (idx)}
+                        <i class:is-filled={idx < syncFill}><img {src} alt="" loading="eager" decoding="async" /></i>
                       {/each}
                     </span>
                     <span class="sync-laptop-base"></span>
@@ -568,9 +610,11 @@
                       <i><img {src} alt="" loading="eager" decoding="async" /></i>
                     {/each}
                   </span>
-                  {#each ENTRY_MINI_COVER_URLS.slice(5, 8) as src, k (k)}
-                    <span class="sync-fly-cover" style={`--k:${k}`}><img {src} alt="" loading="eager" decoding="async" /></span>
-                  {/each}
+                  {#if syncFill > 0 && syncFill <= SYNC_SLOTS}
+                    {#key syncFill}
+                      <span class="sync-fly-cover" style={syncSlotOffset(syncFill - 1)}><img src={ENTRY_MINI_COVER_URLS[syncFill - 1]} alt="" loading="eager" decoding="async" /></span>
+                    {/key}
+                  {/if}
                 {:else if choice.key === "backup"}
                   {#each ENTRY_MINI_COVER_URLS.slice(1, 4) as src, k (k)}
                     <span class="backup-rise-cover" style={`--k:${k};--rx:${(k - 1) * 4.5}em;--rr:${(k - 1) * 8}deg`}><img {src} alt="" loading="eager" decoding="async" /></span>
@@ -580,7 +624,7 @@
                   <span class="backup-file backup-file--front"><i></i><b>.epb</b><span>342 titles</span></span>
                 {:else}
                   <span class="fresh-cover-wall">
-                    {#each ENTRY_MINI_COVER_URLS as src, cover (cover)}
+                    {#each ENTRY_MINI_COVER_URLS.slice(0, 10) as src, cover (cover)}
                       <i class="entry-mini-cover" style:--cover-index={cover}><img {src} alt="" loading="eager" decoding="async" /></i>
                     {/each}
                   </span>
@@ -593,7 +637,7 @@
             </button>
           {/each}
         </div>
-        <div class="fr-footer"><button class="fr-btn" type="button" onclick={goBack}><ArrowLeft size={16} />{$_("firstRun.shell.back")}</button><span class="fr-spacer"></span><button class="fr-btn fr-btn--primary" type="button" onclick={continueFromEntry}>{entryContinueLabel()}<ArrowRight size={16} /></button></div>
+        <div class="fr-footer"><button class="fr-btn" type="button" onclick={goBack}><CaretLeft size={16} />{$_("firstRun.shell.back")}</button><span class="fr-spacer"></span><button class="fr-btn fr-btn--primary" type="button" onclick={continueFromEntry}>{entryContinueLabel()}</button></div>
 
       {:else if firstRun.step === "sync"}
         <FirstRunSyncStep
@@ -601,8 +645,8 @@
           startWithPhone
           advanceWhenReady
           onBack={goBack}
-          onContinue={() => setFirstRunStep("complete")}
-          onSkip={() => setFirstRunStep("complete")}
+          onContinue={() => setFirstRunStep("trackers")}
+          onSkip={() => setFirstRunPath("fresh", "sources")}
         />
 
       {:else if firstRun.path === "backup" && (firstRun.step === "backup" || firstRun.step === "sources")}
@@ -611,9 +655,9 @@
             <FirstRunTitle text={$_("ui_backupRestored")} />
             <p class="setup-status" data-enter><Check size={16} />{$_("ui_backupRestored")}</p>
             <div class="fr-footer">
-              <button class="fr-btn" type="button" onclick={goBack}><ArrowLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button>
+              <button class="fr-btn" type="button" onclick={goBack}><CaretLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button>
               <span class="fr-spacer"></span>
-              <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep(firstRun.backupNeedsSources === false ? "complete" : "sources")}>{$_("firstRun.shell.continue")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+              <button class="fr-btn fr-btn--primary" type="button" onclick={() => setFirstRunStep(firstRun.backupNeedsSources === false ? "trackers" : "sources")}>{$_("firstRun.shell.continue")}</button>
             </div>
           {:else if backupWorkflow}
             <FirstRunBackupStep
@@ -625,14 +669,14 @@
           {:else}
             <FirstRunTitle text={$_("firstRun.backup.selectTitle")} />
             <span class="loading-dot" role="status" aria-label={$_("ui_loading")}></span>
-            <div class="fr-footer"><button class="fr-btn" type="button" onclick={goBack}><ArrowLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button></div>
+            <div class="fr-footer"><button class="fr-btn" type="button" onclick={goBack}><CaretLeft class="fr-arrow-back" size={16} />{$_("firstRun.shell.back")}</button></div>
           {/if}
         {:else}
           <FirstRunSourcesStep
             workflow={sourcesWorkflow}
             requiredKinds={firstRun.backupSourceTypes?.length ? firstRun.backupSourceTypes : [contentType]}
             onBack={goBack}
-            onContinue={() => setFirstRunStep(firstRun.backupRestored ? "complete" : "trackers")}
+            onContinue={() => setFirstRunStep("trackers")}
           />
         {/if}
 
@@ -680,7 +724,7 @@
             </div>
           {/if}
           <div class="complete-actions" data-enter>
-            <button class="fr-btn fr-btn--primary fr-btn--large complete-action" type="button" disabled={novelLibraryCheck !== "ready"} aria-busy={novelLibraryCheck === "loading"} onclick={finish}>{$_("firstRun.shell.openLibrary")}<ArrowRight class="fr-arrow-next" size={16} /></button>
+            <button class="fr-btn fr-btn--primary fr-btn--large complete-action" type="button" disabled={novelLibraryCheck !== "ready"} aria-busy={novelLibraryCheck === "loading"} onclick={finish}>{$_("firstRun.shell.openLibrary")}<CaretRight class="fr-arrow-next" size={16} /></button>
           </div>
         </div>
       {/if}
@@ -725,7 +769,7 @@
     padding-top: calc(3cqh + 8px);
     padding-inline: clamp(32px, 7cqw, 140px);
   }
-  .first-run-page[data-page="discover"] .first-run-page-inner { height: 100%; }
+  .first-run-page:is([data-page="discover"], [data-page="sources"]) .first-run-page-inner { height: 100%; }
 
   @container (width < 1180px) or (height < 800px) {
     .entry-heading :global(h1) { font-size: clamp(26px, 2.8cqw, 34px); }
@@ -741,7 +785,7 @@
       margin-inline: auto;
     }
     .first-run-page:is([data-page="backup"], [data-page="trackers"], [data-page="sources"]) .first-run-page-inner :global(h1) {
-      font-size: clamp(26px, 2.8cqw, 34px);
+      font-size: clamp(28px, 2.8cqw, 34px);
     }
   }
 

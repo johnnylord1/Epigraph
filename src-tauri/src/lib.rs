@@ -2459,6 +2459,28 @@ mod tests {
         let _ = fs::remove_file(&outside);
     }
 
+    #[test]
+    fn revealing_a_book_file_stays_inside_the_managed_root() {
+        let root =
+            std::env::temp_dir().join(format!("epigraph-book-reveal-{}", uuid::Uuid::new_v4()));
+        let managed = root.join("epub").join("book.epub");
+        let outside =
+            std::env::temp_dir().join(format!("epigraph-reveal-outside-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(managed.parent().unwrap()).unwrap();
+        fs::write(&managed, b"managed").unwrap();
+        fs::write(&outside, b"outside").unwrap();
+
+        let resolved = managed_book_file(&root, &managed).unwrap();
+        assert!(resolved.ends_with(Path::new("epub").join("book.epub")));
+        assert!(managed_book_file(&root, &outside).is_err());
+        assert!(managed_book_file(&root, &root.join("epub")).is_err());
+        assert!(managed_book_file(&root, &root.join("epub").join("..").join("..").join(outside.file_name().unwrap())).is_err());
+        assert!(managed_book_file(&root, &root.join("missing.epub")).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&outside);
+    }
+
     fn encode_book_asset_uri(path: &Path) -> String {
         format!(
             "http://book.localhost/{}",
@@ -3692,6 +3714,49 @@ fn remove_book_assets(
         remove_managed_book_asset(&root, &candidate)?;
     }
     Ok(())
+}
+
+/// Opens the system file manager with the book's file selected. Only files inside the managed
+/// books directory qualify, so a tampered library entry cannot point the shell elsewhere.
+#[tauri::command]
+fn reveal_book_file(asset_path: String) -> Result<(), String> {
+    let file = managed_book_file(&books_data_dir(), Path::new(asset_path.trim()))?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", strip_unc(file).display()))
+            .spawn()
+            .map_err(|err| err.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg("-R")
+            .arg(file)
+            .spawn()
+            .map_err(|err| err.to_string())?;
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let folder = file.parent().map(Path::to_path_buf).unwrap_or(file);
+        Command::new("xdg-open")
+            .arg(folder)
+            .spawn()
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+fn managed_book_file(root: &Path, candidate: &Path) -> Result<PathBuf, String> {
+    let canonical_root = fs::canonicalize(root)
+        .map_err(|_| "Managed books directory is unavailable.".to_string())?;
+    let canonical_candidate =
+        fs::canonicalize(candidate).map_err(|_| "Book file no longer exists.".to_string())?;
+    if !canonical_candidate.starts_with(&canonical_root) || !canonical_candidate.is_file() {
+        return Err("Refusing to show a file outside the managed books directory.".to_string());
+    }
+    Ok(canonical_candidate)
 }
 
 fn remove_managed_book_asset(root: &Path, candidate: &Path) -> Result<(), String> {
@@ -8519,6 +8584,7 @@ pub fn run() {
             write_book_asset,
             write_book_cover,
             remove_book_assets,
+            reveal_book_file,
             spawn_server,
             configure_local_server_runtime,
             prepare_managed_server_startup,

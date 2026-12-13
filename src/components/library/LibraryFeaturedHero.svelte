@@ -69,7 +69,7 @@
           <div class="feature-links">
             <button type="button" class="feature-link" onclick={onDetails}>Details</button>
             <button type="button" class="feature-more" aria-label={`More for ${title}`} title="More" aria-expanded={moreOpen} onclick={() => { moreOpen = !moreOpen; onMore(); }}>
-              <DotsThree size={19} weight="bold" aria-hidden="true" />
+              <DotsThree size={17} weight="bold" aria-hidden="true" />
             </button>
             {#if moreOpen}
               <div class="feature-menu" role="menu" aria-label={`More actions for ${title}`}>
@@ -129,7 +129,7 @@
     z-index: 1;
     min-width: 0;
     flex: 1 1 auto;
-    padding-bottom: 16px;
+    padding-bottom: 4px;
   }
 
   .feature-info h1 {
@@ -149,7 +149,7 @@
   }
 
   .feature-author {
-    margin: 5px 0 0;
+    margin: 6px 0 0;
     color: var(--ep-ink-2);
     font-family: var(--ep-font-display);
     font-size: 16px;
@@ -157,37 +157,32 @@
     line-height: 22px;
   }
 
+  /* library.html keeps the full-size ribbon at every window size, so the hero pins it here
+     instead of taking the smaller root tokens used below 960x680. */
   .feature-action-row {
+    --ep-rib-pad: 20px;
+    --ep-rib-detail-size: 17px;
+    --ep-rib-go-size: 19.5px;
+    --ep-rib-go-gap: 12px;
     display: flex;
     align-items: flex-end;
     justify-content: flex-start;
     gap: 22px;
-    margin-top: 20px;
+    margin-top: 22px;
   }
 
   .feature-action-row :global(.ep-rib) {
     min-width: 0;
-    padding-left: 14px;
   }
 
-  .feature-action-row :global(.ep-rib__at) {
-    font-size: 15px;
-    line-height: 20px;
-  }
-
-  .feature-action-row :global(.ep-rib__go) {
-    margin-top: 8px;
-    padding-bottom: 6px;
-    font-size: 17.5px;
-    line-height: 22px;
-  }
-
+  /* Details sits on the action's baseline (the action has a 9px underline band below its text);
+     the 30px More target starts 10px after Details, as in library.html. */
   .feature-links {
     display: inline-flex;
     align-items: center;
     gap: 10px;
     flex: none;
-    padding-bottom: 5px;
+    padding-bottom: 9px;
     position: relative;
   }
 
@@ -200,13 +195,13 @@
     color: var(--ep-ink-2);
     background: transparent;
     font-family: var(--ep-font-ui);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
-    line-height: 17px;
+    line-height: 18px;
     transition: color 120ms var(--ep-ease-out);
   }
 
-  .feature-more { width: 22px; height: 22px; }
+  .feature-more { width: 30px; height: 30px; border-radius: var(--ep-radius-sm); }
 
   .feature-menu {
     position: absolute;
@@ -247,31 +242,31 @@
 
   .also-reading {
     display: flex;
-    flex: 0 0 clamp(232px, 24cqw, 312px);
+    flex: 0 0 clamp(240px, 24cqw, 320px);
     flex-direction: column;
-    gap: 2px;
+    align-self: flex-end;
     min-width: 0;
     padding-bottom: 0;
   }
 
   .also-heading {
-    margin: 0 0 5px;
+    margin: 0 0 8px;
     color: var(--ep-ink-3);
     font-family: var(--ep-font-ui);
-    font-size: 11.5px;
-    font-weight: 500;
-    line-height: 15px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
   }
 
   .also-row {
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 58px;
+    height: 62px;
     min-width: 0;
     padding: 0 8px;
     margin: 0 -8px;
-    border-radius: var(--ep-radius-md);
+    border-radius: 10px;
     color: var(--ep-ink-1);
     text-align: left;
     background: transparent;
@@ -283,23 +278,24 @@
   }
 
   :global(.ep-cover.also-cover) {
-    width: 36px;
-    height: 54px;
+    flex: none;
+    width: 34px;
+    height: 51px;
+    border-radius: 4px;
   }
 
   .also-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .also-title,
   .also-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .also-title { color: var(--ep-ink-1); font-size: 12px; font-weight: 500; line-height: 16px; }
-  .also-meta { color: var(--ep-ink-3); font-size: 11px; line-height: 15px; }
-  .also-new { margin-left: 8px; color: var(--ep-accent); }
+  .also-title { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .also-meta { color: var(--ep-ink-2); font-size: 12px; line-height: 16px; }
+  .also-new { margin-left: 0.5em; color: var(--ep-accent); font-weight: 500; }
 
   .also-row:hover .also-title { color: var(--ep-accent); }
   .also-row:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
 
   @container canvas (width < 900px) {
     .also-reading { display: none; }
-    .feature-info { padding-bottom: 20px; }
   }
 
   @media (max-width: 560px) {

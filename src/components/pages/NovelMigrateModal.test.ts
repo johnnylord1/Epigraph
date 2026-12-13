@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ActiveNovelDetailState, InstalledNovelSourceDescriptor, NovelDetailRecord } from "../../lib/novels/domain";
 import type { PersistedNovelSourceClassificationState } from "../../lib/novels/sourceClassificationState";
@@ -7,16 +7,22 @@ const {
   loadTrustedInstalledNovelSourcesMock,
   loadClassificationStateMock,
   classifyUnclassifiedNovelSourcesMock,
+  searchInstalledNovelSourceMock,
+  readInstalledNovelDetailsMock,
+  applyNovelMigrationMock,
 } = vi.hoisted(() => ({
   loadTrustedInstalledNovelSourcesMock: vi.fn(),
   loadClassificationStateMock: vi.fn(),
   classifyUnclassifiedNovelSourcesMock: vi.fn(),
+  searchInstalledNovelSourceMock: vi.fn(),
+  readInstalledNovelDetailsMock: vi.fn(),
+  applyNovelMigrationMock: vi.fn(),
 }));
 
 vi.mock("../../lib/novels/sources", () => ({
   loadTrustedInstalledNovelSources: loadTrustedInstalledNovelSourcesMock,
-  readInstalledNovelDetails: vi.fn(),
-  searchInstalledNovelSource: vi.fn(async () => []),
+  readInstalledNovelDetails: readInstalledNovelDetailsMock,
+  searchInstalledNovelSource: searchInstalledNovelSourceMock,
 }));
 
 vi.mock("../../lib/novels/sourceClassificationState", () => ({
@@ -37,10 +43,7 @@ vi.mock("../../lib/novels/libraryState", () => ({
 }));
 
 vi.mock("../../lib/migration/novels", () => ({
-  applyMassNovelMigrationWithJournal: vi.fn(),
-  applyNovelMigrationWithJournal: vi.fn(),
-  previewMassNovelMigration: vi.fn(),
-  previewNovelMigration: vi.fn(),
+  applyNovelMigrationWithJournal: applyNovelMigrationMock,
   undoNovelMigration: vi.fn(),
 }));
 
@@ -135,6 +138,10 @@ describe("NovelMigrateModal", () => {
     loadClassificationStateMock.mockReset();
     classifyUnclassifiedNovelSourcesMock.mockReset();
     classifyUnclassifiedNovelSourcesMock.mockResolvedValue(false);
+    searchInstalledNovelSourceMock.mockReset();
+    searchInstalledNovelSourceMock.mockResolvedValue([]);
+    readInstalledNovelDetailsMock.mockReset();
+    applyNovelMigrationMock.mockReset();
   });
 
   afterEach(() => cleanup());
@@ -179,7 +186,7 @@ describe("NovelMigrateModal", () => {
     await waitFor(() => {
       expect(loadTrustedInstalledNovelSourcesMock).toHaveBeenCalled();
     });
-    expect(container.querySelector('.mg-list[aria-busy="true"]')).not.toBeNull();
+    expect(container.querySelector('.mgd-list[aria-busy="true"]')).not.toBeNull();
     expect(screen.queryByText(/Install one in Novel sources/i)).toBeNull();
 
     finishClassification(false);
@@ -187,6 +194,61 @@ describe("NovelMigrateModal", () => {
     await waitFor(() => {
       expect(screen.getByText("No installed novel source can receive the migration yet. Install one in Novel sources.")).toBeTruthy();
     });
-    expect(container.querySelector('.mg-list[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector('.mgd-list[aria-busy="true"]')).toBeNull();
+  });
+
+  test("searches every target source at once and migrates to the best match", async () => {
+    loadTrustedInstalledNovelSourcesMock.mockResolvedValue([
+      installed("centralnovel", "Central Novel", "pt"),
+      installed("royalroad", "Royal Road", "en"),
+      installed("novelbin", "NovelBin", "en"),
+    ]);
+    loadClassificationStateMock.mockResolvedValue(classified([
+      { pluginId: "centralnovel", lang: "pt", status: "working" },
+      { pluginId: "royalroad", lang: "en", status: "migration-safe" },
+      { pluginId: "novelbin", lang: "en", status: "working" },
+    ]));
+    searchInstalledNovelSourceMock.mockImplementation(async (_scope: unknown, pluginId: string) => (
+      pluginId === "royalroad"
+        ? [{ sourceId: "royalroad", title: "Eighty Six", path: "/fiction/86", coverUrl: null }]
+        : [{ sourceId: "novelbin", title: "Eighty Six (Light Novel)", path: "/n/86", coverUrl: null }]
+    ));
+    const detailFor = (pluginId: string, path: string, count: number) => ({
+      ...active.novel,
+      id: `${pluginId}::${path}`,
+      sourceId: pluginId,
+      path,
+      chapterCount: count,
+      chapters: [],
+      source: { repositoryUrl: null, pluginId, sourceId: pluginId, sourceName: pluginId },
+    }) as NovelDetailRecord;
+    readInstalledNovelDetailsMock.mockImplementation(async (_scope: unknown, pluginId: string, path: string) => (
+      pluginId === "royalroad" ? detailFor(pluginId, path, 14) : detailFor(pluginId, path, 9)
+    ));
+    applyNovelMigrationMock.mockResolvedValue({ journalEntryId: "journal-1", nextState: {} });
+    const onMigrated = vi.fn();
+
+    const { container } = render(NovelMigrateModal, { props: { active, onClose: vi.fn(), onMigrated } });
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("[data-migration-result]").length).toBe(2);
+    });
+    // The same title with the most chapters leads, and is picked.
+    await waitFor(() => {
+      expect(container.querySelector("[data-migration-picked]")?.getAttribute("data-migration-picked")).toBe("royalroad::/fiction/86");
+    });
+    expect(screen.getByText("Progress, bookmarks and tracking come along")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Keep both/ })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Migrate" }));
+
+    await waitFor(() => {
+      expect(onMigrated).toHaveBeenCalledTimes(1);
+    });
+    expect(applyNovelMigrationMock).toHaveBeenCalledWith(expect.objectContaining({
+      currentNovelId: "novel-1",
+      targetDetail: expect.objectContaining({ id: "royalroad::/fiction/86" }),
+    }));
+    expect(onMigrated.mock.calls[0][0]).toEqual({ novel: expect.objectContaining({ id: "royalroad::/fiction/86" }), inLibrary: true });
   });
 });

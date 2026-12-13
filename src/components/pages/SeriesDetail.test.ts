@@ -228,8 +228,15 @@ describe("SeriesDetail reading progress", () => {
   test("counts the page a chapter stopped at from one, like the reader does", async () => {
     render(SeriesDetail);
 
-    expect(await screen.findByRole("button", { name: "Continue Ch.2 p.5" })).toBeTruthy();
-    expect(screen.getByText("Page 5")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Continue reading" })).toBeTruthy();
+    expect(await screen.findByText("Page 5")).toBeTruthy();
+  });
+
+  test("names the page in the ribbon when the chapter has no title of its own", async () => {
+    chapterList = [chapter(1, "Arrival", true), { ...chapter(2, "Chapter 2"), lastPageRead: 11, pageCount: 34 }];
+    render(SeriesDetail);
+
+    expect(await screen.findByText("Where you stopped · page 12 of 34")).toBeTruthy();
   });
 
   test("shows named chapters in a number column and marks the current resume row", async () => {
@@ -253,14 +260,53 @@ describe("SeriesDetail reading progress", () => {
   test("reads the chapters again when a reader window of its own closes", async () => {
     chapterList = [chapter(1, "Arrival", true), chapter(2, "Departure")];
     render(SeriesDetail);
-    expect(await screen.findByRole("button", { name: "Continue Ch.2" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Continue reading" })).toBeTruthy();
+    expect(screen.queryByText("Page 5")).toBeNull();
 
     // The window saved its progress to Suwayomi before closing; this page never saw the reader.
     chapterList = [chapter(1, "Arrival", true), { ...chapter(2, "Departure"), lastPageRead: 4 }];
     store.noteDetachedReaderClosed();
 
-    expect(await screen.findByRole("button", { name: "Continue Ch.2 p.5" })).toBeTruthy();
-    expect(screen.getByText("Page 5")).toBeTruthy();
+    expect(await screen.findByText("Page 5")).toBeTruthy();
+  });
+});
+
+describe("SeriesDetail about column", () => {
+  beforeEach(() => {
+    resetSeriesDetailCacheForTests();
+    suwayomiOnline = true;
+    chapterList = [chapter(1, "Arrival"), chapter(2, "Departure")];
+    gqlMock.mockReset().mockImplementation((query: string) => {
+      if (query === "GET_TRACKERS") return Promise.resolve({ trackers: { nodes: [
+        { id: 1, name: "AniList", isLoggedIn: true, statuses: [{ value: 1, name: "Reading" }] },
+        { id: 2, name: "MyAnimeList", isLoggedIn: true, statuses: [{ value: 1, name: "Reading" }] },
+        { id: 3, name: "Kitsu", isLoggedIn: false, statuses: [] },
+      ] } });
+      if (query === "GET_MANGA_TRACK_RECORDS") return Promise.resolve({ manga: { trackRecords: { nodes: [
+        { id: 9, trackerId: 1, status: 1, score: 8.5, displayScore: "8.5" },
+      ] } } });
+      return answer(query);
+    });
+    readyMock.mockReset().mockImplementation(async () => suwayomiOnline);
+    store.activeChapter = null;
+    store.activeManga = MANGA;
+  });
+
+  afterEach(() => {
+    cleanup();
+    store.activeManga = null;
+  });
+
+  test("lists the trackers you are signed in to, with this work's status and score", async () => {
+    render(SeriesDetail);
+
+    const about = await screen.findByRole("region", { name: "About" });
+    expect(await within(about).findByText("AniList")).toBeTruthy();
+    expect(within(about).getByText("Reading")).toBeTruthy();
+    expect(within(about).getByText("Score 8.5")).toBeTruthy();
+    // Signed in but not linked to this work yet: one click away from the tracking panel.
+    expect(within(within(about).getByText("MyAnimeList").parentElement!).getByRole("button", { name: "Link" })).toBeTruthy();
+    expect(within(about).queryByText("Kitsu")).toBeNull();
   });
 });
 
@@ -291,13 +337,13 @@ describe("SeriesDetail chapter header", () => {
   test("marks every unread chapter read from the chapter header", async () => {
     const { container } = render(SeriesDetail);
     await screen.findByText("Arrival", { selector: ".ch-name" });
-    const markAll = await screen.findByRole("button", { name: "Mark as read" });
+    const markAll = await screen.findByRole("button", { name: "Mark all read" });
 
     await fireEvent.click(markAll);
 
     await waitFor(() => expect(gqlMock).toHaveBeenCalledWith("MARK_CHAPTERS_READ", { ids: [1, 2], isRead: true }));
     await waitFor(() => expect(container.querySelectorAll(".ch-row.read")).toHaveLength(2));
-    expect(await screen.findByRole("button", { name: "Mark as unread" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Mark all unread" })).toBeTruthy();
   });
 
   test("keeps library, tracking, download and More actions in the inline action row", async () => {
@@ -451,7 +497,7 @@ describe("SeriesDetail linking the same series", () => {
     await fireEvent.click(other);
     expect(store.settings.mangaLinks).toEqual({ 7: [8], 8: [7] });
     expect(other.getAttribute("aria-pressed")).toBe("true");
-    expect(within(screen.getByRole("region", { name: "About" })).getByText("Linked")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "About" })).getByText("Same series elsewhere")).toBeTruthy();
 
     await fireEvent.click(within(dialog).getByRole("button", { name: /close/i }));
     await fireEvent.click(screen.getByRole("button", { name: /more/i }));

@@ -13,7 +13,8 @@
   };
 
   type Props = {
-    mediaKind: "manga" | "novel";
+    /* A web novel lists chapters like a comic; a book keeps its own contents layout. */
+    mediaKind: "manga" | "novel" | "book";
     title: string;
     subtitle?: string | null;
     coverUrl?: string | null;
@@ -25,6 +26,8 @@
     description?: string | null;
     tags?: string[];
     metrics?: SeriesDetailMetric[];
+    /** Plain summary beside the chapter heading, used when there are no metrics to list. */
+    summaryLabel?: string | null;
     progressLabel?: string | null;
     progressPercent?: number;
     progressCaption?: string | null;
@@ -62,6 +65,7 @@
     description = null,
     tags = [],
     metrics = [],
+    summaryLabel = null,
     progressLabel = null,
     progressPercent = 0,
     progressCaption,
@@ -73,7 +77,7 @@
     onContinue,
     loading = false,
     emptyDetailsLabel = translate("detail_noExtraDetails"),
-    onTagClick = () => {},
+    onTagClick,
     tagLabel = (tag: string) => tag,
     topbarActions,
     primaryAction,
@@ -117,17 +121,27 @@
         ? translate("detail_kindSourceLine", { kind: translate("ui_novel"), source: sourceNameText })
         : null;
   });
-  const chapterSummary = $derived.by(() => {
-    if (!metrics.length) return "";
-    if (mediaKind === "manga") {
-      return metrics.map((metric, index) => index === 0 ? metric.value : `${metric.value} ${metric.label.toLocaleLowerCase()}`).join(" · ");
-    }
-    return `${metrics[0].value} ${metrics[0].label}`;
-  });
+  const chapterSummary = $derived(summaryLabel?.trim() ?? "");
   const progressDetail = $derived(metrics[1] ?? null);
   const descriptionText = $derived(description?.trim() ?? "");
-  const canExpandDescription = $derived(descriptionText.length > 220);
   let descriptionExpanded = $state(false);
+  // The synopsis clamps at 4 lines beside the work and 8 in the wide About column, so measure it;
+  // the length guess only stands until there is a layout to measure.
+  let measuredClamp = $state<boolean | null>(null);
+  const descriptionClamped = $derived(measuredClamp ?? descriptionText.length > 220);
+
+  function watchDescriptionClamp(node: HTMLElement) {
+    void descriptionText;
+    const check = () => {
+      if (node.classList.contains("expanded") || node.clientHeight === 0) return;
+      measuredClamp = node.scrollHeight > node.clientHeight + 1;
+    };
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
 
   $effect(() => {
     const current = resolvedCoverUrl;
@@ -207,7 +221,7 @@
               <div class="focus-secondary-actions">{@render secondaryActions?.()}</div>
               <div class="focus-more-wrap" bind:this={moreWrap}>
                 <button class="focus-more-trigger ep-ib" type="button" aria-label={$_("ui_more")} title={$_("ui_more")} aria-expanded={moreOpen} aria-haspopup="true" onclick={() => moreOpen = !moreOpen}>
-                  <DotsThree size={20} weight="bold" aria-hidden="true" />
+                  <DotsThree size={14} weight="bold" aria-hidden="true" />
                 </button>
                 {#if moreOpen}
                   <div class="focus-more-menu" role="group" aria-label={$_("ui_more")}>
@@ -232,43 +246,40 @@
             {/if}
           </div>
         </div>
-
-        <aside class="focus-about" role="region" aria-label={$_("ui_about")}>
-          <h2 class="ep-h2">{$_("ui_about")}</h2>
-          {#if descriptionText}
-            <p class="focus-description" class:expanded={descriptionExpanded}>{descriptionText}</p>
-            {#if canExpandDescription}
-              <button class="focus-description-more ep-link" type="button" aria-expanded={descriptionExpanded} onclick={() => descriptionExpanded = !descriptionExpanded}>
-                {descriptionExpanded ? $_("ui_showLess") : $_("ui_showMore")}
-              </button>
-            {/if}
-          {:else if emptyDetailsLabel}
-            <p class="focus-description focus-description-empty">{emptyDetailsLabel}</p>
-          {/if}
-          {#if visibleTags.length}
-            <div class="focus-tags" aria-label={$_("ui_genres")}>
-              {#each visibleTags as tag, index (tag)}
-                {#if index > 0}<span aria-hidden="true">, </span>{/if}
-                <button class="focus-tag ep-link" type="button" onclick={() => onTagClick(tag)}>{tagLabel(tag)}</button>
-              {/each}
-            </div>
-          {/if}
-          {#if mediaKind !== "manga" && metrics.length}
-            <dl class="focus-metrics">
-              {#each metrics as metric (metric.label)}
-                <div><dt>{metric.label}</dt><dd>{metric.value}</dd></div>
-              {/each}
-            </dl>
-          {/if}
-          {@render detailsExtra?.()}
-        </aside>
       </section>
+
+      <aside class="focus-about" role="region" aria-label={$_("ui_about")}>
+        <h2 class="ep-h2">{$_("ui_about")}</h2>
+        {#if descriptionText}
+          <p class="focus-description" class:expanded={descriptionExpanded} {@attach watchDescriptionClamp}>{descriptionText}</p>
+          {#if descriptionClamped || descriptionExpanded}
+            <button class="focus-description-more ep-link" type="button" aria-expanded={descriptionExpanded} onclick={() => descriptionExpanded = !descriptionExpanded}>
+              {descriptionExpanded ? $_("ui_showLess") : $_("ui_showMore")}
+            </button>
+          {/if}
+        {:else if emptyDetailsLabel}
+          <p class="focus-description focus-description-empty">{emptyDetailsLabel}</p>
+        {/if}
+        {#if visibleTags.length}
+          <div class="focus-tags" aria-label={$_("ui_genres")}>
+            {#each visibleTags as tag, index (tag)}
+              {#if index > 0}<span aria-hidden="true">, </span>{/if}
+              {#if onTagClick}
+                <button class="focus-tag ep-link" type="button" onclick={() => onTagClick(tag)}>{tagLabel(tag)}</button>
+              {:else}
+                <span class="focus-tag">{tagLabel(tag)}</span>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+        {@render detailsExtra?.()}
+      </aside>
 
       <section class="focus-chapters" aria-label={chapterHeading}>
         <header class="focus-chapters-head">
           <div class="focus-chapters-title">
             <h2 class="ep-h2">{chapterHeading}</h2>
-            {#if mediaKind === "manga" && metrics.length}
+            {#if metrics.length}
               <p class="focus-chapter-summary">
                 {#each metrics as metric, index (metric.label)}
                   {#if index > 0}<span aria-hidden="true">{" · "}</span>{/if}
@@ -1679,14 +1690,15 @@
   .detail-focus-grid {
     display: grid;
     grid-template-columns: clamp(272px, 23cqw, 340px) minmax(0, 1fr);
-    grid-template-areas: "work chapters";
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "work chapters" "about chapters";
     column-gap: clamp(40px, 4.5cqw, 80px);
     align-items: start;
     min-height: 100%;
     padding: 24px clamp(32px, 4.5cqw, 88px) 44px;
   }
   .focus-work, .focus-chapters, .focus-about { min-width: 0; }
-  .focus-work { position: relative; grid-area: work; padding: 0; }
+  .focus-work { position: relative; grid-area: work; padding: 0 0 22px; }
   .focus-work-head { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
   .focus-cover-frame { width: min(100%, clamp(160px, 13cqw, 224px)); aspect-ratio: 2 / 3; overflow: hidden; border: 0; border-radius: var(--ep-radius-cover); background: var(--ep-bg-lift); box-shadow: var(--ep-lit-shadow); }
   .focus-cover, .focus-cover-fallback { display: flex; width: 100%; height: 100%; object-fit: cover; }
@@ -1695,20 +1707,26 @@
   .focus-work-copy { width: 100%; min-width: 0; padding-top: 22px; }
   .focus-work-copy h1 { margin: 0; width: fit-content; max-width: 100%; font-family: var(--ep-font-display); font-size: 34px; font-weight: 500; line-height: 38px; letter-spacing: -0.02em; text-wrap: pretty; background: var(--ep-lit-title); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .focus-subtitle { margin: 4px 0 0; color: var(--ep-ink-2); font-size: 15px; line-height: 20px; }
-  .focus-source { margin: 12px 0 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; }
-  .focus-action-row { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; }
-  .focus-work-copy :global(.focus-ribbon) { --ep-rib-pad: 20px; --ep-rib-go-gap: 11px; --ep-rib-go-size: 17.5px; min-width: 0; margin-top: 34px; }
-  .focus-secondary-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 16px; min-width: 0; }
+  .focus-source { margin: 12px 0 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; white-space: pre-line; }
+  /* The 30px hit targets centre their icons; pulled up 4px so the icons sit where the mockup's 18px links put them. */
+  .focus-action-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin: 12px 0 0; }
+  .focus-work-copy :global(.focus-ribbon) { --ep-rib-pad: 20px; --ep-rib-go-gap: 11px; --ep-rib-go-size: 17.5px; min-width: 0; margin-top: 38px; }
+  /* As in the mockup, a long "Chapter 243 · title" wraps to a second line instead of trailing off. */
+  .focus-work-copy :global(.focus-ribbon .ep-rib__at) { display: -webkit-box; overflow: hidden; white-space: normal; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  /* At the narrowest column the row runs a little into the column gap, as in the mockup; longer labels wrap instead of running under More. */
+  .focus-secondary-actions { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: 4px 18px; max-width: calc(100% - 6px); min-width: 0; }
   .focus-secondary-actions :global(.series-action), .focus-secondary-actions :global(.series-icon) {
-    display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;
+    display: inline-flex; flex: none; align-items: center; gap: 7px; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;
   }
+  .focus-secondary-actions :global(.series-action > svg) { flex: none; }
   .focus-secondary-actions :global(.series-action:hover), .focus-secondary-actions :global(.series-icon:hover) { color: var(--ep-ink-1); }
   .focus-secondary-actions :global(.series-action.active) { color: var(--ep-accent); }
   .focus-secondary-actions :global(.series-action:focus-visible), .focus-more-trigger:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
   .focus-secondary-actions :global(.dl-wrap) { position: relative; }
   .focus-secondary-actions :global(.dl-unified-count) { margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }
-  .focus-more-wrap { position: relative; z-index: var(--ep-z-canvas); flex: none; margin-left: auto; }
-  .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; cursor: default; }
+  /* The 30px target overhangs by its padding so the dots sit where the mockup's 14px icon does. */
+  .focus-more-wrap { position: relative; z-index: var(--ep-z-canvas); flex: none; margin: 0 -8px; }
+  .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: default; }
   .focus-more-trigger:hover, .focus-more-trigger[aria-expanded="true"] { color: var(--ep-ink-1); background: var(--ep-hover); }
   .focus-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--ep-z-overlay); display: flex; flex-direction: column; align-items: stretch; width: min(238px, calc(100vw - 32px)); padding: 6px; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); }
   .focus-more-menu :global(.series-utility), .focus-more-menu :global(.series-icon), .focus-more-menu :global(.series-action), .focus-more-menu :global(a) {
@@ -1729,23 +1747,27 @@
   .focus-chapters-head h2 { flex: none; margin: 0; line-height: 30px; }
   .focus-chapter-summary { min-width: 0; margin: 0; overflow: hidden; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
   .focus-chapter-summary-accent { color: var(--ep-accent); font-weight: 500; }
-  .focus-progress { display: flex; align-items: center; gap: 12px; margin: 14px 0 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .focus-progress { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
   .focus-progress-percent { color: var(--ep-ink-3); flex: none; }
   .focus-progress-track { flex: 1; height: 2px; overflow: hidden; border-radius: var(--ep-radius-sm); background: var(--ep-track); }
   .focus-progress-track span { display: block; height: 100%; background: var(--ep-accent); transition: width 240ms var(--ep-ease-out); }
   .focus-progress-unread { color: var(--ep-accent); font-weight: 500; flex: none; }
-  .focus-chapter-controls { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 4px; margin-right: -8px; min-width: 0; }
-  .focus-chapter-controls :global(.list-header-left), .focus-chapter-controls :global(.list-header-right) { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  /* The button labels sit on the heading's baseline as in the mockup; left to baseline alignment, the leading icons would set it instead. */
+  .focus-chapter-controls { display: flex; flex: none; align-self: flex-start; align-items: center; justify-content: flex-end; gap: 2px; margin: 2px -10px 0 0; min-width: 0; }
+  .focus-chapter-controls :global(.list-header-left), .focus-chapter-controls :global(.list-header-right) { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .focus-chapter-controls :global(.list-header-left) { flex-wrap: nowrap; }
   .focus-chapter-controls :global(.list-header-right) { flex: none; justify-content: flex-end; width: auto; margin: 0; }
   .focus-chapter-controls :global(.list-header-right:empty) { display: none; }
   .focus-chapter-controls :global(.series-toolbar-btn), .focus-chapter-controls :global(.series-select-btn), .focus-chapter-controls :global(.series-icon), .focus-chapter-controls :global(.series-page-btn) {
-    display: inline-flex; align-items: center; gap: 6px; height: 30px; min-height: 30px; padding: 0 9px; border: 0; border-radius: var(--ep-radius-md); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; min-height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-md); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; letter-spacing: -0.003em; text-transform: none; white-space: nowrap;
   }
+  .focus-chapter-controls :global(.series-toolbar-btn > svg) { flex: none; color: var(--ep-ink-3); }
+  .focus-chapter-controls :global(.series-toolbar-btn > .chapter-control-caret) { margin-left: -2px; }
   .focus-chapter-controls :global(.series-toolbar-btn:hover), .focus-chapter-controls :global(.series-select-btn:hover), .focus-chapter-controls :global(.series-icon:hover), .focus-chapter-controls :global(.series-page-btn:hover) { color: var(--ep-ink-1); background: var(--ep-hover); }
   .focus-chapter-controls :global(.series-toolbar-btn.active), .focus-chapter-controls :global(.series-icon.active) { color: var(--ep-ink-1); background: var(--ep-hover); }
   .focus-chapter-controls :global(.series-select-btn) { justify-content: center; min-width: 30px; padding: 0; }
-  .focus-chapters :global(.chapter-body) { min-width: 0; }
+  /* 12px under the progress line, or under the header before anything is read. */
+  .focus-chapters :global(.chapter-body) { min-width: 0; margin-top: 12px; }
   .focus-chapters :global(.v3-ch-list) { padding: 0; }
   .focus-chapters :global(.ch-list), .focus-chapters :global(.ch-grid) { border: 0; border-radius: inherit; background: transparent; }
   .focus-chapters :global(.v3-ch-row) {
@@ -1771,6 +1793,7 @@
   .focus-chapters :global(.ch-number) { flex: none; width: 48px; overflow: hidden; color: var(--ep-ink-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
   .focus-chapters :global(.v3-ch-row.read .ch-number) { color: var(--ep-ink-3); }
   .focus-chapters :global(.v3-ch-row.is-current .ch-number) { color: var(--ep-accent); }
+  .focus-chapters :global(.v3-ch-list.is-untitled .ch-number) { display: none; }
   .focus-chapters :global(.ch-title) { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
   .focus-chapters :global(.v3-ch-row .ch-title .ch-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ep-ink-1); font-size: 14px; font-weight: 400; letter-spacing: -0.003em; line-height: 1.3; }
   .focus-chapters :global(.v3-ch-row.is-current .ch-title .ch-name) { color: var(--ep-ink-1); font-weight: 500; }
@@ -1778,6 +1801,7 @@
   .focus-chapters :global(.v3-ch-row .ch-provider) { color: var(--ep-ink-3); font-size: 12px; }
   .focus-chapters :global(.v3-ch-row .ch-provider.is-page) { color: var(--ep-accent); font-weight: 500; }
   .focus-chapters :global(.v3-ch-row .ch-date) { margin-right: -8px; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .focus-chapters :global(.v3-ch-row .ch-pages) { display: none; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .focus-chapters :global(.v3-ch-row .ch-status) { position: relative; display: grid !important; grid-template-columns: 24px 34px !important; column-gap: 4px !important; align-items: center !important; width: 62px !important; height: 30px; justify-self: end; }
   .focus-chapters :global(.v3-ch-row .ch-status-read) { display: grid; place-items: center; width: 24px; height: 30px; }
   .focus-chapters :global(.v3-ch-row .ch-status-dl) { position: relative; display: grid; place-items: center; width: 34px; height: 30px; }
@@ -1813,26 +1837,55 @@
   .focus-chapters :global(.ch-unread-dot) { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: var(--ep-radius-cover); background: var(--ep-accent); }
   .focus-chapters :global(.grid-cell) { border: 0; border-bottom: 1px solid var(--ep-line); border-radius: inherit; color: var(--ep-ink-1); background: transparent; text-align: left; }
   .focus-chapters :global(.grid-cell:hover) { background: var(--ep-hover); }
-  .focus-about { margin-top: 26px; padding: 0; border: 0; }
-  .focus-about h2 { display: none; }
-  .focus-description { display: -webkit-box; margin: 0; overflow: hidden; color: var(--ep-ink-2); font-family: var(--ep-font-ui); font-size: 13px; line-height: 20px; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+  .focus-about { grid-area: about; padding: 0; border: 0; }
+  .focus-about h2 { display: none; margin: 0; }
+  .focus-description { display: -webkit-box; margin: 22px 0 0; overflow: hidden; color: var(--ep-ink-2); font-family: var(--ep-font-ui); font-size: 13px; line-height: 20px; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
   .focus-description.expanded { display: block; overflow: visible; }
   .focus-description-empty { color: var(--ep-ink-3); }
   .focus-description-more { display: inline-flex; margin-top: 4px; padding: 0; border: 0; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 12px; font-weight: 500; cursor: default; }
   .focus-tags { display: block; margin-top: 14px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
   .focus-tag { display: inline; padding: 0; border: 0; color: var(--ep-ink-3); background: transparent; font: inherit; font-size: inherit; line-height: inherit; text-align: left; cursor: default; }
-  .focus-tag:hover { color: var(--ep-accent); }
-  .focus-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 22px 0 0; padding: 14px 0; border-top: 1px solid var(--ep-line); border-bottom: 1px solid var(--ep-line); }
-  .focus-metrics div { min-width: 0; }
-  .focus-metrics dt { color: var(--ep-ink-3); font-size: 10px; line-height: 1.4; }
-  .focus-metrics dd { margin: 5px 0 0; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: 18px; line-height: 1.2; }
-  .focus-about :global(.v3-details-stack) { display: none; margin-top: 14px; }
+  button.focus-tag:hover { color: var(--ep-accent); }
+  .focus-about :global(.v3-track) { display: flex; flex-direction: column; gap: 8px; margin-top: 22px; }
+  .focus-about :global(.v3-track-row) { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; }
+  .focus-about :global(.v3-track-dot) { flex: none; width: 6px; height: 6px; border-radius: var(--ep-radius-cover); background: var(--ep-ink-3); }
+  .focus-about :global(.v3-track-dot.is-bound) { background: var(--ep-ok); }
+  .focus-about :global(.v3-track-name) { flex: none; color: var(--ep-ink-1); font-weight: 500; }
+  .focus-about :global(.v3-track-status) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .focus-about :global(.v3-track-end) { flex: none; margin-left: auto; padding: 0; border: 0; color: var(--ep-ink-3); background: transparent; font: inherit; cursor: default; }
+  .focus-about :global(button.v3-track-end:hover) { color: var(--ep-ink-1); }
+  .focus-about :global(button.v3-track-end:focus-visible) { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: var(--ep-radius-sm); }
+  .focus-about :global(.v3-details-stack) { display: none; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-top: 22px; font-size: 12px; line-height: 18px; }
+  .focus-about :global(.v3-details-stack .detail-row) { display: contents; }
+  .focus-about :global(.v3-details-stack .detail-key) { color: var(--ep-ink-3); font-size: 12px; font-weight: 400; }
+  .focus-about :global(.v3-details-stack .detail-val) { min-width: 0; color: var(--ep-ink-2); font-size: 12px; text-align: left; overflow-wrap: anywhere; }
+  /* Same series: the other copy by name, Unlink beside it on hover. */
+  .focus-about :global(.v3-details-stack .detail-val-link) { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; overflow-wrap: normal; }
+  .focus-about :global(.detail-link-title) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: 13.5px; line-height: 1; }
+  .focus-about :global(.detail-link-source) { flex: none; }
+  .focus-about :global(.detail-link-unlink) { flex: none; margin-left: auto; padding: 0 0 0 10px; border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-weight: 500; cursor: default; opacity: 0; }
+  .focus-about :global(.detail-val-link:hover .detail-link-unlink),
+  .focus-about :global(.detail-link-unlink:focus-visible) { opacity: 1; }
+  .focus-about :global(.detail-link-unlink:hover) { color: var(--ep-ink-1); }
+  .focus-about :global(.detail-link-unlink:focus-visible) { outline: 2px solid var(--ep-accent); outline-offset: 2px; border-radius: var(--ep-radius-sm); }
   .focus-about :global(.detail-row) { display: flex; justify-content: space-between; gap: 18px; padding: 8px 0; border-bottom: 1px solid var(--ep-line); background: transparent; }
   .focus-about :global(.detail-key) { color: var(--ep-ink-3); font-size: 11px; }
   .focus-about :global(.detail-val) { color: var(--ep-ink-2); font-size: 11px; text-align: right; }
   .focus-about :global(.detail-file) { margin-top: 14px; padding: 0; border: 0; background: transparent; }
   .focus-about :global(.detail-path) { overflow-wrap: anywhere; color: var(--ep-ink-3); font-size: 11px; }
 
+  /* Wide windows: the details get their own column instead of stretching the chapter rows,
+     and the rows gain a page count. */
+  @media (width >= 1500px) {
+    .detail-focus-grid { grid-template-columns: 300px minmax(0, 1fr) 300px; grid-template-rows: auto; grid-template-areas: "work chapters about"; }
+    .focus-about { padding-top: 6px; }
+    .focus-about h2 { display: block; }
+    .focus-description { line-clamp: 8; -webkit-line-clamp: 8; }
+    .focus-about :global(.v3-details-stack) { display: grid; }
+    .focus-chapters :global(.v3-ch-row:has(.ch-pages)) { grid-template-columns: minmax(0, 1fr) 180px 72px 72px 62px !important; }
+    .focus-chapters :global(.v3-ch-row .ch-pages) { display: block; }
+    .focus-chapters :global(.v3-ch-row .ch-number) { width: 52px; }
+  }
   @media (width < 1100px) {
     .focus-chapters :global(.v3-ch-row) { grid-template-columns: minmax(0, 1fr) 52px 62px !important; }
     .focus-chapters :global(.v3-ch-row .ch-number) { width: 44px; }
@@ -1848,16 +1901,17 @@
     .focus-more-menu :global(.fp-menu), .focus-more-menu :global(.ddm) { right: calc(100% + 8px); left: auto; }
   }
   @media (width < 800px) {
-    .detail-focus-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "work" "chapters"; }
-    .focus-work { padding: 36px 24px 26px; }
+    .detail-focus-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "work" "about" "chapters"; }
+    .focus-work { padding: 36px 24px 0; }
+    .focus-about { padding: 0 24px; }
     .focus-chapters { padding: 28px 24px; }
     .focus-chapters-head { align-items: flex-start; flex-direction: column; gap: 8px; height: auto; }
-    .focus-chapter-controls { justify-content: flex-start; width: 100%; }
+    .focus-chapter-controls { justify-content: flex-start; width: 100%; margin-top: 0; }
+    .focus-secondary-actions { max-width: calc(100% - 40px); }
   }
   @media (max-width: 560px) {
-    .focus-work, .focus-chapters { padding-right: 16px; padding-left: 16px; }
+    .focus-work, .focus-about, .focus-chapters { padding-right: 16px; padding-left: 16px; }
     .focus-action-row { gap: 8px; }
-    .focus-secondary-actions { gap: 10px; }
-    .focus-metrics { gap: 10px; }
+    .focus-secondary-actions { gap: 4px 10px; }
   }
 </style>

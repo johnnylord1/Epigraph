@@ -1330,7 +1330,7 @@
     height: 100%;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: clamp(32px, 3vh, 36px) clamp(28px, 3.4cqw, 56px) 0;
+    padding: 32px 48px 0;
     scrollbar-width: none;
   }
 
@@ -1362,8 +1362,8 @@
   }
 
   .ep-head__date {
-    font-size: 11.5px;
-    line-height: 15px;
+    font-size: 12px;
+    line-height: 16px;
     font-weight: 500;
     color: var(--ep-ink-3);
   }
@@ -1371,11 +1371,16 @@
   .ep-head__title {
     font-family: var(--ep-font-display);
     font-weight: 400;
-    font-size: clamp(23px, 2.65cqw, 29px);
-    line-height: 1.22;
+    font-size: 34px;
+    line-height: 42px;
     letter-spacing: -0.015em;
-    margin-top: 3px;
+    margin-top: 4px;
     color: var(--ep-ink-2);
+  }
+
+  .ep-head__title strong {
+    font-weight: 500;
+    color: var(--ep-ink-1);
   }
 
   .ep-head__title em {
@@ -1385,12 +1390,15 @@
 
   .ep-head__acts {
     margin-left: auto;
-    padding-bottom: 6px;
+    padding-bottom: 9px;
     flex: none;
+    display: flex;
+    align-items: center;
+    gap: 16px;
   }
 
   .ep-head__acts .ep-link {
-    font-size: 12px;
+    line-height: 18px;
   }
 
   .ep-head__run {
@@ -1465,7 +1473,7 @@
   .ep-g12 {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    column-gap: clamp(16px, 2.6cqw, 32px);
+    column-gap: 32px;
   }
 
   /* Band 1: Featured + Habit */
@@ -1476,8 +1484,8 @@
   .ep-cont {
     grid-column: 1 / 8;
     display: flex;
-    gap: clamp(16px, 2.2cqw, 26px);
-    align-items: center;
+    gap: 26px;
+    align-items: flex-end;
     min-width: 0;
   }
 
@@ -1493,7 +1501,7 @@
   }
 
   .ep-cont__cover-btn :global(.ep-cont__cover) {
-    height: clamp(184px, 26vh, 290px);
+    height: clamp(192px, 28vh, 320px);
     width: auto;
     aspect-ratio: 2 / 3;
     box-shadow: var(--ep-lit-shadow);
@@ -1507,8 +1515,8 @@
   .ep-cont__title {
     width: fit-content;
     max-width: 100%;
-    font-size: clamp(21px, 2.35cqw, 26px);
-    line-height: 1.16;
+    font-size: 28px;
+    line-height: 32px;
     background: var(--ep-lit-title);
     -webkit-background-clip: text;
     background-clip: text;
@@ -1522,15 +1530,32 @@
 
   .ep-cont__who {
     margin-top: 4px;
-    font-size: 14px;
-    line-height: 19px;
+    font-size: 15px;
+    line-height: 20px;
   }
 
+  /* the mockup's ribbon: 12px eyebrow, 17px chapter, 19.5px serif action */
   .ep-cont :global(.ep-cont__rib) {
-    --ep-rib-detail-size: 15px;
-    --ep-rib-go-size: 17.5px;
-    --ep-rib-go-gap: 11px;
-    margin-top: clamp(12px, 2vh, 20px);
+    --ep-rib-detail-size: 17px;
+    --ep-rib-go-size: 19.5px;
+    --ep-rib-go-gap: 12px;
+    margin-top: 22px;
+  }
+
+  .ep-cont :global(.ep-cont__rib .ep-rib__eyebrow) {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .ep-cont :global(.ep-cont__rib .ep-rib__at) {
+    margin-top: 8px;
+    line-height: 22px;
+  }
+
+  .ep-cont :global(.ep-cont__rib .ep-rib__go) {
+    gap: 9px;
+    padding-bottom: 9px;
+    line-height: 24px;
   }
 
   .ep-cont__empty {
@@ -1563,8 +1588,9 @@
   }
 
   .ep-num__label {
-    font-size: 11px;
-    line-height: 15px;
+    font-size: 12px;
+    line-height: 16px;
+    margin-top: -2px;
     color: var(--ep-ink-3);
   }
 
@@ -1573,46 +1599,45 @@
     white-space: nowrap;
     font-family: var(--ep-font-ui);
     font-weight: 600;
-    font-size: clamp(16px, 1.9cqw, 21px);
-    line-height: 1.25;
+    font-size: 24px;
+    line-height: 30px;
     letter-spacing: -0.025em;
     color: var(--ep-ink-1);
-    margin-top: 3px;
+    margin-top: 4px;
   }
 
   .ep-num__val small {
     font-weight: 400;
-    font-size: 11px;
-    line-height: 15px;
+    font-size: 12px;
+    line-height: 16px;
     color: var(--ep-ink-2);
     letter-spacing: 0;
-    margin-left: 3px;
+    margin-left: 4px;
   }
 
   .ep-num__val small.ep-num__up {
     color: var(--ep-ok);
-    font-weight: 500;
   }
 
   .ep-cal {
     display: grid;
-    grid-template-columns: 12px repeat(22, 1fr);
+    grid-template-columns: 14px repeat(22, 1fr);
     grid-template-rows: repeat(7, 1fr);
-    row-gap: clamp(4px, 0.85vh, 10px);
+    row-gap: clamp(5px, 0.9vh, 10px);
     align-items: center;
     justify-items: center;
   }
 
   .ep-cal__dl {
-    font-size: 9.5px;
+    font-size: 10px;
     line-height: 10px;
     color: var(--ep-ink-3);
     justify-self: start;
   }
 
   .ep-cal__dot {
-    width: clamp(6px, 1.05vh, 11px);
-    height: clamp(6px, 1.05vh, 11px);
+    width: clamp(9px, 1.1vh, 12px);
+    height: clamp(9px, 1.1vh, 12px);
     border-radius: 50%;
     display: block;
     background: var(--ep-cal-0);
@@ -1631,6 +1656,7 @@
     justify-content: space-between;
     align-items: center;
     margin-top: 10px;
+    margin-bottom: -3px;
     padding-left: 14px;
     font-size: 11px;
     line-height: 14px;
@@ -1664,14 +1690,10 @@
     margin-bottom: 6px;
   }
 
-  .ep-col__head .ep-h3 {
-    font-size: 13.5px;
-    line-height: 19px;
-  }
-
   .ep-col__more {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: 12px;
+    line-height: 18px;
     font-weight: 500;
     color: var(--ep-ink-3);
     transition: color 140ms var(--ep-ease-out);
@@ -1690,9 +1712,9 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: clamp(10px, 1.25cqw, 14px);
-    width: 100%;
-    height: clamp(50px, 6.4vh, 68px);
+    gap: 14px;
+    width: calc(100% + 16px);
+    height: clamp(52px, 6.6vh, 70px);
     padding: 0 8px;
     margin: 0 -8px;
     border-radius: var(--ep-radius-md);
@@ -1701,7 +1723,7 @@
   }
 
   .ep-items--th .ep-item {
-    height: clamp(56px, 7.2vh, 76px);
+    height: clamp(60px, 7.4vh, 78px);
   }
 
   .ep-item:hover {
@@ -1714,7 +1736,7 @@
   }
 
   .ep-item :global(.ep-item__cover) {
-    height: clamp(46px, 6vh, 62px);
+    height: clamp(48px, 6vh, 62px);
     width: auto;
     aspect-ratio: 2 / 3;
   }
@@ -1725,45 +1747,47 @@
   }
 
   .ep-item__t {
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 500;
-    line-height: 17px;
+    line-height: 18px;
     color: var(--ep-ink-1);
   }
 
   .ep-item__m {
-    font-size: 11.5px;
-    line-height: 15px;
+    font-size: 12px;
+    line-height: 16px;
     color: var(--ep-ink-3);
     margin-top: 2px;
   }
 
   .ep-item__plus {
     flex: none;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 18px;
+    line-height: 20px;
     color: var(--ep-accent);
   }
 
   .ep-item__left {
     flex: none;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 18px;
+    line-height: 20px;
     color: var(--ep-ink-1);
   }
 
   .ep-item__left small {
     font-weight: 400;
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 16px;
     color: var(--ep-ink-3);
     margin-left: 4px;
   }
 
   .ep-item__pct {
     flex: none;
-    font-size: 11.5px;
+    font-size: 12px;
+    line-height: 18px;
     color: var(--ep-ink-2);
   }
 
@@ -1775,7 +1799,7 @@
     position: absolute;
     left: 8px;
     right: 8px;
-    bottom: 4px;
+    bottom: 2px;
   }
 
   .ep-empty-note {
@@ -1793,17 +1817,13 @@
   .ep-sys__col--2 { grid-column: 5 / 8; }
   .ep-sys__col--3 { grid-column: 8 / 13; }
 
-  .ep-sys .ep-eyebrow {
-    font-size: 11px;
-    line-height: 15px;
-  }
-
   .ep-sys__v {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 5px;
-    font-size: 12.5px;
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 18px;
     font-weight: 500;
     color: var(--ep-ink-1);
     white-space: nowrap;
@@ -1816,19 +1836,48 @@
     column-gap: 8px;
     margin-top: 3px;
     padding-left: 14px;
-    font-size: 11.5px;
-    line-height: 15px;
+    font-size: 12px;
+    line-height: 16px;
     color: var(--ep-ink-3);
   }
 
   .ep-sys__m .ep-link {
-    font-size: 11.5px;
+    margin-left: 2px;
+    font-size: 12px;
   }
 
   /* Compact proportions on smaller desktop windows (e.g. 800x600 = ~742x558 canvas) */
   @media (max-width: 960px), (max-height: 680px) {
+    .ep-home-scroll {
+      padding-inline: 28px;
+    }
+
+    .ep-head__title {
+      font-size: 28px;
+      line-height: 35px;
+    }
+
+    .ep-g12 {
+      column-gap: 20px;
+    }
+
+    .ep-col__head .ep-h3 {
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .ep-col__more {
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+
+    /* the cover keeps up with the text beside it, which no longer sits on its foot */
+    .ep-cont {
+      align-items: center;
+    }
+
     .ep-cont__cover-btn :global(.ep-cont__cover) {
-      height: clamp(126px, 21.5vh, 144px);
+      height: clamp(150px, 27vh, 192px);
     }
 
     .ep-cont__title {

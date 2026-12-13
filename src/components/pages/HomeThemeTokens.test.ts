@@ -137,14 +137,21 @@ describe("Home theme tokens", () => {
     expect(handler).not.toContain("openActivityPanel");
   });
 
-  it("keeps the approved Home proportions and scale at both supported window sizes", () => {
+  it("keeps the Home mockup's measurements (home.html) at both supported window sizes", () => {
     const home = readProjectFile(HOME_PATH);
 
     expect(home).toMatch(/\.ep-sys__col--1\s*\{[^}]*grid-column:\s*1\s*\/\s*5;/s);
     expect(home).toMatch(/\.ep-sys__col--2\s*\{[^}]*grid-column:\s*5\s*\/\s*8;/s);
     expect(home).toMatch(/\.ep-sys__col--3\s*\{[^}]*grid-column:\s*8\s*\/\s*13;/s);
-    expect(home).toMatch(/padding:\s*clamp\(32px,\s*[^,]+,\s*36px\)/);
-    expect(home).toContain("clamp(184px, 26vh, 290px)");
-    expect(home).toContain("font-size: clamp(21px, 2.35cqw, 26px)");
+    expect(home).toContain("padding: 32px 48px 0;");
+    expect(home).toMatch(/\.ep-head__title\s*\{[^}]*font-size:\s*34px;\s*line-height:\s*42px;/s);
+    expect(home).toContain("column-gap: 32px;");
+    expect(home).toMatch(/\.ep-cont\s*\{[^}]*gap:\s*26px;\s*align-items:\s*flex-end;/s);
+    expect(home).toContain("height: clamp(192px, 28vh, 320px);");
+    expect(home).toMatch(/\.ep-cont__title\s*\{[^}]*font-size:\s*28px;\s*line-height:\s*32px;/s);
+    expect(home).toMatch(/\.ep-num__val\s*\{[^}]*font-size:\s*24px;\s*line-height:\s*30px;/s);
+    expect(home).toContain("width: clamp(9px, 1.1vh, 12px);");
+    expect(home).toContain("height: clamp(60px, 7.4vh, 78px);");
+    expect(home).toContain("width: calc(100% + 16px);");
   });
 });

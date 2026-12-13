@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    ArrowDown, ArrowSquareOut, ArrowUp, CaretLeft, DotsSixVertical, DotsThree, DownloadSimple, Globe,
+    AppWindow, ArrowDown, ArrowUp, CaretLeft, DotsSixVertical, DotsThree, DownloadSimple, Globe,
     List, MagnifyingGlass, Pause, Play, PushPin, SlidersHorizontal, SpeakerHigh,
   } from "phosphor-svelte";
   import type { Component } from "svelte";
@@ -20,7 +20,7 @@
   let dragged = $state<number | null>(null);
 
   const ICONS: Record<ReaderChromeAction, Component<{ size?: number }>> = {
-    chapters: List, settings: SlidersHorizontal, bookmark: PushPin, download: DownloadSimple, detach: ArrowSquareOut,
+    chapters: List, settings: SlidersHorizontal, bookmark: PushPin, download: DownloadSimple, detach: AppWindow,
     "read-aloud": SpeakerHigh, "auto-scroll": Play, search: MagnifyingGlass, translate: Globe,
   };
   const SETTINGS_NAMES: Record<ReaderKind, string> = { manga: "Reader and view", novel: "Text, reading and voice", book: "Text, layout, reading and voice" };

@@ -5,7 +5,7 @@
 export function floatMenu(menu: HTMLElement, onClose: () => void) {
   let close = onClose;
   const trigger = menu.parentElement?.querySelector<HTMLButtonElement>(":scope > button[aria-expanded]");
-  const body = menu.closest<HTMLElement>(".mg-body");
+  const body = menu.closest<HTMLElement>(".mg-body, .mgm-rows");
   if (!trigger) return;
   const anchor = trigger.getBoundingClientRect();
   const bounds = menu.closest<HTMLElement>(".mg-modal")?.getBoundingClientRect();

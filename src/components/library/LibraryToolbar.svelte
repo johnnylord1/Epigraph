@@ -207,7 +207,7 @@
 
       <div class="filter-panel-wrap">
         <button type="button" class="tool-icon" class:is-active={filterPanelOpen} title="Filter" aria-label="Filter" aria-expanded={filterPanelOpen} aria-pressed={filterActive} onclick={openFilterPanel}>
-          <Funnel size={15} weight={filterPanelOpen ? "fill" : "regular"} aria-hidden="true" />
+          <Funnel size={17} weight={filterPanelOpen ? "fill" : "regular"} aria-hidden="true" />
           {#if filterActive}<span class="filter-dot" aria-hidden="true"></span>{/if}
         </button>
         {#if filterPanelOpen}
@@ -226,7 +226,7 @@
 
       <div class="display-panel-wrap">
         <button type="button" class="tool-icon" class:is-active={displayPanelOpen} title="Display" aria-label="Display" aria-expanded={displayPanelOpen} onclick={openDisplayPanel}>
-          <GridFour size={15} weight={displayPanelOpen ? "fill" : "regular"} aria-hidden="true" />
+          <GridFour size={17} weight={displayPanelOpen ? "fill" : "regular"} aria-hidden="true" />
         </button>
         {#if displayPanelOpen}
           <div class="dropdown-panel display-panel ep-layer" role="menu">
@@ -242,19 +242,28 @@
   .toolbar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--library-toolbar-gap, 12px); width: 100%; min-width: 0; min-height: var(--library-toolbar-height, calc(44px * var(--component-library-scale))); }
   .toolbar--actions-only { display: flex; justify-content: flex-end; min-height: auto; }
   .library-search { grid-column: 2; justify-self: center; flex-shrink: 0; z-index: var(--component-topbar-search-z-index); }
-  .toolbar-cluster { grid-column: 3; justify-self: end; margin-right: -4px; display: inline-flex; align-items: baseline; gap: 18px; z-index: var(--component-library-header-z-index); }
-  .display-panel-wrap, .sort-panel-wrap, .filter-panel-wrap { position: relative; display: inline-flex; align-items: baseline; }
-  .tool-icon { position: relative; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; color: var(--ep-ink-2); background: transparent; flex: none; transition: color 120ms var(--ep-ease-out); }
+  /* library.html `.tools`: 30px targets 2px apart; text buttons keep 4px side padding, so the
+     row's last icon hangs 9px past the content edge and the glyph lines up with it. */
+  .toolbar-cluster { grid-column: 3; justify-self: end; margin-right: -9px; display: inline-flex; align-items: center; height: 30px; gap: 2px; z-index: var(--component-library-header-z-index); }
+  .display-panel-wrap, .sort-panel-wrap, .filter-panel-wrap { position: relative; display: inline-flex; align-items: center; }
+  .sort-panel-wrap { margin-right: 8px; }
+  .tool-icon { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; color: var(--ep-ink-2); background: transparent; flex: none; transition: color 120ms var(--ep-ease-out); }
   .tool-icon:hover, .tool-icon.is-active { color: var(--ep-ink-1); }
   .tool-icon :global(svg) { pointer-events: none; }
-  .filter-dot { position: absolute; top: 2px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--ep-accent); }
-  .refresh-button, .add-files, .sort-label, .stop-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 24px; padding: 0; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
+  .filter-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--ep-accent); }
+  .refresh-button, .add-files, .sort-label, .stop-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 4px; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12.5px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
+  /* As the mockup's `.rbtn`: the label fills the 30px height, so the row's baseline (shared with
+     the Books/Comics switch) is the label's, not the icon's. */
+  .refresh-button { align-items: baseline; line-height: 30px; }
+  .refresh-button :global(svg) { align-self: center; }
   .refresh-button:hover:not(:disabled), .add-files:hover, .sort-label:hover { color: var(--ep-ink-1); }
   .refresh-button:disabled { cursor: default; }
   .refresh-button--running { font-variant-numeric: tabular-nums; }
   .refresh-button--success, .refresh-label--success { color: var(--ep-ok); }
   .refresh-button :global(svg), .add-files :global(svg) { flex: none; }
-  .stop-refresh { width: 16px; height: 24px; margin-left: -14px; color: var(--ep-ink-3); }
+  .refresh-button, .add-files { margin-right: 14px; }
+  .refresh-button:has(+ .stop-refresh) { margin-right: 0; }
+  .stop-refresh { width: 16px; padding: 0; margin: 0 14px 0 -2px; color: var(--ep-ink-3); }
   .stop-refresh:hover { color: var(--ep-ink-1); }
   .sort-label { gap: 5px; }
   .sort-label.is-active { color: var(--ep-accent); }

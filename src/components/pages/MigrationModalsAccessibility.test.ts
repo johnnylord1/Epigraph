@@ -8,6 +8,7 @@ const MODALS = [
   "src/components/pages/MigrateModal.svelte",
   "src/components/pages/NovelMigrateModal.svelte",
   "src/components/pages/BookToNovelModal.svelte",
+  "src/components/pages/NovelMassMigrateModal.svelte",
 ] as const;
 
 afterEach(() => {
@@ -25,7 +26,7 @@ describe("migration modal accessibility", () => {
     }
     const confirm = readFileSync(resolve(process.cwd(), "src/components/pages/MigrationConfirm.svelte"), "utf8");
     expect(confirm).toContain("onPeek?: () => void");
-    expect(confirm).toContain("bookDetail_preview");
+    expect(confirm).toContain("migrate_openDetails");
   });
 
   test("all migration modals use the shared focus boundary and modal semantics", () => {
@@ -48,6 +49,7 @@ describe("migration modal accessibility", () => {
       "src/components/pages/MigrateModal.svelte": "migrating",
       "src/components/pages/NovelMigrateModal.svelte": "migrating",
       "src/components/pages/BookToNovelModal.svelte": "applying",
+      "src/components/pages/NovelMassMigrateModal.svelte": "applying",
     };
     for (const path of MODALS) {
       const source = readFileSync(resolve(process.cwd(), path), "utf8");
@@ -57,8 +59,9 @@ describe("migration modal accessibility", () => {
     }
     expect(readFileSync(resolve(process.cwd(), MODALS[0]), "utf8")).toContain("event.target === event.currentTarget && !applying");
     expect(readFileSync(resolve(process.cwd(), MODALS[1]), "utf8")).toContain("e.target === e.currentTarget && !migrating");
-    expect(readFileSync(resolve(process.cwd(), MODALS[2]), "utf8")).toContain('disabled={migrating} onclick={onClose}></button>');
-    expect(readFileSync(resolve(process.cwd(), MODALS[3]), "utf8")).toContain('disabled={applying} onclick={onClose}></button>');
+    expect(readFileSync(resolve(process.cwd(), MODALS[2]), "utf8")).toContain("e.target === e.currentTarget && !migrating");
+    expect(readFileSync(resolve(process.cwd(), MODALS[3]), "utf8")).toContain("e.target === e.currentTarget && !applying");
+    expect(readFileSync(resolve(process.cwd(), MODALS[4]), "utf8")).toContain("event.target === event.currentTarget && !applying");
   });
 
   test("isolates the background, wraps focus, and restores prior focus", async () => {

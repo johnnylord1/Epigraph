@@ -19,6 +19,7 @@
   import { store } from "../../store/state.svelte";
   import Cover from "../ui/Cover.svelte";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
+  import { setupCovers } from "../firstRun/setupCovers";
 
   let {
     tab,
@@ -45,7 +46,7 @@
       : customTheme?.name ?? (selectedThemeId === "system" ? "System" : "Nocturne"),
   );
 
-  const sampleWorks = $derived(
+  const librarySamples = $derived(
     store.libraryMangaSnapshot.slice(0, 8).map((m) => ({
       id: m.id,
       title: m.title,
@@ -57,6 +58,9 @@
       chapterCount: m.chapterCount ?? m.chapters?.totalCount ?? 12,
     })),
   );
+  // An empty library still previews real works: the covers First Run bundles.
+  const BUNDLED_SAMPLES = Object.entries(setupCovers).slice(0, 8).map(([id, c], i) => ({ id, title: c.title, cover: c.src, chapterCount: 88 + i * 7 }));
+  const sampleWorks = $derived(librarySamples.length ? librarySamples : BUNDLED_SAMPLES);
 
   const featuredSample = $derived(sampleWorks[0] ?? null);
   const notifSample = $derived(sampleWorks[1] ?? sampleWorks[0] ?? null);
@@ -64,7 +68,7 @@
   const notifEnabled = $derived(store.settings.notifyLibraryUpdates);
   const discordPreview = $derived(applyPrivacyFilter({
     kind: "reader",
-    details: featuredSample?.title ?? "The Lantern Keeper",
+    details: featuredSample?.title ?? setupCovers.frieren.title,
     state: "Chapter 12",
     largeImage: featuredSample?.cover,
   }, store.settings));
@@ -222,7 +226,7 @@
         <span class="ep-spv__ntf-ic"><EpigraphMark size={16} /></span>
         <div class="ep-spv__ntf-copy">
           <div class="ep-spv__ntf-app">Epigraph <span>now</span></div>
-          <div class="ep-spv__ntf-t ep-trunc">{notifSample?.title ?? "The Lantern Keeper"}</div>
+          <div class="ep-spv__ntf-t ep-trunc">{notifSample?.title ?? setupCovers.frieren.title}</div>
           <div class="ep-spv__ntf-m">Chapter {notifSample?.chapterCount ?? 88} is out</div>
         </div>
         {#if notifSample?.cover}
@@ -239,7 +243,7 @@
         {/if}
         <div class="ep-spv__dc-copy">
           <div class="ep-spv__dc-app">Epigraph</div>
-          <div class="ep-spv__dc-t ep-trunc" class:is-work={discordPreview.details === (featuredSample?.title ?? "The Lantern Keeper")}>
+          <div class="ep-spv__dc-t ep-trunc" class:is-work={discordPreview.details === (featuredSample?.title ?? setupCovers.frieren.title)}>
             {discordPreview.details}
           </div>
           {#if discordPreview.state}<div class="ep-spv__dc-m">{discordPreview.state}</div>{/if}
@@ -425,7 +429,7 @@
           <Cover src={featuredSample.cover} alt="" size="sm" className="ep-spv__ntf-cov" />
         {/if}
         <div class="ep-spv__dc-copy">
-          <div class="ep-spv__fin-t ep-trunc">{featuredSample?.title ?? "The Lantern Keeper"}</div>
+          <div class="ep-spv__fin-t ep-trunc">{featuredSample?.title ?? setupCovers.frieren.title}</div>
           <div class="ep-spv__fin-m">{#if store.settings.trackAutoUpdate === false}Automatic updates off{:else}{@const linked = trackerPreviewRows.filter((row) => row.linked && row.chapter !== undefined)}{linked.length ? `Chapter ${linked[0].chapter} → ${linked.length === 1 ? "1 tracker" : `${linked.length} trackers`}` : "No linked trackers"}{/if}</div>
         </div>
       </div>

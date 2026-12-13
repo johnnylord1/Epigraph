@@ -1,8 +1,13 @@
 //! How many comments a chapter has, for the badge on the reader's Comments button.
 //!
-//! Only sources that publish the number get one: each adapter asks that source's own public API with the
-//! chapter's own address, so nothing about the reader leaves the app beyond what opening the chapter's page
-//! would send. Requests are pinned to public addresses and re-checked on every redirect.
+//! A few sources have an adapter that asks their own public API. Any other site is asked once for the chapter's
+//! page, and a comment system many sites share (Disqus, wpDiscuz, WordPress, Fictioneer, Iken, zmio and others,
+//! see `engines`) or the site's own (MangaKatana's) gives the number from that page or from its own endpoint.
+//! Every request carries only the chapter's address and the ids its page already shows, as opening the page would.
+//! A page whose comment system is not known gets no number. Requests are pinned to public addresses and re-checked
+//! on every redirect.
+
+mod engines;
 
 use std::{
     collections::HashMap,
@@ -10,7 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use reqwest::{header::LOCATION, redirect, Client};
+use reqwest::{
+    header::{ACCEPT, CONTENT_TYPE, LOCATION},
+    redirect, Client, StatusCode,
+};
 use serde::Serialize;
 use serde_json::Value;
 use url::Url;
@@ -18,11 +26,21 @@ use url::Url;
 use crate::reader_comments_webview::{public_addresses, public_https};
 
 const USER_AGENT: &str = concat!("Epigraph/", env!("CARGO_PKG_VERSION"));
+/// A chapter's page and its comment system are asked as a browser opening the page would ask them.
+const BROWSER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
+/// Comment sections sit at the end of a chapter's page, so the whole page is read.
+const PAGE_LIMIT: usize = 6 * 1024 * 1024;
 
 /// Every chapter shown asks once; turning back to it, or opening its comments, reuses the answer for a while.
 type Cache = HashMap<String, (Instant, Option<CommentsCount>)>;
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
+
+/// Sites whose chapter pages show no comment system the app can count, or that turn a plain request away, are
+/// left alone for a while instead of being fetched for every chapter.
+static QUIET: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+const QUIET_FOR: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +58,8 @@ enum Source {
     Webtoon { page: String },
     Asura { series: String, chapter: String },
     WeebCentral { chapter: String },
+    /// Any other site: its chapter page tells which comment system it uses.
+    Page,
 }
 
 fn source(url: &Url) -> Option<Source> {
@@ -85,7 +105,7 @@ fn source(url: &Url) -> Option<Source> {
             }
             _ => None,
         },
-        _ => None,
+        _ => Some(Source::Page),
     }
 }
 
@@ -127,7 +147,14 @@ async fn lookup(url: &Url) -> Option<CommentsCount> {
     if let Some(count) = cached {
         return count;
     }
-    let count = tokio::time::timeout(Duration::from_secs(12), count(source))
+    let ask = async {
+        match source {
+            Source::Page => page_count(url).await,
+            source => count(source).await,
+        }
+    };
+    // A shared comment system takes two requests: the page, then the count.
+    let count = tokio::time::timeout(Duration::from_secs(20), ask)
         .await
         .ok()
         .flatten();
@@ -175,6 +202,79 @@ async fn count(source: Source) -> Option<CommentsCount> {
             .await?;
             Some(weebcentral_count(&body))
         }
+        Source::Page => None,
+    }
+}
+
+async fn page_count(url: &Url) -> Option<CommentsCount> {
+    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    if quiet(&host) {
+        return None;
+    }
+    let page = Request {
+        address: url.as_str(),
+        agent: BROWSER_AGENT,
+        headers: &[(ACCEPT.as_str(), "text/html,application/xhtml+xml")],
+        post: None,
+        limit: PAGE_LIMIT,
+    };
+    let (page, html) = match request(page).await {
+        Ok(answer) => answer,
+        Err(Miss::Refused) => {
+            hush(host);
+            return None;
+        }
+        Err(Miss::Failed) => return None,
+    };
+    let Some(engine) = engines::engine(&page, &html) else {
+        hush(host);
+        return None;
+    };
+    drop(html);
+    let (total, more) = match engine {
+        engines::Engine::Shown { total, more } => (total, more),
+        engines::Engine::Ask { address, post, answer } => {
+            let ask = Request {
+                address: address.as_str(),
+                agent: BROWSER_AGENT,
+                headers: &[],
+                post: post.as_ref(),
+                limit: BODY_LIMIT,
+            };
+            let (_, mut body) = request(ask).await.ok()?;
+            let mut answer = answer;
+            // Some systems first answer which thread the page has; its comments are a second request.
+            if let Some((thread, next)) = engines::then(answer, &body) {
+                let ask = Request {
+                    address: thread.as_str(),
+                    agent: BROWSER_AGENT,
+                    headers: &[],
+                    post: None,
+                    limit: BODY_LIMIT,
+                };
+                body = request(ask).await.ok()?.1;
+                answer = next;
+            }
+            (engines::read(answer, &body)?, false)
+        }
+    };
+    Some(CommentsCount { total, more, page: None })
+}
+
+fn quiet(host: &str) -> bool {
+    QUIET
+        .lock()
+        .ok()
+        .and_then(|quiet| quiet.get(host).copied())
+        .is_some_and(|since| since.elapsed() < QUIET_FOR)
+}
+
+fn hush(host: String) {
+    if let Ok(mut quiet) = QUIET.lock() {
+        quiet.retain(|_, since| since.elapsed() < QUIET_FOR);
+        if quiet.len() < 512 {
+            quiet.insert(host, Instant::now());
+        }
     }
 }
 
@@ -214,44 +314,91 @@ fn weebcentral_count(html: &str) -> CommentsCount {
 }
 
 async fn fetch(address: &str, headers: &[(&str, &str)]) -> Option<String> {
-    let mut url = Url::parse(address).ok()?;
+    let ask = Request {
+        address,
+        agent: USER_AGENT,
+        headers,
+        post: None,
+        limit: BODY_LIMIT,
+    };
+    request(ask).await.ok().map(|(_, body)| body)
+}
+
+struct Request<'a> {
+    address: &'a str,
+    agent: &'a str,
+    headers: &'a [(&'a str, &'a str)],
+    /// A body sends the request as a POST.
+    post: Option<&'a engines::Post>,
+    limit: usize,
+}
+
+#[derive(Debug)]
+enum Miss {
+    /// The site answered and turned the request away (a bot check, or a redirect off the public internet).
+    Refused,
+    /// No answer worth remembering: offline, a timeout, a missing page.
+    Failed,
+}
+
+/// Fetches `address`, returning where the answer finally came from and its text.
+async fn request(ask: Request<'_>) -> Result<(Url, String), Miss> {
+    let mut url = Url::parse(ask.address).map_err(|_| Miss::Failed)?;
     for _ in 0..=3 {
         if !public_https(&url) {
-            return None;
+            return Err(Miss::Refused);
         }
-        let host = url.host_str()?.to_owned();
-        let addresses = public_addresses(&url).await?;
+        let host = url.host_str().ok_or(Miss::Failed)?.to_owned();
+        let addresses = public_addresses(&url).await.ok_or(Miss::Failed)?;
         let client = Client::builder()
-            .user_agent(USER_AGENT)
+            .user_agent(ask.agent)
             .no_proxy()
             .timeout(Duration::from_secs(8))
             .redirect(redirect::Policy::none())
             .resolve_to_addrs(&host, &addresses)
             .build()
-            .ok()?;
-        let mut request = client.get(url.clone());
-        for (name, value) in headers {
+            .map_err(|_| Miss::Failed)?;
+        let mut request = match ask.post {
+            Some(engines::Post::Json(body)) => client
+                .post(url.clone())
+                .header(CONTENT_TYPE, "application/json")
+                .body(body.clone()),
+            Some(engines::Post::Form(body)) => client
+                .post(url.clone())
+                .header(CONTENT_TYPE, "application/x-www-form-urlencoded; charset=UTF-8")
+                .body(body.clone()),
+            None => client.get(url.clone()),
+        };
+        for (name, value) in ask.headers {
             request = request.header(*name, *value);
         }
-        let mut response = request.send().await.ok()?;
-        if response.status().is_redirection() {
-            let location = response.headers().get(LOCATION)?.to_str().ok()?;
-            url = url.join(location).ok()?;
+        let mut response = request.send().await.map_err(|_| Miss::Failed)?;
+        let status = response.status();
+        if status.is_redirection() {
+            // A POST is not resent elsewhere.
+            if ask.post.is_some() {
+                return Err(Miss::Failed);
+            }
+            let location = response.headers().get(LOCATION).and_then(|value| value.to_str().ok());
+            url = url.join(location.ok_or(Miss::Failed)?).map_err(|_| Miss::Failed)?;
             continue;
         }
-        if !response.status().is_success() {
-            return None;
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS) {
+            return Err(Miss::Refused);
+        }
+        if !status.is_success() {
+            return Err(Miss::Failed);
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.ok()? {
-            if body.len() + chunk.len() > BODY_LIMIT {
-                return None;
+        while let Some(chunk) = response.chunk().await.map_err(|_| Miss::Failed)? {
+            if body.len() + chunk.len() > ask.limit {
+                return Err(Miss::Failed);
             }
             body.extend_from_slice(&chunk);
         }
-        return String::from_utf8(body).ok();
+        return Ok((url, String::from_utf8_lossy(&body).into_owned()));
     }
-    None
+    Err(Miss::Failed)
 }
 
 #[cfg(test)]
@@ -303,10 +450,11 @@ mod tests {
             "https://asurascans.com/comics/a%2F..%2Fb/chapter/1",
             "https://asurascans.com/comics/series/chapter/1-2",
             "https://weebcentral.com/chapters/short",
-            "https://www.royalroad.com/fiction/1/x/chapter/2/y",
         ] {
             assert_eq!(parse(input), None, "{input}");
         }
+        // Other sites are read from the chapter's page.
+        assert_eq!(parse("https://www.royalroad.com/fiction/1/x/chapter/2/y"), Some(Source::Page));
     }
 
     #[test]

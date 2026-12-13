@@ -2203,10 +2203,12 @@
     await reloadCategories();
     addToast({
       kind: "success",
-      title: `Removed ${manga.title}`,
+      title: translate("ui_removedFromLibrary"),
+      body: manga.title,
       duration: 6000,
+      undo: true,
       action: {
-        label: "Undo",
+        label: translate("ui_undo"),
         run: () => {
           void (async () => {
             try {
@@ -2683,7 +2685,7 @@
     z-index: var(--component-library-header-z-index);
     display: flex;
     align-items: baseline;
-    gap: clamp(14px, 2.4vw, 30px);
+    gap: 28px;
     min-width: 0;
     padding: 16px var(--library-shell-padding-x, 40px) 0;
   }

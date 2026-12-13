@@ -3,10 +3,10 @@
   import { currentAppLocale, formatAppDate } from "../../lib/i18n/format";
   import { genreDisplayLabel } from "../../lib/recommendations/genreLabels";
   import { onMount, untrack } from "svelte";
-  import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak, ShareNetwork } from "phosphor-svelte";
+  import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak, Plus, ShareNetwork } from "phosphor-svelte";
   import { gql } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER } from "../../lib/queries";
+  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
   import { cache, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
   import { getCategoryDisplayName, isCompletedCategory, normalizeCategories } from "../../lib/library/categories";
@@ -16,9 +16,10 @@
   import { hasSettledSeriesDownload } from "../../lib/manga/downloadQueue";
   import { nextChaptersInReadingOrder } from "../../lib/library/nextChapters";
   import { store, addToast, updateSettings, openReader, setActiveManga, setSettingsOpen, openSearchBrowseFeatured, linkManga, unlinkManga, checkAndMarkCompleted as storeCheckAndMarkCompleted, syncLibraryMangaFromDetail } from "../../store/state.svelte";
-  import type { Manga, Chapter, Category, DownloadStatus } from "../../lib/types";
+  import type { Manga, Chapter, Category, DownloadStatus, Tracker, TrackRecord } from "../../lib/types";
+  import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import ContextMenu from "../shared/ContextMenu.svelte";
-  import MigrateModal from "./MigrateModal.svelte";
+  import { migrationPeekFor, openMigrationDialog } from "./migrationLayer.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import TrackingPanel from "../shared/TrackingPanel.svelte";
   import SeriesDetailV3Shell from "../shared/SeriesDetailV3Shell.svelte";
@@ -69,7 +70,6 @@
   let mangaCategories: Category[]       = $state([]);
   let allCategories:   Category[]       = $state([]);
   let catsLoading:     boolean          = $state(false);
-  let migrateOpen:     boolean          = $state(false);
   let folderPickerRef: HTMLDivElement | undefined = $state();
   // Series link
   let linkPickerOpen:   boolean   = $state(false);
@@ -426,6 +426,8 @@
   ));
   const totalPages = $derived(Math.ceil(visibleChapters.length / CHAPTERS_PER_PAGE));
   const pageChapters = $derived(visibleChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
+  // Chapters named only by number: the title already says it, so the list drops its number column.
+  const untitledList = $derived(pageChapters.length > 0 && pageChapters.every((ch) => !mangaChapterSecondaryLabel(ch)));
   $effect(() => {
     if (chapterPage > Math.max(1, totalPages)) chapterPage = Math.max(1, totalPages);
   });
@@ -492,6 +494,17 @@
     }
     return { chapter: asc[0], type: "reread" as const };
   })());
+
+  // The ribbon says where you stopped; an untitled chapter leaves room for the page as well.
+  const resumeEyebrow = $derived.by(() => {
+    const ch = continueChapter?.chapter;
+    const lastPage = ch?.lastPageRead ?? 0;
+    if (!ch || lastPage <= 0 || mangaChapterHasDistinctTitle(ch)) return $_("home_whereYouStopped");
+    const where = ch.pageCount > 0
+      ? $_("detail_ribbon_pageOf", { page: lastPage + 1, total: ch.pageCount })
+      : $_("detail_ribbon_page", { page: lastPage + 1 });
+    return `${$_("home_whereYouStopped")} · ${where}`;
+  });
 
   const statusLabel     = $derived.by(() => {
     const current = manga;
@@ -911,6 +924,71 @@
   const linkedIds = $derived(
     store.activeManga ? (store.settings.mangaLinks?.[store.activeManga.id] ?? []) : []
   );
+  // "Same series" fact: the linked works the app already knows by name (library snapshot or the picker list).
+  const linkedWorks = $derived(linkedIds.map((id) => {
+    const work = allMangaForLink.find((m) => m.id === id) ?? store.libraryMangaSnapshot.find((m) => m.id === id);
+    return { id, title: work?.title ?? null, source: work?.source?.displayName ?? work?.source?.name ?? null };
+  }));
+
+  // About column: the trackers you are signed in to, with this work's status and score where it is linked.
+  let trackers = $state.raw<Tracker[]>([]);
+  let trackRecords = $state.raw<TrackRecord[]>([]);
+  let trackingLoadedFor: number | null = null;
+
+  function loadTracking(id: number) {
+    trackingLoadedFor = id;
+    void Promise.all([
+      gql<{ trackers?: { nodes?: Tracker[] | null } | null }>(GET_TRACKERS),
+      gql<{ manga?: { trackRecords?: { nodes?: TrackRecord[] | null } | null } | null }>(GET_MANGA_TRACK_RECORDS, { mangaId: id }),
+    ]).then(([trackerData, recordData]) => {
+      if (trackingLoadedFor !== id) return;
+      trackers = trackerData?.trackers?.nodes ?? [];
+      trackRecords = recordData?.manga?.trackRecords?.nodes ?? [];
+    }).catch(() => {
+      if (trackingLoadedFor !== id) return;
+      trackers = [];
+      trackRecords = [];
+    });
+  }
+
+  $effect(() => {
+    const id = activeMangaId;
+    if (!id || trackingOpen) return;
+    untrack(() => loadTracking(id));
+  });
+
+  const trackRows = $derived(trackers
+    .filter((tracker) => tracker.isLoggedIn)
+    .map((tracker) => {
+      const record = trackRecords.find((entry) => entry.trackerId === tracker.id) ?? null;
+      const status = record ? tracker.statuses?.find((entry) => entry.value === record.status)?.name ?? null : null;
+      const score = record && record.displayScore && Number(record.score ?? record.displayScore) !== 0 ? record.displayScore : null;
+      return { id: tracker.id, name: tracker.name, record, status, score };
+    }));
+
+  const latestUploadAt = $derived(chapters.reduce((latest, ch) => Math.max(latest, Number(ch.uploadDate) || 0), 0));
+  const addedAt = $derived(store.activeManga?.inLibrary === false ? 0 : mangaLibraryTimes(store.activeManga ?? {}).addedAt);
+  // Opened from a migration dialog: a match on another extension, shown as that extension has it
+  // until it is added (no tracking, no read counts; Back returns to the dialog).
+  const migrationPeek = $derived(migrationPeekFor("manga", store.activeManga?.id));
+  const peekNotInLibrary = $derived.by(() => Boolean(migrationPeek) && !(manga?.inLibrary ?? store.activeManga?.inLibrary));
+  const peekSourceName = $derived.by(() => migrationPeek?.trail.source || manga?.source?.displayName || store.activeManga?.source?.displayName || "");
+
+  function openMigration() {
+    if (!manga) return;
+    openMigrationDialog({
+      kind: "manga",
+      manga,
+      currentChapters: chapters,
+      onMigrated: (newManga) => {
+        setActiveManga(newManga);
+        cache.clear(CACHE_KEYS.LIBRARY);
+      },
+    });
+  }
+  const scanlatorFact = $derived(scanlatorOptions.length > 3
+    ? `${scanlatorOptions.slice(0, 3).join(", ")} +${scanlatorOptions.length - 3}`
+    : scanlatorOptions.join(", "));
 
   const linkPickerResults = $derived.by(() => {
     const id       = store.activeManga?.id;
@@ -941,6 +1019,16 @@
 
   function closeLinkPicker() { linkPickerOpen = false; linkSearch = ""; linkSearchPrefilled = false; }
 
+  // Link as same series in the Browse quick preview opens this work with its picker up.
+  $effect(() => {
+    const id = store.activeManga?.id;
+    if (id === undefined || store.seriesLinkPickerFor !== id) return;
+    untrack(() => {
+      store.seriesLinkPickerFor = null;
+      void openLinkPicker();
+    });
+  });
+
   function handleLink(other: Manga) {
     if (!store.activeManga) return;
     if (linkedIds.includes(other.id)) unlinkManga(store.activeManga.id, other.id);
@@ -966,22 +1054,27 @@
     tags={manga?.genre ?? []}
     tagLabel={(tag) => genreDisplayLabel(tag, currentAppLocale())}
     loading={loadingManga}
-    progressLabel={totalCount > 0 ? $_("detail.progressRead", { read: readCount, total: totalCount }) : null}
+    progressLabel={!peekNotInLibrary && totalCount > 0 && readCount > 0 ? $_("detail.progressRead", { read: readCount, total: totalCount }) : null}
     progressPercent={progressPct}
     onTagClick={(g) => { openSearchBrowseFeatured(g); setActiveManga(null); }}
-    continueEyebrow={continueChapter?.type === "continue" ? $_("home_whereYouStopped") : continueChapter?.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")}
+    continueEyebrow={peekNotInLibrary
+      ? peekSourceName ? $_("detail.ribbon.notInLibrary", { source: peekSourceName }) : $_("detail.ribbon.notInLibraryPlain")
+      : continueChapter?.type === "continue" ? resumeEyebrow : continueChapter?.type === "reread" ? $_("detail.actions.readAgain") : $_("library_status_notStarted")}
     continueDetail={continueChapter ? (mangaChapterHasDistinctTitle(continueChapter.chapter) ? `${mangaChapterNumberLabel(continueChapter.chapter)} · ${mangaChapterSecondaryLabel(continueChapter.chapter)}` : mangaChapterNumberLabel(continueChapter.chapter)) : ""}
     continueActionLabel={continueChapter
       ? continueChapter.type === "continue"
-        ? $_("detail.actions.continueChapter", { chapter: continueChapter.chapter.chapterNumber, page: (continueChapter.chapter.lastPageRead ?? 0) > 0 ? ` p.${(continueChapter.chapter.lastPageRead ?? 0) + 1}` : "" })
+        ? $_("home_continueReading")
         : continueChapter.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")
       : $_("detail.empty.noChapters")}
     onContinue={continueChapter ? () => openChapterReader(continueChapter.chapter) : undefined}
-    metrics={[
+    metrics={peekNotInLibrary ? [] : [
       { label: $_("detail.stats.chapters"), value: metricValue(totalCount) },
       { label: $_("detail.stats.unread"), value: metricValue(unreadCount) },
       { label: $_("detail.stats.downloaded"), value: metricValue(downloadedCount) },
     ]}
+    summaryLabel={peekNotInLibrary && totalCount > 0
+      ? totalCount === 1 ? $_("preview.chapterCountOne") : $_("detail.chapterCount", { count: totalCount })
+      : null}
   >
     {#snippet topbarActions()}
       {#if manga?.realUrl}
@@ -1011,7 +1104,7 @@
 
     {#snippet secondaryActions()}
       <button class="series-action" class:active={manga?.inLibrary} onclick={toggleLibrary} disabled={togglingLibrary || loadingManga} title={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")} aria-label={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}>
-        {#if manga?.inLibrary}<Check size={14} weight="bold" />{:else}<BookmarkSimple size={14} weight="regular" />{/if}
+        {#if manga?.inLibrary}<Check size={14} weight="bold" />{:else}<Plus size={14} weight="regular" />{/if}
         {manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}
       </button>
       <button class="series-action" onclick={() => trackingOpen = true} disabled={!store.activeManga} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
@@ -1078,10 +1171,13 @@
         <LinkSimpleHorizontalBreak size={13} weight={linkedIds.length > 0 ? "fill" : "light"} />
         {$_("ui_linkAsSameSeries")}{linkedIds.length > 0 ? ` (${linkedIds.length})` : ""}
       </button>
-      <button class="series-utility" onclick={() => migrateOpen = true} disabled={!manga} title={$_("detail.actions.switchSource")} aria-label={$_("detail.actions.switchSource")}>
-        <ArrowsLeftRight size={15} weight="light" />
-        {$_("detail.actions.migrate")}
-      </button>
+      {#if !migrationPeek}
+        <!-- The chapters carry the read progress the migration moves, so it waits for them. -->
+        <button class="series-utility" onclick={openMigration} disabled={!manga || loadingChapters} title={$_("detail.actions.switchSource")} aria-label={$_("detail.actions.switchSource")}>
+          <ArrowsLeftRight size={15} weight="light" />
+          {$_("detail.actions.migrate")}
+        </button>
+      {/if}
       {#if manga?.realUrl}
         <button class="series-utility" type="button" onclick={() => void shareMangaLink()}>
           <ShareNetwork size={14} weight="light" />
@@ -1097,9 +1193,38 @@
     {/snippet}
 
     {#snippet detailsExtra()}
+      {#if trackRows.length > 0 && !peekNotInLibrary}
+        <div class="v3-track">
+          {#each trackRows as row (row.id)}
+            <div class="v3-track-row">
+              <span class={["v3-track-dot", row.record && "is-bound"]}></span>
+              <span class="v3-track-name">{row.name}</span>
+              {#if row.status}<span class="v3-track-status">{row.status}</span>{/if}
+              {#if row.score}
+                <span class="v3-track-end">{$_("detail_tracking_score", { score: row.score })}</span>
+              {:else if !row.record}
+                <button type="button" class="v3-track-end" onclick={() => trackingOpen = true}>{$_("detail_tracking_link")}</button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
       <div class="v3-details-stack">
+        {#each linkedWorks as work (work.id)}
+          <div class="detail-row">
+            <span class="detail-key">{$_("detail_facts_sameSeries")}</span>
+            <span class="detail-val detail-val-link">
+              <span class="detail-link-title">{work.title ?? $_("detail.link.linked")}</span>
+              {#if work.source}<span class="detail-link-source">{$_("detail_facts_onSource", { source: work.source })}</span>{/if}
+              <button type="button" class="detail-link-unlink" onclick={() => store.activeManga && unlinkManga(store.activeManga.id, work.id)}>{$_("ui_unlink")}</button>
+            </span>
+          </div>
+        {/each}
         {#if hasFolders}<div class="detail-row"><span class="detail-key">{$_("detail_actions_folders")}</span><span class="detail-val">{assignedFolders.map(getCategoryDisplayName).join(", ")}</span></div>{/if}
-        {#if linkedIds.length > 0}<div class="detail-row"><span class="detail-key">{$_("ui_linkAsSameSeries")}</span><span class="detail-val">{$_("detail.link.linked")}</span></div>{/if}
+        {#if statusLabel}<div class="detail-row"><span class="detail-key">{$_("detail_table_status")}</span><span class="detail-val">{statusLabel}</span></div>{/if}
+        {#if scanlatorFact}<div class="detail-row"><span class="detail-key">{$_("preview_scanlators")}</span><span class="detail-val">{scanlatorFact}</span></div>{/if}
+        {#if latestUploadAt > 0}<div class="detail-row"><span class="detail-key">{$_("detail_facts_updated")}</span><span class="detail-val">{formatDate(String(latestUploadAt))}</span></div>{/if}
+        {#if addedAt > 0}<div class="detail-row"><span class="detail-key">{$_("detail_facts_added")}</span><span class="detail-val">{formatAppDate(addedAt, { month: "long", year: "numeric" })}</span></div>{/if}
       </div>
     {/snippet}
 
@@ -1113,9 +1238,9 @@
           <button class="series-select-btn" onclick={() => markSelectedRead(false)} title={$_("detail.selection.markSelectedUnread")}><Circle size={13} weight="light" /></button>
           <button class="series-select-btn" onclick={clearSelection} title={$_("detail.selection.clear")}><X size={13} weight="light" /></button>
         {:else}
-          <button class="series-toolbar-btn" onclick={toggleAllRead} aria-label={unreadCount > 0 ? $_("ui_markAsRead") : $_("ui_markAsUnread")} title={unreadCount > 0 ? $_("ui_markAsRead") : $_("ui_markAsUnread")}>
+          <button class="series-toolbar-btn" onclick={toggleAllRead} aria-label={unreadCount > 0 ? $_("detail_markAllRead") : $_("detail_markAllUnread")} title={unreadCount > 0 ? $_("detail_markAllRead") : $_("detail_markAllUnread")}>
             <Check size={14} weight="bold" />
-            <span class="chapter-control-label">{unreadCount > 0 ? $_("ui_markAsRead") : $_("ui_markAsUnread")}</span>
+            <span class="chapter-control-label">{unreadCount > 0 ? $_("detail_markAllRead") : $_("detail_markAllUnread")}</span>
           </button>
           <ChapterListOptions direction={sortDir} dateSort={sortMode === "uploadDate"} dateLabel={$_("ui_uploadDate")}
             sourceActive={hasScanlatorPreference} filters={chapterFilters}
@@ -1127,29 +1252,32 @@
             onFilter={(key, checked) => { chapterFilters[key] = checked; chapterPage = 1; }}
             onReset={resetChapterOptions}>
             {#snippet options()}
-              <div class="chapter-list-options">
-                <label class="chapter-list-field">
-                  <span>{$_("chapter_list_order_basis")}</span>
+              {#if scanlatorOptions.length > 1}
+                <p class="chapter-scanlator-label">{$_("preview_scanlator")}</p>
+                <details class="chapter-scanlators">
+                  <summary><span>{scanlatorButtonText}</span><CaretDown size={14} aria-hidden="true" /></summary>
+                  <div>
+                    <button type="button" aria-pressed={mangaReaderPrefs.scanlatorFilter.length === 0}
+                      onclick={() => updateScanlatorPrefs({ scanlatorFilter: [] })}>{$_("ui_anyScanlator")}</button>
+                    {#each scanlatorOptions as scanlator (scanlator)}
+                      <button type="button" aria-pressed={mangaReaderPrefs.scanlatorFilter.includes(scanlator)}
+                        onclick={() => toggleScanlatorFilter(scanlator)}>{scanlator}</button>
+                    {/each}
+                  </div>
+                </details>
+              {/if}
+              <!-- Not in the mockup: the order basis sits in the row list, beside the filters. -->
+              <label class="chapter-list-field">
+                <span>{$_("chapter_list_order_basis")}</span>
+                <span class="chapter-list-select">
                   <select value={chapterOrder} disabled={sortMode === "uploadDate"}
                     onchange={(event) => setChapterSort(sortDir, event.currentTarget.value === "chapterNumber" ? "chapterNumber" : "source")}>
                     <option value="source">{$_("ui_sourceOrder")}</option>
                     <option value="chapterNumber">{$_("ui_chapterNumber")}</option>
                   </select>
-                </label>
-                {#if scanlatorOptions.length > 1}
-                  <details class="chapter-scanlators">
-                    <summary><span>{scanlatorButtonText}</span><CaretDown size={12} aria-hidden="true" /></summary>
-                    <div>
-                      <button type="button" aria-pressed={mangaReaderPrefs.scanlatorFilter.length === 0}
-                        onclick={() => updateScanlatorPrefs({ scanlatorFilter: [] })}>{$_("ui_anyScanlator")}</button>
-                      {#each scanlatorOptions as scanlator (scanlator)}
-                        <button type="button" aria-pressed={mangaReaderPrefs.scanlatorFilter.includes(scanlator)}
-                          onclick={() => toggleScanlatorFilter(scanlator)}>{scanlator}</button>
-                      {/each}
-                    </div>
-                  </details>
-                {/if}
-              </div>
+                  <CaretDown size={14} aria-hidden="true" />
+                </span>
+              </label>
             {/snippet}
           </ChapterListOptions>
         {/if}
@@ -1161,7 +1289,7 @@
       {#if chaptersUnavailable && chapters.length > 0}
         <NocturneState layout="compact" tone="warning" icon="plug" eyebrow={$_("detail.stats.chapters")} title={$_("setup.serverOfflineTitle")} body={$_("detail.chapters.showingLastKnown")} actions={[{ label: $_("shell.detailState.retry"), kind: "secondary", icon: "retry", onClick: () => { if (store.activeManga) loadChapters(store.activeManga.id); } }]} />
       {/if}
-      <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : "ch-list v3-ch-list"}>
+      <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : ["ch-list v3-ch-list", untitledList && "is-untitled"]}>
         {#if loadingChapters && chapters.length === 0}
           {#if viewMode === "grid"}{#each Array(24) as _, i (i)}<div class="grid-cell-skeleton skeleton"></div>{/each}{:else}{#each Array(8) as _, i (i)}<div class="row-skeleton"><div class="skeleton sk-line" style="width:55%;height:12px"></div><div class="skeleton sk-line" style="width:25%;height:11px"></div></div>{/each}{/if}
         {:else if chaptersUnavailable && chapters.length === 0}
@@ -1191,7 +1319,7 @@
                 <span class="ch-number">{mangaChapterDisplayNumber(ch, idxInSorted + 1)}</span>
                 <span class="ch-title">
                   <span class="ch-name">{hasDistinctTitle ? mangaChapterSecondaryLabel(ch) : mangaChapterPrimaryLabel(ch)}</span>
-                  {#if !ch.isRead}<span class="ch-unread-dot" title={$_("ui_markAsUnread")}></span>{/if}
+                  {#if !ch.isRead && !peekNotInLibrary}<span class="ch-unread-dot" title={$_("ui_markAsUnread")}></span>{/if}
                   {#if ch.isBookmarked || bookmarkedChapterIds.has(ch.id)}<span class="ch-bookmark" role="img" title={$_("bookDetail_filter_bookmarked")} aria-label={$_("bookDetail_filter_bookmarked")}><BookmarkSimple size={12} weight="fill" /></span>{/if}
                 </span>
                 <div class="chapter-progress" class:is-empty={rowProgress <= 0}><div class="chapter-progress__fill" style={`width: ${rowProgress}%`}></div></div>
@@ -1200,6 +1328,7 @@
               <span class="ch-provider" class:is-page={Boolean(ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead)}>
                 {ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead ? `${$_("bookDetail_page")} ${ch.lastPageRead + 1}` : effectiveScanlator(ch, sourceScanlatorFallback)}
               </span>
+              <span class="ch-pages">{(ch.pageCount ?? 0) > 0 ? $_("bookDetail_pageCount", { count: ch.pageCount }) : ""}</span>
               <span class="ch-date">{ch.uploadDate ? formatDate(ch.uploadDate) : ""}</span>
               <div class="ch-status" class:ch-status-downloaded-row={ch.isDownloaded} class:ch-status-downloading-row={isDownloading} class:ch-status-read-row={ch.isRead}>
                 <span class="ch-status-read">
@@ -1238,7 +1367,6 @@
   </SeriesDetailV3Shell>
 
   {#if ctx}<ContextMenu x={ctx.x} y={ctx.y} items={buildCtxItems(ctx.chapter, ctx.idx)} onClose={() => ctx = null} />{/if}
-  {#if migrateOpen && manga}<MigrateModal {manga} currentChapters={chapters} onClose={() => migrateOpen = false} onMigrated={(newManga) => { setActiveManga(newManga); migrateOpen = false; cache.clear(CACHE_KEYS.LIBRARY); }} />{/if}
   {#if trackingOpen && store.activeManga}<TrackingPanel
     mangaId={store.activeManga.id}
     mangaTitle={store.activeManga.title}
@@ -1285,25 +1413,34 @@
   {/if}
 {/if}
 <style>
-  .chapter-list-options { display: grid; gap: 10px; margin-bottom: 8px; }
-  .chapter-list-field, .chapter-scanlators summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ep-ink-2); }
-  .chapter-list-field { font-size: 12px; }
-  .chapter-list-field select, .chapter-scanlators summary {
-    min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--ep-radius-sm);
-    background: var(--ep-hover); color: var(--ep-ink-1); font: inherit; cursor: default;
+  /* The window's Scanlator label and select (shell .vl / .select), then 36px rows like the filters below. */
+  .chapter-scanlator-label { margin: 0 0 8px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: normal; }
+  .chapter-scanlators { margin-bottom: 12px; }
+  .chapter-scanlators summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px 0 10px;
+    border-radius: var(--ep-radius-md); background: var(--ep-hover); color: var(--ep-ink-1);
+    font-size: 12px; font-weight: 500; list-style: none; cursor: default;
   }
-  .chapter-list-field select { max-width: 60%; }
-  .chapter-list-field select option { color: var(--ep-ink-1); background: var(--ep-bg-overlay); }
-  .chapter-scanlators summary { list-style: none; }
+  .chapter-scanlators summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chapter-scanlators summary :global(svg), .chapter-list-select :global(svg) { flex: none; color: var(--ep-ink-3); }
   .chapter-scanlators summary::-webkit-details-marker { display: none; }
   .chapter-scanlators > div { display: grid; padding: 3px 0; }
   .chapter-scanlators button {
-    min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--ep-radius-sm);
-    background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; cursor: default;
+    min-height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm);
+    background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; font-size: 12px; cursor: default;
   }
   .chapter-scanlators button[aria-pressed="true"] { color: var(--ep-accent); }
   .chapter-scanlators button:hover { background: var(--ep-hover); }
-  .chapter-list-field select:focus-visible, .chapter-scanlators summary:focus-visible, .chapter-scanlators button:focus-visible {
+  .chapter-list-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; color: var(--ep-ink-1); font-size: 13px; }
+  .chapter-list-select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+  .chapter-list-select select {
+    appearance: none; max-width: 150px; height: 30px; padding: 0 28px 0 10px; border: 0; border-radius: var(--ep-radius-md);
+    background: var(--ep-hover); color: var(--ep-ink-1); font: inherit; font-size: 12px; font-weight: 500; text-overflow: ellipsis; cursor: default;
+  }
+  .chapter-list-select select:disabled { color: var(--ep-ink-3); }
+  .chapter-list-select :global(svg) { position: absolute; right: 8px; pointer-events: none; }
+  .chapter-list-select select option { color: var(--ep-ink-1); background: var(--ep-bg-overlay); }
+  .chapter-list-select select:focus-visible, .chapter-scanlators summary:focus-visible, .chapter-scanlators button:focus-visible {
     outline: 2px solid var(--ep-accent); outline-offset: 2px;
   }
   .sort-menu,

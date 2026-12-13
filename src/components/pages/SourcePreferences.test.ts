@@ -107,3 +107,41 @@ describe("observed compatibility stages", () => {
     expect(screen.queryByText("PASS")).toBeNull();
   });
 });
+
+describe("a work opened from the mass migration dialog", () => {
+  afterEach(() => {
+    cleanup();
+    document.querySelectorAll("[data-test-page]").forEach((element) => element.remove());
+  });
+
+  test("steps the panel aside and gives the rest of the app back until the dialog returns", async () => {
+    const page = document.createElement("div");
+    page.dataset.testPage = "";
+    document.body.append(page);
+    const props = {
+      extension: {
+        apkName: "example.apk", pkgName: "eu.kanade.tachiyomi.extension.en.example", name: "Example", lang: "en",
+        versionName: "1.0", isInstalled: true, isObsolete: false, hasUpdate: false, iconUrl: null, kind: "manga" as const,
+      },
+      dismissible: false,
+      onClose: () => {}, onInstall: () => {}, onRemove: () => {},
+      onSelectPreferenceSource: () => {}, onUpdatePreference: () => {},
+    };
+    const { rerender, unmount } = render(ExtensionSettingsPanel, { ...props, suspended: false });
+    const layer = document.querySelector<HTMLElement>(".settingsLayer")!;
+    expect(page.inert).toBe(true);
+    expect(layer.inert).toBe(false);
+
+    await rerender({ ...props, suspended: true });
+    expect(page.inert).toBe(false);
+    expect(layer.inert).toBe(true);
+    expect(layer.classList.contains("is-suspended")).toBe(true);
+
+    await rerender({ ...props, suspended: false });
+    expect(page.inert).toBe(true);
+    expect(layer.classList.contains("is-suspended")).toBe(false);
+
+    unmount();
+    expect(page.inert).toBe(false);
+  });
+});

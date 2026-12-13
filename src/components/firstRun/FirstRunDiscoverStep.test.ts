@@ -19,7 +19,7 @@ it("blocks search and navigation while a novel is being saved", async () => {
   });
   render(FirstRunDiscoverStep, { props: { workflow } });
   await fireEvent.click(await screen.findByRole("button", { name: "Add Pending novel" }));
-  for (const name of ["Back", "Finish setup", "Search"]) expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+  for (const name of ["Back", "Finish setup"]) expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
   release();
   await waitFor(() => expect(screen.getByRole("button", { name: "Finish setup" }).hasAttribute("disabled")).toBe(false));
 });

@@ -6,6 +6,7 @@ import {
   recommendationTitleKey,
 } from "./identity";
 import { isRecommendationMetadataTag, recommendationTagTokens } from "./metadata";
+import { hasTasteSignal } from "./tasteProfile";
 import type {
   BuildRecommendationSectionsOptions,
   RecommendationCandidate,
@@ -233,6 +234,7 @@ export function buildRecommendationSections(
     }))
     .filter((item) => !isAffinityGroupMismatch(item, profile));
   const coreTags = profileCoreTags(profile);
+  const hasTaste = hasTasteSignal(profile);
 
   const ranked: Record<RecommendationSectionKey, RecommendationItem[]> = {
     becauseYouRatedHighly: rankSectionItems(items, requestedLimit, "becauseYouRatedHighly", (item) =>
@@ -240,7 +242,7 @@ export function buildRecommendationSections(
       + (item.breakdown.profileTagOverlap * 0.2)
       + (item.breakdown.sourceAffinity * 0.05)
       + (qualityScore(item) * 0.05),
-      (item) => profile.seedCount > 0
+      (item) => hasTaste
         && hasExternalProvider(item)
         && matchesDominantComicFormat(item, profile)
         && item.breakdown.matchedTagCount > 0
@@ -256,7 +258,7 @@ export function buildRecommendationSections(
       + (item.breakdown.sourceAvailability * 0.08),
       (item) => hasExternalProvider(item)
         && qualityScore(item) >= 0.52
-        && (profile.seedCount === 0 || (
+        && (!hasTaste || (
           fitsProfileComicFormat(item, profile)
           && (
             (
@@ -282,7 +284,7 @@ export function buildRecommendationSections(
       (item) => hasExternalProvider(item)
         && momentumScore(item) >= 0.08
         && qualityScore(item) >= 0.42
-        && (profile.seedCount === 0 || (
+        && (!hasTaste || (
           fitsProfileComicFormat(item, profile)
           && item.breakdown.personalRatingAffinity >= TRENDING_PROFILE_MIN
           && item.breakdown.negativeTagPenalty < SECTION_NEGATIVE_MAX
@@ -298,7 +300,7 @@ export function buildRecommendationSections(
       + (qualityScore(item) * 0.04),
       (item) => hasExternalProvider(item)
         && freshnessScore(item) >= 0.12
-        && (profile.seedCount === 0 || fitsProfileComicFormat(item, profile))
+        && (!hasTaste || fitsProfileComicFormat(item, profile))
         && item.breakdown.negativeTagPenalty < SECTION_NEGATIVE_MAX,
       profile,
     ),
@@ -307,7 +309,7 @@ export function buildRecommendationSections(
       + (qualityScore(item) * 0.18)
       + (item.breakdown.sourceAvailability * 0.1)
       + (freshnessScore(item) * 0.08),
-      (item) => profile.seedCount > 0
+      (item) => hasTaste
         && hasExternalProvider(item)
         && outsideUsualEligibility(item, profile)
         && item.breakdown.profileTagOverlap < OUTSIDE_PROFILE_OVERLAP_MAX
