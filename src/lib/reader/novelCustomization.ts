@@ -8,7 +8,7 @@ const lookKeys = [
   "proseReaderTheme", "proseReaderFontFamily", "proseReaderFontSize",
   "proseReaderLineHeight", "proseReaderParagraphSpacing", "proseReaderContentWidth",
   "proseReaderTextColor", "proseReaderBackgroundColor", "proseReaderTextAlign",
-  "proseReaderFullWidth", "novelFirstLineIndent", "novelSourceFonts",
+  "proseReaderFullWidth", "proseReaderMargin", "novelFirstLineIndent", "novelSourceFonts",
 ] as const;
 export type NovelLook = Pick<Settings, (typeof lookKeys)[number]>;
 export type NovelPreset = { id: string; name: string; look: NovelLook };
@@ -21,7 +21,7 @@ export type NovelCustomization = {
   primaryCode?: Partial<Record<NovelSnippet["language"], string>>;
 };
 
-const nightLook: NovelLook = {
+export const nightLook: NovelLook = {
   proseReaderTheme: "nocturne",
   proseReaderFontFamily: "Georgia, serif",
   proseReaderFontSize: 18,
@@ -30,6 +30,7 @@ const nightLook: NovelLook = {
   proseReaderContentWidth: 760,
   proseReaderTextAlign: "left",
   proseReaderFullWidth: false,
+  proseReaderMargin: undefined,
   proseReaderTextColor: DEFAULT_PROSE_READER_TEXT_COLOR,
   proseReaderBackgroundColor: DEFAULT_PROSE_READER_BACKGROUND_COLOR,
   novelFirstLineIndent: undefined,

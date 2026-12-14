@@ -174,7 +174,7 @@ describe("novel reader progress lifecycle", () => {
 
   async function openFontMenu() {
     await fireEvent.click(screen.getByTitle("Settings"));
-    await fireEvent.click(screen.getByRole("button", { name: /^Typography/ }));
+    expect(screen.getByRole("button", { name: "Text", pressed: true })).toBeVisible();
     return screen.getByRole<HTMLSelectElement>("combobox", { name: "Font" });
   }
 
@@ -195,6 +195,25 @@ describe("novel reader progress lifecycle", () => {
       if (previousTheme === undefined) delete root.dataset.theme;
       else root.dataset.theme = previousTheme;
     }
+  });
+
+  test("preloads only once at the chosen threshold and advances only past the end screen", async () => {
+    store.settings.novelAutoNextChapter = true;
+    store.settings.novelLoadNextAt = 90;
+    const { container } = render(NovelReader);
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    await waitFor(() => expect(viewer.scrollTop).toBeGreaterThan(0));
+    await scrollTo(viewer, 0.85);
+    expect(readChapter).toHaveBeenCalledTimes(1);
+    await scrollTo(viewer, 0.92);
+    await scrollTo(viewer, 0.96);
+    await waitFor(() => expect(readChapter).toHaveBeenCalledTimes(2));
+    expect(store.activeNovelReader?.chapterId).toBe("chapter-0");
+    viewer.scrollTop = viewer.scrollHeight;
+    await fireEvent.scroll(viewer);
+    await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-1"));
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    expect(readChapter).toHaveBeenCalledTimes(2);
   });
 
   test("applies a new font choice to the current chapter", async () => {

@@ -14,7 +14,7 @@
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { tick, type Snippet } from "svelte";
   import {
-    AppWindow, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, Info, List,
+    AppWindow, ArrowsDownUp, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, Info, List,
     MagnifyingGlass, Play, SlidersHorizontal, SpeakerHigh, TextAa,
   } from "phosphor-svelte";
   import { store, updateSettings } from "../../store/state.svelte";
@@ -29,6 +29,8 @@
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
   import ReaderChapterSheet, { type ReaderChapterItem } from "./ReaderChapterSheet.svelte";
   import ReaderCommentsPanel from "./ReaderCommentsPanel.svelte";
+  import ReaderPanelSlider from "./ReaderPanelSlider.svelte";
+  import "./readerPanel.css";
 
   type ReaderInspectorTab = { id: string; label: string };
 
@@ -86,15 +88,22 @@
     inspectorTab?: string;
     inspectorActionLabel?: string;
     inspectorActionActive?: boolean;
+    /** The head's action reads as a status: a mint dot and the label (reading aloud is playing). */
+    inspectorActionPlaying?: boolean;
     oninspectoraction?: () => void;
     chapterItems?: ReaderChapterItem[];
     chapterActionLabel?: string;
+    /** The head's count beside the title; chapters default to "current / total". */
     chapterCountLabel?: string;
     chapterEmptyLabel?: string;
+    /** The footer's meta at the right; chapters default to "N unread". */
     chapterFooterLabel?: string;
     onchapterselect?: (id: string | number) => void;
-    onchaptercurrent?: () => void;
     settingsPopover?: Snippet;
+    /** Rows drawn before the zoom and brightness sliders of the View or Reading tab (auto-scroll). */
+    settingsLead?: Snippet;
+    /** "All reader settings" at the foot of every settings tab; left out where Settings can't open (detached). */
+    onallsettings?: () => void;
     bottomAction?: Snippet;
     children?: Snippet;
   };
@@ -141,21 +150,25 @@
     inspectorTab = $bindable("reader"),
     inspectorActionLabel = "",
     inspectorActionActive = false,
+    inspectorActionPlaying = false,
     oninspectoraction,
     chapterItems = [],
     chapterActionLabel,
     chapterCountLabel,
-    chapterEmptyLabel = "No chapters available",
-    chapterFooterLabel = "",
+    chapterEmptyLabel,
+    chapterFooterLabel,
     onchapterselect = () => {},
-    onchaptercurrent,
     settingsPopover,
+    settingsLead,
+    onallsettings,
     bottomAction,
     children,
     toolsOpen = $bindable(false),
   }: Props = $props();
 
   let chaptersOpen = $state(false);
+  /** Starts from the chapter order picked on the title's page; the reader only flips it for this session. */
+  let chaptersNewestFirst = $state(store.settings.chapterSortDir !== "asc");
   let moreOpen = $state(false);
   let scrubHoverPage = $state<number | null>(null);
   let scrubDragging = $state(false);
@@ -268,6 +281,14 @@
 
   const moreLabel = $derived(sentenceCaseLabel($_("ui_more")));
   const chaptersLabel = $derived(sentenceCaseLabel(chapterActionLabel ?? $_("ui_chapters")));
+  const chapterSortable = $derived(readerKind !== "book" && chapterItems.length > 1);
+  const chapterHeadCount = $derived.by(() => {
+    if (chapterCountLabel !== undefined) return chapterCountLabel;
+    const current = chapterItems.findIndex((item) => item.current);
+    return current >= 0 ? `${current + 1} / ${chapterItems.length}` : `${chapterItems.length} ${$_("ui_chapters")}`;
+  });
+  const chapterFootMeta = $derived(chapterFooterLabel
+    ?? $_("reader_panel_unread", { count: chapterItems.filter((item) => !item.read && !item.current).length }));
   const MIN_BRIGHTNESS = 0.2;
   const MAX_BRIGHTNESS = 1;
   const BRIGHTNESS_STEP = 0.05;
@@ -454,6 +475,8 @@
   {@const label = id === "chapters" ? chaptersLabel : id === "settings" ? $_("shell_navigation_settings") :
     id === "bookmark" ? (inMenu && readerKind !== "book" ? $_("reader_more_bookmarkChapter") : $_("bookDetail_filter_bookmark")) :
     id === "download" && inMenu ? $_("reader_more_downloadChapters") :
+    id === "read-aloud" ? $_("reader_panel_readAloud") : id === "search" ? $_("reader_panel_searchBook") :
+    id === "translate" ? $_("reader_panel_translate") : id === "auto-scroll" ? $_("reader_panel_autoScroll") :
     id === "detach" ? $_("reader_detach") : READER_CHROME_LABELS[id]}
   <button type="button" class:reader-top-action={!inMenu} data-reader-action={id}
     class:active={id === "chapters" && chaptersOpen || id === "settings" && toolsOpen || id === "bookmark" && isBookmarked}
@@ -465,7 +488,7 @@
       if (id === "bookmark") { onbookmark(); moreOpen = false; }
       if (id === "detach") ondetach?.();
       if (id === "read-aloud" || id === "search" || id === "translate") {
-        const tab = id === "read-aloud" ? "voice" : id;
+        const tab = id === "read-aloud" ? "voice" : id === "translate" ? "reading" : id;
         toolsOpen = !toolsOpen || inspectorTab !== tab;
         inspectorTab = tab;
         chaptersOpen = false;
@@ -544,14 +567,21 @@
     {#if chaptersOpen}
       <section class="reader-chapters-sheet" aria-label={chaptersLabel} onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave}>
         <header class="reader-sheet-heading">
-          <div class="reader-sheet-title">{chaptersLabel}</div>
-          <div class="reader-sheet-subtitle">{chapterCountLabel ?? `${chapterItems.length} ${$_("ui_chapters")}`}</div>
+          <span class="reader-sheet-title">{chaptersLabel}</span>
+          {#if chapterHeadCount}<span class="reader-sheet-subtitle">{chapterHeadCount}</span>{/if}
+          {#if chapterSortable}
+            {@const sortLabel = chaptersNewestFirst ? $_("chapter_list_newest_first") : $_("chapter_list_oldest_first")}
+            <button type="button" class="reader-sheet-sort" onclick={() => { chaptersNewestFirst = !chaptersNewestFirst; }} aria-label={sortLabel} title={sortLabel}>
+              <ArrowsDownUp size={15} />
+            </button>
+          {/if}
         </header>
         <ReaderChapterSheet
           items={chapterItems}
           onselect={(id) => { closeHudSheets(); onchapterselect(id); }}
-          oncurrent={onchaptercurrent}
-          footerLabel={chapterFooterLabel}
+          contents={readerKind === "book"}
+          newestFirst={chaptersNewestFirst}
+          footerLabel={chapterFootMeta}
           emptyLabel={chapterEmptyLabel}
         />
       </section>
@@ -559,14 +589,23 @@
 
     {#if toolsOpen && settingsPopover}
       <section class="reader-settings-popover" aria-label={$_("ui_reader")} onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave}>
-        {#if inspectorTabs.length}
+        {#if inspectorTab === "search"}
+          <div class="reader-inspector-head">
+            <span class="reader-sheet-title">{$_("reader_panel_searchBook")}</span>
+            <span class="reader-inspector-action">{inspectorActionLabel}</span>
+          </div>
+        {:else if inspectorTabs.length}
           <div class="reader-inspector-head">
             <nav class="reader-inspector-tabs" aria-label={$_("ui_reader")}>
               {#each inspectorTabs as tab (tab.id)}
                 <button type="button" class:active={inspectorTab === tab.id} aria-pressed={inspectorTab === tab.id} onclick={() => inspectorTab = tab.id}>{tab.label}</button>
               {/each}
             </nav>
-            {#if inspectorActionLabel}
+            {#if inspectorActionLabel && inspectorActionPlaying}
+              <span class="reader-inspector-action is-playing" aria-live="polite">{inspectorActionLabel}</span>
+            {:else if inspectorActionLabel && !oninspectoraction}
+              <span class="reader-inspector-action">{inspectorActionLabel}</span>
+            {:else if inspectorActionLabel}
               <button
                 type="button"
                 class="reader-inspector-action"
@@ -580,35 +619,41 @@
           </div>
         {/if}
         {#if inspectorTab === "view" || inspectorTab === "reading"}
+          {@render settingsLead?.()}
           {#if zoom && inspectorTab === "view"}
-            {@const zoomFillPct = zoom.max > zoom.min ? Math.max(0, Math.min(100, ((zoom.value - zoom.min) / (zoom.max - zoom.min)) * 100)) : 50}
-            <div class="view-row view-slider" title={`${$_("ui_zoom")} (Ctrl + scroll)`}>
-              <div class="view-slider-head">
-                <span class="view-slider-label">{$_("ui_zoom")}</span>
-                <span class="brightness-val-text">{zoom.label}</span>
-              </div>
-              <div class="view-slider-track-wrap">
-                <span class="view-slider-track" aria-hidden="true"></span>
-                <span class="view-slider-fill" aria-hidden="true" style:width={`${zoomFillPct}%`}></span>
-                <input type="range" class="popover-brightness-input" min={zoom.min} max={zoom.max} step={zoom.step} value={zoom.value} oninput={(event) => zoom?.set(Number(event.currentTarget.value))} aria-label={$_("ui_adjustZoom")} />
-              </div>
-            </div>
+            <ReaderPanelSlider
+              class="view-slider"
+              label={$_("ui_zoom")}
+              valueLabel={zoom.label}
+              value={zoom.value}
+              min={zoom.min}
+              max={zoom.max}
+              step={zoom.step}
+              title={`${$_("ui_zoom")} (Ctrl + scroll)`}
+              ariaLabel={$_("ui_adjustZoom")}
+              oninput={(value) => zoom?.set(value)}
+            />
           {/if}
-          {@const brightnessFillPct = Math.max(0, Math.min(100, ((brightness - MIN_BRIGHTNESS) / (MAX_BRIGHTNESS - MIN_BRIGHTNESS)) * 100))}
-          <div class="view-row view-slider" title={`${$_("ui_brightness")} (Shift + scroll)`}>
-            <div class="view-slider-head">
-              <span class="view-slider-label">{$_("ui_brightness")}</span>
-              <span class="brightness-val-text">{Math.round(brightness * 100)}%</span>
-            </div>
-            <div class="view-slider-track-wrap">
-              <span class="view-slider-track" aria-hidden="true"></span>
-              <span class="view-slider-fill" aria-hidden="true" style:width={`${brightnessFillPct}%`}></span>
-              <input type="range" class="popover-brightness-input" min={MIN_BRIGHTNESS} max={MAX_BRIGHTNESS} step={BRIGHTNESS_STEP} value={brightness} oninput={(event) => setBrightness(Number(event.currentTarget.value))} aria-label={$_("ui_adjustBrightness")} />
-            </div>
-          </div>
+          <ReaderPanelSlider
+            class="view-slider"
+            label={$_("ui_brightness")}
+            valueLabel={`${Math.round(brightness * 100)}%`}
+            value={brightness}
+            min={MIN_BRIGHTNESS}
+            max={MAX_BRIGHTNESS}
+            step={BRIGHTNESS_STEP}
+            title={`${$_("ui_brightness")} (Shift + scroll)`}
+            ariaLabel={$_("ui_adjustBrightness")}
+            oninput={setBrightness}
+          />
           {@render settingsPopover()}
         {:else}
           {@render settingsPopover()}
+        {/if}
+        {#if onallsettings && inspectorTab !== "search"}
+          <div class="rp-panel reader-settings-foot">
+            <button type="button" class="rp-all" onclick={onallsettings}>{$_("reader_panel_allSettings")}<CaretRight size={13} /></button>
+          </div>
         {/if}
       </section>
     {/if}
@@ -795,8 +840,10 @@
     left: calc(var(--cm-l) + (100% - var(--cm-l) - var(--cm-r)) / 2);
     transform: translateX(-50%);
     padding: 3px 7px;
-    color: var(--reader-text);
-    background: var(--ep-reader-bg, var(--component-reader-bg-layer));
+    color: var(--ep-ink-1);
+    background: var(--ep-reader-panel-bg);
+    border-radius: var(--ep-radius-md);
+    backdrop-filter: var(--reader-popover-blur);
   }
   .reader-speech-bar[data-place="top"] { bottom: auto; top: 57px; }
   [data-reader-progress="top"] .reader-speech-bar[data-place="top"] { top: 104px; }
@@ -885,88 +932,11 @@
   }
 
   .reader-back-link:focus-visible,
-  .popover-brightness-input:focus-visible,
   .reader-settings-popover :global(button:focus-visible),
   .reader-settings-popover :global(select:focus-visible),
-  .reader-settings-popover :global(input:focus-visible) {
+  .reader-settings-popover :global(input:not([type="search"]):focus-visible) {
     outline: 0;
     box-shadow: var(--reader-focus-ring);
-  }
-
-  .view-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--reader-muted);
-  }
-
-  .popover-brightness-input {
-    flex: 1;
-    min-width: 0;
-    height: var(--component-reader-range-track-height);
-    border-radius: var(--component-reader-pill-radius);
-    background: var(--reader-track-bg);
-    outline: none;
-    appearance: none;
-    -webkit-appearance: none;
-    cursor: pointer;
-    transition: background var(--component-reader-transition-fast);
-  }
-
-  .popover-brightness-input:hover {
-    background: var(--reader-track-hover-bg);
-  }
-
-  .popover-brightness-input::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: var(--component-reader-range-thumb-size);
-    height: var(--component-reader-range-thumb-size);
-    border-radius: var(--component-reader-control-radius);
-    background: var(--reader-text);
-    cursor: pointer;
-    box-shadow: var(--reader-control-shadow);
-    transition: transform var(--component-reader-transition-fast);
-  }
-
-  .popover-brightness-input::-webkit-slider-thumb:hover {
-    transform: scale(1.25);
-  }
-
-  .brightness-val-text {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--reader-text);
-    min-width: 38px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Configuration Popover Card */
-  .reader-settings-popover {
-    pointer-events: auto;
-    position: absolute;
-    bottom: 88px;
-    right: 22px;
-    z-index: var(--component-reader-popover-z-index);
-    width: min(276px, calc(100vw - 32px));
-    max-height: calc(100vh - 120px);
-    overflow-y: auto;
-    background: var(--reader-panel);
-    border: 1px solid var(--reader-line);
-    border-radius: var(--component-reader-popover-radius);
-    padding: 10px 12px;
-    box-shadow:
-      var(--reader-shadow),
-      var(--reader-inset-highlight);
-    backdrop-filter: var(--reader-blur);
-    animation: popoverIn var(--component-reader-transition-popover) both;
-  }
-
-  @media (min-width: 1120px) {
-    .reader-settings-popover {
-      right: auto;
-      left: calc(50% + 258px);
-    }
   }
 
   @keyframes popoverIn {
@@ -978,284 +948,6 @@
       opacity: 1;
       transform: translateY(0) scale(1);
     }
-  }
-
-  /* Universal Popover styling details for slots */
-  .reader-settings-popover :global(dl) {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .reader-settings-popover :global(dl > div) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 28px;
-    border-top: 1px solid var(--reader-divider);
-    padding-top: 8px;
-  }
-
-  .reader-settings-popover :global(dl > div:first-child) {
-    border-top: 0;
-    padding-top: 0;
-  }
-
-  .reader-settings-popover :global(dt) {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--reader-muted);
-    letter-spacing: 0.02em;
-  }
-
-  .reader-settings-popover :global(dd) {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .reader-settings-popover :global(.popover-segmented) {
-    display: flex;
-    background: var(--reader-control-bg);
-    border: 1px solid var(--reader-line);
-    border-radius: var(--component-reader-toggle-radius);
-    padding: 1.5px;
-    overflow: hidden;
-  }
-
-  .reader-settings-popover :global(.popover-segment) {
-    border: 0;
-    background: transparent;
-    color: var(--reader-muted);
-    font-size: 11px;
-    font-weight: 500;
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition:
-      color var(--component-reader-transition-fast),
-      background var(--component-reader-transition-fast);
-  }
-
-  .reader-settings-popover :global(.popover-segment:hover) {
-    color: var(--reader-text);
-    background: var(--reader-control-hover-bg);
-  }
-
-  .reader-settings-popover :global(.popover-segment.active) {
-    color: var(--reader-text);
-    background: var(--reader-control-active-bg);
-    border: 1px solid var(--reader-line-active);
-  }
-
-  .reader-settings-popover :global(.popover-btn) {
-    border: 1px solid var(--reader-line);
-    background: var(--reader-control-bg);
-    color: var(--reader-text);
-    font-size: 11px;
-    font-weight: 500;
-    padding: 4px 8px;
-    border-radius: var(--component-reader-toggle-radius);
-    cursor: pointer;
-    transition:
-      color var(--component-reader-transition-fast),
-      border-color var(--component-reader-transition-fast),
-      background var(--component-reader-transition-fast);
-  }
-
-  .reader-settings-popover :global(.popover-btn:hover:not(:disabled)) {
-    color: var(--reader-text);
-    border-color: var(--reader-line-hover);
-    background: var(--reader-control-hover-bg);
-  }
-
-  .reader-settings-popover :global(.popover-btn.active) {
-    border-color: var(--reader-accent);
-    background: var(--reader-accent-dim);
-    color: var(--reader-accent-bright);
-  }
-
-  .reader-settings-popover :global(.popover-btn:disabled) {
-    opacity: 0.3;
-    cursor: default;
-  }
-
-  .reader-settings-popover :global(.popover-select) {
-    border: 1px solid var(--reader-line);
-    background: var(--reader-control-bg);
-    color: var(--reader-text);
-    font-size: 11px;
-    font-weight: 500;
-    padding: 4px 6px;
-    border-radius: var(--component-reader-toggle-radius);
-    outline: none;
-    max-width: 140px;
-  }
-
-  .reader-settings-popover :global(.popover-select option) {
-    background-color: var(--color-reader-panel-source);
-    color: var(--reader-text);
-  }
-
-  .reader-settings-popover :global(.popover-stepper) {
-    display: flex;
-    align-items: center;
-    border: 1px solid var(--reader-line);
-    border-radius: var(--component-reader-toggle-radius);
-    overflow: hidden;
-    background: var(--reader-control-bg);
-  }
-
-  .reader-settings-popover :global(.popover-step-btn) {
-    border: 0;
-    background: var(--reader-control-bg);
-    color: var(--reader-text);
-    width: 24px;
-    height: 24px;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    display: grid;
-    place-items: center;
-  }
-
-  .reader-settings-popover :global(.popover-step-btn:hover:not(:disabled)) {
-    background: var(--reader-control-hover-bg);
-    color: var(--reader-text);
-  }
-
-  .reader-settings-popover :global(.popover-step-btn:disabled) {
-    opacity: 0.25;
-  }
-
-  .reader-settings-popover :global(.popover-step-val) {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--reader-text);
-    min-width: 44px;
-    text-align: center;
-    border-inline: 1px solid var(--reader-line);
-    line-height: 24px;
-  }
-
-  .reader-settings-popover :global(.popover-color-swatches) {
-    display: flex;
-    gap: 5px;
-  }
-
-  .reader-settings-popover :global(.popover-swatch) {
-    width: 18px;
-    height: 18px;
-    border-radius: var(--component-reader-control-radius);
-    border: 1px solid var(--reader-line-hover);
-    cursor: pointer;
-    padding: 0;
-    transition: transform 120ms;
-  }
-
-  .reader-settings-popover :global(.popover-swatch:hover) {
-    transform: scale(1.2);
-  }
-
-  .reader-settings-popover :global(.popover-swatch.active) {
-    border: 2px solid var(--reader-text);
-    transform: scale(1.15);
-  }
-
-  .reader-settings-popover :global(.popover-color-picker) {
-    width: 20px;
-    height: 20px;
-    border: 1px solid var(--reader-line-active);
-    padding: 0;
-    background: transparent;
-    cursor: pointer;
-    border-radius: var(--component-reader-control-radius);
-    overflow: hidden;
-  }
-
-  .reader-settings-popover :global(.popover-toggle) {
-    width: 32px;
-    height: 18px;
-    border-radius: var(--component-reader-control-radius);
-    border: 1px solid var(--reader-line-active);
-    background: var(--reader-control-bg);
-    position: relative;
-    cursor: pointer;
-    padding: 0;
-    transition:
-      background-color var(--component-reader-transition-fast),
-      border-color var(--component-reader-transition-fast);
-  }
-
-  .reader-settings-popover :global(.popover-toggle::after) {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 12px;
-    height: 12px;
-    border-radius: var(--component-reader-control-radius);
-    background: var(--reader-muted);
-    transition:
-      transform var(--component-reader-transition-fast),
-      background-color var(--component-reader-transition-fast);
-  }
-
-  .reader-settings-popover :global(.popover-toggle.active) {
-    background-color: var(--reader-control-active-bg);
-    border-color: var(--reader-line-active);
-  }
-
-  .reader-settings-popover :global(.popover-toggle.active::after) {
-    transform: translateX(14px);
-    background-color: var(--reader-text);
-  }
-
-  .reader-settings-popover :global(.popover-tts-row) {
-    cursor: pointer;
-    transition:
-      background var(--component-reader-transition-fast),
-      color var(--component-reader-transition-fast);
-    border-radius: var(--component-reader-toggle-radius);
-    padding: 5px 7px;
-    margin: 0 -7px;
-  }
-
-  .reader-settings-popover :global(.popover-tts-row dt) {
-    color: var(--reader-text);
-  }
-
-  .reader-settings-popover :global(.popover-tts-row dd) {
-    color: var(--reader-muted);
-    font-size: 12px;
-    font-weight: 500;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    justify-items: end;
-    align-items: center;
-    column-gap: 6px;
-    min-width: 118px;
-    text-align: right;
-  }
-
-  .reader-settings-popover :global(.popover-tts-row:hover) {
-    background: var(--reader-control-hover-bg);
-  }
-
-  .reader-settings-popover :global(.popover-chevron) {
-    color: var(--reader-accent-bright);
-    font-size: 11px;
-    font-weight: 800;
-    line-height: 1;
-  }
-
-  .reader-settings-popover :global(.popover-tts-row:focus-visible) {
-    outline: 0;
-    box-shadow: var(--reader-focus-ring);
-    outline-offset: 2px;
   }
 
   .reader-hud-overlay {
@@ -1289,7 +981,7 @@
     border-radius: var(--ep-radius-md);
     background: transparent;
     color: var(--ep-ink-1);
-    cursor: pointer;
+    cursor: default;
     transition: color var(--component-reader-transition-fast), background var(--component-reader-transition-fast);
   }
 
@@ -1376,7 +1068,7 @@
     border-radius: var(--ep-radius-md);
     background: transparent;
     color: var(--ep-ink-2);
-    cursor: pointer;
+    cursor: default;
     transition: color var(--component-reader-transition-fast), background var(--component-reader-transition-fast);
   }
 
@@ -1422,7 +1114,7 @@
     z-index: var(--component-reader-popover-z-index);
     overflow: hidden;
     border: 0;
-    border-radius: var(--ep-radius-sheet);
+    border-radius: var(--ep-radius-sheet, var(--component-reader-popover-radius));
     background: var(--ep-reader-panel-bg, var(--ep-reader-frost));
     box-shadow: var(--ep-reader-panel-shadow, var(--ep-shadow-overlay));
     backdrop-filter: var(--reader-popover-blur);
@@ -1432,27 +1124,28 @@
     animation: popoverIn var(--component-reader-transition-popover) both;
   }
 
+  /* reader-panels mockup, chapter inspector: the count sits beside the title, the sort button at the right */
   .reader-chapters-sheet {
     display: flex;
     flex-direction: column;
     width: min(348px, calc(100% - 32px - var(--cm-l) - var(--cm-r)));
-    height: min(500px, calc(100% - 112px - var(--cm-b)));
-    padding: 0 0 12px;
+    max-height: min(500px, calc(100% - 112px - var(--cm-b)));
   }
 
   .reader-sheet-heading {
     display: flex;
+    flex: none;
     align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 18px 22px 10px;
-    border-bottom: 0;
+    gap: 8px;
+    padding: 18px 22px 6px;
   }
 
   .reader-sheet-title {
     color: var(--ep-ink-1);
     font-size: 14px;
     font-weight: 600;
+    line-height: 18px;
+    letter-spacing: -0.012em;
   }
 
   .reader-sheet-subtitle {
@@ -1461,6 +1154,23 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .reader-sheet-sort {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    background: transparent;
+    color: var(--ep-ink-2);
+    cursor: default;
+  }
+  .reader-sheet-sort:hover { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .reader-sheet-sort:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
+
   .reader-settings-popover {
     width: min(332px, calc(100% - 32px - var(--cm-l) - var(--cm-r)));
     max-height: calc(100% - 112px - var(--cm-b));
@@ -1468,9 +1178,6 @@
     padding: 18px 22px 18px;
   }
 
-  .reader-settings-popover :global(dl) {
-    padding-top: 14px;
-  }
 
   .reader-inspector-head {
     display: flex;
@@ -1533,7 +1240,7 @@
     color: var(--ep-ink-2);
   }
 
-  .reader-inspector-action:hover {
+  button.reader-inspector-action:hover {
     color: var(--ep-ink-1);
   }
 
@@ -1547,83 +1254,39 @@
     box-shadow: var(--reader-focus-ring);
   }
 
-  .reader-settings-popover > .view-slider {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    margin-top: 16px;
-    padding: 0;
-    border-top: 0;
-  }
-
-  /* reader-options.html: the first slider's label sits 38px under the tabs */
-  .reader-inspector-head + .view-slider {
-    margin-top: 20px;
-  }
-
-  .view-slider-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .view-slider-label {
-    font-size: 13px;
-    line-height: 18px;
-    font-weight: 400;
-    color: var(--ep-ink-2);
-  }
-
-  .view-slider-head .brightness-val-text {
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-    color: var(--ep-ink-1);
-    min-width: 0;
-  }
-
-  .view-slider-track-wrap {
-    position: relative;
-    height: 16px;
-    display: flex;
+  /* reading aloud: the head says so in mint, after a small dot */
+  .reader-inspector-action.is-playing {
+    display: inline-flex;
     align-items: center;
+    gap: 7px;
+    color: var(--ep-ok);
   }
 
-  .view-slider-track,
-  .view-slider-fill {
-    position: absolute;
-    left: 0;
-    height: 2px;
-    border-radius: var(--ep-radius-sm);
-    pointer-events: none;
+  .reader-inspector-action.is-playing::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: var(--component-reader-pill-radius);
+    background: currentColor;
   }
 
-  .view-slider-track {
-    right: 0;
-    background: var(--ep-track);
+  /* reader-panels mockup: the head stands 6px under its tabs, the body opens 12px under the head and keeps 22px between
+     its groups, so the first slider's box starts 18px under the tabs, where every other tab's first row starts. */
+  .reader-settings-popover > :global(.view-slider) {
+    margin-top: 22px;
   }
 
-  .view-slider-fill {
-    background: var(--ep-accent);
+  .reader-inspector-head + :global(.view-slider) {
+    margin-top: 18px;
   }
 
-  .view-slider-track-wrap .popover-brightness-input {
-    position: relative;
-    z-index: var(--component-reader-slider-input-z-index);
-    width: 100%;
-    height: 16px;
-    margin: 0;
-    background: transparent;
+  .reader-settings-popover > :global(.view-slider + .rp-panel) {
+    padding-top: 22px;
   }
 
-  .view-slider-track-wrap .popover-brightness-input::-webkit-slider-thumb {
-    width: 12px;
-    height: 12px;
-    border-radius: var(--ep-radius-control-thumb);
-    background: var(--ep-ink-1);
-    box-shadow: var(--component-reader-control-shadow);
+  /* reader-panels mockup .rp-foot: the way out sits 22px under the last group, on every tab */
+  .reader-settings-popover > .reader-settings-foot {
+    padding-top: 22px;
   }
 
   .reader-more-menu {
@@ -1649,7 +1312,7 @@
     font: inherit;
     font-size: 13px;
     text-align: left;
-    cursor: pointer;
+    cursor: default;
   }
 
   .reader-more-menu button :global(svg) {
@@ -1711,7 +1374,7 @@
     color: var(--ep-ink-2);
     font: 400 12px/18px var(--ep-font-ui);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
     transition: color var(--component-reader-transition-fast);
   }
 
@@ -1744,7 +1407,7 @@
     height: var(--reader-bar-row);
     display: flex;
     align-items: center;
-    cursor: pointer;
+    cursor: default;
   }
 
   .reader-scrub-track,
@@ -1832,7 +1495,7 @@
     height: 36px;
     margin: 0;
     opacity: 0;
-    cursor: pointer;
+    cursor: default;
   }
 
   .reader-page-count {
@@ -1864,7 +1527,7 @@
     font: 400 12px/18px var(--ep-font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
     transition: color var(--component-reader-transition-fast);
   }
 

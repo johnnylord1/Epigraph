@@ -99,7 +99,7 @@ export type ProseReaderTheme =
   | "forest"
   | "nord"
   | "warm";
-export type ProseReaderAlign = "left" | "justify";
+export type ProseReaderAlign = "left" | "center" | "right" | "justify";
 export type PdfFitMode = "width" | "page" | "actual";
 
 export type LibrarySortMode =
@@ -136,6 +136,7 @@ export type RuntimeSettingsTab =
   | "folders"
   | "tracking"
   | "sync"
+  | "reader-novels" | "reader-books" | "reader-presets"
   | "sync-pair"
   | "security"
   | "content"
@@ -173,7 +174,21 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "proseReaderBackgroundColor",
   "proseReaderTheme",
   "proseReaderTextAlign",
+  "proseReaderMargin",
+  "novelFirstLineIndent",
+  "novelAutoScrollSpeed",
+  "novelAutoNextChapter",
+  "novelLoadNextAt",
+  "novelTranslate",
+  "novelTranslateFrom",
+  "novelTranslateInto",
   "bookReaderFlow",
+  "bookProseReaderMargin",
+  "bookFirstLineIndent",
+  "bookAutoScrollSpeed",
+  "bookTwoPages",
+  "bookStyles",
+  "bookAnimateTurns",
   "proseReaderFullWidth",
   "bookReaderZoom",
   "bookProseReaderFontSize",
@@ -707,6 +722,21 @@ export interface Settings {
   pdfReflow?:              boolean;
   downloadNewChapters?:    "never" | "wifi" | "always";
   localImageProxy?:        boolean;
+  /** Side padding of the novel column, in px (reader panel "Margins"). */
+  proseReaderMargin?:      number;
+  bookProseReaderMargin?:  number;
+  bookFirstLineIndent?:    number;
+  bookAutoScrollSpeed?:    number;
+  bookTwoPages?:           boolean;
+  bookAnimateTurns?:       boolean;
+  /** Novel auto-scroll speed level, 0 (slowest) to 4 (fastest). */
+  novelAutoScrollSpeed?:   number;
+  novelAutoNextChapter?:   boolean;
+  novelTranslate?:         boolean;
+  novelTranslateFrom?:     string;
+  novelTranslateInto?:     string;
+  /** Percent of a chapter read before the next one is fetched. */
+  novelLoadNextAt?:        80 | 90 | 95 | 100;
 }
 
 

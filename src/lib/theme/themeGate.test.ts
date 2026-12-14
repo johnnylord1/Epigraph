@@ -331,12 +331,12 @@ describe("final derived theme gate", () => {
       neutral: neutral.length,
     }).toEqual({
       componentColors: 1354,
-      editable: 1218,
-      absolute: 208,
+      editable: 1209,
+      absolute: 199,
       absoluteOnly: 0,
-      mixedEditableAbsolute: 208,
+      mixedEditableAbsolute: 199,
       runtime: 8,
-      neutral: 136,
+      neutral: 145,
     });
     expect(unresolved).toEqual([]);
   });

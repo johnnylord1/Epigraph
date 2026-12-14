@@ -1,0 +1,650 @@
+/* The novel and book readers' settings panel (reader-panels-text mockup): plain 36px rows with a 13px ink-2 label,
+   groups split by 22px of whitespace only, quiet text segments with a short accent underline, borderless −/+
+   steppers and pickers. The comic reader draws the same rows in its own styles. */
+
+.rp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding-top: 14px;
+  color: var(--ep-ink-1);
+  font-family: var(--ep-font-ui);
+}
+
+.rp-panel button {
+  font-family: inherit;
+  cursor: default;
+}
+
+.rp-panel .rp-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.rp-panel .rp-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 36px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.rp-panel .rp-k {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ep-ink-2);
+  white-space: nowrap;
+}
+
+.rp-panel .rp-row.is-disabled .rp-k {
+  color: var(--ep-ink-3);
+}
+
+/* text segments: the chosen one is ink-1 with a 14 × 2 accent underline */
+.rp-panel .rp-seg {
+  margin-left: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+}
+
+.rp-panel .rp-seg button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ep-ink-3);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-seg button:hover:not(:disabled),
+.rp-panel .rp-seg button.on {
+  color: var(--ep-ink-1);
+}
+
+.rp-panel .rp-seg button::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 14px;
+  height: 2px;
+  margin-left: -7px;
+  border-radius: var(--component-reader-pill-radius);
+  background: var(--ep-accent);
+  transform: scaleX(0);
+  opacity: 0;
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms;
+}
+
+.rp-panel .rp-seg button.on::after {
+  transform: none;
+  opacity: 1;
+}
+
+.rp-panel .rp-seg button:disabled {
+  opacity: 0.45;
+}
+
+/* steppers: − value + with 26px borderless buttons */
+.rp-panel .rp-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-right: -6px;
+}
+
+.rp-panel .rp-num button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ep-radius-sm);
+  background: transparent;
+  color: var(--ep-ink-3);
+  font-size: 15px;
+  line-height: 1;
+  transition: background 120ms var(--ep-ease-out), color 120ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-num button:hover:not(:disabled) {
+  background: var(--ep-hover);
+  color: var(--ep-ink-1);
+}
+
+.rp-panel .rp-num button:disabled {
+  opacity: 0.35;
+}
+
+.rp-panel .rp-num b {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--ep-ink-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rp-panel .rp-num.az button:first-child {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rp-panel .rp-num.az button:last-child {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.rp-panel .rp-num.az b {
+  min-width: 34px;
+}
+
+.rp-panel .rp-wd {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.rp-panel .rp-wd .rp-num {
+  margin-right: 0;
+}
+
+/* a big choice as two pictures side by side (the EPUB's flow): boxless at rest, the chosen one in a soft accent */
+.rp-panel .rp-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 -6px;
+}
+
+.rp-panel .rp-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--ep-radius-md);
+  background: transparent;
+  color: var(--ep-ink-3);
+  text-align: left;
+  transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-tile:hover {
+  background: var(--ep-hover);
+  color: var(--ep-ink-1);
+}
+
+.rp-panel .rp-tile.on {
+  background: var(--ep-accent-soft);
+  color: var(--ep-ink-1);
+}
+
+.rp-panel .rp-tile svg {
+  display: block;
+  flex: none;
+  width: 32px;
+  height: 26px;
+  color: var(--ep-ink-3);
+  transition: color 140ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-tile:not(.on):hover svg {
+  color: var(--ep-ink-2);
+}
+
+.rp-panel .rp-tile.on svg {
+  color: var(--ep-accent);
+}
+
+/* the mockup's label sits in an 18px line: the tile stands 51px tall */
+.rp-panel .rp-tile .lbl {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.rp-panel .rp-tile .sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ep-ink-3);
+  white-space: nowrap;
+}
+
+.rp-panel .rp-tile.on .sub {
+  color: var(--ep-ink-2);
+}
+
+.rp-panel .rp-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--reader-focus-ring);
+}
+
+/* page themes: nine Aa swatches, then the theme's name and Custom colors on one quiet line */
+.rp-panel .rp-thset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rp-panel .rp-themes {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rp-panel .rp-th {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--component-reader-toggle-radius);
+  font-family: var(--ep-font-display);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  box-shadow: var(--ep-reader-dot-border);
+  transition: box-shadow 120ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-th.on {
+  box-shadow: 0 0 0 1.5px var(--ep-accent), var(--ep-reader-dot-border);
+}
+
+.rp-panel .rp-thline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ep-ink-3);
+}
+
+.rp-panel .rp-thline .rp-link {
+  line-height: inherit;
+}
+
+.rp-panel .rp-thline b {
+  font-weight: 500;
+  color: var(--ep-ink-1);
+}
+
+.rp-panel .rp-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ep-ink-2);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 120ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-link:hover,
+.rp-panel .rp-link.on {
+  color: var(--ep-ink-1);
+}
+
+/* the font row: the picker in its own face at the left, the size stepper at the right */
+.rp-panel .rp-type {
+  min-height: 40px;
+}
+
+.rp-panel .rp-type .rp-pick {
+  margin-left: -9px;
+  margin-right: 0;
+  font-size: 15px;
+}
+
+/* borderless pickers: a value and a caret, a hover fill only. A native select sits over it, invisible, so the
+   system list opens and keyboard choice works. */
+.rp-panel .rp-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  height: 28px;
+  padding: 0 6px 0 9px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: var(--component-reader-toggle-radius);
+  background: transparent;
+  color: var(--ep-ink-1);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 120ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-pick:hover:not(.is-disabled),
+.rp-panel .rp-pick.open {
+  background: var(--ep-hover);
+}
+
+.rp-panel .rp-pick .v {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rp-panel .rp-pick svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--ep-ink-3);
+}
+
+.rp-panel .rp-pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  color: var(--ep-ink-1);
+  background: var(--color-reader-panel-source);
+  cursor: default;
+}
+
+.rp-panel .rp-pick.is-disabled {
+  color: var(--ep-ink-3);
+}
+
+.rp-panel .rp-pick:has(select:focus-visible) {
+  box-shadow: var(--reader-focus-ring);
+}
+
+/* 30px icon buttons; the play one wears the accent */
+.rp-panel .ib {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ep-radius-md);
+  background: transparent;
+  color: var(--ep-ink-2);
+  transition: background 120ms var(--ep-ease-out), color 120ms var(--ep-ease-out);
+}
+
+.rp-panel .ib svg {
+  width: 17px;
+  height: 17px;
+}
+
+.rp-panel .ib:hover:not(:disabled) {
+  background: var(--ep-hover);
+  color: var(--ep-ink-1);
+}
+
+.rp-panel .ib.pl,
+.rp-panel .ib.pl:hover:not(:disabled) {
+  color: var(--ep-accent);
+}
+
+.rp-panel .ib:disabled {
+  opacity: 0.35;
+}
+
+/* auto-scroll: the key that starts it, then play */
+.rp-panel .rp-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: -8px;
+}
+
+/* the mockup's key keeps 12px around it: the row stands 42px tall */
+.rp-panel .rp-go .kb {
+  padding: 12px;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--ep-ink-3);
+}
+
+/* read aloud: transport at the left, which paragraph at the right */
+.rp-panel .rp-trans {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -8px;
+}
+
+.rp-panel .rp-trans .rp-st {
+  margin-left: auto;
+  padding-right: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ep-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rp-panel .rp-trans .rp-st b {
+  font-weight: 500;
+  color: var(--ep-ink-1);
+}
+
+/* the voice: a flat row with its name and where it comes from, a hover tint only */
+.rp-panel .rp-voice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: var(--ep-radius-md);
+  transition: background 120ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-voice:hover:not(.is-disabled) {
+  background: var(--ep-hover);
+}
+
+.rp-panel .rp-voice:has(select:focus-visible) {
+  box-shadow: var(--reader-focus-ring);
+}
+
+.rp-panel .rp-voice .v-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--ep-accent);
+}
+
+.rp-panel .rp-voice .v-ico svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rp-panel .rp-voice .v-text {
+  min-width: 0;
+}
+
+.rp-panel .rp-voice .v-name {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--ep-ink-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-panel .rp-voice .v-meta {
+  margin-top: 1px;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--ep-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-panel .rp-voice .v-car {
+  display: grid;
+  margin-left: auto;
+  color: var(--ep-ink-3);
+}
+
+.rp-panel .rp-voice .v-car svg {
+  width: 14px;
+  height: 14px;
+}
+
+.rp-panel .rp-voice select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  color: var(--ep-ink-1);
+  background: var(--color-reader-panel-source);
+  cursor: default;
+}
+
+.rp-panel .rp-note:first-child { margin-top: 0; }
+
+.rp-panel .rp-note {
+  margin: -12px 0 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--ep-ink-3);
+}
+
+/* a panel-wide key hint (comics View): its own group, 22px under the rows */
+.rp-panel .rp-note.is-keys {
+  margin-top: 0;
+}
+
+.rp-panel .rp-note.is-error {
+  color: var(--ep-danger);
+}
+
+/* the way out to every option */
+.rp-panel .rp-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ep-ink-3);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  transition: color 140ms var(--ep-ease-out);
+}
+
+.rp-panel .rp-all:hover {
+  color: var(--ep-ink-1);
+}
+
+.rp-panel .rp-all svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* reader-panels mockup, list filter: the one quiet search field every reader panel uses (the chapter filter and the
+   book search). A hover fill and an accent ring around the whole field, never a ring on the input inside it. */
+.rp-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: var(--ep-ink-3);
+  font-size: 12px;
+  transition: background-color 120ms ease-out;
+}
+
+.rp-field:hover {
+  background: var(--ep-hover);
+}
+
+.rp-field:focus-within {
+  box-shadow: 0 0 0 2px var(--ep-accent);
+}
+
+.rp-field svg {
+  flex: none;
+}
+
+.rp-field input {
+  min-width: 0;
+  flex: 1;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ep-ink-1);
+  font: inherit;
+  outline: none;
+}
+
+.rp-field input::placeholder {
+  color: var(--ep-ink-3);
+}
+
+.rp-field input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+/* the field's text action (Search), quiet like the footer link */
+.rp-field-go {
+  flex: none;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--ep-ink-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  cursor: default;
+  transition: color 120ms ease-out;
+}
+
+.rp-field-go:hover:not(:disabled) {
+  color: var(--ep-ink-1);
+}
+
+.rp-field-go:disabled {
+  opacity: 0.45;
+}

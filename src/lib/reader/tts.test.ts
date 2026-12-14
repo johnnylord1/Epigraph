@@ -109,6 +109,25 @@ describe("tts controller", () => {
     tts.destroy();
   });
 
+  it("continues only after a natural finish with Next chapter enabled", () => {
+    const tts = createTtsController();
+    const finish = vi.fn();
+    tts.onFinish(finish);
+    tts.setProvider(createProvider(["One"]));
+    tts.setContinueToNext(false);
+    tts.play();
+    spoken[0].onend?.();
+    tts.setContinueToNext(true);
+    tts.play();
+    tts.stop();
+    spoken[1].onend?.();
+    expect(finish).not.toHaveBeenCalled();
+    tts.play();
+    spoken[2].onend?.();
+    expect(finish).toHaveBeenCalledTimes(1);
+    tts.destroy();
+  });
+
   it("clamps playback rate and restarts the current segment while speaking", () => {
     const tts = createTtsController();
     const provider = createProvider(["First"]);

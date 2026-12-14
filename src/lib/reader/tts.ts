@@ -1,9 +1,13 @@
 export interface TtsTextProvider {
   getSegmentCount(): number;
   getSegmentText(index: number): string;
-  highlightSegment(index: number): void;
+  /** Marks the paragraph being read; `scroll` false leaves the page where the reader put it. */
+  highlightSegment(index: number, scroll?: boolean): void;
   clearHighlight(): void;
 }
+
+/** How the paragraph being read stands out: the others dim, it gets a soft band, or a line under it. */
+export type TtsParagraphMark = "dim" | "highlight" | "underline";
 
 export interface PdfTextItemLike {
   str?: string;
@@ -25,6 +29,9 @@ type TtsSubscriber = () => void;
 const MIN_RATE = 0.5;
 const MAX_RATE = 2.5;
 const DEFAULT_RATE = 1;
+export const MIN_PITCH = 0.5;
+export const MAX_PITCH = 1.5;
+const DEFAULT_PITCH = 1;
 
 function getSpeechSynthesis(): SpeechSynthesis | null {
   if (typeof window === "undefined") return null;
@@ -39,6 +46,11 @@ function getUtteranceConstructor(): typeof SpeechSynthesisUtterance | null {
 function clampRate(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_RATE;
   return Math.round(Math.min(MAX_RATE, Math.max(MIN_RATE, value)) * 100) / 100;
+}
+
+function clampPitch(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_PITCH;
+  return Math.round(Math.min(MAX_PITCH, Math.max(MIN_PITCH, value)) * 100) / 100;
 }
 
 function normalizeText(value: string | null | undefined): string {
@@ -62,12 +74,12 @@ export function createDomTtsTextProvider(root: HTMLElement, selector = "p, li, b
     getSegmentText(index: number) {
       return normalizeText(nodes[index]?.textContent);
     },
-    highlightSegment(index: number) {
+    highlightSegment(index: number, scroll = true) {
       active?.classList.remove("tts-active-segment");
       active = nodes[index] ?? null;
       if (!active) return;
       active.classList.add("tts-active-segment");
-      active.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (scroll) active.scrollIntoView({ behavior: "smooth", block: "center" });
     },
     clearHighlight() {
       active?.classList.remove("tts-active-segment");
@@ -119,6 +131,7 @@ export function createTtsController() {
   let provider: TtsTextProvider | null = null;
   let utterance: SpeechSynthesisUtterance | null = null;
   let resumeAfterPause = false;
+  let finishHandler: (() => void) | null = null;
   const listeners = new Set<TtsSubscriber>();
 
   const state = {
@@ -126,6 +139,12 @@ export function createTtsController() {
     /** Paused mid-chapter: the reading-aloud session is still open and play resumes where it stopped. */
     isPaused: false,
     playbackRate: DEFAULT_RATE,
+    pitch: DEFAULT_PITCH,
+    /** Scrolls so the paragraph being read stays on screen. */
+    keepInView: true,
+    mark: "dim" as TtsParagraphMark,
+    /** At the end of the text, the reader opens what follows and keeps reading. */
+    continueToNext: true,
     selectedVoice: "",
     currentSegmentIndex: 0,
     voices: [] as SpeechSynthesisVoice[],
@@ -199,18 +218,20 @@ export function createTtsController() {
     state.currentSegmentIndex = speakableIndex;
     state.isPlaying = true;
     state.isPaused = false;
-    provider.highlightSegment(speakableIndex);
+    provider.highlightSegment(speakableIndex, state.keepInView);
 
     utterance = new Utterance(text);
     utterance.rate = state.playbackRate;
+    utterance.pitch = state.pitch;
     utterance.voice = selectVoice();
     utterance.onend = () => {
-      const nextIndex = speakableIndex + 1;
-      if (provider && nextIndex < provider.getSegmentCount()) {
+      const nextIndex = findSpeakableIndex(speakableIndex + 1, 1);
+      if (provider && nextIndex > speakableIndex) {
         speakAt(nextIndex);
         return;
       }
       cancelSpeech();
+      if (state.continueToNext) finishHandler?.();
     };
     utterance.onerror = () => {
       cancelSpeech();
@@ -299,6 +320,27 @@ export function createTtsController() {
       if (state.isPlaying) speakAt(state.currentSegmentIndex);
       else notify();
     },
+    setPitch(value: number) {
+      state.pitch = clampPitch(value);
+      if (state.isPlaying) speakAt(state.currentSegmentIndex);
+      else notify();
+    },
+    setKeepInView(value: boolean) {
+      state.keepInView = value;
+      notify();
+    },
+    setMark(value: TtsParagraphMark) {
+      state.mark = value;
+      notify();
+    },
+    setContinueToNext(value: boolean) {
+      state.continueToNext = value;
+      notify();
+    },
+    /** Called when reading reaches the end of the text on its own, with Next chapter on. */
+    onFinish(handler: (() => void) | null) {
+      finishHandler = handler;
+    },
     destroy() {
       if (typeof window !== "undefined") {
         getSpeechSynthesis()?.removeEventListener?.("voiceschanged", loadVoices);
@@ -307,6 +349,7 @@ export function createTtsController() {
       }
       cancelSpeech();
       listeners.clear();
+      finishHandler = null;
     },
   };
 }

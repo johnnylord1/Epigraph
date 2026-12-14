@@ -46,6 +46,8 @@ async function openedComments() {
 const READER_HUD_COMPONENT_FILES = [
   "src/components/reader/ReaderHud.svelte",
   "src/components/reader/TtsControls.svelte",
+  "src/components/reader/ReaderPanelSlider.svelte",
+  "src/components/reader/readerPanel.css",
   "src/components/reader/ReaderBrightnessControl.svelte",
 ] as const;
 
@@ -88,6 +90,35 @@ describe("ReaderHud", () => {
     saveCommentsPosition(storage, "right");
     saveCommentsSize(storage, "right", 0);
     saveCommentsSize(storage, "bottom", 0);
+  });
+
+  it("returns to the current row without navigating and omits chapter tools from an empty outline", async () => {
+    const onselect = vi.fn();
+    const sheet = render(ReaderChapterSheet, { props: {
+      items: [{ id: 1, number: 42, title: "Crossing", current: true }, { id: 2, number: 43, title: "Return" }],
+      onselect,
+    } });
+    await fireEvent.input(screen.getByRole("searchbox"), { target: { value: "43" } });
+    expect(screen.queryByText("Crossing")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Jump to current" }));
+    expect(screen.getByText("Crossing")).toBeTruthy();
+    expect(onselect).not.toHaveBeenCalled();
+    sheet.unmount();
+    render(ReaderChapterSheet, { props: { contents: true, items: [], emptyLabel: "No outline" } });
+    expect(screen.getByText("No outline")).toBeTruthy();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Jump to current" })).toBeNull();
+  });
+
+  it("lists chapters newest first when asked, and keeps a book's contents in its own order", () => {
+    const items = [{ id: 1, number: 1, title: "Crossing", read: true }, { id: 2, number: 2, title: "Return", current: true }, { id: 3, number: 3, title: "Harbour" }];
+    const titles = () => [...document.querySelectorAll(".chapter-title")].map((node) => node.textContent);
+    const sheet = render(ReaderChapterSheet, { props: { items, newestFirst: true, footerLabel: "1 unread" } });
+    expect(titles()).toEqual(["Harbour", "Return", "Crossing"]);
+    expect(screen.getByText("1 unread")).toBeTruthy();
+    sheet.unmount();
+    render(ReaderChapterSheet, { props: { items, contents: true, newestFirst: true } });
+    expect(titles()).toEqual(["Crossing", "Return", "Harbour"]);
   });
 
   it("renders the same HUD chrome with comics adapter content", () => {

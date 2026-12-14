@@ -1,8 +1,15 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { PDF_FIT_LABEL_KEYS, PROSE_THEME_LABEL_KEYS, chapterMinutesLeft, readerValueLabel } from "../../lib/reader/readerLabels";
-  import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
+  import { PDF_FIT_LABEL_KEYS, chapterMinutesLeft, readerValueLabel } from "../../lib/reader/readerLabels";
+  import ProsePanel from "./ProsePanel.svelte";
+  import ReaderPanelSlider from "./ReaderPanelSlider.svelte";
+  import AutoScrollControls from "./AutoScrollControls.svelte";
+  import Switch from "../ui/Switch.svelte";
+  import { nightLook } from "../../lib/reader/novelCustomization";
+  import { setRuntimeSettingsTab, setSettingsOpen as showSettings } from "../../store/state.svelte";
+  import { readerChromeSettings } from "../../lib/reader/readerChrome";
+  import { panelPatch } from "../../lib/reader/prosePanel";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import {
     ArrowLeft,
@@ -10,6 +17,7 @@
     Bookmark,
     BookOpen,
     CircleNotch,
+    MagnifyingGlass,
     MagnifyingGlassMinus,
     MagnifyingGlassPlus,
     SlidersHorizontal,
@@ -79,7 +87,6 @@
   import {
     DEFAULT_PROSE_READER_BACKGROUND_COLOR,
     DEFAULT_PROSE_READER_TEXT_COLOR,
-    proseReaderThemeSwatch,
     resolveProseReaderPalette,
   } from "../../lib/reader/prosePalette";
 
@@ -164,9 +171,20 @@
   let zoomOpen = $state(false);
   let toolsOpen = $state(false);
   let inspectorTab = $state("text");
-  let activeSubPanel = $state<"main" | "pdf" | "appearance" | "typography" | "layout" | "display" | "images" | "tts">("main");
+  let autoScrolling = $state(false);
   const tts = createTtsController();
   let ttsStateVersion = $state(0);
+  let spokenDocument: Document | null = null;
+  let continueAtHref: string | null = null;
+  tts.onFinish(() => {
+    if (loading || !currentRendition || !epubNextHref) return;
+    const target = epubNextHref;
+    const rendition = currentRendition;
+    continueAtHref = target;
+    void rendition.display(target).catch(() => {
+      if (rendition === currentRendition && continueAtHref === target) continueAtHref = null;
+    });
+  });
   let lastDiscordTtsPlaying = false;
   let lastDiscordBookId: string | null = null;
   let lastDiscordPrivacySignature: string | null = null;
@@ -181,6 +199,9 @@
   $effect(() => {
     const unsubscribe = tts.subscribe(() => {
       ttsStateVersion += 1;
+      if (spokenDocument?.body && spokenDocument.body.dataset.mark !== tts.state.mark) {
+        spokenDocument.body.dataset.mark = tts.state.mark;
+      }
     });
     return unsubscribe;
   });
@@ -317,22 +338,6 @@
       if (tts.state.isPlaying) void setTtsPresence(book.title, true, store.settings, coverUrl);
     });
   }
-
-  $effect(() => {
-    if (!toolsOpen) {
-      activeSubPanel = "main";
-    }
-  });
-
-  let previousInspectorTab = "text";
-  $effect(() => {
-    const nextTab = inspectorTab;
-    if (nextTab === previousInspectorTab) return;
-    previousInspectorTab = nextTab;
-    if (nextTab === "layout") activeSubPanel = "layout";
-    else if (nextTab === "page") activeSubPanel = "pdf";
-    else activeSubPanel = "main";
-  });
 
   $effect(() => {
     const bookType = activeBook?.subtype;
@@ -478,9 +483,29 @@
     toolsOpen = false;
   }
 
-  const bookInspectorTabs = $derived(activeBook?.subtype === "pdf"
-    ? [{ id: "page", label: $_("bookDetail_page") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]
+  const isPdf = $derived(activeBook?.subtype === "pdf");
+  const isReflow = $derived(isPdf && pdfReflowMode);
+  const isScrolled = $derived(isReflow || store.settings.bookReaderFlow === "scrolled");
+  const speaking = $derived(ttsStateVersion >= 0 && tts.state.isPlaying);
+  const bookInspectorTabs = $derived(isPdf
+    ? [...(isReflow ? [{ id: "text", label: $_("ui_text") }] : []), { id: "page", label: $_("bookDetail_page") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]
     : [{ id: "text", label: $_("ui_text") }, { id: "layout", label: $_("library_display_layout") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]);
+
+  function editBook(patch: Partial<typeof store.settings>) {
+    if (isReflow) updateAnchoredReaderSettings(patch);
+    else updateSettings(patch);
+  }
+
+  async function openPanelSettings(presets = false) {
+    tts.stop();
+    try {
+      await flushAndCloseBookReader();
+      setRuntimeSettingsTab(presets ? "reader-presets" : "reader-books");
+      showSettings(true);
+    } catch (err) {
+      reportProgressSaveError(err);
+    }
+  }
 
   const bookSectionItems = $derived.by<ReaderChapterItem[]>(() => {
     const sections = activeBook?.subtype === "pdf" ? pdfSections : epubSections;
@@ -652,7 +677,11 @@
 
   // Pages leave the margins to epub.js's column gap; a scrolled book has no columns, so each chapter carries them.
   const EPUB_PAGE_GAP = 140;
-  const epubBodyPadding = $derived(store.settings.bookReaderFlow === "scrolled" ? "92px 70px 96px" : "0");
+  const margin = $derived(store.settings.bookProseReaderMargin);
+  const indent = $derived(store.settings.bookFirstLineIndent);
+  const bookStyles = $derived(store.settings.bookStyles ?? true);
+  const spread = $derived(Boolean(store.settings.bookTwoPages && store.settings.bookReaderFlow === "paginated"));
+  const epubBodyPadding = $derived(store.settings.bookReaderFlow === "scrolled" ? `92px ${margin ?? 70}px 96px` : "0");
 
   function applyEpubTheme() {
     const rendition = currentRendition;
@@ -684,6 +713,10 @@
         line-height: 1.25;
       }
 
+      body:has(.tts-active-segment)[data-mark="dim"] :is(p, li, blockquote, h1, h2, h3, h4, h5, h6):not(.tts-active-segment, :has(.tts-active-segment)) { opacity: 0.5; }
+      body[data-mark="underline"] .tts-active-segment { text-decoration: underline !important; }
+      body[data-mark="highlight"] .tts-active-segment { background: ${getComputedStyle(document.documentElement).getPropertyValue("--ep-accent-soft")} !important; }
+
       body,
       body * {
         color: ${prosePalette.text} !important;
@@ -701,7 +734,8 @@
 
       p {
         margin-bottom: ${proseParagraphSpacing}em !important;
-        text-align: ${proseTextAlign} !important;
+        ${indent !== undefined ? `text-indent: ${indent}em !important;` : bookStyles ? "" : "text-indent: 0 !important;"}
+        ${bookStyles && proseTextAlign === "left" ? "" : `text-align: ${proseTextAlign} !important;`}
       }
 
       a {
@@ -745,6 +779,7 @@
         doc.head.appendChild(style);
       }
       style.textContent = themeCss;
+      doc.body.dataset.mark = tts.state.mark;
     }
   }
 
@@ -752,7 +787,7 @@
   async function applyEpubThemeKeepingPlace() {
     const rendition = currentRendition;
     if (!rendition || activeBook?.subtype !== "epub") return;
-    const layoutKey = `${zoomPct}|${proseFontSize}|${proseLineHeight}|${proseParagraphSpacing}|${proseFontFamily}|${proseTextAlign}`;
+    const layoutKey = `${indent}|${margin}|${bookStyles}|${proseContentWidth}|${store.settings.bookProseReaderFullWidth}|${zoomPct}|${proseFontSize}|${proseLineHeight}|${proseParagraphSpacing}|${proseFontFamily}|${proseTextAlign}`;
     const layoutChanged = epubLayoutKey !== "" && epubLayoutKey !== layoutKey;
     epubLayoutKey = layoutKey;
     // While the book is opening it settles on the saved spot by itself.
@@ -810,36 +845,10 @@
     updateSettings({ bookProseReaderTheme: themes[(current + 1) % themes.length] });
   }
 
-  function updateFontSize(delta: number) {
-    const patch = { bookProseReaderFontSize: Math.max(12, Math.min(32, proseFontSize + delta)) };
-    if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
-    else updateSettings(patch);
-  }
-
-  function updateLineHeight(delta: number) {
-    const patch = { bookProseReaderLineHeight: Math.round(Math.max(1.2, Math.min(2.4, proseLineHeight + delta)) * 100) / 100 };
-    if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
-    else updateSettings(patch);
-  }
-
-  function updateContentWidth(delta: number) {
-    const patch = { bookProseReaderContentWidth: Math.max(520, Math.min(1600, proseContentWidth + delta)) };
-    if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
-    else updateSettings(patch);
-  }
-
   function updateIllustrationScale(delta: number) {
     updateAnchoredReaderSettings({
       pdfReflowIllustrationScale: Math.round(Math.max(0.5, Math.min(2, pdfReflowIllustrationScale + delta)) * 100) / 100,
     });
-  }
-
-  function updateProseColor(key: "text" | "background", value: string) {
-    const patch: Partial<typeof store.settings> = key === "text"
-      ? { bookProseReaderTheme: "nocturne", bookProseReaderTextColor: value }
-      : { bookProseReaderTheme: "nocturne", bookProseReaderBackgroundColor: value };
-    if (activeBook?.subtype === "pdf" && pdfReflowMode) updateAnchoredReaderSettings(patch);
-    else updateSettings(patch);
   }
 
   function getReflowScrollAnchor() {
@@ -940,6 +949,8 @@
   }
 
   function disposeReader() {
+    spokenDocument = null;
+    continueAtHref = null;
     tts.stop();
     tts.setProvider(null);
     try {
@@ -981,7 +992,7 @@
     currentPdfJsLib = null;
     reflowedPages = [];
     reflowLoadingPages = new Set();
-    if (hostEl) hostEl.innerHTML = "";
+    hostEl?.replaceChildren();
   }
 
   function setStage(stage: BookRuntimeStage) {
@@ -1136,7 +1147,7 @@
     currentHref = start.href ?? null;
     currentSectionLabel = resolveBookSectionLabel(epubSections, currentHref);
 
-    const percentage =
+    const percentage = location?.atStart ? 0 :
       typeof location?.percentage === "number"
         ? location.percentage
         : currentBookRef?.locations && currentLocation && currentBookRef.locations.length()
@@ -1195,7 +1206,8 @@
       });
       if (currentLocation && typeof book.locations?.percentageFromCfi === "function") {
         const shownPercent = pageNumber;
-        progressPercent = Math.max(0, Math.min(1, book.locations.percentageFromCfi(currentLocation) || 0));
+        progressPercent = currentRendition?.currentLocation?.()?.atStart ? 0
+          : Math.max(0, Math.min(1, book.locations.percentageFromCfi(currentLocation) || 0));
         pageNumber = Math.max(1, Math.min(100, Math.round(progressPercent * 100)));
         // The exact percentage only replaces the estimate saved on open when the shown number changes.
         if (!epubRestoring && pageNumber !== shownPercent) persistEpubProgress();
@@ -1265,16 +1277,14 @@
       height: "100%",
       flow: store.settings.bookReaderFlow === "scrolled" ? "scrolled" : "paginated",
       manager: store.settings.bookReaderFlow === "scrolled" ? "continuous" : "default",
-      spread: "none",
+      spread: spread ? "both" : "none",
+      minSpreadWidth: 1, // The reader already sizes the host to the chosen column width.
       // epub.js pads each page by half the column gap: 70px a side keeps the text in the 620px column the novel reader uses.
-      gap: EPUB_PAGE_GAP,
+      gap: margin === undefined ? EPUB_PAGE_GAP : margin * 2,
     });
 
     rendition.hooks.content.register((contents: any) => {
       const doc = contents.document;
-      untrack(() => {
-        tts.setProvider(createDomTtsTextProvider(doc.body, "p, li, blockquote, h1, h2, h3, h4, h5, h6"));
-      });
       doc.addEventListener("click", (e: MouseEvent) => {
         if (token !== loadToken || currentRendition !== rendition) return;
         if ((e.target as HTMLElement).closest("a, button")) return;
@@ -1305,13 +1315,15 @@
     rendition.on("relocated", (location: any) => {
       if (token !== loadToken || currentRendition !== rendition) return;
       updateEpubProgress(location, !epubRestoring);
-      const contents = rendition.getContents();
-      if (contents && contents.length > 0) {
-        const d = contents[0].document;
-        if (d && d.body) {
-          tts.setProvider(createDomTtsTextProvider(d.body, "p, li, blockquote, h1, h2, h3, h4, h5, h6"));
-        }
-      }
+      // Scrolled books preload neighbouring documents. Only bind speech to the visible chapter.
+      const contents = rendition.getContents().find((item: { sectionIndex: number }) => item.sectionIndex === location.start.index);
+      const doc = contents?.document;
+      if (!doc?.body || doc === spokenDocument) return;
+      spokenDocument = doc;
+      tts.setProvider(createDomTtsTextProvider(doc.body));
+      const resume = continueAtHref && continueAtHref === currentHref;
+      continueAtHref = null;
+      if (resume) tts.play(0);
     });
     rendition.on("rendered", applyEpubTheme);
 
@@ -1579,8 +1591,14 @@
     }
   }
 
+  function animateTurn() {
+    if (!store.settings.bookAnimateTurns || isScrolled || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    (isPdf ? canvasEl : hostEl)?.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+  }
+
   function goPrev() {
     if (!activeBook || loading) return;
+    animateTurn();
     tts.stop();
     if (activeBook.subtype === "epub") {
       const rendition = currentRendition;
@@ -1641,6 +1659,7 @@
 
   function goNext() {
     if (!activeBook || loading) return;
+    animateTurn();
     tts.stop();
     if (activeBook.subtype === "epub") {
       void currentRendition?.next?.();
@@ -1778,8 +1797,42 @@
     void flushAndCloseBookReader().catch(reportProgressSaveError);
   }
 
+  $effect(() => {
+    if (!autoScrolling || loading || error || !activeBook) return;
+    const speed = store.settings.bookAutoScrollSpeed ?? 2;
+    if (!isScrolled) {
+      const timer = setInterval(() => {
+        if (isPdf ? pageNumber >= totalPages : currentRendition?.currentLocation?.()?.atEnd) autoScrolling = false;
+        else goNext();
+      }, [60000, 45000, 30000, 20000, 10000][speed] ?? 30000);
+      return () => clearInterval(timer);
+    }
+    const viewer = isPdf ? document.querySelector(".book-viewer") : hostEl?.querySelector(".epub-container");
+    if (!viewer) return;
+    let last = performance.now();
+    let distance = 0;
+    let frame = requestAnimationFrame(move);
+    function move(now: number) {
+      if (!viewer) return;
+      distance += Math.min(now - last, 100) * ([12, 22, 35, 55, 85][speed] ?? 35) / 1000;
+      last = now;
+      if (distance >= 1) {
+        viewer.scrollTop += Math.floor(distance);
+        distance %= 1;
+      }
+      if (viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 1) autoScrolling = false;
+      else frame = requestAnimationFrame(move);
+    }
+    return () => cancelAnimationFrame(frame);
+  });
+
   function onKey(event: KeyboardEvent) {
     if (isReaderControlKeyboardTarget(event.target)) return;
+    if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) autoScrolling = !autoScrolling;
+      return;
+    }
     const keybinds = store.settings.keybinds ?? DEFAULT_KEYBINDS;
     showUi();
     if (event.key === "Escape" || event.key === "Backspace") {
@@ -1849,6 +1902,10 @@
   $effect(() => {
     const key = activeBookLoadKey;
     const flow = activeBookReaderFlow;
+    if (activeBook?.subtype === "epub") {
+      spread;
+      margin;
+    }
     const host = hostEl;
     const canvas = canvasEl;
     const reflow = pdfReflowMode;
@@ -1906,6 +1963,10 @@
   });
 
   $effect(() => {
+    bookStyles;
+    indent;
+    proseContentWidth;
+    store.settings.bookProseReaderFullWidth;
     proseTheme;
     proseFontSize;
     proseLineHeight;
@@ -2259,12 +2320,35 @@
   });
 </script>
 
+{#snippet flowControl()}
+  <div class="rp-row">
+    <span class="rp-k">{$_("ui_flow")}</span>
+    <div class="rp-seg">
+      {#each ["paginated", "scrolled"] as flow (flow)}
+        <button type="button" class:on={store.settings.bookReaderFlow === flow} aria-pressed={store.settings.bookReaderFlow === flow}
+          onclick={() => updateSettings({ bookReaderFlow: flow === "paginated" ? "paginated" : "scrolled" })}>
+          {flow === "paginated" ? $_("bookDetail_page") : $_("ui_scroll")}
+        </button>
+      {/each}
+    </div>
+  </div>
+{/snippet}
+
 <ReaderHud
   bind:toolsOpen={toolsOpen}
   bind:inspectorTab
   inspectorTabs={bookInspectorTabs}
   readerKind="book"
-  scrollable={store.settings.bookReaderFlow === "scrolled"}
+  scrollable={isScrolled}
+  {autoScrolling}
+  inspectorActionPlaying={inspectorTab === "voice" && speaking}
+  inspectorActionLabel={inspectorTab === "voice" && speaking ? $_("reader_panel_playing")
+    : inspectorTab === "text" ? $_("ui_reset")
+    : inspectorTab === "layout" ? "EPUB"
+    : inspectorTab === "page" ? (totalPages === 1 ? $_("books_pageCountOne") : $_("bookDetail_pageCount", { count: totalPages }))
+    : ""}
+  oninspectoraction={inspectorTab === "text" ? () => editBook(panelPatch("book", nightLook)) : undefined}
+  onallsettings={inDetachedWindow ? undefined : () => openPanelSettings()}
   speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
   speechActive={ttsStateVersion >= 0 && (tts.state.isPlaying || tts.state.isPaused)}
   zoom={{ value: zoom, min: ZOOM_MIN, max: ZOOM_MAX, step: ZOOM_STEP, label: `${zoomPct}%`, set: setZoom }}
@@ -2283,13 +2367,12 @@
   prevChapterDisabled={loading || !adjacentBookChapters.prev}
   nextChapterDisabled={loading || !adjacentBookChapters.next}
   uiVisible={uiVisible}
-  chapterActionLabel={$_("bookDetail.contents")}
-  chapterCountLabel={`${bookSectionItems.length} sections`}
-  chapterEmptyLabel={activeBook?.subtype === "pdf" ? "No outline is available for this PDF" : "No contents are available for this book"}
+  chapterActionLabel={$_("detail_contents")}
+  chapterCountLabel={progressLabel}
+  chapterEmptyLabel={activeBook?.subtype === "pdf" ? $_("reader_panel_noOutline") : $_("reader_panel_noContents")}
   chapterItems={bookSectionItems}
-  chapterFooterLabel={progressLabel}
+  chapterFooterLabel={$_("reader_panel_sections", { count: bookSectionItems.length })}
   onchapterselect={selectBookSection}
-  onchaptercurrent={() => jumpToSliderValue(sliderValue)}
   onMouseMove={(event) => { if (event.clientY < 60 || window.innerHeight - event.clientY < 60) showUi(); }}
   onHudMouseEnter={keepHudVisible}
   onHudMouseLeave={releaseHudVisibility}
@@ -2303,19 +2386,24 @@
   {#snippet bottomAction()}
     <TtsControls controller={tts} inline />
   {/snippet}
+  {#snippet settingsLead()}
+    <AutoScrollControls book bind:active={autoScrolling} speed={store.settings.bookAutoScrollSpeed ?? 2}
+      setSpeed={bookAutoScrollSpeed => updateSettings({ bookAutoScrollSpeed })} />
+  {/snippet}
   {#snippet settingsPopover()}
     {#if inspectorTab === "search"}
-      <section class="reader-book-search" aria-label="Search in book">
+      <section class="reader-book-search" aria-label={$_("reader_panel_searchBook")}>
         <form onsubmit={(event) => { event.preventDefault(); void findInBook(); }}>
-          <label>Search in book
-            <input type="search" bind:value={findQuery} maxlength={180}
+          <label class="rp-field">
+            <MagnifyingGlass size={13} />
+            <input type="search" aria-label={$_("reader_panel_searchBook")} placeholder={$_("reader_panel_searchBook")} bind:value={findQuery} maxlength={180}
               oninput={() => { findRun += 1; findStatus = "idle"; findMatches = []; }} />
           </label>
-          <button type="submit" disabled={!findQuery.trim() || loading}>Search</button>
+          <button class="rp-field-go" type="submit" disabled={!findQuery.trim() || loading}>{$_("shell_search")}</button>
         </form>
-        {#if findStatus === "searching"}<p role="status">Searching the book...</p>{/if}
-        {#if findStatus === "error"}<p role="alert">Could not search this book.</p>{/if}
-        {#if findStatus === "done" && !findMatches.length}<p role="status">No matches found.</p>{/if}
+        {#if findStatus === "searching"}<p role="status">{$_("reader_panel_searching")}</p>{/if}
+        {#if findStatus === "error"}<p role="alert">{$_("reader_panel_searchError")}</p>{/if}
+        {#if findStatus === "done" && !findMatches.length}<p role="status">{$_("ui_noResults")}</p>{/if}
         {#each findMatches as match, index (index)}
           <button class="reader-book-match" type="button" onclick={() => openSearchMatch(match)}>
             <strong>{match.label}</strong><span>{match.excerpt}</span>
@@ -2323,558 +2411,85 @@
         {/each}
       </section>
     {:else if inspectorTab === "voice"}
-      <TtsControls controller={tts} />
-    {:else if inspectorTab === "reading"}
-      <dl>
-        <div>
-          <dt>{$_("ui_reading")}</dt>
-          <dd>{progressLabel}</dd>
-        </div>
-        {#if currentSectionLabel}
-          <div>
-            <dt>{$_("bookDetail.contents")}</dt>
-            <dd>{currentSectionLabel}</dd>
+      {#if isPdf && !isReflow}
+        <div class="rp-panel">
+          <p class="rp-note">{$_("reader_panel_pdfTextHint")}</p>
+          <div class="rp-row"><span class="rp-k">{$_("ui_reflow")}</span>
+            <Switch label={$_("ui_reflow")} checked={false} onchange={pdfReflowMode => updateSettings({ pdfReflowMode })} />
           </div>
-        {/if}
-      </dl>
-    {:else}
-    {#if activeSubPanel === "tts" && (activeBook?.subtype === "epub" || (activeBook?.subtype === "pdf" && pdfReflowMode && reflowedPages.length > 0))}
-      <TtsControls controller={tts} onback={() => activeSubPanel = "main"} />
-    {:else}
-      <dl>
-        {#if activeSubPanel === "main"}
-          {#if activeBook?.subtype === "pdf"}
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "pdf"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "pdf"; }}>
-              <dt>PDF</dt>
-              <dd>{pdfReflowMode ? $_("ui_reflow") : $_("reader_pdfCanvas")} · {pdfReflowCleanBackgrounds ? $_("reader_pdfClean") : $_("reader_pdfOriginalBackground")} <span class="popover-chevron">&gt;</span></dd>
-            </div>
-            {#if pdfReflowMode}
-              <div class="popover-tts-row" onclick={() => activeSubPanel = "appearance"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "appearance"; }}>
-                <dt>{$_("ui_appearance")}</dt>
-                <dd>{readerValueLabel(PROSE_THEME_LABEL_KEYS, proseTheme, $_)} <span class="popover-chevron">&gt;</span></dd>
-              </div>
-              <div class="popover-tts-row" onclick={() => activeSubPanel = "typography"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "typography"; }}>
-                <dt>{$_("ui_typography")}</dt>
-                <dd>{proseFontSize}{$_("ui_px")} {proseLineHeight.toFixed(2)} <span class="popover-chevron">&gt;</span></dd>
-              </div>
-              <div class="popover-tts-row" onclick={() => activeSubPanel = "layout"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "layout"; }}>
-                <dt>{$_("library_display_layout")}</dt>
-                <dd>{store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`} · {proseTextAlign} <span class="popover-chevron">&gt;</span></dd>
-              </div>
-              <div class="popover-tts-row" onclick={() => activeSubPanel = "images"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "images"; }}>
-                <dt>{$_("ui_images")}</dt>
-                <dd>{Math.round(pdfReflowIllustrationScale * 100)}% <span class="popover-chevron">&gt;</span></dd>
-              </div>
-              <div class="popover-tts-row" onclick={() => { if (reflowedPages.length > 0) activeSubPanel = "tts"; }} role="button" tabindex="0" aria-disabled={reflowedPages.length === 0} onkeydown={(e) => { if ((e.key === "Enter" || e.key === " ") && reflowedPages.length > 0) activeSubPanel = "tts"; }}>
-                <dt>{$_("ui_textToSpeech")}</dt>
-                <dd>{reflowedPages.length > 0 ? $_("ui_configure") : $_("ui_waitingForReflow")} <span class="popover-chevron">&gt;</span></dd>
-              </div>
-            {:else}
-              <div class="popover-tts-row" onclick={() => activeSubPanel = "display"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "display"; }}>
-                <dt>{$_("library_display_title")}</dt>
-                <dd>{readerValueLabel(PDF_FIT_LABEL_KEYS, pdfFitMode, $_)} · {Math.round(zoom * 100)}% <span class="popover-chevron">&gt;</span></dd>
-              </div>
-              <div class="popover-tts-row" onclick={() => activeSubPanel = "layout"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "layout"; }}>
-                <dt>{$_("library_display_layout")}</dt>
-                <dd>{store.settings.bookReaderFlow === "scrolled" ? $_("ui_scroll") : $_("bookDetail_page")} <span class="popover-chevron">&gt;</span></dd>
-              </div>
-            {/if}
-          {:else if activeBook?.subtype === "epub"}
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "appearance"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "appearance"; }}>
-              <dt>{$_("ui_appearance")}</dt>
-              <dd>{readerValueLabel(PROSE_THEME_LABEL_KEYS, proseTheme, $_)} <span class="popover-chevron">&gt;</span></dd>
-            </div>
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "typography"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "typography"; }}>
-              <dt>{$_("ui_typography")}</dt>
-              <dd>{proseFontSize}{$_("ui_px")} {proseLineHeight.toFixed(2)} <span class="popover-chevron">&gt;</span></dd>
-            </div>
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "layout"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "layout"; }}>
-              <dt>{$_("library_display_layout")}</dt>
-              <dd>{store.settings.bookReaderFlow === "scrolled" ? $_("ui_scroll") : $_("bookDetail_page")} · {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`} <span class="popover-chevron">&gt;</span></dd>
-            </div>
-            <div class="popover-tts-row" onclick={() => activeSubPanel = "tts"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "tts"; }}>
-              <dt>{$_("ui_textToSpeech")}</dt>
-              <dd>{$_("ui_configure")} <span class="popover-chevron">&gt;</span></dd>
+        </div>
+      {:else}
+        <TtsControls controller={tts} nextTip={$_("reader_panel_nextChapterBookHint")} showNext={!isPdf && Boolean(adjacentBookChapters.next)} />
+      {/if}
+    {:else if inspectorTab === "reading"}
+      <div class="rp-panel">
+        <div class="rp-rows">
+          <div class="rp-row"><span class="rp-k">{$_("reader_panel_pageNumber")}</span>
+            <Switch label={$_("reader_panel_pageNumber")} checked={store.settings.readerChrome?.book?.numbers ?? true}
+              onchange={numbers => updateSettings({ readerChrome: { ...store.settings.readerChrome, book: readerChromeSettings("book", { ...store.settings.readerChrome?.book, numbers }) } })} />
+          </div>
+          {#if !isScrolled}
+            <div class="rp-row"><span class="rp-k">{$_("reader_panel_animateTurns")}</span>
+              <Switch label={$_("reader_panel_animateTurns")} checked={store.settings.bookAnimateTurns ?? false} onchange={bookAnimateTurns => updateSettings({ bookAnimateTurns })} />
             </div>
           {/if}
-        {:else if activeSubPanel === "pdf" && activeBook?.subtype === "pdf"}
-          <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-            <dt>{$_("ui_back_f13dfaca")}</dt>
-            <dd>PDF</dd>
+        </div>
+      </div>
+    {:else if inspectorTab === "page" || (isPdf && !isReflow)}
+      <div class="rp-panel">
+        <div class="rp-rows">
+          <div class="rp-row"><span class="rp-k">{$_("ui_reflow")}</span>
+            <Switch label={$_("ui_reflow")} checked={pdfReflowMode} onchange={pdfReflowMode => updateSettings({ pdfReflowMode })} />
           </div>
-          <div>
-            <dt>{$_("ui_reflow")}</dt>
-            <dd>
-              <button class="popover-toggle" type="button" aria-label={$_("ui_togglePdfReflowMode")} title={$_("ui_togglePdfReflowMode")} class:active={pdfReflowMode} onclick={() => updateSettings({ pdfReflowMode: !pdfReflowMode })}></button>
-            </dd>
-          </div>
-          {#if pdfReflowMode}
-            <div>
-              <dt>{$_("ui_cleanBg")}</dt>
-              <dd>
-                <button class="popover-toggle" type="button" aria-label={$_("ui_removePdfBackgroundsAndWatermarks")} title={$_("ui_removePdfBackgroundsAndWatermarks")} class:active={pdfReflowCleanBackgrounds} onclick={() => updateSettings({ pdfReflowCleanBackgrounds: !pdfReflowCleanBackgrounds })}></button>
-              </dd>
+          {#if isReflow}
+            <div class="rp-row"><span class="rp-k">{$_("reader_panel_cleanBackground")}</span>
+              <Switch label={$_("reader_panel_cleanBackground")} checked={pdfReflowCleanBackgrounds} onchange={pdfReflowCleanBackgrounds => updateSettings({ pdfReflowCleanBackgrounds })} />
             </div>
           {:else}
-            <div>
-              <dt>{$_("ui_darkPdf")}</dt>
-              <dd>
-                <button class="popover-toggle" type="button" aria-label={$_("ui_toggleDarkPdfMode")} title={$_("ui_toggleDarkPdfMode")} class:active={pdfDarkMode} onclick={() => updateSettings({ pdfDarkMode: !pdfDarkMode })}></button>
-              </dd>
+            <div class="rp-row"><span class="rp-k">{$_("ui_darkPdf")}</span>
+              <Switch label={$_("ui_darkPdf")} checked={pdfDarkMode} onchange={pdfDarkMode => updateSettings({ pdfDarkMode })} />
             </div>
           {/if}
-        {:else if activeSubPanel === "appearance"}
-          <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-            <dt>{$_("ui_back_f13dfaca")}</dt>
-            <dd>{$_("ui_appearance")}</dd>
-          </div>
-          <div>
-            <dt>{$_("ui_theme")}</dt>
-            <dd>
-              <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "sepia" }) : updateSettings({ bookProseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "oled" }) : updateSettings({ bookProseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "dark" }) : updateSettings({ bookProseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "light" }) : updateSettings({ bookProseReaderTheme: "light" })} title={$_("ui_light")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "nocturne" }) : updateSettings({ bookProseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "slate" }) : updateSettings({ bookProseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "forest" }) : updateSettings({ bookProseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "nord" }) : updateSettings({ bookProseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTheme: "warm" }) : updateSettings({ bookProseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
-              </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_textColor")}</dt>
-            <dd>
-              <input class="popover-color-picker" type="color" value={prosePalette.text} onchange={(event) => updateProseColor("text", event.currentTarget.value)} title={$_("ui_textColor_1c7a30e5")} />
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_paperColor")}</dt>
-            <dd>
-              <input class="popover-color-picker" type="color" value={prosePalette.surface} onchange={(event) => updateProseColor("background", event.currentTarget.value)} title={$_("ui_pageBackground")} />
-            </dd>
-          </div>
-        {:else if activeSubPanel === "typography"}
-          <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-            <dt>{$_("ui_back_f13dfaca")}</dt>
-            <dd>{$_("ui_typography")}</dd>
-          </div>
-          <div>
-            <dt>{$_("ui_font")}</dt>
-            <dd>
-              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(event) => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderFontFamily: event.currentTarget.value }) : updateSettings({ bookProseReaderFontFamily: event.currentTarget.value })}>
-                {#each PROSE_READER_FONTS as [value, label] (value)}
-                  <option {value}>{label}</option>
+        </div>
+        {#if isReflow}
+          <ReaderPanelSlider label={$_("ui_imageSize")} valueLabel={Math.round(pdfReflowIllustrationScale * 100) + "%"} value={pdfReflowIllustrationScale}
+            min={0.5} max={2} step={0.1} oninput={n => updateIllustrationScale(n - pdfReflowIllustrationScale)} />
+        {:else}
+          <!-- how the page sits: fit, zoom and flow in one group (reader-panels mockup, PDF Page tab) -->
+          <div class="rp-rows">
+            <div class="rp-row"><span class="rp-k">{$_("reader_panel_fit")}</span>
+              <div class="rp-seg">
+                {#each ["width", "page", "actual"] as fit (fit)}
+                  <button type="button" class:on={pdfFitMode === fit} aria-pressed={pdfFitMode === fit} onclick={() => updateSettings({ pdfFitMode: fit as PdfFitMode })}>{readerValueLabel(PDF_FIT_LABEL_KEYS, fit, $_)}</button>
                 {/each}
-              </select>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_textSize")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateFontSize(-1)} disabled={proseFontSize <= 12}>-</button>
-                <span class="popover-step-val">{proseFontSize}{$_("ui_px_07a65dd6")}</span>
-                <button class="popover-step-btn" onclick={() => updateFontSize(1)} disabled={proseFontSize >= 32}>+</button>
               </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_lineHeight")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateLineHeight(-0.05)} disabled={proseLineHeight <= 1.2}>-</button>
-                <span class="popover-step-val">{proseLineHeight.toFixed(2)}</span>
-                <button class="popover-step-btn" onclick={() => updateLineHeight(0.05)} disabled={proseLineHeight >= 2.4}>+</button>
+            </div>
+            <div class="rp-row" title={`${$_("ui_zoom")} (Ctrl + scroll)`}><span class="rp-k">{$_("ui_zoom")}</span>
+              <div class="rp-num">
+                <button type="button" aria-label={$_("ui_zoom") + " −"} disabled={zoom <= ZOOM_MIN} onclick={() => adjustZoom(-ZOOM_STEP)}>−</button>
+                <b>{zoomPct}%</b>
+                <button type="button" aria-label={$_("ui_zoom") + " +"} disabled={zoom >= ZOOM_MAX} onclick={() => adjustZoom(ZOOM_STEP)}>+</button>
               </div>
-            </dd>
-          </div>
-        {:else if activeSubPanel === "layout"}
-          <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-            <dt>{$_("ui_back_f13dfaca")}</dt>
-            <dd>{$_("library_display_layout")}</dd>
-          </div>
-          {#if activeBook?.subtype === "epub" || pdfReflowMode}
-            <div>
-              <dt>{$_("ui_align")}</dt>
-              <dd>
-                <div class="popover-segmented">
-                  <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTextAlign: "left" }) : updateSettings({ bookProseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
-                  <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderTextAlign: "justify" }) : updateSettings({ bookProseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
-                </div>
-              </dd>
             </div>
-            <div>
-              <dt>{$_("ui_width")}</dt>
-              <dd style="display: flex; align-items: center; gap: 8px;">
-                <div class="popover-stepper">
-                  <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.bookProseReaderFullWidth}>-</button>
-                  <span class="popover-step-val" style={store.settings.bookProseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                    {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
-                  </span>
-                  <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.bookProseReaderFullWidth}>+</button>
-                </div>
-                <button class="popover-btn" class:active={store.settings.bookProseReaderFullWidth} onclick={() => activeBook?.subtype === "pdf" ? updateAnchoredReaderSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth }) : updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}>{$_("ui_full")}</button>
-              </dd>
-            </div>
-          {/if}
-          {#if activeBook?.subtype === "epub" || !pdfReflowMode}
-            <div>
-              <dt>{$_("ui_flow")}</dt>
-              <dd>
-                <div class="popover-segmented">
-                  <button class="popover-segment" class:active={store.settings.bookReaderFlow !== "scrolled"} onclick={() => updateSettings({ bookReaderFlow: "paginated" })}>{$_("bookDetail_page")}</button>
-                  <button class="popover-segment" class:active={store.settings.bookReaderFlow === "scrolled"} onclick={() => updateSettings({ bookReaderFlow: "scrolled" })}>{$_("ui_scroll")}</button>
-                </div>
-              </dd>
-            </div>
-          {/if}
-          {#if activeBook?.subtype === "pdf" && !pdfReflowMode}
-            <div>
-              <dt>{$_("ui_fullWidth")}</dt>
-              <dd>
-                <button class="popover-toggle" type="button" aria-label={$_("ui_toggleFullWidthReading")} title={$_("ui_toggleFullWidthReading")} class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}></button>
-              </dd>
-            </div>
-          {/if}
-        {:else if activeSubPanel === "display" && activeBook?.subtype === "pdf"}
-          <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-            <dt>{$_("ui_back_f13dfaca")}</dt>
-            <dd>{$_("library_display_title")}</dd>
-          </div>
-          <div>
-            <dt>{$_("ui_fitMode")}</dt>
-            <dd>
-              <button class="popover-btn" onclick={cyclePdfFit}>{readerValueLabel(PDF_FIT_LABEL_KEYS, pdfFitMode, $_)}</button>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_zoom")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => adjustZoom(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN}>-</button>
-                <span class="popover-step-val">{Math.round(zoom * 100)}%</span>
-                <button class="popover-step-btn" onclick={() => adjustZoom(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX}>+</button>
-              </div>
-            </dd>
-          </div>
-        {:else if activeSubPanel === "images" && activeBook?.subtype === "pdf" && pdfReflowMode}
-          <div class="popover-tts-row" onclick={() => activeSubPanel = "main"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-            <dt>{$_("ui_back_f13dfaca")}</dt>
-            <dd>{$_("ui_images")}</dd>
-          </div>
-          <div>
-            <dt>{$_("ui_imageSize")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateIllustrationScale(-0.1)} disabled={pdfReflowIllustrationScale <= 0.5}>-</button>
-                <span class="popover-step-val">{Math.round(pdfReflowIllustrationScale * 100)}%</span>
-                <button class="popover-step-btn" onclick={() => updateIllustrationScale(0.1)} disabled={pdfReflowIllustrationScale >= 2}>+</button>
-              </div>
-            </dd>
-          </div>
-        {:else if false}
-        {#if activeBook?.subtype === "epub"}
-        <div>
-          <dt>{$_("ui_theme")}</dt>
-          <dd>
-            <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateSettings({ bookProseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateSettings({ bookProseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateSettings({ bookProseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateSettings({ bookProseReaderTheme: "light" })} title={$_("ui_light")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateSettings({ bookProseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateSettings({ bookProseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateSettings({ bookProseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateSettings({ bookProseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-              <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateSettings({ bookProseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_textColor")}</dt>
-          <dd>
-            <input
-              class="popover-color-picker"
-              type="color"
-              value={prosePalette.text}
-              onchange={(event) => updateProseColor("text", event.currentTarget.value)}
-              title={$_("ui_textColor_1c7a30e5")}
-            />
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_paperColor")}</dt>
-          <dd>
-            <input
-              class="popover-color-picker"
-              type="color"
-              value={prosePalette.surface}
-              onchange={(event) => updateProseColor("background", event.currentTarget.value)}
-              title={$_("ui_pageBackground")}
-            />
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_font")}</dt>
-          <dd>
-            <select
-              class="popover-select"
-              aria-label={$_("ui_font")}
-              value={proseFontFamily}
-              onchange={(event) => updateSettings({ bookProseReaderFontFamily: event.currentTarget.value })}
-            >
-              {#each PROSE_READER_FONTS as [value, label] (value)}
-                <option {value}>{label}</option>
-              {/each}
-            </select>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_size")}</dt>
-          <dd>
-            <div class="popover-stepper">
-              <button class="popover-step-btn" onclick={() => updateFontSize(-1)}>−</button>
-              <span class="popover-step-val">{proseFontSize}{$_("ui_px_07a65dd6")}</span>
-              <button class="popover-step-btn" onclick={() => updateFontSize(1)}>+</button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_line")}</dt>
-          <dd>
-            <div class="popover-stepper">
-              <button class="popover-step-btn" onclick={() => updateLineHeight(-0.05)}>−</button>
-              <span class="popover-step-val">{proseLineHeight.toFixed(2)}</span>
-              <button class="popover-step-btn" onclick={() => updateLineHeight(0.05)}>+</button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_align")}</dt>
-          <dd>
-            <div class="popover-segmented">
-              <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => updateSettings({ bookProseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
-              <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => updateSettings({ bookProseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_width")}</dt>
-          <dd style="display: flex; align-items: center; gap: 8px;">
-            <div class="popover-stepper">
-              <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.bookProseReaderFullWidth}>−</button>
-              <span class="popover-step-val" style={store.settings.bookProseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
-              </span>
-              <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.bookProseReaderFullWidth}>+</button>
-            </div>
-            <button class="popover-btn" class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}>{$_("ui_full")}</button>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_flow")}</dt>
-          <dd>
-            <div class="popover-segmented">
-              <button class="popover-segment" class:active={store.settings.bookReaderFlow !== "scrolled"} onclick={() => updateSettings({ bookReaderFlow: "paginated" })}>{$_("bookDetail_page")}</button>
-              <button class="popover-segment" class:active={store.settings.bookReaderFlow === "scrolled"} onclick={() => updateSettings({ bookReaderFlow: "scrolled" })}>{$_("ui_scroll")}</button>
-            </div>
-          </dd>
-        </div>
-        <div class="popover-tts-row" onclick={() => activeSubPanel = "tts"} role="button" tabindex="0" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') activeSubPanel = "tts"; }}>
-          <dt style="color: var(--reader-text);">{$_("ui_textToSpeech")}</dt>
-          <dd style="color: var(--reader-accent-bright); font-weight: 600; display: flex; align-items: center; gap: 4px;">
-            <span>{$_("ui_configure")}</span>
-            <span class="popover-chevron">&gt;</span>
-          </dd>
-        </div>
-      {:else if activeBook?.subtype === "pdf"}
-        <div>
-          <dt>{$_("ui_reflow")}</dt>
-          <dd>
-            <button class="popover-toggle" type="button" aria-label={$_("ui_togglePdfReflowMode")} title={$_("ui_togglePdfReflowMode")} class:active={pdfReflowMode} onclick={() => updateSettings({ pdfReflowMode: !pdfReflowMode })}></button>
-          </dd>
-        </div>
-        {#if !pdfReflowMode}
-        <div>
-          <dt>{$_("ui_fitMode")}</dt>
-          <dd>
-            <button class="popover-btn" onclick={cyclePdfFit}>{readerValueLabel(PDF_FIT_LABEL_KEYS, pdfFitMode, $_)}</button>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_zoom")}</dt>
-          <dd>
-            <div class="popover-stepper">
-              <button class="popover-step-btn" onclick={() => adjustZoom(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN}>−</button>
-              <span class="popover-step-val">{Math.round(zoom * 100)}%</span>
-              <button class="popover-step-btn" onclick={() => adjustZoom(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX}>+</button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_flow")}</dt>
-          <dd>
-            <div class="popover-segmented">
-              <button class="popover-segment" class:active={store.settings.bookReaderFlow !== "scrolled"} onclick={() => updateSettings({ bookReaderFlow: "paginated" })}>{$_("bookDetail_page")}</button>
-              <button class="popover-segment" class:active={store.settings.bookReaderFlow === "scrolled"} onclick={() => updateSettings({ bookReaderFlow: "scrolled" })}>{$_("ui_scroll")}</button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_darkPdf")}</dt>
-          <dd>
-            <button class="popover-toggle" type="button" aria-label={$_("ui_toggleDarkPdfMode")} title={$_("ui_toggleDarkPdfMode")} class:active={pdfDarkMode} onclick={() => updateSettings({ pdfDarkMode: !pdfDarkMode })}></button>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_fullWidth")}</dt>
-          <dd>
-            <button class="popover-toggle" type="button" aria-label={$_("ui_toggleFullWidthReading")} title={$_("ui_toggleFullWidthReading")} class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}></button>
-          </dd>
-        </div>
-        {/if}
-        {#if pdfReflowMode}
-          <div>
-            <dt>{$_("ui_cleanBg")}</dt>
-            <dd>
-              <button
-                class="popover-toggle"
-                type="button"
-                aria-label={$_("ui_removePdfBackgroundsAndWatermarks")}
-                title={$_("ui_removePdfBackgroundsAndWatermarks")}
-                class:active={pdfReflowCleanBackgrounds}
-                onclick={() => updateSettings({ pdfReflowCleanBackgrounds: !pdfReflowCleanBackgrounds })}
-              ></button>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_theme")}</dt>
-            <dd>
-              <div class="popover-color-swatches" style="display: flex; flex-wrap: wrap; gap: 4px; max-width: 150px;">
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("sepia")} class:active={proseTheme === "sepia"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "sepia" })} title={$_("ui_sepia")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("oled")} class:active={proseTheme === "oled"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "oled" })} title={$_("ui_oled")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("dark")} class:active={proseTheme === "dark"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "dark" })} title={$_("ui_dark")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("light")} class:active={proseTheme === "light"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "light" })} title={$_("ui_light")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nocturne")} class:active={proseTheme === "nocturne"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "nocturne" })} title={$_("ui_nocturne")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("slate")} class:active={proseTheme === "slate"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "slate" })} title={$_("ui_slate")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("forest")} class:active={proseTheme === "forest"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "forest" })} title={$_("ui_forest")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("nord")} class:active={proseTheme === "nord"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "nord" })} title={$_("ui_nord")}></button>
-                <button class="popover-swatch" style:background={proseReaderThemeSwatch("warm")} class:active={proseTheme === "warm"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTheme: "warm" })} title={$_("ui_warm")}></button>
-              </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_textColor")}</dt>
-            <dd>
-              <input
-                class="popover-color-picker"
-                type="color"
-                value={prosePalette.text}
-                onchange={(event) => updateProseColor("text", event.currentTarget.value)}
-                title={$_("ui_textColor_1c7a30e5")}
-              />
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_paperColor")}</dt>
-            <dd>
-              <input
-                class="popover-color-picker"
-                type="color"
-                value={prosePalette.surface}
-                onchange={(event) => updateProseColor("background", event.currentTarget.value)}
-                title={$_("ui_pageBackground")}
-              />
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_font")}</dt>
-            <dd>
-              <select class="popover-select" aria-label={$_("ui_font")} value={proseFontFamily} onchange={(e) => updateAnchoredReaderSettings({ bookProseReaderFontFamily: (e.target as HTMLSelectElement).value })}>
-                {#each PROSE_READER_FONTS as [value, label] (value)}
-                  <option {value}>{label}</option>
-                {/each}
-              </select>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_textSize")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateFontSize(-1)} disabled={proseFontSize <= 12}>-</button>
-                <span class="popover-step-val">{proseFontSize}{$_("ui_px_07a65dd6")}</span>
-                <button class="popover-step-btn" onclick={() => updateFontSize(1)} disabled={proseFontSize >= 32}>+</button>
-              </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_lineHeight")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateLineHeight(-0.05)} disabled={proseLineHeight <= 1.2}>-</button>
-                <span class="popover-step-val">{proseLineHeight.toFixed(2)}</span>
-                <button class="popover-step-btn" onclick={() => updateLineHeight(0.05)} disabled={proseLineHeight >= 2.4}>+</button>
-              </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_align")}</dt>
-            <dd>
-              <div class="popover-segmented">
-                <button class="popover-segment" class:active={proseTextAlign === "left"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTextAlign: "left" })}>{$_("ui_left")}</button>
-                <button class="popover-segment" class:active={proseTextAlign === "justify"} onclick={() => updateAnchoredReaderSettings({ bookProseReaderTextAlign: "justify" })}>{$_("ui_justified")}</button>
-              </div>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_width")}</dt>
-            <dd style="display: flex; align-items: center; gap: 8px;">
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateContentWidth(-40)} disabled={store.settings.bookProseReaderFullWidth}>-</button>
-                <span class="popover-step-val" style={store.settings.bookProseReaderFullWidth ? "opacity: var(--component-reader-core-disabled-step-opacity);" : ""}>
-                  {store.settings.bookProseReaderFullWidth ? $_("ui_full") : `${proseContentWidth}px`}
-                </span>
-                <button class="popover-step-btn" onclick={() => updateContentWidth(40)} disabled={store.settings.bookProseReaderFullWidth}>+</button>
-              </div>
-              <button class="popover-btn" class:active={store.settings.bookProseReaderFullWidth} onclick={() => updateAnchoredReaderSettings({ bookProseReaderFullWidth: !store.settings.bookProseReaderFullWidth })}>{$_("ui_full")}</button>
-            </dd>
-          </div>
-          <div>
-            <dt>{$_("ui_imageSize")}</dt>
-            <dd>
-              <div class="popover-stepper">
-                <button class="popover-step-btn" onclick={() => updateIllustrationScale(-0.1)} disabled={pdfReflowIllustrationScale <= 0.5}>-</button>
-                <span class="popover-step-val">{Math.round(pdfReflowIllustrationScale * 100)}%</span>
-                <button class="popover-step-btn" onclick={() => updateIllustrationScale(0.1)} disabled={pdfReflowIllustrationScale >= 2}>+</button>
-              </div>
-            </dd>
-          </div>
-          <div class="popover-tts-row" onclick={() => { if (reflowedPages.length > 0) activeSubPanel = "tts"; }} role="button" tabindex="0" aria-disabled={reflowedPages.length === 0} onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && reflowedPages.length > 0) activeSubPanel = "tts"; }}>
-            <dt style="color: var(--reader-text);">{$_("ui_textToSpeech")}</dt>
-            <dd style="color: var(--reader-accent-bright); font-weight: 600; display: flex; align-items: center; gap: 4px;">
-              <span>{reflowedPages.length > 0 ? $_("ui_configure") : $_("ui_waitingForReflow")}</span>
-              <span class="popover-chevron">&gt;</span>
-            </dd>
+            {@render flowControl()}
           </div>
         {/if}
-      {/if}
-      {/if}
-    </dl>
-    {/if}
+      </div>
+    {:else}
+      <ProsePanel kind="book" tab={inspectorTab} change={editBook} reflow={isReflow} openSettings={inDetachedWindow ? undefined : openPanelSettings} />
     {/if}
   {/snippet}
 
   <div
     class="viewer book-viewer"
+    data-mark={ttsStateVersion >= 0 ? tts.state.mark : undefined}
     class:pdf={activeBook?.subtype === "pdf"}
     class:pdf-dark={pdfDarkMode}
     class:pdf-reflow={pdfReflowMode}
+    class:spread
     class:epub-scrolled={store.settings.bookReaderFlow === "scrolled"}
     class:full-width-panel={store.settings.bookProseReaderFullWidth}
-    style={`--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-text-align:${proseTextAlign};--pdf-reflow-image-scale:${pdfReflowIllustrationScale};`}
+    style={`--book-indent:${indent ?? 0}em;--book-margin:${margin ?? 0}px;--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-text-align:${proseTextAlign};--pdf-reflow-image-scale:${pdfReflowIllustrationScale};`}
     onclick={handleViewerClick}
     onwheel={handleViewerWheel}
     role="presentation"
@@ -2890,12 +2505,12 @@
     {:else if activeBook?.subtype === "pdf"}
       {#if pdfReflowMode}
         <div class="pdf-reflow-stage">
-          {#each reflowPageNumbers as pageNum}
+          {#each reflowPageNumbers as pageNum (pageNum)}
             {@const page = getReflowPage(pageNum)}
             <section class="pdf-reflow-page" data-page={pageNum} use:lazyRenderReflowPage={pageNum}>
               {#if page}
                 {#if page.elements.length}
-                  {#each page.elements as element, index}
+                  {#each page.elements as element, index (getReflowElementKey(pageNum, index))}
                     {#if element.type === "heading"}
                       <svelte:element this={`h${element.level}`} id={getReflowElementKey(pageNum, index)}>{element.text}</svelte:element>
                     {:else if element.type === "paragraph"}
@@ -2925,7 +2540,7 @@
         </div>
       {:else if store.settings.bookReaderFlow === "scrolled"}
         <div class="pdf-scroll-stage">
-          {#each Array.from({ length: totalPages }, (_, i) => i + 1) as pageNum}
+          {#each Array.from({ length: totalPages }, (_, i) => i + 1) as pageNum (pageNum)}
             <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, documentGeneration: pdfDocumentGeneration }}>
               <!-- Canvas is dynamically appended in the lazyRenderPdfPage action -->
             </div>
@@ -2959,12 +2574,18 @@
 </ReaderHud>
 
 <style>
-  .reader-book-search { padding: 12px; max-height: 320px; overflow: auto; }
-  .reader-book-search form { display: flex; gap: 8px; align-items: end; margin-bottom: 10px; }
-  .reader-book-search label { display: grid; gap: 4px; flex: 1; min-width: 0; }
-  .reader-book-search input { width: 100%; padding: 5px; border: 1px solid var(--ep-edge); background: transparent; color: inherit; font: inherit; }
-  .reader-book-search button { color: inherit; background: transparent; border: 1px solid var(--ep-edge); padding: 5px 8px; }
-  .reader-book-match { display: grid; gap: 4px; width: 100%; margin-top: 5px; text-align: start; }
+  /* the chapter list's quiet filter field and rows: the field opens 18px under the head, where every tab's first row
+     starts, and each match keeps the rows' 10px inset */
+  .reader-book-search { padding-top: 14px; }
+  .reader-book-search form { display: flex; gap: 12px; align-items: center; margin: 0 -4px 8px; }
+  .reader-book-search .reader-book-match {
+    display: grid; gap: 2px; width: calc(100% + 20px); margin-inline: -10px; padding: 8px 10px; border: 0; border-radius: var(--ep-radius-md);
+    background: transparent; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: default;
+  }
+  .reader-book-match strong { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .reader-book-match span { color: var(--ep-ink-2); font-size: 12px; line-height: 17px; }
+  .reader-book-search p { margin: 0; padding: 8px 0; color: var(--ep-ink-3); font-size: 12px; }
+  .reader-book-search .reader-book-match:hover { background: var(--ep-hover); }
 
   .book-viewer {
     flex: 1;
@@ -2991,6 +2612,10 @@
     padding: 92px 0 96px;
     color: var(--component-reader-core-epub-fg);
     overflow: hidden;
+  }
+
+  .book-viewer.spread .epub-host {
+    width: min(calc(2 * var(--prose-content-width, 760px)), 100%);
   }
 
   .book-viewer.epub-scrolled .epub-host {
@@ -3046,6 +2671,7 @@
 
   .pdf-reflow-stage {
     width: min(var(--prose-content-width, 760px), calc(100% - 32px));
+    padding-inline: var(--book-margin);
     margin: 0 auto;
     padding: clamp(24px, 5vw, 64px) 0;
     color: var(--component-reader-core-pdf-reflow-fg);
@@ -3081,7 +2707,12 @@
     font-size: calc(var(--prose-font-size, 18px) * 1.28);
   }
 
+  .book-viewer[data-mark="dim"]:has(:global(.tts-active-segment)) .pdf-reflow-page :global(:is(p, h1, h2, h3):not(.tts-active-segment)) { opacity: var(--component-reader-core-disabled-step-opacity); }
+  .book-viewer[data-mark="highlight"] :global(.tts-active-segment) { background: var(--ep-accent-soft); }
+  .book-viewer[data-mark="underline"] :global(.tts-active-segment) { text-decoration: underline; }
+
   .pdf-reflow-page p {
+    text-indent: var(--book-indent);
     margin: 0 0 var(--prose-paragraph-spacing, 1.1em);
     color: var(--component-reader-core-pdf-reflow-fg);
     font-family: var(--prose-font-family, Georgia, serif);

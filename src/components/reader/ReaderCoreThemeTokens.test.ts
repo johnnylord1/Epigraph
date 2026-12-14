@@ -135,10 +135,14 @@ describe("Reader core theme tokens", () => {
     expect(book).toContain("resolveProseReaderPalette(");
     expect(book).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(book).toContain('.getPropertyValue("--component-reader-core-epub-link-fg")');
-    expect(book).toContain('style:background={proseReaderThemeSwatch("sepia")}');
+    const panel = readProjectFile("src/components/reader/ProsePanel.svelte");
+    expect(book).toContain('<ProsePanel kind="book"');
+    expect(panel).toContain("Object.keys(PROSE_READER_PALETTES)");
+    expect(panel).toContain("style:background={sample.bg}");
+    expect(panel).not.toMatch(/#[0-9a-f]{3,8}\b/i);
 
     expect(novel).toContain("resolveProseReaderPalette(");
     expect(novel).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(novel).toContain('style:background={proseReaderThemeSwatch("sepia")}');
+    expect(novel).toContain('<ProsePanel kind="novel"');
   });
 });

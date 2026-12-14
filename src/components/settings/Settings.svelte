@@ -776,6 +776,7 @@
   );
   function normalizeRuntimeSettingsTab(requestedTab: RuntimeSettingsTab | null): Tab | null {
     if (!requestedTab) return null;
+    if (requestedTab.startsWith("reader-")) return "reader";
     if (requestedTab === "folders") return "categories";
     if (requestedTab === "sync-pair") return "sync";
     return requestedTab as Tab;
@@ -816,6 +817,10 @@
     const requestedTab = normalizeRuntimeSettingsTab(request);
     if (!requestedTab) return;
     openTab(requestedTab);
+    if (request === "reader-novels" || request === "reader-books" || request === "reader-presets") {
+      readerSubtab = request === "reader-books" ? "books" : "novels";
+      openReaderPage(request === "reader-presets" ? "presets" : "main");
+    }
     if (request === "sync-pair") openSyncDialog("pairing");
     setRuntimeSettingsTab(null);
   });

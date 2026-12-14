@@ -8,7 +8,7 @@
   import { _, translate } from "../../lib/i18n/runtime";
   import { onMount, onDestroy, untrack, tick, flushSync } from "svelte";
   import {
-    X, CaretLeft, CaretRight, ArrowLeft, ArrowRight,
+    X, CaretLeft, ArrowLeft, ArrowRight,
     Square, Rows, Download, ArrowsLeftRight,
     CircleNotch, MagnifyingGlassMinus, MagnifyingGlassPlus,
     Bookmark, MonitorPlay, GlobeHemisphereWest, ArrowSquareOut, CaretDown, CaretUp,
@@ -22,7 +22,7 @@
   import { toSuwayomiWebViewUrl } from "../../lib/suwayomiWebView";
   import { openChapterPage } from "../../lib/reader/chapterPage";
   import { classifySourceAccessError } from "../../lib/sourceAccess";
-  import { store, closeReader, openReader, openMangaDetail, addHistory, updateSettings, checkAndMarkCompleted, setSettingsOpen, addBookmark, removeBookmark, addToast } from "../../store/state.svelte";
+  import { store, closeReader, openReader, openMangaDetail, addHistory, updateSettings, checkAndMarkCompleted, setRuntimeSettingsTab, setSettingsOpen, addBookmark, removeBookmark, addToast } from "../../store/state.svelte";
   import { matchesKeybind, toggleFullscreen, DEFAULT_KEYBINDS } from "../../lib/keybinds";
   import { loadOfflineMangaChapter } from "../../lib/reader/offlineManga";
   import { isReaderControlKeyboardTarget, registerReaderCommandHandler } from "../../lib/reader/commands";
@@ -232,7 +232,7 @@
 
   interface StripChapter { chapterId: number; chapterName: string; urls: string[]; }
 
-  let containerEl: HTMLDivElement;
+  let containerEl = $state<HTMLDivElement>();
   let containerWidth = $state(0);
   let zoomAnchorEl:     HTMLElement | null = null;
   let zoomAnchorOffset: number             = 0;
@@ -271,7 +271,6 @@
   let dlOpen           = $state(false);
   let zoomOpen         = $state(false);
   let toolsOpen        = $state(false);
-  let activeSubPanel   = $state<"main" | "reading" | "display" | "behavior" | "downloads">("main");
   let inspectorTab = $state("reader");
   let chapterEndScreen = $state(false);
   // Going back from a chapter's first page: the start page names the chapter before it (or says there is none).
@@ -291,7 +290,6 @@
   let appending        = false;
   let abortCtrl:       AbortController | null = null;
   let hasNavigated     = false;
-  let previousInspectorTab = "reader";
   let previousEndScreenChapterId: number | null = null;
   let resumePage        = $state(0);
   let resumeDismissed   = $state(false);
@@ -390,10 +388,12 @@
     return {
       id: chapter.id,
       title: chapter.name,
-      percent: total > 0 ? (chapter.isRead ? 100 : Math.min(100, (readPages / total) * 100)) : undefined,
+      number: chapter.chapterNumber,
+      downloaded: chapter.isDownloaded,
+      percent: total > 0 && !chapter.isRead && readPages > 0 ? Math.min(100, (readPages / total) * 100) : undefined,
       current: chapter.id === displayChapter?.id,
       read: chapter.isRead,
-      detail: chapter.isDownloaded ? $_("ui_alreadyDownloaded") : undefined,
+
     };
   }));
 
@@ -413,13 +413,6 @@
     };
   });
 
-  $effect(() => {
-    const tab = inspectorTab;
-    if (tab !== previousInspectorTab) {
-      previousInspectorTab = tab;
-      activeSubPanel = "main";
-    }
-  });
 
   $effect(() => {
     const chapterId = store.activeChapter?.id ?? null;
@@ -540,7 +533,6 @@
     store.settings.optimizeContrast && "optimize-contrast",
   ].filter(Boolean).join(" "));
 
-  const fitLabel = $derived({ width: $_("reader_fitWidthShort"), height: $_("reader_fitHeightShort"), screen: $_("reader_fitScreenShort"), original: "1:1" }[fit]);
   const webViewUrl = $derived(displayChapter?.realUrl ?? store.activeChapter?.realUrl ?? null);
   // The web view shows a page through the reading server's own browser, so a challenge solved there lets it read too.
   function serverWebViewUrl(url: string) {
@@ -1534,9 +1526,11 @@
     updateSettings({ pageStyle: PAGE_STYLES[(idx + 1) % PAGE_STYLES.length] });
   }
 
-  function cycleFit() {
-    const opts: FitMode[] = ["width", "height", "screen", "original"];
-    updateSettings({ fitMode: opts[(opts.indexOf(fit) + 1) % opts.length] });
+  async function openReaderSettings() {
+    await exitReader();
+    if (store.activeChapter) return;
+    setRuntimeSettingsTab("reader");
+    setSettingsOpen(true);
   }
 
   function showUi() {
@@ -1570,7 +1564,6 @@
         hideTimer = null;
       }
     } else {
-      activeSubPanel = "main";
       showUi();
     }
   });
@@ -1679,7 +1672,7 @@
     });
 
     const ro = new ResizeObserver(entries => { containerWidth = entries[0].contentRect.width; });
-    ro.observe(containerEl);
+    if (containerEl) ro.observe(containerEl);
 
     return () => {
       cleanedUp = true;
@@ -1757,9 +1750,10 @@
   bottomBarHidden={chapterEndScreen || chapterStartScreen}
   bind:toolsOpen={toolsOpen}
   bind:inspectorTab
-  inspectorTabs={[{ id: "reader", label: $_("ui_reader") }, { id: "view", label: "View" }]}
-  inspectorActionLabel={inspectorTab === "view" ? "Reset" : "All titles"}
+  inspectorTabs={[{ id: "reader", label: $_("ui_reader") }, { id: "view", label: $_("reader_panel_view") }]}
+  inspectorActionLabel={inspectorTab === "view" ? $_("ui_reset") : $_("reader_panel_allTitles")}
   oninspectoraction={inspectorTab === "view" ? resetReaderViewSettings : undefined}
+  onallsettings={inDetachedWindow ? undefined : openReaderSettings}
   readerKind="manga"
   scrollable={style === "longstrip"}
   scrollContainer={containerEl}
@@ -1778,7 +1772,6 @@
   prevChapterDisabled={loading || !adjacent.prev}
   nextChapterDisabled={loading || !adjacent.next}
   chapterItems={chapterSheetItems}
-  chapterFooterLabel={`${store.activeChapterList.filter((chapter) => chapter.isRead).length} / ${store.activeChapterList.length} ${$_("ui_chapters")}`}
   onchapterselect={selectComicChapter}
   uiVisible={uiVisible || chapterEndScreen || chapterStartScreen}
   rtl={pagesRtl}
@@ -1797,16 +1790,16 @@
 >
   {#snippet settingsPopover()}
     {#if inspectorTab === "view"}
-      <dl>
-        <div class="rp-layer">
+      <div class="rp-panel">
+        <div class="rp-rows">
           <div class="rp-row">
-            <span class="rp-k">Background</span>
-            <div class="rp-bg" role="radiogroup" aria-label="Background">
+            <span class="rp-k">{$_("reader_panel_background")}</span>
+            <div class="rp-bg" role="group" aria-label={$_("reader_panel_background")}>
               {#each [
-                { id: "black", label: "Black" },
-                { id: "gray", label: "Gray" },
-                { id: "white", label: "White" },
-                { id: "auto", label: "Auto" },
+                { id: "black", label: $_("reader_panel_black") },
+                { id: "gray", label: $_("reader_panel_gray") },
+                { id: "white", label: $_("reader_panel_white") },
+                { id: "auto", label: $_("library_display_auto") },
               ] as bg (bg.id)}
                 <button
                   type="button"
@@ -1821,13 +1814,13 @@
             </div>
           </div>
           <div class="rp-row">
-            <span class="rp-k">Filter</span>
-            <div class="rp-seg" role="radiogroup" aria-label="Filter">
+            <span class="rp-k">{$_("library_filter")}</span>
+            <div class="rp-seg" role="group" aria-label={$_("library_filter")}>
               {#each [
-                { id: "off", label: "Off" },
-                { id: "gray", label: "Gray" },
-                { id: "invert", label: "Invert" },
-                { id: "sepia", label: "Sepia" },
+                { id: "off", label: $_("common_off") },
+                { id: "gray", label: $_("reader_panel_gray") },
+                { id: "invert", label: $_("reader_panel_invert") },
+                { id: "sepia", label: $_("ui_sepia") },
               ] as flt (flt.id)}
                 <button
                   type="button"
@@ -1839,55 +1832,51 @@
             </div>
           </div>
         </div>
-        <p class="rp-note">Ctrl + wheel zooms · Shift + wheel dims</p>
-        <button type="button" class="rp-all" onclick={() => { inspectorTab = "reader"; activeSubPanel = "behavior"; }}>
-          All reader settings<CaretRight size={13} />
-        </button>
-      </dl>
+        <p class="rp-note is-keys">{$_("reader_panel_wheelHint")}</p>
+      </div>
     {:else}
-    <dl>
-      {#if activeSubPanel === "main"}
-        <div class="rp-modes" role="radiogroup" aria-label={$_("ui_style")}>
-          <button type="button" class="rp-mode" class:on={style === "single"} onclick={() => updateSettings({ pageStyle: "single" })}>
+      <div class="rp-panel">
+        <div class="rp-modes" role="group" aria-label={$_("ui_style")}>
+          <button type="button" class="rp-mode" class:on={style === "single"} aria-pressed={style === "single"} onclick={() => updateSettings({ pageStyle: "single" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="12" y="2.5" width="14" height="23" rx="2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /><path d="M15.5 8h7M15.5 11.5h7M15.5 15h4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.55" /></svg>
             <span>{$_("ui_single")}</span>
           </button>
-          <button type="button" class="rp-mode" class:on={style === "double"} onclick={() => updateSettings({ pageStyle: "double" })}>
+          <button type="button" class="rp-mode" class:on={style === "double"} aria-pressed={style === "double"} onclick={() => updateSettings({ pageStyle: "double" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="4.5" y="3" width="13.5" height="22" rx="1.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /><rect x="20" y="3" width="13.5" height="22" rx="1.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /></svg>
             <span>{$_("ui_double")}</span>
           </button>
-          <button type="button" class="rp-mode" class:on={style === "longstrip"} onclick={() => updateSettings({ pageStyle: "longstrip" })}>
+          <button type="button" class="rp-mode" class:on={style === "longstrip"} aria-pressed={style === "longstrip"} onclick={() => updateSettings({ pageStyle: "longstrip" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="12" y="1" width="14" height="10" rx="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.3" /><rect x="12" y="13.5" width="14" height="13.5" rx="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.3" /></svg>
             <span>{$_("ui_strip")}</span>
           </button>
-          <button type="button" class="rp-mode" class:on={style === "fade"} onclick={() => updateSettings({ pageStyle: "fade" })}>
+          <button type="button" class="rp-mode" class:on={style === "fade"} aria-pressed={style === "fade"} onclick={() => updateSettings({ pageStyle: "fade" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="16.5" y="4.5" width="13.5" height="21" rx="1.8" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.2" opacity="0.45" /><rect x="8" y="2.5" width="14" height="22" rx="1.8" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.35" /></svg>
             <span>{$_("ui_fade")}</span>
           </button>
         </div>
 
-        <div class="rp-layer">
+        <div class="rp-rows">
           {#if style !== "longstrip"}
             <div class="rp-row">
               <span class="rp-k">{$_("ui_direction")}</span>
               <div class="rp-seg">
-                <button type="button" class:on={!rtl} onclick={() => updateSettings({ readingDirection: "ltr" })}>Left to right</button>
-                <button type="button" class:on={rtl} onclick={() => updateSettings({ readingDirection: "rtl" })}>Right to left</button>
+                <button type="button" class:on={!rtl} aria-pressed={!rtl} onclick={() => updateSettings({ readingDirection: "ltr" })}>{$_("settings_reader_leftToRight")}</button>
+                <button type="button" class:on={rtl} aria-pressed={rtl} onclick={() => updateSettings({ readingDirection: "rtl" })}>{$_("settings_reader_rightToLeft")}</button>
               </div>
             </div>
           {/if}
           <div class="rp-row">
-            <span class="rp-k">Fit</span>
+            <span class="rp-k">{$_("reader_panel_fit")}</span>
             <div class="rp-seg">
-              <button type="button" class:on={fit === "width"} onclick={() => updateSettings({ fitMode: "width" })}>Width</button>
-              <button type="button" class:on={fit === "height"} onclick={() => updateSettings({ fitMode: "height" })}>Height</button>
-              <button type="button" class:on={fit === "screen"} onclick={() => updateSettings({ fitMode: "screen" })}>Screen</button>
-              <button type="button" class:on={fit === "original"} onclick={() => updateSettings({ fitMode: "original" })}>1:1</button>
+              <button type="button" class:on={fit === "width"} aria-pressed={fit === "width"} onclick={() => updateSettings({ fitMode: "width" })}>{$_("ui_width")}</button>
+              <button type="button" class:on={fit === "height"} aria-pressed={fit === "height"} onclick={() => updateSettings({ fitMode: "height" })}>{$_("reader_panel_height")}</button>
+              <button type="button" class:on={fit === "screen"} aria-pressed={fit === "screen"} onclick={() => updateSettings({ fitMode: "screen" })}>{$_("reader_panel_screen")}</button>
+              <button type="button" class:on={fit === "original"} aria-pressed={fit === "original"} onclick={() => updateSettings({ fitMode: "original" })}>1:1</button>
             </div>
           </div>
         </div>
 
-        <div class="rp-layer">
+        <div class="rp-rows">
           {#if style === "double"}
             <div class="rp-row">
               <span class="rp-k">{$_("ui_spreadOffset")}</span>
@@ -1901,185 +1890,12 @@
             </div>
           {/if}
           <div class="rp-row">
-            <span class="rp-k">Optimize contrast</span>
+            <span class="rp-k">{$_("ui_optimizeContrast")}</span>
             <Switch checked={Boolean(store.settings.optimizeContrast)} label={$_("ui_toggleContrastOptimization")} onchange={(v) => updateSettings({ optimizeContrast: v })} />
           </div>
         </div>
 
-        <button type="button" class="rp-all" onclick={() => activeSubPanel = "behavior"}>
-          All reader settings<CaretRight size={13} />
-        </button>
-      {:else if activeSubPanel === "reading"}
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "main"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-          <dt>{$_("ui_back_f13dfaca")}</dt>
-          <dd>{$_("ui_reading")}</dd>
-        </div>
-        <div>
-          <dt>{$_("ui_style")}</dt>
-          <dd>
-            <div class="popover-segmented">
-              <button class="popover-segment" class:active={style === "single"} onclick={() => updateSettings({ pageStyle: "single" })}>{$_("ui_single")}</button>
-              <button class="popover-segment" class:active={style === "double"} onclick={() => updateSettings({ pageStyle: "double" })}>{$_("ui_double")}</button>
-              <button class="popover-segment" class:active={style === "longstrip"} onclick={() => updateSettings({ pageStyle: "longstrip" })}>{$_("ui_strip")}</button>
-              <button class="popover-segment" class:active={style === "fade"} onclick={() => updateSettings({ pageStyle: "fade" })}>{$_("ui_fade")}</button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_direction")}</dt>
-          <dd>
-            <div class="popover-segmented">
-              <button class="popover-segment" class:active={!rtl} onclick={() => updateSettings({ readingDirection: "ltr" })} title={$_("settings_reader_leftToRight")}>{$_("settings_reader_ltrShort")}</button>
-              <button class="popover-segment" class:active={rtl} onclick={() => updateSettings({ readingDirection: "rtl" })} title={$_("settings_reader_rightToLeft")}>{$_("settings_reader_rtlShort")}</button>
-            </div>
-          </dd>
-        </div>
-      {:else if activeSubPanel === "display"}
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "main"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-          <dt>{$_("ui_back_f13dfaca")}</dt>
-          <dd>{$_("library_display_title")}</dd>
-        </div>
-        <div>
-          <dt>{$_("ui_fitMode")}</dt>
-          <dd>
-            <button class="popover-btn" onclick={cycleFit}>{fitLabel}</button>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_zoom")}</dt>
-          <dd>
-            <div class="popover-stepper">
-              <button class="popover-step-btn" onclick={() => adjustZoom(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN}>-</button>
-              <span class="popover-step-val">{zoomPct}%</span>
-              <button class="popover-step-btn" onclick={() => adjustZoom(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX}>+</button>
-            </div>
-          </dd>
-        </div>
-        <div>
-          <dt>{$_("ui_contrast")}</dt>
-          <dd>
-            <button class="popover-toggle" type="button" aria-label={$_("ui_toggleContrastOptimization")} title={$_("ui_toggleContrastOptimization")} class:active={store.settings.optimizeContrast} onclick={() => updateSettings({ optimizeContrast: !store.settings.optimizeContrast })}></button>
-          </dd>
-        </div>
-        {#if style === "double"}
-          <div>
-            <dt>{$_("ui_spreadOffset")}</dt>
-            <dd>
-              <button class="popover-toggle" type="button" aria-label={$_("ui_toggleOffsetSpreads")} title={$_("ui_toggleOffsetSpreads")} class:active={store.settings.offsetDoubleSpreads} onclick={() => updateSettings({ offsetDoubleSpreads: !store.settings.offsetDoubleSpreads })}></button>
-            </dd>
-          </div>
-        {/if}
-        {#if style === "longstrip"}
-          <div>
-            <dt>{$_("ui_pageGap")}</dt>
-            <dd>
-              <button class="popover-toggle" type="button" aria-label={$_("ui_togglePageGap")} title={$_("ui_togglePageGap")} class:active={store.settings.pageGap} onclick={() => updateSettings({ pageGap: !store.settings.pageGap })}></button>
-            </dd>
-          </div>
-        {/if}
-      {:else if activeSubPanel === "behavior"}
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "main"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-          <dt>{$_("ui_back_f13dfaca")}</dt>
-          <dd>{$_("ui_behavior")}</dd>
-        </div>
-        <div>
-          <dt>{$_("ui_preloadPages")}</dt>
-          <dd>
-            <div class="popover-stepper">
-              <button class="popover-step-btn" onclick={() => updateSettings({ preloadPages: Math.max(0, (store.settings.preloadPages ?? 2) - 1) })} disabled={(store.settings.preloadPages ?? 2) <= 0}>-</button>
-              <span class="popover-step-val">{store.settings.preloadPages ?? 2}</span>
-              <button class="popover-step-btn" onclick={() => updateSettings({ preloadPages: Math.min(10, (store.settings.preloadPages ?? 2) + 1) })} disabled={(store.settings.preloadPages ?? 2) >= 10}>+</button>
-            </div>
-          </dd>
-        </div>
-      {:else if activeSubPanel === "downloads"}
-        <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "main"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
-          <dt>{$_("ui_back_f13dfaca")}</dt>
-          <dd>{$_("downloads_eyebrow")}</dd>
-        </div>
-        <div>
-          <dt>{$_("ui_manager")}</dt>
-          <dd>
-            <button class="popover-btn" onclick={() => dlOpen = true}>{$_("ui_openManager")}</button>
-          </dd>
-        </div>
-      {:else if false}
-      <div>
-        <dt>{$_("library_display_layout")}</dt>
-        <dd>
-          <div class="popover-segmented">
-            <button class="popover-segment" class:active={style === "single"} onclick={() => updateSettings({ pageStyle: "single" })}>{$_("ui_single")}</button>
-            <button class="popover-segment" class:active={style === "double"} onclick={() => updateSettings({ pageStyle: "double" })}>{$_("ui_double")}</button>
-            <button class="popover-segment" class:active={style === "longstrip"} onclick={() => updateSettings({ pageStyle: "longstrip" })}>{$_("ui_strip")}</button>
-            <button class="popover-segment" class:active={style === "fade"} onclick={() => updateSettings({ pageStyle: "fade" })}>{$_("ui_fade")}</button>
-          </div>
-        </dd>
       </div>
-      <div>
-        <dt>{$_("ui_fitMode")}</dt>
-        <dd>
-          <button class="popover-btn" onclick={cycleFit}>{fitLabel}</button>
-        </dd>
-      </div>
-      <div>
-        <dt>{$_("ui_zoom")}</dt>
-        <dd>
-          <div class="popover-stepper">
-            <button class="popover-step-btn" onclick={() => adjustZoom(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN}>−</button>
-            <span class="popover-step-val">{Math.round(zoom * 100)}%</span>
-            <button class="popover-step-btn" onclick={() => adjustZoom(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX}>+</button>
-          </div>
-        </dd>
-      </div>
-      <div>
-        <dt>{$_("ui_direction")}</dt>
-        <dd>
-          <div class="popover-segmented">
-            <button class="popover-segment" class:active={!rtl} onclick={() => updateSettings({ readingDirection: "ltr" })} title={$_("settings_reader_leftToRight")}>{$_("settings_reader_ltrShort")}</button>
-            <button class="popover-segment" class:active={rtl} onclick={() => updateSettings({ readingDirection: "rtl" })} title={$_("settings_reader_rightToLeft")}>{$_("settings_reader_rtlShort")}</button>
-          </div>
-        </dd>
-      </div>
-      <div>
-        <dt>{$_("ui_contrast")}</dt>
-        <dd>
-          <button class="popover-toggle" type="button" aria-label={$_("ui_toggleContrastOptimization")} title={$_("ui_toggleContrastOptimization")} class:active={store.settings.optimizeContrast} onclick={() => updateSettings({ optimizeContrast: !store.settings.optimizeContrast })}></button>
-        </dd>
-      </div>
-      {#if style === "double"}
-        <div>
-          <dt>{$_("ui_offsetSpreads")}</dt>
-          <dd>
-            <button class="popover-toggle" type="button" aria-label={$_("ui_toggleOffsetSpreads")} title={$_("ui_toggleOffsetSpreads")} class:active={store.settings.offsetDoubleSpreads} onclick={() => updateSettings({ offsetDoubleSpreads: !store.settings.offsetDoubleSpreads })}></button>
-          </dd>
-        </div>
-      {/if}
-      {#if style === "longstrip"}
-        <div>
-          <dt>{$_("ui_pageGap")}</dt>
-          <dd>
-            <button class="popover-toggle" type="button" aria-label={$_("ui_togglePageGap")} title={$_("ui_togglePageGap")} class:active={store.settings.pageGap} onclick={() => updateSettings({ pageGap: !store.settings.pageGap })}></button>
-          </dd>
-        </div>
-      {/if}
-      <div>
-        <dt>{$_("ui_preloadPages")}</dt>
-        <dd>
-          <div class="popover-stepper">
-            <button class="popover-step-btn" onclick={() => updateSettings({ preloadPages: Math.max(0, (store.settings.preloadPages ?? 2) - 1) })} disabled={(store.settings.preloadPages ?? 2) <= 0}>−</button>
-            <span class="popover-step-val">{store.settings.preloadPages ?? 2}</span>
-            <button class="popover-step-btn" onclick={() => updateSettings({ preloadPages: Math.min(10, (store.settings.preloadPages ?? 2) + 1) })} disabled={(store.settings.preloadPages ?? 2) >= 10}>+</button>
-          </div>
-        </dd>
-      </div>
-      <div>
-        <dt>{$_("downloads_eyebrow")}</dt>
-        <dd>
-          <button class="popover-btn" onclick={() => dlOpen = true}>{$_("ui_openManager")}</button>
-        </dd>
-      </div>
-      {/if}
-    </dl>
     {/if}
   {/snippet}
 
@@ -2276,8 +2092,8 @@
 
   {#if dlOpen && store.activeChapter}
     {@const queueable = adjacent.remaining.filter(c => !c.isDownloaded)}
-    <div class="dl-backdrop" role="presentation" data-reader-dialog onclick={() => dlOpen = false}>
-      <div class="dl-modal" role="presentation" onclick={(e) => e.stopPropagation()}>
+    <div class="dl-backdrop" role="presentation" data-reader-dialog onclick={(event) => { if (event.target === event.currentTarget) dlOpen = false; }}>
+      <div class="dl-modal" role="group" aria-label={$_("detail_actions_download")}>
         <p class="dl-title">{$_("detail_actions_download")}</p>
         <button class="dl-option" disabled={dlBusy || !!store.activeChapter.isDownloaded}
           onclick={() => runDl(() => gql(ENQUEUE_DOWNLOAD, { chapterId: store.activeChapter!.id }))}>
@@ -2290,10 +2106,10 @@
             {$_("ui_nextChapters")}
             <span class="dl-sub">{Math.min(nextN, queueable.length)} {$_("ui_notYetDownloaded")}</span>
           </button>
-          <div class="dl-stepper" role="presentation" onclick={(e) => e.stopPropagation()}>
-            <button class="dl-step-btn" onclick={() => nextN = Math.max(1, nextN - 1)} disabled={nextN <= 1}>−</button>
+          <div class="dl-stepper">
+            <button class="dl-step-btn" aria-label={$_("ui_nextChapters") + " −"} onclick={() => nextN = Math.max(1, nextN - 1)} disabled={nextN <= 1}>−</button>
             <span class="dl-step-val">{nextN}</span>
-            <button class="dl-step-btn" onclick={() => nextN = Math.min(queueable.length || 1, nextN + 1)} disabled={nextN >= queueable.length}>+</button>
+            <button class="dl-step-btn" aria-label={$_("ui_nextChapters") + " +"} onclick={() => nextN = Math.min(queueable.length || 1, nextN + 1)} disabled={nextN >= queueable.length}>+</button>
           </div>
         </div>
         <button class="dl-option" disabled={dlBusy || queueable.length === 0}
@@ -2323,7 +2139,7 @@
     font-size: var(--component-reader-core-action-font-size);
     font-weight: var(--component-reader-core-action-font-weight);
     letter-spacing: var(--component-reader-core-action-letter-spacing);
-    cursor: pointer;
+    cursor: default;
     transition: var(--component-reader-core-action-transition);
   }
   .reader-error-btn:hover {
@@ -2374,15 +2190,18 @@
 
   .center-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 
-  .resume-banner { position: fixed; top: var(--component-reader-core-resume-top); left: 50%; display: flex; align-items: center; gap: var(--sp-2); background: var(--component-reader-core-resume-bg); border: var(--component-reader-core-resume-border); border-radius: var(--component-reader-core-resume-radius); padding: var(--component-reader-core-resume-padding); font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-resume-font-size); font-weight: var(--component-reader-core-resume-font-weight); color: var(--component-reader-core-resume-fg); z-index: var(--component-reader-core-resume-z-index); box-shadow: var(--component-reader-core-resume-shadow); backdrop-filter: var(--component-reader-core-resume-blur); animation: bannerIn var(--component-reader-core-resume-in-animation); white-space: nowrap; cursor: pointer; }
+  .resume-banner { position: fixed; top: var(--component-reader-core-resume-top); left: 50%; display: flex; align-items: center; gap: var(--sp-2); background: var(--component-reader-core-resume-bg); border: var(--component-reader-core-resume-border); border-radius: var(--component-reader-core-resume-radius); padding: var(--component-reader-core-resume-padding); font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-resume-font-size); font-weight: var(--component-reader-core-resume-font-weight); color: var(--component-reader-core-resume-fg); z-index: var(--component-reader-core-resume-z-index); box-shadow: var(--component-reader-core-resume-shadow); backdrop-filter: var(--component-reader-core-resume-blur); animation: bannerIn var(--component-reader-core-resume-in-animation); white-space: nowrap; cursor: default; }
   .resume-banner.fading { animation: bannerOut var(--component-reader-core-resume-out-animation); }
   @keyframes bannerIn  { from { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-banner-in-from-transform); } to { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-banner-in-to-transform); } }
   @keyframes bannerOut { from { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-banner-out-from-transform); } to { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-banner-out-to-transform); } }
-  .resume-jump { font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-action-font-size); font-weight: var(--component-reader-core-action-font-weight); letter-spacing: var(--component-reader-core-action-letter-spacing); color: var(--component-reader-core-action-fg); background: var(--component-reader-core-action-bg); border: var(--component-reader-core-action-border); border-radius: var(--component-reader-core-action-radius); padding: var(--component-reader-core-resume-jump-padding); cursor: pointer; transition: var(--component-reader-core-resume-jump-transition); }
+  .resume-jump { font-family: var(--component-reader-core-action-font); font-size: var(--component-reader-core-action-font-size); font-weight: var(--component-reader-core-action-font-weight); letter-spacing: var(--component-reader-core-action-letter-spacing); color: var(--component-reader-core-action-fg); background: var(--component-reader-core-action-bg); border: var(--component-reader-core-action-border); border-radius: var(--component-reader-core-action-radius); padding: var(--component-reader-core-resume-jump-padding); cursor: default; transition: var(--component-reader-core-resume-jump-transition); }
   .resume-jump:hover { background: var(--component-reader-core-action-hover-bg); border-color: var(--component-reader-core-action-hover-border); transform: var(--component-reader-core-action-hover-transform); }
 
   .dl-backdrop { position: fixed; inset: 0; z-index: var(--component-reader-core-download-z-index); display: flex; align-items: flex-start; justify-content: flex-end; padding: var(--component-reader-core-download-backdrop-padding); }
   .dl-modal {
+    width: 332px;
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
     background: var(--component-reader-core-download-panel-bg);
     border: var(--component-reader-core-download-panel-border);
     border-radius: var(--component-reader-core-download-panel-radius);
@@ -2397,6 +2216,8 @@
     transform-origin: top right;
   }
   .dl-title {
+    margin: 0;
+    line-height: 18px;
     font-family: var(--component-reader-core-action-font);
     font-size: var(--component-reader-core-download-title-font-size);
     font-weight: var(--component-reader-core-action-font-weight);
@@ -2416,12 +2237,12 @@
     padding: var(--component-reader-core-download-option-padding);
     border-radius: var(--component-reader-core-download-option-radius);
     font-family: var(--component-reader-core-action-font);
-    font-size: var(--component-reader-core-action-font-size);
+    font-size: 13px;
     font-weight: var(--component-reader-core-download-option-font-weight);
     color: var(--component-reader-core-download-option-fg);
     background: var(--component-reader-core-download-option-bg);
     border: var(--component-reader-core-download-option-border);
-    cursor: pointer;
+    cursor: default;
     text-align: left;
     transition: var(--component-reader-core-download-option-transition);
   }
@@ -2437,7 +2258,7 @@
     border-color: var(--component-reader-core-download-option-disabled-border);
     cursor: default;
   }
-  .dl-sub { font-size: var(--component-reader-core-download-sub-font-size); color: var(--component-reader-core-download-sub-fg); letter-spacing: var(--component-reader-core-download-sub-letter-spacing); }
+  .dl-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--component-reader-core-download-sub-font-size); color: var(--component-reader-core-download-sub-fg); letter-spacing: var(--component-reader-core-download-sub-letter-spacing); }
   .dl-row { display: flex; align-items: stretch; gap: var(--component-reader-core-download-row-gap); width: 100%; }
   .dl-row .dl-option { flex: 1; min-width: 0; }
   .dl-stepper {
@@ -2460,7 +2281,7 @@
     color: var(--component-reader-core-download-step-fg);
     background: transparent;
     border: none;
-    cursor: pointer;
+    cursor: default;
     line-height: 1;
     transition: color var(--t-fast), background var(--t-fast);
   }
@@ -2638,15 +2459,14 @@
   }
 
   /* Reader frosted sheet inline controls (3 layers separated by 22px whitespace) */
-  /* The HUD's generic `dl > div` rule (12px gap) would win on specificity, hence the !important gaps here. */
   .rp-modes {
-    display: grid !important;
+    display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px !important;
+    gap: 4px;
     width: calc(100% + 12px);
     margin: 0 -6px;
-    padding: 0 !important;
-    border: 0 !important;
+    padding: 0;
+    border: 0;
   }
 
   .rp-mode {
@@ -2698,76 +2518,6 @@
     line-height: 18px;
   }
 
-  .rp-layer {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 0 !important;
-    width: 100%;
-    /* 14px plus the list's 8px gap: groups sit 22px apart, as in the mockup */
-    margin-top: 14px;
-    padding: 0 !important;
-    border: 0 !important;
-  }
-
-  .rp-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    width: 100%;
-    min-height: 36px;
-  }
-
-  .rp-k {
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--ep-ink-2);
-    white-space: nowrap;
-  }
-
-  .rp-seg {
-    display: inline-flex;
-    align-items: center;
-    gap: 14px;
-    flex: none;
-  }
-
-  .rp-seg button {
-    position: relative;
-    padding: 2px 0 6px;
-    border: 0;
-    background: transparent;
-    color: var(--ep-ink-3);
-    font-family: var(--ep-font-ui);
-    font-size: 12px;
-    line-height: 18px;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: default;
-    transition: color 140ms var(--ep-ease-out);
-  }
-
-  .rp-seg button:hover {
-    color: var(--ep-ink-2);
-  }
-
-  .rp-seg button.on {
-    color: var(--ep-ink-1);
-  }
-
-  .rp-seg button.on::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: 0;
-    width: 14px;
-    height: 2px;
-    transform: translateX(-50%);
-    border-radius: var(--ep-radius-sm);
-    background: var(--ep-accent);
-  }
-
   .rp-bg {
     display: inline-flex;
     align-items: center;
@@ -2793,38 +2543,4 @@
     box-shadow: var(--ep-reader-dot-ring);
   }
 
-  .rp-note {
-    margin: 14px 0 0;
-    padding: 0;
-    border: 0;
-    font-size: 11.5px;
-    line-height: 16px;
-    color: var(--ep-ink-3);
-  }
-
-  .rp-layer:first-child {
-    margin-top: 0;
-  }
-
-  .rp-all {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    align-self: flex-start;
-    margin-top: 14px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ep-ink-3);
-    font-family: var(--ep-font-ui);
-    font-size: 12px;
-    line-height: 18px;
-    font-weight: 400;
-    cursor: default;
-    transition: color 140ms var(--ep-ease-out);
-  }
-
-  .rp-all:hover {
-    color: var(--ep-ink-1);
-  }
 </style>
