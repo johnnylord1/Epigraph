@@ -3105,7 +3105,7 @@
      and a soft shadow. */
   --ep-band-ok: oklch(0.80 0.09 160);
   --ep-band-glyph-shadow: drop-shadow(0 0 1px oklch(0 0 0 / 0.75)) drop-shadow(0 1px 3px oklch(0 0 0 / 0.65));
-  --ep-reader-frost: oklch(0.155 0.012 287 / 0.8);
+  --ep-reader-frost: oklch(0.155 0.012 287 / 0.95);
   --ep-reader-bg: oklch(0.1 0.008 287);
   --ep-reader-top-scrim: linear-gradient(oklch(0.1 0.008 287 / 0.92), oklch(0.1 0.008 287 / 0.6) 45%, transparent);
   --ep-reader-bot-scrim: linear-gradient(transparent, oklch(0.1 0.008 287 / 0.6) 55%, oklch(0.1 0.008 287 / 0.92));

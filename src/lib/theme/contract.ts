@@ -499,7 +499,7 @@ function buildEpThemeTokens(spec: EpThemeSpec): EpThemeTokens {
     "ep-band-scrim": "linear-gradient(to top, oklch(0.13 0.01 290 / 0.82), oklch(0.13 0.01 290 / 0))",
     "ep-band-ink": "oklch(0.98 0 0)",
     "ep-band-ring": "oklch(0.13 0.01 290 / 0.55)",
-    "ep-reader-frost": lite ? "oklch(0.97 0.008 287 / 0.84)" : "oklch(0.155 0.012 287 / 0.8)",
+    "ep-reader-frost": lite ? "oklch(0.97 0.008 287 / 0.95)" : "oklch(0.155 0.012 287 / 0.95)",
     "ep-scrim": lite ? "oklch(0.16 0.01 287 / 0.32)" : "oklch(0.09 0.012 287 / 0.64)",
     "ep-cal-0": lite ? `oklch(${inkBase} / 0.08)` : "oklch(1 0 0 / 0.07)",
     "ep-cal-1": `color-mix(in oklch, ${accent} 30%, transparent)`,

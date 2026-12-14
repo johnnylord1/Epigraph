@@ -326,7 +326,7 @@
     display: flex;
     flex-direction: column;
     container-type: inline-size;
-    border-radius: var(--ep-radius-sheet);
+    border-radius: var(--ep-radius-layer);
     background: var(--ep-reader-panel-bg, var(--ep-reader-frost));
     box-shadow: var(--ep-reader-panel-shadow, var(--ep-shadow-overlay));
     backdrop-filter: var(--reader-popover-blur);

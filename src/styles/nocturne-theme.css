@@ -1850,7 +1850,7 @@
   --component-reader-inset-highlight: inset 0 1px 0 color-mix(in srgb, var(--color-highlight-source) 3%, transparent);
   --component-reader-control-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow-source) 30%, transparent);
   --component-reader-blur: blur(20px) saturate(140%);
-  --component-reader-popover-blur: blur(32px) saturate(120%);
+  --component-reader-popover-blur: blur(32px);
   --component-reader-focus-ring: 0 0 0 2px color-mix(in srgb, var(--color-reader-focus-source) 55%, transparent);
   /* Marco 19 - Reader core */
   --component-reader-core-error-stack-gap: 12px;

@@ -1294,6 +1294,8 @@
     flex-direction: column;
     width: min(238px, calc(100% - 32px - var(--cm-l) - var(--cm-r)));
     padding: 6px;
+    /* a menu, not a titled panel: the mockup's .rmenu keeps the 12px layer corner */
+    border-radius: var(--ep-radius-layer);
   }
 
   /* the app's menu row: 34px, 13px ink-1 text, a 15px ink-3 glyph */
