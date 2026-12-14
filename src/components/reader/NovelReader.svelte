@@ -1,7 +1,10 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { PROSE_THEME_LABEL_KEYS, chapterHeading, readerValueLabel } from "../../lib/reader/readerLabels";
+  import {
+    PROSE_THEME_LABEL_KEYS, chapterHeading, chapterHeadingLine, chapterHeadingParts, chapterMinutesLeft, readerValueLabel,
+    repeatsChapterHeading, type ChapterHeadingParts,
+  } from "../../lib/reader/readerLabels";
   import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { registerReaderCloseGuard } from "../../lib/reader/runtime";
@@ -264,9 +267,21 @@
   const currentStats = $derived.by(() => activeReader ? getNovelReadStats(libraryState, activeReader.novelId) : null);
   const currentBookmarks = $derived.by(() => activeReader ? getNovelBookmarkEntries(libraryState, activeReader.novelId) : []);
   const currentChapterBookmarked = $derived.by(() => currentBookmarks.some((entry) => entry.chapterId === activeReader?.chapterId));
-  const sliderMax = $derived(Math.max(1, currentNovel?.chapters.length ?? 1));
-  const sliderValue = $derived(Math.max(1, currentChapterIndex + 1));
-  const sliderPct = $derived(sliderMax > 1 ? ((sliderValue - 1) / (sliderMax - 1)) * 100 : 0);
+  /** The bar follows the place in this chapter, as in reader-text.html; the Chapters panel moves between chapters. */
+  const chapterFraction = $derived(liveChapterFraction ?? 0);
+  const sliderMax = 100;
+  const sliderValue = $derived(1 + Math.round(chapterFraction * 99));
+  const sliderPct = $derived(chapterFraction * 100);
+  const chapterHeadingOf = (name: string | null | undefined, number: number | null | undefined) =>
+    chapterHeadingParts(name, number, (value) => $_("detail_chapterNumber", { value }));
+  const headingParts = $derived.by(() => {
+    const chapter = currentChapterIndex >= 0 ? currentNovel?.chapters[currentChapterIndex] : null;
+    return chapterHeadingOf(activeReader?.chapterTitle || chapter?.title, chapter?.chapterNumber);
+  });
+  const chapterPlainText = $derived(
+    visibleChapterHtml.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&[#a-z0-9]+;/gi, " "),
+  );
+  const minutesLeft = $derived(chapterMinutesLeft(chapterPlainText, chapterFraction));
 
   const chapterSheetItems = $derived.by<ReaderChapterItem[]>(() => {
     if (!currentNovel) return [];
@@ -513,14 +528,15 @@
     });
   }
 
-  const progressLabel = $derived.by(() => {
-    if (!currentNovel || currentChapterIndex < 0) return $_("ui_chapter");
-    // Where the reader is now, so going back a chapter moves it back too; the saved progress until the chapter is placed.
-    const percent = liveChapterFraction !== null
-      ? Math.round(((currentChapterIndex + liveChapterFraction) / sliderMax) * 100)
-      : currentStats ? Math.round(currentStats.progressPercent * 100) : Math.round((sliderValue / sliderMax) * 100);
-    return `${sliderValue} / ${sliderMax} - ${percent}%`;
-  });
+  const progressLabel = $derived(`${Math.round(chapterFraction * 100)}%`);
+  const progressNote = $derived(minutesLeft === null ? "" : $_("reader_minLeftInChapter", { count: minutesLeft }));
+
+  /** Moves to a place in this chapter's text, from the bar's scrubber. */
+  function seekChapterFraction(fraction: number) {
+    if (!viewerEl) return;
+    const { start, length } = chapterScrollRange();
+    viewerEl.scrollTop = start + length * Math.max(0, Math.min(1, fraction));
+  }
 
   function selectNovelChapter(id: string | number) {
     const index = currentNovel?.chapters.findIndex((chapter) => chapter.id === String(id)) ?? -1;
@@ -574,7 +590,8 @@
 
   function novelDiscordProgressPercent(): number | undefined {
     if (currentStats && Number.isFinite(currentStats.progressPercent)) return currentStats.progressPercent * 100;
-    return Number.isFinite(sliderPct) ? sliderPct : undefined;
+    const count = currentNovel?.chapters.length ?? 0;
+    return count > 1 && currentChapterIndex >= 0 ? (currentChapterIndex / (count - 1)) * 100 : undefined;
   }
 
   const proseTheme = $derived(store.settings.proseReaderTheme ?? "nocturne");
@@ -720,7 +737,7 @@
       : { proseReaderTheme: "nocturne", proseReaderBackgroundColor: value });
   }
 
-  function sanitizeChapterHtml(input: string): string {
+  function sanitizeChapterHtml(input: string, heading?: { name: string; parts: ChapterHeadingParts }): string {
     if (typeof DOMParser === "undefined") return input;
     const parser = new DOMParser();
     const doc = parser.parseFromString(input, "text/html");
@@ -730,7 +747,22 @@
         if (attribute.name.startsWith("on")) node.removeAttribute(attribute.name);
       }
     });
+    if (heading) dropRepeatedHeading(doc, heading.name, heading.parts);
     return doc.body.innerHTML;
+  }
+
+  /** The source's own title lines at the top of the text, which the page heading already shows. */
+  function dropRepeatedHeading(doc: Document, name: string, parts: ChapterHeadingParts) {
+    const blocks = Array.from(doc.body.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6, p"))
+      .filter((block) => block.textContent?.trim())
+      .slice(0, 2);
+    for (const block of blocks) {
+      const before = doc.createRange();
+      before.setStart(doc.body, 0);
+      before.setEndBefore(block);
+      if (before.toString().trim() || !repeatsChapterHeading(block.textContent ?? "", name, parts)) return;
+      block.remove();
+    }
   }
 
   function syncActiveDetail(state: typeof libraryState) {
@@ -779,7 +811,9 @@
       libraryState = nextLibraryState;
       const content = await loadNovelChapterContent(requestScope, reader);
       if (!isCurrent()) return;
-      chapterHtml = sanitizeChapterHtml(content);
+      const chapter = currentNovel?.chapters.find((entry) => entry.id === reader.chapterId);
+      const name = reader.chapterTitle || chapter?.title || "";
+      chapterHtml = sanitizeChapterHtml(content, { name, parts: chapterHeadingOf(name, chapter?.chapterNumber) });
     } catch (chapterError) {
       if (!isCurrent()) return;
       error = chapterError instanceof Error ? chapterError.message : String(chapterError);
@@ -1073,15 +1107,18 @@
     speechActive={ttsStateVersion >= 0 && (tts.state.isPlaying || tts.state.isPaused)}
     zoom={{ value: proseFontSize, min: 12, max: 32, step: 1, label: `${proseFontSize}${$_("ui_px_07a65dd6")}`, set: setFontSize }}
     title={currentNovel?.title ?? $_("ui_novel")}
-    chapterTitle={activeReader?.chapterTitle ?? ""}
+    chapterTitle={chapterHeadingLine(headingParts)}
     progressLabel={progressLabel}
+    {progressNote}
+    scrubTip={(value) => `${Math.round(((value - 1) / 99) * 100)}%`}
     sliderValue={sliderValue}
     sliderMax={sliderMax}
     sliderPct={sliderPct}
-    bookmarkPct={currentChapterBookmarked ? sliderPct : null}
     isBookmarked={currentChapterBookmarked}
-    prevDisabled={loading || !previousChapter}
-    nextDisabled={loading || !nextChapter}
+    prevChapterDisabled={loading || !previousChapter}
+    nextChapterDisabled={loading || !nextChapter}
+    prevChapterLabel={previousChapter ? edgeHeading(previousChapter) : undefined}
+    nextChapterLabel={nextChapter ? edgeHeading(nextChapter) : undefined}
     uiVisible={uiVisible}
     chapterItems={chapterSheetItems}
     chapterFooterLabel={`${currentStats?.read ?? 0} / ${currentStats?.total ?? 0} ${$_("ui_chapters")}`}
@@ -1094,9 +1131,9 @@
     ondetach={inDetachedWindow ? undefined : detachReader}
     onopenpage={inDetachedWindow ? undefined : openChapterPageFromMore}
     comments={commentsTarget}
-    onprev={() => openRelativeChapter("prev")}
-    onnext={() => openRelativeChapter("next")}
-    onjump={(val) => openChapterByIndex(val - 1)}
+    onprevchapter={() => openRelativeChapter("prev")}
+    onnextchapter={() => openRelativeChapter("next")}
+    onjump={(val) => seekChapterFraction((val - 1) / 99)}
     onbookmark={toggleCurrentChapterBookmark}
   >
     {#snippet settingsPopover()}
@@ -1429,8 +1466,14 @@
           class="reader-body prose chapter"
           class:tts-reading={ttsStateVersion >= 0 && tts.state.isPlaying}
           bind:this={readerBodyEl}
-          style={`--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-align:${proseTextAlign};`}
-        >{@html visibleChapterHtml}</article>
+          style={`--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-indent:${store.settings.novelFirstLineIndent ?? 0}em;--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-align:${proseTextAlign};`}
+        >
+          <header class="chapter-head">
+            {#if headingParts.eyebrow}<span class="chapter-head-n">{headingParts.eyebrow}</span>{/if}
+            {#if headingParts.title}<h1 class="chapter-head-t">{headingParts.title}</h1>{/if}
+          </header>
+          {@html visibleChapterHtml}
+        </article>
         <div class="chapter-edge chapter-edge--end" bind:this={bottomEdgeEl}>
           <span class="chapter-edge-n">{chapterEdgeLabel("end")}</span>
           <span class="chapter-edge-t">{nextChapter ? edgeHeading(nextChapter) : $_("reader_end_noNext")}</span>
@@ -1459,7 +1502,8 @@
     overflow-y: auto;
     overflow-x: hidden;
     position: relative;
-    background: var(--component-reader-core-prose-viewer-bg);
+    /* One flat sheet of the theme's paper, as in reader-text.html: no card on a backdrop. */
+    background: var(--component-reader-core-prose-panel-bg);
     color: var(--component-reader-core-prose-viewer-fg);
   }
 
@@ -1503,15 +1547,12 @@
     background: var(--component-reader-core-chapter-edge-action-hover-bg);
   }
 
+  /* The text column: 620px of text at the default width, its heading 92px down, clear of the top bar. */
   .reader-body {
-    padding: clamp(42px, 6vw, 72px);
-    margin: var(--sp-3) auto;
-    width: min(var(--prose-content-width, 760px), calc(100% - 40px));
-    min-height: calc(100% - var(--sp-6));
-    border: var(--component-reader-core-prose-panel-border);
-    border-radius: var(--component-reader-core-prose-panel-radius);
-    background: var(--component-reader-core-prose-panel-bg);
-    box-shadow: var(--component-reader-core-prose-panel-shadow);
+    padding: 92px clamp(24px, 6vw, 70px) 48px;
+    margin: 0 auto;
+    width: min(var(--prose-content-width, 760px), 100%);
+    min-height: 100%;
     color: var(--prose-text, var(--text-primary));
     font-family: var(--prose-font-family, Georgia, serif);
     line-height: var(--prose-line-height, 1.75);
@@ -1522,17 +1563,42 @@
   .novel-viewer.full-width-panel .reader-body {
     width: 100%;
     max-width: 100%;
-    min-height: 100%;
-    margin: 0;
-    border: none;
-    border-radius: var(--component-reader-core-prose-panel-full-radius);
-    box-shadow: var(--component-reader-core-prose-panel-full-shadow);
   }
+
+  .chapter-head {
+    margin: 0 0 30px;
+    text-align: left;
+  }
+
+  .reader-body .chapter-head-n {
+    display: block;
+    font-family: var(--ep-font-ui);
+    font-size: 12px;
+    line-height: 16px;
+    opacity: var(--component-reader-core-chapter-edge-label-opacity);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .reader-body .chapter-head-t {
+    margin: 0;
+    font-family: var(--ep-font-display);
+    font-size: 30px;
+    line-height: 36px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: inherit;
+  }
+
+  .reader-body .chapter-head-n + .chapter-head-t { margin-top: 8px; }
 
   .reader-body :global(p),
   .reader-body :global(div) {
     color: var(--prose-text, var(--text-primary));
     margin: 0 0 var(--prose-paragraph-spacing, 1.1em);
+  }
+
+  .reader-body :global(p + p) {
+    text-indent: var(--prose-indent, 0);
   }
 
   .reader-body :global(img) {

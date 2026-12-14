@@ -229,7 +229,7 @@ describe("novel reader progress lifecycle", () => {
       const expectedBackground = cssColor(PROSE_READER_PALETTES[palette].surface);
       const expectedText = cssColor(PROSE_READER_PALETTES[palette].text);
       await waitFor(() => {
-        expect(getComputedStyle(article).backgroundColor).toBe(expectedBackground);
+        expect(getComputedStyle(viewer).backgroundColor).toBe(expectedBackground);
         expect(getComputedStyle(article).color).toBe(expectedText);
         expect(getComputedStyle(viewer).color).toBe(expectedText);
       });
@@ -238,7 +238,7 @@ describe("novel reader progress lifecycle", () => {
     store.settings.proseReaderTextColor = "#203040";
     store.settings.proseReaderBackgroundColor = "#f0e0d0";
     await waitFor(() => {
-      expect(getComputedStyle(article).backgroundColor).toBe("rgb(240, 224, 208)");
+      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(240, 224, 208)");
       expect(getComputedStyle(article).color).toBe("rgb(32, 48, 64)");
     });
     expect(disk.state.progress).toEqual([]);
@@ -253,7 +253,7 @@ describe("novel reader progress lifecycle", () => {
     await waitFor(() => expect(disk.state.progress[0]?.progressPercent).toBeCloseTo(0.2, 1));
     let finishLoad!: (value: { content: string }) => void;
     readChapter.mockImplementationOnce(() => new Promise((resolve) => { finishLoad = resolve; }));
-    await fireEvent.click(screen.getByTitle("Next"));
+    await fireEvent.click(screen.getByRole("button", { name: "Next chapter" }));
     await waitFor(() => expect(finishLoad).toBeTypeOf("function"));
     await fireEvent.scroll(viewer);
     await new Promise((resolve) => setTimeout(resolve, 550));

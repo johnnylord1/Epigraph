@@ -15,7 +15,7 @@
   import { tick, type Snippet } from "svelte";
   import {
     AppWindow, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, Info, List,
-    MagnifyingGlass, Play, SlidersHorizontal, SpeakerHigh,
+    MagnifyingGlass, Play, SlidersHorizontal, SpeakerHigh, TextAa,
   } from "phosphor-svelte";
   import { store, updateSettings } from "../../store/state.svelte";
   import { READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
@@ -36,6 +36,10 @@
     title?: string;
     chapterTitle?: string;
     progressLabel?: string;
+    /** Follows the progress in the bar, as in reader-text.html: "41% · 12 min left in chapter". */
+    progressNote?: string;
+    /** The scrubber tip's text for a value; the value itself when unset. */
+    scrubTip?: (value: number) => string;
     sliderValue?: number;
     sliderMax?: number;
     sliderPct?: number;
@@ -103,6 +107,8 @@
     title = "",
     chapterTitle = "",
     progressLabel = "",
+    progressNote = "",
+    scrubTip,
     sliderValue = 1,
     sliderMax = 1,
     sliderPct = 0,
@@ -476,6 +482,7 @@
       if (id === "download" || id === "auto-scroll") { moreOpen = false; actionHandlers[id]?.(); }
     }}>
     {#if id === "chapters"}<List size={17} />
+    {:else if id === "settings" && readerKind !== "manga"}<TextAa size={17} />
     {:else if id === "settings"}<SlidersHorizontal size={17} />
     {:else if id === "bookmark"}<BookmarkSimple size={16} weight={isBookmarked ? "fill" : "regular"} />
     {:else if id === "detach"}<AppWindow size={17} />
@@ -648,7 +655,7 @@
 
     {#if !bottomBarHidden}
     <footer class="reader-capsule-bar reader-bottom-bar" onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave}>
-      {#if readerKind === "manga"}
+      {#if readerKind !== "book"}
         <button class="reader-chapter-link reader-chapter-link--previous" onclick={() => onprevchapter?.()} disabled={prevChapterDisabled || !onprevchapter}
           title={chapterHint($_("settings_keybind_chapterLeft"), prevChapterLabel)} aria-label={$_("settings_keybind_chapterLeft")}>
           <CaretLeft size={16} weight="regular" />
@@ -674,7 +681,7 @@
         class:is-dragging={scrubDragging}
         dir={rtl ? "rtl" : "ltr"}
       >
-        <span class="reader-scrub-tip" style="left: {rtl ? 100 - scrubTooltipPercent : scrubTooltipPercent}%">{scrubHoverPage ?? sliderValue}</span>
+        <span class="reader-scrub-tip" style="left: {rtl ? 100 - scrubTooltipPercent : scrubTooltipPercent}%">{scrubTip ? scrubTip(scrubHoverPage ?? sliderValue) : scrubHoverPage ?? sliderValue}</span>
         <span class="reader-scrub-track" aria-hidden="true"></span>
         <span class="reader-scrub-fill" aria-hidden="true" style:width="{scrubPercent}%"></span>
         {#if bookmarkPct !== null && bookmarkPct !== undefined}
@@ -702,7 +709,11 @@
 
       {/if}
       {#if chrome.numbers && chrome.progress !== "side"}
-        <span class="reader-page-count" aria-live="off">{#if readerKind === "manga"}<b>{sliderValue}</b> / {sliderMax}<span class="reader-sr-only">{progressLabel}</span>{:else}{progressLabel}{/if}</span>
+        {#if readerKind === "manga"}
+          <span class="reader-page-count" aria-live="off"><b>{sliderValue}</b> / {sliderMax}<span class="reader-sr-only">{progressLabel}</span></span>
+        {:else}
+          <span class="reader-page-count reader-page-count--prose" aria-live="off"><b>{progressLabel}</b>{progressNote ? ` · ${progressNote}` : ""}</span>
+        {/if}
       {/if}
       {/if}
 
@@ -718,7 +729,7 @@
         </button>
       {/if}
 
-      {#if readerKind === "manga"}
+      {#if readerKind !== "book"}
         <button class="reader-chapter-link reader-chapter-link--next" onclick={() => onnextchapter?.()} disabled={nextChapterDisabled || !onnextchapter}
           title={chapterHint($_("settings_keybind_chapterRight"), nextChapterLabel)} aria-label={$_("settings_keybind_chapterRight")}>
           <CaretRight size={16} weight="regular" />
@@ -1860,6 +1871,10 @@
   }
 
   .reader-page-count b { color: var(--ep-ink-1); font-weight: 600; }
+
+  /* reader-text.html: novels and books read their progress as a sentence, "41% · 12 min left in chapter". */
+  .reader-page-count--prose { color: var(--ep-ink-3); }
+  .reader-page-count--prose b { color: var(--ep-ink-2); font-weight: 500; }
 
   /* The chapter's comments sit with the page count, where a chapter ends and the next one begins. */
   .reader-comments-toggle {

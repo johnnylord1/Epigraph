@@ -3488,6 +3488,7 @@
   "reader_seam_nextUnnumbered": "Next",
   "reader_seam_previous": "Previous · Chapter {number}",
   "reader_seam_previousUnnumbered": "Previous",
+  "reader_minLeftInChapter": "{count} min left in chapter",
   "reader_more_bookmarkChapter": "Bookmark chapter",
   "reader_more_downloadChapters": "Download chapters…",
   "reader_more_titleDetails": "Title details",
