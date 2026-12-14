@@ -161,7 +161,7 @@
   let error: string | null = $state(null);
   let uiVisible = $state(true);
   let zoomOpen = $state(false);
-  let toolsOpen = $state(true);
+  let toolsOpen = $state(false);
   let inspectorTab = $state("text");
   let activeSubPanel = $state<"main" | "pdf" | "appearance" | "typography" | "layout" | "display" | "images" | "tts">("main");
   const tts = createTtsController();
@@ -1088,8 +1088,10 @@
     progressPercent = Math.max(0, Math.min(1, percentage || 0));
     pageNumber = Math.max(1, Math.min(100, Math.round(progressPercent * 100)));
     totalPages = 100;
-    canPrev = progressPercent > 0.001;
-    canNext = progressPercent < 0.999;
+    // epub.js knows where the book really starts and ends; the percentage can reach 100% a page early before a short last section.
+    const located = location?.start?.displayed != null;
+    canPrev = located ? !location.atStart : progressPercent > 0.001;
+    canNext = located ? !location.atEnd : progressPercent < 0.999;
     if (persist) persistEpubProgress();
   }
 
@@ -1510,7 +1512,9 @@
     if (!activeBook || loading) return;
     tts.stop();
     if (activeBook.subtype === "epub") {
-      void currentRendition?.prev?.();
+      const rendition = currentRendition;
+      const fromSection = rendition?.location?.start?.index;
+      void Promise.resolve(rendition?.prev?.()).then(() => settleAtSectionEnd(rendition, fromSection));
       return;
     }
     if (pageNumber > 1) {
@@ -1525,6 +1529,43 @@
         void renderPdfPage(pageNumber);
       }
     }
+  }
+
+  // Paging back from a section's first page lands on the previous section's last page, but epub.js picks that page
+  // before the reader stylesheet reflows the text, which can leave the reader a page or more short of the end.
+  // Once the text has settled, show the page holding the section's last character.
+  async function settleAtSectionEnd(rendition: any, fromSection: number | undefined) {
+    if (!rendition || typeof fromSection !== "number" || store.settings.bookReaderFlow === "scrolled") return;
+    const twoFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // epub.js reports the new location a frame after prev() resolves.
+    await twoFrames();
+    if (rendition !== currentRendition || rendition.location?.start?.index === fromSection) return;
+    const landedAt = rendition.location?.start?.cfi;
+    const contents = rendition.getContents?.()?.[0];
+    const doc: Document | undefined = contents?.document;
+    if (!doc?.body) return;
+    await doc.fonts?.ready;
+    await twoFrames();
+    // Leave it be when the reader has already turned again.
+    if (rendition !== currentRendition || rendition.location?.start?.cfi !== landedAt) return;
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    let last: Text | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.textContent?.trim()) last = node as Text;
+    }
+    if (!last) return;
+    const range = doc.createRange();
+    range.setStart(last, Math.max(0, last.length - 1));
+    range.setEnd(last, last.length);
+    const cfi = contents.cfiFromRange?.(range);
+    if (cfi) await rendition.display(cfi);
+  }
+
+  // [ and ] move between the book's contents entries, each opening at its start.
+  function openRelativeSection(direction: -1 | 1) {
+    const index = bookSectionItems.findIndex((item) => item.current);
+    const target = index >= 0 ? bookSectionItems[index + direction] : null;
+    if (target) selectBookSection(target.id);
   }
 
   function goNext() {
@@ -1718,6 +1759,11 @@
     if (matchesKeybind(event, keybinds.toggleBookmark)) {
       event.preventDefault();
       toggleBookmark();
+      return;
+    }
+    if (matchesKeybind(event, keybinds.chapterLeft) || matchesKeybind(event, keybinds.chapterRight)) {
+      event.preventDefault();
+      openRelativeSection(matchesKeybind(event, keybinds.chapterLeft) ? -1 : 1);
     }
   }
 
@@ -2148,6 +2194,7 @@
   inspectorTabs={bookInspectorTabs}
   readerKind="book"
   speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
+  speechActive={ttsStateVersion >= 0 && (tts.state.isPlaying || tts.state.isPaused)}
   zoom={{ value: zoom, min: ZOOM_MIN, max: ZOOM_MAX, step: ZOOM_STEP, label: `${zoomPct}%`, set: setZoom }}
   title={activeBook?.title ?? $_("ui_book")}
   chapterTitle={currentSectionLabel ?? activeBook?.subtype.toUpperCase() ?? $_("ui_book").toLocaleUpperCase()}

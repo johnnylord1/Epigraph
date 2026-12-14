@@ -1,7 +1,7 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { PROSE_THEME_LABEL_KEYS, readerValueLabel } from "../../lib/reader/readerLabels";
+  import { PROSE_THEME_LABEL_KEYS, chapterHeading, readerValueLabel } from "../../lib/reader/readerLabels";
   import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { registerReaderCloseGuard } from "../../lib/reader/runtime";
@@ -152,6 +152,11 @@
 
   let readerBodyEl: HTMLElement | null = $state(null);
   let viewerEl: HTMLElement | null = $state(null);
+  // The quiet edges above and below the chapter text: where it starts and ends, and the chapters on either side.
+  let topEdgeEl: HTMLElement | null = $state(null);
+  let bottomEdgeEl: HTMLElement | null = $state(null);
+  /** Going back through the top edge opens the previous chapter at its end, next to where the reader was. */
+  let openAtEndChapterId: string | null = null;
   let autoScrolling = $state(false);
 
   $effect(() => {
@@ -195,6 +200,8 @@
   let restoredChapterKey: string | null = null;
   let restoringScrollPosition = false;
   let loadedChapterKey: string | null = null;
+  /** Where the reader is in the open chapter (0-1), for the HUD; null until the chapter has been placed. */
+  let liveChapterFraction = $state<number | null>(null);
   const tts = createTtsController();
   let ttsStateVersion = $state(0);
   let lastDiscordTtsPlaying = false;
@@ -277,11 +284,19 @@
     });
   });
 
+  /** The chapter text's own scroll range. The edges above and below it never count as reading progress. */
+  function chapterScrollRange() {
+    if (!viewerEl) return { start: 0, length: 0 };
+    const start = topEdgeEl?.offsetHeight ?? 0;
+    const end = bottomEdgeEl?.offsetHeight ?? 0;
+    return { start, length: Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight - start - end) };
+  }
+
   function currentChapterScrollProgress(): number {
     if (!viewerEl) return 0;
-    const scrollable = Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight);
-    if (scrollable === 0) return chapterHtml.trim() ? 1 : 0;
-    return Math.max(0, Math.min(1, viewerEl.scrollTop / scrollable));
+    const { start, length } = chapterScrollRange();
+    if (length === 0) return chapterHtml.trim() ? 1 : 0;
+    return Math.max(0, Math.min(1, (viewerEl.scrollTop - start) / length));
   }
 
   async function flushNovelProgress() {
@@ -343,9 +358,12 @@
 
   function handleNovelScroll() {
     const key = activeReader ? `${activeReader.novelId}:${activeReader.chapterId}` : null;
-    if (loading || error || restoringScrollPosition || !chapterHtml.trim()
+    if (loading || error || !chapterHtml.trim()
       || !key || loadedChapterKey !== key || restoredChapterKey !== key) return;
-    recordNovelProgress(currentChapterScrollProgress());
+    const fraction = currentChapterScrollProgress();
+    liveChapterFraction = fraction;
+    if (restoringScrollPosition) return;
+    recordNovelProgress(fraction);
   }
   $effect(() => {
     const unsubscribe = tts.subscribe(() => {
@@ -497,7 +515,10 @@
 
   const progressLabel = $derived.by(() => {
     if (!currentNovel || currentChapterIndex < 0) return $_("ui_chapter");
-    const percent = currentStats ? Math.round(currentStats.progressPercent * 100) : Math.round((sliderValue / sliderMax) * 100);
+    // Where the reader is now, so going back a chapter moves it back too; the saved progress until the chapter is placed.
+    const percent = liveChapterFraction !== null
+      ? Math.round(((currentChapterIndex + liveChapterFraction) / sliderMax) * 100)
+      : currentStats ? Math.round(currentStats.progressPercent * 100) : Math.round((sliderValue / sliderMax) * 100);
     return `${sliderValue} / ${sliderMax} - ${percent}%`;
   });
 
@@ -507,7 +528,7 @@
   }
 
   function jumpToCurrentNovelChapter() {
-    viewerEl?.scrollTo({ top: 0, behavior: "smooth" });
+    viewerEl?.scrollTo({ top: chapterScrollRange().start, behavior: "smooth" });
   }
 
   function showUi() {
@@ -654,6 +675,11 @@
       requestClose();
       return;
     }
+    if (matchesKeybind(event, keybinds.chapterLeft) || matchesKeybind(event, keybinds.chapterRight)) {
+      event.preventDefault();
+      openRelativeChapter(matchesKeybind(event, keybinds.chapterLeft) ? "prev" : "next");
+      return;
+    }
     if (event.ctrlKey && (event.key === "=" || event.key === "+")) {
       event.preventDefault();
       updateFontSize(1);
@@ -732,6 +758,7 @@
     const nextChapterKey = `${reader.novelId}:${reader.chapterId}`;
     loading = true;
     restoredChapterKey = null;
+    liveChapterFraction = null;
     if (loadedChapterKey && loadedChapterKey !== nextChapterKey) {
       await flushNovelProgress().catch(console.error);
     }
@@ -787,14 +814,14 @@
     const chapter = libraryState.chapters.find((entry) => entry.novelId === reader.novelId && entry.id === reader.chapterId);
     const fraction = progressFraction ?? parseNovelScrollLocator(history?.locator, reader.chapterId)
       ?? getNovelPartialChapterFraction(chapter);
+    const atEnd = openAtEndChapterId === reader.chapterId;
+    openAtEndChapterId = null;
     restoringScrollPosition = true;
-    if (fraction && fraction > 0) {
-      const scrollable = Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight);
-      viewerEl.scrollTop = scrollable * fraction;
-    } else {
-      viewerEl.scrollTop = 0;
-    }
+    // A chapter opens at its text, with the edge above it just out of view; one opened by going back opens at its end.
+    const { start, length } = chapterScrollRange();
+    viewerEl.scrollTop = start + length * (atEnd ? 1 : fraction && fraction > 0 ? fraction : 0);
     restoredChapterKey = key;
+    liveChapterFraction = currentChapterScrollProgress();
     requestAnimationFrame(() => { restoringScrollPosition = false; });
   }
 
@@ -824,8 +851,9 @@
     });
   }
 
-  async function openChapter(target: NonNullable<typeof currentNovel>["chapters"][number] | null) {
+  async function openChapter(target: NonNullable<typeof currentNovel>["chapters"][number] | null, atEnd = false) {
     if (readerQuiescing || !activeReader || !target || loading) return;
+    openAtEndChapterId = atEnd ? target.id : null;
     const fraction = currentChapterScrollProgress();
     if (target.id === nextChapter?.id && fraction >= 0.95) recordNovelProgress(1, true);
     try { await flushNovelProgress(); }
@@ -843,6 +871,17 @@
 
   function openRelativeChapter(direction: "prev" | "next") {
     void openChapter(direction === "prev" ? previousChapter : nextChapter);
+  }
+
+  /** The chapter an edge leads to, numbered unless its title already is: "Chapter 8 · Station Nine". */
+  function edgeHeading(chapter: { title?: string | null; chapterNumber?: number | null }) {
+    return chapterHeading(chapter.title, chapter.chapterNumber, (value) => $_("detail_chapterNumber", { value }));
+  }
+
+  function chapterEdgeLabel(edge: "start" | "end") {
+    const number = currentNovel?.chapters[currentChapterIndex]?.chapterNumber ?? null;
+    if (edge === "start") return number === null ? $_("reader_start_ofUnnumbered") : $_("reader_start_of", { number });
+    return number === null ? $_("reader_end_finishedUnnumbered") : $_("reader_end_finished", { number });
   }
 
   function requestClose(): Promise<RestorePreparationResult> {
@@ -1031,6 +1070,7 @@
     {autoScrolling}
     actionHandlers={{ "auto-scroll": () => { autoScrolling = !autoScrolling; } }}
     speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
+    speechActive={ttsStateVersion >= 0 && (tts.state.isPlaying || tts.state.isPaused)}
     zoom={{ value: proseFontSize, min: 12, max: 32, step: 1, label: `${proseFontSize}${$_("ui_px_07a65dd6")}`, set: setFontSize }}
     title={currentNovel?.title ?? $_("ui_novel")}
     chapterTitle={activeReader?.chapterTitle ?? ""}
@@ -1376,12 +1416,30 @@
         </div>
       {:else}
         {#if customNovelCss}<svelte:element this={"style"}>{customNovelCss}</svelte:element>{/if}
+        <div class="chapter-edge chapter-edge--start" bind:this={topEdgeEl}>
+          <span class="chapter-edge-n">{chapterEdgeLabel("start")}</span>
+          <span class="chapter-edge-t">{previousChapter ? edgeHeading(previousChapter) : $_("reader_start_noPrev")}</span>
+          {#if previousChapter}
+            <button class="ep-btn ep-btn--ghost chapter-edge-go" type="button" onclick={() => void openChapter(previousChapter, true)}>
+              <ArrowLeft size={14} weight="bold" aria-hidden="true" />{$_("reader_start_previous")}
+            </button>
+          {/if}
+        </div>
         <article data-novel-reader-text
           class="reader-body prose chapter"
           class:tts-reading={ttsStateVersion >= 0 && tts.state.isPlaying}
           bind:this={readerBodyEl}
           style={`--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-align:${proseTextAlign};`}
         >{@html visibleChapterHtml}</article>
+        <div class="chapter-edge chapter-edge--end" bind:this={bottomEdgeEl}>
+          <span class="chapter-edge-n">{chapterEdgeLabel("end")}</span>
+          <span class="chapter-edge-t">{nextChapter ? edgeHeading(nextChapter) : $_("reader_end_noNext")}</span>
+          {#if nextChapter}
+            <button class="ep-btn ep-btn--ghost chapter-edge-go" type="button" onclick={() => openRelativeChapter("next")}>
+              {$_("reader_end_continue")}<ArrowRight size={14} weight="bold" aria-hidden="true" />
+            </button>
+          {/if}
+        </div>
       {/if}
     </div>
   </ReaderHud>
@@ -1403,6 +1461,46 @@
     position: relative;
     background: var(--component-reader-core-prose-viewer-bg);
     color: var(--component-reader-core-prose-viewer-fg);
+  }
+
+  /* The chapter's two ends, in the page's own ink: where it starts or ends, the chapter on that side, and a quiet button. */
+  .chapter-edge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 40px 20px 44px;
+    text-align: center;
+    line-height: 18px;
+  }
+
+  /* Clear of the reader bars, so the label and button stay readable and clickable while the HUD shows. */
+  .chapter-edge--start { padding-top: 96px; }
+  .chapter-edge--end { padding-bottom: 112px; }
+
+  .chapter-edge-n {
+    font-size: 12px;
+    opacity: var(--component-reader-core-chapter-edge-label-opacity);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chapter-edge-t {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  .chapter-edge-go {
+    margin-top: 14px;
+    color: inherit;
+    opacity: var(--component-reader-core-chapter-edge-action-opacity);
+  }
+
+  .chapter-edge-go:hover {
+    color: inherit;
+    opacity: var(--component-reader-core-fade-visible-opacity);
+    background: var(--component-reader-core-chapter-edge-action-hover-bg);
   }
 
   .reader-body {

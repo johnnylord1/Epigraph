@@ -123,6 +123,8 @@ export function createTtsController() {
 
   const state = {
     isPlaying: false,
+    /** Paused mid-chapter: the reading-aloud session is still open and play resumes where it stopped. */
+    isPaused: false,
     playbackRate: DEFAULT_RATE,
     selectedVoice: "",
     currentSegmentIndex: 0,
@@ -160,6 +162,7 @@ export function createTtsController() {
     clearUtterance();
     getSpeechSynthesis()?.cancel();
     state.isPlaying = false;
+    state.isPaused = false;
     resumeAfterPause = false;
     if (clearHighlight) provider?.clearHighlight();
     notify();
@@ -195,6 +198,7 @@ export function createTtsController() {
     const text = normalizeText(provider.getSegmentText(speakableIndex));
     state.currentSegmentIndex = speakableIndex;
     state.isPlaying = true;
+    state.isPaused = false;
     provider.highlightSegment(speakableIndex);
 
     utterance = new Utterance(text);
@@ -250,6 +254,7 @@ export function createTtsController() {
       if (synthesis.paused && resumeAfterPause) {
         synthesis.resume();
         state.isPlaying = true;
+        state.isPaused = false;
         resumeAfterPause = false;
         notify();
         return;
@@ -261,6 +266,7 @@ export function createTtsController() {
       if (!synthesis || !state.isPlaying) return;
       synthesis.pause();
       state.isPlaying = false;
+      state.isPaused = true;
       resumeAfterPause = true;
       notify();
     },

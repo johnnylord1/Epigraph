@@ -123,6 +123,28 @@ describe("tts controller", () => {
     tts.destroy();
   });
 
+  it("keeps a paused session open until it is stopped", () => {
+    const tts = createTtsController();
+    const provider = createProvider(["First", "Second"]);
+
+    tts.setProvider(provider);
+    expect(tts.state.isPaused).toBe(false);
+    tts.play();
+    tts.pause();
+    expect(tts.state.isPlaying).toBe(false);
+    expect(tts.state.isPaused).toBe(true);
+
+    tts.play();
+    expect(synthesis.resume).toHaveBeenCalled();
+    expect(tts.state.isPlaying).toBe(true);
+    expect(tts.state.isPaused).toBe(false);
+
+    tts.pause();
+    tts.stop();
+    expect(tts.state.isPaused).toBe(false);
+    tts.destroy();
+  });
+
   it("stops speech and clears highlight", () => {
     const tts = createTtsController();
     const provider = createProvider(["First"]);

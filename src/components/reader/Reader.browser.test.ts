@@ -120,6 +120,33 @@ describe("manga reader progress lifecycle", () => {
     await waitFor(() => expect(store.pageNumber).toBe(2));
   });
 
+  test("right to left, the left arrow moves on and the chapter screens point that way", async () => {
+    store.settings.readingDirection = "rtl";
+    store.settings.autoNextChapter = false;
+    store.activeChapter = { ...store.activeChapter!, chapterNumber: 1 } as Chapter;
+    const next = { id: 82, mangaId: 91, name: "Quiet Canals", chapterNumber: 2, pageCount: 10, lastPageRead: 0, isRead: false } as Chapter;
+    store.activeChapterList = [store.activeChapter, next];
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    key("ArrowLeft");
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(1));
+    store.pageNumber = 10;
+    key("ArrowLeft");
+    const go = await waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>(".chapter-end .chapter-end-go");
+      expect(button?.textContent).toContain("Continue");
+      return button!;
+    });
+    // The arrow leads the label, on the side the next pages lie.
+    expect(go.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(go.lastElementChild).toBe(go.firstElementChild);
+    key("ArrowRight");
+    await waitFor(() => expect(container.querySelector(".chapter-end")).toBeNull());
+    expect(store.pageNumber).toBe(10);
+  });
+
   test("records history and bookmarks once per page, not again when settings are re-adopted", async () => {
     store.settings.autoBookmark = true;
     const history = vi.spyOn(store, "addHistory");
@@ -158,6 +185,37 @@ describe("manga reader progress lifecycle", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(container.querySelector('img[data-local-page="4"]')).toBe(images[3]);
     expect(viewer.scrollTop).toBe(savedTop);
+  });
+
+  test("reads a longstrip seam the other way round once the reader scrolls back up", async () => {
+    store.settings.pageStyle = "longstrip";
+    store.settings.autoNextChapter = true;
+    store.activeChapter = { ...store.activeChapter!, chapterNumber: 1 } as Chapter;
+    const next = { id: 82, mangaId: 91, name: "Quiet Canals", chapterNumber: 2, pageCount: 10, lastPageRead: 0, isRead: false } as Chapter;
+    store.activeChapterList = [store.activeChapter, next];
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelectorAll("img[data-local-page]")).toHaveLength(10));
+    const images = [...container.querySelectorAll<HTMLImageElement>("img[data-local-page]")];
+    await waitFor(() => expect(images.slice(0, 7).every((img) => img.complete && img.naturalHeight > 0)).toBe(true));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    const seam = () => container.querySelector<HTMLElement>(".strip-chapter-seam")!;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+    await fireEvent.pointerDown(viewer);
+
+    images[3].scrollIntoView({ block: "start" });
+    await settle();
+    images[5].scrollIntoView({ block: "start" });
+    await waitFor(() => expect(seam().textContent).toContain("Finished · Chapter 1"));
+    expect(seam().textContent).toContain("Next · Chapter 2");
+    expect(seam()).not.toHaveClass("is-up");
+
+    images[2].scrollIntoView({ block: "start" });
+    await waitFor(() => expect(seam().textContent).toContain("Previous · Chapter 1"));
+    expect(seam().textContent).toContain("Start of chapter 2");
+    expect(seam()).toHaveClass("is-up");
+
+    images[4].scrollIntoView({ block: "start" });
+    await waitFor(() => expect(seam().textContent).toContain("Finished · Chapter 1"));
   });
 
   test("keeps the longstrip page under the read line when the viewer is resized, as fullscreen does", async () => {

@@ -53,7 +53,7 @@ describe("Reader core theme tokens", () => {
     const defaultDefined = uniqueMatches(defaultTokens, TOKEN_DEFINITION_PATTERN);
     const nocturneDefined = uniqueMatches(nocturneTokens, TOKEN_DEFINITION_PATTERN);
 
-    expect(consumed).toHaveLength(116 - UNUSED_LEGACY_READER_TOKENS.length);
+    expect(consumed).toHaveLength(119 - UNUSED_LEGACY_READER_TOKENS.length);
     expect(consumed.filter((token) => !defaultDefined.includes(token))).toEqual([]);
     expect(consumed.filter((token) => !nocturneDefined.includes(token))).toEqual([]);
     expect(defaultDefined.filter((token) => !consumed.includes(token))).toEqual(UNUSED_LEGACY_READER_TOKENS);

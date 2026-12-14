@@ -328,7 +328,7 @@
     container-type: inline-size;
     border-radius: var(--ep-radius-sheet);
     background: var(--ep-reader-panel-bg, var(--ep-reader-frost));
-    box-shadow: var(--ep-win-shadow, var(--ep-shadow-overlay));
+    box-shadow: var(--ep-reader-panel-shadow, var(--ep-shadow-overlay));
     backdrop-filter: var(--reader-popover-blur);
     -webkit-backdrop-filter: var(--reader-popover-blur);
     color: var(--ep-ink-1);

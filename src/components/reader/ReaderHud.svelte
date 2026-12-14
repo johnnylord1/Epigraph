@@ -14,7 +14,7 @@
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { tick, type Snippet } from "svelte";
   import {
-    AppWindow, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, List,
+    AppWindow, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, Info, List,
     MagnifyingGlass, Play, SlidersHorizontal, SpeakerHigh,
   } from "phosphor-svelte";
   import { store, updateSettings } from "../../store/state.svelte";
@@ -50,7 +50,11 @@
     /** Shown beside brightness when set; the reader keeps its own range and applies the value. */
     zoom?: ReaderHudZoom;
     scrollable?: boolean;
+    /** The chapter's end page reads on its own: no bottom bar under it. */
+    bottomBarHidden?: boolean;
     speechPlaying?: boolean;
+    /** Reading aloud is playing or paused mid-way; the speech bar shows only then. */
+    speechActive?: boolean;
     scrollContainer?: HTMLElement | null;
     actionHandlers?: Partial<Record<ReaderChromeAction, () => void>>;
     autoScrolling?: boolean;
@@ -73,6 +77,8 @@
     /** Opens the chapter's page on its site, in the app's web view or the system browser. More offers both only
      * when this is set and the chapter in view has a public page. */
     onopenpage?: (url: string, where: "webview" | "browser") => void;
+    /** Opens the title's detail page; More ends with "Title details" when set, otherwise with Back. */
+    ondetails?: () => void;
     /** The chapter in view, for the comments sheet; the Comments action is shown only when set. */
     comments?: ReaderCommentsTarget;
     toolsOpen?: boolean;
@@ -109,7 +115,9 @@
     readerKind = "manga",
     zoom,
     scrollable = true,
+    bottomBarHidden = false,
     speechPlaying = false,
+    speechActive = false,
     scrollContainer = null,
     actionHandlers = {},
     autoScrolling = false,
@@ -129,6 +137,7 @@
     onbookmark = () => {},
     ondetach,
     onopenpage,
+    ondetails,
     comments,
     inspectorTabs = [],
     inspectorTab = $bindable("reader"),
@@ -445,7 +454,9 @@
 
 {#snippet toolbarAction(id: ReaderChromeAction, inMenu: boolean)}
   {@const label = id === "chapters" ? chaptersLabel : id === "settings" ? $_("shell_navigation_settings") :
-    id === "bookmark" ? $_("bookDetail_filter_bookmark") : id === "detach" ? $_("reader_detach") : READER_CHROME_LABELS[id]}
+    id === "bookmark" ? (inMenu && readerKind !== "book" ? $_("reader_more_bookmarkChapter") : $_("bookDetail_filter_bookmark")) :
+    id === "download" && inMenu ? $_("reader_more_downloadChapters") :
+    id === "detach" ? $_("reader_detach") : READER_CHROME_LABELS[id]}
   <button type="button" class:reader-top-action={!inMenu} data-reader-action={id}
     class:active={id === "chapters" && chaptersOpen || id === "settings" && toolsOpen || id === "bookmark" && isBookmarked}
     aria-pressed={id === "bookmark" ? isBookmarked : id === "auto-scroll" ? autoScrolling : undefined}
@@ -526,7 +537,7 @@
           </button>
         </nav>
         <div class="reader-window-controls">
-          <WindowControlsInline />
+          <WindowControlsInline variant="titlebar" />
         </div>
       </div>
     </header>
@@ -560,6 +571,7 @@
               <button
                 type="button"
                 class="reader-inspector-action"
+                class:is-link={Boolean(oninspectoraction)}
                 class:is-accent={inspectorActionActive}
                 onclick={() => oninspectoraction?.()}
               >
@@ -620,13 +632,21 @@
           </button>
         {/if}
         {#if moreActions.length || pageUrl}<div class="reader-more-rule" role="separator"></div>{/if}
-        <button type="button" onclick={onclose}>
-          <CaretLeft size={15} weight="regular" />
-          <span>{$_("ui_back")}</span>
-        </button>
+        {#if ondetails}
+          <button type="button" onclick={() => { moreOpen = false; ondetails(); }}>
+            <Info size={15} weight="regular" />
+            <span>{$_("reader_more_titleDetails")}</span>
+          </button>
+        {:else}
+          <button type="button" onclick={onclose}>
+            <CaretLeft size={15} weight="regular" />
+            <span>{$_("ui_back")}</span>
+          </button>
+        {/if}
       </section>
     {/if}
 
+    {#if !bottomBarHidden}
     <footer class="reader-capsule-bar reader-bottom-bar" onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave}>
       {#if readerKind === "manga"}
         <button class="reader-chapter-link reader-chapter-link--previous" onclick={() => onprevchapter?.()} disabled={prevChapterDisabled || !onprevchapter}
@@ -710,6 +730,7 @@
         </button>
       {/if}
     </footer>
+    {/if}
   </div>
   {#if commentsOpen && commentsTarget}
     <ReaderCommentsPanel target={commentsTarget} position={commentsDock} size={commentsSize} min={commentsMin} max={commentsMax}
@@ -733,7 +754,9 @@
         oninput={(event) => jumpScrollbar(Number(event.currentTarget.value))} aria-label="Reader scrollbar" />
     </div>
   {/if}
-  {#if bottomAction && (effectiveHudVisible || (chrome.speechPersistent && speechPlaying))}
+  <!-- reader-text.html: the reading-aloud controls join the bottom bar only while a chapter is being read aloud
+       (or is paused mid-way); they start from the Voice tab. -->
+  {#if bottomAction && speechActive && (effectiveHudVisible || chrome.speechPersistent)}
     <div class="reader-speech-bar" data-place={chrome.speechPlace} onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave} role="presentation">
       {@render bottomAction()}
     </div>
@@ -1347,7 +1370,8 @@
     display: flex;
     align-items: center;
     height: 44px;
-    margin-left: 10px;
+    /* the tools' 4px gap plus the caption's 10px, as in the mockup's top bar */
+    margin-left: 14px;
   }
 
   .reader-top-action {
@@ -1411,7 +1435,7 @@
     border: 0;
     border-radius: var(--ep-radius-sheet);
     background: var(--ep-reader-panel-bg, var(--ep-reader-frost));
-    box-shadow: var(--ep-win-shadow, var(--ep-shadow-overlay));
+    box-shadow: var(--ep-reader-panel-shadow, var(--ep-shadow-overlay));
     backdrop-filter: var(--reader-popover-blur);
     -webkit-backdrop-filter: var(--reader-popover-blur);
     color: var(--ep-ink-1);
@@ -1461,7 +1485,7 @@
 
   .reader-inspector-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     margin-bottom: 4px;
   }
@@ -1469,7 +1493,7 @@
   .reader-inspector-tabs {
     display: flex;
     align-items: baseline;
-    gap: 16px;
+    gap: 18px;
     margin: 0;
     padding: 0;
     border-bottom: 0;
@@ -1478,7 +1502,7 @@
 
   .reader-inspector-tabs button {
     position: relative;
-    min-height: 22px;
+    min-height: 18px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -1509,10 +1533,15 @@
     color: var(--ep-ink-3);
     font-family: var(--ep-font-ui);
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
     font-weight: 500;
     cursor: default;
     transition: color var(--component-reader-transition-fast);
+  }
+
+  /* an action (Reset) reads as a link; a scope label (All titles) stays quiet */
+  .reader-inspector-action.is-link {
+    color: var(--ep-ink-2);
   }
 
   .reader-inspector-action:hover {
@@ -1537,6 +1566,11 @@
     margin-top: 16px;
     padding: 0;
     border-top: 0;
+  }
+
+  /* reader-options.html: the first slider's label sits 38px under the tabs */
+  .reader-inspector-head + .view-slider {
+    margin-top: 20px;
   }
 
   .view-slider-head {
@@ -1610,26 +1644,34 @@
     padding: 6px;
   }
 
+  /* the app's menu row: 34px, 13px ink-1 text, a 15px ink-3 glyph */
   .reader-more-menu button {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 38px;
-    padding: 0 9px;
+    height: 34px;
+    padding: 0 10px;
     border: 0;
     border-radius: var(--component-reader-control-radius);
     background: transparent;
-    color: var(--reader-muted);
+    color: var(--ep-ink-1);
     font: inherit;
-    font-size: 12px;
+    font-size: 13px;
     text-align: left;
     cursor: pointer;
   }
 
+  .reader-more-menu button :global(svg) {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--ep-ink-3);
+  }
+
   .reader-more-menu button:hover {
-    background: var(--reader-control-hover-bg);
-    color: var(--reader-text);
+    background: var(--ep-hover);
   }
 
   .reader-more-menu button span:nth-child(2) {
@@ -1638,14 +1680,15 @@
 
   /* Bar actions, the chapter's page on its site, then Back. */
   .reader-more-rule {
+    flex: none;
     height: 1px;
-    margin: 5px 9px;
-    background: var(--reader-divider);
+    margin: 6px 10px;
+    background: var(--ep-line);
   }
 
   .reader-more-state {
     color: var(--reader-accent-bright);
-    font-size: 10px;
+    font-size: 11px;
   }
 
   /* Every item in the bar is one 28px row with its glyph or text centred, so arrows, track, page count and the
@@ -1660,7 +1703,8 @@
     gap: 18px;
     width: auto;
     height: 96px;
-    padding: 0 20px 18px;
+    /* 14px, not the mockup's 18px: our rows are 28px where its track is 20px, so the track still centres 28px up */
+    padding: 0 20px 14px;
     border: 0;
     background: var(--ep-reader-bot-scrim, linear-gradient(to top, var(--ep-bg-base), transparent));
     pointer-events: auto;
@@ -1702,11 +1746,10 @@
     border-radius: var(--ep-radius-sm);
   }
 
-  .reader-chapter-link.reader-chapter-link--previous { margin-inline-start: -6px; }
+  /* -6px on both sides: the glyph meets the bar's edge and sits 12px from the track */
+  .reader-chapter-link { margin-inline: -6px; }
 
   .reader-chapter-link--next { justify-self: end; }
-
-  .reader-chapter-link.reader-chapter-link--next { margin-inline-end: -6px; }
 
   .reader-page-scrubber {
     position: relative;
@@ -1733,9 +1776,11 @@
     border-radius: var(--ep-radius-sm);
   }
 
+  /* reader.html: the scrubber's track sits over artwork, so it is a step stronger than a plain hairline track. */
   .reader-scrub-track {
     inset-inline: 0;
-    background: var(--ep-track);
+    background: var(--ep-ink-1);
+    opacity: 0.14;
   }
 
   .reader-scrub-fill {
@@ -1769,7 +1814,7 @@
 
   .reader-scrub-tip {
     position: absolute;
-    bottom: 29px;
+    bottom: 24px;
     z-index: var(--component-reader-popover-z-index);
     padding: 4px 8px;
     transform: translateX(-50%) translateY(4px);
@@ -1912,7 +1957,7 @@
 
     .reader-comments-count { translate: 0 -6px; font-size: 9px; }
 
-    .reader-scrub-tip { bottom: 27px; font-size: 11px; }
+    .reader-scrub-tip { bottom: 22px; font-size: 11px; }
 
     .reader-back-link {
       width: 30px;

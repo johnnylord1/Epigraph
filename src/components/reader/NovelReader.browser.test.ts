@@ -67,9 +67,17 @@ import NovelReader from "./NovelReader.svelte";
 import NovelDetail from "../pages/NovelDetail.svelte";
 const content = Array.from({ length: 80 }, (_, index) => `<p>Reading paragraph ${index}. A quiet afternoon in the library.</p>`).join("");
 
+// The chapter's text sits between the two chapter edges, and reading progress is measured over the text alone.
+function chapterTextRange(viewer: HTMLElement) {
+  const start = viewer.querySelector<HTMLElement>(".chapter-edge--start")?.offsetHeight ?? 0;
+  const end = viewer.querySelector<HTMLElement>(".chapter-edge--end")?.offsetHeight ?? 0;
+  return { start, length: viewer.scrollHeight - viewer.clientHeight - start - end };
+}
+
 async function scrollTo(viewer: HTMLElement, fraction: number) {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  viewer.scrollTop = (viewer.scrollHeight - viewer.clientHeight) * fraction;
+  const { start, length } = chapterTextRange(viewer);
+  viewer.scrollTop = start + length * fraction;
   await fireEvent.scroll(viewer);
 }
 
@@ -159,7 +167,8 @@ describe("novel reader progress lifecycle", () => {
     await waitFor(() => {
       const viewer = container.querySelector<HTMLElement>(".novel-viewer");
       expect(viewer?.scrollTop).toBeGreaterThan(0);
-      expect(viewer!.scrollTop / (viewer!.scrollHeight - viewer!.clientHeight)).toBeCloseTo(0.85, 2);
+      const { start, length } = chapterTextRange(viewer!);
+      expect((viewer!.scrollTop - start) / length).toBeCloseTo(0.85, 2);
     });
   });
 
@@ -370,7 +379,7 @@ describe("novel reader progress lifecycle", () => {
       expect(screen.queryByTitle("Open in a new window")).toBeNull();
       await scrollTo(viewer, 0.6);
       await fireEvent.click(screen.getByRole("button", { name: "More" }));
-      await fireEvent.click(screen.getByRole("button", { name: "Bookmark" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Bookmark chapter" }));
       await waitFor(() => expect(saveChanges).toHaveBeenCalled());
       await fireEvent.click(container.querySelector(".reader-back-link")!);
       await waitFor(() => expect(store.activeNovelReader).toBeNull());
@@ -414,7 +423,7 @@ describe("novel reader progress lifecycle", () => {
     let release!: () => void;
     disk.pending = new Promise<void>((resolve) => { release = resolve; });
     await fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const bookmark = screen.getByRole<HTMLButtonElement>("button", { name: "Bookmark" });
+    const bookmark = screen.getByRole<HTMLButtonElement>("button", { name: "Bookmark chapter" });
     expect(bookmark).not.toBeNull();
     await fireEvent.click(bookmark);
     await waitFor(() => expect(disk.writes).toBe(1));

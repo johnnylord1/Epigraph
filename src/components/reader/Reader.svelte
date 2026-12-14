@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  // The chapter opened by going back from the next one opens at its last page. The reader remounts for
+  // every chapter, so the request is kept here, outside the instance that made it.
+  let openAtEndChapterId: number | null = null;
+</script>
+
 <script lang="ts">
   import { _, translate } from "../../lib/i18n/runtime";
   import { onMount, onDestroy, untrack, tick, flushSync } from "svelte";
@@ -5,7 +11,7 @@
     X, CaretLeft, CaretRight, ArrowLeft, ArrowRight,
     Square, Rows, Download, ArrowsLeftRight,
     CircleNotch, MagnifyingGlassMinus, MagnifyingGlassPlus,
-    Bookmark, BookOpen, MonitorPlay, GlobeHemisphereWest, ArrowSquareOut,
+    Bookmark, MonitorPlay, GlobeHemisphereWest, ArrowSquareOut, CaretDown, CaretUp,
     SlidersHorizontal,
   } from "phosphor-svelte";
   import { invoke, listen, openExternal as open } from "../../lib/bridge";
@@ -16,7 +22,7 @@
   import { toSuwayomiWebViewUrl } from "../../lib/suwayomiWebView";
   import { openChapterPage } from "../../lib/reader/chapterPage";
   import { classifySourceAccessError } from "../../lib/sourceAccess";
-  import { store, closeReader, openReader, addHistory, updateSettings, checkAndMarkCompleted, setSettingsOpen, addBookmark, removeBookmark, addToast } from "../../store/state.svelte";
+  import { store, closeReader, openReader, openMangaDetail, addHistory, updateSettings, checkAndMarkCompleted, setSettingsOpen, addBookmark, removeBookmark, addToast } from "../../store/state.svelte";
   import { matchesKeybind, toggleFullscreen, DEFAULT_KEYBINDS } from "../../lib/keybinds";
   import { loadOfflineMangaChapter } from "../../lib/reader/offlineManga";
   import { isReaderControlKeyboardTarget, registerReaderCommandHandler } from "../../lib/reader/commands";
@@ -25,6 +31,7 @@
   import { getMangaProgressForScope } from "../../lib/reader/mangaProgressRuntime";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { storedChapterPage } from "../../lib/reader/storedChapterPage";
+  import { chapterHeading } from "../../lib/reader/readerLabels";
   import { setReading } from "../../lib/discord";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
   import { isDiscordPublicImageUrl } from "../../lib/discord/coverResolver";
@@ -267,11 +274,16 @@
   let activeSubPanel   = $state<"main" | "reading" | "display" | "behavior" | "downloads">("main");
   let inspectorTab = $state("reader");
   let chapterEndScreen = $state(false);
+  // Going back from a chapter's first page: the start page names the chapter before it (or says there is none).
+  let chapterStartScreen = $state(false);
+  let stripOpenAtEnd = false;
   let uiVisible        = $state(true);
   let pageReady        = $state(false);
   let pageGroups: number[][] = $state([]);
   let stripChapters: StripChapter[] = $state([]);
   let visibleChapterId: number | null = $state(null);
+  /** Long strip: the reader last moved back up the pages, so the seams read from the bottom up. */
+  let stripScrollingUp = $state(false);
   let nextN            = $state(5);
   let dlBusy           = $state(false);
   let hideTimer:       ReturnType<typeof setTimeout> | null = null;
@@ -296,6 +308,8 @@
   let scrollTrackingRafId: number | null = null;
   let preloadedChapterIds = new Set<number>();
   let autoAppendedChapterIds = new Set<number>();
+  let prependedChapterIds = new Set<number>();
+  let prepending = false;
   let loadedProgressChapterId: number | null = null;
   const seededProgressChapters = new Set<number>();
   const activeChapterId = $derived(store.activeChapter?.id ?? null);
@@ -412,15 +426,35 @@
     if (chapterId !== previousEndScreenChapterId) {
       previousEndScreenChapterId = chapterId;
       chapterEndScreen = false;
+      chapterStartScreen = false;
     }
-    if (style === "longstrip") chapterEndScreen = false;
+    if (style === "longstrip") { chapterEndScreen = false; chapterStartScreen = false; }
   });
 
   function selectComicChapter(id: string | number) {
     const chapter = store.activeChapterList.find((entry) => entry.id === Number(id));
     if (!chapter) return;
     chapterEndScreen = false;
+    chapterStartScreen = false;
     openReader(chapter, store.activeChapterList);
+  }
+
+  /** Opens the chapter before this one at its last page, as if reading on backwards. */
+  function openPreviousAtEnd() {
+    const prev = adjacent.prev;
+    chapterStartScreen = false;
+    if (!prev) return;
+    openAtEndChapterId = prev.id;
+    openReader(prev, store.activeChapterList);
+  }
+
+  function showChapterStart() {
+    // "Chapter end page" off: go straight back when there is a chapter before; the first chapter still says so.
+    if ((store.settings.readerChapterEndPage ?? true) === false && adjacent.prev) {
+      openPreviousAtEnd();
+      return;
+    }
+    chapterStartScreen = true;
   }
 
   function advancePastChapterEnd() {
@@ -435,7 +469,59 @@
 
   function showChapterEnd() {
     maybeMarkCurrentRead();
+    // "Chapter end page" off: go straight on when there is a next chapter.
+    if ((store.settings.readerChapterEndPage ?? true) === false && adjacent.next) {
+      store.pageNumber = 1;
+      openReader(adjacent.next, store.activeChapterList);
+      return;
+    }
+    autoNextLeft = AUTO_NEXT_SECONDS;
     chapterEndScreen = true;
+  }
+
+  // With Auto next chapter on, the end page counts down and opens the next chapter by itself.
+  const AUTO_NEXT_SECONDS = 5;
+  let autoNextLeft = $state(AUTO_NEXT_SECONDS);
+
+  $effect(() => {
+    if (!chapterEndScreen || !autoNext || !adjacent.next) return;
+    const timer = setInterval(() => {
+      autoNextLeft -= 1;
+      if (autoNextLeft <= 0) {
+        clearInterval(timer);
+        advancePastChapterEnd();
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+
+  /** A chapter's number for reader labels, or null when the source has none. */
+  function readerChapterNumber(id: number | undefined): number | null {
+    const number = store.activeChapterList.find((chapter) => chapter.id === id)?.chapterNumber;
+    return typeof number === "number" && Number.isFinite(number) && number >= 0 ? number : null;
+  }
+
+  const endFinishedLabel = $derived(chapterEndLabel((displayChapter ?? store.activeChapter)?.id));
+
+  function chapterEndLabel(id: number | undefined) {
+    const number = readerChapterNumber(id);
+    return number === null ? $_("reader_end_finishedUnnumbered") : $_("reader_end_finished", { number });
+  }
+
+  function chapterStartLabel(id: number | undefined) {
+    const number = readerChapterNumber(id);
+    return number === null ? $_("reader_start_ofUnnumbered") : $_("reader_start_of", { number });
+  }
+
+  /** A chapter's display name, falling back to its number. */
+  function chapterTitle(chapter: { name?: string | null; chapterNumber?: number | null }) {
+    return chapter.name || $_("detail_chapterNumber", { value: chapter.chapterNumber });
+  }
+
+  /** The chapter a transition screen leads to, numbered: "Chapter 46 · The Bell Beneath the River". */
+  function chapterHeadingOf(chapter: { name?: string | null; chapterNumber?: number | null }) {
+    return chapterHeading(chapter.name, chapter.chapterNumber, (value) => $_("detail_chapterNumber", { value }))
+      || $_("reader_chapterFallback");
   }
 
   const visibleChunkLastPage = $derived.by(() => {
@@ -476,6 +562,18 @@
           : [{ chapterId: store.activeChapter?.id ?? 0, chapterName: store.activeChapter?.name ?? "", urls: store.pageUrls }])
       : []
   );
+
+  // Long strip: the chapters just before the first chunk and just after the last one, for the seams at its two ends.
+  const stripEdges = $derived.by(() => {
+    if (style !== "longstrip" || !stripToRender.length) return { before: null, after: null };
+    const list = store.activeChapterList;
+    const firstIndex = list.findIndex((chapter) => chapter.id === stripToRender[0].chapterId);
+    const lastIndex = list.findIndex((chapter) => chapter.id === stripToRender[stripToRender.length - 1].chapterId);
+    return {
+      before: firstIndex > 0 ? list[firstIndex - 1] : null,
+      after: lastIndex >= 0 && lastIndex < list.length - 1 ? list[lastIndex + 1] : null,
+    };
+  });
 
   const currentGroup = $derived(
     style === "double" && pageGroups.length
@@ -685,6 +783,10 @@
       await progressPersister.flush(loadedProgressChapterId).catch(console.error);
     }
     loadedProgressChapterId = id;
+    // Kept until the pages arrive: a second load of the same chapter (the empty-reader retry) must still open at the end.
+    const openAtEnd = openAtEndChapterId === id;
+    if (!openAtEnd) openAtEndChapterId = null;
+    stripOpenAtEnd = false;
     readerSessionGeneration += 1;
     abortCtrl?.abort();
     const ctrl = new AbortController();
@@ -694,6 +796,8 @@
     markedRead       = new Set();
     preloadedChapterIds = new Set();
     autoAppendedChapterIds = new Set();
+    prependedChapterIds = new Set();
+    prepending       = false;
     loading          = true;
     error            = null;
     pageGroups       = [];
@@ -718,7 +822,8 @@
       typeof lastPageRead === "number" && lastPageRead > 0 ? Math.trunc(lastPageRead) + 1 : 0;
     // A finished chapter opens from the start (re-reading, or picking it again from the list), like Mihon.
     const finished  = chapterProgress?.isRead === true || savedProgress?.isRead === true;
-    const resumeTo  = Math.max(
+    // Opened by going back from the next chapter: start at its end, not at a saved page.
+    const resumeTo  = openAtEnd ? 0 : Math.max(
       bookmark?.pageNumber ?? 0,
       finished ? 0 : persistedResumePage(chapterProgress?.lastPageRead),
       finished ? 0 : persistedResumePage(savedProgress?.lastPageRead),
@@ -731,7 +836,7 @@
 
     store.pageNumber = 1;
     // Suwayomi drops a page another device restored while it does not know the chapter's page count; Core keeps it.
-    const storedPage = finished || resumeTo > 1 ? null : storedChapterPage(id);
+    const storedPage = finished || openAtEnd || resumeTo > 1 ? null : storedChapterPage(id);
     try {
       const urls = await fetchPagesWithEmptyRetry(id, ctrl.signal);
       if (ctrl.signal.aborted) return;
@@ -748,8 +853,11 @@
           applyLocalChapterProgress({ chapterId: id, lastPageRead, isRead: false });
         }
       }
+      if (openAtEnd) openAtEndChapterId = null;
+      stripOpenAtEnd = openAtEnd && style === "longstrip";
       store.pageUrls = urls;
-      if (resumeAt > 1) store.pageNumber = Math.min(resumeAt, urls.length || resumeAt);
+      if (openAtEnd && urls.length) store.pageNumber = urls.length;
+      else if (resumeAt > 1) store.pageNumber = Math.min(resumeAt, urls.length || resumeAt);
       pageReady = true;
       loading   = false;
     } catch (e: any) {
@@ -764,7 +872,9 @@
     if (style === "longstrip" && store.pageUrls.length && activeChapterId !== null) {
       const ch       = untrack(() => store.activeChapter!);
       const urls     = store.pageUrls;
-      const targetPg = untrack(() => resumePage);
+      const atEnd    = stripOpenAtEnd;
+      stripOpenAtEnd = false;
+      const targetPg = atEnd ? urls.length : untrack(() => resumePage);
       appending        = false;
       stripChapters    = [{ chapterId: ch.id, chapterName: ch.name, urls }];
       visibleChapterId = ch.id;
@@ -791,7 +901,7 @@
             containerEl.querySelectorAll<HTMLImageElement>(`img[data-chapter="${chId}"]`).forEach((img, i) => { if (i < targetPg) img.loading = "eager"; });
             const doScroll = () => {
               if (generation !== readerSessionGeneration || !target.isConnected) return;
-              target.scrollIntoView({ block: "start" });
+              target.scrollIntoView({ block: atEnd ? "end" : "start" });
               stripResumeReady = true;
             };
             if (target.complete && target.naturalHeight > 0) { doScroll(); }
@@ -801,7 +911,9 @@
           scrollToResumePage();
           return;
         }
-        containerEl.scrollTop = 0;
+        // The seam above the first page stays just out of view until the reader scrolls back into it.
+        const firstPage = containerEl.querySelector<HTMLElement>(`img[data-chapter="${ch.id}"]`);
+        containerEl.scrollTop = firstPage ? firstPage.offsetTop : 0;
       });
     }
   });
@@ -854,8 +966,8 @@
     const chId = visibleChapterId;
     if (!chId || style !== "longstrip") return;
     if (chId === store.activeChapter?.id) return;
-    // Only resume if this chapter was opened directly, not auto-appended while reading
-    const wasAppended = untrack(() => stripChapters.findIndex(c => c.chapterId === chId)) > 0;
+    // Only resume if this chapter was opened directly, not auto-appended (or put back above) while reading
+    const wasAppended = untrack(() => prependedChapterIds.has(chId) || stripChapters.findIndex(c => c.chapterId === chId) > 0);
     if (wasAppended) { untrack(() => { resumePage = 0; resumeVisible = false; }); return; }
     const bookmark = store.bookmarks.find(b => b.chapterId === chId);
     if (bookmark && bookmark.pageNumber > 1) {
@@ -899,6 +1011,38 @@
         appending = false;
       })
       .catch(() => { appending = false; });
+  }
+
+  /** Auto next chapter: scrolling back above a strip's first chapter puts the chapter before it there. */
+  function prependPreviousChapter() {
+    if (prepending || appending || !autoNext || !stripChapters.length || !containerEl) return;
+    const first = stripChapters[0];
+    // one chapter at a time: the one above loads only once the reader is in the first chapter
+    if ((visibleChapterId ?? first.chapterId) !== first.chapterId) return;
+    const list = store.activeChapterList;
+    const firstIndex = list.findIndex((chapter) => chapter.id === first.chapterId);
+    const prev = firstIndex > 0 ? list[firstIndex - 1] : null;
+    if (!prev || stripChapters.some((chunk) => chunk.chapterId === prev.id)) return;
+    const generation = readerSessionGeneration;
+    prepending = true;
+    fetchPages(prev.id)
+      .then((urls) => {
+        if (generation !== readerSessionGeneration || style !== "longstrip" || !urls.length) return;
+        if (stripChapters.some((chunk) => chunk.chapterId === prev.id) || stripChapters[0]?.chapterId !== first.chapterId) return;
+        // Keep the page in view where it is while the chapter goes in above it.
+        const scroller = containerEl;
+        const anchorEl = scroller?.querySelector<HTMLElement>(`img[data-chapter="${first.chapterId}"]`);
+        const before = anchorEl?.getBoundingClientRect().top ?? 0;
+        prependedChapterIds.add(prev.id);
+        stripChapters = [{ chapterId: prev.id, chapterName: prev.name, urls }, ...stripChapters];
+        flushSync();
+        if (scroller && anchorEl?.isConnected) scroller.scrollTop += anchorEl.getBoundingClientRect().top - before;
+        pruneStripWindow(visibleChapterId ?? first.chapterId);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (generation === readerSessionGeneration) prepending = false;
+      });
   }
 
   function preloadNextChapter() {
@@ -986,7 +1130,16 @@
     await closeReaderWebView();
     try { await flushReaderProgress(); }
     catch (saveError) { reportProgressSaveError(saveError); return; }
+    // A back-turn whose chapter never loaded must not make a later, unrelated open start at the end.
+    openAtEndChapterId = null;
     closeReader();
+  }
+
+  /** More > Title details: leave the reader for the title's page. */
+  async function openTitleDetails() {
+    const manga = store.activeManga;
+    await exitReader();
+    if (manga && !store.activeChapter) openMangaDetail(manga);
   }
 
   async function flushReaderProgress() {
@@ -1070,9 +1223,18 @@
         else break;
       }
       const box = activeImg.getBoundingClientRect();
+      const fraction = box.height > 0 ? (lineY - box.top) / box.height : 0;
+      // The way through the pages, not scrollTop: that also jumps when a chapter is put in above.
+      if (anchor?.img.isConnected) {
+        const order = activeImg.compareDocumentPosition(anchor.img);
+        const movedUp = anchor.img === activeImg ? fraction < anchor.fraction - 0.01 : !!(order & Node.DOCUMENT_POSITION_FOLLOWING);
+        const movedDown = anchor.img === activeImg ? fraction > anchor.fraction + 0.01 : !!(order & Node.DOCUMENT_POSITION_PRECEDING);
+        if (movedUp) stripScrollingUp = true;
+        else if (movedDown) stripScrollingUp = false;
+      }
       anchor = {
         img: activeImg,
-        fraction: box.height > 0 ? (lineY - box.top) / box.height : 0,
+        fraction,
         width: scrollEl.clientWidth,
         height: scrollEl.clientHeight,
       };
@@ -1094,6 +1256,9 @@
       }
       const pct = (scrollEl.scrollTop + scrollEl.clientHeight) / scrollEl.scrollHeight;
       if (pct >= 0.80) preloadNextChapter();
+      // back up to the seam above the first chapter: the chapter before it continues there
+      const firstPage = imgs[0];
+      if (autoNext && firstPage.getBoundingClientRect().top > scrollEl.getBoundingClientRect().top + 1) prependPreviousChapter();
     }
 
     function onScroll() {
@@ -1238,7 +1403,7 @@
       else showChapterEnd();
     } else {
       if (gi > 0) store.pageNumber = pageGroups[gi - 1][0];
-      else if (adjacent.prev) openReader(adjacent.prev, store.activeChapterList);
+      else showChapterStart();
     }
   }
 
@@ -1256,6 +1421,10 @@
     hasNavigated = true;
     if (chapterEndScreen) {
       advancePastChapterEnd();
+      return;
+    }
+    if (chapterStartScreen) {
+      chapterStartScreen = false;
       return;
     }
     if (style === "longstrip") {
@@ -1277,8 +1446,12 @@
       chapterEndScreen = false;
       return;
     }
+    if (chapterStartScreen) {
+      if (adjacent.prev) openPreviousAtEnd();
+      return;
+    }
     if (style === "longstrip") {
-      if (adjacent.prev) openReader(adjacent.prev, store.activeChapterList);
+      openPreviousAtEnd();
       return;
     }
     if (style === "double" && pageGroups.length) { advanceGroup(false); return; }
@@ -1286,11 +1459,13 @@
     if (store.pageNumber > 1) {
       if (style === "fade") { animateFade(() => { store.pageNumber--; }); }
       else { store.pageNumber--; }
-    } else if (adjacent.prev) { openReader(adjacent.prev, store.activeChapterList); }
+    } else showChapterStart();
   }
 
-  const goNext = $derived(rtl ? goBack    : goForward);
-  const goPrev = $derived(rtl ? goForward : goBack);
+  // The long strip runs top to bottom, so a right-to-left setting left over from paged reading does not turn it round.
+  const pagesRtl = $derived(rtl && style !== "longstrip");
+  const goNext = $derived(pagesRtl ? goBack    : goForward);
+  const goPrev = $derived(pagesRtl ? goForward : goBack);
 
   function goToPreviousChapter() {
     if (loading || !adjacent.prev) return;
@@ -1307,6 +1482,7 @@
     if (loading) return;
     hasNavigated = true;
     chapterEndScreen = false;
+    chapterStartScreen = false;
     if (style === "longstrip") {
       const chId = visibleChapterId ?? store.activeChapter?.id;
       const target = containerEl?.querySelector<HTMLImageElement>(`img[data-local-page="${page}"][data-chapter="${chId}"]`);
@@ -1426,8 +1602,9 @@
     if (e.ctrlKey && e.key === "-")                    { e.preventDefault(); adjustZoom(-ZOOM_STEP * 2); return; }
     if (e.ctrlKey && e.key === "0")                    { e.preventDefault(); resetZoom(); return; }
     if      (matchesKeybind(e, kb.exitReader))             { e.preventDefault(); exitReader(); }
-    else if (matchesKeybind(e, kb.pageRight))              { e.preventDefault(); goForward(); }
-    else if (matchesKeybind(e, kb.pageLeft))               { e.preventDefault(); goBack(); }
+    // "Turn page right/left" go the way the pages lie, like the tap zones and the bottom bar: right to left, left moves on.
+    else if (matchesKeybind(e, kb.pageRight))              { e.preventDefault(); goNext(); }
+    else if (matchesKeybind(e, kb.pageLeft))               { e.preventDefault(); goPrev(); }
     else if (matchesKeybind(e, kb.firstPage))              { e.preventDefault(); jumpToPage(1); }
     else if (matchesKeybind(e, kb.lastPage))               { e.preventDefault(); jumpToPage(style === "double" ? pageGroups.length : lastPage); }
     else if (matchesKeybind(e, kb.chapterRight)) {
@@ -1544,7 +1721,40 @@
   }
 </script>
 
+<!-- reader-end.html (strip): the seam between two chapters. Scrolling down it reads "Finished 47 ↓ Next 48";
+     scrolling back up the same seam reads from the bottom: "Start of 48 ↑ Previous 47". -->
+{#snippet stripSeam(aboveId: number, aboveName: string, belowId: number, belowName: string)}
+  {@const aboveNumber = readerChapterNumber(aboveId)}
+  {@const belowNumber = readerChapterNumber(belowId)}
+  <div class="strip-chapter-seam" class:is-up={stripScrollingUp} aria-label={stripScrollingUp ? aboveName : belowName}>
+    <div class="strip-seam-above">
+      <span class="strip-seam-n">
+        {#if stripScrollingUp}
+          {aboveNumber === null ? $_("reader_seam_previousUnnumbered") : $_("reader_seam_previous", { number: aboveNumber })}
+        {:else}
+          {aboveNumber === null ? $_("reader_seam_finishedUnnumbered") : $_("reader_seam_finished", { number: aboveNumber })}
+        {/if}
+      </span>
+      <span class="strip-seam-t">{aboveName}</span>
+    </div>
+    <span class="strip-seam-ar" aria-hidden="true">
+      {#if stripScrollingUp}<CaretUp size={11} weight="bold" />{:else}<CaretDown size={11} weight="bold" />{/if}
+    </span>
+    <div class="strip-seam-below">
+      <span class="strip-seam-n">
+        {#if stripScrollingUp}
+          {chapterStartLabel(belowId)}
+        {:else}
+          {belowNumber === null ? $_("reader_seam_nextUnnumbered") : $_("reader_seam_next", { number: belowNumber })}
+        {/if}
+      </span>
+      <span class="strip-seam-t">{belowName}</span>
+    </div>
+  </div>
+{/snippet}
+
 <ReaderHud
+  bottomBarHidden={chapterEndScreen || chapterStartScreen}
   bind:toolsOpen={toolsOpen}
   bind:inspectorTab
   inspectorTabs={[{ id: "reader", label: $_("ui_reader") }, { id: "view", label: "View" }]}
@@ -1563,7 +1773,7 @@
   sliderPct={sliderPct}
   bookmarkPct={isBookmarked && currentBookmark ? (sliderMax > 1 ? ((currentBookmark.pageNumber - 1) / (sliderMax - 1)) * 100 : 0) : null}
   isBookmarked={isBookmarked}
-  prevDisabled={loading || (chapterEndScreen ? false : style === "longstrip" ? !adjacent.prev : (store.pageNumber === 1 && !adjacent.prev))}
+  prevDisabled={loading || (chapterEndScreen ? false : chapterStartScreen || style === "longstrip" ? !adjacent.prev : !store.pageUrls.length)}
   nextDisabled={loading || (style === "longstrip" ? !adjacent.next : (!store.pageUrls.length || (chapterEndScreen && !adjacent.next)))}
   prevChapterLabel={adjacent.prev?.name}
   nextChapterLabel={adjacent.next?.name}
@@ -1572,11 +1782,12 @@
   chapterItems={chapterSheetItems}
   chapterFooterLabel={`${store.activeChapterList.filter((chapter) => chapter.isRead).length} / ${store.activeChapterList.length} ${$_("ui_chapters")}`}
   onchapterselect={selectComicChapter}
-  uiVisible={uiVisible}
-  rtl={rtl}
+  uiVisible={uiVisible || chapterEndScreen || chapterStartScreen}
+  rtl={pagesRtl}
   onMouseMove={(e) => { if (e.clientY < 60 || window.innerHeight - e.clientY < 60) showUi(); }}
   onclose={exitReader}
   ondetach={inDetachedWindow ? undefined : detachReader}
+  ondetails={inDetachedWindow ? undefined : openTitleDetails}
   onopenpage={inDetachedWindow ? undefined : openChapterPageFromMore}
   comments={commentsTarget}
   onprev={goPrev}
@@ -1631,14 +1842,10 @@
               {/each}
             </div>
           </div>
-          <div class="rp-row">
-            <span class="rp-k">Optimize contrast</span>
-            <Switch checked={Boolean(store.settings.optimizeContrast)} label={$_("ui_toggleContrastOptimization")} onchange={(v) => updateSettings({ optimizeContrast: v })} />
-          </div>
         </div>
         <p class="rp-note">Ctrl + wheel zooms · Shift + wheel dims</p>
         <button type="button" class="rp-all" onclick={() => { inspectorTab = "reader"; activeSubPanel = "behavior"; }}>
-          All reader settings ›
+          All reader settings<CaretRight size={13} />
         </button>
       </dl>
     {:else}
@@ -1646,19 +1853,19 @@
       {#if activeSubPanel === "main"}
         <div class="rp-modes" role="radiogroup" aria-label={$_("ui_style")}>
           <button type="button" class="rp-mode" class:on={style === "single"} onclick={() => updateSettings({ pageStyle: "single" })}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="6" y="3.5" width="12" height="17" rx="1.8" /></svg>
+            <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="12" y="2.5" width="14" height="23" rx="2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /><path d="M15.5 8h7M15.5 11.5h7M15.5 15h4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.55" /></svg>
             <span>{$_("ui_single")}</span>
           </button>
           <button type="button" class="rp-mode" class:on={style === "double"} onclick={() => updateSettings({ pageStyle: "double" })}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4.5" width="8" height="15" rx="1.5" /><rect x="13" y="4.5" width="8" height="15" rx="1.5" /></svg>
+            <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="4.5" y="3" width="13.5" height="22" rx="1.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /><rect x="20" y="3" width="13.5" height="22" rx="1.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /></svg>
             <span>{$_("ui_double")}</span>
           </button>
           <button type="button" class="rp-mode" class:on={style === "longstrip"} onclick={() => updateSettings({ pageStyle: "longstrip" })}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="8" rx="1.4" /><rect x="6.5" y="13.5" width="11" height="8" rx="1.4" /></svg>
+            <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="12" y="1" width="14" height="10" rx="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.3" /><rect x="12" y="13.5" width="14" height="13.5" rx="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.3" /></svg>
             <span>{$_("ui_strip")}</span>
           </button>
           <button type="button" class="rp-mode" class:on={style === "fade"} onclick={() => updateSettings({ pageStyle: "fade" })}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="4" width="10" height="16" rx="1.5" opacity="0.45" /><rect x="9" y="4" width="10" height="16" rx="1.5" /></svg>
+            <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="16.5" y="4.5" width="13.5" height="21" rx="1.8" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.2" opacity="0.45" /><rect x="8" y="2.5" width="14" height="22" rx="1.8" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.35" /></svg>
             <span>{$_("ui_fade")}</span>
           </button>
         </div>
@@ -1704,7 +1911,7 @@
         </div>
 
         <button type="button" class="rp-all" onclick={() => activeSubPanel = "behavior"}>
-          All reader settings ›
+          All reader settings<CaretRight size={13} />
         </button>
       {:else if activeSubPanel === "reading"}
         <div class="popover-tts-row" role="button" tabindex="0" onclick={() => activeSubPanel = "main"} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") activeSubPanel = "main"; }}>
@@ -1943,35 +2150,71 @@
     {/if}
 
     {#if chapterEndScreen}
-      <section class="chapter-end-screen" aria-label="Chapter complete">
-        <div class="chapter-end-content">
-          <BookOpen size={24} weight="light" aria-hidden="true" />
-          <p class="chapter-end-kicker">{$_("reader_chapterFallback")}</p>
-          <h2>Chapter complete</h2>
-          <p class="chapter-end-copy">
+      <section class="chapter-end" aria-label={endFinishedLabel}>
+        <div class="chapter-end-in">
+          <p class="chapter-end-was">{endFinishedLabel}</p>
+          <h2 class="chapter-end-t">
             {#if adjacent.next}
-              Next up: {adjacent.next.name}
+              {chapterHeadingOf(adjacent.next)}
             {:else}
-              You have reached the end of the available chapters.
+              {$_("reader_end_noNext")}
             {/if}
-          </p>
+          </h2>
           {#if adjacent.next}
-            <button class="reader-end-action" onclick={advancePastChapterEnd}>
-              <span>Next chapter</span>
-              <CaretRight size={16} weight="regular" />
+            <button class="ep-btn ep-btn--primary chapter-end-go" type="button" onclick={advancePastChapterEnd}>
+              {#if rtl}<ArrowLeft size={15} weight="bold" aria-hidden="true" />{/if}{$_("reader_end_continue")}{#if !rtl}<ArrowRight size={15} weight="bold" aria-hidden="true" />{/if}
+            </button>
+            {#if autoNext}
+              <div class="chapter-end-auto">
+                <span class="chapter-end-line"><i></i></span>
+                <span>{$_("reader_end_autoIn", { seconds: autoNextLeft })}</span>
+              </div>
+            {/if}
+          {:else}
+            <button class="ep-btn ep-btn--primary chapter-end-go" type="button" onclick={advancePastChapterEnd}>{$_("ui_back")}</button>
+          {/if}
+        </div>
+      </section>
+    {:else if chapterStartScreen}
+      {@const startLabel = chapterStartLabel(store.activeChapter?.id)}
+      <section class="chapter-end" aria-label={startLabel}>
+        <div class="chapter-end-in">
+          <p class="chapter-end-was">{startLabel}</p>
+          <h2 class="chapter-end-t">{adjacent.prev ? chapterHeadingOf(adjacent.prev) : $_("reader_start_noPrev")}</h2>
+          {#if adjacent.prev}
+            <button class="ep-btn ep-btn--primary chapter-end-go" type="button" onclick={openPreviousAtEnd}>
+              {#if !rtl}<ArrowLeft size={15} weight="bold" aria-hidden="true" />{/if}{$_("reader_start_previous")}{#if rtl}<ArrowRight size={15} weight="bold" aria-hidden="true" />{/if}
             </button>
           {:else}
-            <button class="reader-end-action" onclick={advancePastChapterEnd}>{$_("ui_back")}</button>
+            <button class="ep-btn ep-btn--primary chapter-end-go" type="button" onclick={() => { chapterStartScreen = false; }}>
+              {#if rtl}<ArrowLeft size={15} weight="bold" aria-hidden="true" />{/if}{$_("reader_end_continue")}{#if !rtl}<ArrowRight size={15} weight="bold" aria-hidden="true" />{/if}
+            </button>
           {/if}
-          <button class="reader-end-secondary" onclick={() => chapterEndScreen = false}>{$_("ui_previous")}</button>
         </div>
       </section>
     {:else if style === "longstrip"}
-      {#each stripToRender as chunk, chunkIndex}
-        {#if chunkIndex > 0}
-          <div class="strip-chapter-seam" aria-label={chunk.chapterName}>
-            <span>{chunk.chapterName}</span>
+      {@const stripReady = !loading && !!stripToRender[0]?.urls.length}
+      {#if stripReady}
+        {@const first = stripToRender[0]}
+        {#if stripEdges.before && autoNext}
+          {@render stripSeam(stripEdges.before.id, chapterTitle(stripEdges.before), first.chapterId, first.chapterName)}
+        {:else}
+          <!-- The strip's first chapter: what comes before it, or that there is nothing before. -->
+          <div class="strip-chapter-edge strip-chapter-edge--start" aria-label={chapterStartLabel(first.chapterId)}>
+            <span class="strip-seam-n">{chapterStartLabel(first.chapterId)}</span>
+            <span class="strip-seam-t">{stripEdges.before ? chapterTitle(stripEdges.before) : $_("reader_start_noPrev")}</span>
+            {#if stripEdges.before}
+              <button class="ep-btn ep-btn--ghost strip-edge-go" type="button" onclick={openPreviousAtEnd}>
+                <ArrowLeft size={14} weight="bold" aria-hidden="true" />{$_("reader_start_previous")}
+              </button>
+            {/if}
           </div>
+        {/if}
+      {/if}
+      {#each stripToRender as chunk, chunkIndex (chunk.chapterId)}
+        {#if chunkIndex > 0}
+          {@const prevChunk = stripToRender[chunkIndex - 1]}
+          {@render stripSeam(prevChunk.chapterId, prevChunk.chapterName, chunk.chapterId, chunk.chapterName)}
         {/if}
         {#each chunk.urls as url, i}
           <img
@@ -1986,6 +2229,23 @@
           />
         {/each}
       {/each}
+      {#if stripReady}
+        {@const last = stripToRender[stripToRender.length - 1]}
+        {#if stripEdges.after && autoNext}
+          {@render stripSeam(last.chapterId, last.chapterName, stripEdges.after.id, chapterTitle(stripEdges.after))}
+        {:else}
+          <!-- The strip's last chapter: the next one waits for a click, or there is none yet. -->
+          <div class="strip-chapter-edge strip-chapter-edge--end" aria-label={chapterEndLabel(last.chapterId)}>
+            <span class="strip-seam-n">{chapterEndLabel(last.chapterId)}</span>
+            <span class="strip-seam-t">{stripEdges.after ? chapterTitle(stripEdges.after) : $_("reader_end_noNext")}</span>
+            {#if stripEdges.after}
+              <button class="ep-btn ep-btn--ghost strip-edge-go" type="button" onclick={goToNextChapter}>
+                {$_("reader_end_continue")}<ArrowRight size={14} weight="bold" aria-hidden="true" />
+              </button>
+            {/if}
+          </div>
+        {/if}
+      {/if}
       <div style="height:1px;flex-shrink:0"></div>
 
     {:else if style === "fade" && pageReady}
@@ -2111,8 +2371,10 @@
 
   .double-wrap { display: flex; align-items: flex-start; justify-content: center; max-width: calc(var(--effective-width, 100%) * 2); width: 100%; }
   .page-half { flex: 1; min-width: 0; object-fit: contain; }
-  .gap-left  { margin-right: 2px; }
-  .gap-right { margin-left: 2px; }
+  /* each half hugs the spine, so a narrow page leaves its slack on the outer edge, not in the middle */
+  .gap-left  { margin-right: 1px; object-position: right center; }
+  .gap-right { margin-left: 1px; object-position: left center; }
+  .page-half:only-child { object-position: center; }
 
   .center-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 
@@ -2226,100 +2488,148 @@
     justify-content: center;
   }
 
-  .chapter-end-screen {
+  /* reader-end.html: the chapter's end page reads on its own, centred under the top bar. */
+  .chapter-end {
     display: grid;
     flex: 1;
+    align-self: stretch;
     place-items: center;
     min-height: 100%;
-    padding: var(--sp-6) var(--sp-5);
-    background: var(--component-reader-bg-layer);
-    color: var(--component-reader-fg);
+    padding: 24px;
     text-align: center;
   }
 
-  .chapter-end-content {
+  .chapter-end-in {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--sp-3);
-    width: min(100%, 26rem);
   }
 
-  .chapter-end-content :global(svg) {
-    color: var(--component-reader-core-download-title-fg);
-  }
-
-  .chapter-end-kicker {
+  .chapter-end-was {
     margin: 0;
-    color: var(--component-reader-core-download-sub-fg);
-    font-size: var(--component-reader-core-download-sub-font-size);
-    letter-spacing: var(--component-reader-core-download-sub-letter-spacing);
-    text-transform: uppercase;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ep-ink-3);
   }
 
-  .chapter-end-content h2 {
-    margin: 0;
-    font-size: clamp(1.25rem, 3vw, 1.75rem);
+  .chapter-end-t {
+    margin: 8px 0 0;
+    font-family: var(--ep-font-ui);
+    font-size: 20px;
+    line-height: 26px;
     font-weight: 500;
-    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--ep-ink-1);
   }
 
-  .chapter-end-copy {
-    margin: 0;
-    color: var(--component-reader-core-download-sub-fg);
+  .chapter-end-go {
+    margin-top: 28px;
   }
 
-  .reader-end-action {
-    display: inline-flex;
+  /* Auto next chapter: a hairline fills under the button while the next chapter counts down. */
+  .chapter-end-auto {
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: var(--component-reader-core-action-gap);
-    min-height: var(--component-reader-core-action-min-height);
-    margin-top: var(--sp-2);
-    padding: var(--component-reader-core-action-padding);
-    border: var(--component-reader-core-action-border);
-    border-radius: var(--component-reader-core-action-radius);
-    background: var(--component-reader-core-action-bg);
-    color: var(--component-reader-core-action-fg);
-    font: var(--component-reader-core-action-font-weight) var(--component-reader-core-action-font-size) var(--component-reader-core-action-font);
-    letter-spacing: var(--component-reader-core-action-letter-spacing);
-    cursor: pointer;
-    transition: var(--component-reader-core-action-transition);
+    gap: 8px;
+    width: 120px;
+    margin-top: 16px;
+    font-size: 11.5px;
+    color: var(--ep-ink-3);
+    font-variant-numeric: tabular-nums;
   }
 
-  .reader-end-action:hover {
-    border: var(--component-reader-core-action-hover-border);
-    background: var(--component-reader-core-action-hover-bg);
-    transform: var(--component-reader-core-action-hover-transform);
+  .chapter-end-line {
+    display: block;
+    width: 100%;
+    height: 2px;
+    border-radius: var(--radius-xs);
+    background: var(--ep-track);
+    overflow: hidden;
   }
 
-  .reader-end-secondary {
-    min-height: var(--component-reader-core-action-min-height);
-    padding: var(--component-reader-core-action-padding);
-    border: var(--component-reader-core-action-subtle-border);
-    border-radius: var(--component-reader-core-action-radius);
-    background: var(--component-reader-core-action-subtle-bg);
-    color: var(--component-reader-core-action-subtle-fg);
-    font: inherit;
-    cursor: pointer;
+  .chapter-end-line i {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-xs);
+    background: var(--ep-accent);
+    animation: chapter-end-count 5s linear both;
   }
 
-  .reader-end-secondary:hover {
-    border: var(--component-reader-core-action-subtle-hover-border);
-    color: var(--component-reader-core-action-subtle-hover-fg);
+  @keyframes chapter-end-count { from { width: 0; } to { width: 100%; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chapter-end-line i { animation: none; width: 60%; }
   }
 
+  /* reader-end.html (strip): the seam between two chapters is a quiet centred stack, no rule or box. */
   .strip-chapter-seam {
     align-self: stretch;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    min-height: var(--sp-8);
-    margin: var(--sp-4) var(--sp-5) var(--sp-3);
-    padding-top: var(--sp-3);
-    border-top: var(--component-reader-core-download-title-border);
-    color: var(--component-reader-core-download-sub-fg);
-    font-size: var(--component-reader-core-download-sub-font-size);
-    letter-spacing: var(--component-reader-core-download-sub-letter-spacing);
+    gap: 12px;
+    padding: 36px 0 40px;
+    text-align: center;
+    line-height: 18px;
+  }
+
+  .strip-seam-above,
+  .strip-seam-below {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .strip-seam-n {
+    font-size: 12px;
+    color: var(--ep-ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .strip-seam-t {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--ep-ink-1);
+  }
+
+  /* The chapter being left is the quieter one; the chapter ahead in the scroll direction leads. */
+  .strip-chapter-seam:not(.is-up) .strip-seam-above .strip-seam-t,
+  .strip-chapter-seam.is-up .strip-seam-below .strip-seam-t {
+    font-size: 15px;
+    line-height: 20px;
+    color: var(--ep-ink-2);
+  }
+
+  /* The strip's two ends: the same quiet stack, with a quiet button when the next step waits for a click. */
+  .strip-chapter-edge {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 40px 0 44px;
+    text-align: center;
+    line-height: 18px;
+  }
+
+  .strip-edge-go {
+    margin-top: 14px;
+  }
+
+  /* Clear of the reader bars, so the label and button stay readable and clickable while the HUD shows. */
+  .strip-chapter-edge--start { padding-top: 96px; }
+  .strip-chapter-edge--end { padding-bottom: 112px; }
+
+  .strip-seam-ar {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 20px;
+    color: var(--ep-ink-3);
   }
 
   @keyframes scaleIn { from { opacity: var(--component-reader-core-fade-hidden-opacity); transform: var(--component-reader-core-scale-in-from-transform) } to { opacity: var(--component-reader-core-fade-visible-opacity); transform: var(--component-reader-core-scale-in-to-transform) } }
@@ -2332,11 +2642,13 @@
   }
 
   /* Reader frosted sheet inline controls (3 layers separated by 22px whitespace) */
+  /* The HUD's generic `dl > div` rule (12px gap) would win on specificity, hence the !important gaps here. */
   .rp-modes {
     display: grid !important;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
-    width: 100%;
+    gap: 4px !important;
+    width: calc(100% + 12px);
+    margin: 0 -6px;
     padding: 0 !important;
     border: 0 !important;
   }
@@ -2346,9 +2658,8 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: 62px;
-    padding: 0 4px;
+    gap: 7px;
+    padding: 10px 6px 8px;
     border: 0;
     border-radius: var(--ep-radius-md);
     background: transparent;
@@ -2362,6 +2673,10 @@
 
   .rp-mode:hover {
     background: var(--ep-hover);
+    color: var(--ep-ink-1);
+  }
+
+  .rp-mode:not(.on):hover svg {
     color: var(--ep-ink-2);
   }
 
@@ -2374,18 +2689,27 @@
     color: var(--ep-accent);
   }
 
+  /* reader-options.html: a 38 x 28 picture of the page layout, faint until lit */
   .rp-mode svg {
-    width: 24px;
-    height: 24px;
+    display: block;
+    width: 38px;
+    height: 28px;
+    color: var(--ep-ink-3);
+    transition: color 140ms var(--ep-ease-out);
+  }
+
+  .rp-mode span {
+    line-height: 18px;
   }
 
   .rp-layer {
     display: flex !important;
     flex-direction: column !important;
     align-items: stretch !important;
-    gap: 4px;
+    gap: 0 !important;
     width: 100%;
-    margin-top: 22px;
+    /* 14px plus the list's 8px gap: groups sit 22px apart, as in the mockup */
+    margin-top: 14px;
     padding: 0 !important;
     border: 0 !important;
   }
@@ -2421,6 +2745,7 @@
     color: var(--ep-ink-3);
     font-family: var(--ep-font-ui);
     font-size: 12px;
+    line-height: 18px;
     font-weight: 500;
     white-space: nowrap;
     cursor: default;
@@ -2481,17 +2806,24 @@
     color: var(--ep-ink-3);
   }
 
+  .rp-layer:first-child {
+    margin-top: 0;
+  }
+
   .rp-all {
     display: inline-flex;
     align-items: center;
-    margin-top: 18px;
+    gap: 3px;
+    align-self: flex-start;
+    margin-top: 14px;
     padding: 0;
     border: 0;
     background: transparent;
     color: var(--ep-ink-3);
     font-family: var(--ep-font-ui);
     font-size: 12px;
-    font-weight: 500;
+    line-height: 18px;
+    font-weight: 400;
     cursor: default;
     transition: color 140ms var(--ep-ease-out);
   }
