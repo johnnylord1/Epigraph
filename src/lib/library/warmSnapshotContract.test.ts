@@ -16,9 +16,10 @@ describe("Library warm snapshot reconciliation", () => {
     expect(hydration).toContain("cache.clear(CACHE_KEYS.CATEGORIES)");
   });
 
-  it("uses the redesigned boxless kind switch and recents timeline without legacy genre chip pills", () => {
+  it("uses the redesigned boxless kind switch and in-wall recents without legacy genre chip pills", () => {
     expect(librarySource).toContain("LibraryKindSwitch");
-    expect(librarySource).toContain("LibraryRecentsTimeline");
+    expect(librarySource).toContain("libraryRecent");
+    expect(librarySource).not.toContain("LibraryRecentsTimeline");
     expect(librarySource).not.toContain("library-genre-chip");
     expect(librarySource).not.toContain('class="chip-divider"');
   });

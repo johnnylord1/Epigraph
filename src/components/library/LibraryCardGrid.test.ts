@@ -4,7 +4,6 @@ import type { LibraryCardVM } from "../../lib/library/contracts";
 import ContextMenu from "../shared/ContextMenu.svelte";
 import LibraryCardGrid from "./LibraryCardGrid.svelte";
 import VirtualLibraryCardGrid from "./VirtualLibraryCardGrid.svelte";
-import { groupLibraryTimeline } from "./libraryTimeline";
 import {
   DEFAULT_LIBRARY_MOTION_ENVIRONMENT,
   setLibraryMotionEnvironment,
@@ -32,29 +31,37 @@ describe("LibraryCardGrid", () => {
     }
   });
 
-  test("groups recent items into newest-first day bands for the virtual wall", () => {
-    const now = new Date(2026, 11, 6, 12).getTime();
-    const result = groupLibraryTimeline([
-      { id: "earlier", at: new Date(2026, 10, 20, 9).getTime() },
-      { id: "yesterday", at: new Date(2026, 11, 5, 20).getTime() },
-      { id: "today-late", at: new Date(2026, 11, 6, 10).getTime() },
-      { id: "today-early", at: new Date(2026, 11, 6, 8).getTime() },
-      { id: "week", at: new Date(2026, 11, 2, 8).getTime() },
-    ], now);
+  test("runs a day rail above the rows where a recent's day starts and names it at the day's first card", async () => {
+    const days = ["Today", "Today", "Today", "Yesterday", "Yesterday"];
+    const items: LibraryCardVM[] = days.map((_, index) => ({
+      id: `comic:${index}`,
+      title: `Work ${index}`,
+      subtitle: undefined,
+      coverSrc: null,
+      coverFit: "cover",
+      badges: [],
+      metaChips: [],
+      progress: null,
+      selectable: false,
+      selected: false,
+      disabled: false,
+    }));
+    const { container } = render(VirtualLibraryCardGrid, {
+      props: { items, viewMode: "grid", effectiveColumns: 2, dayLabels: days },
+    });
 
-    expect(result.items.map((item) => item.id)).toEqual([
-      "today-late",
-      "today-early",
-      "yesterday",
-      "week",
-      "earlier",
-    ]);
-    expect(result.groups).toEqual([
-      { label: "Today", startIndex: 0, endIndex: 1 },
-      { label: "Yesterday", startIndex: 2, endIndex: 2 },
-      { label: "This week", startIndex: 3, endIndex: 3 },
-      { label: "Earlier", startIndex: 4, endIndex: 4 },
-    ]);
+    expect(await screen.findByRole("button", { name: "Work 0" })).toBeTruthy();
+    const railOf = (index: number) =>
+      screen.getByRole("button", { name: `Work ${index}` }).closest(".grid-item")?.querySelector(".day-rail") ?? null;
+
+    expect(railOf(0)?.textContent).toBe("Today");
+    expect(railOf(1)?.textContent).toBe("");
+    expect(railOf(1)?.classList.contains("is-end")).toBe(true);
+    expect(railOf(2)?.classList.contains("is-end")).toBe(true);
+    expect(railOf(3)?.textContent).toBe("Yesterday");
+    // The last row starts no day, so it has no rail.
+    expect(railOf(4)).toBeNull();
+    expect(container.querySelectorAll(".day-rail b")).toHaveLength(2);
   });
 
   test("renders shared cards with stable identity and keyboard activation", async () => {

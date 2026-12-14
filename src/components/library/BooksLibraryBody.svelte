@@ -26,6 +26,7 @@
   } from "../../lib/library/domainCategories";
   import { computeLibraryLayout, measureListViewportHeight, type LibraryPreferredGridColumns, type LibraryViewMode } from "../../lib/libraryDisplay";
   import type { BooksSectionVM, LibraryCardVM } from "../../lib/library/contracts";
+  import { libraryRecentEmptyCopy, libraryTimelineDayLabels, type LibraryTimeline } from "../../lib/library/recents";
   import {
     buildNovelShelfCard,
     type NovelShelfCard,
@@ -57,6 +58,8 @@
     /** True when search, status, genre or shelf filters hide titles that exist. */
     filtersActive?: boolean;
     onClearFilters?: () => void;
+    /** An open recent: shows its books and novels in its order, with day rails and captions. */
+    timeline?: LibraryTimeline | null;
   };
 
   let {
@@ -79,6 +82,7 @@
     onOpenNovel = () => {},
     filtersActive = false,
     onClearFilters,
+    timeline = null,
   }: Props = $props();
 
   const win = getCurrentWindow();
@@ -152,7 +156,18 @@
     return hasStarted ? "In progress" : "Not started";
   }
 
-  const totalCardCount = $derived(books.length + novelEntries.length);
+  // In a recent the cards follow its order instead of books first, then novels.
+  const timelineCardIds = $derived(
+    timeline
+      ? timeline.entries.map((entry) => entry.cardId).filter((cardId) => bookByCardId.has(cardId) || novelByCardId.has(cardId))
+      : null,
+  );
+  const timelineEntryByCardId = $derived(
+    timeline ? new Map(timeline.entries.map((entry) => [entry.cardId, entry])) : null,
+  );
+  const timelineDayLabels = $derived(timeline && timelineCardIds ? libraryTimelineDayLabels(timelineCardIds, timeline) : null);
+  const timelineEmptyCopy = $derived(timeline ? libraryRecentEmptyCopy(timeline.recent, store.settings) : null);
+  const totalCardCount = $derived(timelineCardIds ? timelineCardIds.length : books.length + novelEntries.length);
   const layout = $derived(
     computeLibraryLayout({
       availableWidth: contentWidth,
@@ -232,6 +247,14 @@
   }
 
   function getRawCardAt(index: number): LibraryCardVM | null {
+    if (timelineCardIds) {
+      const cardId = timelineCardIds[index];
+      const timedBook = cardId ? bookByCardId.get(cardId) : undefined;
+      const timedNovel = cardId && !timedBook ? novelByCardId.get(cardId) : undefined;
+      const card = timedBook ? buildRawBookCard(timedBook) : timedNovel ? buildRawNovelCard(timedNovel) : null;
+      const entry = card ? timelineEntryByCardId?.get(card.id) : undefined;
+      return card && entry ? { ...card, timelineCaption: { lead: entry.lead, detail: entry.detail, note: entry.note } } : card;
+    }
     const book = books[index];
     if (book) return buildRawBookCard(book);
     const novel = novelEntries[index - books.length];
@@ -250,6 +273,7 @@
   }
 
   function getCardIdAt(index: number): string {
+    if (timelineCardIds) return timelineCardIds[index] ?? String(index);
     const book = books[index];
     if (book) return createBookLibraryCardId(book.id);
     const novel = novelEntries[index - books.length];
@@ -1038,7 +1062,18 @@
 {/if}
 
 <div class="content" class:library-scroll-active={isScrolling} bind:this={contentEl} onscroll={handleContentScroll}>
-  {#if totalCardCount === 0 && filtersActive && onClearFilters}
+  {#if totalCardCount === 0 && timelineEmptyCopy}
+    <div class="center books-empty" data-library-empty="recent">
+      <NocturneState
+        layout="open"
+        tone="info"
+        icon="books"
+        eyebrow=""
+        title={timelineEmptyCopy.title}
+        body={timelineEmptyCopy.body}
+      />
+    </div>
+  {:else if totalCardCount === 0 && filtersActive && onClearFilters}
     <div class="center books-empty" data-library-empty="filtered">
       <NocturneState
         layout="open"
@@ -1088,6 +1123,7 @@
       virtualizeAfter={lazyVirtualizeAfter}
       {active}
       panelMotionEnabled={!isScrolling}
+      dayLabels={timelineDayLabels}
     />
   {/if}
 

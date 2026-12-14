@@ -4,6 +4,7 @@ import RecentActivity from "./RecentActivity.svelte";
 import ActivityPopover from "./ActivityPopover.svelte";
 import Sidebar from "./Sidebar.svelte";
 import { store } from "../../store/state.svelte";
+import { closeLibraryRecent, libraryRecent } from "../../lib/library/openRecent.svelte";
 import type { BookEntry, BookProgress } from "../../lib/books/types";
 
 function makeBook(overrides: Partial<BookEntry> = {}): BookEntry {
@@ -292,6 +293,7 @@ describe("Sidebar library navigation", () => {
     store.categories = original.categories;
     store.libraryUpdateNotifications = original.libraryUpdateNotifications;
     store.settings.libraryTabSort = original.libraryTabSort;
+    closeLibraryRecent();
   });
 
   it("shows and selects the number of unread update notifications on Updates", async () => {
@@ -308,7 +310,36 @@ describe("Sidebar library navigation", () => {
     expect(updates.classList.contains("is-active")).toBe(false);
     await fireEvent.click(updates);
     expect(updates.classList.contains("is-active")).toBe(true);
-    expect(store.settings.libraryTabSort?.library?.mode).toBe("latestFetched");
+    expect(libraryRecent.id).toBe("updates");
+    expect(store.navPage).toBe("library");
+    expect(store.libraryFilter).toBe("library");
+
+    await fireEvent.click(updates);
+    expect(libraryRecent.id).toBeNull();
+    expect(updates.classList.contains("is-active")).toBe(false);
+  });
+
+  it("counts works with new chapters once however many checks found them", () => {
+    const profileId = store.runtimeResolvedLocalProfileId;
+    store.libraryUpdateNotifications = [
+      { id: "comic-update-1", kind: "comics", mangaId: 7, profileId },
+      { id: "comic-update-2", kind: "comics", mangaId: 7, profileId },
+      { id: "comic-update-3", kind: "comics", mangaId: 8, profileId },
+    ] as any;
+
+    render(Sidebar);
+
+    expect(screen.getByRole("button", { name: "Updates 2" })).toBeTruthy();
+  });
+
+  it("closes the open recent when a shelf is picked", async () => {
+    render(Sidebar);
+
+    await fireEvent.click(screen.getByRole("button", { name: "History" }));
+    expect(libraryRecent.id).toBe("history");
+    await fireEvent.click(screen.getByRole("button", { name: "Reading" }));
+    expect(libraryRecent.id).toBeNull();
+    expect(store.libraryFilter).toBe("11");
   });
 
   it("activates the selected shelf and updates the library filter", async () => {

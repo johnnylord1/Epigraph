@@ -6,7 +6,6 @@ import LibraryToolbar from "./LibraryToolbar.svelte";
 import LibraryDisplayPopover from "./LibraryDisplayPopover.svelte";
 import LibraryKindSwitch from "./LibraryKindSwitch.svelte";
 import LibraryFeaturedHero from "./LibraryFeaturedHero.svelte";
-import LibraryRecentsTimeline from "./LibraryRecentsTimeline.svelte";
 import LibraryEmptyState from "./LibraryEmptyState.svelte";
 import LibraryConfirmRemovalModal from "./LibraryConfirmRemovalModal.svelte";
 
@@ -312,35 +311,5 @@ describe("LibraryToolbar", () => {
     });
     expect(screen.getByRole("button", { name: "Filter" }).getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector(".filter-dot")).toBeTruthy();
-  });
-
-  test("groups recent works by day and opens the selected work", async () => {
-    const onOpenToday = vi.fn();
-    const onOpenYesterday = vi.fn();
-    const now = new Date(2026, 11, 6, 12).getTime();
-    render(LibraryRecentsTimeline, {
-      props: {
-        now,
-        items: [
-          { id: "yesterday", at: new Date(2026, 11, 5, 10).getTime(), title: "The Amber Archive", detail: "Chapter 18", coverSrc: null, onOpen: onOpenYesterday },
-          { id: "today", at: new Date(2026, 11, 6, 9).getTime(), title: "A Quiet Orbit", detail: "Chapter 4", coverSrc: null, onOpen: onOpenToday },
-        ],
-      },
-    });
-
-    expect(screen.getByRole("group", { name: "Today" })).toBeTruthy();
-    expect(screen.getByRole("group", { name: "Yesterday" })).toBeTruthy();
-    const works = screen.getAllByRole("button").map((button) => button.textContent);
-    expect(works[0]).toContain("A Quiet Orbit");
-    expect(works[1]).toContain("The Amber Archive");
-
-    await fireEvent.click(screen.getByRole("button", { name: /A Quiet Orbit/ }));
-    expect(onOpenToday).toHaveBeenCalledTimes(1);
-    expect(onOpenYesterday).not.toHaveBeenCalled();
-  });
-
-  test("renders no recent-reading region for an empty history", () => {
-    const { container } = render(LibraryRecentsTimeline, { props: { items: [] } });
-    expect(container.querySelector("section")).toBeNull();
   });
 });

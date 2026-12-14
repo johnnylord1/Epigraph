@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flushSync } from "svelte";
   import {
+    ArrowClockwise,
     Books,
     ClockCounterClockwise,
     Compass,
@@ -12,11 +13,17 @@
     MagnifyingGlass,
     Plus,
     PuzzlePiece,
-    Sparkle,
     WarningCircle,
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
+  import {
+    closeLibraryRecent,
+    libraryRecent,
+    openLibraryRecent,
+    toggleLibraryRecent,
+  } from "../../lib/library/openRecent.svelte";
+  import type { LibraryRecentId } from "../../lib/library/recents";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
   import { presentBook } from "../../lib/books/presentation";
@@ -32,7 +39,6 @@
     setNavPage,
     setSearchTabHint,
     setSettingsOpen,
-    updateSettings,
   } from "../../store/state.svelte";
   import type { NavPage } from "../../store/state.svelte";
   import Cover from "../ui/Cover.svelte";
@@ -89,11 +95,16 @@
     (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
   const libraryUpdateIssueCount = $derived(libraryUpdateIssues.length);
+  // Works with new chapters, not notices: two checks that found chapters for one work count it once.
   const libraryUnreadUpdateCount = $derived(
-    (store.libraryUpdateNotifications ?? []).filter((entry) =>
-      store.matchesRuntimeProfile(entry) &&
-      (store.librarySection === "books" ? entry.kind === "novels" : entry.kind !== "novels"),
-    ).length,
+    new Set(
+      (store.libraryUpdateNotifications ?? [])
+        .filter((entry) =>
+          store.matchesRuntimeProfile(entry) &&
+          (store.librarySection === "books" ? entry.kind === "novels" : entry.kind !== "novels"),
+        )
+        .map((entry) => (entry.kind === "novels" ? `novel:${entry.novelId ?? entry.id}` : `comic:${entry.mangaId ?? entry.id}`)),
+    ).size,
   );
 
   const categories = $derived(
@@ -203,21 +214,17 @@
   }
 
   function openShelf(categoryId: number) {
+    closeLibraryRecent();
     const idStr = String(categoryId);
     setLibraryFilter(store.libraryFilter === idStr ? "library" : idStr);
     if (store.navPage !== "library") setNavPage("library");
   }
 
-  function openLibrarySorted(mode: "latestFetched" | "recentlyRead") {
-    const current = store.settings.libraryTabSort?.library?.mode;
-    const nextMode = store.libraryFilter === "library" && current === mode ? "alphabetical" : mode;
-    updateSettings({
-      libraryTabSort: {
-        ...store.settings.libraryTabSort,
-        library: { mode: nextMode, dir: nextMode === "alphabetical" ? "asc" : "desc" },
-      },
-    });
-    setLibraryFilter("library");
+  // A recent filters the library wall in place; clicking the open one again shows the whole library.
+  function showRecent(id: LibraryRecentId, toggle = true) {
+    if (toggle && store.navPage === "library") toggleLibraryRecent(id);
+    else openLibraryRecent(id);
+    if (libraryRecent.id && store.libraryFilter !== "library") setLibraryFilter("library");
     if (store.navPage !== "library") setNavPage("library");
   }
 
@@ -330,7 +337,7 @@
     {#if shownNav === "library"}
       <div class="ep-side__sec ep-side__sec--head">
         <span>{$_("shell_recents")}</span>
-        <button type="button" class="ep-side__sec-btn" title="New recent" aria-label="New recent" onclick={() => openLibrarySorted("latestFetched")}>
+        <button type="button" class="ep-side__sec-btn" title="New recent" aria-label="New recent" onclick={() => showRecent("updates", false)}>
           <Plus size={13} weight="bold" aria-hidden="true" />
         </button>
         <button type="button" class="ep-side__sec-btn" title="Lock order" aria-label="Lock recents order" onclick={() => {}}>
@@ -341,11 +348,12 @@
         <button
           type="button"
           class="ep-side__item ep-side__item--sm"
-          class:is-active={store.libraryFilter === "library" && store.settings.libraryTabSort?.library?.mode === "latestFetched"}
-          onclick={() => openLibrarySorted("latestFetched")}
+          class:is-active={libraryRecent.id === "updates"}
+          aria-pressed={libraryRecent.id === "updates"}
+          onclick={() => showRecent("updates")}
         >
           <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
-            <Sparkle size={16} weight="regular" />
+            <ArrowClockwise size={16} weight="regular" />
           </span>
           <span class="ep-side__label ep-trunc">{$_("activity.tabs.updates")}</span>
           {#if libraryUnreadUpdateCount > 0}
@@ -355,8 +363,9 @@
         <button
           type="button"
           class="ep-side__item ep-side__item--sm"
-          class:is-active={store.libraryFilter === "library" && store.settings.libraryTabSort?.library?.mode === "recentlyRead"}
-          onclick={() => openLibrarySorted("recentlyRead")}
+          class:is-active={libraryRecent.id === "history"}
+          aria-pressed={libraryRecent.id === "history"}
+          onclick={() => showRecent("history")}
         >
           <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
             <ClockCounterClockwise size={16} weight="regular" />

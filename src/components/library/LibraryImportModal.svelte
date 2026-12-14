@@ -854,6 +854,7 @@
 
   .import-folder-options {
     width: 160px;
+    min-width: 0; /* the trigger's width, not the 232px of the migration menus */
     max-height: min(184px, 40vh);
     overflow-y: auto;
   }

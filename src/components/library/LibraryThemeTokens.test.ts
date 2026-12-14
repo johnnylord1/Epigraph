@@ -15,7 +15,6 @@ const ACTIVE_LIBRARY_FILES = [
   "src/components/library/LibraryEmptyState.svelte",
   "src/components/library/LibraryFeaturedHero.svelte",
   "src/components/library/LibraryKindSwitch.svelte",
-  "src/components/library/LibraryRecentsTimeline.svelte",
   "src/components/library/LibraryRefreshModal.svelte",
   "src/components/library/LibraryHeader.svelte",
   "src/components/library/LibraryShell.svelte",

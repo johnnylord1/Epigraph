@@ -87,9 +87,13 @@
   });
 
   const showOverlayBadges = $derived(viewMode !== "list");
-  const gridSubtitle = $derived(vm.subtitle?.trim() ?? "");
-  const gridSourceName = $derived(vm.sourceMetricBanner?.sourceName?.trim() ?? "");
-  const gridUnreadCount = $derived(Math.max(0, Number(vm.sourceMetricBanner?.newCount ?? 0) || 0));
+  // In a recent the second caption line says what the recent is about: "3 new · 2h ago" in Updates,
+  // "Chapter 89 · Yesterday" in History. Updates' lead already counts the new chapters.
+  const timelineCaption = $derived(vm.timelineCaption ?? null);
+  const gridLead = $derived(timelineCaption?.lead.trim() ?? "");
+  const gridSubtitle = $derived((timelineCaption ? timelineCaption.detail : vm.subtitle)?.trim() ?? "");
+  const gridSourceName = $derived((timelineCaption ? timelineCaption.note : vm.sourceMetricBanner?.sourceName)?.trim() ?? "");
+  const gridUnreadCount = $derived(gridLead ? 0 : Math.max(0, Number(vm.sourceMetricBanner?.newCount ?? 0) || 0));
   const gridDownloadedCount = $derived(Math.max(0, Number(vm.sourceMetricBanner?.downloadedCount ?? 0) || 0));
   const gridCountsTooltip = $derived(`${gridUnreadCount} unread · ${gridDownloadedCount} downloaded`);
   const primaryGridBadge = $derived(
@@ -410,23 +414,29 @@
       <p class="title">{vm.title}</p>
     {/if}
     {#if viewMode === "grid"}
-      <div class="n-library-card__meta" aria-hidden={!gridSubtitle && !gridSourceName}>
-        {#if gridSubtitle}<span class="n-library-card__author">{gridSubtitle}</span>{/if}
+      <div class="n-library-card__meta" aria-hidden={!gridLead && !gridSubtitle && !gridSourceName}>
+        {#if gridLead}<span class="n-library-card__lead">{gridLead}</span>{/if}
+        {#if gridSubtitle}
+          {#if gridLead}<span class="n-library-card__meta-separator" aria-hidden="true">·</span>{/if}
+          <span class="n-library-card__author">{gridSubtitle}</span>
+        {/if}
         {#if gridSourceName && gridSourceName !== gridSubtitle}
-          {#if gridSubtitle}<span class="n-library-card__meta-separator" aria-hidden="true">·</span>{/if}
+          {#if gridSubtitle || gridLead}<span class="n-library-card__meta-separator" aria-hidden="true">·</span>{/if}
           <span class="n-library-card__source">{gridSourceName}</span>
         {/if}
       </div>
     {:else if viewMode === "list"}
       <!-- One quiet line of plain text, as in the first-run rows: source or author, status, then
            unread/local marks in the accent color instead of chips. -->
-      {@const listMeta = [vm.subtitle, ...vm.metaChips.map(localizeCardLabel)].filter(Boolean)}
+      {@const listMeta = timelineCaption
+        ? [gridLead, gridSubtitle, gridSourceName].filter(Boolean)
+        : [vm.subtitle, ...vm.metaChips.map(localizeCardLabel)].filter(Boolean)}
       {#if listMeta.length || vm.badges.length}
-        <p class="list-meta">
+        <p class="list-meta" class:list-meta--lead={Boolean(gridLead)}>
           {#each listMeta as text, index (index)}
             <span>{text}</span>
           {/each}
-          {#each vm.badges as badge, index (badge.kind + badge.label + index)}
+          {#each gridLead ? vm.badges.filter((badge) => badge.kind !== "unread") : vm.badges as badge, index (badge.kind + badge.label + index)}
             <span class={`list-mark list-mark-${badge.kind}`}>{localizeCardLabel(badge.label)}</span>
           {/each}
         </p>
@@ -1096,6 +1106,15 @@
     color: var(--ep-ink-3);
   }
 
+  .n-library-card__lead {
+    flex: 0 0 auto;
+    color: var(--ep-accent);
+    font-family: var(--ep-font-ui);
+    font-size: var(--library-card-meta-font-size, 9px);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+
   .n-library-card__source {
     flex: 0 1 auto;
     min-width: 0;
@@ -1138,6 +1157,12 @@
     content: "·";
     margin: 0 var(--sp-2);
     color: var(--text-faint);
+  }
+
+  .list-meta--lead > span:first-child {
+    flex-shrink: 0;
+    color: var(--ep-accent);
+    font-weight: var(--weight-medium);
   }
 
   .list-mark-unread,

@@ -29,7 +29,13 @@
     markLibraryCoverFailed,
   } from "../../lib/library/coverFailure";
   import { computeLibraryLayout, measureListViewportHeight, type LibraryPreferredGridColumns, type LibraryViewMode } from "../../lib/libraryDisplay";
-  import type { ComicsSectionVM } from "../../lib/library/contracts";
+  import type { ComicsSectionVM, LibraryCardVM } from "../../lib/library/contracts";
+  import {
+    libraryRecentEmptyCopy,
+    libraryTimelineDayLabels,
+    type LibraryTimeline,
+    type LibraryTimelineEntry,
+  } from "../../lib/library/recents";
   import { getCategoryDisplayName } from "../../lib/library/categories";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import type { Category, Manga, Source } from "../../lib/types";
@@ -78,6 +84,8 @@
     /** True when search, status or genre filters hide titles that exist. */
     filtersActive?: boolean;
     onClearFilters?: () => void;
+    /** An open recent: `mangas` already holds its works in its order; this adds day rails and captions. */
+    timeline?: LibraryTimeline | null;
   };
 
   let {
@@ -109,6 +117,7 @@
     coverCacheGeneration = 0,
     filtersActive = false,
     onClearFilters,
+    timeline = null,
   }: Props = $props();
 
   let contentEl: HTMLDivElement | null = $state(null);
@@ -203,7 +212,27 @@
 
   function getComicsCardAt(index: number) {
     const manga = mangas[index];
-    return manga ? getComicsCardVm(manga) : null;
+    return manga ? withTimelineCaption(getComicsCardVm(manga)) : null;
+  }
+
+  const timelineEntryByCardId = $derived(
+    timeline ? new Map(timeline.entries.map((entry) => [entry.cardId, entry])) : null,
+  );
+  const timelineDayLabels = $derived(
+    timeline ? libraryTimelineDayLabels(mangas.map((manga) => createComicLibraryCardId(manga.id)), timeline) : null,
+  );
+  const timelineEmptyCopy = $derived(timeline ? libraryRecentEmptyCopy(timeline.recent, store.settings) : null);
+  // The cached card stays the same object while its caption does, so visible cards don't rerender on scroll.
+  const timelineCards = new Map<string, { base: LibraryCardVM; entry: LibraryTimelineEntry; card: LibraryCardVM }>();
+
+  function withTimelineCaption(card: LibraryCardVM): LibraryCardVM {
+    const entry = timelineEntryByCardId?.get(card.id);
+    if (!entry) return card;
+    const cached = timelineCards.get(card.id);
+    if (cached && cached.base === card && cached.entry === entry) return cached.card;
+    const next = { ...card, timelineCaption: { lead: entry.lead, detail: entry.detail, note: entry.note } };
+    timelineCards.set(card.id, { base: card, entry, card: next });
+    return next;
   }
 
   function getComicsCardIdAt(index: number) {
@@ -1122,6 +1151,17 @@
         </div>
       {/each}
     </div>
+  {:else if mangas.length === 0 && timelineEmptyCopy}
+    <div class="center comics-empty" data-library-empty="recent">
+      <NocturneState
+        layout="open"
+        tone="info"
+        icon="books"
+        eyebrow=""
+        title={timelineEmptyCopy.title}
+        body={timelineEmptyCopy.body}
+      />
+    </div>
   {:else if mangas.length === 0 && filtersActive && onClearFilters}
     <div class="center comics-empty" data-library-empty="filtered">
       <NocturneState
@@ -1171,6 +1211,7 @@
       virtualizeAfter={lazyVirtualizeAfter}
       {active}
       panelMotionEnabled={!isScrolling}
+      dayLabels={timelineDayLabels}
     />
   {/if}
 </div>
