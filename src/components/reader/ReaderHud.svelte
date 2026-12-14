@@ -45,8 +45,6 @@
     sliderPct?: number;
     bookmarkPct?: number | null;
     isBookmarked?: boolean;
-    prevDisabled?: boolean;
-    nextDisabled?: boolean;
     uiVisible?: boolean;
     rtl?: boolean;
     /** Selects which reader's brightness this HUD reads and writes. */
@@ -66,8 +64,6 @@
     onHudMouseEnter?: () => void;
     onHudMouseLeave?: () => void;
     onclose?: () => void;
-    onprev?: () => void;
-    onnext?: () => void;
     onprevchapter?: () => void;
     onnextchapter?: () => void;
     prevChapterLabel?: string;
@@ -114,8 +110,6 @@
     sliderPct = 0,
     bookmarkPct = null,
     isBookmarked = false,
-    prevDisabled = false,
-    nextDisabled = false,
     uiVisible = true,
     rtl = false,
     readerKind = "manga",
@@ -131,8 +125,6 @@
     onHudMouseEnter = () => {},
     onHudMouseLeave = () => {},
     onclose = () => {},
-    onprev = () => {},
-    onnext = () => {},
     onprevchapter,
     onnextchapter,
     prevChapterLabel,
@@ -655,17 +647,10 @@
 
     {#if !bottomBarHidden}
     <footer class="reader-capsule-bar reader-bottom-bar" onmouseenter={onHudMouseEnter} onmouseleave={onHudMouseLeave}>
-      {#if readerKind !== "book"}
-        <button class="reader-chapter-link reader-chapter-link--previous" onclick={() => onprevchapter?.()} disabled={prevChapterDisabled || !onprevchapter}
-          title={chapterHint($_("settings_keybind_chapterLeft"), prevChapterLabel)} aria-label={$_("settings_keybind_chapterLeft")}>
-          <CaretLeft size={16} weight="regular" />
-        </button>
-      {:else}
-        <button class="reader-page-link reader-chapter-link--previous" onclick={onprev} disabled={prevDisabled} title={$_("ui_previous")} aria-label={$_("ui_previous")}>
-          <CaretLeft size={15} weight="regular" />
-          <span>{$_("ui_previous")}</span>
-        </button>
-      {/if}
+      <button class="reader-chapter-link reader-chapter-link--previous" onclick={() => onprevchapter?.()} disabled={prevChapterDisabled || !onprevchapter}
+        title={chapterHint($_("settings_keybind_chapterLeft"), prevChapterLabel)} aria-label={$_("settings_keybind_chapterLeft")}>
+        <CaretLeft size={16} weight="regular" />
+      </button>
 
       {#if chrome.progress !== "off"}
       {#if chrome.progress === "side"}
@@ -729,17 +714,10 @@
         </button>
       {/if}
 
-      {#if readerKind !== "book"}
-        <button class="reader-chapter-link reader-chapter-link--next" onclick={() => onnextchapter?.()} disabled={nextChapterDisabled || !onnextchapter}
-          title={chapterHint($_("settings_keybind_chapterRight"), nextChapterLabel)} aria-label={$_("settings_keybind_chapterRight")}>
-          <CaretRight size={16} weight="regular" />
-        </button>
-      {:else}
-        <button class="reader-page-link reader-chapter-link--next" onclick={onnext} disabled={nextDisabled} title={$_("library_pagination_next")} aria-label={$_("library_pagination_next")}>
-          <span>{$_("library_pagination_next")}</span>
-          <CaretRight size={15} weight="regular" />
-        </button>
-      {/if}
+      <button class="reader-chapter-link reader-chapter-link--next" onclick={() => onnextchapter?.()} disabled={nextChapterDisabled || !onnextchapter}
+        title={chapterHint($_("settings_keybind_chapterRight"), nextChapterLabel)} aria-label={$_("settings_keybind_chapterRight")}>
+        <CaretRight size={16} weight="regular" />
+      </button>
     </footer>
     {/if}
   </div>
@@ -1721,8 +1699,7 @@
     pointer-events: auto;
   }
 
-  .reader-chapter-link,
-  .reader-page-link {
+  .reader-chapter-link {
     display: inline-flex;
     min-width: 0;
     align-items: center;
@@ -1738,13 +1715,11 @@
     transition: color var(--component-reader-transition-fast);
   }
 
-  .reader-chapter-link:hover:not(:disabled),
-  .reader-page-link:hover:not(:disabled) {
+  .reader-chapter-link:hover:not(:disabled) {
     color: var(--ep-ink-1);
   }
 
-  .reader-chapter-link:disabled,
-  .reader-page-link:disabled {
+  .reader-chapter-link:disabled {
     color: var(--ep-ink-3);
     cursor: default;
   }
@@ -1962,8 +1937,7 @@
       padding: 20px 12px 16px;
     }
 
-    .reader-chapter-link,
-    .reader-page-link {
+    .reader-chapter-link {
       gap: 3px;
       font-size: 10px;
     }

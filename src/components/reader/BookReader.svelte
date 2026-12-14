@@ -1,7 +1,7 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { PDF_FIT_LABEL_KEYS, PROSE_THEME_LABEL_KEYS, readerValueLabel } from "../../lib/reader/readerLabels";
+  import { PDF_FIT_LABEL_KEYS, PROSE_THEME_LABEL_KEYS, chapterMinutesLeft, readerValueLabel } from "../../lib/reader/readerLabels";
   import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import {
@@ -35,6 +35,7 @@
     type BookRuntimeStage,
   } from "../../lib/books/runtime";
   import {
+    findBookSectionIndex,
     getBookSectionsSummary,
     resolveBookSectionHrefFromProgress,
     resolveBookSectionLabel,
@@ -350,8 +351,10 @@
   let currentLocation: string | null = $state(null);
   let currentHref: string | null = $state(null);
   let currentSectionLabel: string | null = $state(null);
-  let canPrev = $state(false);
-  let canNext = $state(false);
+  // The spine documents either side of the one on screen: the bar's arrows step a whole chapter, like the other readers.
+  let epubPrevHref: string | null = $state(null);
+  let epubNextHref: string | null = $state(null);
+  let epubMinutesLeft: number | null = $state(null);
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let pointerInsideHud = false;
   let loadToken = 0;
@@ -515,6 +518,50 @@
     if (match) jumpToSliderValue(Number(match[1]));
   }
 
+  type BookChapterStep = { label?: string; go: () => void };
+
+  // The bar's arrows step a chapter as in the other readers: the next spine document of an EPUB, the next outline entry of a PDF.
+  const adjacentBookChapters = $derived.by<{ prev: BookChapterStep | null; next: BookChapterStep | null }>(() => {
+    if (activeBook?.subtype === "epub") {
+      const step = (href: string | null): BookChapterStep | null => {
+        if (!href) return null;
+        const index = findBookSectionIndex(epubSections, href);
+        return { label: index >= 0 ? epubSections[index].label : undefined, go: () => void currentRendition?.display?.(href) };
+      };
+      return { prev: step(epubPrevHref), next: step(epubNextHref) };
+    }
+    if (activeBook?.subtype !== "pdf") return { prev: null, next: null };
+    const starts = new Map<number, string>();
+    for (const section of pdfSections) {
+      const page = Number(/^page:(\d+)$/i.exec(section.href)?.[1]);
+      if (Number.isFinite(page) && !starts.has(page)) starts.set(page, section.label);
+    }
+    const pages = [...starts.keys()].sort((a, b) => a - b);
+    const current = pages.filter((page) => page <= pageNumber).at(-1);
+    const prevPage = current === undefined ? undefined : pages.filter((page) => page < current).at(-1);
+    const nextPage = pages.find((page) => page > pageNumber);
+    const step = (page: number | undefined): BookChapterStep | null =>
+      page === undefined ? null : { label: starts.get(page), go: () => jumpToSliderValue(page) };
+    return { prev: step(prevPage), next: step(nextPage) };
+  });
+
+  // A nested contents entry names the part it sits in: "Part Two · The Long Night".
+  const bookChapterTitle = $derived.by(() => {
+    if (!currentSectionLabel) return activeBook?.subtype.toUpperCase() ?? $_("ui_book").toLocaleUpperCase();
+    const sections = activeBook?.subtype === "pdf" ? pdfSections : epubSections;
+    const index = activeBook?.subtype === "pdf"
+      ? sections.findIndex((section) => section.label === currentSectionLabel)
+      : findBookSectionIndex(sections, currentHref);
+    const section = sections[index];
+    if (!section || section.depth <= 0) return currentSectionLabel;
+    const parent = sections.slice(0, index).findLast((entry) => entry.depth < section.depth);
+    return parent ? `${parent.label} · ${currentSectionLabel}` : currentSectionLabel;
+  });
+
+  const progressNote = $derived(activeBook?.subtype === "epub" && epubMinutesLeft !== null
+    ? $_("reader_minLeftInChapter", { count: epubMinutesLeft })
+    : "");
+
   function discordPrivacySignature() {
     const settings = store.settings;
     return JSON.stringify({
@@ -603,6 +650,10 @@
     }
   }
 
+  // Pages leave the margins to epub.js's column gap; a scrolled book has no columns, so each chapter carries them.
+  const EPUB_PAGE_GAP = 140;
+  const epubBodyPadding = $derived(store.settings.bookReaderFlow === "scrolled" ? "92px 70px 96px" : "0");
+
   function applyEpubTheme() {
     const rendition = currentRendition;
     if (!rendition || activeBook?.subtype !== "epub") return;
@@ -621,7 +672,16 @@
       }
 
       body {
-        padding: 0 1.6rem !important;
+        padding: ${epubBodyPadding} !important;
+      }
+
+      h1,
+      h2,
+      h3,
+      h4,
+      h5,
+      h6 {
+        line-height: 1.25;
       }
 
       body,
@@ -664,7 +724,7 @@
         "text-align": proseTextAlign,
         "color": prosePalette.text,
         "background": prosePalette.surface,
-        "padding": "0 1.6rem",
+        "padding": epubBodyPadding,
       },
       p: {
         "color": prosePalette.text,
@@ -973,8 +1033,6 @@
     currentLocation = pdfReflowMode ? getReflowElementKey(pageNumber, elementIndex) : null;
     currentHref = null;
     currentSectionLabel = resolvePdfSectionLabel(pdfSections, pageNumber);
-    canPrev = pageNumber > 1;
-    canNext = pageNumber < totalPages;
     if (!loading) {
       persistProgress({
         location: currentLocation,
@@ -1088,11 +1146,21 @@
     progressPercent = Math.max(0, Math.min(1, percentage || 0));
     pageNumber = Math.max(1, Math.min(100, Math.round(progressPercent * 100)));
     totalPages = 100;
-    // epub.js knows where the book really starts and ends; the percentage can reach 100% a page early before a short last section.
-    const located = location?.start?.displayed != null;
-    canPrev = located ? !location.atStart : progressPercent > 0.001;
-    canNext = located ? !location.atEnd : progressPercent < 0.999;
+    const spineItem = typeof start.index === "number" ? currentBookRef?.spine?.get?.(start.index) : null;
+    epubPrevHref = spineItem?.prev?.()?.href ?? null;
+    epubNextHref = spineItem?.next?.()?.href ?? null;
+    epubMinutesLeft = epubChapterMinutesLeft(start);
     if (persist) persistEpubProgress();
+  }
+
+  // What is left of the spine document on screen, from the page shown to its end.
+  function epubChapterMinutesLeft(start: any): number | null {
+    const displayed = start?.displayed;
+    if (!displayed?.total) return null;
+    const contents = (currentRendition?.getContents?.() ?? []) as any[];
+    const section = contents.find((entry) => entry?.sectionIndex === start.index) ?? contents[0];
+    const text = section?.document?.body?.textContent ?? "";
+    return chapterMinutesLeft(text, (Math.max(1, displayed.page) - 1) / displayed.total);
   }
 
   function persistEpubProgress() {
@@ -1198,6 +1266,8 @@
       flow: store.settings.bookReaderFlow === "scrolled" ? "scrolled" : "paginated",
       manager: store.settings.bookReaderFlow === "scrolled" ? "continuous" : "default",
       spread: "none",
+      // epub.js pads each page by half the column gap: 70px a side keeps the text in the 620px column the novel reader uses.
+      gap: EPUB_PAGE_GAP,
     });
 
     rendition.hooks.content.register((contents: any) => {
@@ -1471,8 +1541,9 @@
     currentLocation = null;
     currentHref = null;
     currentSectionLabel = null;
-    canPrev = false;
-    canNext = false;
+    epubPrevHref = null;
+    epubNextHref = null;
+    epubMinutesLeft = null;
     disposeReader();
     await tick();
 
@@ -2193,19 +2264,24 @@
   bind:inspectorTab
   inspectorTabs={bookInspectorTabs}
   readerKind="book"
+  scrollable={store.settings.bookReaderFlow === "scrolled"}
   speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
   speechActive={ttsStateVersion >= 0 && (tts.state.isPlaying || tts.state.isPaused)}
   zoom={{ value: zoom, min: ZOOM_MIN, max: ZOOM_MAX, step: ZOOM_STEP, label: `${zoomPct}%`, set: setZoom }}
   title={activeBook?.title ?? $_("ui_book")}
-  chapterTitle={currentSectionLabel ?? activeBook?.subtype.toUpperCase() ?? $_("ui_book").toLocaleUpperCase()}
+  chapterTitle={bookChapterTitle}
   progressLabel={progressLabel}
+  {progressNote}
+  scrubTip={activeBook?.subtype === "epub" ? (value) => `${value}%` : undefined}
   sliderValue={sliderValue}
   sliderMax={sliderMax}
   sliderPct={sliderPct}
   bookmarkPct={currentBookmark ? bookmarkPct : null}
   isBookmarked={isBookmarked}
-  prevDisabled={loading || !canPrev}
-  nextDisabled={loading || !canNext}
+  prevChapterLabel={adjacentBookChapters.prev?.label}
+  nextChapterLabel={adjacentBookChapters.next?.label}
+  prevChapterDisabled={loading || !adjacentBookChapters.prev}
+  nextChapterDisabled={loading || !adjacentBookChapters.next}
   uiVisible={uiVisible}
   chapterActionLabel={$_("bookDetail.contents")}
   chapterCountLabel={`${bookSectionItems.length} sections`}
@@ -2219,8 +2295,8 @@
   onHudMouseLeave={releaseHudVisibility}
   onclose={() => requestClose("toolbar")}
   ondetach={inDetachedWindow ? undefined : detachReader}
-  onprev={goPrev}
-  onnext={goNext}
+  onprevchapter={() => adjacentBookChapters.prev?.go()}
+  onnextchapter={() => adjacentBookChapters.next?.go()}
   onjump={jumpToSliderValue}
   onbookmark={toggleBookmark}
 >
@@ -2796,6 +2872,7 @@
     class:pdf={activeBook?.subtype === "pdf"}
     class:pdf-dark={pdfDarkMode}
     class:pdf-reflow={pdfReflowMode}
+    class:epub-scrolled={store.settings.bookReaderFlow === "scrolled"}
     class:full-width-panel={store.settings.bookProseReaderFullWidth}
     style={`--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-text-align:${proseTextAlign};--pdf-reflow-image-scale:${pdfReflowIllustrationScale};`}
     onclick={handleViewerClick}
@@ -2896,7 +2973,7 @@
     align-items: stretch;
     justify-content: center;
     position: relative;
-    background: var(--component-reader-core-prose-viewer-bg);
+    background: var(--component-reader-core-prose-panel-bg);
     color: var(--component-reader-core-book-viewer-fg);
   }
 
@@ -2905,16 +2982,19 @@
     padding: var(--sp-5) 0;
   }
 
+  /* the page itself, as in the novel reader: no card, the text set 92px down in the 760px column */
   .epub-host {
-    width: min(var(--prose-content-width, 920px), 100%);
+    box-sizing: border-box;
+    width: min(var(--prose-content-width, 760px), 100%);
     height: 100%;
-    margin: var(--sp-3) 0;
-    border: var(--component-reader-core-prose-panel-border);
-    border-radius: var(--component-reader-core-prose-panel-radius);
-    background: var(--component-reader-core-epub-bg);
+    margin: 0;
+    padding: 92px 0 96px;
     color: var(--component-reader-core-epub-fg);
-    box-shadow: var(--component-reader-core-prose-panel-shadow);
     overflow: hidden;
+  }
+
+  .book-viewer.epub-scrolled .epub-host {
+    padding: 0;
   }
 
   .pdf-stage {
@@ -2954,11 +3034,6 @@
   .book-viewer.full-width-panel .epub-host {
     width: 100%;
     max-width: 100%;
-    height: 100%;
-    margin: 0;
-    border: none;
-    border-radius: var(--component-reader-core-prose-panel-full-radius);
-    box-shadow: var(--component-reader-core-prose-panel-full-shadow);
   }
 
   .book-viewer.full-width-panel .pdf-scroll-stage,

@@ -1773,8 +1773,6 @@
   sliderPct={sliderPct}
   bookmarkPct={isBookmarked && currentBookmark ? (sliderMax > 1 ? ((currentBookmark.pageNumber - 1) / (sliderMax - 1)) * 100 : 0) : null}
   isBookmarked={isBookmarked}
-  prevDisabled={loading || (chapterEndScreen ? false : chapterStartScreen || style === "longstrip" ? !adjacent.prev : !store.pageUrls.length)}
-  nextDisabled={loading || (style === "longstrip" ? !adjacent.next : (!store.pageUrls.length || (chapterEndScreen && !adjacent.next)))}
   prevChapterLabel={adjacent.prev?.name}
   nextChapterLabel={adjacent.next?.name}
   prevChapterDisabled={loading || !adjacent.prev}
@@ -1790,8 +1788,6 @@
   ondetails={inDetachedWindow ? undefined : openTitleDetails}
   onopenpage={inDetachedWindow ? undefined : openChapterPageFromMore}
   comments={commentsTarget}
-  onprev={goPrev}
-  onnext={goNext}
   onprevchapter={goToPreviousChapter}
   onnextchapter={goToNextChapter}
   onjump={jumpToPage}

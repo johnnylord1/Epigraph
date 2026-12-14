@@ -53,7 +53,7 @@ describe("Reader core theme tokens", () => {
     const defaultDefined = uniqueMatches(defaultTokens, TOKEN_DEFINITION_PATTERN);
     const nocturneDefined = uniqueMatches(nocturneTokens, TOKEN_DEFINITION_PATTERN);
 
-    expect(consumed).toHaveLength(119 - UNUSED_LEGACY_READER_TOKENS.length);
+    expect(consumed).toHaveLength(112 - UNUSED_LEGACY_READER_TOKENS.length);
     expect(consumed.filter((token) => !defaultDefined.includes(token))).toEqual([]);
     expect(consumed.filter((token) => !nocturneDefined.includes(token))).toEqual([]);
     expect(defaultDefined.filter((token) => !consumed.includes(token))).toEqual(UNUSED_LEGACY_READER_TOKENS);
@@ -112,10 +112,8 @@ describe("Reader core theme tokens", () => {
 
   it("resolves prose palette dependent tokens in the viewer context", () => {
     const dynamicTokens = [
-      "--component-reader-core-prose-viewer-bg",
       "--component-reader-core-prose-viewer-fg",
       "--component-reader-core-prose-panel-bg",
-      "--component-reader-core-epub-bg",
       "--component-reader-core-epub-fg",
       "--component-reader-core-pdf-reflow-fg",
       "--component-reader-core-pdf-placeholder-fg",

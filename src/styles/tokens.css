@@ -307,11 +307,9 @@
   --color-reader-accent-strong-source: var(--accent-fg);
   --color-reader-focus-source: var(--accent-fg);
   --color-reader-paper-source: var(--text-primary);
-  --color-reader-prose-page-source: var(--text-primary);
   --color-reader-prose-ink-source: var(--text-inverse);
   --color-reader-prose-surface-mix-source: var(--text-secondary);
   --color-reader-resume-source: var(--color-popover);
-  --color-reader-prose-void-source: var(--color-background-void);
   --color-migration-line-source: var(--border-strong);
   --color-migration-panel-source: var(--color-modal);
   --color-migration-bright-source: var(--text-primary);
@@ -2587,11 +2585,6 @@
   --component-reader-core-chapter-edge-action-opacity: 0.78;
   --component-reader-core-chapter-edge-action-hover-bg: color-mix(in srgb, var(--component-reader-core-prose-viewer-fg) 8%, transparent);
   --component-reader-core-book-viewer-fg: var(--text-secondary);
-  --component-reader-core-prose-panel-border: transparent;
-  --component-reader-core-prose-panel-radius: 14px;
-  --component-reader-core-prose-panel-shadow: 0 44px 110px color-mix(in srgb, var(--color-background-void) 58%, transparent);
-  --component-reader-core-prose-panel-full-radius: 0;
-  --component-reader-core-prose-panel-full-shadow: none;
   --component-reader-core-prose-tts-radius: var(--radius-sm);
   --component-reader-core-prose-tts-bg: color-mix(in srgb, var(--color-accent) 20%, transparent);
   --component-reader-core-prose-tts-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
@@ -3235,14 +3228,8 @@
 
 /* Reader prose roles shared by every builtin theme. */
 :where(.book-viewer, .novel-viewer) {
-  --component-reader-core-prose-viewer-bg:
-    radial-gradient(circle at 45% 18%, color-mix(in srgb, var(--text-primary) 2%, transparent), transparent 30%),
-    linear-gradient(180deg, var(--prose-page-bg, var(--color-background-void)), var(--color-background-void) 62%, var(--prose-page-bg, var(--color-background-void)));
   --component-reader-core-prose-viewer-fg: var(--prose-text, var(--text-primary));
   --component-reader-core-prose-panel-bg: var(--prose-bg, color-mix(in srgb, var(--color-surface) 88%, var(--text-primary) 12%));
-  --component-reader-core-epub-bg:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--text-primary) 10%, transparent), transparent 34%),
-    var(--prose-bg, var(--color-reader-prose-page-source));
   --component-reader-core-epub-fg: var(--prose-text, var(--color-reader-prose-ink-source));
   --component-reader-core-pdf-reflow-fg: var(--prose-text, var(--color-reader-prose-ink-source));
   --component-reader-core-pdf-placeholder-fg: color-mix(in srgb, var(--prose-text, var(--color-reader-prose-ink-source)) 44%, transparent);

@@ -1886,11 +1886,6 @@
   --component-reader-core-chapter-edge-action-opacity: 0.78;
   --component-reader-core-chapter-edge-action-hover-bg: color-mix(in srgb, var(--component-reader-core-prose-viewer-fg) 8%, transparent);
   --component-reader-core-book-viewer-fg: var(--text-muted);
-  --component-reader-core-prose-panel-border: transparent;
-  --component-reader-core-prose-panel-radius: 14px;
-  --component-reader-core-prose-panel-shadow: 0 44px 110px color-mix(in srgb, var(--color-shadow-source) 50%, transparent);
-  --component-reader-core-prose-panel-full-radius: 0;
-  --component-reader-core-prose-panel-full-shadow: none;
   --component-reader-core-prose-tts-radius: 8px;
   --component-reader-core-prose-tts-bg: color-mix(in srgb, var(--reader-accent, var(--color-reader-accent-source)) 20%, transparent);
   --component-reader-core-prose-tts-shadow: 0 0 0 3px color-mix(in srgb, var(--reader-accent, var(--color-reader-accent-source)) 22%, transparent);
@@ -2163,11 +2158,9 @@
   --color-reader-accent-strong-source: #ab9fff;
   --color-reader-focus-source: #b8a7ea;
   --color-reader-paper-source: #f2eee6;
-  --color-reader-prose-page-source: #f5f1ea;
   --color-reader-prose-ink-source: #19151d;
   --color-reader-prose-surface-mix-source: #d7d0c2;
   --color-reader-resume-source: #141326;
-  --color-reader-prose-void-source: #050505;
   --color-migration-line-source: #5c5867;
   --color-migration-panel-source: #151419;
   --color-migration-bright-source: #f4f1f3;
@@ -2226,14 +2219,8 @@
 }
 
 [data-theme="nocturne"] :where(.book-viewer, .novel-viewer) {
-  --component-reader-core-prose-viewer-bg:
-    radial-gradient(circle at 45% 18%, color-mix(in srgb, var(--color-highlight-source) 1.5%, transparent), transparent 30%),
-    linear-gradient(180deg, var(--prose-page-bg, var(--bg-void)), var(--color-reader-prose-void-source) 62%, var(--prose-page-bg, var(--bg-void)));
   --component-reader-core-prose-viewer-fg: var(--prose-text, var(--text-primary));
   --component-reader-core-prose-panel-bg: var(--prose-bg, color-mix(in srgb, var(--bg-base) 88%, var(--color-reader-prose-surface-mix-source) 12%));
-  --component-reader-core-epub-bg:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--color-highlight-source) 10%, transparent), transparent 34%),
-    var(--prose-bg, var(--color-reader-prose-page-source));
   --component-reader-core-epub-fg: var(--prose-text, var(--color-reader-prose-ink-source));
   --component-reader-core-pdf-reflow-fg: var(--prose-text, var(--color-reader-prose-ink-source));
   --component-reader-core-pdf-placeholder-fg: color-mix(in srgb, var(--prose-text, var(--color-reader-prose-ink-source)) 44%, transparent);
