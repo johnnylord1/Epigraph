@@ -1,4 +1,4 @@
-import { MOCK_CATEGORIES, MOCK_DOWNLOAD_QUEUE, MOCK_MANGAS, MOCK_SOURCES } from "./fixtures";
+import { mockChapter, MOCK_PAGE_COUNT, MOCK_CATEGORIES, MOCK_DOWNLOAD_QUEUE, MOCK_MANGAS, MOCK_SOURCES } from "./fixtures";
 
 const warnedOps = new Set<string>();
 
@@ -190,49 +190,12 @@ export async function mockGraphql<T>(
   }
 
   if (query.includes("fetchChapterPages")) {
-    const pages = Array.from({ length: 12 }, (_, idx) => {
-      const pageNum = idx + 1;
-      const alt = idx % 3;
-      const panelArt = alt === 0
-        ? `
-          <rect x="38" y="38" width="824" height="510" fill="#18181b" stroke="#09090b" stroke-width="5"/>
-          <path d="M38 390 Q240 270 480 350 T862 300 L862 548 L38 548 Z" fill="#0d0d10"/>
-          <circle cx="670" cy="186" r="74" fill="#e5e5e7" opacity="0.92"/>
-          <path d="M120 548 L215 260 L265 548 Z" fill="#27272a"/>
-          <path d="M290 548 L410 190 L495 548 Z" fill="#1f1f23"/>
-          <rect x="38" y="574" width="398" height="738" fill="#e4e4e7" stroke="#09090b" stroke-width="5"/>
-          <path d="M38 1060 Q200 940 436 1040 L436 1312 L38 1312 Z" fill="#18181b"/>
-          <circle cx="240" cy="830" r="96" fill="#27272a"/>
-          <ellipse cx="148" cy="684" rx="76" ry="52" fill="#fafafa" stroke="#09090b" stroke-width="3.5"/>
-          <rect x="464" y="574" width="398" height="356" fill="#d4d4d8" stroke="#09090b" stroke-width="5"/>
-          <line x1="464" y1="574" x2="862" y2="930" stroke="#09090b" stroke-width="2" opacity="0.22"/>
-          <line x1="862" y1="574" x2="464" y2="930" stroke="#09090b" stroke-width="2" opacity="0.22"/>
-          <rect x="464" y="956" width="398" height="356" fill="#18181b" stroke="#09090b" stroke-width="5"/>
-          <path d="M464 1140 L862 1060 L862 1312 L464 1312 Z" fill="#fafafa" opacity="0.1"/>
-        `
-        : alt === 1
-          ? `
-            <rect x="38" y="38" width="490" height="610" fill="#d4d4d8" stroke="#09090b" stroke-width="5"/>
-            <path d="M38 460 Q280 340 528 480 L528 648 L38 648 Z" fill="#18181b"/>
-            <rect x="554" y="38" width="308" height="610" fill="#18181b" stroke="#09090b" stroke-width="5"/>
-            <circle cx="708" cy="240" r="64" fill="#f4f4f5"/>
-            <rect x="38" y="674" width="824" height="638" fill="#e4e4e7" stroke="#09090b" stroke-width="5"/>
-            <path d="M38 1030 L320 820 L580 990 L862 790 L862 1312 L38 1312 Z" fill="#27272a"/>
-            <path d="M38 1150 Q420 1010 862 1170 L862 1312 L38 1312 Z" fill="#09090b"/>
-            <ellipse cx="690" cy="805" rx="92" ry="56" fill="#fafafa" stroke="#09090b" stroke-width="3.5"/>
-          `
-          : `
-            <rect x="38" y="38" width="824" height="380" fill="#e4e4e7" stroke="#09090b" stroke-width="5"/>
-            <path d="M38 260 Q450 140 862 290 L862 418 L38 418 Z" fill="#18181b"/>
-            <rect x="38" y="444" width="824" height="440" fill="#111114" stroke="#09090b" stroke-width="5"/>
-            <circle cx="450" cy="664" r="142" fill="#f4f4f5" opacity="0.9"/>
-            <circle cx="478" cy="648" r="122" fill="#111114"/>
-            <rect x="38" y="910" width="400" height="402" fill="#d4d4d8" stroke="#09090b" stroke-width="5"/>
-            <rect x="462" y="910" width="400" height="402" fill="#27272a" stroke="#09090b" stroke-width="5"/>
-          `;
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1350" viewBox="0 0 900 1350"><defs><pattern id="tone" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#09090b" opacity="0.14"/></pattern></defs><rect width="900" height="1350" fill="#f4f4f5"/><rect width="900" height="1350" fill="url(#tone)"/>${panelArt}<text x="862" y="1338" text-anchor="end" fill="#52525b" font-family="Inter, system-ui, sans-serif" font-size="18" font-weight="600">${pageNum}</text></svg>`;
-      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    });
+    // The browser reader is a sample gallery, starting with the selected work.
+    const mangaId = Math.floor(Number(variables?.chapterId) / 1000);
+    const start = Math.max(0, MOCK_MANGAS.findIndex((work) => work.id === mangaId));
+    const pages = Array.from({ length: MOCK_PAGE_COUNT }, (_, index) =>
+      MOCK_MANGAS[(start + index) % MOCK_MANGAS.length].thumbnailUrl
+    );
     return { fetchChapterPages: { pages } } as unknown as T;
   }
 
@@ -273,7 +236,9 @@ export async function mockGraphql<T>(
         ...category,
         mangas: {
           nodes: MOCK_MANGAS
-            .filter((manga) => manga.categories?.nodes.some((entry) => entry.id === category.id))
+            // The fixtures carry each work's categories, which the Manga type leaves out.
+            .filter((manga) => (manga as { categories?: { nodes: Array<{ id: number }> } }).categories?.nodes
+              .some((entry) => entry.id === category.id))
             .map((manga) => ({ id: manga.id, inLibrary: manga.inLibrary })),
         },
       })),
@@ -327,59 +292,29 @@ export async function mockGraphql<T>(
     const mangaId = typeof variables?.mangaId === "number" ? variables.mangaId : Number(variables?.mangaId ?? 101) || 101;
     const manga = MOCK_MANGAS.find((m) => m.id === mangaId);
     const totalCount = Math.max(12, manga?.chapters?.totalCount ?? 24);
-    const unreadCount = Math.min(totalCount, Math.max(2, manga?.unreadCount ?? 6));
+    const unreadCount = Math.min(totalCount, Math.max(0, manga?.unreadCount ?? 6));
     const readThrough = Math.max(0, totalCount - unreadCount);
-    const count = Math.min(totalCount, 24);
-    const startNumber = totalCount - count + 1;
-    const chapterTitles = [
-      "First Light",
-      "Quiet Canals",
-      "Glass and Ember",
-      "The Lamplighter's Oath",
-      "Tidewater",
-      "A Ledger of Flames",
-      "The Drowned Square",
-      "Lamp Oil",
-      "Small Mercies",
-      "Fog Over Tsukiji",
-      "The Keeper's Debt",
-      "Embers, Counted",
-      "Salt on the Threshold",
-      "The Long Corridor",
-      "Paper Boats",
-      "Night Ledger",
-      "The Moth Choir",
-      "Second Wick",
-      "Where the Ferryman Waits",
-      "A Map of Unlit Streets",
-      "Ash in the Lantern Glass",
-      "The Bell Beneath the River",
-      "Winter Harbour",
-      "Lanterns at Dawn",
-    ];
+    const lastDownload = Math.max(readThrough, manga?.downloadCount ?? 0);
     const now = Date.now();
-    const nodes = Array.from({ length: count }, (_, idx) => {
-      const chNum = startNumber + idx;
-      const isRead = chNum < readThrough;
-      const isCurrent = chNum === readThrough;
+    const nodes = Array.from({ length: totalCount }, (_, idx) => {
+      const chNum = idx + 1;
+      const isRead = chNum <= readThrough;
+      const isCurrent = chNum === readThrough + 1;
       const daysAgo = totalCount - chNum === 0 ? 0 : totalCount - chNum === 1 ? 1 : (totalCount - chNum) * 2;
       return {
-        id: mangaId * 1000 + chNum,
-        mangaId,
-        name: chapterTitles[(chNum - 1) % chapterTitles.length],
-        chapterNumber: chNum,
+        ...mockChapter(mangaId, chNum),
         sourceOrder: chNum,
         isRead,
-        isDownloaded: chNum <= readThrough + 2 && chNum >= Math.max(1, readThrough - 5),
+        isDownloaded: chNum <= lastDownload && chNum > lastDownload - (manga?.downloadCount ?? 0),
         isBookmarked: chNum === readThrough + 1 || chNum === readThrough - 1,
-        lastPageRead: isCurrent ? 11 : 0,
-        pageCount: 22 + ((chNum * 5) % 14),
+        lastPageRead: isCurrent ? 3 : 0,
         scanlator: chNum > totalCount - 4 ? "Lumen Scans" : "Moonrise Team",
         realUrl: `https://lamplight.example/series/${mangaId}/chapter-${chNum}`,
         uploadDate: String(now - daysAgo * 86400000),
       };
     });
-    result.chapters = { nodes };
+    if (query.includes("fetchChapters")) result.fetchChapters = { chapters: nodes };
+    else result.chapters = { nodes };
   }
 
   if (Object.keys(result).length > 0) {

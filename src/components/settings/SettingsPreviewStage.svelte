@@ -14,21 +14,24 @@
   import { applyPrivacyFilter } from "../../lib/discord/privacyFilter";
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
   import { builtinThemeLabel } from "../../lib/theme/themeLabels";
-  import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { _ } from "../../lib/i18n/runtime";
   import { store } from "../../store/state.svelte";
   import Cover from "../ui/Cover.svelte";
-  import EpigraphMark from "../ui/EpigraphMark.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
+  import EpigraphMark from "../ui/EpigraphMark.svelte";
 
   let {
     tab,
+    boundKeys = [],
+    previewKeys = [],
     selectedThemeId = store.settings.theme,
     readerSubtab = "comics",
     trackerPreviewRows = [],
     refreshSummary,
   }: {
     tab: string;
+    boundKeys?: readonly string[];
+    previewKeys?: readonly string[];
     selectedThemeId?: string;
     trackerPreviewRows?: { id: number; name: string; icon: string; linked: boolean; chapter?: number; status?: string; score?: string }[];
     refreshSummary?: { comicCount: number; bookCount: number | null; skipped: string[] };
@@ -46,31 +49,17 @@
       : customTheme?.name ?? (selectedThemeId === "system" ? "System" : "Nocturne"),
   );
 
-  const librarySamples = $derived(
-    store.libraryMangaSnapshot.slice(0, 8).map((m) => ({
-      id: m.id,
-      title: m.title,
-      cover: resolveMangaCoverUrl(m.thumbnailUrl, {
-        context: "library",
-        persistence: "persistent",
-        cacheGeneration: store.libraryCoverCacheGeneration,
-      }),
-      chapterCount: m.chapterCount ?? m.chapters?.totalCount ?? 12,
-    })),
-  );
-  // An empty library still previews real works: the covers First Run bundles.
-  const BUNDLED_SAMPLES = Object.entries(setupCovers).slice(0, 8).map(([id, c], i) => ({ id, title: c.title, cover: c.src, chapterCount: 88 + i * 7 }));
-  const sampleWorks = $derived(librarySamples.length ? librarySamples : BUNDLED_SAMPLES);
-
-  const featuredSample = $derived(sampleWorks[0] ?? null);
-  const notifSample = $derived(sampleWorks[1] ?? sampleWorks[0] ?? null);
+  const sampleWorks = [
+    setupCovers.chainsaw, setupCovers.sololeveling, setupCovers.hunterxhunter, setupCovers.jujutsu,
+    setupCovers.omniscient, setupCovers.naruto, setupCovers.frieren, setupCovers.towerofgod,
+  ] as const;
+  const [featured, notification] = sampleWorks;
   const launchIntoLibrary = $derived(Boolean(store.settings.launchIntoLibrary));
-  const notifEnabled = $derived(store.settings.notifyLibraryUpdates);
   const discordPreview = $derived(applyPrivacyFilter({
     kind: "reader",
-    details: featuredSample?.title ?? setupCovers.frieren.title,
+    details: featured.title,
     state: "Chapter 12",
-    largeImage: featuredSample?.cover,
+    largeImage: featured.src,
   }, store.settings));
   const showNsfw = $derived(Boolean(store.settings.showNsfw));
   const blockTagsEnabled = $derived(Boolean(store.settings.filterBlockedTags ?? true));
@@ -125,6 +114,10 @@
       }
 
       if (!stage.getClientRects().length) return;
+      // Like the mockups' alignStage(): a group moves down only while the groups sit in one column;
+      // side by side, only the previews move, so a group never opens a gap beside its neighbour.
+      const visibleGroups = groups.filter((node) => node.getClientRects().length);
+      const oneColumn = visibleGroups.every((node) => node.offsetLeft === visibleGroups[0]?.offsetLeft);
       for (const preview of previews) {
         const group = groups.find((node) => node.dataset.previewAnchor === preview.dataset.previewFor && node.getClientRects().length);
         const title = group?.querySelector<HTMLElement>(".settings-card__title");
@@ -132,6 +125,7 @@
         if (!group || !title || !label) continue;
         const delta = labelCenter(title) - labelCenter(label);
         if (delta === 0) continue;
+        if (delta < 0 && (!oneColumn || group === visibleGroups[0])) continue;
         // Preserve the gap when the previous preview is taller than its group.
         const element = delta > 0 ? preview : group;
         element.style.marginBlockStart = `${Math.abs(delta)}px`;
@@ -150,50 +144,22 @@
     };
   }
 
-  const KEYBOARD_ROWS: readonly (readonly { label: string; bound?: boolean }[])[] = [
-    [
-      { label: "Esc", bound: true }, { label: "1", bound: true }, { label: "2", bound: true },
-      { label: "3", bound: true }, { label: "4", bound: true }, { label: "5", bound: true },
-      { label: "6" }, { label: "7" }, { label: "8" }, { label: "9" }, { label: "0" }, { label: "-" }, { label: "=" },
-    ],
-    [
-      { label: "Tab" }, { label: "Q", bound: true }, { label: "W" }, { label: "E" }, { label: "R", bound: true },
-      { label: "T" }, { label: "Y" }, { label: "U" }, { label: "I" }, { label: "O" }, { label: "P" },
-      { label: "[", bound: true }, { label: "]", bound: true }, { label: "\\" },
-    ],
-    [
-      { label: "Caps" }, { label: "A" }, { label: "S" }, { label: "D", bound: true }, { label: "F", bound: true },
-      { label: "G" }, { label: "H" }, { label: "J" }, { label: "K", bound: true }, { label: "L" },
-      { label: ";" }, { label: "'" }, { label: "Enter" },
-    ],
-    [
-      { label: "Shift" }, { label: "Z" }, { label: "X" }, { label: "C" }, { label: "V" },
-      { label: "B", bound: true }, { label: "N" }, { label: "M" }, { label: ",", bound: true },
-      { label: "." }, { label: "/" }, { label: "Shift" },
-    ],
-    [
-      { label: "Ctrl", bound: true }, { label: "Alt" }, { label: "Alt" }, { label: "Ctrl", bound: true },
-      { label: "←", bound: true }, { label: "↑" }, { label: "→", bound: true },
-    ],
+  const KEYBOARD_ROWS = [
+    ["Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Backspace"],
+    ["Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\"],
+    ["Caps", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "Enter"],
+    ["Shift", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Shift"],
+    ["Ctrl", "Alt", "Space", "Alt", "Ctrl", "←", "↑", "→"],
   ];
+  const KEY_WIDTHS: Record<string, number> = {
+    Tab: 1.5, "\\": 1.5, Caps: 1.8, Enter: 2.2, Shift: 2.5, Ctrl: 1.5, Alt: 1.5, Space: 6,
+  };
 
-  const SHELF_DOT_TONES = ["accent", "ok", "warn", "accent", "danger"] as const;
-  const sidebarShelves = $derived.by(() => {
-    const named = store.categories.filter((c) => c.id !== 0);
-    if (named.length > 0) {
-      return named.slice(0, 6).map((c, idx) => ({
-        id: String(c.id),
-        name: c.name,
-        count: c.mangas?.totalCount || c.mangas?.nodes?.length || 0,
-        tone: SHELF_DOT_TONES[idx % SHELF_DOT_TONES.length],
-      }));
-    }
-    return [
-      { id: "1", name: "Reading", count: 11, tone: "accent" },
-      { id: "2", name: "Completed", count: 6, tone: "ok" },
-      { id: "3", name: "Plan to Read", count: 7, tone: "warn" },
-    ];
-  });
+  const sidebarShelves = [
+    { id: "1", name: "Reading", count: 11, tone: "accent" },
+    { id: "2", name: "Completed", count: 6, tone: "ok" },
+    { id: "3", name: "Plan to Read", count: 7, tone: "warn" },
+  ];
 
   const updateHours = $derived(Math.max(1, Number(store.settings.libraryUpdateIntervalHours ?? 12)));
   let updateClock = $state(Date.now());
@@ -214,36 +180,34 @@
       <div class="ep-spv__eyebrow">When Epigraph opens</div>
       <div class="ep-spv__subhead">{launchIntoLibrary ? "Library" : "Home"}</div>
       <div class="ep-spv__wall" aria-hidden="true">
-        {#each sampleWorks as item (item.id)}
-          <Cover src={item.cover} alt="" size="sm" className="ep-spv__tile" />
+        {#each sampleWorks as work (work.src)}
+          <Cover src={work.src} size="sm" className="ep-spv__tile" />
         {/each}
       </div>
     </section>
 
-    <section class="ep-spv__block" class:is-dim={!notifEnabled} data-preview-for="notifications">
+    <section class="ep-spv__block" data-preview-for="notifications">
       <div class="ep-spv__eyebrow">Notifications</div>
       <div class="ep-spv__ntf">
         <span class="ep-spv__ntf-ic"><EpigraphMark size={16} /></span>
         <div class="ep-spv__ntf-copy">
           <div class="ep-spv__ntf-app">Epigraph <span>now</span></div>
-          <div class="ep-spv__ntf-t ep-trunc">{notifSample?.title ?? setupCovers.frieren.title}</div>
-          <div class="ep-spv__ntf-m">Chapter {notifSample?.chapterCount ?? 88} is out</div>
+          <div class="ep-spv__ntf-t ep-trunc">{notification.title}</div>
+          <div class="ep-spv__ntf-m">Chapter 95 is out</div>
         </div>
-        {#if notifSample?.cover}
-          <Cover src={notifSample.cover} alt="" size="sm" className="ep-spv__ntf-cov" />
-        {/if}
+        <Cover src={notification.src} size="sm" className="ep-spv__ntf-cov" />
       </div>
     </section>
 
     <section class="ep-spv__block" data-preview-for="discord">
       <div class="ep-spv__eyebrow">On Discord</div>
       <div class="ep-spv__dc">
-        {#if discordPreview.largeImage && discordPreview.largeImage === featuredSample?.cover}
-          <Cover src={discordPreview.largeImage} alt="" size="sm" className="ep-spv__dc-cov" />
+        {#if discordPreview.largeImage === featured.src}
+          <Cover src={featured.src} size="sm" className="ep-spv__dc-cov" />
         {/if}
         <div class="ep-spv__dc-copy">
           <div class="ep-spv__dc-app">Epigraph</div>
-          <div class="ep-spv__dc-t ep-trunc" class:is-work={discordPreview.details === (featuredSample?.title ?? setupCovers.frieren.title)}>
+          <div class="ep-spv__dc-t ep-trunc" class:is-work={discordPreview.details === featured.title}>
             {discordPreview.details}
           </div>
           {#if discordPreview.state}<div class="ep-spv__dc-m">{discordPreview.state}</div>{/if}
@@ -265,7 +229,10 @@
         {#each KEYBOARD_ROWS as row, rowIdx (rowIdx)}
           <div class="ep-spv__kbd-row">
             {#each row as key, keyIdx (`${rowIdx}-${keyIdx}`)}
-              <span class="ep-spv__kbd-key" class:is-bound={key.bound}>{key.label}</span>
+              <span class="ep-spv__kbd-key" style:flex={KEY_WIDTHS[key] ?? 1}
+                class:is-bound={boundKeys.includes(key)} class:is-hot={previewKeys.includes(key)}>
+                {key === "Backspace" ? "⌫" : key === "Space" ? "␣" : key}
+              </span>
             {/each}
           </div>
         {/each}
@@ -278,16 +245,12 @@
         <div class="ep-spv__comic-stage">
           <div class="ep-spv__comic-sheet" class:is-double={store.settings.pageStyle === "double"}>
             <div class="ep-spv__comic-page">
-              {#if featuredSample?.cover}
-                <img src={featuredSample.cover} alt="" class="ep-spv__comic-art" />
-              {/if}
+              <img src={featured.src} alt="" class="ep-spv__comic-art" />
               <span class="ep-spv__comic-num">1</span>
             </div>
             {#if store.settings.pageStyle === "double"}
               <div class="ep-spv__comic-page">
-                {#if notifSample?.cover}
-                  <img src={notifSample.cover} alt="" class="ep-spv__comic-art" />
-                {/if}
+                <img src={notification.src} alt="" class="ep-spv__comic-art" />
                 <span class="ep-spv__comic-num">2</span>
               </div>
             {/if}
@@ -340,8 +303,8 @@
     <section class="ep-spv__block" data-preview-for="library-display">
       <div class="ep-spv__eyebrow">Library</div>
       <div class="ep-spv__wall" aria-hidden="true">
-        {#each sampleWorks as item (item.id)}
-          <Cover src={item.cover} alt="" size="sm" className="ep-spv__tile" />
+        {#each sampleWorks as work (work.src)}
+          <Cover src={work.src} size="sm" className="ep-spv__tile" />
         {/each}
       </div>
     </section>
@@ -388,10 +351,10 @@
     <section class="ep-spv__block" data-preview-for="content-filters">
       <div class="ep-spv__eyebrow">What Browse shows</div>
       <div class="ep-spv__wall ep-spv__wall--content" aria-hidden="true">
-        {#each sampleWorks as item, idx (item.id)}
+        {#each sampleWorks as work, idx (work.src)}
           {@const maskedTag = idx === 2 && blockTagsEnabled ? "body horror" : idx === 5 && blockTagsEnabled ? "gore" : idx === 6 && !showNsfw ? "18+" : ""}
           <div class="ep-spv__content-tile" class:is-masked={Boolean(maskedTag)}>
-            <Cover src={item.cover} alt="" size="sm" className="ep-spv__tile" />
+            <Cover src={work.src} size="sm" className="ep-spv__tile" />
             {#if maskedTag}
               <span class="ep-spv__content-mask">
                 <EyeSlash size={12} aria-hidden="true" />
@@ -404,7 +367,7 @@
     </section>
   {:else if tab === "tracking"}
     <section class="ep-spv__block" data-preview-for="trackers">
-      <div class="ep-spv__eyebrow">{featuredSample ? `${featuredSample.title} on your trackers` : "Tracker connections"}</div>
+      <div class="ep-spv__eyebrow">Example · {featured.title}</div>
       <div class="ep-spv__trackers">
         {#each trackerPreviewRows as row (row.id)}
           <div class="ep-spv__tr-row" class:is-off={!row.linked}>
@@ -425,11 +388,9 @@
     <section class="ep-spv__block" data-preview-for="tracking-sync">
       <div class="ep-spv__eyebrow">When you finish a chapter</div>
       <div class="ep-spv__dc">
-        {#if featuredSample?.cover}
-          <Cover src={featuredSample.cover} alt="" size="sm" className="ep-spv__ntf-cov" />
-        {/if}
+        <Cover src={featured.src} size="sm" className="ep-spv__ntf-cov" />
         <div class="ep-spv__dc-copy">
-          <div class="ep-spv__fin-t ep-trunc">{featuredSample?.title ?? setupCovers.frieren.title}</div>
+          <div class="ep-spv__fin-t ep-trunc">{featured.title}</div>
           <div class="ep-spv__fin-m">{#if store.settings.trackAutoUpdate === false}Automatic updates off{:else}{@const linked = trackerPreviewRows.filter((row) => row.linked && row.chapter !== undefined)}{linked.length ? `Chapter ${linked[0].chapter} → ${linked.length === 1 ? "1 tracker" : `${linked.length} trackers`}` : "No linked trackers"}{/if}</div>
         </div>
       </div>
@@ -538,7 +499,7 @@
       <div class="ep-spv__eyebrow">Log</div>
       <div class="ep-spv__log">
         <div><span class="ep-spv__log-ts">09:12:04</span> <span class="ep-spv__log-lvl">INFO</span> sync ready · local profile</div>
-        <div><span class="ep-spv__log-ts">09:12:05</span> <span class="ep-spv__log-lvl">INFO</span> library snapshot warm ({store.libraryMangaSnapshot.length} works)</div>
+        <div><span class="ep-spv__log-ts">09:12:05</span> <span class="ep-spv__log-lvl">INFO</span> library snapshot warm (142 works)</div>
         <div><span class="ep-spv__log-ts">09:12:06</span> <span class="ep-spv__log-lvl">INFO</span> theme active: {themeName}</div>
       </div>
     </section>
@@ -559,11 +520,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    transition: opacity 180ms var(--ep-ease-out);
-  }
-
-  .ep-spv__block.is-dim {
-    opacity: 0.42;
   }
 
   .ep-spv__eyebrow {
@@ -737,11 +693,9 @@
 
   .ep-spv__kbd {
     display: grid;
-    gap: 10px;
-    padding-top: 6px;
-    font-family: var(--ep-font-ui);
-    font-size: 11px;
-    line-height: 16px;
+    gap: 4px;
+    padding: 12px;
+    font: 500 10px/1 var(--ep-font-ui);
     font-variant-numeric: tabular-nums;
   }
 
@@ -753,14 +707,21 @@
   }
 
   .ep-spv__kbd-key {
-    color: var(--ep-ink-3);
-    opacity: 0.45;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    height: 24px;
+    color: color-mix(in oklch, var(--ep-ink-1) 28%, transparent);
   }
 
   .ep-spv__kbd-key.is-bound {
     color: var(--ep-accent);
     font-weight: 600;
-    opacity: 1;
+  }
+  .ep-spv__kbd-key.is-hot { color: var(--ep-ink-1); }
+  @media (prefers-reduced-motion: no-preference) {
+    .ep-spv__kbd-key { transition: color 200ms, transform 200ms; }
+    .ep-spv__kbd-key.is-hot { transform: translateY(-2px) scale(1.25); }
   }
 
   .ep-spv__comic-stage {

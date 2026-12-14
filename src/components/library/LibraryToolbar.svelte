@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
   import { ArrowsClockwise, CaretDown, CaretUp, Funnel, GridFour, UploadSimple, X } from "phosphor-svelte";
   import type { BooksTypeOptionVM, LibraryDisplaySettings, LibraryToolbarVM } from "../../lib/library/contracts";
   import { _ } from "../../lib/i18n/runtime";
@@ -182,7 +183,7 @@
           <span>{currentSortLabel}</span><CaretDown size={12} weight="regular" aria-hidden="true" />
         </button>
         {#if sortPanelOpen}
-          <div class="dropdown-panel sort-panel ep-layer" role="menu">
+          <div class="dropdown-panel sort-panel ep-layer" role="menu" {@attach fitVerticalMenu}>
             <p class="ep-pop-title">{sortLabel}</p>
             <div class="ep-pop-list">
               {#each toolbar.sortOptions as option (option.id)}
@@ -211,7 +212,7 @@
           {#if filterActive}<span class="filter-dot" aria-hidden="true"></span>{/if}
         </button>
         {#if filterPanelOpen}
-          <div class="dropdown-panel filter-panel ep-layer" role="menu">
+          <div class="dropdown-panel filter-panel ep-layer" role="menu" {@attach fitVerticalMenu}>
             <p class="ep-pop-title">{filterLabel}</p>
             <div class="ep-pop-list">
               {#each toolbar.filterOptions as option (option.id)}
@@ -229,7 +230,7 @@
           <GridFour size={17} weight={displayPanelOpen ? "fill" : "regular"} aria-hidden="true" />
         </button>
         {#if displayPanelOpen}
-          <div class="dropdown-panel display-panel ep-layer" role="menu">
+          <div class="dropdown-panel display-panel ep-layer" role="menu" {@attach fitVerticalMenu}>
             <LibraryDisplayPopover settings={displaySettings} panel="all" {onViewModeChange} {onPreferredColumnsChange} {onShowProgressChange} {onShowOutlineChange} />
           </div>
         {/if}
@@ -248,9 +249,11 @@
   .display-panel-wrap, .sort-panel-wrap, .filter-panel-wrap { position: relative; display: inline-flex; align-items: center; }
   .sort-panel-wrap { margin-right: 8px; }
   .tool-icon { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; color: var(--ep-ink-2); background: transparent; flex: none; transition: color 120ms var(--ep-ease-out); }
-  .tool-icon:hover, .tool-icon.is-active { color: var(--ep-ink-1); }
+  .tool-icon:hover { color: var(--ep-ink-1); }
+  /* library.html `.tools .fw .ib.on`: an open Filter/Display popover lights its icon in accent. */
+  .tool-icon.is-active { color: var(--ep-accent); }
   .tool-icon :global(svg) { pointer-events: none; }
-  .filter-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--ep-accent); }
+  .filter-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 2px; background: var(--ep-accent); box-shadow: 0 0 0 2px var(--ep-bg-base); }
   .refresh-button, .add-files, .sort-label, .stop-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 4px; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12.5px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
   /* As the mockup's `.rbtn`: the label fills the 30px height, so the row's baseline (shared with
      the Books/Comics switch) is the label's, not the icon's. */

@@ -23,6 +23,7 @@
   import { applyThemeContract, readBuiltinThemeContract } from "../../lib/theme/provider";
   import { contrastRatio, parseThemeColor } from "../../lib/theme/paletteQuality";
   import { builtinThemeLabel } from "../../lib/theme/themeLabels";
+  import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
   import NocturneState from "../shared/NocturneState.svelte";
   import {
@@ -200,6 +201,7 @@
     },
   ]);
 
+  const cornerRadius = { token: "hud-control-radius", min: 2, max: 16, step: 1, unit: "px" } as const;
   const HUD_SLIDER_TOKENS: {
     token: keyof HudThemeTokens;
     min: number;
@@ -209,7 +211,7 @@
   }[] = [
     { token: "hud-control-height", min: 24, max: 38, step: 1, unit: "px" },
     { token: "hud-icon-button-size", min: 24, max: 38, step: 1, unit: "px" },
-    { token: "hud-control-radius", min: 2, max: 16, step: 1, unit: "px" },
+    cornerRadius,
     { token: "hud-popover-radius", min: 4, max: 20, step: 1, unit: "px" },
     { token: "hud-sidebar-width", min: 48, max: 72, step: 1, unit: "px" },
     { token: "hud-toolbar-gap", min: 4, max: 16, step: 1, unit: "px" },
@@ -298,10 +300,10 @@
     ["Text on surface", "text-primary", "bg-surface"],
   ] as const;
   const sampleBooks = [
-    [setupCovers.frieren.title, setupCovers.frieren.src, "46%"],
-    [setupCovers.onepiece.title, setupCovers.onepiece.src, "100%"],
-    [setupCovers.chainsaw.title, setupCovers.chainsaw.src, "12%"],
-    [setupCovers.spyfamily.title, setupCovers.spyfamily.src, "70%"],
+    [setupCovers.frieren, "46%"],
+    [setupCovers.onepiece, "100%"],
+    [setupCovers.chainsaw, "12%"],
+    [setupCovers.spyfamily, "70%"],
   ] as const;
 
   function measureContrast(foreground: string, background: string): number | null {
@@ -588,44 +590,55 @@
       <!-- Left: live preview -->
       {#if embedded}
         <aside class="te-page-preview">
-          <h2>Preview</h2>
-          <div class="te-library-preview" use:themePreview={{ tokens, hud, motion }}>
-            <div class="te-library-rail" aria-hidden="true">
-              <span>Home</span><strong>Library</strong><span>Browse</span><span>Sources</span><span>Downloads</span>
-            </div>
-            <div class="te-library-body">
-              <strong>Library</strong>
-              <small>142 works · 9 unread</small>
-              <div class="te-library-covers">
-                {#each sampleBooks as [name, src, progress]}
-                  <div>
-                    <img {src} alt="" />
-                    <span aria-hidden="true"><i style:width={progress}></i></span>
-                    <b title={name}>{name}</b>
-                  </div>
-                {/each}
+          <section>
+            <h2>Preview</h2>
+            <div class="te-library-preview" use:themePreview={{ tokens, hud, motion }}>
+              <div class="te-library-rail" aria-hidden="true">
+                <span>Home</span><strong>Library</strong><span>Browse</span><span>Sources</span><span>Downloads</span>
               </div>
-              <div class="te-library-actions">
-                <strong style:color={(measureContrast(tokens["text-inverse"], tokens.accent) ?? 0) >= (measureContrast(tokens["text-primary"], tokens.accent) ?? 0) ? tokens["text-inverse"] : tokens["text-primary"]}>Continue</strong>
-                <span>See all</span>
+              <div class="te-library-body">
+                <strong>Library</strong>
+                <small>142 works · 9 unread</small>
+                <div class="te-library-covers">
+                  {#each sampleBooks as [book, progress] (book.src)}
+                    <div>
+                      <Cover src={book.src} size="sm" />
+                      <span aria-hidden="true"><i style:width={progress}></i></span>
+                      <b title={book.title}>{book.title}</b>
+                    </div>
+                  {/each}
+                </div>
+                <div class="te-library-actions">
+                  <strong style:color={(measureContrast(tokens["text-inverse"], tokens.accent) ?? 0) >= (measureContrast(tokens["text-primary"], tokens.accent) ?? 0) ? tokens["text-inverse"] : tokens["text-primary"]}>Continue</strong>
+                  <span>See all</span>
+                </div>
               </div>
             </div>
-          </div>
-          <h2>Status</h2>
-          <div class="te-page-status">
-            {#each statusColors as [token, , sample]}
-              <span><i style:background={tokens[token]}></i>{sample}</span>
+          </section>
+          <section>
+            <h2>Status</h2>
+            <div class="te-page-status">
+              {#each statusColors as [token, , sample]}
+                <span><i style:background={tokens[token]}></i>{sample}</span>
+              {/each}
+            </div>
+            <h2>Readability</h2>
+            {#each contrastChecks as [label, foreground, background]}
+              {@const contrast = measureContrast(tokens[foreground], tokens[background])}
+              <div class="te-page-contrast">
+                <span>{label}</span>
+                <span>{contrast === null ? "—" : `${contrast.toFixed(1)} : 1`}</span>
+                <strong>{contrast === null ? "—" : contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : "Low"}</strong>
+              </div>
             {/each}
-          </div>
-          <h2>Readability</h2>
-          {#each contrastChecks as [label, foreground, background]}
-            {@const contrast = measureContrast(tokens[foreground], tokens[background])}
-            <div class="te-page-contrast">
-              <span>{label}</span>
-              <span>{contrast === null ? "—" : `${contrast.toFixed(1)} : 1`}</span>
-              <strong>{contrast === null ? "—" : contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : "Low"}</strong>
+          </section>
+          <section class="te-reader-sample">
+            <h2>Reader controls</h2>
+            <div class="te-reader-example" use:themePreview={{ tokens, hud, motion }} aria-hidden="true">
+              <span>12 / 38</span><i></i>
+              <div><span>Single page</span><strong>Long strip</strong><span>Two pages</span></div>
             </div>
-          {/each}
+          </section>
         </aside>
       {:else}
       <aside class="te-preview-pane">
@@ -739,10 +752,32 @@
               {@render colorRow(token, label)}
             {/each}
           </section>
-          <details class="te-page-group">
-            <summary>Reader controls</summary>
-            {@render editorControls("hud")}
-          </details>
+          <section class="te-page-group">
+            <h2>Reader controls</h2>
+            <div class="te-page-row">
+              <span>Motion<small>How the bars and panels come and go</small></span>
+              <div class="te-page-motion" role="group" aria-label="Motion">
+                {#each ["minimal", "soft", "expressive"] as option (option)}
+                  <button type="button" aria-pressed={motion === option} onclick={() => (motion = option as ThemeMotionPreset)}>{option}</button>
+                {/each}
+              </div>
+            </div>
+            <label class="te-page-row">
+              <span>Corner roundness</span>
+              <span class="te-page-range">
+                <input type="range" min={cornerRadius.min} max={cornerRadius.max} step={cornerRadius.step}
+                  aria-label="Corner roundness" value={parseHudNumber(cornerRadius.token)}
+                  oninput={(e) => setHudNumeric(cornerRadius.token, e.currentTarget.valueAsNumber, cornerRadius.unit)} />
+                {parseHudNumber(cornerRadius.token)}
+              </span>
+            </label>
+            {@render colorRow("hud-selection-bg", "Selection", "The chosen item in reader menus")}
+            {@render colorRow("hud-selection-border", "Selection edge")}
+            <details class="te-advanced">
+              <summary>Advanced reader controls</summary>
+              {@render editorControls("hud")}
+            </details>
+          </section>
           <details class="te-page-group">
             <summary>Every color</summary>
             {@render editorControls("colors")}
@@ -817,31 +852,33 @@
             </div>
           </div>
 
-          <div class="te-group">
-            <div class="te-group-label">{$_("ui_motion")}</div>
-            <div class="te-motion-row">
-              {#each ["minimal", "soft", "expressive"] as option}
-                <button
-                  class="te-motion-btn"
-                  class:active={motion === option}
-                  onclick={() => (motion = option as ThemeMotionPreset)}
-                >
-                  {option}
-                </button>
-              {/each}
+          {#if !embedded}
+            <div class="te-group">
+              <div class="te-group-label">{$_("ui_motion")}</div>
+              <div class="te-motion-row">
+                {#each ["minimal", "soft", "expressive"] as option}
+                  <button
+                    class="te-motion-btn"
+                    class:active={motion === option}
+                    onclick={() => (motion = option as ThemeMotionPreset)}
+                  >
+                    {option}
+                  </button>
+                {/each}
+              </div>
             </div>
-          </div>
-
+          {/if}
           <div class="te-group">
             <div class="te-group-label">{$_("ui_hudGeometry")}</div>
             <div class="te-token-list">
-              {#each HUD_SLIDER_TOKENS as item}
+              {#each HUD_SLIDER_TOKENS.filter(item => !embedded || item !== cornerRadius) as item (item.token)}
                 <div class="te-token-row te-slider-row">
                   <span class="te-color-swatch te-shape-swatch" style="border-radius: {hud[item.token]}"></span>
                   <span class="te-token-name">{$_(HUD_TOKEN_LABELS[item.token])}</span>
                   <span class="te-token-key">{item.token}</span>
                   <input
                     type="range"
+                    aria-label={$_(HUD_TOKEN_LABELS[item.token])}
                     class="te-range-input"
                     min={item.min}
                     max={item.max}
@@ -891,15 +928,19 @@
         {/if}
 {/snippet}
 
-{#snippet colorRow(token: keyof ThemeTokens, label: string, hint = "")}
+{#snippet colorRow(token: keyof ThemeTokens | "hud-selection-bg" | "hud-selection-border", label: string, hint = "")}
+  {@const value = token === "hud-selection-bg" || token === "hud-selection-border" ? hud[token] : tokens[token]}
   <label class="te-page-row">
     <span>{label}{#if hint}<small>{hint}</small>{/if}</span>
     <span class="te-page-color">
-      <span class="te-color-swatch" style:background={tokens[token]}>
-        <input class="te-color-picker-input" type="color" value={toValidColorPickerValue(tokens[token])}
-          aria-label={label} oninput={(event) => setThemeToken(token, event.currentTarget.value)} />
+      <span class="te-color-swatch" style:background={value}>
+        <input class="te-color-picker-input" type="color" value={toValidColorPickerValue(value)}
+          aria-label={label} oninput={(event) => {
+            if (token === "hud-selection-bg" || token === "hud-selection-border") hud = { ...hud, [token]: event.currentTarget.value };
+            else setThemeToken(token, event.currentTarget.value);
+          }} />
       </span>
-      <span title={tokens[token]}>{tokens[token].startsWith("#") ? tokens[token].toUpperCase() : toValidColorPickerValue(tokens[token]).toUpperCase()}</span>
+      <span title={value}>{value.startsWith("#") ? value.toUpperCase() : toValidColorPickerValue(value).toUpperCase()}</span>
     </span>
   </label>
 {/snippet}
@@ -954,22 +995,36 @@
   .te-page .te-header-actions .te-save-btn { color: var(--ep-accent); }
   .te-page .te-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(250px, 30cqw, 360px);
-    align-items: start;
-    gap: clamp(30px, 5cqw, 80px);
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 30cqw, 380px);
+    align-content: start;
+    gap: 30px clamp(40px, 5cqw, 80px);
     padding: 12px clamp(28px, 3.4cqw, 56px) 32px;
     overflow-y: auto;
     background: none;
   }
   .te-page .te-editor-pane {
+    display: grid;
     grid-column: 1;
-    grid-row: 1;
+    grid-row: 1 / span 5;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
     padding: 0;
     min-width: 0;
     overflow: visible;
-    gap: 38px;
+    gap: 30px clamp(40px, 4cqw, 72px);
   }
-  .te-page-preview { grid-column: 2; grid-row: 1; min-width: 0; margin-top: 254px; }
+  /* Preview rows follow Colors and Status even when the theme actions change height. */
+  .te-page-preview {
+    display: grid;
+    grid-column: 2;
+    grid-row: 2 / span 3;
+    grid-template-rows: subgrid;
+    align-items: start;
+    min-width: 0;
+  }
+  .te-page-group, .te-page-preview > section { min-width: 0; }
+  .te-page-group:last-child { grid-column: 1 / -1; }
   .te-page-group h2, .te-page-group summary, .te-page-preview h2 {
     color: var(--ep-ink-1);
     font-size: 14px;
@@ -995,6 +1050,20 @@
   .te-page-row select, .te-page-row button { background: none; border: 0; color: var(--ep-ink-2); cursor: default; }
   .te-page-row option { background: var(--ep-bg-overlay); }
   .te-page-row .te-danger { color: var(--color-danger); }
+  .te-page-motion, .te-page-range { display: flex; align-items: center; gap: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .te-page-motion button { text-transform: capitalize; font: inherit; padding: 4px 0; }
+  .te-page-motion button[aria-pressed="true"] { color: var(--ep-ink-1); border-bottom: 2px solid var(--ep-accent); }
+  .te-page-range input { width: 144px; accent-color: var(--ep-accent); }
+  .te-advanced { margin-top: 12px; }
+  .te-page-group .te-advanced summary { font-size: 12px; color: var(--ep-ink-2); }
+  .te-advanced .te-token-key { flex-shrink: 1; }
+  .te-advanced .te-token-name { flex: 1 0 32%; overflow-wrap: anywhere; }
+  .te-reader-example { display: flex; gap: 12px; align-items: end; background: var(--bg-base); color: var(--text-primary); padding: 14px; font-size: 11px; border-radius: var(--ep-radius-cover); }
+  .te-reader-example i { flex: 1; height: 3px; background: var(--accent-muted); margin-bottom: 7px; }
+  .te-reader-example i::before { content: ""; display: block; width: 32%; height: 100%; background: var(--accent); }
+  .te-reader-example div { display: grid; min-width: 42%; padding: 4px; background: var(--bg-surface); border-radius: var(--hud-popover-radius); }
+  .te-reader-example div > * { padding: 3px 8px; }
+  .te-reader-example strong { background: var(--hud-selection-bg); border: 1px solid var(--hud-selection-border); border-radius: var(--hud-control-radius); }
   .te-page-color { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; color: var(--ep-ink-2); min-width: 94px; }
   .te-page-color .te-color-swatch { width: 22px; height: 22px; border-radius: var(--ep-radius-sm); }
   .te-library-preview {
@@ -1014,7 +1083,9 @@
   .te-library-body > strong { font: 500 15px/20px var(--ep-font-display); }
   .te-library-body small { display: block; color: var(--text-tertiary); font-size: 10px; }
   .te-library-covers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-  .te-library-covers img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--ep-radius-cover); }
+  .te-library-covers > div { min-width: 0; }
+  .te-library-covers :global(.ep-cover) { background: var(--bg-raised); }
+  .te-library-covers :global(.ep-cover__fallback) { color: var(--text-tertiary); }
   .te-library-covers span { display: block; height: 2px; margin-top: 4px; background: var(--border-dim); }
   .te-library-covers i { display: block; height: 100%; background: var(--accent); }
   .te-library-covers b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10px/16px var(--ep-font-display); }
@@ -1025,9 +1096,15 @@
   .te-page-status i { width: 6px; height: 6px; border-radius: var(--radius-full); }
   .te-page-contrast { display: grid; grid-template-columns: 1fr auto 32px; gap: 10px; font-variant-numeric: tabular-nums; margin-top: 4px; }
   .te-page-contrast strong { text-align: right; color: var(--ep-ink-2); }
-  @container (width < 700px) {
+  @container (width >= 1200px) {
+    .te-page .te-editor-pane { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-row: 1 / span 3; }
+    .te-page-preview { grid-row: 1 / span 3; }
+  }
+  @container (width < 740px) {
     .te-page .te-body { grid-template-columns: minmax(0, 1fr); }
-    .te-page-preview { grid-row: 2; grid-column: 1; margin-top: 0; max-width: 360px; }
+    .te-page .te-editor-pane, .te-page-preview { grid-column: 1; grid-template-rows: auto; }
+    .te-page .te-editor-pane { grid-row: 1; }
+    .te-page-preview { grid-row: 2; gap: 30px; max-width: 380px; }
   }
   /* ── Backdrop ─────────────────────────────────────────────────────────────── */
   .te-backdrop {

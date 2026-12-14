@@ -1045,7 +1045,8 @@
 
   .title.n-library-card__title {
     min-height: 0;
-    color: var(--component-library-card-title-fg);
+    color: var(--ep-ink-1, var(--component-library-card-title-fg));
+    font-family: var(--ep-font-ui, var(--font-ui));
     font-size: var(--library-card-title-font-size, var(--text-xs));
     font-weight: var(--weight-medium);
     line-height: 18px;
@@ -1091,7 +1092,7 @@
 
   .n-library-card__author,
   .n-library-card__vol {
-    font-family: var(--font-ui);
+    font-family: var(--ep-font-ui, var(--font-ui));
     font-size: var(--library-card-meta-font-size, 9px);
     letter-spacing: 0;
     text-transform: none;
@@ -1104,6 +1105,7 @@
   .n-library-card__meta-separator {
     flex: 0 0 auto;
     color: var(--ep-ink-3);
+    font-size: var(--library-card-meta-font-size, 9px);
   }
 
   .n-library-card__lead {

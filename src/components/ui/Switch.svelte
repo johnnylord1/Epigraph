@@ -56,7 +56,7 @@
     width: 12px;
     height: 12px;
     border-radius: var(--ep-radius-control-thumb);
-    background: var(--ep-ink-2);
+    background: color-mix(in oklch, var(--ep-ink-1) 55%, transparent);
     transition: transform 180ms var(--ep-ease-out), background-color 160ms var(--ep-ease-out);
   }
 
@@ -66,6 +66,19 @@
 
   .ep-sw.is-on::after {
     transform: translateX(12px);
+    background: var(--ep-on-accent);
+  }
+
+  /* controls.html hover: the off thumb brightens, the on track lightens toward ink */
+  .ep-sw:hover::after {
+    background: color-mix(in oklch, var(--ep-ink-1) 80%, transparent);
+  }
+
+  .ep-sw.is-on:hover {
+    background: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
+  }
+
+  .ep-sw.is-on:hover::after {
     background: var(--ep-on-accent);
   }
 

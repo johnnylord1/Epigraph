@@ -207,7 +207,7 @@ describe("Downloads", () => {
     expect(screen.getByText("Vagabond")).toBeTruthy();
     expect(screen.getByText("Vinland Saga")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Downloads" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Active" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "In progress" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Finished" })).toBeTruthy();
     expect(container.querySelectorAll("[data-download-work-id]")).toHaveLength(4);
     expect(container.querySelector('[data-download-section="finished"] [data-download-finished-row]')).toBeTruthy();
@@ -273,7 +273,7 @@ describe("Downloads", () => {
 
     expect(document.body.className).not.toContain("epigraph-downloads-search-engaged");
     expect(container.querySelector(".downloads-search-overlay")).toBeNull();
-    expect(screen.getByRole("button", { name: "Pause All" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pause all" })).toBeTruthy();
   });
 
   test("connects pause all, resume all, and row remove to the real mutations", async () => {
@@ -283,7 +283,7 @@ describe("Downloads", () => {
       expect(screen.getByText("Vagabond")).toBeTruthy();
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Pause All" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Pause all" }));
     expect(
       gqlMock.mock.calls.some(([query]) => String(query).includes("mutation StopDownloader")),
     ).toBe(true);
@@ -292,7 +292,7 @@ describe("Downloads", () => {
       expect(screen.getAllByRole("button", { name: "Resume" }).length).toBeGreaterThan(0);
     });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Resume All" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Resume all" }));
     expect(
       gqlMock.mock.calls.some(([query]) => String(query).includes("mutation StartDownloader")),
     ).toBe(true);
@@ -366,11 +366,11 @@ describe("Downloads", () => {
     await fireEvent.click(within(row!).getByRole("button", { name: "Pause" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Resume All" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Resume all" })).toBeTruthy();
     });
 
     gqlMock.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Resume All" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Resume all" }));
 
     expect(
       gqlMock.mock.calls.some(([query, variables]) =>

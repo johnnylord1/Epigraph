@@ -1,5 +1,6 @@
 /* The setup mockups lay out a virtual 1360 ? 850 window, then scale it into the real one. */
-.first-run-viewport { position: relative; width: 100%; height: 100dvh; overflow: hidden; }
+/* The unscaled layout can exceed the viewport. Focusing a theme must never scroll the window chrome. */
+.first-run-viewport { position: relative; width: 100%; height: 100dvh; overflow: clip; }
 
 /* Shared first-run controls. Color roles come from the active built-in theme. */
 .first-run-shell {
@@ -109,9 +110,23 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.first-run-shell .first-run-titlebar-actions { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 8px; }
+.first-run-shell .first-run-titlebar-actions {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: calc(3 * var(--ep-caption-w) / var(--first-run-scale) + 8px);
+}
+.first-run-shell .window-controls-inline--titlebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  scale: calc(1 / var(--first-run-scale));
+  transform-origin: top right;
+}
 .first-run-shell .first-run-notice { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-warn); font-size: 12px; }
-.first-run-shell .first-run-cancel { min-height: 32px !important; }
+.first-run-shell .first-run-cancel { min-height: 32px !important; white-space: nowrap; }
 .first-run-shell .first-run-body { position: relative; z-index: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .first-run-shell .first-run-workspace { position: relative; min-height: 0; overflow: hidden; }
 .first-run-shell .first-run-workspace.is-welcome { grid-row: 1 / -1; }
@@ -196,6 +211,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .theme-scroll:hover { color: var(--ep-ink-1); background: var(--ep-pressed); }
 .first-run-shell .theme-scroll:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
 .first-run-shell .theme-row {
+  position: relative;
   --th-gap: 22px;
   --th-w: min(210px, calc((100cqw - 150px - 5 * var(--th-gap)) / 6), calc((100cqh - 380px) * 0.75));
   display: grid;
@@ -780,9 +796,12 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 
 @media (max-width: 900px) {
   .first-run-shell { --first-run-gutter: 24px; }
-  .first-run-shell .first-run-titlebar { gap: 10px; }
+  .first-run-shell .first-run-titlebar {
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+    gap: 10px;
+  }
   .first-run-shell .first-run-progress li { font-size: 11px; }
-  .first-run-shell .first-run-progress-separator { margin-inline: 7px; }
+  .first-run-shell .first-run-progress-separator { width: 18px; }
   .first-run-shell .theme-option { flex-basis: 176px; }
   .first-run-shell .entry-turntable { gap: 4px; }
   .first-run-shell .entry-scene { min-height: 240px; }

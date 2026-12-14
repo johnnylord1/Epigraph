@@ -52,7 +52,6 @@
     isProgressToastActive,
     LIBRARY_UPDATE_TOAST_ID,
     openBookReader,
-    openSearchPalette,
     replaceBooksState,
     replaceBooksStateFromDisk,
     updateSettings,
@@ -1319,6 +1318,13 @@
     previousIssueIds: string[],
     contentKind: "manga" | "novel",
   ) {
+    // The retry run records its own issues under new ids, so the rows it was started from go away.
+    const dismissPreviousIssues = () => {
+      const previousIds = new Set(previousIssueIds);
+      dismissLibraryUpdateIssues(store.libraryUpdateIssues.filter((issue) => (
+        previousIds.has(issue.id) && store.matchesRuntimeProfile(issue)
+      )));
+    };
     if (contentKind === "novel") {
       if (store.libraryUpdateInFlight) return false;
       const updateRuntime = await loadLibraryUpdateRuntime();
@@ -3697,12 +3703,12 @@
     const input = [...document.querySelectorAll<HTMLInputElement>(".n-search__input")]
       .find((field) => field.getClientRects().length > 0 && !field.closest("[inert]"));
     e.preventDefault();
+    // Without an inline field the search palette, which listens in the capture phase, has already
+    // opened itself empty; the store cannot open it without a query.
     if (input) {
       input.focus();
       input.select();
-      return;
     }
-    openSearchPalette("global");
   }
 
   async function exitFullscreen() {

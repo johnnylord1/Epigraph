@@ -298,7 +298,8 @@ export function buildBooksSectionState(input: BuildBooksSectionInput): BooksSect
           return {
             id: createBookLibraryCardId(book.id),
             title: presented.title,
-            subtitle: formatBookFileSource(book),
+            // Caption "Mirela Duarte · EPUB": the author, then the file type as the quiet source part.
+            subtitle: book.author?.trim() || formatBookFileSource(book),
             coverSrc: presented.coverSrc,
             coverFit: "cover" as const,
             badges,
@@ -317,7 +318,7 @@ export function buildBooksSectionState(input: BuildBooksSectionInput): BooksSect
               flagLabel: "",
               downloadedCount: 0,
               newCount: unreadCount,
-              sourceName: null,
+              sourceName: book.author?.trim() ? formatBookFileSource(book) : null,
             },
           };
         }),

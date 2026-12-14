@@ -341,15 +341,24 @@ test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }, { width: 1
   "keeps titlebar controls aligned and the primary action at the workspace edge at $width × $height",
   async ({ width, height }) => {
     await page.viewport(width, height);
-    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const { container } = render(FirstRun, {
+      props: { initialState: { ...createFirstRunState(), cancellable: true, welcomePending: false } },
+    });
     const header = container.querySelector(".first-run-titlebar")!.getBoundingClientRect();
+    const cancel = container.querySelector(".first-run-cancel")!.getBoundingClientRect();
+    const progress = container.querySelector(".first-run-progress")!.getBoundingClientRect();
+    expect(cancel.left).toBeGreaterThanOrEqual(progress.right);
     const controls = [...container.querySelectorAll(".window-controls-inline__btn")];
     expect(controls).toHaveLength(3);
-    for (const control of controls) {
+    for (const [index, control] of controls.entries()) {
       const bounds = control.getBoundingClientRect();
-      expect(bounds.width).toBeGreaterThanOrEqual(30);
-      expect(bounds.height).toBeGreaterThanOrEqual(30);
-      expect(Math.abs(bounds.top + bounds.height / 2 - (header.top + header.height / 2))).toBeLessThanOrEqual(1);
+      const buttonWidth = width === 800 ? 38 : 46;
+      expect(bounds.width).toBeCloseTo(buttonWidth, 0);
+      expect(bounds.height).toBeCloseTo(44, 0);
+      expect(bounds.top).toBeCloseTo(header.top, 0);
+      expect(bounds.right).toBeCloseTo(width - (2 - index) * buttonWidth, 0);
+      expect(bounds.left).toBeGreaterThanOrEqual(cancel.right);
+      expect(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)).toBe(control);
       const icon = control.querySelector("svg, .material-symbols-outlined")!;
       expect(Math.round(icon.getBoundingClientRect().width)).toBeGreaterThanOrEqual(12);
     }

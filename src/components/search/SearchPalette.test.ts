@@ -287,7 +287,10 @@ describe("SearchPalette contract", () => {
     expect(source).toContain("contain: layout paint style");
     expect(source).not.toContain("{#if store.searchOpen}");
     expect(source).not.toContain("visibility: hidden");
-    expect(source).not.toContain("localResults = [];\n      remoteResults = [];");
+    // Clearing the query while open must clear both lists. Closing only cancels work.
+    const closeBranch = source.match(/const open = paletteOpen;[\s\S]*?\n    \} else \{\r?\n([\s\S]*?)\n    \}/)?.[1];
+    expect(closeBranch).toContain("activeController?.cancel()");
+    expect(closeBranch).not.toMatch(/(?:local|remote)Results\s*=\s*\[\]/);
     expect(source).toContain("catalogUnchanged");
     expect(source).toContain("controllerCatalogDependencies");
   });

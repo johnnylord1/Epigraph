@@ -18,6 +18,8 @@ export const SETTINGS_SEARCH_KEYWORDS: Record<SearchSettingsEntry["tab"], string
   storage: ["downloads", "paths", "backup", "restore", "reconciliation", "scan", "disk", "offline", "cache"],
   performance: ["gpu", "render", "prefetch", "cache", "performance", "webview", "memory", "cpu"],
   security: ["pin", "proxy", "auth", "socks", "flaresolverr", "security", "syncd", "pairing", "tls", "mdns"],
+  sync: ["sync", "devices", "phone", "android", "pairing", "lan", "replication"],
+  "sync-pair": ["pair", "new device", "qr", "code", "phone"],
   about: ["version", "release", "update", "github", "discord", "about"],
   devtools: ["debug", "splash", "dev", "build info", "tools", "diagnostics"],
 };

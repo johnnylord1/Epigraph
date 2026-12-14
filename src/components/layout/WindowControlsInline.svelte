@@ -3,17 +3,31 @@
   import { onMount } from "svelte";
   import { getCurrentWindow, type TauriWindow as Window } from "../../lib/bridge";
 
-  import { Minus, Square, X } from "phosphor-svelte";
-
   let { variant = "inline" }: { variant?: "inline" | "titlebar" } = $props();
-  let win = $state<Window | null>(null);
+  let win: Window | null = null;
+  let maximized = $state(false);
+  const maximizeLabel = $derived(maximized ? $_("ui_restoreWindow") : $_("ui_maximize"));
 
   onMount(() => {
     try {
       win = getCurrentWindow();
-    } catch (error) {
-      win = null;
+    } catch {
+      return;
     }
+    // Legacy page-level controls are hidden underneath the persistent title bar.
+    if (variant !== "titlebar") return;
+    let request = 0;
+    const refresh = async () => {
+      const id = ++request;
+      const value = await win?.isMaximized?.().catch(() => undefined);
+      if (id === request && value !== undefined) maximized = value;
+    };
+    void refresh();
+    const listener = win.onResized?.(refresh).catch(() => undefined);
+    return () => {
+      request++;
+      void listener?.then((unlisten) => unlisten?.());
+    };
   });
 
   async function minimizeWindow() {
@@ -34,11 +48,17 @@
 
 <div class="window-controls-inline" class:window-controls-inline--titlebar={variant === "titlebar"} data-no-window-drag aria-label={$_("ui_windowControls")}>
   <button type="button" class="window-controls-inline__btn" onclick={minimizeWindow} title={$_("ui_minimize")} aria-label={$_("ui_minimize")}>
-    {#if variant === "titlebar"}<Minus size={14} aria-hidden="true" />{:else}<span class="material-symbols-outlined" aria-hidden="true">remove</span>{/if}
+    {#if variant === "titlebar"}<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5h10" /></svg>{:else}<span class="material-symbols-outlined" aria-hidden="true">remove</span>{/if}
   </button>
 
-  <button type="button" class="window-controls-inline__btn" onclick={toggleMaximizeWindow} title={$_("ui_maximize")} aria-label={$_("ui_maximize")}>
-    {#if variant === "titlebar"}<Square size={14} aria-hidden="true" />{:else}<span class="material-symbols-outlined" aria-hidden="true">crop_square</span>{/if}
+  <button type="button" class="window-controls-inline__btn" onclick={toggleMaximizeWindow} title={maximizeLabel} aria-label={maximizeLabel}>
+    {#if variant === "titlebar"}
+      <svg viewBox="0 0 14 14" aria-hidden="true">
+        <path d={maximized ? "M4.5 4.5v-3h8v8h-3M1.5 4.5h8v8h-8z" : "M2.5 2.5h9v9h-9z"} />
+      </svg>
+    {:else}
+      <span class="material-symbols-outlined" aria-hidden="true">crop_square</span>
+    {/if}
   </button>
 
   <button
@@ -48,7 +68,7 @@
     title={$_("ui_close_bbfa773e")}
     aria-label={$_("ui_close_bbfa773e")}
   >
-    {#if variant === "titlebar"}<X size={14} aria-hidden="true" />{:else}<span class="material-symbols-outlined" aria-hidden="true">close</span>{/if}
+    {#if variant === "titlebar"}<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" /></svg>{:else}<span class="material-symbols-outlined" aria-hidden="true">close</span>{/if}
   </button>
 </div>
 
@@ -57,7 +77,6 @@
     display: inline-flex;
     align-items: center;
     gap: var(--component-window-inline-gap);
-    -webkit-app-region: no-drag;
   }
 
   .window-controls-inline__btn {
@@ -70,8 +89,7 @@
     border-radius: var(--component-window-inline-button-radius);
     background: transparent;
     color: var(--component-window-control-fg);
-    cursor: pointer;
-    -webkit-app-region: no-drag;
+    cursor: default;
     transition: var(--component-window-inline-button-transition);
   }
 
@@ -98,7 +116,25 @@
     color: var(--component-window-control-close-fg-hover);
     background: var(--component-window-control-close-bg-hover);
   }
-  .window-controls-inline--titlebar { gap: 0; flex: 0 0 auto; }
+  .window-controls-inline--titlebar {
+    --component-window-inline-button-radius: 0;
+    --component-window-inline-button-active-transform: none;
+    --component-window-control-fg: var(--ep-ink-2);
+    --component-window-control-fg-hover: var(--ep-ink-1);
+    --component-window-control-bg-hover: var(--ep-hover);
+    --component-window-control-close-bg-hover: var(--ep-danger);
+    --component-window-control-close-fg-hover: var(--ep-on-danger);
+    gap: 0;
+    flex: 0 0 auto;
+  }
+  .window-controls-inline--titlebar svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    pointer-events: none;
+  }
   .window-controls-inline--titlebar .window-controls-inline__btn {
     display: grid;
     place-items: center;

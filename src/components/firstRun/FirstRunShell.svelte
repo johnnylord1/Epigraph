@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { getCurrentWindow } from "../../lib/bridge";
+  import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
   import { Check, WarningCircle, X } from "phosphor-svelte";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import SkyField from "../ui/SkyField.svelte";
@@ -57,13 +57,6 @@
       ? 100
       : Math.min(100, ((activeProgressIndex + 0.5) / Math.max(progress.length, 1)) * 100),
   );
-
-  function handleTitlebarPointerDown(event: PointerEvent) {
-    if (event.button !== 0) return;
-    const target = event.target;
-    if (!(target instanceof Element) || target.closest("button, [data-no-window-drag]")) return;
-    getCurrentWindow().startDragging().catch(() => {});
-  }
 </script>
 
 <svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
@@ -90,7 +83,7 @@
       class="first-run-titlebar"
       aria-label="Epigraph"
       data-tauri-drag-region
-      onpointerdown={handleTitlebarPointerDown}
+      onmousedown={(event) => handleWindowDragMouseDown(event, "button, [data-no-window-drag]")}
     >
       <div class="first-run-identity" aria-hidden={welcome}>
         <EpigraphMark size={26} />
@@ -98,7 +91,7 @@
       {#if !welcome}
         <nav class="first-run-progress" aria-label={progressLabel}>
           <ol>
-            {#each progress as item, index}
+            {#each progress as item, index (item.label)}
               <li
                 aria-current={index === activeProgressIndex && !complete ? "step" : undefined}
                 class:is-complete={complete || index < activeProgressIndex}

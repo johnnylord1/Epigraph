@@ -1,9 +1,11 @@
-<script lang="ts">
+<script lang="ts" module>
   export interface TrackerBadgeItem {
     id: string;
     label: string;
   }
+</script>
 
+<script lang="ts">
   interface Props {
     score?: string | number | null;
     primary: TrackerBadgeItem;

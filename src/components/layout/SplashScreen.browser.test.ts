@@ -9,6 +9,20 @@ import SplashScreen from "./SplashScreen.svelte";
 describe("SplashScreen (browser)", () => {
   afterEach(() => setAnimationPreference(null));
 
+  test("keeps the window controls at the screen edge and outside the dismiss action", async () => {
+    await page.viewport(1280, 800);
+    const { container } = render(SplashScreen, { props: { mode: "idle", onDismiss: () => {} } });
+    const buttons = container.querySelectorAll<HTMLButtonElement>(".launch-titlebar button");
+    expect(buttons).toHaveLength(3);
+    const close = buttons[2];
+    expect(close.getBoundingClientRect().right).toBeCloseTo(window.innerWidth, 0);
+    expect(document.elementFromPoint(window.innerWidth - 1, 1)).toBe(close);
+    expect(close.closest('[role="button"]')).toBeNull();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    close.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
   test("keeps the sky field still when animations are turned off", async () => {
     setAnimationPreference(false);
     render(SplashScreen, { props: { mode: "loading", statusText: "Loading", showCards: true } });

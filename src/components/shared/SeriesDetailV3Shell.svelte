@@ -6,6 +6,7 @@
   import ContinueRibbon from "../ui/ContinueRibbon.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
   import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
+  import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
 
   type SeriesDetailMetric = {
     label: string;
@@ -224,7 +225,7 @@
                   <DotsThree size={14} weight="bold" aria-hidden="true" />
                 </button>
                 {#if moreOpen}
-                  <div class="focus-more-menu" role="group" aria-label={$_("ui_more")}>
+                  <div class="focus-more-menu" role="group" aria-label={$_("ui_more")} {@attach fitVerticalMenu}>
                     {@render topbarActions?.()}
                     {@render utilityActions?.()}
                   </div>

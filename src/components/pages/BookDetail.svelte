@@ -905,7 +905,6 @@
 
     {#snippet chapterControls()}
       <div class="list-header-right book-contents-actions">
-        {#if !bookFileAvailable}<span class="sort-meta">{MISSING_BOOK_ASSET_MESSAGE}</span>{/if}
         {#if !previewing && sectionViews.length > 0}
           {#if showSectionSearch}
             <label class="series-toolbar-btn section-search">
@@ -947,6 +946,9 @@
     {/snippet}
 
     {#snippet chapterList()}
+      {#if !bookFileAvailable}
+        <p class="book-missing-notice">{MISSING_BOOK_ASSET_MESSAGE}</p>
+      {/if}
       {#if previewing}
         {#if previewError}
           <NocturneState
@@ -1053,6 +1055,12 @@
 {/if}
 
 <style>
+  .book-missing-notice {
+    margin: 0 0 12px;
+    color: var(--ep-ink-2);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
   .section-search { min-width: 0; }
   .book-contents-actions .contents-options { opacity: 0; transition: opacity 120ms; }
   .book-contents-actions:hover .contents-options, .contents-options:focus-visible, .contents-options[aria-expanded="true"] { opacity: 1; }

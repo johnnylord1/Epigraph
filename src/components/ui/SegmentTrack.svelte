@@ -1,12 +1,15 @@
-<script lang="ts">
+<script lang="ts" module>
   import type { Component } from "svelte";
+  import type { IconComponentProps } from "phosphor-svelte";
 
   export interface SegmentOption {
     id: string;
     label: string;
-    icon?: Component<{ size?: number; weight?: string }>;
+    icon?: Component<IconComponentProps>;
   }
+</script>
 
+<script lang="ts">
   interface Props {
     options: readonly SegmentOption[];
     value: string;

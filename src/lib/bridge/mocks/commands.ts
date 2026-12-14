@@ -1,6 +1,6 @@
 import type { InvokeArgs } from "@tauri-apps/api/core";
 import type { SyncdHostPairingState } from "../../syncdDesktop";
-import { MOCK_BOOKS, MOCK_NOVELS } from "./fixtures";
+import { MOCK_BOOKS, MOCK_MANGAS, MOCK_NOVELS } from "./fixtures";
 
 const warnedCommands = new Set<string>();
 let mockHostPairing: SyncdHostPairingState | null = null;
@@ -111,8 +111,8 @@ export async function mockInvoke<T>(cmd: string, _args?: InvokeArgs): Promise<T>
         path: "C:/EpigraphMock/Downloads",
         manga_bytes: 12_240_000_000,
         largest_downloads: [
-          { source: "Epigraph Mock Press", title: "Cobalt Orchard", bytes: 2_400_000_000, chapters: 40 },
-          { source: "Epigraph Mock Press", title: "Glass Harbor Chronicles", bytes: 1_700_000_000, chapters: 24 },
+          { source: "Epigraph Mock Press", title: MOCK_MANGAS[14].title, bytes: 2_400_000_000, chapters: 40 },
+          { source: "Epigraph Mock Press", title: MOCK_MANGAS[1].title, bytes: 1_700_000_000, chapters: 24 },
         ],
         free_bytes: 39_720_000_000,
         total_bytes: 51_960_000_000,

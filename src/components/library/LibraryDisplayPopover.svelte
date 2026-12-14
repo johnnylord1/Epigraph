@@ -49,7 +49,8 @@
         <span>{$_("library.display.layout")}</span>
       </div>
       <SegmentTrack
-        variant="track"
+        variant="underline"
+        className="ep-vpop__layout"
         ariaLabel={$_("library.display.layoutMode")}
         options={layoutOptions}
         value={settings.viewMode}
@@ -65,6 +66,7 @@
         <em class="ep-vpop__val">{densityValueLabel}</em>
       </div>
       <StopSlider
+        className="ep-vpop__rng"
         stops={COLUMN_STOPS}
         value={settings.preferredColumns}
         label={densityTitle}
@@ -73,6 +75,9 @@
     </div>
   {/if}
 
+  {#if panel === "all"}
+    <div class="ep-vpop__sep" aria-hidden="true"></div>
+  {/if}
   {#if panel !== "density"}
     <div class="ep-vpop__toggles">
       <div class="ep-vpop__row">
@@ -116,7 +121,7 @@
     gap: 8px;
     font-size: 12px;
     font-weight: 500;
-    line-height: 16px;
+    line-height: 18px;
     color: var(--ep-ink-3);
   }
 
@@ -128,10 +133,42 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Layout reads as words with an accent underline under the word (not the icon), as in the mockup. */
+  .ep-vpop :global(.ep-seg.ep-vpop__layout) {
+    gap: 22px;
+  }
+
+  .ep-vpop :global(.ep-seg.ep-vpop__layout .ep-seg__item) {
+    height: 34px;
+    gap: 7px;
+  }
+
+  .ep-vpop :global(.ep-seg.ep-vpop__layout .ep-seg__item:hover:not(.is-selected)) {
+    color: var(--ep-ink-2);
+  }
+
+  .ep-vpop :global(.ep-seg.ep-vpop__layout .ep-seg__item svg) {
+    opacity: 0.85;
+  }
+
+  .ep-vpop :global(.ep-seg.ep-vpop__layout .ep-seg__item::after) {
+    bottom: 1px;
+    left: calc(50% + 11px);
+  }
+
+  .ep-vpop :global(.ep-rng.ep-vpop__rng) {
+    height: 26px;
+  }
+
+  .ep-vpop__sep {
+    height: 1px;
+    margin: -2px 0 -14px;
+    background: var(--ep-line);
+  }
+
   .ep-vpop__toggles {
     display: flex;
     flex-direction: column;
-    gap: 2px;
   }
 
   .ep-vpop__row {
@@ -139,12 +176,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 32px;
+    min-height: 36px;
   }
 
   .ep-vpop__row-label {
     font-size: 13px;
     line-height: 18px;
-    color: var(--ep-ink-2);
+    color: var(--ep-ink-1);
   }
 </style>

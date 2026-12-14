@@ -5,6 +5,8 @@
   import { flyBrandMark, SPLASH_EXIT_EVENT } from "../../lib/motion/motion";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import SkyField from "../ui/SkyField.svelte";
+  import WindowControlsInline from "./WindowControlsInline.svelte";
+  import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
 
   interface Props {
     mode?: "loading" | "idle";
@@ -136,6 +138,7 @@
   }
 
   function handlePinKeydown(event: KeyboardEvent) {
+    if (event.target instanceof Element && event.target.closest(".launch-titlebar")) return;
     if (event.key === "Enter") {
       event.preventDefault();
       submitPin();
@@ -176,6 +179,7 @@
   }
 
   function handleReadyKeydown(event: KeyboardEvent) {
+    if (event.target instanceof Element && event.target.closest(".launch-titlebar")) return;
     if (visualState !== "idle" || lockEnabled || ["Shift", "Control", "Alt", "Meta", "CapsLock", "Tab"].includes(event.key)) return;
     if (event.key === "Enter" || event.key === " ") event.preventDefault();
     triggerExit(mode === "idle" ? onDismiss : onReady);
@@ -309,6 +313,15 @@
   </footer>
 {/snippet}
 
+{#if interactive && !exiting && (mode === "loading" || onDismiss)}
+  <!-- Keep native controls outside the dismiss button and its keyboard handlers. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions: native window drag region -->
+  <header class="launch-titlebar" data-theme="nocturne" data-tauri-drag-region
+    onmousedown={(event) => handleWindowDragMouseDown(event, "button, [data-no-window-drag]")}>
+    <WindowControlsInline variant="titlebar" />
+  </header>
+{/if}
+
 {#if canDismissIdle}
   <div
     role="button"
@@ -340,6 +353,15 @@
 {/if}
 
 <style>
+  .launch-titlebar {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 2001;
+    display: flex;
+    justify-content: flex-end;
+    height: var(--ep-tb-h);
+  }
+
   .ep-launch {
     position: fixed;
     inset: 0;

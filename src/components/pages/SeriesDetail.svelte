@@ -59,7 +59,7 @@
   let ctx: { x: number; y: number; chapter: Chapter; idx: number } | null = $state(null);
   let jumpOpen:        boolean          = $state(false);
   let jumpInput:       string           = $state("");
-  let viewMode: "list" | "grid"         = $state("list");
+  let viewMode = $state<"list" | "grid">("list");
   let deletingAll:     boolean          = $state(false);
   let refreshing:      boolean          = $state(false);
   let downloadErroredAt: number         = $state(0);

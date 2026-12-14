@@ -2582,6 +2582,10 @@
   --component-reader-core-fade-visible-opacity: 1;
   --component-reader-core-fade-transition: 100ms var(--easing-standard);
   --component-reader-core-disabled-step-opacity: 0.5;
+  /* Novel chapter edges, drawn in the page's own ink */
+  --component-reader-core-chapter-edge-label-opacity: 0.62;
+  --component-reader-core-chapter-edge-action-opacity: 0.78;
+  --component-reader-core-chapter-edge-action-hover-bg: color-mix(in srgb, var(--component-reader-core-prose-viewer-fg) 8%, transparent);
   --component-reader-core-book-viewer-fg: var(--text-secondary);
   --component-reader-core-prose-panel-border: transparent;
   --component-reader-core-prose-panel-radius: 14px;
@@ -3117,8 +3121,10 @@
   --ep-reader-ink-2: oklch(0.95 0.012 300 / 0.68);
   --ep-reader-ink-3: oklch(0.95 0.012 300 / 0.5);
   --ep-reader-hover: oklch(0.95 0.012 300 / 0.08);
-  --ep-reader-track: oklch(1 0 0 / 0.09);
-  --ep-reader-panel-bg: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-frost);
+  --ep-reader-track: oklch(1 0 0 / 0.14);
+  /* Over the reader, panels and the More menu are panes of frost: no lit hairline, no stars, no ring, a soft drop only. */
+  --ep-reader-panel-bg: var(--ep-reader-frost);
+  --ep-reader-panel-shadow: 0 30px 80px -24px oklch(0 0 0 / 0.75), 0 10px 30px -12px oklch(0 0 0 / 0.45);
   --ep-reader-bg-black: oklch(0.1 0.008 287);
   --ep-reader-bg-gray: oklch(0.32 0.008 287);
   --ep-reader-bg-white: oklch(0.95 0.005 287);

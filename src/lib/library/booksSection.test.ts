@@ -98,7 +98,8 @@ describe("buildBooksSectionState", () => {
     expect(state.vm.cards.map((card) => card.id)).toEqual(["book:pdf-beta", "book:epub-alpha"]);
     expect(state.vm.cards[0].metaChips).toEqual(["Finished"]);
     expect(state.vm.cards[1].coverSrc).toBe("book://alpha");
-    expect(state.vm.cards[1].subtitle).toBe("EPUB");
+    expect(state.vm.cards[1].subtitle).toBe("Alice");
+    expect(state.vm.cards[1].sourceMetricBanner?.sourceName).toBe("EPUB");
     expect(state.vm.cards[1].metaChips).toEqual(["In progress"]);
     expect(state.vm.cards[1].sourceMetricBanner?.newCount).toBe(3);
     expect(state.vm.cards[1].progress?.secondaryLabel).toBe("/ 4 chapters");

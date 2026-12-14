@@ -2,10 +2,10 @@
   import { flushSync } from "svelte";
   import {
     ArrowClockwise,
+    ArrowLineDown,
     Books,
-    ClockCounterClockwise,
+    Clock,
     Compass,
-    DownloadSimple,
     GearSix,
     House,
     LockSimple,
@@ -13,7 +13,7 @@
     MagnifyingGlass,
     Plus,
     PuzzlePiece,
-    WarningCircle,
+    Warning,
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
@@ -33,7 +33,6 @@
     openBookReader,
     openMangaDetail,
     openSearchBrowseFeatured,
-    openSearchPalette,
     openSearchSources,
     setLibraryFilter,
     setNavPage,
@@ -255,11 +254,8 @@
     title={`${$_("home.searchPlaceholder")} (${searchShortcut})`}
     aria-label={$_("home.searchPlaceholder")}
     onclick={() => {
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
-      } else {
-        openSearchPalette("global");
-      }
+      // The search palette owns Ctrl+K and opens empty from it.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
     }}
   >
     <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
@@ -300,7 +296,7 @@
           {:else if tab.id === "sources"}
             <PuzzlePiece size={18} weight="regular" />
           {:else}
-            <DownloadSimple size={18} weight="regular" />
+            <ArrowLineDown size={18} weight="regular" />
           {/if}
         </span>
         {#if !rail}
@@ -309,7 +305,7 @@
         {#if count}
           <span class="ep-side__count" class:is-corner={rail}>
             {#if (isLibErr || isDlErr) && !rail}
-              <WarningCircle size={13} weight="fill" aria-hidden="true" />
+              <Warning size={13} weight="regular" aria-hidden="true" />
             {/if}
             {count}
           </span>
@@ -368,7 +364,7 @@
           onclick={() => showRecent("history")}
         >
           <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
-            <ClockCounterClockwise size={16} weight="regular" />
+            <Clock size={16} weight="regular" />
           </span>
           <span class="ep-side__label ep-trunc">{$_("activity.tabs.history")}</span>
         </button>
@@ -594,12 +590,18 @@
   .ep-side__count {
     margin-left: auto;
     font-size: 12px;
+    line-height: 18px;
     font-weight: 500;
     color: var(--ep-ink-3);
     display: inline-flex;
     align-items: center;
     gap: 4px;
     flex: none;
+  }
+
+  .ep-side__item.is-busy .ep-side__count {
+    color: var(--ep-ink-2);
+    font-variant-numeric: tabular-nums;
   }
 
   .ep-side__count--fresh {

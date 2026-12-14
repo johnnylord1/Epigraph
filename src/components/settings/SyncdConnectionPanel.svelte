@@ -1154,6 +1154,8 @@
     void loadPairedDevices();
     void refreshRuntimeIdentity();
     void refreshDiscoveryCandidates();
+    // Opened straight on the details (a device row's Details): showView never ran, so read the list here.
+    if (modalView === "details") void refreshNotFoundWorks();
     if (activeProfileId) {
       void refreshPersistedSessions();
       void refreshReplicationSnapshot();
@@ -1255,7 +1257,8 @@
 
 <div class:syncd-modal-backdrop--embedded={presentation === "embedded"} class="syncd-modal-backdrop" role="presentation" use:portal>
   <div bind:this={modalElement} class:syncd-modal--embedded={presentation === "embedded"} class="syncd-modal" role="dialog" aria-modal={presentation === "modal" ? "true" : undefined} aria-labelledby="syncd-modal-title" tabindex="-1" onkeydown={handleModalKeydown} use:glideWhenModal>
-    <div class="syncd-panel-grid" data-testid="syncd-panel-grid" data-panel-ready={panelSubscriptionsReady ? "ready" : "loading"}>
+    <div class="syncd-panel-grid" data-testid="syncd-panel-grid" data-panel-ready={panelSubscriptionsReady ? "ready" : "loading"}
+      class:syncd-pair-step={presentation === "modal" && modalView === "pairing" && (pairingStage === "waiting" || pairingStage === "approval")}>
       {#if !minimal}
       <header class="syncd-modal__header">
         <span class="syncd-modal__glyph" aria-hidden="true"><Devices size={24} weight="duotone" /></span>
@@ -1927,6 +1930,35 @@
   }
 
   /* minimal: a small QR with the PIN beside it, then one waiting line */
+  .syncd-modal:has(.syncd-pair-step) { width: min(464px, 100%); }
+  .syncd-pair-step .syncd-modal__header {
+    position: relative;
+    padding: 22px 48px 0;
+    text-align: center;
+    border: 0;
+  }
+  .syncd-pair-step .syncd-modal__glyph { display: none; }
+  .syncd-pair-step .syncd-icon-btn { position: absolute; right: 12px; top: 12px; }
+  .syncd-pair-step .syncd-modal__body { scrollbar-gutter: stable both-edges; }
+  .syncd-pair-step .syncd-view { gap: 12px; }
+  .syncd-pair-step .syncd-modal__footer { border: 0; padding-top: 4px; }
+  .syncd-pair-step .syncd-pairing-live { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; }
+  .syncd-pair-step .syncd-qr-surface { box-shadow: none; }
+  .syncd-pair-step .syncd-pairing-live__copy,
+  .syncd-pair-step .syncd-start-copy,
+  .syncd-pair-step .syncd-verification { text-align: center; }
+  .syncd-pair-step .syncd-status-copy,
+  .syncd-pair-step .syncd-pin-expiry,
+  .syncd-pair-step .syncd-request,
+  .syncd-pair-step .syncd-scope-list { justify-content: center; }
+  .syncd-pair-step .syncd-request { padding: 0; border: 0; }
+  .syncd-pair-step .syncd-pairing-pin,
+  .syncd-pair-step .syncd-verification strong { color: var(--component-syncd-strong-fg); font-weight: 650; letter-spacing: .14em; overflow-wrap: anywhere; }
+  @media (max-height: 700px) {
+    .syncd-pair-step .syncd-modal__header { padding-top: 14px; }
+    .syncd-pair-step .syncd-modal__body { padding-block: 10px; }
+    .syncd-pair-step .syncd-pairing-live { --component-syncd-qr-size: 196px; gap: 8px; }
+  }
   .syncd-pairing-live.is-minimal { --component-syncd-qr-size: 132px; gap: 26px; }
   .syncd-pairing-live.is-minimal .syncd-qr-surface { padding: 6px; box-shadow: none; }
   .syncd-pairing-live.is-minimal .syncd-pin-hint { max-width: 22ch; }

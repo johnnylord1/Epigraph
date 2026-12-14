@@ -246,7 +246,11 @@
           }}>
           <div class="item-copy">
             <span>{rule.name} {#if rule.builtin}<small>Built in</small>{/if}</span>
-            <small><code>{rule.find === "\u00ad" ? "U+00AD" : rule.find} → {rule.replace || "removed"}</code></small>
+            {#if ruleDraft?.id === rule.id}
+              <small class="editing">Editing</small>
+            {:else}
+              <small><code>{rule.find === "\u00ad" ? "U+00AD" : rule.find} → {rule.replace || "removed"}</code></small>
+            {/if}
           </div>
           <small>{rule.regex ? "Regex" : "Text"}</small>
           <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" disabled={index === 0} aria-label={`Move ${rule.name} up`} onclick={() => moveRule(index, -1)}>↑</button>
@@ -272,41 +276,43 @@
         </div>
         {#if error}<p role="alert">{error}</p>{/if}
       </div>
-      <div class="snippet-heading">
-        <h3>Snippets <small>{config.snippets.filter((snippet) => snippet.language === language && snippet.enabled).length} on</small></h3>
-        <p>Small pieces you can switch on and off without touching the code above.</p>
-      </div>
-      {#each config.snippets.filter((snippet) => snippet.language === language) as snippet (snippet.id)}
-        <div class="item-row rule-row">
-          <div class="item-copy"><span>{snippet.name}</span><small><code>{snippet.code.split("\n")[0]}</code></small></div>
-          <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => (snippetDraft = { ...snippet })}>Edit</button>
-          <button class="settings-toggle" class:is-on={snippet.enabled} type="button" role="switch" aria-label={`Enable ${snippet.name}`} aria-checked={snippet.enabled}
-            onclick={() => save({ snippets: config.snippets.map((item) => item.id === snippet.id ? { ...item, enabled: !item.enabled } : item) })}></button>
+      <section class="snippets">
+        <div class="snippet-heading">
+          <h3>Snippets <small>{config.snippets.filter((snippet) => snippet.language === language && snippet.enabled).length} on</small></h3>
+          <p>Small pieces you can switch on and off without touching the code above.</p>
         </div>
-      {:else}
-        <p>No snippets for this language.</p>
-      {/each}
-      <button class="n-btn n-btn--sm n-btn-ghost add-snippet" type="button" onclick={newSnippet}><Plus size={14} /> Add a snippet…</button>
-      {#if snippetDraft}
-        <form class="inline-editor" onsubmit={(event) => { event.preventDefault(); saveSnippet(); }}>
-          <label>Name <input class="settings-text-input" bind:value={snippetDraft.name} required maxlength={80} /></label>
-          <label>{language === "css" ? "CSS" : "JavaScript"}
-            <span class="code-editor">
-              <span class="line-gutter" aria-hidden="true"><span style:transform={`translateY(-${codeScrollTop}px)`}>{Array.from({ length: codeLines }, (_, index) => index + 1).join("\n")}</span></span>
-              <textarea class="settings-text-input code-input" rows="9" wrap="off" spellcheck="false"
-                aria-label={language === "css" ? "CSS" : "JavaScript"} bind:value={snippetDraft.code}
-                onscroll={(event) => (codeScrollTop = event.currentTarget.scrollTop)} required maxlength={12_000}></textarea>
-            </span>
-          </label>
-          <div class="form-actions">
-            {#if config.snippets.some((item) => item.id === snippetDraft?.id)}
-              <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { save({ snippets: config.snippets.filter((item) => item.id !== snippetDraft?.id) }); snippetDraft = null; }}>Delete</button>
-            {/if}
-            <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (snippetDraft = null)}>Cancel</button>
-            <button class="n-btn n-btn--sm" type="submit">Save</button>
+        {#each config.snippets.filter((snippet) => snippet.language === language) as snippet (snippet.id)}
+          <div class="item-row rule-row">
+            <div class="item-copy"><span>{snippet.name}</span><small><code>{snippet.code.split("\n")[0]}</code></small></div>
+            <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => (snippetDraft = { ...snippet })}>Edit</button>
+            <button class="settings-toggle" class:is-on={snippet.enabled} type="button" role="switch" aria-label={`Enable ${snippet.name}`} aria-checked={snippet.enabled}
+              onclick={() => save({ snippets: config.snippets.map((item) => item.id === snippet.id ? { ...item, enabled: !item.enabled } : item) })}></button>
           </div>
-        </form>
-      {/if}
+        {:else}
+          <p>No snippets for this language.</p>
+        {/each}
+        <button class="n-btn n-btn--sm n-btn-ghost add-snippet" type="button" onclick={newSnippet}><Plus size={14} /> Add a snippet…</button>
+        {#if snippetDraft}
+          <form class="inline-editor" onsubmit={(event) => { event.preventDefault(); saveSnippet(); }}>
+            <label>Name <input class="settings-text-input" bind:value={snippetDraft.name} required maxlength={80} /></label>
+            <label>{language === "css" ? "CSS" : "JavaScript"}
+              <span class="code-editor">
+                <span class="line-gutter" aria-hidden="true"><span style:transform={`translateY(-${codeScrollTop}px)`}>{Array.from({ length: codeLines }, (_, index) => index + 1).join("\n")}</span></span>
+                <textarea class="settings-text-input code-input" rows="9" wrap="off" spellcheck="false"
+                  aria-label={language === "css" ? "CSS" : "JavaScript"} bind:value={snippetDraft.code}
+                  onscroll={(event) => (codeScrollTop = event.currentTarget.scrollTop)} required maxlength={12_000}></textarea>
+              </span>
+            </label>
+            <div class="form-actions">
+              {#if config.snippets.some((item) => item.id === snippetDraft?.id)}
+                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { save({ snippets: config.snippets.filter((item) => item.id !== snippetDraft?.id) }); snippetDraft = null; }}>Delete</button>
+              {/if}
+              <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (snippetDraft = null)}>Cancel</button>
+              <button class="n-btn n-btn--sm" type="submit">Save</button>
+            </div>
+          </form>
+        {/if}
+      </section>
     {/if}
   </div>
 
@@ -331,11 +337,16 @@
       <label>Name <input class="settings-text-input" bind:value={ruleDraft.name} required maxlength={80} /></label>
       <label>Find <input class="settings-text-input code-input" bind:value={ruleDraft.find} required maxlength={500} /></label>
       <label>Replace with <input class="settings-text-input code-input" bind:value={ruleDraft.replace} placeholder="Leave empty to remove" maxlength={500} /></label>
-      <label class="check-field"><input type="checkbox" bind:checked={ruleDraft.regex} /> Regular expression</label>
+      <div class="check-field">
+        <span>Regular expression</span>
+        <button type="button" class="settings-toggle" class:is-on={ruleDraft.regex} role="switch"
+          aria-label="Regular expression" aria-checked={ruleDraft.regex}
+          onclick={() => { if (ruleDraft) ruleDraft.regex = !ruleDraft.regex; }}></button>
+      </div>
       {#if error}<p role="alert">{error}</p>{/if}
       <div class="form-actions">
         {#if !ruleDraft.builtin && config.rules.some((item) => item.id === ruleDraft?.id)}
-          <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { save({ rules: config.rules.filter((item) => item.id !== ruleDraft?.id) }); ruleDraft = null; }}>Delete</button>
+          <button class="n-btn n-btn--sm n-btn-ghost delete-rule" type="button" onclick={() => { save({ rules: config.rules.filter((item) => item.id !== ruleDraft?.id) }); ruleDraft = null; }}>Delete</button>
         {/if}
         <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (ruleDraft = null)}>Cancel</button>
         <button class="n-btn n-btn--sm" type="submit">Save</button>
@@ -345,7 +356,9 @@
 {/snippet}
 
 <style>
-  .customization { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 312px); column-gap: clamp(32px, 5cqw, 52px); row-gap: 28px; padding-bottom: 30px; }
+  .customization { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-preview-width); column-gap: var(--settings-preview-gap); row-gap: 28px; padding-bottom: 30px; }
+  .settings-column, .primary-code, .snippets { min-width: 0; }
+  .is-code .settings-column { display: grid; grid-template-columns: var(--settings-group-columns); gap: 30px var(--settings-group-gap); align-items: start; }
   h3 { font-size: 14px; margin: 0; }
   h3 small { margin-inline-start: 6px; font-weight: 400; }
   .language-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
@@ -355,7 +368,7 @@
   .primary-code h3 { margin-bottom: 10px; }
   .primary-code .code-editor { background: var(--ep-hover); }
   .primary-code textarea::placeholder { color: var(--ep-ink-2); opacity: .85; }
-  .snippet-heading { margin-top: 30px; }
+  .snippets .item-copy small { white-space: normal; overflow-wrap: anywhere; }
   .snippet-heading p { margin: 4px 0 8px; }
   .add-snippet { margin-top: 9px; }
   .preset-intro { margin: 0 0 5px; max-width: 64ch; }
@@ -367,7 +380,7 @@
   .preset-row:not(.is-active):hover .preset-title { color: var(--ep-ink-1); }
   .preset-meta { padding-left: 42px; }
   /* hidden actions take no room until the row is hovered or focused (beats the port-wide ghost button rule) */
-  .preset-row:not(:hover):not(:focus-within) .quiet-row-action.n-btn.n-btn--sm { display: none; }
+  .item-row:not(:hover):not(:focus-within) .quiet-row-action.n-btn.n-btn--sm { position: absolute; }
   .preset-row .look-sample { width: 30px; height: 30px; flex: none; border-radius: 7px; font-size: 13px; box-shadow: inset 0 0 0 1px var(--ep-cover-ring); }
   .preset-row .look-sample.is-active { outline: 0; box-shadow: 0 0 0 1.5px var(--ep-accent), inset 0 0 0 1px var(--ep-cover-ring); }
   .preset-row .active-label { font-weight: 500; }
@@ -393,9 +406,15 @@
   small, p { font-size: 12px; color: var(--ep-ink-3); }
   .inline-editor { display: grid; gap: 10px; padding: 10px 0 10px 12px; border-left: 1px solid var(--ep-accent); }
   .inline-editor label { display: grid; gap: 4px; }
-  .inline-editor .check-field { display: flex; align-items: center; }
-  .rule-editor label { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 3fr); align-items: center; color: var(--ep-ink-3); }
-  .rule-editor .settings-text-input { width: 100%; max-width: none; min-width: 0; }
+  .rule-row .editing, .rule-editor .form-actions button[type="submit"] { color: var(--ep-accent); }
+  .rule-editor { padding: 6px 0 12px 18px; border-left-color: var(--ep-line); }
+  .rule-editor label, .rule-editor .check-field { display: grid; grid-template-columns: minmax(126px, 1fr) minmax(0, 5fr); gap: 10px; align-items: center; color: var(--ep-ink-3); font-size: 12px; }
+  .rule-editor .settings-text-input {
+    width: 100%; max-width: none; min-width: 0; padding: 0; background: transparent;
+    border: 0; border-bottom: 1px solid var(--ep-line); border-radius: 0; box-shadow: none;
+  }
+  .rule-editor .settings-text-input:focus { border-bottom-color: var(--ep-accent); background: transparent; box-shadow: none; }
+  .rule-editor .delete-rule { margin-right: auto; color: var(--color-danger); }
   .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .code-input { font-family: var(--font-mono); }
   .code-editor { display: grid; grid-template-columns: 34px minmax(0, 1fr); background: var(--ep-bg); border: 1px solid var(--ep-edge); border-radius: 8px; overflow: hidden; }
@@ -411,7 +430,6 @@
   /* rule and snippet rows: hairlines between them, hidden actions take no room (mock .set + .set) */
   .rule-row { min-height: 50px; padding: 7px 0; }
   .rule-row + .rule-row { box-shadow: inset 0 1px 0 var(--ep-line); }
-  .rule-row:not(:hover):not(:focus-within) .quiet-row-action.n-btn.n-btn--sm { display: none; }
   .rule-row .item-copy > span { font-weight: 500; }
   .rule-row .item-copy > span small { margin-inline-start: 4px; font-weight: 400; color: var(--ep-ink-3); }
   .add-snippet { color: var(--ep-ink-3); }
@@ -427,5 +445,5 @@
   article.is-rules :global(ins) { text-decoration: none; background: color-mix(in oklch, var(--ep-ok) 20%, transparent); border-radius: 2px; box-shadow: 0 0 0 2px color-mix(in oklch, var(--ep-ok) 20%, transparent); }
   article.is-rules :global(del) { text-decoration-color: var(--ep-danger); opacity: 0.38; }
   article.is-code :global(.comments) { display: grid; gap: 2px; margin-top: 14px; padding-top: 10px; box-shadow: inset 0 1px 0 var(--ep-line); font: 400 10.5px/1.5 var(--ep-font-ui, system-ui); opacity: 0.6; }
-  @media (max-width: 840px) { .customization { grid-template-columns: minmax(0, 1fr); } .live-preview { position: static; } }
+  @container settings-appearance (width < 740px) { .customization { grid-template-columns: minmax(0, 1fr); } .live-preview { position: static; } }
 </style>

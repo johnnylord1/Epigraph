@@ -203,7 +203,7 @@
     });
 
     const progressById = new Map(store.bookProgress.map((p) => [p.bookId, p] as const));
-    const clearedAt = store.bookHistoryClearedAt ?? 0;
+    const clearedAt = store.historyClearedAt ?? 0;
     const bookSessions: SessionItem[] = store.books.flatMap((book) => {
       const progress = progressById.get(book.id);
       if (!progress || !(progress.lastReadAt > clearedAt)) return [];
@@ -415,7 +415,7 @@
     try {
       const completed = onRetrySource
         ? await onRetrySource(group.sourceId, group.items.map((item) => item.id), group.items[0]?.contentKind ?? "manga")
-        : (await retryComicsLibrarySourceUpdate(group.sourceId, group.sourceName)).issues.length === 0;
+        : (await retryComicsLibrarySourceUpdate(group.sourceId)).issues.length === 0;
       if (completed) {
         showRecoveredIssueGroup(group);
         dismissLibraryUpdateIssues(group.items.map(({ id, profileId }) => ({ id, profileId })));
@@ -473,7 +473,7 @@
     }
     isClearing = true;
     const rowCount = Math.min(6, activeTab === "all"
-      ? issueGroups.length + recoveredIssueGroups.length + Math.min(3, updateNotifications.length) + Math.min(3, historySessions.length) + Math.min(3, systemNotifications.length)
+      ? issueGroups.length + recoveredIssueGroups.length + updateNotifications.length + Math.min(3, historySessions.length) + systemNotifications.length
       : activeTab === "updates" ? issueGroups.length + recoveredIssueGroups.length + updateNotifications.length
         : activeTab === "history" ? historySessions.length : systemNotifications.length);
     const delay = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 180 + Math.max(0, rowCount - 1) * 28;
@@ -486,7 +486,7 @@
   ): number {
     const issueOffset = activeTab === "all" || activeTab === "updates" ? issueGroups.length : 0;
     const recoveredOffset = activeTab === "all" || activeTab === "updates" ? recoveredIssueGroups.length : 0;
-    const updateOffset = activeTab === "all" ? Math.min(3, updateNotifications.length) : 0;
+    const updateOffset = activeTab === "all" ? updateNotifications.length : 0;
     const historyOffset = activeTab === "all" ? Math.min(3, historySessions.length) : 0;
     const offset = section === "issue" ? 0
       : section === "recovered" ? issueOffset
@@ -518,7 +518,7 @@
       const maxPanelHeight = Math.max(180, Math.min(580, viewportHeight - currentPanel.top - 16));
       panelHeight = Math.min(maxPanelHeight, fixedHeight + contentHeight);
       if (panelHeightTimer) clearTimeout(panelHeightTimer);
-      panelHeightTimer = window.setTimeout(() => {
+      panelHeightTimer = setTimeout(() => {
         panelHeight = null;
         panelHeightTimer = null;
       }, 240);
@@ -584,9 +584,10 @@
     };
   });
 
-  function systemTone(entry: SystemNotification): "ok" | "danger" | "accent" {
+  function systemTone(entry: SystemNotification): "ok" | "danger" | "accent" | "muted" {
     if (entry.kind === "error") return "danger";
     if (entry.kind === "success") return "ok";
+    if (entry.kind === "download") return "muted";
     return "accent";
   }
 
@@ -670,11 +671,6 @@
         {#if activeTab === "all" && (issueGroups.length > 0 || updateNotifications.length > 0)}
           <div class="ep-actp__sec">
             <span>{$_("activity_tabs_updates")}</span>
-            {#if updateNotifications.length > 3}
-              <button type="button" class="ep-link" onclick={() => selectTab("updates")}>
-                {$_("home_seeAll")}
-              </button>
-            {/if}
           </div>
         {/if}
 
@@ -695,7 +691,15 @@
                   {#if group.latestAt > seenBeforeAt}
                     <span class="ep-actp__udot" aria-hidden="true"></span>
                   {/if}
-                  <span>{formatWhen(group.latestAt)}</span>
+                  <span class="ep-actp__when">{formatWhen(group.latestAt)}</span>
+                  <button
+                    type="button"
+                    class="ep-actp__x"
+                    aria-label={$_("ui_dismissNotification")}
+                    onclick={() => dismissRow(`issue:${group.id}`, () => dismissLibraryUpdateIssues(group.items.map(({ id, profileId }) => ({ id, profileId }))))}
+                  >
+                    <X size={13} weight="regular" aria-hidden="true" />
+                  </button>
                 </span>
               </div>
               <div class="ep-actp__m">{group.message || group.sampleTitle}</div>
@@ -705,6 +709,7 @@
                     type="button"
                     class="ep-link ep-link--accent"
                     disabled={startingFlareSolverr}
+                    aria-busy={startingFlareSolverr}
                     onclick={startFlareSolverr}
                   >
                     {startingFlareSolverr ? $_("activity_retrying") : $_("ui_startFlaresolverr")}
@@ -712,8 +717,9 @@
                 {/if}
                 <button
                   type="button"
-                  class="ep-link ep-link--accent"
+                  class="ep-link"
                   disabled={retryingSourceKey === group.id}
+                  aria-busy={retryingSourceKey === group.id}
                   onclick={() => void retryIssueGroup(group)}
                 >
                   {#if retryingSourceKey === group.id}
@@ -730,9 +736,6 @@
                     {$_("ui_openSource")}
                   </button>
                 {/if}
-                <button type="button" class="ep-link" onclick={() => dismissRow(`issue:${group.id}`, () => dismissLibraryUpdateIssues(group.items.map(({ id, profileId }) => ({ id, profileId }))))}>
-                  {$_("activity_dismiss")}
-                </button>
               </div>
             </div>
           </div>
@@ -751,7 +754,7 @@
           </div>
         {/each}
 
-        {#each (activeTab === "all" ? updateNotifications.slice(0, 3) : updateNotifications) as item, rowIndex (item.id)}
+        {#each updateNotifications as item, rowIndex (item.id)}
           <div
             class="ep-actp__row"
             class:is-dismissing={dismissingRows.has(`update:${item.id}`)}
@@ -778,7 +781,7 @@
                     type="button"
                     class="ep-actp__x"
                     aria-label={$_("ui_dismissNotification")}
-                    onclick={(event) => { event.stopPropagation(); dismissRow(`update:${item.id}`, () => dismissLibraryUpdateNotification(item.id)); }}
+                    onclick={(event) => { event.stopPropagation(); dismissRow(`update:${item.id}`, () => dismissLibraryUpdateNotification(item)); }}
                   >
                     <X size={13} weight="regular" aria-hidden="true" />
                   </button>
@@ -798,7 +801,7 @@
             <span>{$_("activity_tabs_history")}</span>
             {#if historySessions.length > 3}
               <button type="button" class="ep-link" onclick={() => selectTab("history")}>
-                {$_("home_seeAll")}
+                {$_("home_seeAll")} {historySessions.length}
               </button>
             {/if}
           </div>
@@ -859,14 +862,9 @@
         {#if activeTab === "all" && systemNotifications.length > 0}
           <div class="ep-actp__sec">
             <span>{$_("activity_tabs_system")}</span>
-            {#if systemNotifications.length > 3}
-              <button type="button" class="ep-link" onclick={() => selectTab("system")}>
-                {$_("home_seeAll")}
-              </button>
-            {/if}
           </div>
         {/if}
-        {#each (activeTab === "all" ? systemNotifications.slice(0, 3) : systemNotifications) as sys, rowIndex (sys.id)}
+        {#each systemNotifications as sys, rowIndex (sys.id)}
           <div
             class="ep-actp__row"
             class:is-dismissing={dismissingRows.has(`system:${sys.id}`)}
@@ -896,7 +894,7 @@
                     type="button"
                     class="ep-actp__x"
                     aria-label={$_("ui_dismissNotification")}
-                    onclick={() => dismissRow(`system:${sys.id}`, () => dismissSystemNotification(sys.id))}
+                    onclick={() => dismissRow(`system:${sys.id}`, () => dismissSystemNotification(sys))}
                   >
                     <X size={13} weight="regular" aria-hidden="true" />
                   </button>
@@ -999,6 +997,7 @@
   .ep-actp__clear {
     margin-left: auto;
     font-size: 12px;
+    line-height: 18px;
     font-weight: 500;
     color: var(--ep-ink-3);
     transition: color 140ms var(--ep-ease-out);
@@ -1040,6 +1039,7 @@
     padding: 0 0 9px;
     color: var(--ep-ink-3);
     font-size: 12.5px;
+    line-height: 18px;
     font-weight: 500;
     transition: color 140ms var(--ep-ease-out);
   }
@@ -1157,6 +1157,7 @@
 
   .ep-actp__glyph--ok { color: var(--ep-ok); }
   .ep-actp__glyph--danger { color: var(--ep-danger); }
+  .ep-actp__glyph--muted { color: var(--ep-ink-2); }
 
   .ep-actp__tx {
     min-width: 0;
@@ -1208,6 +1209,7 @@
   }
 
   .ep-actp__when {
+    display: block;
     transition: opacity 120ms ease-out;
   }
 
@@ -1316,6 +1318,7 @@
 
   .ep-actp__acts .ep-link {
     font-size: 12px;
+    line-height: 18px;
   }
 
   .ep-actp__retrying {

@@ -154,15 +154,23 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   background: var(--ep-pressed);
 }
 
+/* controls.html: pressed is a step past hover; keyboard focus is a 2px ring 2px out; disabled sits at 38%.
+   A control that is disabled because it is busy (aria-busy) keeps full strength so its progress stays readable. */
+.ep-btn:active {
+  background: color-mix(in oklch, var(--ep-ink-1) 12%, transparent);
+}
+
 .ep-btn:focus-visible,
-.ep-link:focus-visible {
-  outline: 1.5px solid var(--ep-accent);
+.ep-link:focus-visible,
+.ep-ib:focus-visible {
+  outline: 2px solid var(--ep-accent);
   outline-offset: 2px;
 }
 
-.ep-ib:focus-visible {
-  outline: 1.5px solid var(--ep-accent);
-  outline-offset: 0;
+.ep-btn:disabled:not([aria-busy="true"]),
+.ep-link:disabled:not([aria-busy="true"]) {
+  opacity: 0.38;
+  pointer-events: none;
 }
 
 .ep-btn--primary {
@@ -172,6 +180,10 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
 }
 
 .ep-btn--primary:hover {
+  background: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
+}
+
+.ep-btn--primary:active {
   background: var(--ep-accent-deep);
 }
 
@@ -183,6 +195,10 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
 .ep-btn--ghost:hover {
   background: var(--ep-hover);
   color: var(--ep-ink-1);
+}
+
+.ep-btn--ghost:active {
+  background: var(--ep-pressed);
 }
 
 .ep-btn--danger {
@@ -228,7 +244,7 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
 
 .ep-ib:disabled {
   color: var(--ep-ink-3);
-  opacity: 0.45;
+  opacity: 0.38;
   pointer-events: none;
 }
 

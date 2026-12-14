@@ -1,6 +1,4 @@
-<script lang="ts">
-  import type { Snippet } from "svelte";
-
+<script lang="ts" module>
   export type WindowLayerVariant =
     | "popover"
     | "titled"
@@ -9,6 +7,10 @@
     | "reader-frost";
 
   export type WindowDialogSize = "s" | "m" | "l" | "preview" | "wide" | "migrate";
+</script>
+
+<script lang="ts">
+  import type { Snippet } from "svelte";
 
   interface Props {
     open?: boolean;

@@ -349,7 +349,7 @@ describe("SeriesDetail chapter header", () => {
   test("keeps library, tracking, download and More actions in the inline action row", async () => {
     const { container } = render(SeriesDetail);
     await screen.findByText("Arrival", { selector: ".ch-name" });
-    const row = container.querySelector(".focus-work .focus-action-row");
+    const row = container.querySelector<HTMLElement>(".focus-work .focus-action-row");
 
     expect(within(row!).getByRole("button", { name: /In library/i })).toBeTruthy();
     expect(within(row!).getByRole("button", { name: "Tracking" })).toBeTruthy();

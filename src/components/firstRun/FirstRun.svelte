@@ -230,7 +230,9 @@
   $effect(() => {
     if (welcomeVisible || firstRun.step !== "theme" || !themeRail) return;
     const selected = themeRail.querySelector<HTMLElement>('.theme-option[aria-pressed="true"]');
-    selected?.scrollIntoView?.({ inline: "center", block: "nearest", behavior: "auto" });
+    if (selected) {
+      themeRail.scrollTo?.({ left: selected.offsetLeft + (selected.offsetWidth - themeRail.clientWidth) / 2 });
+    }
   });
 
   // Sync scene: the laptop starts empty and every cover that leaves the phone lands in its next
@@ -538,7 +540,7 @@
               <FirstRunTitle text={$_("firstRun.shell.themeTitle")} effect="focus" />
               <p class="fr-lede theme-lede" aria-live="polite">
                 {#key currentThemeDescription()}
-                  <span>{#each [...currentThemeDescription()] as ch, idx}<span class="theme-lede-char" style={`--k:${idx}`}>{ch}</span>{/each}</span>
+                  <span>{#each [...currentThemeDescription()] as ch, idx (idx)}<span class="theme-lede-char" style={`--k:${idx}`}>{ch}</span>{/each}</span>
                 {/key}
               </p>
             </div>
@@ -776,6 +778,8 @@
   }
 
   @container (width < 1180px) {
+    /* The pairing notice floats below the step rail above the single-column layout. */
+    .first-run-page[data-page="sync"] { padding-top: var(--ep-tb-h, 44px); }
     .first-run-page:is([data-page="backup"], [data-page="trackers"]) .first-run-page-inner {
       max-width: clamp(493px, 62cqw, 580px);
       margin-inline: auto;

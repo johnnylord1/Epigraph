@@ -1,9 +1,46 @@
 import { describe, expect, it } from "vitest";
 import { CompatibilityProfileV21 } from "../../manga/runtime/compatibility";
 import { evaluateRuntimeContract, INTROSPECTION_OPERATION } from "../../manga/runtime/schema";
+import { MOCK_BOOKS, MOCK_DOWNLOAD_QUEUE, MOCK_MANGAS, MOCK_NOVELS } from "./fixtures";
 import { mockGraphql } from "./graphql";
 
 describe("browser development GraphQL mocks", () => {
+  it("uses bundled artwork across all three demo catalogs", () => {
+    const covers = [
+      ...MOCK_MANGAS.map((work) => work.thumbnailUrl),
+      ...MOCK_NOVELS.map((work) => work.coverUrl),
+      ...MOCK_BOOKS.map((work) => work.coverUrl),
+    ];
+    for (const cover of covers) expect(new URL(cover).pathname).toMatch(/[/]first-run-covers[/].+[.]jpg$/);
+  });
+
+  it("keeps chapter totals, progress and reader images consistent with the selected series", async () => {
+    const { chapters, pages } = new CompatibilityProfileV21().operations;
+    for (const manga of MOCK_MANGAS) {
+      const list = chapters.decode(await mockGraphql(chapters.document, { mangaId: manga.id }));
+      expect(list).toHaveLength(manga.chapters!.totalCount!);
+      expect(list.filter((chapter) => !chapter.isRead)).toHaveLength(manga.unreadCount!);
+      expect(list.filter((chapter) => chapter.isDownloaded)).toHaveLength(manga.downloadCount!);
+      const images = pages.decode(await mockGraphql(pages.document, { chapterId: list[0].id }));
+      expect(images).toHaveLength(list[0].pageCount);
+      expect(images[0].url).toBe(manga.thumbnailUrl);
+    }
+  });
+
+  it("matches downloads to their catalog artwork and chapter list", async () => {
+    for (const { chapter } of MOCK_DOWNLOAD_QUEUE) {
+      const work = MOCK_MANGAS.find((item) => item.id === chapter.mangaId)!;
+      const data = await mockGraphql<{ chapters: { nodes: Array<{ id: number; name: string; pageCount: number }> } }>(
+        "query Chapters { chapters { nodes { id name pageCount } } }",
+        { mangaId: work.id },
+      );
+      const listed = data.chapters.nodes.find((node) => node.id === chapter.id);
+      expect(listed?.pageCount).toBe(chapter.pageCount);
+      expect(chapter.name).toContain(listed!.name);
+      expect(chapter.manga).toMatchObject({ title: work.title, thumbnailUrl: work.thumbnailUrl });
+    }
+  });
+
   it("returns a valid runtime contract introspection payload", async () => {
     const data = await mockGraphql<Record<string, any>>(INTROSPECTION_OPERATION.document);
 
@@ -34,7 +71,7 @@ describe("browser development GraphQL mocks", () => {
       expect.arrayContaining([expect.objectContaining({ packageName: expect.any(String), name: expect.any(String) })]),
     );
     expect(profile.operations.search.decode(discoverPayload).items).toEqual(
-      expect.arrayContaining([expect.objectContaining({ title: "Ironbound Meridian", sourceId: "1" })]),
+      expect.arrayContaining([expect.objectContaining({ title: "Chainsaw Man", sourceId: "1" })]),
     );
   });
 });

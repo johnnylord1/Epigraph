@@ -2526,7 +2526,7 @@
               onResume={featuredWork.onResume}
               onDetails={featuredWork.onDetails}
               onMore={featuredWork.onMore}
-              onRemove={featuredWork.onRemove}
+              onRemove={"onRemove" in featuredWork ? featuredWork.onRemove : undefined}
             />
           </div>
         {/if}

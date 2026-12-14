@@ -1,6 +1,4 @@
-<script lang="ts">
-  import type { Snippet } from "svelte";
-
+<script lang="ts" module>
   export interface SectionKindOption {
     id: string;
     label: string;
@@ -12,6 +10,10 @@
     label: string;
     count?: number;
   }
+</script>
+
+<script lang="ts">
+  import type { Snippet } from "svelte";
 
   interface Props {
     kinds: readonly SectionKindOption[];

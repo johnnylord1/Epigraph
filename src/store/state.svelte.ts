@@ -660,9 +660,7 @@ export interface Settings {
   /** Cached local source path from Suwayomi, kept in sync on storage tab load. */
   serverLocalSourcePath:   string;
   performanceMode?:        "eco" | "balanced" | "fast";
-  animationsMode?:         "system" | "on" | "reduced";
   libraryShowCounts?:      boolean;
-  libraryCropCovers?:      boolean;
   askBeforeRefreshing?:    boolean;
   readerZoomStart?:        "auto" | "left" | "right" | "center";
   readerZoomWidePages?:    boolean;

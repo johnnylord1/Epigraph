@@ -2029,7 +2029,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                       alt=""
                       loading="lazy"
                       decoding="async"
-                      onerror={(event) => (event.currentTarget.hidden = true)}
+                      onerror={(event) => ((event.currentTarget as HTMLImageElement).hidden = true)}
                     />
                   {/if}
                 </span>
@@ -2078,7 +2078,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                   alt=""
                   loading="lazy"
                   decoding="async"
-                  onerror={(event) => (event.currentTarget.hidden = true)}
+                  onerror={(event) => ((event.currentTarget as HTMLImageElement).hidden = true)}
                 />
               {/if}
             </span>

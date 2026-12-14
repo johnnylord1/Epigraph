@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { leaveView } from "../../lib/motion/motion";
   import { openExternal as openPath } from "../../lib/bridge";
-  import { CircleNotch, Pause, Play } from "phosphor-svelte";
+  import { ArrowClockwise, ArrowLineUp, CircleNotch, Pause, Play, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { gql } from "../../lib/client";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
@@ -623,6 +623,7 @@
     if (normalized && !novel.title.toLowerCase().includes(normalized)) return false;
     return downloadFilter === "all" || downloadFilter === "downloading";
   }));
+  let activeWorkTotal: number = $derived(activeWorkGroups.length + filteredNovelDownloads.length);
   let queueSize: number = $derived(queue.length);
   let activeCount: number = $derived(queue.filter((item: DownloadQueueItem) => getVisualState(item) === "downloading").length);
   let pausedCount: number = $derived(queue.filter((item: DownloadQueueItem) => getVisualState(item) === "paused").length);
@@ -802,7 +803,7 @@
             </button>
           {/if}
           <button class="ep-link" type="button" onclick={pauseAll} disabled={activeCount === 0 || pausingAll}>
-            {#if pausingAll}<CircleNotch size={15} class="anim-spin" />{:else}<Pause size={14} weight="bold" aria-hidden="true" />{/if}
+            {#if pausingAll}<CircleNotch size={15} class="anim-spin" />{:else}<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" /></svg>{/if}
             {$_("downloads.actions.pauseAll")}
           </button>
         </div>
@@ -818,8 +819,8 @@
       {#if activeWorkGroups.length > 0 || filteredNovelDownloads.length > 0}
         <section class="downloads-section" data-download-section="active" aria-labelledby="downloads-active-heading">
           <header class="downloads-section__header">
-            <h2 id="downloads-active-heading">{$_("downloads.filter.active")}</h2>
-            <span>{activeCount + queuedCount + pausedCount + failedCount + filteredNovelDownloads.length}</span>
+            <h2 id="downloads-active-heading">{$_("home.inProgress")}</h2>
+            <span>{activeWorkTotal === 1 ? $_("settings.library.workOne") : $_("settings.library.worksCount", { values: { count: activeWorkTotal } })}</span>
           </header>
           <div class="downloads-work-grid">
             {#each filteredNovelDownloads as novel (novel.novelId)}
@@ -856,49 +857,54 @@
                 <div class="downloads-work__body">
                 <header class="downloads-work__header">
                   <h3 title={group.title}>{group.title}</h3>
+                </header>
+                <!-- downloads.html `.ws`: the count, then Retry on the line's far edge when chapters failed. -->
+                <div class="downloads-work__count">
+                  <span class:is-failed={groupFailedItems.length === group.items.length}>
+                    {groupFailedItems.length === group.items.length
+                      ? `${groupFailedItems.length} couldn't download`
+                      : formatChapterCount(group.items.length)}
+                  </span>
                   {#if groupFailedItems.length > 0}
                     <button class="ep-link ep-link--accent" type="button" onclick={() => groupFailedItems.forEach((item) => void resumeItem(item))}>
                       {$_("downloads.actions.retry")}
                     </button>
                   {/if}
-                </header>
-                <span class="downloads-work__count" class:is-failed={groupFailedItems.length === group.items.length}>
-                  {groupFailedItems.length === group.items.length
-                    ? `${groupFailedItems.length} couldn't download`
-                    : formatChapterCount(group.items.length)}
-                </span>
+                </div>
                 {#each group.items as item (item.chapter.id)}
                   {@const visualState = getVisualState(item)}
                   {@const percent = Math.round(item.progress * 100)}
                   {@const isRemoving = dequeueing.has(item.chapter.id)}
                   {@const isActionPending = isActionBusy(item)}
                   {@const chapterParts = splitChapterLabel(item.chapter.name)}
-                  <div class="downloads-item" class:is-failed={visualState === "error"} class:is-paused={visualState === "paused"} data-download-chapter-id={item.chapter.id} data-download-state={visualState}>
-                    <div class="downloads-item__main">
-                      <div class="downloads-item__detail">
-                        {#if chapterParts.num}<span class="downloads-item__num">{chapterParts.num}</span>{/if}
-                        <span class="downloads-item__chapter" title={item.chapter.name}>{chapterParts.title}</span>
-                        <span class="downloads-item__status" class:is-failed={visualState === "error"}>
-                          {getStatusText(item)}
-                        </span>
-                      </div>
-                      <div class="downloads-progress ep-line ep-line--ok" class:is-failed={visualState === "error"} class:is-downloading={visualState === "downloading"} role="progressbar" aria-label={item.chapter.name} aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}>
-                        <span class="ep-line__fill" style:--ep-line-progress={(visualState === "queued" ? 0 : percent) + "%"}></span>
-                      </div>
+                  {@const showsLine = visualState === "downloading" || visualState === "paused"}
+                  {@const pauseLabel = visualState === "error" ? $_("downloads.actions.retry") : visualState === "paused" ? $_("downloads.actions.resume") : $_("downloads.actions.pause")}
+                  <!-- downloads.html `.ch`: number, title, status; only the chapter on the wire draws its line.
+                       The row's actions take the status's place while it is hovered or focused. -->
+                  <div class="downloads-item" class:is-now={showsLine} class:is-failed={visualState === "error"} class:is-paused={visualState === "paused"} data-download-chapter-id={item.chapter.id} data-download-state={visualState}>
+                    <div class="downloads-item__detail">
+                      {#if chapterParts.num}<span class="downloads-item__num">{chapterParts.num}</span>{/if}
+                      <span class="downloads-item__chapter" title={item.chapter.name}>{chapterParts.title}</span>
+                      <span class="downloads-item__status" class:is-failed={visualState === "error"}>
+                        {getStatusText(item)}
+                      </span>
                     </div>
+                    {#if showsLine}
+                      <div class="downloads-item__line" class:is-downloading={visualState === "downloading"} role="progressbar" aria-label={item.chapter.name} aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}>
+                        <span class="downloads-item__line-fill" style:--ep-line-progress={percent + "%"}></span>
+                      </div>
+                    {/if}
                     <div class="downloads-item__actions">
-                      {#if visualState === "error"}
-                        <button class="ep-link ep-link--danger" type="button" onclick={() => resumeItem(item)} disabled={isActionPending}>{$_("downloads.actions.retry")}</button>
-                      {:else if visualState !== "finished"}
-                        <button class="ep-link" type="button" onclick={() => visualState === "paused" ? resumeItem(item) : pauseItem(item)} disabled={isActionPending}>
-                          {#if isActionPending}<CircleNotch size={14} class="anim-spin" />{:else}{visualState === "paused" ? $_("downloads.actions.resume") : $_("downloads.actions.pause")}{/if}
+                      {#if visualState !== "finished" && visualState !== "queued"}
+                        <button class="ep-ib downloads-icon-action" type="button" aria-label={pauseLabel} title={pauseLabel} onclick={() => visualState === "downloading" ? pauseItem(item) : resumeItem(item)} disabled={isActionPending}>
+                          {#if isActionPending}<CircleNotch size={14} class="anim-spin" />{:else if visualState === "error"}<ArrowClockwise size={14} />{:else if visualState === "paused"}<Play size={14} />{:else}<Pause size={14} />{/if}
                         </button>
                       {/if}
                       <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.moveTop")} title={$_("downloads.actions.moveTop")} onclick={() => moveToTop(item.chapter.id)} disabled={visualState === "finished" || isActionPending || queueSize <= 1}>
-                        <span class="material-symbols-outlined" aria-hidden="true">vertical_align_top</span>
+                        <ArrowLineUp size={14} />
                       </button>
                       <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.remove")} title={$_("downloads.actions.remove")} onclick={() => dequeue(item.chapter.id)} disabled={isRemoving}>
-                        {#if isRemoving}<CircleNotch size={14} class="anim-spin" />{:else}<span class="material-symbols-outlined" aria-hidden="true">close</span>{/if}
+                        {#if isRemoving}<CircleNotch size={14} class="anim-spin" />{:else}<X size={14} />{/if}
                       </button>
                     </div>
                   </div>
@@ -915,31 +921,27 @@
           <header class="downloads-section__header">
             <h2 id="downloads-finished-heading">{$_("downloads.status.finished")}</h2>
             <span>{finishedCount}</span>
+            <button class="ep-link downloads-section__clear" type="button" onclick={clearFinished} disabled={clearingFinished}>{$_("ui_clear")}</button>
           </header>
+          <!-- downloads.html `.fin`: one small row per chapter, "Ch. 91 · The Lantern Keeper", three to a line. -->
           <div class="downloads-finished-grid">
             {#each finishedWorkGroups as group (group.id)}
               {@const coverUrl = workCoverUrl(group.cover)}
               {@const coverKey = `${group.id}:${coverUrl}`}
-              {@const groupFailedItems = group.items.filter((item) => getVisualState(item) === "error")}
-              <article class="downloads-finished-work" data-download-work-id={group.id}>
-                {#if coverUrl && !failedCovers.has(coverKey)}
-                  <img class="downloads-work__cover" src={coverUrl} alt="" loading="lazy" onerror={() => rememberCoverFailure(coverKey)} />
-                {:else}
-                  <span class="downloads-work__cover downloads-work__cover--placeholder" aria-hidden="true"><span class="material-symbols-outlined">menu_book</span></span>
-                {/if}
-                <div class="downloads-finished-work__body">
-                  <h3>{group.title}</h3>
-                  {#each group.items as item (item.chapter.id)}
-                    <div class="downloads-finished-row" data-download-finished-row data-download-chapter-id={item.chapter.id}>
-                      <span title={item.chapter.name}>{item.chapter.name}</span>
-                      <small>{$_("downloads.status.finished")}</small>
-                      <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.remove")} title={$_("downloads.actions.remove")} onclick={() => dequeue(item.chapter.id)} disabled={dequeueing.has(item.chapter.id)}>
-                        <span class="material-symbols-outlined" aria-hidden="true">close</span>
-                      </button>
-                    </div>
-                  {/each}
+              {#each group.items as item (item.chapter.id)}
+                {@const chapterParts = splitChapterLabel(item.chapter.name)}
+                <div class="downloads-finished-row" data-download-finished-row data-download-work-id={group.id} data-download-chapter-id={item.chapter.id}>
+                  {#if coverUrl && !failedCovers.has(coverKey)}
+                    <img class="downloads-work__cover downloads-finished-row__cover" src={coverUrl} alt="" loading="lazy" onerror={() => rememberCoverFailure(coverKey)} />
+                  {:else}
+                    <span class="downloads-work__cover downloads-finished-row__cover" aria-hidden="true"></span>
+                  {/if}
+                  <span class="downloads-finished-row__title" title={`${item.chapter.name} · ${group.title}`}>{chapterParts.num ? $_("browse.chapterShort", { values: { count: chapterParts.num } }) : item.chapter.name} <span>·</span> <span>{group.title}</span></span>
+                  <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.remove")} title={$_("downloads.actions.remove")} onclick={() => dequeue(item.chapter.id)} disabled={dequeueing.has(item.chapter.id)}>
+                    <X size={14} />
+                  </button>
                 </div>
-              </article>
+              {/each}
             {/each}
           </div>
         </section>
@@ -979,7 +981,8 @@
   .downloads-page {
     width: min(100%, 1280px);
     margin: 0 auto;
-    padding: 30px clamp(20px, 4vw, 56px) 44px;
+    /* downloads.html: the page sits 48px in from the canvas edges, its title 32px down. */
+    padding: 32px 48px 44px;
   }
 
   .downloads-page__header,
@@ -992,14 +995,14 @@
   }
 
   .downloads-page__header {
-    align-items: center;
-    padding-bottom: 24px;
+    align-items: flex-start;
   }
 
   .downloads-page__summary {
-    margin: var(--sp-1) 0 0;
+    margin: 8px 0 0;
     color: var(--ep-ink-3);
-    font-size: var(--text-sm);
+    font-size: 13px;
+    line-height: 18px;
     font-variant-numeric: tabular-nums;
   }
 
@@ -1018,56 +1021,69 @@
     letter-spacing: -0.025em;
   }
 
+  /* `.top` lines Pause all up on the title's baseline. */
   .downloads-page__header-actions {
     display: flex;
     align-items: center;
     gap: 20px;
+    margin-top: 9px;
+  }
+
+  .downloads-page__header-actions .ep-link {
+    line-height: 18px;
   }
 
   .downloads-page__header-actions .ep-link:disabled,
-  .downloads-item__actions .ep-link:disabled {
+  .downloads-section__clear:disabled {
     color: var(--ep-ink-3);
     cursor: default;
   }
 
+  /* downloads.html `.sh`: a quiet label 44px under what precedes it, 18px above its rows. */
   .downloads-section {
-    padding-top: 8px;
+    margin-top: 44px;
   }
 
-  .downloads-work__count.is-failed {
+  .downloads-work__count .is-failed {
     color: var(--ep-danger);
   }
 
-  .downloads-section + .downloads-section {
-    margin-top: 33px;
-  }
-
   .downloads-section__header {
+    align-items: baseline;
     justify-content: flex-start;
-    gap: 10px;
+    gap: 8px;
     margin-bottom: 18px;
   }
 
   .downloads-section__header h2 {
     margin: 0;
-    color: var(--ep-ink-2);
+    color: var(--ep-ink-3);
     font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    font-weight: 500;
+    line-height: 18px;
   }
 
   .downloads-section__header > span {
     color: var(--ep-ink-3);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
 
-  .downloads-work-grid,
+  .downloads-section__clear {
+    margin-left: auto;
+    font-size: 12.5px;
+  }
+
+  .downloads-work-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+    gap: 40px 72px;
+  }
+
   .downloads-finished-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
-    column-gap: clamp(24px, 4vw, 52px);
-    row-gap: 20px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    column-gap: 72px;
   }
 
   .downloads-work {
@@ -1095,21 +1111,16 @@
     aspect-ratio: 2 / 3;
   }
 
-  .downloads-work__body,
-  .downloads-finished-work__body {
+  .downloads-work__body {
     min-width: 0;
   }
 
   .downloads-work__header {
     justify-content: flex-start;
-    gap: 9px;
-    min-height: 28px;
-    margin-bottom: 5px;
   }
 
   .downloads-work__header h3,
-  .downloads-work--novel h3,
-  .downloads-finished-work h3 {
+  .downloads-work--novel h3 {
     overflow: hidden;
     margin: 0;
     color: var(--ep-ink-1);
@@ -1120,26 +1131,20 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .downloads-work__count { display: block; margin: 0 0 3px; color: var(--ep-ink-3); font-size: 11px; line-height: 14px; }
+  .downloads-work__count { display: flex; gap: 14px; margin: 2px 0 10px; color: var(--ep-ink-3); font-size: 12.5px; line-height: 18px; font-variant-numeric: tabular-nums; }
+  .downloads-work__count .ep-link { margin-left: auto; font-size: 12.5px; line-height: 18px; }
 
   .downloads-item {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 14px;
+    position: relative;
     min-width: 0;
-    min-height: 32px;
     height: 32px;
-    padding: 0;
-    border-top: 1px solid var(--ep-line);
+    color: var(--ep-ink-2);
+    transition: color var(--motion-duration-normal);
   }
 
-  .downloads-item__main {
-    min-width: 0;
-  }
-
-  .downloads-item {
-    border-top: 0;
+  .downloads-item.is-now,
+  .downloads-item:hover {
+    color: var(--ep-ink-1);
   }
 
   .downloads-item__detail {
@@ -1147,7 +1152,8 @@
     align-items: center;
     gap: 10px;
     min-width: 0;
-    color: var(--ep-ink-2);
+    height: 32px;
+    color: inherit;
     font-size: 13px;
     line-height: 18px;
   }
@@ -1155,7 +1161,6 @@
   .downloads-item__num {
     flex: 0 0 34px;
     color: var(--ep-ink-3);
-    font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
 
@@ -1163,7 +1168,6 @@
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
-    color: var(--ep-ink-2);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1171,17 +1175,64 @@
   .downloads-item__status {
     flex: none;
     color: var(--ep-ink-3);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
 
-   .downloads-item__status.is-failed,
-   .downloads-item.is-failed .downloads-item__chapter {
+  .downloads-item.is-now .downloads-item__status {
+    color: var(--ep-ok);
+  }
+
+  .downloads-item__status.is-failed {
     color: var(--ep-danger);
   }
 
   .downloads-item.is-paused .downloads-item__status {
     color: var(--ep-warn);
+  }
+
+  /* `.ch.now .ln`: a 2px mint line under the title, a lighter band running through it. */
+  .downloads-item__line {
+    position: absolute;
+    left: 44px;
+    right: 0;
+    bottom: 2px;
+    height: 2px;
+    overflow: hidden;
+    border-radius: var(--radius-xs);
+    background: var(--ep-line);
+  }
+
+  .downloads-item__line-fill {
+    position: relative;
+    display: block;
+    width: var(--ep-line-progress, 0%);
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--radius-xs);
+    background: var(--ep-ink-3);
+    transition: width var(--duration-slow) linear;
+  }
+
+  .downloads-item__line.is-downloading .downloads-item__line-fill {
+    background: var(--ep-ok);
+  }
+
+  .downloads-item__line.is-downloading .downloads-item__line-fill::after {
+    position: absolute;
+    inset-block: 0;
+    left: -40%;
+    width: 40%;
+    content: "";
+    background: var(--ep-ink-1);
+    opacity: var(--ep-glow-opacity);
+    pointer-events: none;
+    animation: dl-flow 2.2s linear infinite;
+  }
+
+  @keyframes dl-flow {
+    from { left: -40%; }
+    to { left: 100%; }
   }
 
   .downloads-progress {
@@ -1193,44 +1244,34 @@
   .downloads-progress .ep-line__fill {
     width: var(--ep-line-progress, 0%);
   }
-  .downloads-progress.is-downloading::after {
-    position: absolute;
-    inset-block: 0;
-    left: -24%;
-    width: 24%;
-    content: "";
-    background: var(--ep-ok);
-    opacity: var(--ep-glow-opacity);
-    pointer-events: none;
-    animation: dl-flow 1.4s ease-in-out infinite;
-  }
-  @keyframes dl-flow {
-    from { left: -24%; }
-    to { left: 100%; }
-  }
 
-  .downloads-progress.is-failed {
-    background: var(--ep-danger-soft);
-  }
-
-  .downloads-progress.is-failed .ep-line__fill {
-    background: var(--ep-danger);
-  }
-
+  /* The row's actions stand where its status was while it is hovered or focused. */
   .downloads-item__actions {
+    position: absolute;
+    top: 3px;
+    right: -5px;
     display: flex;
     align-items: center;
-    gap: 3px;
-    color: var(--ep-ink-3);
+    gap: 2px;
     opacity: 0;
     pointer-events: none;
+    transition: opacity var(--motion-duration-normal);
   }
   .downloads-item:hover .downloads-item__actions,
   .downloads-item:focus-within .downloads-item__actions { opacity: 1; pointer-events: auto; }
+  .downloads-item:hover .downloads-item__detail,
+  .downloads-item:focus-within .downloads-item__detail { padding-right: 80px; }
+  .downloads-item:hover .downloads-item__status,
+  .downloads-item:focus-within .downloads-item__status { display: none; }
 
   .downloads-icon-action {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
+    color: var(--ep-ink-3);
+  }
+
+  .downloads-icon-action:hover:not(:disabled) {
+    color: var(--ep-ink-1);
   }
 
   .downloads-work--novel {
@@ -1242,53 +1283,45 @@
     margin: 0;
   }
 
-  .downloads-finished-work {
-    display: grid;
-    grid-template-columns: 60px minmax(0, 1fr);
-    align-items: start;
-    column-gap: 20px;
-    min-width: 0;
-  }
-
-  .downloads-section--finished .downloads-section__header {
-    margin-bottom: 14px;
-  }
-
-  .downloads-finished-grid {
-    row-gap: 18px;
-  }
-
-  .downloads-finished-work h3 {
-    margin-bottom: 5px;
-    color: var(--ep-ink-2);
-    font-size: 12px;
-  }
-
+  /* `.done`: a small cover, "Ch. 91 · work", Remove on hover at the edge. */
   .downloads-finished-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 28px;
+    display: flex;
     align-items: center;
-    gap: 9px;
-    min-height: 30px;
-    border-top: 1px solid var(--ep-line);
-    color: var(--ep-ink-3);
-    font-size: 11px;
+    gap: 12px;
+    min-width: 0;
+    height: 36px;
+    color: var(--ep-ink-2);
+    font-size: 13px;
+    line-height: 18px;
   }
 
-  .downloads-finished-row > span {
+  .downloads-finished-row__cover {
+    width: 18px;
+    height: 27px;
+    border-radius: calc(var(--ep-radius-cover) / 2);
+  }
+
+  .downloads-finished-row__title {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .downloads-finished-row small {
+  .downloads-finished-row__title span {
     color: var(--ep-ink-3);
-    font-size: 10px;
   }
 
   .downloads-finished-row .downloads-icon-action {
-    width: 26px;
-    height: 26px;
+    flex: none;
+    margin: 0 -5px 0 auto;
+    opacity: 0;
+    transition: opacity var(--motion-duration-normal);
+  }
+
+  .downloads-finished-row:hover .downloads-icon-action,
+  .downloads-finished-row:focus-within .downloads-icon-action {
+    opacity: 1;
   }
 
   .downloads-load-note,
@@ -1321,10 +1354,8 @@
 
     .downloads-page__header h1 { font-size: 24px; }
 
-    .downloads-work-grid,
-    .downloads-finished-grid {
+    .downloads-work-grid {
       grid-template-columns: minmax(0, 1fr);
-      row-gap: 16px;
     }
   }
 
@@ -1335,17 +1366,6 @@
 
     .downloads-page__header-actions {
       gap: 16px;
-    }
-
-    .downloads-item {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 6px;
-      height: auto;
-    }
-
-    .downloads-item__actions {
-      justify-content: flex-end;
-      min-height: 28px;
     }
   }
 
@@ -1359,7 +1379,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .downloads-progress.is-downloading::after { animation: none; }
+    .downloads-item__line.is-downloading .downloads-item__line-fill::after { animation: none; }
   }
-  :global(html[data-epigraph-reduced-motion="true"]) .downloads-progress.is-downloading::after { animation: none; }
+  :global(html[data-epigraph-reduced-motion="true"]) .downloads-item__line.is-downloading .downloads-item__line-fill::after { animation: none; }
 </style>

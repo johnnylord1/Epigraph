@@ -7,14 +7,12 @@
   import type { ReaderKind } from "../../lib/reader/readerSettingsScope";
   import { readerChromeSettings, READER_CHROME_LABELS, type ReaderChromeAction, type ReaderChromeSettings } from "../../lib/reader/readerChrome";
   import { store, updateSettings } from "../../store/state.svelte";
-  import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import Cover from "../ui/Cover.svelte";
+  import { setupCovers } from "../firstRun/setupCovers";
 
   let { kind }: { kind: ReaderKind } = $props();
   const text = $derived(kind !== "manga");
-  const sample = $derived(store.libraryMangaSnapshot.find((manga) => manga.thumbnailUrl));
-  const sampleCover = $derived(sample ? resolveMangaCoverUrl(sample.thumbnailUrl, { context: "library" }) : "");
-  const sampleTitle = $derived(kind === "manga" ? sample?.title ?? "Comics" : kind === "novel" ? "Salt in the Receiver" : "Starling Avenue");
+  const sampleTitle = $derived(kind === "manga" ? setupCovers.chainsaw.title : kind === "novel" ? "Salt in the Receiver" : "Starling Avenue");
   const config = $derived(readerChromeSettings(kind, store.settings.readerChrome?.[kind]));
   const shown = $derived(config.actions.filter((action) => action.visible));
   let dragged = $state<number | null>(null);
@@ -59,6 +57,8 @@
     align();
     const observer = new ResizeObserver(align);
     observer.observe(groups);
+    const first = stage.querySelector<HTMLElement>(".stb");
+    if (first) observer.observe(first);
     return () => observer.disconnect();
   });
 
@@ -178,8 +178,8 @@
               {#if width}<i class:now={line >= 5 && line <= 8} style:width={`${width}%`}></i>{:else}<span></span>{/if}
             {/each}
           </div>
-        {:else if sampleCover}
-          <span class="oc"><Cover src={sampleCover} alt="" size="lg" className="oc__img" /></span>
+        {:else}
+          <span class="oc"><Cover src={setupCovers.chainsaw.src} className="oc__img" /></span>
         {/if}
         <div class="ot">
           <CaretLeft size={11} />
@@ -225,9 +225,9 @@
 
 <style>
   .ti { display: inline-flex; }
-  .controls-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 30cqw, 311px); gap: clamp(32px, 5cqw, 52px); padding-bottom: 32px; font: 400 13px/18px var(--ep-font-ui); color: var(--ep-ink-1); }
-  .groups { display: grid; row-gap: 8px; align-content: start; }
-  .grp { padding-top: 22px; }
+  .controls-layout { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-preview-width); gap: var(--settings-preview-gap); padding-bottom: 32px; font: 400 13px/18px var(--ep-font-ui); color: var(--ep-ink-1); }
+  .groups { display: grid; grid-template-columns: var(--settings-group-columns); gap: 8px var(--settings-group-gap); align-content: start; align-items: start; }
+  .grp { min-width: 0; padding-top: 22px; }
   .grp h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 2px; font: 600 14px/20px var(--ep-font-ui); color: var(--ep-ink-1); }
   .grp h3 .meta { font-weight: 400; color: var(--ep-ink-3); }
   .gd { margin: 2px 0 4px; max-width: 60ch; font-size: 12px; line-height: 17px; color: var(--ep-ink-3); }
@@ -256,7 +256,7 @@
   .tbb__arrow:disabled { opacity: 0.35; cursor: default; }
   .tbb__fixed { font-size: 12px; color: var(--ep-ink-3); }
 
-  .stage { position: sticky; top: 0; align-self: start; min-width: 0; padding-top: 22px; }
+  .stage { align-self: start; min-width: 0; padding-top: 24px; }
   .stl { margin-bottom: 12px; font: 500 12px/16px var(--ep-font-ui); color: var(--ep-ink-3); }
   .osc { position: relative; height: 232px; border-radius: 10px; overflow: hidden; background: var(--ep-reader-bg); color: var(--ep-ink-1); box-shadow: 0 0 0 1px var(--ep-line), var(--ep-shadow-cover); }
   .osc--text { background: var(--ep-bg-canvas); color: var(--ep-ink-1); }
@@ -267,8 +267,8 @@
   .ob i { height: 4px; border-radius: 2px; background: currentColor; opacity: 0.22; }
   .ob i.now { opacity: 0.6; }
   .ob span { height: 4px; }
-  .oc { position: absolute; top: 28px; bottom: 0; left: 50%; aspect-ratio: 2 / 3; overflow: hidden; transform: translateX(-50%); opacity: 0.9; }
-  .oc :global(.oc__img) { width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+  .oc { position: absolute; top: 28px; bottom: 0; left: 50%; aspect-ratio: 2 / 3; overflow: hidden; transform: translateX(-50%); }
+  .oc :global(.oc__img) { width: 100%; height: 100%; border-radius: 0; }
   .op { position: absolute; display: flex; align-items: center; gap: 8px; font-size: 9px; color: var(--ep-ink-2); font-variant-numeric: tabular-nums; transition: all 240ms; }
   .ln { position: relative; flex: 1; height: 2px; border-radius: 1px; background: var(--ep-track); }
   .ln b { position: absolute; inset: 0 auto 0 0; width: 46%; border-radius: 1px; background: var(--ep-accent); }
@@ -299,7 +299,7 @@
   .otb { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 18px; padding: 4px 2px 0; }
   .otb span { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 11px; color: var(--ep-ink-3); }
   .otb :global(svg) { color: var(--ep-ink-1); }
-  @media (max-width: 840px) {
+  @container settings-appearance (width < 720px) {
     .controls-layout { grid-template-columns: minmax(0, 1fr); }
     .stage { position: static; grid-row: 1; max-width: 320px; }
     .stage .stb + .stb { display: none; }

@@ -2,6 +2,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { page } from "@vitest/browser/context";
+import { syncdGetActiveHostPairing } from "../../lib/syncdDesktop";
 import { applyAppLanguage } from "../../lib/i18n/runtime";
 
 vi.mock("../../store/state.svelte", async (importOriginal) => ({
@@ -108,6 +110,32 @@ describe("Syncd localization (browser)", () => {
     render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN" } });
     expect(await screen.findByText(heading)).toBeTruthy();
     await expectDialogScreenshot(`syncd-${locale}-pairing`);
+  });
+
+  test("keeps the pairing PIN centered below the QR code at minimum window size", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(800, 600);
+    try {
+      vi.mocked(syncdGetActiveHostPairing).mockResolvedValueOnce({
+        profileId: "main", sessionId: "preview", pairingCode: "EPIGRAPH42", pairingPin: "482913",
+        syncdBaseUrl: "https://127.0.0.1:4877", localControlUrl: "http://127.0.0.1:4878",
+        advertisedBaseUrl: "https://192.168.1.20:4877", tlsCertSha256: "sha256-test",
+        expiresAtMs: Date.now() + 60_000, status: "pending", requestedScopes: [],
+        bootstrapBundle: "{}", hostReady: true,
+      });
+      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN" } });
+      const code = await screen.findByTestId("syncd-host-pin");
+      expect(code.textContent).toBe("482 913");
+      const qr = screen.getByTestId("syncd-host-qr-surface").getBoundingClientRect();
+      const pin = code.getBoundingClientRect();
+      const body = document.querySelector(".syncd-modal__body")!.getBoundingClientRect();
+      expect(Math.abs(qr.left + qr.width / 2 - pin.left - pin.width / 2)).toBeLessThanOrEqual(1);
+      expect(qr.top).toBeGreaterThanOrEqual(body.top);
+      expect(qr.bottom).toBeLessThan(pin.top);
+      expect(pin.bottom).toBeLessThanOrEqual(body.bottom);
+    } finally {
+      await page.viewport(innerWidth, innerHeight);
+    }
   });
 
   test("keeps Details and Options within the viewport", async () => {

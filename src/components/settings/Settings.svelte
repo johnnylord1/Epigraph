@@ -85,7 +85,7 @@
   import { normalizeCategories } from "../../lib/library/categories";
   import { repositoryLabel } from "../../lib/repositoryIdentity";
   import { GET_CATEGORIES, GET_CATEGORIES_WITH_MANGA_IDS, CREATE_CATEGORY, UPDATE_CATEGORY, UPDATE_CATEGORY_UPDATE_RULE, DELETE_CATEGORY, UPDATE_CATEGORY_ORDER, GET_LIBRARY, GET_LIBRARY_TRACKING_SUMMARY, GET_SOURCES } from "../../lib/queries";
-  import { GET_DOWNLOADS_PATH, SET_DOWNLOADS_PATH, SET_LOCAL_SOURCE_PATH, GET_TRACKERS, GET_MANGA_TRACK_RECORDS, LOGIN_TRACKER_OAUTH, LOGIN_TRACKER_CREDENTIALS, LOGOUT_TRACKER, GET_TRACKER_RECORDS, GET_SERVER_SECURITY, SET_SERVER_AUTH, SET_SOCKS_PROXY, SET_FLARESOLVERR, CREATE_BACKUP, RESTORE_BACKUP, GET_RESTORE_STATUS } from "../../lib/queries";
+  import { GET_DOWNLOADS_PATH, SET_DOWNLOADS_PATH, SET_LOCAL_SOURCE_PATH, GET_TRACKERS, LOGIN_TRACKER_OAUTH, LOGIN_TRACKER_CREDENTIALS, LOGOUT_TRACKER, GET_TRACKER_RECORDS, GET_SERVER_SECURITY, SET_SERVER_AUTH, SET_SOCKS_PROXY, SET_FLARESOLVERR, CREATE_BACKUP, RESTORE_BACKUP, GET_RESTORE_STATUS } from "../../lib/queries";
   import { buildRestoreReadiness } from "../../lib/reconciliation/readiness";
   import { normalizeTrackerOAuthInput, trackerOAuthParamName } from "../../lib/trackerOAuth";
   import {
@@ -137,9 +137,9 @@
   import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
   import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, openSearchSources, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
   import { KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind } from "../../lib/keybinds";
-  import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, FitMode, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab } from "../../store/state.svelte";
+  import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, FitMode, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab, ProseReaderTheme } from "../../store/state.svelte";
   import type { Keybinds } from "../../lib/keybinds";
-  import type { TrackRecord, Tracker } from "../../lib/types";
+  import type { Tracker } from "../../lib/types";
   import type { AvailableExtensionEntry, NativeSourceRestoreChoice, OverlayEntry, ParsedBackup, ReconciliationAnalysis, ReconciliationClusterResult, RestoreReadinessSummary, SourceInventoryEntry } from "../../lib/reconciliation/types";
   import { SETTINGS_EPIGRAPH_BACKUP_EXTENSION, loadSettingsStorageRuntime } from "./settingsStorageRuntime";
   import { APP_LANGUAGE_OPTIONS, appLanguageLabel, resolveAppLocale, type AppLanguageCode } from "../../lib/i18n/languages";
@@ -162,6 +162,10 @@
   // The switch shows what the app does now: the user's choice, or the system setting until one is made.
   const animationsOn = $derived(
     typeof store.settings.uiAnimations === "boolean" ? store.settings.uiAnimations : !systemPrefersReducedMotion(),
+  );
+  // Performance › Animations: no choice follows the system, as App.svelte does.
+  const animationsChoice = $derived(
+    store.settings.uiAnimations === true ? "on" : store.settings.uiAnimations === false ? "reduced" : "system",
   );
   interface Props {
     onOpenThemeEditor?: (id?: string | null, importFile?: File, modal?: boolean) => void;
@@ -355,6 +359,7 @@
       icon: item.icon,
     })),
   })));
+  let readerSubtab = $state<"comics" | "novels" | "books">("comics");
   let readerPage = $state<"main" | "controls" | "presets" | "replace" | "code">("main");
   let novelCustomizationPane: { startPreset: () => void; startRule: () => void; chooseImportFile: () => void } | undefined = $state(undefined);
   const readerPageTitle = $derived(({ main: "", controls: "On-screen controls", presets: "Style presets", replace: "Find and replace", code: "Custom CSS and JS" })[readerPage]);
@@ -368,10 +373,11 @@
     return () => { if (subpageBack.handler === handler) subpageBack.handler = null; };
   });
   function openReaderPage(page: typeof readerPage) {
+    if (readerPage === "main") rememberPaneScroll();
     readerPage = page;
-    if (contentBodyEl) contentBodyEl.scrollTop = 0;
+    if (page === "main") restorePaneScroll("reader");
+    else if (contentBodyEl) contentBodyEl.scrollTop = 0;
   }
-  let readerSubtab = $state<"comics" | "novels" | "books">("comics");
   const APP_SHORTCUT_ROWS: readonly { label: string; keys: readonly string[] }[] = [
     { label: "Search everything", keys: ["Ctrl", "K"] },
     { label: "Collapse sidebar", keys: ["Ctrl", "B"] },
@@ -671,7 +677,7 @@
     dusk: "Plum and peach", warm: "Umber and amber", "high-contrast": "Clear edges", light: "Cool off-white",
     mist: "Lavender light", sepia: "Warm paper", "light-contrast": "Stronger edges",
   };
-  let tab: Tab = $state("general");
+  let tab = $state<Tab>("general");
   let activeGroup: SettingsGroupId = $state("app");
   let askBeforeLibraryRefresh = $state(true);
   $effect(() => {
@@ -727,6 +733,7 @@
     updateSettings({ theme: id });
   }
   function formatKeybindParts(combo: string): string[] {
+    if (combo === " " || combo?.endsWith("+ ")) combo = combo.slice(0, -1) + "Space";
     const raw = (combo || "").trim();
     if (!raw) return ["—"];
     return raw.split("+").map((part) => {
@@ -741,7 +748,7 @@
       if (lower === "arrowup") return "↑";
       if (lower === "arrowdown") return "↓";
       if (lower === "escape") return "Esc";
-      if (lower === " " || lower === "space") return "Space";
+      if (lower === "space") return "Space";
       return p.length === 1 ? p.toUpperCase() : p;
     });
   }
@@ -756,9 +763,6 @@
     { id: "slate", label: "Slate", contractId: "slate" },
     { id: "nord", label: "Nord", contractId: "midnight" },
   ];
-  const connectedTrackerCount = $derived(
-    trackers.filter((t) => t.isLoggedIn).length + (hardcoverState.auth.connected ? 1 : 0),
-  );
   const currentGroupLabel = $derived.by(() => $_(currentGroup.labelKey));
   const currentTabMeta = $derived.by(
     () => {
@@ -781,7 +785,7 @@
     paneHydrated = { ...paneHydrated, [nextTab]: true };
   }
   function rememberPaneScroll() {
-    if (!contentBodyEl) return;
+    if (!contentBodyEl || (tab === "reader" && readerPage !== "main")) return;
     paneScrollTop = { ...paneScrollTop, [tab]: contentBodyEl.scrollTop };
   }
   function restorePaneScroll(nextTab: Tab) {
@@ -1090,6 +1094,11 @@
   function close() { setSettingsOpen(false); }
   function onKey(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.defaultPrevented || listeningKey || themeEditor || syncDialog) return;
+    if (tab === "reader" && readerPage !== "main") {
+      e.preventDefault();
+      openReaderPage("main");
+      return;
+    }
     close();
   }
   $effect(() => {
@@ -1097,19 +1106,29 @@
     return () => window.removeEventListener("keydown", onKey);
   });
   let listeningKey: keyof Keybinds | null = $state(null);
+  let previewKeys = $state<readonly string[]>([]);
+  const boundKeys = $derived(tab === "keybinds" ? [
+    ...APP_SHORTCUT_ROWS.flatMap((row) => row.keys),
+    ...Object.values(store.settings.keybinds).flatMap(formatKeybindParts),
+  ] : []);
   function startListen(key: keyof Keybinds) {
     listeningKey = listeningKey === key ? null : key;
   }
   function onKeyCapture(e: KeyboardEvent) {
     if (!listeningKey) return;
     e.preventDefault(); e.stopPropagation();
+    if (e.key === "Escape") {
+      listeningKey = null;
+      return;
+    }
     const bind = eventToKeybind(e);
     if (!bind) return;
     updateSettings({ keybinds: { ...store.settings.keybinds, [listeningKey]: bind } });
+    previewKeys = formatKeybindParts(bind);
     listeningKey = null;
   }
   $effect(() => {
-    if (listeningKey) {
+    if (tab === "keybinds" && listeningKey) {
       window.addEventListener("keydown", onKeyCapture, true);
       return () => window.removeEventListener("keydown", onKeyCapture, true);
     }
@@ -3471,34 +3490,13 @@
     }
   }
   let trackers:        Tracker[]    = $state([]);
-  let trackingSample = $state<{ mangaId: number; records: TrackRecord[] } | null>(null);
-  const trackingSampleId = $derived(store.libraryMangaSnapshot[0]?.id);
-  $effect(() => {
-    if (tab !== "tracking" || trackingSampleId === undefined) return;
-    const mangaId = trackingSampleId;
-    trackers;
-    let active = true;
-    void gql<{ manga: { trackRecords?: { nodes: TrackRecord[] } } | null }>(GET_MANGA_TRACK_RECORDS, { mangaId })
-      .then((data) => {
-        if (active) trackingSample = { mangaId, records: data.manga?.trackRecords?.nodes ?? [] };
-      })
-      .catch(() => { if (active) trackingSample = null; });
-    return () => { active = false; };
-  });
-
-  const trackerPreviewRows = $derived(trackers.map((tracker) => {
-    const record = trackingSample?.mangaId === trackingSampleId
-      ? trackingSample?.records.find((item) => item.trackerId === tracker.id) : undefined;
-    return {
-      id: tracker.id,
-      name: tracker.name,
-      icon: resolveServiceIconUrl(tracker, { kind: "tracker" }),
-      linked: tracker.isLoggedIn,
-      chapter: record?.lastChapterRead,
-      status: tracker.statuses?.find((status) => status.value === record?.status)?.name,
-      score: record?.displayScore,
-    };
-  }));
+  const trackerPreviewRows = $derived(trackers.map((tracker) => ({
+    id: tracker.id,
+    name: tracker.name,
+    icon: resolveServiceIconUrl(tracker, { kind: "tracker" }),
+    linked: tracker.isLoggedIn,
+    chapter: 12,
+  })));
   let trackersLoading: boolean      = $state(false);
   let trackersLoadAttempted: boolean = $state(false);
   let trackersError: OperationFailure | null  = $state(null);
@@ -3521,6 +3519,9 @@
   let hardcoverSubmitting = $state(false);
   let hardcoverError: OperationFailure | null = $state(null);
   let hardcoverAuthOpen = $state(false);
+  const connectedTrackerCount = $derived(
+    trackers.filter((t) => t.isLoggedIn).length + (hardcoverState.auth.connected ? 1 : 0),
+  );
   const activeTrackerDetail = $derived.by(
     () => trackers.find((candidate) => candidate.id === oauthTrackerId || candidate.id === credsTrackerId) ?? null,
   );
@@ -5262,7 +5263,7 @@
                       <p class="settings-mini-row__label">Brightness</p>
                     </div>
                     <div class="settings-inline-slider">
-                      <input type="range" min="0.2" max="1" step="0.05" value={readerBrightness("novel")} aria-label="Brightness" class="scale-slider" oninput={(e) => updateProseSettings("novel", { brightness: Number(e.currentTarget.value) })} />
+                      <input type="range" min="0.2" max="1" step="0.05" value={readerBrightness("novel")} aria-label="Brightness" class="scale-slider" oninput={(e) => updateSettings({ [READER_BRIGHTNESS_SETTING_KEY.novel]: Number(e.currentTarget.value) })} />
                       <span class="settings-slider-val">{Math.round(readerBrightness("novel") * 100)}%</span>
                     </div>
                   </div>
@@ -5564,33 +5565,33 @@
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Metadata overlays</p>
+              <p class="settings-card__title">{$_("settings_inline_metadataOverlays")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Show progress</p>
-                    <p class="settings-mini-row__hint">A thin bar under covers you started</p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_showProgress")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_showProgressHint")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.libraryShowProgress ?? true} aria-label="Show progress" class="settings-toggle" class:is-on={store.settings.libraryShowProgress ?? true} type="button" onclick={() => updateSettings({ libraryShowProgress: !(store.settings.libraryShowProgress ?? true) })}></button>
+                  <button role="switch" aria-checked={store.settings.libraryShowProgress ?? true} aria-label={$_("settings_inline_showProgress")} class="settings-toggle" class:is-on={store.settings.libraryShowProgress ?? true} type="button" onclick={() => updateSettings({ libraryShowProgress: !(store.settings.libraryShowProgress ?? true) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Unread and downloaded counts</p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_showCounts")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.libraryShowCounts ?? true} aria-label="Unread and downloaded counts" class="settings-toggle" class:is-on={store.settings.libraryShowCounts ?? true} type="button" onclick={() => updateSettings({ libraryShowCounts: !(store.settings.libraryShowCounts ?? true) })}></button>
+                  <button role="switch" aria-checked={store.settings.libraryShowCounts ?? true} aria-label={$_("settings_inline_showCounts")} class="settings-toggle" class:is-on={store.settings.libraryShowCounts ?? true} type="button" onclick={() => updateSettings({ libraryShowCounts: !(store.settings.libraryShowCounts ?? true) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Show outlines</p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_showOutlines")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.libraryShowCardOutline ?? false} aria-label="Show outlines" class="settings-toggle" class:is-on={store.settings.libraryShowCardOutline ?? false} type="button" onclick={() => updateSettings({ libraryShowCardOutline: !(store.settings.libraryShowCardOutline ?? false) })}></button>
+                  <button role="switch" aria-checked={store.settings.libraryShowCardOutline ?? false} aria-label={$_("settings_inline_showOutlines")} class="settings-toggle" class:is-on={store.settings.libraryShowCardOutline ?? false} type="button" onclick={() => updateSettings({ libraryShowCardOutline: !(store.settings.libraryShowCardOutline ?? false) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Crop covers</p>
-                    <p class="settings-mini-row__hint">Fill the cover frame instead of letterboxing</p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_cropCovers")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_cropCoversHint")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.libraryCropCovers ?? true} aria-label="Crop covers" class="settings-toggle" class:is-on={store.settings.libraryCropCovers ?? true} type="button" onclick={() => updateSettings({ libraryCropCovers: !(store.settings.libraryCropCovers ?? true) })}></button>
+                  <button role="switch" aria-checked={store.settings.libraryCropCovers ?? true} aria-label={$_("settings_inline_cropCovers")} class="settings-toggle" class:is-on={store.settings.libraryCropCovers ?? true} type="button" onclick={() => updateSettings({ libraryCropCovers: !(store.settings.libraryCropCovers ?? true) })}></button>
                 </div>
               </div>
             </div>
@@ -5883,11 +5884,11 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">Animations</p>
-                    <p class="settings-mini-row__hint">Following the system setting</p>
+                    <p class="settings-mini-row__hint">{animationsChoice === "system" ? "Following the system setting" : animationsChoice === "on" ? "Always on" : "Page transitions off"}</p>
                   </div>
                   <div class="n-inline-segmented">
-                    {#each [["system","System"],["on","On"],["reduced","Reduced"]] as [v, l]}
-                      <button class="n-inline-segment" class:is-selected={(store.settings.animationsMode ?? "system") === v} type="button" onclick={() => updateSettings({ animationsMode: v as any, reducedMotion: v === "reduced" })}>{l}</button>
+                    {#each [["system","System"],["on","On"],["reduced","Reduced"]] as const as [v, l] (v)}
+                      <button class="n-inline-segment" class:is-selected={animationsChoice === v} type="button" onclick={() => updateSettings({ uiAnimations: v === "system" ? undefined : v === "on" })}>{l}</button>
                     {/each}
                   </div>
                 </div>
@@ -5987,7 +5988,8 @@
               <p class="settings-card__title">App</p>
               <div class="settings-card__stack">
                 {#each APP_SHORTCUT_ROWS as item (item.label)}
-                  <div class="settings-row settings-mini-row">
+                  <div class="settings-row settings-mini-row" role="group" aria-label={item.label}
+                    onpointerenter={() => previewKeys = item.keys} onpointerleave={() => previewKeys = []}>
                     <div class="settings-mini-row__body">
                       <p class="settings-mini-row__label">{item.label}</p>
                     </div>
@@ -6002,23 +6004,27 @@
               </div>
             </div>
             <div class="settings-card settings-card--wide">
-              <p class="settings-card__title">Reader</p>
+              <p class="settings-card__title">{$_("settings_nav_reader")}</p>
               <div class="settings-card__stack">
-                {#each Object.keys(KEYBIND_LABELS) as key}
+                {#each Object.keys(KEYBIND_LABELS) as key (key)}
                   {@const k = key as keyof Keybinds}
                   {@const isListening = listeningKey === k}
                   {@const isDefault   = store.settings.keybinds[k] === DEFAULT_KEYBINDS[k]}
-                  <div class="settings-row settings-mini-row">
+                  {@const parts = formatKeybindParts(store.settings.keybinds[k])}
+                  <div class="settings-row settings-mini-row" role="group" aria-label={$_(KEYBIND_LABEL_KEYS[k])}
+                    onpointerenter={() => previewKeys = parts} onpointerleave={() => previewKeys = []}>
                     <div class="settings-mini-row__body">
                       <p class="settings-mini-row__label">{$_(KEYBIND_LABEL_KEYS[k])}</p>
                     </div>
                     <div class="settings-keybind-actions">
-                      <button class="n-btn n-btn--sm n-btn-ghost settings-value-pill" class:listening={isListening} type="button" onclick={() => startListen(k)}>
+                      <button class="settings-shortcut-button" class:listening={isListening} type="button"
+                        onfocus={() => previewKeys = parts} onblur={() => { previewKeys = []; if (isListening) listeningKey = null; }}
+                        onclick={() => startListen(k)}>
                         {#if isListening}
                           {$_("ui_pressKey")}
                         {:else}
                           <span class="settings-shortcut-text">
-                            {#each formatKeybindParts(store.settings.keybinds[k]) as part, idx (idx)}
+                            {#each parts as part, idx (idx)}
                               {#if idx > 0}<span class="settings-shortcut-plus">+</span>{/if}
                               <span>{part}</span>
                             {/each}
@@ -6519,7 +6525,7 @@
               </div>
               <div class="settings-card__stack">
                 {#each store.categories.filter((c) => c.id !== 0).sort((a, b) => a.order - b.order) as cat, i (cat.id)}
-                  {@render catRow("comics", cat.id, cat.name, i, cat.mangas?.totalCount ?? cat.mangas?.nodes?.length ?? 0, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, cat.includeInUpdate === "EXCLUDE")}
+                  {@render catRow("comics", cat.id, cat.name, i, cat.mangas?.nodes?.length ?? 0, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, cat.includeInUpdate === "EXCLUDE")}
                 {/each}
                 <div class="settings-row settings-mini-row">
                   <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("comics")}>
@@ -6535,7 +6541,7 @@
               </div>
               <div class="settings-card__stack">
                 {#each sortedBooksCategories as bcat, i (bcat.id)}
-                  {@render catRow("books", bcat.id, bcat.name, i, null, false, Boolean(bcat.excludeFromUpdates))}
+                  {@render catRow("books", bcat.id, bcat.name, i, null, false, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE")}
                 {/each}
                 <div class="settings-row settings-mini-row">
                   <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("books")}>
@@ -7932,7 +7938,10 @@
           </div>
         </section>
       </div>
-      {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}<SettingsPreviewStage tab={tab} {readerSubtab} {trackerPreviewRows} refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />{/if}
+      {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}
+        <SettingsPreviewStage {tab} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
+          refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />
+      {/if}
       </div>
     </section>
   </div>
@@ -8284,9 +8293,6 @@
     }
   }
   .settings-page [data-settings-pane="tracking"] .settings-grid { padding-top: 12px; }
-  /* Appearance: Color and Text side by side, Motion under Color, like the mockup */
-  .settings-page:not(.settings-page--first-run) [data-settings-pane="about"] .settings-grid,
-  .settings-page:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-grid { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); column-gap: clamp(40px, 4cqw, 72px); align-items: start; }
   .settings-page:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-grid > .settings-card--wide { grid-column: 1 / -1; }
   .settings-page [data-settings-pane="tracking"] .settings-mini-row--tracker { min-height: 48px; border-top: 0; align-items: center; }
   .settings-page [data-settings-pane="tracking"] .tracker-logo { display: none; }
@@ -8657,7 +8663,12 @@
     box-shadow: var(--ep-canvas-rim);
   }
   .settings-page:not(.settings-page--first-run).settings-page--external-nav > .settings-workbench { grid-column: 1; }
+  .settings-page .settings-pane-shell[hidden] { display: none; }
   .settings-pane-shell {
+    --settings-preview-width: clamp(300px, 30cqw, 380px);
+    --settings-preview-gap: clamp(40px, 5cqw, 80px);
+    --settings-group-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    --settings-group-gap: clamp(40px, 4cqw, 72px);
     min-width: 0;
     min-height: 0;
     height: 100%;
@@ -8700,7 +8711,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: clamp(40px, 5cqw, 80px);
+    gap: var(--settings-preview-gap);
     flex: 1;
     min-width: 0;
     min-height: 0;
@@ -8747,7 +8758,14 @@
   }
   .settings-main-columns--first-run { padding: 0; }
   .settings-page:not(.settings-page--first-run) .settings-pane-body.content-body { min-width: 0; min-height: 0; height: auto; padding: 0; overflow: visible; }
-  .settings-page:not(.settings-page--first-run) .settings-grid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); }
+  /* Groups fill the width like the mockups' `.groups`: two columns on laptop screens, more on wide monitors. */
+  .settings-page:not(.settings-page--first-run) .settings-grid {
+    grid-template-columns: var(--settings-group-columns);
+    gap: var(--sp-6) var(--settings-group-gap);
+    align-items: start;
+  }
+  /* The old wide cards are ordinary groups in that grid; only the theme row and Storage's lists span it. */
+  .settings-page:not(.settings-page--first-run) .settings-pane:not([data-settings-pane="appearance"]) .settings-grid:not(.settings-storage-grid) > .settings-card--wide { grid-column: auto; }
   .settings-page:not(.settings-page--first-run) .settings-subtabs {
     display: flex;
     align-items: center;
@@ -8792,13 +8810,44 @@
   .settings-page:not(.settings-page--first-run) .settings-shortcut-text {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     color: var(--ep-ink-1);
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
   .settings-page:not(.settings-page--first-run) .settings-shortcut-plus { color: var(--ep-ink-3); font-weight: 400; }
+  .settings-shortcut-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 0;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    justify-content: flex-end;
+    font: 500 13px/1 var(--ep-font-ui);
+    color: var(--ep-ink-1);
+    cursor: default;
+  }
+  .settings-shortcut-button.listening { color: var(--ep-accent); }
+  .settings-shortcut-button.listening::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1px;
+    height: 1.5px;
+    background: var(--ep-accent);
+    animation: settings-key-blink 1s steps(1) infinite;
+  }
+  @keyframes settings-key-blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-shortcut-button.listening::after { animation: none; }
+  }
   .settings-page:not(.settings-page--first-run) .settings-storage-headline {
     display: flex;
     align-items: baseline;
@@ -9391,7 +9440,7 @@
 
   @media (width > 960px) {
     .settings-main-columns:has(> :global(.ep-spv)) {
-      grid-template-columns: minmax(0, 1fr) clamp(300px, 30cqw, 380px);
+      grid-template-columns: minmax(0, 1fr) var(--settings-preview-width);
     }
   }
   @media (width <= 960px) {

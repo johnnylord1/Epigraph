@@ -406,7 +406,8 @@
       onclick={toggleActivity}
     >
       <Bell size={17} weight={store.activityPanelOpen ? "fill" : "regular"} aria-hidden="true" />
-      {#if newActivityCount > 0 || hasIssuePip}
+      <!-- Opening the panel reads everything; open issues bring the pip back once it closes. -->
+      {#if !store.activityPanelOpen && (newActivityCount > 0 || hasIssuePip)}
         <span
           class="ep-tb__pip"
           class:ep-tb__pip--danger={hasIssuePip}
@@ -649,8 +650,9 @@
     background: var(--ep-danger);
   }
 
+  /* 6px plus the row's 4px gap: 10px from the bell, as in the mockup */
   .ep-tb__caption {
-    margin-left: 10px;
+    margin-left: 6px;
     display: flex;
     align-items: center;
     height: var(--ep-tb-h);

@@ -31,7 +31,7 @@ const EXPECTED_FAMILY_COUNTS = {
   novel: 1,
   overlay: 1,
   popover: 11,
-  reader: 168,
+  reader: 171,
   search: 17,
   segmented: 1,
   settings: 112,
@@ -213,9 +213,9 @@ describe("exhaustive component theme inventory", () => {
   const scoped = inventory.entries;
 
   test("classifies every definition without inferring dead tokens", () => {
-    expect(inventory.entries).toHaveLength(2416);
-    expect(scoped).toHaveLength(2416);
-    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(2095);
+    expect(inventory.entries).toHaveLength(2419);
+    expect(scoped).toHaveLength(2419);
+    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(2098);
     expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(321);
     expect(inventory.entries.every(({ status }) => ["Active", "Legacy"].includes(status))).toBe(true);
     expect(inventory.entries.some(({ status }) => (status as string) === "Dead")).toBe(false);
@@ -229,7 +229,7 @@ describe("exhaustive component theme inventory", () => {
     );
     expect(families).toEqual(EXPECTED_FAMILY_COUNTS);
     // Identical :root values live once in the fallback layer; Nocturne only defines differences.
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1781);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1784);
     expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(635);
     expect(scoped.filter(({ layers }) => layers.join("+") === "nocturne")).toHaveLength(0);
   });
@@ -241,7 +241,7 @@ describe("exhaustive component theme inventory", () => {
     const unconsumed = legacy.filter(({ consumption }) => consumption === "none");
     const dynamic = scoped.filter(({ consumption }) => consumption === "dynamic");
 
-    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2080);
+    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2083);
     expect(active.filter(({ consumption }) => consumption === "dynamic")).toHaveLength(1);
     expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(14);
     expect(legacyOnly).toHaveLength(0);

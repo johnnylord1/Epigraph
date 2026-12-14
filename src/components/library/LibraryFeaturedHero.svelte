@@ -1,10 +1,4 @@
-<script lang="ts">
-  import { DotsThree } from "phosphor-svelte";
-  import Cover from "../ui/Cover.svelte";
-  import CoverLight from "../ui/CoverLight.svelte";
-  import ContinueRibbon from "../ui/ContinueRibbon.svelte";
-  import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
-
+<script lang="ts" module>
   export type LibraryAlsoReadingItem = {
     id: string;
     title: string;
@@ -13,6 +7,14 @@
     unreadLabel?: string;
     onOpen: () => void;
   };
+</script>
+
+<script lang="ts">
+  import { DotsThree } from "phosphor-svelte";
+  import Cover from "../ui/Cover.svelte";
+  import CoverLight from "../ui/CoverLight.svelte";
+  import ContinueRibbon from "../ui/ContinueRibbon.svelte";
+  import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
 
   type Props = {
     title: string;

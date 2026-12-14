@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ArrowsClockwise, WarningCircle, X } from "phosphor-svelte";
+  import { ArrowsClockwise, Warning, X } from "phosphor-svelte";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { gql } from "../../lib/client";
@@ -332,18 +332,21 @@
   const libraryUpdateProgress = $derived(
     store.toasts.find((toast) => toast.id === "library-update-progress")?.progress ?? null,
   );
-  const libraryUpdateProgressLabel = $derived.by(() => {
+  // The count reads bold ink-1 inside a quieter "Checking" (home-working mockup: Checking <b>96 of 142</b>).
+  const libraryUpdateProgressLabel = $derived.by((): { before: string; count: string; after: string } => {
     const current = libraryUpdateProgress?.current;
     const total = libraryUpdateProgress?.total;
-    if (typeof current !== "number" || typeof total !== "number" || total <= 0) return $_("home_checkingUpdates");
+    if (typeof current !== "number" || typeof total !== "number" || total <= 0) {
+      return { before: $_("home_checkingUpdates"), count: "", after: "" };
+    }
     const language = (appliedAppLanguage() || "en").toLowerCase().split("-")[0];
     const formattedCurrent = new Intl.NumberFormat(appliedAppLanguage() || undefined).format(current);
     const formattedTotal = new Intl.NumberFormat(appliedAppLanguage() || undefined).format(total);
-    if (language === "pt") return `Verificando ${formattedCurrent} de ${formattedTotal}`;
-    if (language === "es") return `Comprobando ${formattedCurrent} de ${formattedTotal}`;
-    if (language === "ja") return `${formattedCurrent}/${formattedTotal} 件を確認中`;
-    if (language === "zh") return `正在检查 ${formattedCurrent}/${formattedTotal} 项`;
-    return `Checking ${formattedCurrent} of ${formattedTotal}`;
+    if (language === "pt") return { before: "Verificando ", count: `${formattedCurrent} de ${formattedTotal}`, after: "" };
+    if (language === "es") return { before: "Comprobando ", count: `${formattedCurrent} de ${formattedTotal}`, after: "" };
+    if (language === "ja") return { before: "", count: `${formattedCurrent}/${formattedTotal}`, after: " 件を確認中" };
+    if (language === "zh") return { before: "正在检查 ", count: `${formattedCurrent}/${formattedTotal}`, after: " 项" };
+    return { before: "Checking ", count: `${formattedCurrent} of ${formattedTotal}`, after: "" };
   });
 
   // ── Featured work ("Continue reading") ──
@@ -1004,7 +1007,7 @@
           {#if isCheckingUpdates}
             <span class="ep-link ep-head__run" aria-live="polite">
               <ArrowsClockwise size={15} weight="regular" class="ep-spin" aria-hidden="true" />
-              <span>{libraryUpdateProgressLabel}</span>
+              <span>{libraryUpdateProgressLabel.before}{#if libraryUpdateProgressLabel.count}<b>{libraryUpdateProgressLabel.count}</b>{/if}{libraryUpdateProgressLabel.after}</span>
               <button
                 type="button"
                 class="ep-head__stop"
@@ -1021,15 +1024,16 @@
           {:else}
             {#if updateIssues.length > 0}
               <button type="button" class="ep-link ep-link--danger" onclick={() => openActivityPanel("home")}>
-                <WarningCircle size={15} weight="regular" aria-hidden="true" />
+                <Warning size={15} weight="regular" aria-hidden="true" />
                 <span>{$_("home_didNotUpdate", { values: { count: updateIssues.length } })}</span>
                 <span class="ep-head__review">{$_("home_review")}</span>
               </button>
+            {:else}
+              <button type="button" class="ep-link" onclick={handleCheckUpdates}>
+                <ArrowsClockwise size={15} weight="regular" aria-hidden="true" />
+                <span>{$_("home_checkUpdates")}</span>
+              </button>
             {/if}
-            <button type="button" class="ep-link" onclick={handleCheckUpdates}>
-              <ArrowsClockwise size={15} weight="regular" aria-hidden="true" />
-              <span>{$_("home_checkUpdates")}</span>
-            </button>
           {/if}
         </div>
       </header>
@@ -1403,7 +1407,13 @@
 
   .ep-head__run {
     position: relative;
+    color: var(--ep-ink-2);
+  }
+
+  .ep-head__run b {
+    font-weight: 600;
     color: var(--ep-ink-1);
+    font-variant-numeric: tabular-nums;
   }
 
   .ep-head__stop {

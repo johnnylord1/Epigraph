@@ -1850,7 +1850,7 @@
   --component-reader-inset-highlight: inset 0 1px 0 color-mix(in srgb, var(--color-highlight-source) 3%, transparent);
   --component-reader-control-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow-source) 30%, transparent);
   --component-reader-blur: blur(20px) saturate(140%);
-  --component-reader-popover-blur: blur(20px) saturate(120%);
+  --component-reader-popover-blur: blur(32px) saturate(120%);
   --component-reader-focus-ring: 0 0 0 2px color-mix(in srgb, var(--color-reader-focus-source) 55%, transparent);
   /* Marco 19 - Reader core */
   --component-reader-core-error-stack-gap: 12px;
@@ -1881,6 +1881,10 @@
   --component-reader-core-fade-visible-opacity: 1;
   --component-reader-core-fade-transition: 0.1s ease;
   --component-reader-core-disabled-step-opacity: 0.5;
+  /* Novel chapter edges, drawn in the page's own ink */
+  --component-reader-core-chapter-edge-label-opacity: 0.62;
+  --component-reader-core-chapter-edge-action-opacity: 0.78;
+  --component-reader-core-chapter-edge-action-hover-bg: color-mix(in srgb, var(--component-reader-core-prose-viewer-fg) 8%, transparent);
   --component-reader-core-book-viewer-fg: var(--text-muted);
   --component-reader-core-prose-panel-border: transparent;
   --component-reader-core-prose-panel-radius: 14px;

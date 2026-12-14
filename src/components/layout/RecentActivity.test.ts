@@ -275,7 +275,7 @@ describe("Sidebar library navigation", () => {
     store.librarySection = "comics";
     store.settings.libraryTabSort = {
       ...store.settings.libraryTabSort,
-      library: { mode: "alphabetical", dir: "asc" },
+      library: { mode: "az", dir: "asc" },
     };
     store.categories = [
       { id: 11, name: "Reading", order: 1, default: false, includeInUpdate: "ALL", includeInDownload: "ALL", mangas: { nodes: [] } },

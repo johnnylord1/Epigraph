@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Archive, ArrowRight, Compass, DeviceMobile, FilePlus, type Icon } from "phosphor-svelte";
+  import type { Component } from "svelte";
+  import { Archive, ArrowRight, Compass, DeviceMobile, FilePlus, type IconComponentProps } from "phosphor-svelte";
   import type { Source } from "../../lib/types";
 
   type Props = {
@@ -11,7 +12,7 @@
   };
 
   let { sources, onBrowse, onChooseFiles, onRestore, onPair }: Props = $props();
-  const ways: { title: string; body: string; action: string; icon: typeof Icon; run: () => void; primary?: boolean }[] = $derived([
+  const ways: { title: string; body: string; action: string; icon: Component<IconComponentProps>; run: () => void; primary?: boolean }[] = $derived([
     { title: "Browse your sources", body: `${sources.length} sources installed. Find a comic or novel to start with.`, action: "Open Browse", icon: Compass, run: onBrowse, primary: true },
     { title: "Import files", body: "EPUB and PDF books stay separate from comics.", action: "Choose files", icon: FilePlus, run: onChooseFiles },
     { title: "Restore a backup", body: "Bring your library, reading progress, and shelves over.", action: "Choose a backup", icon: Archive, run: onRestore },

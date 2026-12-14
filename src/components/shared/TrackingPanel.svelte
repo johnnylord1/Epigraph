@@ -758,7 +758,6 @@
   .tracking-empty { padding: 4px 0 2px; }
   .tracking-empty-title { margin: 0; color: var(--ep-ink-1); font-size: 14px; font-weight: 500; line-height: 20px; }
   .tracking-empty-body, .tracking-empty-note { margin: 6px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 20px; }
-  .tracking-work-copy h2 { overflow: hidden; margin: 0; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: 17px; font-weight: 500; line-height: 22px; text-overflow: ellipsis; }
   .tracking-work-progress { width: min(240px, 100%); height: 2px; overflow: hidden; border-radius: var(--ep-radius-cover); background: var(--ep-line); }
   .tracking-work-progress__fill { display: block; width: var(--tracking-progress); height: 100%; background: var(--ep-accent); }
   .tracking-work-progress-label { color: var(--ep-ink-3); font-size: 11px; line-height: 14px; }

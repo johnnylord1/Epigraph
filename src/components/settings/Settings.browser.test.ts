@@ -209,6 +209,8 @@ vi.mock("./settingsStorageRuntime", () => ({
 }));
 
 import Settings from "./Settings.svelte";
+import ThemeEditor from "./ThemeEditor.svelte";
+import { setupCovers } from "../firstRun/setupCovers";
 
 function resetSettingsStore() {
   store.settings = {
@@ -231,6 +233,7 @@ function resetSettingsStore() {
   store.runtimeServerUrl = "http://127.0.0.1:4667";
   store.runtimeServerLabel = "TEST";
   store.categories = [];
+  store.libraryMangaSnapshot = [];
 }
 
 function renderSettings(initialTab: RuntimeSettingsTab | null = null, width = 1280, rail = false) {
@@ -294,11 +297,35 @@ describe("Settings (browser)", () => {
     await expectSettingsScreenshot("settings-app-general", "General");
   });
 
-  test("shows the Discord preview at full opacity with reading activity disabled", () => {
-    store.settings.discordRpc = false;
+  test("uses bundled covers and matching titles even with a populated library", async () => {
+    store.libraryMangaSnapshot = [{
+      id: 42, title: "Private library title", thumbnailUrl: "/private-cover.jpg", inLibrary: true,
+    } as (typeof store.libraryMangaSnapshot)[number]];
     renderSettings();
-    const preview = screen.getByText("On Discord", { exact: true }).closest("section")!;
-    expect(getComputedStyle(preview).opacity).toBe("1");
+    const stage = screen.getByTestId("settings-preview-stage");
+    const wall = Array.from(stage.querySelectorAll<HTMLImageElement>(".ep-spv__wall img"));
+    expect(new Set(wall.map(image => image.src)).size).toBe(8);
+    expect(stage.querySelector(".ep-spv__ntf-cov img")?.getAttribute("src")).toBe(setupCovers.sololeveling.src);
+    expect(stage.querySelector(".ep-spv__ntf-t")?.textContent).toBe(setupCovers.sololeveling.title);
+    expect(stage.textContent).not.toContain("Private library title");
+    expect(stage.querySelector('img[src*="private-cover"]')).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Reader" }));
+    expect(stage.querySelector(".ep-spv__comic-art")?.getAttribute("src")).toBe(setupCovers.chainsaw.src);
+    await fireEvent.click(screen.getByRole("button", { name: "On-screen controls" }));
+    const controls = screen.getByRole("complementary", { name: "Reader controls preview" });
+    expect(controls.querySelector(".oc__img img")?.getAttribute("src")).toBe(setupCovers.chainsaw.src);
+    expect(controls.textContent).toContain(setupCovers.chainsaw.title);
+    expect(controls.textContent).not.toContain("Private library title");
+  });
+
+  test("keeps both previews at full opacity with notifications and reading activity disabled", () => {
+    store.settings.discordRpc = false;
+    store.settings.notifyLibraryUpdates = false;
+    renderSettings();
+    for (const id of ["notifications", "discord"]) {
+      const preview = document.querySelector(`[data-preview-for="${id}"]`)!;
+      expect(getComputedStyle(preview).opacity).toBe("1");
+    }
   });
 
   test("reflects Discord privacy changes in its live preview", async () => {
@@ -316,15 +343,71 @@ describe("Settings (browser)", () => {
 
   test("keeps on-screen controls separate for each reader and updates the preview", async () => {
     renderSettings();
-    await fireEvent.click(screen.getByRole("button", { name: "Reader", exact: true }));
+    await fireEvent.click(screen.getByRole("button", { name: "Reader" }));
     await fireEvent.click(screen.getByRole("button", { name: "On-screen controls" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Side", exact: true }));
+    await fireEvent.click(screen.getByRole("button", { name: "Side" }));
     expect(store.settings.readerChrome?.manga?.progress).toBe("side");
     await fireEvent.click(screen.getByRole("tab", { name: "Novels" }));
     expect(screen.getByRole("group", { name: "Progress" }).querySelector("button[aria-pressed=true]")?.textContent).toBe("Bottom");
     await fireEvent.click(screen.getByRole("switch", { name: "Show Bookmark" }));
     expect(store.settings.readerChrome?.novel?.actions.find((action) => action.id === "bookmark")?.visible).toBe(true);
     expect(screen.getByRole("complementary", { name: "Reader controls preview" }).querySelector('[title="Bookmark"]')).toBeTruthy();
+  });
+
+  test("aligns the top bar preview with its controls for each reader after resizing", async () => {
+    renderSettings("reader", 1600);
+    await fireEvent.click(screen.getByRole("button", { name: "On-screen controls" }));
+    const center = (node: Element) => {
+      const rect = node.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    for (const kind of ["Comics", "Books", "Novels"]) {
+      await fireEvent.click(screen.getByRole("tab", { name: kind }));
+      for (const width of [1600, 1280]) {
+        document.getElementById("app-shell")!.style.width = width + "px";
+        await waitFor(() => {
+          const [progress, brightness] = document.querySelectorAll(".controls-layout .grp h3");
+          expect(progress.getBoundingClientRect().top === brightness.getBoundingClientRect().top).toBe(width === 1600);
+          const title = document.querySelector('[data-stage-anchor="top-bar"] h3')!;
+          const preview = document.querySelector(".controls-layout .stb + .stb .stl")!;
+          expect(Math.abs(center(title) - center(preview))).toBeLessThanOrEqual(1);
+        });
+      }
+    }
+  });
+
+  test("aligns theme previews to their groups as the embedded editor reflows", async () => {
+    const host = document.createElement("div");
+    host.style.cssText = "width: 1356px; height: 800px";
+    document.body.appendChild(host);
+    render(ThemeEditor, { target: host, props: { embedded: true, onClose: vi.fn() } });
+    const covers = host.querySelectorAll<HTMLImageElement>(".te-library-covers img");
+    expect(covers).toHaveLength(4);
+    await Promise.all(Array.from(covers, image => image.decode()));
+    await fireEvent.input(screen.getByRole("slider", { name: "Corner roundness" }), { target: { value: "12" } });
+    await fireEvent.input(screen.getByLabelText("Selection edge"), { target: { value: "#123456" } });
+    const selection = host.querySelector(".te-reader-example strong")!;
+    expect(getComputedStyle(selection).borderRadius).toBe("12px");
+    expect(getComputedStyle(selection).borderColor).toBe("rgb(18, 52, 86)");
+    await fireEvent.click(host.querySelector(".te-advanced summary")!);
+    for (const width of [1356, 1036, 728]) {
+      host.style.width = width + "px";
+      await waitFor(() => {
+        const body = host.querySelector<HTMLElement>(".te-body")!;
+        expect(body.scrollWidth).toBe(body.clientWidth);
+        const advanced = host.querySelector<HTMLElement>(".te-advanced")!;
+        expect(advanced.scrollWidth).toBe(advanced.clientWidth);
+        const [theme, colors, status] = [...host.querySelectorAll(".te-page-group")].map(el => el.getBoundingClientRect());
+        const [library, badges] = [...host.querySelectorAll(".te-page-preview > section")].map(el => el.getBoundingClientRect());
+        expect(colors.top === theme.top).toBe(width === 1356);
+        if (width === 728) {
+          expect(library.top).toBeGreaterThan(status.bottom);
+        } else {
+          expect(library.top).toBe(colors.top);
+          expect(badges.top).toBe(status.top);
+        }
+      });
+    }
   });
 
   test("applies novel text rules and isolated scripts while preserving chapter markup", async () => {
@@ -371,6 +454,49 @@ describe("Settings (browser)", () => {
     await waitFor(expectAligned);
   });
 
+  test("keeps adjacent groups level on a wide pane and realigns notifications after narrowing it", async () => {
+    renderSettings("general", 1600);
+    const startup = document.querySelector<HTMLElement>('[data-preview-anchor="startup"]')!;
+    const notices = document.querySelector<HTMLElement>('[data-preview-anchor="notifications"]')!;
+    const preview = document.querySelector<HTMLElement>('[data-preview-for="notifications"]')!;
+    await waitFor(() => {
+      expect(notices.offsetLeft).toBeGreaterThan(startup.offsetLeft);
+      expect(notices.offsetTop).toBe(startup.offsetTop);
+      expect(preview.getBoundingClientRect().top).toBeGreaterThan(notices.getBoundingClientRect().top);
+    });
+    document.getElementById("app-shell")!.style.width = "1280px";
+    await waitFor(() => {
+      expect(notices.offsetLeft).toBe(startup.offsetLeft);
+      const center = (node: Element) => {
+        const rect = node.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      };
+      expect(Math.abs(center(notices.querySelector(".settings-card__title")!) -
+        center(preview.querySelector(".ep-spv__eyebrow")!))).toBeLessThanOrEqual(1);
+    });
+  });
+
+  test("previews the current shortcut, cancels with Esc and follows a reassignment", async () => {
+    renderSettings("keybinds", 1600);
+    const button = screen.getByRole("button", { name: "F" });
+    const keys = (state: string) => [...document.querySelectorAll(".ep-spv__kbd-key." + state)].map(key => key.textContent?.trim());
+    expect(keys("is-bound")).toContain("F");
+    button.focus();
+    await waitFor(() => expect(keys("is-hot")).toContain("F"));
+    await fireEvent.click(button);
+    expect(getComputedStyle(button, "::after").display).not.toBe("none");
+    expect(getComputedStyle(button, "::after").height).toBe("1.5px");
+    expect(getComputedStyle(button).color).toBe(getComputedStyle(button, "::after").backgroundColor);
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(store.settings.keybinds.toggleFullscreen).toBe("f");
+    expect(button.classList.contains("listening")).toBe(false);
+    expect(store.settingsOpen).toBe(true);
+    await fireEvent.click(button);
+    await fireEvent.keyDown(window, { key: "z" });
+    expect(keys("is-bound")).toContain("Z");
+    expect(keys("is-bound")).not.toContain("F");
+  });
+
   test("keeps the profile creation row readable in a narrow app window", () => {
     renderSettings(null, 800);
     const row = document.querySelector<HTMLElement>('[data-testid="create-local-profile"]');
@@ -413,16 +539,43 @@ describe("Settings (browser)", () => {
   });
 
   test("shows the chapter code editor before adding a snippet", async () => {
-    renderSettings("reader");
+    renderSettings("reader", 1600);
     await fireEvent.click(screen.getByRole("tab", { name: "Novels" }));
     await fireEvent.click(screen.getByRole("button", { name: "Custom CSS and JS" }));
     const editor = screen.getByRole("textbox", { name: "Your CSS" });
+    const code = document.querySelector(".primary-code")!.getBoundingClientRect();
+    const snippets = document.querySelector(".snippets")!.getBoundingClientRect();
+    expect(snippets.top).toBe(code.top);
+    expect(snippets.left).toBeGreaterThan(code.right);
     await fireEvent.input(editor, { target: { value: "p { color: rgb(2, 3, 4); }" } });
     const preview = screen.getByRole("complementary", { name: "Novel customization preview" });
     expect(store.settings.novelCustomization?.primaryCode?.css).toContain("rgb(2, 3, 4)");
     expect(getComputedStyle(preview.querySelector("p")!).color).toBe("rgb(2, 3, 4)");
-    await fireEvent.click(screen.getByRole("button", { name: "JavaScript", exact: true }));
+    await fireEvent.click(screen.getByRole("button", { name: "JavaScript" }));
     expect(screen.getByRole("textbox", { name: "Your JavaScript" })).toBeTruthy();
+  });
+
+  test("returns to Novels on Escape and edits a rule without changing it on cancel", async () => {
+    renderSettings("reader");
+    await fireEvent.click(screen.getByRole("tab", { name: "Novels" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Custom CSS and JS" }));
+    for (const link of ["Style presets", "Find and replace"]) {
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.getByRole("tab", { name: "Novels" }).getAttribute("aria-selected")).toBe("true");
+      await fireEvent.click(screen.getByRole("button", { name: link }));
+      expect(screen.getByRole("heading", { name: link })).toBeTruthy();
+    }
+    const edit = screen.getAllByRole("button", { name: "Edit" })[0];
+    edit.focus();
+    expect(document.activeElement).toBe(edit);
+    await fireEvent.click(edit);
+    const regex = screen.getByRole("switch", { name: "Regular expression" });
+    const initial = regex.getAttribute("aria-checked");
+    await fireEvent.click(regex);
+    expect(regex.getAttribute("aria-checked")).not.toBe(initial);
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await fireEvent.click(edit);
+    expect(screen.getByRole("switch", { name: "Regular expression" }).getAttribute("aria-checked")).toBe(initial);
   });
 
   test("shows measured download sizes and opens Downloads", async () => {
