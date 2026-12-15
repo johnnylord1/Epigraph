@@ -297,7 +297,6 @@
       <button
         type="button"
         class="ep-ib"
-        class:is-active={rail}
         title={`${$_("shell_toggleSidebar")} (Ctrl+B)`}
         aria-label={$_("shell_toggleSidebar")}
         aria-pressed={rail}

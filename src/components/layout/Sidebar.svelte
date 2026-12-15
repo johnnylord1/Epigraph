@@ -329,8 +329,8 @@
     {/each}
   </nav>
 
-  {#if !rail}
-    {#if shownNav === "library"}
+  {#if shownNav === "library"}
+    {#if !rail}
       <div class="ep-side__sec ep-side__sec--head">
         <span>{$_("shell_recents")}</span>
         <button type="button" class="ep-side__sec-btn" title="New recent" aria-label="New recent" onclick={() => showRecent("updates", false)}>
@@ -340,37 +340,52 @@
           <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
         </button>
       </div>
-      <div class="ep-side__nav ep-side__shelf">
-        <button
-          type="button"
-          class="ep-side__item ep-side__item--sm"
-          class:is-active={libraryRecent.id === "updates"}
-          aria-pressed={libraryRecent.id === "updates"}
-          onclick={() => showRecent("updates")}
-        >
-          <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
-            <ArrowClockwise size={16} weight="regular" />
-          </span>
+    {/if}
+    <div class="ep-side__nav ep-side__shelf">
+      <button
+        type="button"
+        class="ep-side__item ep-side__item--sm"
+        class:is-active={libraryRecent.id === "updates"}
+        aria-pressed={libraryRecent.id === "updates"}
+        aria-label={rail ? $_("activity.tabs.updates") : undefined}
+        onclick={() => showRecent("updates")}
+      >
+        <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
+          <ArrowClockwise size={16} weight="regular" />
+        </span>
+        {#if !rail}
           <span class="ep-side__label ep-trunc">{$_("activity.tabs.updates")}</span>
           {#if libraryUnreadUpdateCount > 0}
             <span class="ep-side__count ep-side__count--fresh">{libraryUnreadUpdateCount}</span>
           {/if}
-        </button>
-        <button
-          type="button"
-          class="ep-side__item ep-side__item--sm"
-          class:is-active={libraryRecent.id === "history"}
-          aria-pressed={libraryRecent.id === "history"}
-          onclick={() => showRecent("history")}
-        >
-          <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
-            <Clock size={16} weight="regular" />
+        {:else}
+          <span class="ep-side__fly" role="tooltip">
+            {$_("activity.tabs.updates")}
+            {#if libraryUnreadUpdateCount > 0}<em>{libraryUnreadUpdateCount}</em>{/if}
           </span>
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="ep-side__item ep-side__item--sm"
+        class:is-active={libraryRecent.id === "history"}
+        aria-pressed={libraryRecent.id === "history"}
+        aria-label={rail ? $_("activity.tabs.history") : undefined}
+        onclick={() => showRecent("history")}
+      >
+        <span class="ep-side__ic ep-side__ic--quiet" aria-hidden="true">
+          <Clock size={16} weight="regular" />
+        </span>
+        {#if !rail}
           <span class="ep-side__label ep-trunc">{$_("activity.tabs.history")}</span>
-        </button>
-      </div>
+        {:else}
+          <span class="ep-side__fly" role="tooltip">{$_("activity.tabs.history")}</span>
+        {/if}
+      </button>
+    </div>
 
-      {#if categories.length > 0}
+    {#if categories.length > 0}
+      {#if !rail}
         <div class="ep-side__sec ep-side__sec--head">
           <span>{$_("shell_shelves")}</span>
           <button type="button" class="ep-side__sec-btn" title="Manage shelves" aria-label="New shelf" onclick={() => setSettingsOpen(true)}>
@@ -380,47 +395,55 @@
             <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
           </button>
         </div>
-        <div class="ep-side__nav ep-side__shelf">
-          {#each categories.slice(0, 5) as cat, index (cat.id)}
-            {@const active = store.libraryFilter === String(cat.id)}
-            <button
-              type="button"
-              class="ep-side__item ep-side__item--sm"
-              class:is-active={active}
-              onclick={() => openShelf(cat.id)}
-            >
-              <span class={`ep-shelf-dot ${shelfSwatchClass(index)}`} aria-hidden="true"></span>
+      {/if}
+      <div class="ep-side__nav ep-side__shelf">
+        {#each categories.slice(0, 5) as cat, index (cat.id)}
+          {@const active = store.libraryFilter === String(cat.id)}
+          <button
+            type="button"
+            class="ep-side__item ep-side__item--sm"
+            class:is-active={active}
+            aria-label={rail ? cat.name : undefined}
+            onclick={() => openShelf(cat.id)}
+          >
+            <span class={`ep-shelf-dot ${shelfSwatchClass(index)}`} aria-hidden="true"></span>
+            {#if !rail}
               <span class="ep-side__label ep-trunc">{cat.name}</span>
               {#if cat.mangas?.nodes?.length}
                 <span class="ep-side__count">{cat.mangas.nodes.length}</span>
               {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    {:else if shownNav !== "home" && recentlyRead.length > 0}
-      <div class="ep-side__sec">{$_("shell_recentlyRead")}</div>
-      <div class="ep-side__recent">
-        {#each recentlyRead as item (item.key)}
-          <button
-            type="button"
-            class="ep-side__recent-row"
-            onclick={() => openRecent(item)}
-          >
-            <Cover src={item.coverUrl} alt={item.title} size="sm" className="ep-side__recent-cover" />
-            <div class="ep-side__recent-tx">
-              <div class="ep-side__recent-t ep-trunc">{item.title}</div>
-              <div class="ep-side__recent-m">
-                <span class="ep-trunc">{item.chapter ? $_("detail_chapterNumber", { value: item.chapter }) : item.subtitle}</span>
-                {#if item.unread > 0}
-                  <span class="ep-side__recent-new">&nbsp;·&nbsp;<strong>{item.unread === 1 ? $_("shell_recentNewOne") : $_("activity_newCount", { count: item.unread })}</strong></span>
-                {/if}
-              </div>
-            </div>
+            {:else}
+              <span class="ep-side__fly" role="tooltip">
+                {cat.name}
+                {#if cat.mangas?.nodes?.length}<em>{cat.mangas.nodes.length}</em>{/if}
+              </span>
+            {/if}
           </button>
         {/each}
       </div>
     {/if}
+  {:else if !rail && shownNav !== "home" && recentlyRead.length > 0}
+    <div class="ep-side__sec">{$_("shell_recentlyRead")}</div>
+    <div class="ep-side__recent">
+      {#each recentlyRead as item (item.key)}
+        <button
+          type="button"
+          class="ep-side__recent-row"
+          onclick={() => openRecent(item)}
+        >
+          <Cover src={item.coverUrl} alt={item.title} size="sm" className="ep-side__recent-cover" />
+          <div class="ep-side__recent-tx">
+            <div class="ep-side__recent-t ep-trunc">{item.title}</div>
+            <div class="ep-side__recent-m">
+              <span class="ep-trunc">{item.chapter ? $_("detail_chapterNumber", { value: item.chapter }) : item.subtitle}</span>
+              {#if item.unread > 0}
+                <span class="ep-side__recent-new">&nbsp;·&nbsp;<strong>{item.unread === 1 ? $_("shell_recentNewOne") : $_("activity_newCount", { count: item.unread })}</strong></span>
+              {/if}
+            </div>
+          </div>
+        </button>
+      {/each}
+    </div>
   {/if}
 
   <div class="ep-side__foot">
@@ -713,6 +736,22 @@
     background: var(--ep-accent);
   }
 
+  /* shell.css .app.rail .side .shelf: recents and shelves stay as 32px cells under the nav, 18px icons, 10px squares. */
+  .ep-side.is-rail .ep-side__shelf .ep-side__item {
+    height: 32px;
+  }
+
+  .ep-side.is-rail .ep-side__shelf .ep-side__ic :global(svg) {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ep-side.is-rail .ep-shelf-dot {
+    width: 10px;
+    height: 10px;
+    margin: 0;
+  }
+
   .ep-shelf-dot--ok { background: var(--ep-ok); }
   .ep-shelf-dot--warn { background: var(--ep-warn); }
   .ep-shelf-dot--danger { background: var(--ep-danger); }
@@ -802,7 +841,7 @@
     z-index: 40;
     display: none;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     height: 30px;
     padding: 0 10px;
     border-radius: var(--ep-radius-md);
@@ -811,6 +850,7 @@
     color: var(--ep-ink-1);
     font-size: 12px;
     font-weight: 500;
+    line-height: 16px;
     white-space: nowrap;
     pointer-events: none;
   }
