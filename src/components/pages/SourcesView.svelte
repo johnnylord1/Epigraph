@@ -71,6 +71,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     type NovelPluginSettingValues,
   } from "../../lib/novels/pluginSettings";
   import { addToast, bumpContentSetupVersion, setExtensionsPanelHint, setNavPage, store } from "../../store/state.svelte";
+  import { extensionUpdates } from "../../lib/ui/navActivity.svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { ensureServerAwakeFor, maybeStandbyLocalServer, SERVER_READY_EVENT } from "../../lib/serverLifecycle";
   import { waitForSuwayomiGraphqlReady } from "../../lib/suwayomiReadiness";
@@ -226,6 +227,10 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   const updateCount = $derived(extensions.filter((extension) => extension.hasUpdate).length);
+  // The sidebar's Sources count follows what this page installs and updates.
+  $effect(() => {
+    if (lastMangaExtensions.length) extensionUpdates.count = lastMangaExtensions.filter((extension) => extension.hasUpdate).length;
+  });
   const installedCount = $derived(extensions.filter((extension) => extension.isInstalled).length);
   const availableCount = $derived(extensions.filter((extension) => !extension.isInstalled).length);
 

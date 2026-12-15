@@ -5,7 +5,6 @@ const ACTIVE_LIBRARY_FILES = [
   "src/components/pages/Library.svelte",
   "src/components/library/BooksLibraryBody.svelte",
   "src/components/library/ComicsLibraryBody.svelte",
-  "src/components/library/BooksTypeSelector.svelte",
   "src/components/library/LibraryCard.svelte",
   "src/components/library/LibraryCardGrid.svelte",
   "src/components/library/LibraryCollectionsBar.svelte",

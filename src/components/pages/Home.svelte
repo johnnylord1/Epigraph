@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { ArrowsClockwise, Warning, X } from "phosphor-svelte";
+  import { onMount, untrack } from "svelte";
+  import { ArrowsClockwise, Check, Warning, X } from "phosphor-svelte";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { gql } from "../../lib/client";
@@ -65,7 +65,9 @@
     setRuntimeSettingsTab,
     setSettingsOpen,
     updateSettings,
+    LIBRARY_UPDATE_TOAST_ID,
   } from "../../store/state.svelte";
+  import { extensionUpdates, knownSources } from "../../lib/ui/navActivity.svelte";
   import type { HistoryEntry, LibrarySortDir, LibrarySortMode } from "../../store/state.svelte";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
   import type { Category, DownloadStatus, Extension, Manga, Source, Tracker } from "../../lib/types";
@@ -230,7 +232,9 @@
       .then(([sources, extensions, trackers, queue]) => {
         if (!componentActive) return;
         homeSources = sources.filter((source) => !shouldHideSource(source, store.settings));
+        knownSources.list = sources;
         homeExtensions = extensions;
+        extensionUpdates.count = extensions.filter((extension) => extension.hasUpdate).length;
         homeTrackers = trackers;
         if (store.activeDownloads.length === 0 && queue.length > 0) {
           setActiveDownloads(queue.map((item) => ({
@@ -329,8 +333,25 @@
     (store.libraryUpdateNotifications ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
   const isCheckingUpdates = $derived(Boolean(store.libraryUpdateInFlight));
+  // The run's result takes the link's place for a moment ("Checked just now"), then the link comes back.
+  let justChecked = $state(false);
+  let wasCheckingUpdates = false;
+  $effect(() => {
+    if (isCheckingUpdates) {
+      wasCheckingUpdates = true;
+      justChecked = false;
+      return;
+    }
+    if (!wasCheckingUpdates) return;
+    wasCheckingUpdates = false;
+    const result = untrack(() => store.toasts.find((toast) => toast.id === LIBRARY_UPDATE_TOAST_ID));
+    if (result?.kind !== "success") return;
+    justChecked = true;
+    const timer = window.setTimeout(() => { justChecked = false; }, 6000);
+    return () => window.clearTimeout(timer);
+  });
   const libraryUpdateProgress = $derived(
-    store.toasts.find((toast) => toast.id === "library-update-progress")?.progress ?? null,
+    store.toasts.find((toast) => toast.id === LIBRARY_UPDATE_TOAST_ID)?.progress ?? null,
   );
   // The count reads bold ink-1 inside a quieter "Checking" (home-working mockup: Checking <b>96 of 142</b>).
   const libraryUpdateProgressLabel = $derived.by((): { before: string; count: string; after: string } => {
@@ -510,7 +531,7 @@
     return pct >= 5 && pct <= 999 ? pct : null;
   });
   const libraryUpdatePercent = $derived.by(() => {
-    const progressToast = store.toasts.find((toast) => toast.id === "library-update-progress");
+    const progressToast = store.toasts.find((toast) => toast.id === LIBRARY_UPDATE_TOAST_ID);
     const pct = progressToast?.progress?.percent;
     return typeof pct === "number" && Number.isFinite(pct) ? Math.max(4, Math.min(100, Math.round(pct))) : null;
   });
@@ -1028,6 +1049,11 @@
                 <span>{$_("home_didNotUpdate", { values: { count: updateIssues.length } })}</span>
                 <span class="ep-head__review">{$_("home_review")}</span>
               </button>
+            {:else if justChecked}
+              <button type="button" class="ep-link ep-head__done" onclick={handleCheckUpdates}>
+                <Check size={15} weight="regular" aria-hidden="true" />
+                <span aria-live="polite">{$_("home_checkedJustNow")}</span>
+              </button>
             {:else}
               <button type="button" class="ep-link" onclick={handleCheckUpdates}>
                 <ArrowsClockwise size={15} weight="regular" aria-hidden="true" />
@@ -1414,6 +1440,10 @@
     font-weight: 600;
     color: var(--ep-ink-1);
     font-variant-numeric: tabular-nums;
+  }
+
+  .ep-head__done :global(svg) {
+    color: var(--ep-ok);
   }
 
   .ep-head__stop {

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryToolbarVM } from "../../lib/library/contracts";
+import { createFirstRunDiscoveryWorkflow } from "../../lib/setup/firstRunDiscoveryWorkflow";
 import { store } from "../../store/state.svelte";
 import LibraryToolbar from "./LibraryToolbar.svelte";
 import LibraryDisplayPopover from "./LibraryDisplayPopover.svelte";
@@ -70,9 +71,10 @@ describe("LibraryToolbar", () => {
     await fireEvent.click(screen.getByRole("menuitem", { name: /Finished/i }));
     expect(onFilterChange).toHaveBeenCalledWith("FINISHED");
 
+    // The Order track follows the sort: for "Recently added" the other way round reads "Oldest first".
     await fireEvent.click(screen.getByRole("button", { name: "Sort" }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: /Descending/i }));
-    expect(onSortDirToggle).toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("tab", { name: "Oldest first" }));
+    expect(onSortDirToggle).toHaveBeenCalledTimes(1);
   });
 
   test("shows the import button only when an import action is given", async () => {
@@ -200,8 +202,49 @@ describe("LibraryToolbar", () => {
     expect(onMore).toHaveBeenCalledTimes(1);
   });
 
-  test("shows the four empty-library entry points and source rail", async () => {
+  test("shows how many works the filters leave, with Reset and Downloaded only in the panel", async () => {
+    const onFilterReset = vi.fn();
+    const onDownloadedOnlyChange = vi.fn();
+    render(LibraryToolbar, {
+      props: {
+        toolbar: {
+          searchValue: "",
+          searchPlaceholder: "Search books",
+          sortMode: "az",
+          sortDir: "asc",
+          sortOptions: [],
+          filterValue: "READING",
+          filterOptions: [{ id: "ALL", label: "All", count: 12 }, { id: "READING", label: "Reading", count: 3 }],
+        },
+        displaySettings: { viewMode: "grid", preferredColumns: "auto", showProgress: true, showOutline: true },
+        sortDefaultMode: "az",
+        sortDefaultDir: "asc",
+        filterDefaultValue: "ALL",
+        filterActive: true,
+        filterShownCount: 3,
+        onFilterReset,
+        onDownloadedOnlyChange,
+      },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(screen.getByText("3 shown")).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /All/ }).textContent).toContain("12");
+    await fireEvent.click(screen.getByRole("switch"));
+    expect(onDownloadedOnlyChange).toHaveBeenCalledWith(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(onFilterReset).toHaveBeenCalledTimes(1);
+  });
+
+  test("shows the four empty-library entry points and adds a popular work", async () => {
     const actions = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+    const workflow = createFirstRunDiscoveryWorkflow({
+      loadMangaSources: async () => [{ id: "100", name: "MangaDex", lang: "en" }],
+      loadNovelSources: async () => [],
+      findManga: async () => [{ id: 1, title: "Ember Protocol", coverUrl: null, inLibrary: false }],
+      findNovels: async () => [],
+      addManga: async () => {},
+      addNovel: async () => {},
+    });
     render(LibraryEmptyState, {
       props: {
         sources: [{ id: "100", name: "MangaDex", displayName: "MangaDex", lang: "en", iconUrl: "", isNsfw: false }],
@@ -209,17 +252,21 @@ describe("LibraryToolbar", () => {
         onChooseFiles: actions[1],
         onRestore: actions[2],
         onPair: actions[3],
+        workflow,
       },
     });
 
     const names = ["Open Browse", "Choose files", "Choose a backup", "Pair a phone"];
     for (const name of names) expect(screen.getByRole("button", { name })).toBeTruthy();
     expect(screen.getByText("Popular on your sources")).toBeTruthy();
+    expect(await screen.findByText("Ember Protocol")).toBeTruthy();
     expect(screen.getByText("MangaDex")).toBeTruthy();
     for (const [index, name] of names.entries()) {
       await fireEvent.click(screen.getByRole("button", { name }));
       expect(actions[index]).toHaveBeenCalledTimes(1);
     }
+    await fireEvent.click(screen.getByRole("button", { name: "Add Ember Protocol" }));
+    expect(await screen.findByText("In library")).toBeTruthy();
   });
 
   test("asks before removing a work and can close from Escape or the backdrop", async () => {

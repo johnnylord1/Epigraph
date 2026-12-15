@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "./lib/ui/navActivity.svelte";
   import { onMount, tick } from "svelte";
   import { createNovelReaderPreparation, registerNovelReaderPreparation, type NovelReaderPreparation } from "./lib/reader/restorePreparation";
   import {
@@ -229,8 +230,6 @@
   // library change only queues the works that were added.
   // Novels and books are looked up apart, on the novel trackers. Nothing is tracked: a recognised
   // work only feeds the recommendations and the tracking panel's suggestion.
-  const ANILIST_LOOKUP_TOAST_ID = "anilist-library-lookup";
-  const NOVEL_LOOKUP_TOAST_ID = "novel-library-lookup";
   function lookupProgressToast(toastId: string, titles: { running: string; done: string }) {
     // The lookup goes on in the background; closing its toast hides it until the run ends.
     return (progress: AniListLibraryLookupProgress) => {
@@ -3856,9 +3855,11 @@
     <div class="epigraph-theme-preview-notice" data-no-window-drag>
       <Eye size={15} aria-hidden="true" />
       <span role="status">Previewing <b>{previewThemeLabel(themePreviewId)}</b></span>
-      <button type="button" aria-label="Previous theme" onclick={() => stepThemePreview(-1)}><CaretLeft size={14} /></button>
-      <button type="button" aria-label="Next theme" onclick={() => stepThemePreview(1)}><CaretRight size={14} /></button>
-      <button type="button" onclick={() => closeThemePreview(true)}>Use theme <kbd>Enter</kbd></button>
+      <span class="epigraph-theme-preview-notice__steps">
+        <button type="button" aria-label="Previous theme" onclick={() => stepThemePreview(-1)}><CaretLeft size={14} /></button>
+        <button type="button" aria-label="Next theme" onclick={() => stepThemePreview(1)}><CaretRight size={14} /></button>
+      </span>
+      <button type="button" class="is-accent" onclick={() => closeThemePreview(true)}>Use theme <kbd>Enter</kbd></button>
       <button type="button" onclick={() => closeThemePreview()}>Back <kbd>Esc</kbd></button>
     </div>
   {/if}
@@ -4025,20 +4026,44 @@
   /* No bar sits behind it here, so the open pill needs a solid fill; with no dock it folds where it stands. */
   .floating-notice :global(.ep-notice:not(.is-cmp)) { background: var(--ep-bg-lift); }
   .epigraph-theme-preview-notice {
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    translate: -50% 0;
     display: flex;
     align-items: center;
-    gap: var(--sp-2);
-    color: var(--ep-ink-2);
-    font-size: var(--text-xs);
-    min-width: 0;
-  }
-  .epigraph-theme-preview-notice button {
+    gap: 10px;
+    height: 30px;
+    padding: 0 4px 0 12px;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-hover);
     color: var(--ep-ink-1);
-    cursor: default;
+    font: 400 13px/18px var(--ep-font-ui);
     white-space: nowrap;
   }
-  .epigraph-theme-preview-notice button:hover { color: var(--ep-accent); }
-  .epigraph-theme-preview-notice kbd { color: var(--ep-ink-3); }
+  .epigraph-theme-preview-notice > :global(svg) { flex: none; color: var(--ep-accent); }
+  .epigraph-theme-preview-notice b { font-weight: 600; }
+  .epigraph-theme-preview-notice__steps { display: flex; gap: 2px; }
+  .epigraph-theme-preview-notice button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    cursor: default;
+  }
+  .epigraph-theme-preview-notice__steps button { width: 24px; padding: 0; }
+  .epigraph-theme-preview-notice button:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .epigraph-theme-preview-notice button.is-accent { color: var(--ep-accent); }
+  .epigraph-theme-preview-notice kbd { color: var(--ep-ink-3); font: 500 11px/14px var(--ep-font-ui); }
+  /* Too narrow to center beside the back and forward buttons: follow them instead. */
+  @media (max-width: 1120px) {
+    .epigraph-theme-preview-notice { position: static; translate: none; margin-left: 12px; }
+  }
   @media (max-width: 850px) {
     .epigraph-theme-preview-notice kbd { display: none; }
   }

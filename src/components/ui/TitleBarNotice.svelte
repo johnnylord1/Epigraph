@@ -3,6 +3,7 @@
   import { createNoticeHost, type NoticeBellItem, type NoticeHost } from "../../lib/notice/titleBarNotices";
   import { toastToNoticeSpec } from "../../lib/notice/toastNotice";
   import { translate } from "../../lib/i18n/runtime";
+  import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "../../lib/ui/navActivity.svelte";
   import { store, dismissToast, addSystemNotification } from "../../store/state.svelte";
 
   interface Props {
@@ -20,6 +21,7 @@
   const RECENT_ACTIVITY = 10 * 60 * 1000;
   // a toast already there when the notice mounts goes straight into the dock instead of flying in late
   const STALE = 1500;
+  const ANALYSIS_IDS = [ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID];
 
   let host = $state.raw<NoticeHost | null>(null);
   const seen = new Map<string, number>();
@@ -81,7 +83,8 @@
   $effect(() => {
     const h = host;
     if (!h) return;
-    const list = store.toasts.filter((t) => !t.hidden);
+    // A running library analysis reports beside Browse in the sidebar; only its result comes here.
+    const list = store.toasts.filter((t) => !t.hidden && !(t.progress?.active && ANALYSIS_IDS.includes(t.id)));
     untrack(() => {
       const now = Date.now(), ids = new Set<string>();
       for (const t of list) {

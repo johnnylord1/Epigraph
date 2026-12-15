@@ -150,10 +150,10 @@ export function createCatalogProvider(catalogOrLoader: SearchCatalog | (() => Se
           title: entry.title,
           description: entry.description,
           group: "settings",
-          groupLabel: entry.groupLabel,
+          groupLabel: translate("shell.navigation.settings"),
           breadcrumb: `${translate("shell.navigation.settings")} > ${entry.groupLabel}`,
           keywords: entry.keywords,
-          metadata: { value: entry.value },
+          metadata: { value: entry.value, page: entry.groupLabel },
           action: { kind: "setting" as const, tab: entry.tab, targetId: entry.targetId },
         })));
       }

@@ -161,10 +161,11 @@ export function buildCanonicalCategoryMangaMap(
   return map;
 }
 
-export function buildFilteredComics(
+/** The works on the open shelf that match the search, before the publication status narrows them. */
+function buildScopedComics(
   input: BuildComicsSectionInput,
   categoryMangaMap: Map<number, Manga[]>,
-  finishedLibraryIds: ReadonlySet<number> = new Set(),
+  finishedLibraryIds: ReadonlySet<number>,
 ): Manga[] {
   const query = input.search.trim().toLowerCase();
   let items: Manga[];
@@ -181,25 +182,27 @@ export function buildFilteredComics(
 
   items = items.filter((manga) => !shouldHideNsfw(manga, input.settings));
 
-  if (query) {
-    items = items.filter((manga) => manga.title.toLowerCase().includes(query));
+  return query ? items.filter((manga) => manga.title.toLowerCase().includes(query)) : items;
+}
+
+function matchesComicStatus(manga: Manga, status: string, trackedCompletedIds: Set<number>): boolean {
+  if (status === "ALL") return true;
+  if (status === "UNOPENED") {
+    const chapterCount = Math.max(0, manga.chapterCount ?? 0);
+    const unreadCount = Math.max(0, manga.unreadCount ?? 0);
+    return chapterCount > 0 && unreadCount >= chapterCount;
   }
+  if (status === "COMPLETED") return isMangaPublicationCompleted(manga, trackedCompletedIds);
+  return normalizeComicStatus(manga.status) === status;
+}
 
-  if (input.statusFilter !== "ALL") {
-    items = items.filter((manga) => {
-      if (input.statusFilter === "UNOPENED") {
-        const chapterCount = Math.max(0, manga.chapterCount ?? 0);
-        const unreadCount = Math.max(0, manga.unreadCount ?? 0);
-        return chapterCount > 0 && unreadCount >= chapterCount;
-      }
-
-      if (input.statusFilter === "COMPLETED") {
-        return isMangaPublicationCompleted(manga, input.trackedCompletedIds);
-      }
-
-      return normalizeComicStatus(manga.status) === input.statusFilter;
-    });
-  }
+export function buildFilteredComics(
+  input: BuildComicsSectionInput,
+  categoryMangaMap: Map<number, Manga[]>,
+  finishedLibraryIds: ReadonlySet<number> = new Set(),
+): Manga[] {
+  const items = buildScopedComics(input, categoryMangaMap, finishedLibraryIds)
+    .filter((manga) => matchesComicStatus(manga, input.statusFilter, input.trackedCompletedIds));
 
   // Local history only knows what this device read; Suwayomi's last read chapter also covers
   // restores and other devices, so the newer of the two wins.
@@ -604,6 +607,7 @@ export function buildComicsSectionState(input: BuildComicsSectionInput): ComicsS
     completedCategory?.id ?? null,
   );
   const filteredManga = buildFilteredComics(input, categoryMangaMap, completedLibraryIds);
+  const scopedManga = buildScopedComics(input, categoryMangaMap, completedLibraryIds);
   const counts: Record<string, number> = {
     library: input.mangas.length,
     downloaded: input.mangas.filter((manga) => (manga.downloadCount ?? 0) > 0).length,
@@ -626,7 +630,10 @@ export function buildComicsSectionState(input: BuildComicsSectionInput): ComicsS
       sortDir: input.sortDir,
       sortOptions: COMICS_SORT_OPTIONS,
       filterValue: input.statusFilter,
-      filterOptions: COMICS_STATUS_OPTIONS,
+      filterOptions: COMICS_STATUS_OPTIONS.map((option) => ({
+        ...option,
+        count: scopedManga.filter((manga) => matchesComicStatus(manga, option.id, input.trackedCompletedIds)).length,
+      })),
     },
     loading: input.loading,
     error: input.error,

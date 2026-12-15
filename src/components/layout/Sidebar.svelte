@@ -28,7 +28,9 @@
   import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
   import { presentBook } from "../../lib/books/presentation";
   import { swapPage } from "../../lib/motion/motion";
+  import { ANILIST_LOOKUP_TOAST_ID, createDownloadBatch, extensionUpdates, navProgress, NOVEL_LOOKUP_TOAST_ID } from "../../lib/ui/navActivity.svelte";
   import {
+    LIBRARY_UPDATE_TOAST_ID,
     store,
     openBookReader,
     openMangaDetail,
@@ -83,13 +85,12 @@
   );
   const hasDownloadActivity = $derived(activeDownloadCount > 0);
   const hasDownloadError = $derived(!hasDownloadActivity && failedDownloadCount > 0);
-  const downloadProgressPct = $derived.by(() => {
-    if (!hasDownloadActivity) return 0;
-    const total = activeDownloads.reduce((sum, item) => sum + (Number(item.progress) || 0), 0);
-    return Math.max(8, Math.min(100, Math.round((total / activeDownloads.length) * 100)));
-  });
+  const followDownloads = createDownloadBatch();
+  const downloadBatch = $derived(followDownloads(activeDownloads));
 
   const libraryUpdateBusy = $derived(Boolean(store.libraryUpdateInFlight));
+  const libraryUpdatePercent = $derived(navProgress(store.toasts, [LIBRARY_UPDATE_TOAST_ID])?.percent ?? null);
+  const libraryAnalysis = $derived(navProgress(store.toasts, [ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID]));
   const libraryUpdateIssues = $derived(
     (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
@@ -232,14 +233,32 @@
     return `ep-shelf-dot--${tones[index % tones.length]}`;
   }
 
+  function percentLabel(percent: number | null): string {
+    return percent === null ? "…" : `${percent}%`;
+  }
+
+  /** A running tab's hairline: how far it is, null when the task does not say, undefined at rest. */
+  function tabProgress(id: SidebarTabId): number | null | undefined {
+    if (id === "downloads" && hasDownloadActivity) return downloadBatch.percent;
+    if (id === "library" && libraryUpdateBusy) return libraryUpdatePercent;
+    if (id === "search" && libraryAnalysis) return libraryAnalysis.percent;
+    return undefined;
+  }
+
   function tabCount(id: SidebarTabId): string {
     if (id === "library") {
-      if (libraryUpdateBusy) return "…";
+      if (libraryUpdateBusy) return percentLabel(libraryUpdatePercent);
       if (libraryUpdateIssueCount > 0) return String(libraryUpdateIssueCount);
       return "";
     }
+    if (id === "search") return libraryAnalysis ? percentLabel(libraryAnalysis.percent) : "";
+    if (id === "sources") return extensionUpdates.count > 0 ? String(extensionUpdates.count) : "";
     if (id === "downloads") {
-      if (hasDownloadActivity) return String(activeDownloadCount);
+      if (hasDownloadActivity) {
+        // The rail's corner only fits what is left.
+        if (rail || downloadBatch.total < 2) return String(activeDownloadCount);
+        return $_("shell_navigation_downloadsProgress", { values: { done: downloadBatch.done, total: downloadBatch.total } });
+      }
       if (hasDownloadError) return "!";
       return "";
     }
@@ -271,14 +290,14 @@
       {@const isActive = activeTabId === tab.id}
       {@const isDlBusy = tab.id === "downloads" && hasDownloadActivity}
       {@const isDlErr = tab.id === "downloads" && hasDownloadError}
-      {@const isLibBusy = tab.id === "library" && libraryUpdateBusy}
+      {@const progress = tabProgress(tab.id)}
       {@const isLibErr = tab.id === "library" && !libraryUpdateBusy && libraryUpdateIssueCount > 0}
       {@const label = $_(tab.labelKey) === tab.labelKey ? tab.fallback : $_(tab.labelKey)}
       <button
         type="button"
         class="ep-side__item"
         class:is-active={isActive}
-        class:is-busy={isDlBusy || isLibBusy}
+        class:is-busy={progress !== undefined}
         class:is-ok={isDlBusy}
         class:is-bad={isDlErr || isLibErr}
         data-nav-id={tab.id}
@@ -303,20 +322,16 @@
           <span class="ep-side__label ep-trunc">{label}</span>
         {/if}
         {#if count}
-          <span class="ep-side__count" class:is-corner={rail}>
+          <span class="ep-side__count" class:ep-side__count--fresh={tab.id === "sources"} class:is-corner={rail}>
             {#if (isLibErr || isDlErr) && !rail}
               <Warning size={13} weight="regular" aria-hidden="true" />
             {/if}
             {count}
           </span>
         {/if}
-        {#if isDlBusy}
-          <span class="ep-side__hl" aria-hidden="true">
-            <i style:width={`${downloadProgressPct}%`}></i>
-          </span>
-        {:else if isLibBusy}
-          <span class="ep-side__hl ep-side__hl--indeterminate" aria-hidden="true">
-            <i></i>
+        {#if progress !== undefined}
+          <span class="ep-side__hl" class:ep-side__hl--indeterminate={progress === null} aria-hidden="true">
+            <i style:width={progress === null ? undefined : `${progress}%`}></i>
           </span>
         {/if}
         {#if rail}

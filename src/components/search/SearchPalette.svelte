@@ -21,6 +21,9 @@
     peekNovelLibraryState,
   } from "../../lib/novels/libraryState";
   import { normalizeSearchText } from "../../lib/search/normalize";
+  import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
+  import { getCategoryDisplayName } from "../../lib/library/categories";
+  import { knownSources } from "../../lib/ui/navActivity.svelte";
   import { rankSearchResults } from "../../lib/search/ranking";
   import {
     createBrowseNovelResult,
@@ -59,6 +62,21 @@
     { id: "settings", key: "shell.navigation.settings", fallback: "Settings" },
     { id: "actions", key: "sources.table.actions", fallback: "Actions" },
   ];
+  const SETTINGS_ICONS: Record<string, string> = {
+    general: "settings",
+    appearance: "palette",
+    keybinds: "keyboard",
+    reader: "menu_book",
+    library: "image",
+    folders: "folder",
+    content: "language",
+    tracking: "checklist",
+    storage: "hard_drive",
+    performance: "tune",
+    security: "lock",
+    about: "info",
+    devtools: "build",
+  };
   type BrowseSourceGroup = {
     id: string;
     label: string;
@@ -514,6 +532,10 @@
       },
     };
   });
+  // The same sources the handoff searches; unknown until Home has listed them.
+  const browseSourceCount = $derived(store.librarySection === "books" ? 0 : preferredLanguageSources(
+    knownSources.list.filter((source) => source.id !== "0" && !shouldHideSource(source, store.settings)),
+  ).length);
   const globalDisplayResults = $derived.by(() => [
     ...groupedResults.flatMap((group) => group.entries),
     ...(browseSearchAction && (activeScope === "all" || activeScope === "actions") ? [browseSearchAction] : []),
@@ -654,11 +676,25 @@
   }
 
   function resultIcon(result: SearchResult): string {
-    if (result.type === "setting") return "tune";
+    if (result.action.kind === "setting") return SETTINGS_ICONS[result.action.tab] ?? "tune";
     if (result.type === "download") return "download";
     if (["book", "novel-library", "novel-source"].includes(result.type)) return "book_2";
     if (["comic", "browse-item"].includes(result.type)) return "menu_book";
     return "arrow_forward";
+  }
+
+  /** Where a saved comic stands: its shelf and the last chapter opened ("Reading · Chapter 88"). */
+  function resultWorkStanding(result: SearchResult): string {
+    if (result.type !== "comic" || result.action.kind !== "manga") return "";
+    const mangaId = result.action.manga.id;
+    const shelf = store.categories.find((category) =>
+      category.id !== 0 && category.mangas?.nodes.some((manga) => manga.id === mangaId));
+    const chapterName = store.history.find((entry) => entry.mangaId === mangaId)?.chapterName?.trim() ?? "";
+    const chapterNumber = extractedChapterNumber(chapterName);
+    return [
+      getCategoryDisplayName(shelf),
+      chapterNumber ? translate("detail.chapterNumber", { value: chapterNumber }) : chapterName,
+    ].filter(Boolean).join(" · ");
   }
 
   function resultWorkSource(result: SearchResult): string {
@@ -1667,10 +1703,17 @@
                   <span class="search-palette__result-copy">
                     <strong>{#each highlightParts(result.title, renderedQuery) as part}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</strong>
                     {#if isWorkResult(result)}
+                      {@const standing = resultWorkStanding(result)}
                       <small class="search-palette__result-work-meta">
-                        <span title={resultWorkSource(result)}>{resultWorkSource(result)}</span>
-                        <span title={resultWorkStatus(result)}>{resultWorkStatus(result)}</span>
+                        {#if standing}
+                          <span title={standing}>{standing}</span>
+                        {:else}
+                          <span title={resultWorkSource(result)}>{resultWorkSource(result)}</span>
+                          <span title={resultWorkStatus(result)}>{resultWorkStatus(result)}</span>
+                        {/if}
                       </small>
+                    {:else if result.type === "setting"}
+                      <small>{result.metadata?.page ?? result.description}</small>
                     {:else}
                       <small>{result.description ?? result.breadcrumb ?? result.groupLabel}</small>
                     {/if}
@@ -1699,9 +1742,14 @@
               onmouseenter={() => previewResult(browseSearchAction)}
               onclick={() => selectResult(browseSearchAction)}
             >
+              <span class="search-palette__result-media">
+                <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">explore</span>
+              </span>
               <span class="search-palette__result-copy">
-                <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">explore</span><strong>Search “{renderedQuery.trim()}” in Browse</strong>
-                <small>Opens in Browse</small>
+                <strong>{browseSourceCount > 1
+                  ? translate("commandPalette.searchInSources", { query: renderedQuery.trim(), count: browseSourceCount })
+                  : translate("commandPalette.searchInBrowse", { query: renderedQuery.trim() })}</strong>
+                <small>{translate("commandPalette.opensInBrowse")}</small>
               </span>
               <span class="search-palette__result-hint"><kbd>Ctrl Enter</kbd></span>
             </button>
@@ -1749,10 +1797,10 @@
     {/if}
     </div>
     <footer class="search-palette__shortcuts" aria-label="Keyboard shortcuts">
-      <span><kbd>↑</kbd><kbd>↓</kbd>{translate("commandPalette.move") || "Move"}</span>
+      <span><kbd>↑↓</kbd>{translate("commandPalette.move") || "Move"}</span>
       <span><kbd>Enter</kbd>{translate("ui_open") || "Open"}</span>
       <span><kbd>Tab</kbd>{translate("commandPalette.changeScope") || "Scope"}</span>
-      <span><kbd>Ctrl</kbd><kbd>Enter</kbd>{translate("commandPalette.searchBrowse") || "Search Browse"}</span>
+      <span><kbd>Ctrl Enter</kbd>{translate("commandPalette.searchBrowse") || "Search sources"}</span>
     </footer>
 </div>
 
@@ -2189,7 +2237,7 @@
 
   .search-palette__result-meta {
     flex: none;
-    color: var(--ep-accent);
+    color: var(--ep-ink-3);
     font-size: 12px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
@@ -2218,22 +2266,6 @@
   .search-palette__scope-action-wrap {
     margin-top: 8px;
     padding-top: 0;
-  }
-
-  .search-palette__scope-action .search-palette__result-copy {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .search-palette__scope-action .search-palette__result-copy strong {
-    color: var(--ep-accent);
-  }
-
-  .search-palette__scope-action :global(svg) {
-    color: var(--ep-accent);
-    margin-left: auto;
-    flex: none;
   }
 
   .search-palette__recent-search > small {
@@ -2299,7 +2331,7 @@
 
   .search-palette__preview-synopsis {
     display: -webkit-box;
-    margin: 10px 0 0;
+    margin: 12px 0 0;
     overflow: hidden;
     color: var(--ep-ink-2);
     font-size: 12px;
@@ -2326,8 +2358,8 @@
   }
 
   .search-palette__preview-progress small {
-    color: var(--ep-ink-3);
-    font-size: 11px;
+    color: var(--ep-ink-2);
+    font-size: 12px;
     white-space: nowrap;
   }
 
@@ -2344,7 +2376,7 @@
   .search-palette__preview-actions {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 8px;
     margin-top: 18px;
   }
 
@@ -2360,13 +2392,13 @@
     border: 0;
     border-radius: var(--ep-radius-md);
     font-family: var(--ep-font-ui);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     text-decoration: none;
   }
 
   .search-palette__preview-actions .search-palette__preview-open {
-    gap: 6px;
+    gap: 8px;
     background: var(--ep-accent);
     color: var(--ep-on-accent);
   }

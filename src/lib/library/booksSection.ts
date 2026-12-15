@@ -6,6 +6,7 @@ import type {
   BooksStatusFilterId,
   BooksTypeFilterId,
   BooksTypeOptionVM,
+  LibraryCardVM,
   LibraryFilterOptionVM,
   LibrarySectionKind,
   LibrarySortOptionVM,
@@ -214,6 +215,13 @@ function sortBooks(
   });
 }
 
+/** What a file book's caption says about reading: how far, done, or nothing before it is opened. */
+export function buildBookReadingMark(progress: BookProgress | null | undefined): LibraryCardVM["readingMark"] {
+  if (isBookFinished(progress)) return { label: translate("library.filter.read"), done: true };
+  if (!isBookInProgress(progress)) return null;
+  return { label: `${Math.max(1, Math.round((progress?.progressPercent ?? 0) * 100))}%`, done: false };
+}
+
 function buildBooksEmptyMessage(
   input: BuildBooksSectionInput,
   filteredBooks: BookEntry[],
@@ -297,6 +305,7 @@ export function buildBooksSectionState(input: BuildBooksSectionInput): BooksSect
 
           return {
             id: createBookLibraryCardId(book.id),
+            readingMark: buildBookReadingMark(progress),
             title: presented.title,
             // Caption "Mirela Duarte · EPUB": the author, then the file type as the quiet source part.
             subtitle: book.author?.trim() || formatBookFileSource(book),

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
-  import { ArrowsClockwise, CaretDown, CaretUp, Funnel, GridFour, UploadSimple, X } from "phosphor-svelte";
+  import { ArrowsClockwise, CaretDown, Check, DownloadSimple, FunnelSimple, GridFour, Warning, X } from "phosphor-svelte";
   import type { BooksTypeOptionVM, LibraryDisplaySettings, LibraryToolbarVM } from "../../lib/library/contracts";
   import { _ } from "../../lib/i18n/runtime";
-  import BooksTypeSelector from "./BooksTypeSelector.svelte";
+  import { naturalSortDir, sortOrderLabelKeys } from "../../lib/library/sortOrder";
+  import SegmentTrack from "../ui/SegmentTrack.svelte";
+  import Switch from "../ui/Switch.svelte";
   import LibraryDisplayPopover from "./LibraryDisplayPopover.svelte";
   import { disengageSearch, engageSearch, openSearchPalette, setSearchQuery, store } from "../../store/state.svelte";
 
@@ -20,6 +22,11 @@
     sortLabel?: string;
     filterLabel?: string;
     filterActive?: boolean;
+    /** How many works the current filters leave on the wall. */
+    filterShownCount?: number;
+    downloadedOnly?: boolean;
+    onDownloadedOnlyChange?: (value: boolean) => void;
+    onFilterReset?: () => void;
     onSearchChange?: (value: string) => void;
     onSortModeChange?: (mode: string) => void;
     onSortDirToggle?: () => void;
@@ -33,6 +40,8 @@
     onStopRefresh?: () => void;
     refreshPending?: boolean;
     refreshLabel?: string;
+    updateIssueCount?: number;
+    onReviewIssues?: () => void;
     refreshPhase?: "idle" | "checking" | "result";
     refreshOutcome?: boolean;
     onImport?: () => void;
@@ -50,6 +59,10 @@
     sortLabel = "Sort by",
     filterLabel = "Filter",
     filterActive = false,
+    filterShownCount,
+    downloadedOnly = false,
+    onDownloadedOnlyChange,
+    onFilterReset,
     onSearchChange = () => {},
     onSortModeChange = () => {},
     onSortDirToggle = () => {},
@@ -64,6 +77,8 @@
     onStopRefresh,
     refreshPending = false,
     refreshLabel = "",
+    updateIssueCount = 0,
+    onReviewIssues,
     refreshPhase = "idle",
     refreshOutcome = false,
     onImport,
@@ -74,7 +89,17 @@
   let filterPanelOpen = $state(false);
   let displayPanelOpen = $state(false);
   const effectiveRefreshLabel = $derived(refreshLabel || "Refresh library");
+  // While checking, the count ("96 of 142") is the part to read, so it carries the weight.
+  const refreshCountAt = $derived(refreshPhase === "checking" ? effectiveRefreshLabel.search(/\d/) : -1);
   const currentSortLabel = $derived(toolbar.sortOptions.find((option) => option.id === toolbar.sortMode)?.label ?? sortLabel);
+  const orderOptions = $derived.by(() => {
+    const natural = naturalSortDir(toolbar.sortMode);
+    const keys = sortOrderLabelKeys(toolbar.sortMode);
+    return [
+      { id: natural, label: $_(keys.natural) },
+      { id: natural === "asc" ? "desc" : "asc", label: $_(keys.reversed) },
+    ];
+  });
 
   function openSortPanel() {
     sortPanelOpen = !sortPanelOpen;
@@ -122,6 +147,14 @@
   });
 </script>
 
+{#snippet filterRow(label: string, count: number | undefined, active: boolean, mark: string, pick: () => void)}
+  <button type="button" class="ep-pop-row ep-pop-row--filter" class:is-active={active} role="menuitem" onclick={pick}>
+    <span class={`ep-pop-mark ep-pop-mark--${mark}`} aria-hidden="true"></span>
+    <span class="ep-pop-label">{label}</span>
+    {#if count !== undefined}<span class="ep-pop-count">{count}</span>{/if}
+  </button>
+{/snippet}
+
 <div class="toolbar" class:toolbar--actions-only={!showSearch && showActions}>
   {#if showSearch}
     <div class="n-search library-search" data-component="search-bar">
@@ -150,6 +183,13 @@
 
   {#if showActions}
     <div class="toolbar-cluster">
+      {#if updateIssueCount > 0 && !refreshPending}
+        <button type="button" class="update-issues" onclick={onReviewIssues}>
+          <Warning size={15} weight="regular" aria-hidden="true" />
+          {$_("home_didNotUpdate", { values: { count: updateIssueCount } })}
+          <span>{$_("home_review")}</span>
+        </button>
+      {/if}
       {#if onRefresh}
         <button
           type="button"
@@ -163,7 +203,7 @@
           onclick={onRefresh}
         >
           <ArrowsClockwise size={15} weight="regular" class={refreshPending ? "anim-spin" : ""} aria-hidden="true" />
-          {#key refreshPhase}<span class:refresh-label--running={refreshPhase === "checking"} class:refresh-label--success={refreshOutcome}>{effectiveRefreshLabel}</span>{/key}
+          {#key refreshPhase}<span class:refresh-label--running={refreshPhase === "checking"} class:refresh-label--success={refreshOutcome}>{#if refreshCountAt > 0}{effectiveRefreshLabel.slice(0, refreshCountAt)}<b>{effectiveRefreshLabel.slice(refreshCountAt)}</b>{:else}{effectiveRefreshLabel}{/if}</span>{/key}
         </button>
         {#if refreshPending && onStopRefresh}
           <button type="button" class="stop-refresh" aria-label="Stop refresh" title="Stop refresh" onclick={onStopRefresh}>
@@ -174,7 +214,7 @@
 
       {#if onImport}
         <button type="button" class="add-files" title={importLabel} aria-label={importLabel} onclick={onImport}>
-          <UploadSimple size={14} weight="regular" aria-hidden="true" />{importLabel}
+          <DownloadSimple size={14} weight="regular" aria-hidden="true" />{importLabel}
         </button>
       {/if}
 
@@ -187,40 +227,65 @@
             <p class="ep-pop-title">{sortLabel}</p>
             <div class="ep-pop-list">
               {#each toolbar.sortOptions as option (option.id)}
-                <button type="button" class="ep-pop-row" class:is-active={toolbar.sortMode === option.id} role="menuitem" onclick={() => { onSortModeChange(option.id); sortPanelOpen = false; }}>
-                  <span>{option.label}</span>
-                  {#if toolbar.sortMode === option.id}
-                    {#if toolbar.sortDir === "asc"}<CaretUp size={13} weight="bold" />{:else}<CaretDown size={13} weight="bold" />{/if}
-                  {/if}
+                <button type="button" class="ep-pop-row" class:is-active={toolbar.sortMode === option.id} role="menuitem" onclick={() => onSortModeChange(option.id)}>
+                  <span class="ep-pop-label">{option.label}</span>
+                  {#if toolbar.sortMode === option.id}<Check size={15} weight="regular" aria-hidden="true" />{/if}
                 </button>
               {/each}
             </div>
-            <button type="button" class="ep-pop-row ep-pop-dir" role="menuitem" onclick={onSortDirToggle}>
-              <span>{toolbar.sortDir === "asc" ? $_("library.sort.ascending") : $_("library.sort.descending")}</span>
-              {#if toolbar.sortDir === "asc"}<CaretUp size={13} weight="bold" />{:else}<CaretDown size={13} weight="bold" />{/if}
-            </button>
-            {#if bookTypeOptions.length}
-              <div class="book-type-section"><p class="ep-pop-title">{$_("library.books.type")}</p><BooksTypeSelector options={bookTypeOptions} onSelect={onBookTypeChange} /></div>
-            {/if}
+            <div class="ep-pop-sep" aria-hidden="true"></div>
+            <p class="ep-pop-title ep-pop-title--order">{$_("library.sort.order")}</p>
+            <SegmentTrack
+              className="ep-pop-seg"
+              ariaLabel={$_("library.sort.order")}
+              options={orderOptions}
+              value={toolbar.sortDir}
+              onchange={(dir) => { if (dir !== toolbar.sortDir) onSortDirToggle(); }}
+            />
           </div>
         {/if}
       </div>
 
       <div class="filter-panel-wrap">
         <button type="button" class="tool-icon" class:is-active={filterPanelOpen} title="Filter" aria-label="Filter" aria-expanded={filterPanelOpen} aria-pressed={filterActive} onclick={openFilterPanel}>
-          <Funnel size={17} weight={filterPanelOpen ? "fill" : "regular"} aria-hidden="true" />
+          <FunnelSimple size={17} weight="regular" aria-hidden="true" />
           {#if filterActive}<span class="filter-dot" aria-hidden="true"></span>{/if}
         </button>
         {#if filterPanelOpen}
           <div class="dropdown-panel filter-panel ep-layer" role="menu" {@attach fitVerticalMenu}>
-            <p class="ep-pop-title">{filterLabel}</p>
-            <div class="ep-pop-list">
-              {#each toolbar.filterOptions as option (option.id)}
-                <button type="button" class="ep-pop-row" class:is-active={toolbar.filterValue === option.id} role="menuitem" onclick={() => { onFilterChange(option.id); filterPanelOpen = false; }}>
-                  <span>{option.label}</span>
-                </button>
-              {/each}
+            <div class="ep-pop-title ep-pop-head">
+              <span>{filterLabel}</span>
+              {#if filterShownCount !== undefined}<em>{$_("library.filter.shown", { count: filterShownCount })}</em>{/if}
+              {#if onFilterReset}<button type="button" class="ep-pop-reset" onclick={onFilterReset}>{$_("ui_reset")}</button>{/if}
             </div>
+            {#if bookTypeOptions.length}
+              <div class="ep-pop-list">
+                {#each bookTypeOptions as option (option.id)}
+                  {@render filterRow(option.label, option.count, option.active, option.id, () => onBookTypeChange(option.id))}
+                {/each}
+              </div>
+              <p class="ep-pop-title ep-pop-title--status">{$_("library.filter.status")}</p>
+              <SegmentTrack
+                className="ep-pop-seg"
+                ariaLabel={$_("library.filter.status")}
+                options={toolbar.filterOptions}
+                value={toolbar.filterValue}
+                onchange={onFilterChange}
+              />
+            {:else}
+              <div class="ep-pop-list">
+                {#each toolbar.filterOptions as option (option.id)}
+                  {@render filterRow(option.label, option.count, toolbar.filterValue === option.id, option.id === filterDefaultValue ? "all" : option.id, () => onFilterChange(option.id))}
+                {/each}
+              </div>
+            {/if}
+            {#if onDownloadedOnlyChange}
+              <div class="ep-pop-sep ep-pop-sep--toggle" aria-hidden="true"></div>
+              <div class="ep-pop-toggle">
+                <span>{$_("chapter_list_downloaded_only")}</span>
+                <Switch checked={downloadedOnly} label={$_("chapter_list_downloaded_only")} onchange={onDownloadedOnlyChange} />
+              </div>
+            {/if}
           </div>
         {/if}
       </div>
@@ -254,7 +319,7 @@
   .tool-icon.is-active { color: var(--ep-accent); }
   .tool-icon :global(svg) { pointer-events: none; }
   .filter-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 2px; background: var(--ep-accent); box-shadow: 0 0 0 2px var(--ep-bg-base); }
-  .refresh-button, .add-files, .sort-label, .stop-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 4px; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12.5px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
+  .refresh-button, .add-files, .sort-label, .stop-refresh, .update-issues { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 4px; color: var(--ep-ink-2); background: transparent; font-family: var(--ep-font-ui); font-size: 12.5px; font-weight: 500; line-height: 17px; white-space: nowrap; transition: color 120ms var(--ep-ease-out); }
   /* As the mockup's `.rbtn`: the label fills the 30px height, so the row's baseline (shared with
      the Books/Comics switch) is the label's, not the icon's. */
   .refresh-button { align-items: baseline; line-height: 30px; }
@@ -262,27 +327,57 @@
   .refresh-button:hover:not(:disabled), .add-files:hover, .sort-label:hover { color: var(--ep-ink-1); }
   .refresh-button:disabled { cursor: default; }
   .refresh-button--running { font-variant-numeric: tabular-nums; }
+  .refresh-label--running b { color: var(--ep-ink-1); font-weight: 600; }
   .refresh-button--success, .refresh-label--success { color: var(--ep-ok); }
   .refresh-button :global(svg), .add-files :global(svg) { flex: none; }
-  .refresh-button, .add-files { margin-right: 14px; }
+  .refresh-button, .add-files, .update-issues { margin-right: 14px; }
+  .add-files { margin: 0 10px 0 11px; }
+  .update-issues { color: var(--ep-danger); }
+  .update-issues span { color: var(--ep-ink-2); }
+  .update-issues:hover span { color: var(--ep-ink-1); }
   .refresh-button:has(+ .stop-refresh) { margin-right: 0; }
   .stop-refresh { width: 16px; padding: 0; margin: 0 14px 0 -2px; color: var(--ep-ink-3); }
   .stop-refresh:hover { color: var(--ep-ink-1); }
   .sort-label { gap: 5px; }
-  .sort-label.is-active { color: var(--ep-accent); }
+  /* library.html `.sortb.on`: the open Sort label reads in ink; only its caret turns, in accent. */
+  .sort-label.is-active { color: var(--ep-ink-1); }
+  .sort-label :global(svg) { transition: transform 200ms var(--ep-ease-out), color 120ms var(--ep-ease-out); }
+  .sort-label.is-active :global(svg) { color: var(--ep-accent); transform: rotate(180deg); }
   .add-files { gap: 6px; }
-  .tool-icon:focus-visible, .sort-label:focus-visible, .refresh-button:focus-visible, .add-files:focus-visible, .stop-refresh:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
-  .dropdown-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: var(--component-library-dropdown-z-index); max-width: calc(100vw - 32px); padding: 16px 18px 12px; }
+  .tool-icon:focus-visible, .sort-label:focus-visible, .refresh-button:focus-visible, .add-files:focus-visible, .update-issues:focus-visible, .stop-refresh:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
+  .dropdown-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: var(--component-library-dropdown-z-index); max-width: calc(100vw - 32px); padding: 16px 18px 12px; }
   .sort-panel { width: min(240px, calc(100vw - 32px)); min-width: min(240px, calc(100vw - 32px)); }
   .filter-panel { width: min(288px, calc(100vw - 32px)); min-width: min(288px, calc(100vw - 32px)); }
   .display-panel { width: min(300px, calc(100vw - 32px)); min-width: min(300px, calc(100vw - 32px)); }
-  .ep-pop-title { margin: 0 0 8px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--ep-ink-3); }
+  .filter-panel { padding-bottom: 10px; }
+  .ep-pop-title { margin: 0 0 8px; font-size: 12px; font-weight: 500; line-height: 18px; color: var(--ep-ink-3); }
+  .ep-pop-title--order { margin: 14px 0 8px; }
+  .ep-pop-title--status { margin: 14px 0 8px; }
+  .ep-pop-head { display: flex; align-items: baseline; gap: 10px; }
+  .ep-pop-head em { margin-left: auto; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .ep-pop-reset { padding: 0; background: transparent; color: var(--ep-accent); font-family: var(--ep-font-ui); font-size: 12px; font-weight: 500; line-height: 18px; }
   .ep-pop-list { display: flex; flex-direction: column; }
   .ep-pop-row { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 32px; padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font-family: var(--ep-font-ui); font-size: 13px; text-align: left; transition: color 140ms var(--ep-ease-out); }
   .ep-pop-row:hover { color: var(--ep-ink-1); }
   .ep-pop-row.is-active { color: var(--ep-accent); font-weight: 500; }
-  .ep-pop-dir { margin-top: 8px; color: var(--ep-ink-3); }
-  .book-type-section { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .ep-pop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ep-pop-row--filter { justify-content: flex-start; gap: 10px; }
+  .ep-pop-count { margin-left: auto; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ep-ink-3); }
+  .ep-pop-row.is-active .ep-pop-count { color: var(--ep-accent); }
+  /* A dot per choice, as on the shelves; "all" and "from sources" hold many kinds, so theirs is a ring. */
+  .ep-pop-mark { display: grid; place-items: center; flex: none; width: 14px; height: 20px; color: var(--ep-ink-3); }
+  .ep-pop-mark::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .ep-pop-mark--epub { color: var(--ep-accent-swatch-293); }
+  .ep-pop-mark--pdf { color: var(--ep-accent-swatch-25); }
+  .ep-pop-mark--all::before, .ep-pop-mark--sources::before { box-sizing: border-box; width: 8px; height: 8px; border: 1.5px solid currentColor; background: transparent; }
+  .ep-pop-row.is-active .ep-pop-mark:not(.ep-pop-mark--epub, .ep-pop-mark--pdf) { color: var(--ep-accent); }
+  .ep-pop-sep { height: 1px; margin: 16px 0 4px; background: var(--ep-line); }
+  .ep-pop-sep--toggle { margin: 16px 0 4px; }
+  .ep-pop-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 13px; line-height: 18px; color: var(--ep-ink-1); }
+  .dropdown-panel :global(.ep-seg.ep-pop-seg) { gap: 22px; }
+  .dropdown-panel :global(.ep-seg.ep-pop-seg .ep-seg__item) { height: 30px; }
+  .dropdown-panel :global(.ep-seg.ep-pop-seg .ep-seg__item:hover:not(.is-selected)) { color: var(--ep-ink-2); }
+  .dropdown-panel :global(.ep-seg.ep-pop-seg .ep-seg__item::after) { bottom: 1px; }
   @media (max-width: 520px) { .toolbar, .toolbar--actions-only { justify-content: flex-start; } .toolbar-cluster { justify-self: start; gap: 12px; } }
   @media (prefers-reduced-motion: no-preference) { .refresh-button :global(svg.anim-spin) { animation: refresh-spin 1.1s linear infinite; } @keyframes refresh-spin { to { rotate: 360deg; } } }
 </style>

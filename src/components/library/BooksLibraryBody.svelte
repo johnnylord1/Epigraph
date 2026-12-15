@@ -17,6 +17,7 @@
   import { isBookFinished } from "../../lib/books/progress";
   import { presentBookWithCoverSrc } from "../../lib/books/presentation";
   import { getBookSectionCount } from "../../lib/books/summary";
+  import { buildBookReadingMark } from "../../lib/library/booksSection";
   import { createBookLibraryCardId } from "../../lib/library/cardIdentity";
   import {
     createBooksCategory,
@@ -213,6 +214,7 @@
     return {
       id: cardId,
       title: presented.title,
+      readingMark: buildBookReadingMark(progress),
       // Caption "Mirela Duarte · EPUB": the author, then the file type as the quiet source part.
       subtitle: book.author?.trim() || formatBookFileSource(book),
       coverSrc: presented.coverSrc,
@@ -223,7 +225,7 @@
         ? {
             primaryLabel: String(readCount),
             secondaryLabel: chapterCount > 0 ? translate("library.card.ofChapters", { count: chapterCount }) : undefined,
-            percent: chapterCount > 0 ? Math.max(0, Math.min(1, readCount / chapterCount)) : presented.readPercent,
+            percent: presented.readPercent,
           }
         : null,
       selectable: selectMode,
@@ -240,8 +242,11 @@
 
   function buildRawNovelCard(entry: PersistedNovelLibraryEntry): NovelShelfCard {
     const raw = buildNovelShelfCard(entry, novelCardContext);
+    const author = entry.author?.trim();
     return {
       ...raw,
+      // Same caption as file books, "Clara Noor · Royal Road"; the list row keeps the source.
+      subtitle: viewMode !== "list" && author ? author : raw.subtitle,
       selectable: selectMode,
       selected: selectedCardIds.has(raw.id),
     };

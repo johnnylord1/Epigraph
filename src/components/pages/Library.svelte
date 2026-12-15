@@ -67,7 +67,7 @@
   import { _ } from "../../lib/i18n/runtime";
   import { currentAppLocale } from "../../lib/i18n/format";
   import { genreDisplayLabel } from "../../lib/recommendations/genreLabels";
-  import { dedupeMangaById } from "../../lib/util";
+  import { dedupeMangaById, shouldHideSource } from "../../lib/util";
   import { createBookLibraryCardId, createComicLibraryCardId } from "../../lib/library/cardIdentity";
   import {
     GET_CATEGORIES_SUMMARY,
@@ -108,7 +108,10 @@
     openReader,
     openSearchSources,
     setNavPage,
+    setRuntimeSettingsTab,
+    setSettingsOpen,
     LIBRARY_UPDATE_TOAST_ID,
+    openActivityPanel,
     store,
     updateSettings,
     type BooksLibraryStatusFilter,
@@ -152,6 +155,7 @@
     type LibraryTimeline,
   } from "../../lib/library/recents";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
+  import { naturalSortDir } from "../../lib/library/sortOrder";
   import LibraryEmptyState from "../library/LibraryEmptyState.svelte";
   import LibraryConfirmRemovalModal from "../library/LibraryConfirmRemovalModal.svelte";
 
@@ -184,6 +188,7 @@
   let comicsSearch = $state("");
   let activeLibraryGenre: string | null = $state(null);
   let activeBooksStandardFilter: "saved" | "downloaded" | "finished" = $state("saved");
+  let downloadedOnly = $state(false);
   let settledLibrarySection: LibrarySectionKind = $state(store.librarySection);
   let genreScrollEl: HTMLDivElement | null = $state(null);
   let booksLibraryBody: ReturnType<typeof BooksLibraryBody> | undefined = $state();
@@ -1073,10 +1078,10 @@
   function localizeFilterOptionLabel(id: string, section: LibrarySectionKind): string {
     const keyById: Record<string, string> = section === "books"
       ? {
-          all: "library.filter.allBooks",
-          unopened: "library.filter.unopened",
-          in_progress: "library.filter.inProgress",
-          finished: "library.filter.finished",
+          all: "library.filter.all",
+          unopened: "library.filter.unread",
+          in_progress: "library.filter.reading",
+          finished: "library.filter.read",
         }
       : {
           ALL: "library.status.all",
@@ -1107,10 +1112,10 @@
 
   function localizeBookTypeOptions(options: BooksTypeOptionVM[]): BooksTypeOptionVM[] {
     const keyById: Record<BooksTypeOptionVM["id"], string> = {
-      all: "library.books.types.all",
+      all: "library.filter.allFormats",
       epub: "library.books.types.epub",
       pdf: "library.books.types.pdf",
-      sources: "library.books.types.sources",
+      sources: "library.filter.fromSources",
     };
     return options.map((option) => ({
       ...option,
@@ -1137,10 +1142,10 @@
   const activeSortDefaultMode = $derived(visualLibrarySection === "books" ? "recentlyAdded" : "az");
   const activeSortDefaultDir = $derived(visualLibrarySection === "books" ? "desc" as const : "asc" as const);
   const activeFilterDefaultValue = $derived(visualLibrarySection === "books" ? "all" : "ALL");
-  const activeSortLabel = $derived(visualLibrarySection === "books" ? $_("library.sort.books") : $_("library.sort.by"));
-  const activeFilterLabel = $derived(visualLibrarySection === "books" ? $_("library.filter.readingStatus") : $_("library.filter.byStatus"));
-  const comicsViewKey = $derived(`${store.libraryFilter}|${comicsSearch}|${tabSortMode}|${tabSortDir}|${tabStatus}|genre:${activeLibraryGenre ?? "all"}|recent:${libraryRecent.id ?? "none"}`);
-  const booksViewKey = $derived(`${bookActiveCategoryId ?? "all"}|${bookTypeFilter}|${booksSearch}|${bookSortMode}|${bookSortDir}|${bookStatusFilter}|genre:${activeLibraryGenre ?? "all"}`);
+  const activeSortLabel = $derived($_("library.sort.by"));
+  const activeFilterLabel = $derived(visualLibrarySection === "books" ? $_("library.filter.format") : $_("library.filter.status"));
+  const comicsViewKey = $derived(`${store.libraryFilter}|${comicsSearch}|${tabSortMode}|${tabSortDir}|${tabStatus}|downloaded:${downloadedOnly}|genre:${activeLibraryGenre ?? "all"}|recent:${libraryRecent.id ?? "none"}`);
+  const booksViewKey = $derived(`${bookActiveCategoryId ?? "all"}|${bookTypeFilter}|${booksSearch}|${bookSortMode}|${bookSortDir}|${bookStatusFilter}|downloaded:${downloadedOnly}|genre:${activeLibraryGenre ?? "all"}`);
   const displaySettings = $derived({
     viewMode: store.settings.libraryViewMode,
     preferredColumns: store.settings.libraryPreferredGridColumns,
@@ -1217,11 +1222,11 @@
     observer?.observe(el);
     return () => observer?.disconnect();
   });
-  const genreFilteredComicsManga = $derived(
-    activeLibraryGenre
-      ? (comicsSectionState?.filteredManga ?? []).filter((manga) => genreListMatches(manga.genre, activeLibraryGenre))
-      : comicsSectionState?.filteredManga ?? [],
-  );
+  const genreFilteredComicsManga = $derived.by(() => {
+    let mangas = comicsSectionState?.filteredManga ?? [];
+    if (activeLibraryGenre) mangas = mangas.filter((manga) => genreListMatches(manga.genre, activeLibraryGenre));
+    return downloadedOnly ? mangas.filter((manga) => (manga.downloadCount ?? 0) > 0) : mangas;
+  });
   function isFinishedBook(bookId: string): boolean {
     return (bookProgressByBookId.get(bookId)?.progressPercent ?? 0) >= 0.98;
   }
@@ -1231,13 +1236,14 @@
   }
 
   const standardFilteredBooks = $derived.by(() => {
-    const books = booksSectionState?.filteredBooks ?? [];
+    const filtered = booksSectionState?.filteredBooks ?? [];
+    const books = downloadedOnly ? filtered.filter(hasBookLocalAsset) : filtered;
     if (activeBooksStandardFilter === "downloaded") return books.filter(hasBookLocalAsset);
     if (activeBooksStandardFilter === "finished") return books.filter((book) => isFinishedBook(book.id));
     return books;
   });
   const standardFilteredNovelEntries = $derived.by(() => {
-    if (activeBooksStandardFilter === "downloaded") return [];
+    if (downloadedOnly || activeBooksStandardFilter === "downloaded") return [];
     if (activeBooksStandardFilter === "finished") return visibleNovelEntries.filter((entry) => isFinishedNovel(entry.id));
     return visibleNovelEntries;
   });
@@ -1397,16 +1403,20 @@
           title: candidate.title,
           coverSrc: candidate.thumbnailUrl,
           chapterLabel: entry?.chapterName || "Continue reading",
-          unreadLabel: candidate.unreadCount ? `+${candidate.unreadCount} new` : undefined,
+          unreadLabel: candidate.unreadCount ? $_("activity_newCount", { values: { count: candidate.unreadCount } }) : undefined,
           onOpen: () => openMangaDetail(candidate),
         };
       });
+    // The chapter's name is the line below, so the eyebrow says how far that is, as on Home.
+    const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
+    const read = Math.max(0, total - (manga.unreadCount ?? 0));
+    const stopped = total > 0 ? $_("home_whereYouStoppedProgress", { values: { read, total } }) : $_("home_whereYouStopped");
     return {
       id: manga.id,
       title: manga.title,
       author: manga.author ?? manga.artist ?? "",
       coverSrc: manga.thumbnailUrl || null,
-      eyebrow: history ? `Where you stopped · ${history.chapterName}` : "In your library",
+      eyebrow: history ? stopped : "In your library",
       detail: history?.chapterName || "Start reading",
       alsoReading,
       onResume: () => void resumeComic(manga),
@@ -1415,6 +1425,20 @@
       onRemove: () => { featuredRemovalManga = manga; },
     };
   });
+
+  function openSettingsAt(tab: "storage" | "sync-pair") {
+    setRuntimeSettingsTab(tab);
+    setSettingsOpen(true);
+  }
+
+  /** Where a book was left: "Page 62 of 340" in a PDF, the section's name in an EPUB. */
+  function bookPlaceLabel(book: BookEntry): string {
+    const progress = bookProgressByBookId.get(book.id);
+    if (book.subtype === "pdf" && progress?.pageIndex && progress.totalPages) {
+      return $_("detail_progress_pageOf", { page: progress.pageIndex, total: progress.totalPages });
+    }
+    return progress?.sectionLabel || book.subtype.toUpperCase();
+  }
 
   const featuredBook = $derived.by(() => {
     const local = [...genreFilteredBooks].sort((left, right) => (bookProgressByBookId.get(right.id)?.lastReadAt ?? 0) - (bookProgressByBookId.get(left.id)?.lastReadAt ?? 0))[0];
@@ -1450,14 +1474,14 @@
     if (!local) return null;
     const progress = bookProgressByBookId.get(local.id);
     const alsoReading = genreFilteredBooks
-      .filter((book) => book.id !== local.id)
+      .filter((book) => book.id !== local.id && !isFinishedBook(book.id))
       .sort((left, right) => (bookProgressByBookId.get(right.id)?.lastReadAt ?? 0) - (bookProgressByBookId.get(left.id)?.lastReadAt ?? 0))
       .slice(0, 3)
       .map((book) => ({
         id: `book:${book.id}`,
         title: book.title,
         coverSrc: BookAssetResolver.resolveCoverSrc(book),
-        chapterLabel: bookProgressByBookId.get(book.id)?.sectionLabel || book.subtype.toUpperCase(),
+        chapterLabel: bookPlaceLabel(book),
         unreadLabel: undefined,
         onOpen: () => { setActiveBookId(book.id); },
       }));
@@ -1467,7 +1491,7 @@
       author: local.author ?? "",
       coverSrc: BookAssetResolver.resolveCoverSrc(local),
       eyebrow: progress?.lastReadAt ? `Where you stopped · ${Math.round(progress.progressPercent * 100)}%` : "In your library",
-      detail: progress?.sectionLabel || local.subtype.toUpperCase(),
+      detail: bookPlaceLabel(local),
       alsoReading,
       onResume: () => { setActiveBookId(local.id); store.openBookReader(local.id); },
       onDetails: () => { setActiveBookId(local.id); },
@@ -1477,6 +1501,14 @@
 
   const featuredWork = $derived(visualLibrarySection === "books" ? featuredBook : featuredComic);
   const entireLibraryEmpty = $derived(allManga.length === 0 && store.books.length === 0 && novelsLibraryState.entries.length === 0);
+
+  // A library already read at startup never loads its sources here, and the empty page names them.
+  $effect(() => {
+    if (!libraryRuntimeReady || !entireLibraryEmpty || allSources.length > 0) return;
+    void loadSourcesSnapshot()
+      .then((sources) => { if (sources.length > 0) allSources = sources; })
+      .catch((sourcesError) => { if (!isAbortError(sourcesError)) console.error(sourcesError); });
+  });
   const activeShelfLabel = $derived.by(() => {
     if (visualLibrarySection === "books") {
       const category = store.settings.booksCategories.find((item) => item.id === bookActiveCategoryId);
@@ -1584,9 +1616,11 @@
   });
 
   const refreshToast = $derived(store.toasts.find((toast) => toast.id === LIBRARY_UPDATE_TOAST_ID));
+  const libraryChecking = $derived(manualRefreshInFlight || store.libraryUpdateInFlight);
+  const updateIssueCount = $derived(store.libraryUpdateIssues.filter((issue) => store.matchesRuntimeProfile(issue)).length);
   const refreshProgressLabel = $derived.by(() => {
     const progress = refreshToast?.progress;
-    return manualRefreshInFlight && progress?.total
+    return libraryChecking && progress?.total
       ? `Checking ${progress.current ?? 0} of ${progress.total}`
       : "Refresh library";
   });
@@ -1607,7 +1641,7 @@
     openSection: (section) => switchLibrarySection(section),
     selectCollection: (id) => setLibraryFilter(id),
     setSearch: (value) => { comicsSearch = value; },
-    setSortMode: (mode) => setTabSort(mode as LibrarySortMode),
+    setSortMode: (mode) => setTabSort(mode as LibrarySortMode, naturalSortDir(mode)),
     setSortDir: (dir) => setTabSort(tabSortMode, dir),
     setFilter: (value) => setTabStatus(value as LibraryStatusFilter),
     onOpen: (id) => {
@@ -1627,7 +1661,7 @@
     }),
     selectType: (id) => updateBooksLibraryUi({ typeFilter: id as BooksLibraryUiState["typeFilter"] }),
     setSearch: (value) => updateBooksLibraryUi({ search: value }),
-    setSortMode: (mode) => setBookSort(mode as BooksLibrarySortMode),
+    setSortMode: (mode) => setBookSort(mode as BooksLibrarySortMode, naturalSortDir(mode)),
     setSortDir: (dir) => updateBooksLibraryUi({ sortDir: dir }),
     setFilter: (value) => setBookStatusFilterValue(value as BooksLibraryStatusFilter),
     onOpen: (id) => {
@@ -1637,21 +1671,23 @@
   }));
 
   const booksFiltersActive = $derived(
-    Boolean(booksSearch.trim()) || bookStatusFilter !== "all" || Boolean(activeLibraryGenre) || activeBooksStandardFilter !== "saved",
+    Boolean(booksSearch.trim()) || bookTypeFilter !== "all" || bookStatusFilter !== "all" || downloadedOnly || Boolean(activeLibraryGenre) || activeBooksStandardFilter !== "saved",
   );
   const comicsFiltersActive = $derived(
-    Boolean(comicsSearch.trim()) || tabStatus !== "ALL" || Boolean(activeLibraryGenre),
+    Boolean(comicsSearch.trim()) || tabStatus !== "ALL" || downloadedOnly || Boolean(activeLibraryGenre),
   );
 
   function clearBooksFilters() {
     activeLibraryGenre = null;
+    downloadedOnly = false;
     activeBooksStandardFilter = "saved";
     if (store.searchContext === "library") setSearchQuery("");
-    updateBooksLibraryUi({ search: "", statusFilter: "all" });
+    updateBooksLibraryUi({ search: "", typeFilter: "all", statusFilter: "all" });
   }
 
   function clearComicsFilters() {
     activeLibraryGenre = null;
+    downloadedOnly = false;
     if (store.searchContext === "library") setSearchQuery("");
     comicsSearch = "";
     setTabStatus("ALL");
@@ -2560,6 +2596,10 @@
             bookTypeOptions={activeBookTypeOptions}
             sortLabel={activeSortLabel}
             filterLabel={activeFilterLabel}
+            filterShownCount={visualLibrarySection === "books" ? genreFilteredBooksTotal : genreFilteredComicsManga.length}
+            {downloadedOnly}
+            onDownloadedOnlyChange={(value) => { downloadedOnly = value; }}
+            onFilterReset={visualLibrarySection === "books" ? (booksFiltersActive ? clearBooksFilters : undefined) : comicsFiltersActive ? clearComicsFilters : undefined}
             filterActive={visualLibrarySection === "books" ? booksFiltersActive : comicsFiltersActive || store.libraryFilter !== "library"}
             onSearchChange={handleSearchChange}
             onSortModeChange={handleSortModeChange}
@@ -2576,9 +2616,11 @@
               ? () => void booksLibraryBody?.pickBooksToImport()
               : undefined}
             importLabel="Add files"
-            refreshPending={manualRefreshInFlight || store.libraryUpdateInFlight}
-            refreshLabel={manualRefreshInFlight ? refreshProgressLabel : refreshResultLabel || "Refresh library"}
-            refreshPhase={manualRefreshInFlight ? "checking" : refreshResultLabel ? "result" : "idle"}
+            {updateIssueCount}
+            onReviewIssues={() => openActivityPanel("library")}
+            refreshPending={libraryChecking}
+            refreshLabel={libraryChecking ? refreshProgressLabel : refreshResultLabel || "Refresh library"}
+            refreshPhase={libraryChecking ? "checking" : refreshResultLabel ? "result" : "idle"}
             refreshOutcome={Boolean(refreshResultLabel)}
             showSearch={false}
           />
@@ -2659,11 +2701,11 @@
           onSelect={switchLibrarySection}
         />
         <LibraryEmptyState
-          sources={allSources}
+          sources={allSources.filter((source) => source.id !== "0" && !shouldHideSource(source, store.settings))}
           onBrowse={() => openSearchSources("browse")}
           onChooseFiles={() => void booksLibraryBody?.pickBooksToImport()}
-          onRestore={() => setNavPage("settings")}
-          onPair={() => setNavPage("settings")}
+          onRestore={() => openSettingsAt("storage")}
+          onPair={() => openSettingsAt("sync-pair")}
         />
       </section>
     {/if}
@@ -2792,15 +2834,18 @@
     inset: 0;
     display: flex;
     flex-direction: column;
-    gap: 22px;
+    justify-content: space-between;
+    gap: clamp(28px, 4.5vh, 56px);
     min-height: 0;
     overflow: auto;
-    padding: 18px var(--library-shell-padding-x, 40px) 24px;
-    background: var(--ep-bg-canvas);
+    padding: 40px var(--library-shell-padding-x, 40px) clamp(28px, 4.5vh, 56px);
+    container: library / inline-size;
+    background: var(--ep-canvas-glow), var(--ep-bg-canvas);
   }
 
   .library-full-empty > :global(.kind) { flex: none; }
-  .library-full-empty > :global(.empty-library) { flex: 1 1 auto; padding: 0; }
+  /* The switch, the title, the ways and the covers share the height as one column (library-empty.html). */
+  .library-full-empty > :global(.empty-library) { display: contents; }
 
   /* A section being left stays drawn above the next one while it fades out (fadeOutView). */
   .library-section-panel:global([data-leaving]):not(.is-active) {

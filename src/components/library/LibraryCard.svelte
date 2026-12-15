@@ -93,7 +93,8 @@
   const gridLead = $derived(timelineCaption?.lead.trim() ?? "");
   const gridSubtitle = $derived((timelineCaption ? timelineCaption.detail : vm.subtitle)?.trim() ?? "");
   const gridSourceName = $derived((timelineCaption ? timelineCaption.note : vm.sourceMetricBanner?.sourceName)?.trim() ?? "");
-  const gridUnreadCount = $derived(gridLead ? 0 : Math.max(0, Number(vm.sourceMetricBanner?.newCount ?? 0) || 0));
+  const gridReadingMark = $derived(gridLead ? null : vm.readingMark ?? null);
+  const gridUnreadCount = $derived(gridLead || vm.readingMark !== undefined ? 0 : Math.max(0, Number(vm.sourceMetricBanner?.newCount ?? 0) || 0));
   const gridDownloadedCount = $derived(Math.max(0, Number(vm.sourceMetricBanner?.downloadedCount ?? 0) || 0));
   const gridCountsTooltip = $derived(`${gridUnreadCount} unread · ${gridDownloadedCount} downloaded`);
   const primaryGridBadge = $derived(
@@ -408,6 +409,8 @@
             {#if gridUnreadCount > 0}<span class="card-counts__unread">{gridUnreadCount}</span>{/if}
             {#if gridDownloadedCount > 0}<span class="card-counts__downloaded">{gridDownloadedCount}</span>{/if}
           </span>
+        {:else if gridReadingMark}
+          <span class="card-counts"><span class="card-counts__reading" class:card-counts__reading--done={gridReadingMark.done}>{gridReadingMark.label}</span></span>
         {/if}
       </div>
     {:else}
@@ -1012,6 +1015,14 @@
 
   .card-counts__unread {
     color: var(--ep-accent);
+  }
+
+  .card-counts__reading {
+    color: var(--ep-ink-3);
+  }
+
+  .card-counts__reading--done {
+    color: var(--ep-ok);
   }
 
   .card-copy.n-library-card__info {
