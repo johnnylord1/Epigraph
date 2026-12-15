@@ -12,6 +12,7 @@
   } from "../../lib/library/booksSection";
   import { buildNovelShelf } from "../../lib/novels/libraryShelf";
   import { getHardcoverUserBooks, loadHardcoverState, type HardcoverNovelTrackRecord } from "../../lib/novels/hardcover";
+  import type { BookEntry } from "../../lib/books/types";
   import { hasBookLocalAsset } from "../../lib/books/availability";
   import {
     buildNovelDetailRecordFromLibrary,
