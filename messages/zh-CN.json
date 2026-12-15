@@ -4218,5 +4218,9 @@
   "settings_inline_pinConfigured": "已设置",
   "settings_inline_flareInstance": "实例",
   "settings_inline_startWithEpigraph": "随 Epigraph 启动",
-  "settings_inline_address": "地址"
+  "settings_inline_address": "地址",
+  "syncd_joinNearby": "连接到另一台电脑",
+  "syncd_joinFailed": "无法连接到 {name}",
+  "syncd_joinPackage": "粘贴配对包",
+  "syncd_pairAgain": "重新配对"
 }

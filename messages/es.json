@@ -4218,5 +4218,9 @@
   "settings_inline_pinConfigured": "Configurado",
   "settings_inline_flareInstance": "Instancia",
   "settings_inline_startWithEpigraph": "Iniciar con Epigraph",
-  "settings_inline_address": "Dirección"
+  "settings_inline_address": "Dirección",
+  "syncd_joinNearby": "Conectarse a otro equipo",
+  "syncd_joinFailed": "No se pudo conectar a {name}",
+  "syncd_joinPackage": "Pegar paquete",
+  "syncd_pairAgain": "Volver a vincular"
 }

@@ -4218,5 +4218,9 @@
   "settings_inline_pinConfigured": "Configured",
   "settings_inline_flareInstance": "Instance",
   "settings_inline_startWithEpigraph": "Start with Epigraph",
-  "settings_inline_address": "Address"
+  "settings_inline_address": "Address",
+  "syncd_joinNearby": "Join another computer",
+  "syncd_joinFailed": "Couldn’t join {name}",
+  "syncd_joinPackage": "Paste package",
+  "syncd_pairAgain": "Pair again"
 }

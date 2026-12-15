@@ -601,7 +601,7 @@
                   <span class="sync-laptop">
                     <span class="sync-laptop-screen">
                       {#each ENTRY_MINI_COVER_URLS.slice(0, SYNC_SLOTS) as src, idx (idx)}
-                        <i class:is-filled={idx < syncFill}><img {src} alt="" loading="eager" decoding="async" /></i>
+                        <i class:is-filled={selectedEntryPath !== "sync" || idx < syncFill}><img {src} alt="" loading="eager" decoding="async" /></i>
                       {/each}
                     </span>
                     <span class="sync-laptop-base"></span>
@@ -626,7 +626,7 @@
                   <span class="backup-file backup-file--front"><i></i><b>.epb</b><span>342 titles</span></span>
                 {:else}
                   <span class="fresh-cover-wall">
-                    {#each ENTRY_MINI_COVER_URLS.slice(0, 10) as src, cover (cover)}
+                    {#each ENTRY_MINI_COVER_URLS.slice(0, 15) as src, cover (cover)}
                       <i class="entry-mini-cover" style:--cover-index={cover}><img {src} alt="" loading="eager" decoding="async" /></i>
                     {/each}
                   </span>

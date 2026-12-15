@@ -15,6 +15,7 @@
     listenSyncdReconnectStatus,
     listenSyncdReplicationState,
     syncdConnectWithBootstrap,
+    syncdResolvePairingPin,
     syncdDisconnectPersistedSession,
     syncdForceReplicationReconnect,
     syncdGetActiveHostPairing,
@@ -48,6 +49,7 @@
 
   interface Props {
     profileId?: string | null;
+    selectedDevice?: SyncdPairedDeviceView;
     scopeLabel: string;
     onClose?: () => void;
     presentation?: "modal" | "embedded";
@@ -63,6 +65,7 @@
 
   let {
     profileId = null,
+    selectedDevice,
     scopeLabel,
     onClose = () => {},
     presentation = "modal",
@@ -223,6 +226,7 @@
   // A reinstalled phone pairs under a new id, so without a claimed id only the most recently seen
   // device with the remote name stands in; its older namesakes are listed under paired devices.
   const permissionDevices = $derived.by(() => {
+    if (selectedDevice) return pairedDevices.filter((device) => device.deviceId === selectedDevice.deviceId && device.profileId === selectedDevice.profileId);
     const claimedIds = [host?.claimedDeviceId, connect?.claimedDeviceId].filter(Boolean);
     const claimed = pairedDevices.filter((device) => claimedIds.includes(device.deviceId));
     if (claimed.length > 0) return claimed;
@@ -313,7 +317,20 @@
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   }
 
+  let joining = $state(false);
+  let peer = $state<SyncdDesktopDiscoveryCandidate | null>(null);
+  let pin = $state("");
+  let pinField = $state<HTMLInputElement>();
+  let pinError = $state("");
+  const peerName = $derived(peer?.deviceName || peer?.instanceName || connect?.remoteDeviceName || $_("firstRun_sync_otherComputer"));
   const pairingStage = $derived.by(() => {
+    if (joining) {
+      if (connect?.status === "connected") return "connected";
+      if (connect && ["claimed", "pending", "approved"].includes(connect.status)) return "confirm";
+      if (connect) return "failed";
+      if (peer) return "pin";
+      return advancedConnectOpen ? "start" : "nearby";
+    }
     if (host?.status === "claimed") return "approval" as const;
     if (autoStartHost && host?.status === "pending") return "waiting" as const;
     if (connect?.status === "connected" || replicationSnapshot?.activeSessionKey) return "connected" as const;
@@ -321,6 +338,59 @@
     if (host?.status === "pending") return "waiting" as const;
     return "start" as const;
   });
+
+  const compactPair = $derived(presentation === "modal" && autoStartHost && modalView === "pairing" && pairingStage !== "connected" && pairingStage !== "start");
+
+  function choosePeer(next: SyncdDesktopDiscoveryCandidate | null) {
+    peer = next;
+    pin = "";
+    pinError = "";
+    connect = null;
+    panelError = null;
+    advancedConnectOpen = false;
+    manualOrigin = "";
+    bootstrapBundleInput = "";
+    pairingMode = "use";
+    joining = true;
+    if (!next) void refreshDiscoveryCandidates();
+    queueMicrotask(() => (pinField ?? modalElement)?.focus());
+  }
+
+  $effect(() => {
+    if (pairingStage !== "nearby" || modalView !== "pairing") return;
+    const scan = window.setInterval(() => {
+      if (!loadingCandidates) void refreshDiscoveryCandidates(true);
+    }, 4000);
+    return () => window.clearInterval(scan);
+  });
+
+  async function joinPeer() {
+    if (!peer || !activeProfileId || connectBusy || pin.length !== 6) return;
+    const selected = peer;
+    connectBusy = true;
+    pinError = "";
+    try {
+      const bundle = await syncdResolvePairingPin({
+        origin: selected.effectiveOrigin, tlsCertSha256: selected.tlsCertSha256,
+        fallbackOrigins: selected.fallbackOrigins, pin,
+      });
+      if (!panelMounted || peer !== selected) return;
+      connect = mergeConnectState(connect, await syncdConnectWithBootstrap({
+        localProfileId: activeProfileId, bootstrapBundle: bundle, manualOrigin: selected.effectiveOrigin,
+      }));
+      pin = "";
+    } catch (error) {
+      const code = String(error);
+      pinError = /SYNC_PIN_(INVALID|NOT_FOUND)/.test(code) ? "firstRun_sync_errorPin"
+        : code.includes("SYNC_PIN_LOCKED") ? "firstRun_sync_errorLocked"
+        : code.includes("SYNC_PIN_TLS_MISMATCH") ? "firstRun_sync_errorIdentity"
+        : code.includes("SYNC_PIN_UNREACHABLE") ? "firstRun_sync_errorUnreachable"
+        : "firstRun_sync_errorFailed";
+      pinField?.select();
+    } finally {
+      connectBusy = false;
+    }
+  }
 
   /* Header status line: "no desktop yet" before pairing starts, the live overview after. */
   const headerIdle = $derived(pairingStage === "start" && !panelError && host?.status !== "approved");
@@ -682,6 +752,7 @@
     panelError = null;
     try {
       await syncdRevokePairedDevice(device.deviceId);
+      if (selectedDevice) closeModal();
       pairedDevices = pairedDevices.filter((candidate) => candidate.deviceId !== device.deviceId);
     } catch (error) {
       panelError = { cause: error, fallback: "ui_syncActionFailed" };
@@ -746,13 +817,14 @@
     }
   }
 
-  async function refreshDiscoveryCandidates() {
+  /* The repeated scan keeps an error from another action (a QR image that would not read) in view. */
+  async function refreshDiscoveryCandidates(background = false) {
     loadingCandidates = true;
-    panelError = null;
+    if (!background) panelError = null;
     try {
       candidates = (await syncdListDiscoveryCandidates()) ?? [];
     } catch (error) {
-      panelError = { cause: error, fallback: "ui_syncActionFailed" };
+      if (!background) panelError = { cause: error, fallback: "ui_syncActionFailed" };
       candidates = [];
     } finally {
       loadingCandidates = false;
@@ -917,6 +989,7 @@
     connect = null;
     try {
       bootstrapBundleInput = await loadBundle();
+      if (joining) advancedConnectOpen = true;
       addToast({
         kind: "success",
         title: translate("ui_syncQrLoaded"),
@@ -1258,13 +1331,25 @@
 <div class:syncd-modal-backdrop--embedded={presentation === "embedded"} class="syncd-modal-backdrop" role="presentation" use:portal>
   <div bind:this={modalElement} class:syncd-modal--embedded={presentation === "embedded"} class="syncd-modal" role="dialog" aria-modal={presentation === "modal" ? "true" : undefined} aria-labelledby="syncd-modal-title" tabindex="-1" onkeydown={handleModalKeydown} use:glideWhenModal>
     <div class="syncd-panel-grid" data-testid="syncd-panel-grid" data-panel-ready={panelSubscriptionsReady ? "ready" : "loading"}
-      class:syncd-pair-step={presentation === "modal" && modalView === "pairing" && (pairingStage === "waiting" || pairingStage === "approval")}>
+      class:syncd-pair-step={presentation === "modal" && modalView === "pairing" && (compactPair || pairingStage === "waiting" || pairingStage === "approval")}>
       {#if !minimal}
       <header class="syncd-modal__header">
         <span class="syncd-modal__glyph" aria-hidden="true"><Devices size={24} weight="duotone" /></span>
         <div class="syncd-modal__heading">
+          {#if selectedDevice}
+            <h2 id="syncd-modal-title">{selectedDevice.deviceName}</h2>
+            <p class="syncd-status-copy">{$_("syncd_modal_pairedDeviceLastSeen", { when: formatWhen(selectedDevice.lastSeenAtMs) })}</p>
+          {:else if compactPair}
+            <h2 id="syncd-modal-title">{pairingStage === "nearby" ? $_("syncd_joinNearby")
+              : pairingStage === "pin" ? $_("firstRun_sync_codeTitle", { name: peerName })
+              : pairingStage === "confirm" ? $_("firstRun_sync_approvalTitle", { name: peerName })
+              : pairingStage === "failed" ? $_("syncd_joinFailed", { name: peerName })
+              : pairingStage === "approval" ? approvalTitle : $_("shell_syncPairDevice")}</h2>
+            {#if pairingStage === "waiting"}<p class="syncd-intro">{$_("firstRun_sync_phoneLede")}</p>{/if}
+          {:else}
           <h2 id="syncd-modal-title">{$_("settings_inline_desktopSyncPairing")}</h2>
           <p class="syncd-status-copy" data-tone={headerTone}><span class="syncd-status-dot"></span><span>{headerStatus}</span></p>
+          {/if}
         </div>
         {#if presentation === "modal"}<button class="syncd-icon-btn" type="button" aria-label={$_("common_close")} onclick={closeModal}><X size={18} weight="bold" /></button>{/if}
       </header>
@@ -1272,12 +1357,39 @@
 
       <div bind:this={modalBodyElement} class="syncd-modal__body">
         <section class="syncd-view" hidden={modalView !== "pairing"} aria-hidden={modalView !== "pairing"} data-testid="syncd-pairing-view">
-          {#if pairingStage === "start"}
+          {#if pairingStage === "nearby"}
+            <div class="syncd-list">
+              {#each candidates as candidate (candidate.instanceName + "|" + candidate.discoveryOrigin)}
+                <button type="button" class="syncd-peer" onclick={() => choosePeer(candidate)}>
+                  <Desktop size={18} />{candidate.deviceName || candidate.instanceName}<span>{$_("firstRun_sync_choose")}</span>
+                </button>
+              {/each}
+              <p class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{$_("firstRun_sync_searching")}</p>
+            </div>
+            <div class="syncd-alternatives">
+              <button type="button" class="syncd-link" onclick={openQrImagePicker} disabled={qrDecodeBusy}>{$_("ui_loadQrImage")}</button>
+              <button type="button" class="syncd-link" onclick={() => { advancedConnectOpen = true; }}>{$_("syncd_joinPackage")}</button>
+            </div>
+          {:else if pairingStage === "pin"}
+            <input class="syncd-digits" bind:this={pinField} value={pin} aria-label={$_("firstRun_sync_codeLabel")}
+              inputmode="numeric" autocomplete="one-time-code" aria-invalid={!!pinError} disabled={connectBusy}
+              oninput={(e) => { e.currentTarget.value = pin = e.currentTarget.value.replace(/\D/g, "").slice(0, 6); pinError = ""; }}
+              onkeydown={(e) => { if (e.key === "Enter") void joinPeer(); }} />
+            {#if pinError}<p class="syncd-intro" role="alert">{$_(pinError, { name: peerName })}</p>{/if}
+          {:else if pairingStage === "confirm" && connect}
+            <div class="syncd-verification syncd-pane"><strong>{pairingVerificationCode(connect.tlsCertSha256)}</strong><small>{$_("firstRun_sync_approvalHelp")}</small></div>
+            <p class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{$_("firstRun_sync_waiting")}</p>
+          {:else if pairingStage === "failed"}
+            <p class="syncd-intro" role="alert">{statusLabel(connect?.status ?? "unreachable")}</p>
+            <p class="syncd-intro">{$_("firstRun_sync_rejectedHelp")}</p>
+          {:else if pairingStage === "start"}
+            {#if !joining}
             <div class="syncd-tabs" role="group" aria-label={$_("syncd_modal_pairingOptions")}>
               <button class:is-active={pairingMode === "create"} type="button" aria-pressed={pairingMode === "create"} onclick={() => (pairingMode = "create")}><QrCode size={16} />{$_("syncd_action_createPairingQr")}</button>
               <button class:is-active={pairingMode === "use"} type="button" aria-pressed={pairingMode === "use"} onclick={() => (pairingMode = "use")}><UploadSimple size={16} />{$_("ui_loadQrImage")}</button>
             </div>
 
+            {/if}
             {#if pairingMode === "create"}
               <div class="syncd-start-copy syncd-pane" data-testid="syncd-host-card">
                 <h3>{$_("syncd_modal_pairDesktop")}</h3>
@@ -1296,7 +1408,7 @@
                   {#if advancedConnectOpen}
                     <div class="syncd-disclosure__body">
                       <label class="syncd-field"><span class="syncd-field__label">{$_("ui_bootstrapBundle")}</span><span class="syncd-field__control"><textarea bind:this={bootstrapBundleTextarea} class="syncd-textarea" data-testid="syncd-bootstrap-bundle-input" bind:value={bootstrapBundleInput} placeholder={$_("ui_pasteTheHostBundleJsonHere")}></textarea></span></label>
-                      <div class="syncd-row"><span>{$_("ui_discoveredPeers")}</span><button class="syncd-link" type="button" data-testid="syncd-connect-refresh-peers" onclick={refreshDiscoveryCandidates} disabled={loadingCandidates}>{#if loadingCandidates}<CircleNotch size={14} class="syncd-spinner" />{:else}<ArrowClockwise size={14} />{/if}{loadingCandidates ? $_("common_refreshing") : $_("ui_refreshPeers")}</button></div>
+                      <div class="syncd-row"><span>{$_("ui_discoveredPeers")}</span><button class="syncd-link" type="button" data-testid="syncd-connect-refresh-peers" onclick={() => refreshDiscoveryCandidates()} disabled={loadingCandidates}>{#if loadingCandidates}<CircleNotch size={14} class="syncd-spinner" />{:else}<ArrowClockwise size={14} />{/if}{loadingCandidates ? $_("common_refreshing") : $_("ui_refreshPeers")}</button></div>
                       {#if candidates.length > 0}<div class="syncd-list" data-testid="syncd-discovered-peers">{#each candidates as candidate (candidate.instanceName + "|" + candidate.discoveryOrigin)}<div class="syncd-list__item" data-testid="syncd-peer-item"><span class="syncd-list__icon" aria-hidden="true"><Desktop size={18} /></span><div><strong>{candidate.deviceName || candidate.instanceName}</strong><small>{candidate.effectiveOrigin}</small></div><button class="syncd-link" type="button" data-testid="syncd-peer-use-origin" onclick={() => (manualOrigin = candidate.discoveryOrigin)}>{$_("ui_useOrigin")}</button></div>{/each}</div>{/if}
                       <label class="syncd-field"><span class="syncd-field__label">{$_("ui_manualOriginFallback")}</span><span class="syncd-field__control"><input bind:this={manualOriginInput} class="syncd-input" data-testid="syncd-manual-origin" bind:value={manualOrigin} placeholder={$_("ui_https1921681254777")} spellcheck="false" /></span></label>
                     </div>
@@ -1310,7 +1422,7 @@
               <div class="syncd-pairing-live__copy">
                 {#if hostPinDisplay}
                   <strong class="syncd-pairing-pin" data-testid="syncd-host-pin" aria-label={$_("syncd_modal_pinLabel")}>{hostPinDisplay}</strong>
-                  <small class="syncd-pin-hint">{pinHint ?? $_("syncd_modal_pinHint", { name: localDeviceName })}</small>
+                  {#if !compactPair}<small class="syncd-pin-hint">{pinHint ?? $_("syncd_modal_pinHint", { name: localDeviceName })}</small>{/if}
                 {:else}
                   <strong class="syncd-pairing-pin" aria-label={$_("ui_pairingCode")}>{host.pairingCode}</strong>
                 {/if}
@@ -1321,6 +1433,9 @@
             {#if minimal}
               <p class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{waitingLabel ?? headerStatus}</p>
             {:else}
+            {#if compactPair}
+              <button type="button" class="syncd-link syncd-join" onclick={() => choosePeer(null)}>{$_("syncd_joinNearby")}</button>
+            {/if}
             <div class:syncd-disclosure--open={hostOptionsOpen} class="syncd-disclosure">
               <button type="button" aria-expanded={hostOptionsOpen} onclick={() => (hostOptionsOpen = !hostOptionsOpen)}><CaretRight size={13} weight="bold" class="syncd-disclosure__caret" />{$_("syncd_modal_pairingOptions")}</button>
               {#if hostOptionsOpen}
@@ -1330,10 +1445,10 @@
                 </div>
               {/if}
             </div>
-            <p class="syncd-note"><Info size={16} />{$_("syncd_modal_keepWindowsOpen")}</p>
+            {#if !compactPair}<p class="syncd-note"><Info size={16} />{$_("syncd_modal_keepWindowsOpen")}</p>{/if}
             {/if}
           {:else if pairingStage === "approval" && host}
-            <div class="syncd-start-copy syncd-pane"><h3>{approvalTitle}</h3></div>
+            {#if !compactPair}<div class="syncd-start-copy syncd-pane"><h3>{approvalTitle}</h3></div>{/if}
             <div class="syncd-request syncd-pane"><span class="syncd-list__icon" aria-hidden="true">{#if remoteDeviceKind === "phone"}<DeviceMobile size={20} />{:else}<Desktop size={20} />{/if}</span><div><strong>{remoteDeviceName}</strong><small>{remotePlatformLabel}</small></div></div>
             <div class="syncd-verification syncd-pane" data-testid="syncd-host-verification"><strong aria-label={$_("syncd_modal_verificationLabel")}>{hostVerificationCode}</strong><small>{approvalVerificationHint}</small></div>
             <ul class="syncd-scope-list syncd-pane" data-testid="syncd-requested-scopes">{#each new Set(host.requestedScopes) as scope (scope)}<li><Check size={14} weight="bold" />{permissionScopeLabel(scope)}</li>{/each}</ul>
@@ -1363,12 +1478,17 @@
           <div class="syncd-start-copy syncd-pane"><h3>{$_("syncd_modal_connectionDetails")}</h3></div>
           <dl class="syncd-meta-list syncd-pane">
             <div><dt>{$_("syncd_modal_currentDevice")}</dt><dd>{localDeviceName}</dd></div>
+            {#if selectedDevice}
+            <div><dt>{$_("ui_claimedDevice")}</dt><dd>{selectedDevice.deviceName}</dd></div>
+            <div><dt>{$_("ui_lastConnected")}</dt><dd>{formatWhen(selectedDevice.lastSeenAtMs)}</dd></div>
+            {:else}
             <div><dt>{$_("ui_claimedDevice")}</dt><dd>{remoteDeviceName}</dd></div>
             <div><dt>{$_("ui_advertisedOrigin")}</dt><dd class="is-mono">{activeSession?.canonicalOrigin ?? connect?.remoteOrigin ?? host?.advertisedBaseUrl ?? $_("syncd_status_waiting")}</dd></div>
             <div><dt>{$_("ui_lastConnected")}</dt><dd>{formatWhen(replicationSnapshot?.lastConnectedAtMs ?? activeSession?.lastValidatedAtMs)}</dd></div>
+            {/if}
           </dl>
           {#if permissionDevices.length > 0}<div class="syncd-permissions syncd-pane" data-testid="syncd-paired-device-permissions"><h3>{$_("ui_scope")}</h3>{#each permissionDevices as device (device.deviceId)}<div class="syncd-permission-device" data-testid="syncd-paired-device-permission">{#each allowedDeviceScopes(device) as scope (scope)}<label><strong>{permissionScopeLabel(scope)}</strong><input class="syncd-switch" type="checkbox" checked={device.grantedScopes.includes(scope)} disabled={pairedDeviceScopeBusy !== null} onchange={() => togglePairedDeviceScope(device, scope)} /></label>{/each}<button class="syncd-btn" type="button" data-testid="syncd-revoke-paired-device" disabled={pairedDeviceScopeBusy !== null} onclick={() => revokePairedDevice(device)}>{revokeArmedDeviceId === device.deviceId ? $_("syncd_action_revokeDeviceConfirm") : $_("syncd_action_revokeDevice")}</button></div>{/each}</div>{/if}
-          {#if pairedDevices.length > 0}
+          {#if !selectedDevice && pairedDevices.length > 0}
             <div class="syncd-permissions syncd-pane" data-testid="syncd-paired-devices">
               <h3>{$_("syncd_modal_pairedDevices")}</h3>
               <div class="syncd-list">
@@ -1411,12 +1531,32 @@
       <footer class="syncd-modal__footer">
         {#if modalView === "details"}
           <span class="syncd-spacer"></span>
+          {#if !selectedDevice}
           <button class="syncd-btn" type="button" disabled={!activeSession || disconnectBusyKey !== null} onclick={() => activeSession && disconnectSession(activeSession.sessionKey)}>{$_("syncd_action_disconnect")}</button>
           <button class="syncd-btn" type="button" data-testid="syncd-revalidate-sessions" onclick={revalidatePersisted} disabled={!hasProfile() || revalidateBusy}>{revalidateBusy ? $_("syncd_action_revalidating") : $_("syncd_action_revalidate")}</button>
+          {/if}
           <button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-modal-pairing" onclick={() => initialView === "details" ? closeModal() : showView("pairing")}>{$_("sources_actions_done")}</button>
         {:else}
-          {#if !minimal}<button class="syncd-btn syncd-btn--quiet" type="button" data-testid="syncd-modal-details" onclick={() => showView("details")}><Info size={16} />{$_("syncd_modal_connectionDetails")}</button>{/if}
-          <span class="syncd-spacer"></span>
+          {#if joining && pairingStage !== "connected"}
+            <button type="button" class="syncd-btn" disabled={connectBusy} onclick={() => {
+              if (pairingStage === "nearby") { joining = false; pairingMode = "create"; panelError = null; }
+              else if (pairingStage === "confirm") closeModal();
+              else choosePeer(null);
+            }}>{pairingStage === "confirm" ? $_("common_close") : $_("firstRun_shell_back")}</button>
+            {#if pairingStage === "pin"}
+              <button type="button" class="syncd-btn syncd-btn--primary" disabled={pin.length !== 6 || connectBusy} onclick={joinPeer}>{connectBusy ? $_("firstRun_sync_connecting") : $_("firstRun_sync_connect")}</button>
+            {:else if pairingStage === "failed"}
+              <button type="button" class="syncd-btn syncd-btn--primary" onclick={() => choosePeer(peer)}>{$_("firstRun_sync_tryAgain")}</button>
+            {:else if pairingStage === "start"}
+              <button type="button" class="syncd-btn syncd-btn--primary" disabled={!bootstrapBundleInput.trim() || connectBusy} onclick={connectToRemote}>{$_("firstRun_sync_connect")}</button>
+            {/if}
+          {:else if compactPair && pairingStage === "waiting"}
+            <span class="syncd-waiting" role="status"><span class="syncd-status-dot"></span>{$_("firstRun_sync_waitingPhone")}</span>
+            <span class="syncd-spacer"></span>
+            <button class="syncd-btn" type="button" onclick={closeModal}>{$_("ui_cancel")} <kbd>Esc</kbd></button>
+          {:else}
+          {#if !minimal && !compactPair}<button class="syncd-btn syncd-btn--quiet" type="button" data-testid="syncd-modal-details" onclick={() => showView("details")}><Info size={16} />{$_("syncd_modal_connectionDetails")}</button>{/if}
+          {#if !compactPair}<span class="syncd-spacer"></span>{/if}
           {#if pairingStage === "start"}
             {#if presentation === "modal"}<button class="syncd-btn" type="button" onclick={closeModal}>{$_("ui_cancel")}</button>{/if}
             {#if pairingMode === "create"}<button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-host-start" onclick={startHostPairing} disabled={!hasProfile() || loadingHost}>{#if loadingHost}<CircleNotch size={16} class="syncd-spinner" />{:else}<QrCode size={16} />{/if}{loadingHost ? $_("syncd_action_preparing") : $_("syncd_action_createPairingQr")}</button>{:else}<button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-connect-submit" onclick={connectToRemote} disabled={!hasProfile() || connectBusy || !bootstrapBundleInput.trim()}>{#if connectBusy}<CircleNotch size={16} class="syncd-spinner" />{:else}<Plugs size={16} />{/if}{connectBusy ? $_("settings_inline_connecting") : $_("ui_connectToHost")}</button>{/if}
@@ -1430,6 +1570,7 @@
           {:else}
             <button class="syncd-btn" type="button" onclick={startHostPairing}><ArrowClockwise size={16} />{$_("ui_refreshBundle")}</button>
             {#if presentation === "modal"}<button class="syncd-btn syncd-btn--primary" type="button" onclick={closeModal}>{$_("common_close")}</button>{/if}
+          {/if}
           {/if}
         {/if}
       </footer>
@@ -1930,7 +2071,20 @@
   }
 
   /* minimal: a small QR with the PIN beside it, then one waiting line */
-  .syncd-modal:has(.syncd-pair-step) { width: min(464px, 100%); }
+  .syncd-modal:has(.syncd-pair-step) { width: min(448px, 100%); background: var(--ep-bg-canvas); color: var(--ep-ink-1); }
+  .syncd-pair-step { --component-syncd-qr-size: 176px; }
+  .syncd-pair-step .syncd-modal__heading h2 { font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  .syncd-intro { color: var(--ep-ink-2); text-align: center; margin: 4px auto; line-height: 1.45; text-wrap: balance; }
+  .syncd-join, .syncd-digits { justify-self: center; margin-inline: auto; }
+  .syncd-digits { display: block; width: 9em; padding: 6px 0 6px .45em; border: none; border-bottom: 2px solid var(--ep-accent); background: transparent; color: var(--ep-ink-1); text-align: center; font: 600 26px/1.5 var(--font-ui); letter-spacing: .45em; font-variant-numeric: tabular-nums; }
+  .syncd-digits[aria-invalid="true"] { border-color: var(--component-syncd-bad-fg); }
+  .syncd-peer, .syncd-alternatives { display: flex; align-items: center; justify-content: center; gap: 16px; }
+  .syncd-peer { width: 100%; padding: 12px 6px; background: transparent; color: var(--ep-ink-1); border: none; text-align: left; overflow-wrap: anywhere; }
+  .syncd-peer span { margin-left: auto; color: var(--ep-accent); }
+  .syncd-peer:hover { background: var(--component-syncd-surface); }
+  .syncd-pair-step .syncd-modal__footer { justify-content: center; }
+  .syncd-pair-step .syncd-waiting { justify-content: center; }
+  .syncd-pair-step .syncd-btn kbd { font: inherit; color: var(--ep-ink-3); }
   .syncd-pair-step .syncd-modal__header {
     position: relative;
     padding: 22px 48px 0;
@@ -1941,7 +2095,7 @@
   .syncd-pair-step .syncd-icon-btn { position: absolute; right: 12px; top: 12px; }
   .syncd-pair-step .syncd-modal__body { scrollbar-gutter: stable both-edges; }
   .syncd-pair-step .syncd-view { gap: 12px; }
-  .syncd-pair-step .syncd-modal__footer { border: 0; padding-top: 4px; }
+  .syncd-pair-step .syncd-modal__footer { border-top: 1px solid var(--ep-line); padding: 12px 20px; }
   .syncd-pair-step .syncd-pairing-live { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; }
   .syncd-pair-step .syncd-qr-surface { box-shadow: none; }
   .syncd-pair-step .syncd-pairing-live__copy,
@@ -1957,7 +2111,7 @@
   @media (max-height: 700px) {
     .syncd-pair-step .syncd-modal__header { padding-top: 14px; }
     .syncd-pair-step .syncd-modal__body { padding-block: 10px; }
-    .syncd-pair-step .syncd-pairing-live { --component-syncd-qr-size: 196px; gap: 8px; }
+    .syncd-pair-step .syncd-pairing-live { --component-syncd-qr-size: 152px; gap: 8px; }
   }
   .syncd-pairing-live.is-minimal { --component-syncd-qr-size: 132px; gap: 26px; }
   .syncd-pairing-live.is-minimal .syncd-qr-surface { padding: 6px; box-shadow: none; }

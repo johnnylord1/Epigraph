@@ -23,6 +23,7 @@ vi.mock("../../lib/syncdDesktop", () => ({
   listenSyncdReconnectStatus: vi.fn(async () => () => {}),
   listenSyncdReplicationState: vi.fn(async () => () => {}),
   syncdConnectWithBootstrap: vi.fn(),
+  syncdResolvePairingPin: vi.fn(),
   syncdDisconnectPersistedSession: vi.fn(),
   syncdForceReplicationReconnect: vi.fn(),
   syncdGetActiveHostPairing: vi.fn(async () => null),

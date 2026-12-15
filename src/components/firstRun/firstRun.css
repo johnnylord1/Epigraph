@@ -383,8 +383,8 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   position: absolute;
   left: 50%;
   top: 0.5em;
-  width: 35em;
-  margin-left: -17.5em;
+  width: 28em;
+  margin-left: -14em;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1em;

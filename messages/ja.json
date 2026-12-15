@@ -4218,5 +4218,9 @@
   "settings_inline_pinConfigured": "設定済み",
   "settings_inline_flareInstance": "インスタンス",
   "settings_inline_startWithEpigraph": "Epigraph と同時に起動",
-  "settings_inline_address": "アドレス"
+  "settings_inline_address": "アドレス",
+  "syncd_joinNearby": "別のパソコンに接続",
+  "syncd_joinFailed": "{name} に接続できませんでした",
+  "syncd_joinPackage": "パッケージを貼り付け",
+  "syncd_pairAgain": "再ペアリング"
 }

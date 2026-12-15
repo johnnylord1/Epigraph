@@ -200,9 +200,11 @@
   let savedThemeMenu = $state<{ theme: CustomTheme; x: number; y: number; trigger: HTMLButtonElement }>();
   let syncDialog = $state<"pairing" | "details" | null>(null);
   let syncDevices = $state<SyncdPairedDeviceView[]>([]);
+  let syncDevice = $state<SyncdPairedDeviceView>();
   let syncDialogTrigger: HTMLElement | null = null;
 
-  function openSyncDialog(view: "pairing" | "details", trigger?: HTMLElement) {
+  function openSyncDialog(view: "pairing" | "details", trigger?: HTMLElement, device?: SyncdPairedDeviceView) {
+    syncDevice = device;
     syncDialogTrigger = trigger ?? null;
     syncDialog = view;
   }
@@ -7070,14 +7072,15 @@
                       {#if device.platform === "android"}<DeviceMobile size={18} aria-hidden="true" />{:else}<Desktop size={18} aria-hidden="true" />{/if}
                       <div class="settings-sync-dev__body">
                         <p class="settings-sync-dev__name">{device.deviceName}</p>
-                        <p class="settings-sync-dev__meta">{device.platform === "android" ? "Android" : device.platform === "desktop" ? "Desktop" : device.platform}</p>
+                        <p class="settings-sync-dev__meta">{device.inactive ? $_("syncd_modal_pairedDeviceInactiveHint") : device.platform === "android" ? "Android" : device.platform === "desktop" ? "Desktop" : device.platform}</p>
                       </div>
                       <div class="settings-sync-dev__acts">
                         <span class="settings-sync-dev__st">
                           <span class="settings-sync-dot" data-tone={device.inactive ? "bad" : device.lastSeenAtMs && Date.now() - device.lastSeenAtMs > 86_400_000 ? "warn" : "ok"}></span>
                           {device.inactive ? $_("syncd_modal_pairedDeviceInactive") : device.lastSeenAtMs ? `Last seen ${fmtAge(device.lastSeenAtMs)}` : "Paired"}
                         </span>
-                        <button class="settings-sync-dev__link" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget)}>Details</button>
+                        <button class="settings-sync-dev__link" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget, device)}>Details</button>
+                        {#if device.inactive}<button class="syncd-link-again" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>{$_("syncd_pairAgain")}</button>{/if}
                       </div>
                     </div>
                   {/each}
@@ -7126,6 +7129,7 @@
                 <SyncdConnectionPanel
                   profileId={currentRuntimeProfileId}
                   scopeLabel={currentSessionProfileSummary}
+                  selectedDevice={syncDevice}
                   initialView={syncDialog}
                   autoStartHost={syncDialog === "pairing"}
                   onClose={closeSyncDialog}
@@ -9393,6 +9397,7 @@
     .settings-page:not(.settings-page--first-run) .settings-pane-header { padding: var(--sp-3) var(--sp-3); }
     .settings-page:not(.settings-page--first-run) .settings-pane-header__title { font-size: var(--text-xl); }
   }
+  .syncd-link-again { border: 0; background: transparent; color: var(--ep-accent); font: inherit; white-space: nowrap; }
 </style>
 
 

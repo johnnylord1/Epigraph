@@ -59,6 +59,7 @@ vi.mock("../../lib/syncdDesktop", () => ({
     return () => {};
   }),
   syncdConnectWithBootstrap: vi.fn(),
+  syncdResolvePairingPin: vi.fn(),
   syncdDisconnectPersistedSession: vi.fn(),
   syncdForceReplicationReconnect: vi.fn(),
   syncdGetActiveHostPairing: vi.fn(async () => null),
@@ -105,6 +106,9 @@ import { refreshFirstRunSyncLibrary } from "../../lib/setup/firstRunSyncReadines
 import {
   listenSyncdDesktopState,
   listenSyncdPairingStatus,
+  syncdConnectWithBootstrap,
+  syncdListDiscoveryCandidates,
+  syncdResolvePairingPin,
   syncdDisconnectPersistedSession,
   syncdGetActiveHostPairing,
   syncdGetRuntimeIdentity,
@@ -139,6 +143,39 @@ describe("SyncdConnectionPanel", () => {
   afterEach(() => {
     vi.useRealTimers();
     cleanup();
+  });
+
+  test("joins a nearby desktop from the live QR, handles an invalid PIN and retries after rejection", async () => {
+    const origin = "https://example.invalid";
+    vi.mocked(syncdListDiscoveryCandidates).mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      instanceName: "studio", deviceName: "Studio", effectiveOrigin: origin, discoveryOrigin: origin,
+      serverId: "desktop", effectiveSource: "advertised-endpoint", tlsCertSha256: "test",
+      supportsBootstrapSessionCreate: true, supportsBootstrapSessionFetch: true,
+      supportsLivePairingStatus: true, fallbackOrigins: [],
+    }]);
+    vi.mocked(syncdResolvePairingPin).mockRejectedValueOnce(new Error("SYNC_PIN_INVALID")).mockResolvedValueOnce("bundle");
+    const state = { localProfileId: "main", remoteProfileId: "studio", remoteOrigin: origin, sessionId: "other",
+      attemptedOrigin: origin, tlsCertSha256: "test", localDeviceName: "Home", fallbackOrigins: [], status: "claimed" as const };
+    vi.mocked(syncdConnectWithBootstrap).mockResolvedValueOnce(state);
+    render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "Main", autoStartHost: true } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Join another computer" }));
+    await fireEvent.click(await screen.findByRole("button", { name: /Studio/ }));
+    const field = await screen.findByRole("textbox", { name: "Pairing code" });
+    const submit = screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement;
+    await fireEvent.input(field, { target: { value: "123" } });
+    expect(submit.disabled).toBe(true);
+    await fireEvent.input(field, { target: { value: "123 456" } });
+    await fireEvent.click(submit);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(syncdConnectWithBootstrap).not.toHaveBeenCalled();
+    await fireEvent.input(field, { target: { value: "123 789" } });
+    await fireEvent.click(submit);
+    expect(await screen.findByText("Waiting for approval")).toBeTruthy();
+    expect(syncdResolvePairingPin).toHaveBeenLastCalledWith({ origin, tlsCertSha256: "test", fallbackOrigins: [], pin: "123789" });
+    expect(syncdConnectWithBootstrap).toHaveBeenCalledWith({ localProfileId: "main", bootstrapBundle: "bundle", manualOrigin: origin });
+    await act(() => pairingStatusListener?.({ ...state, status: "rejected" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect((await screen.findByRole("textbox") as HTMLInputElement).value).toBe("");
   });
 
   test("opens as a focused pairing flow and keeps technical content behind Details and advanced connection options", async () => {
