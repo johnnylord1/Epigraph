@@ -14,7 +14,7 @@
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { tick, type Snippet } from "svelte";
   import {
-    AppWindow, ArrowsDownUp, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, Info, List,
+    AppWindow, ArrowsDownUp, ArrowSquareOut, CaretLeft, CaretRight, BookmarkSimple, ChatTeardrop, Compass, DotsThree, DownloadSimple, Globe, Info, ListBullets,
     MagnifyingGlass, Play, SlidersHorizontal, SpeakerHigh, TextAa,
   } from "phosphor-svelte";
   import { store, updateSettings } from "../../store/state.svelte";
@@ -419,7 +419,26 @@
     return () => window.removeEventListener("wheel", onHotkeyWheel, { capture: true });
   });
   let manualHudVisible: boolean | null = $state(null);
-  const effectiveHudVisible = $derived(manualHudVisible ?? uiVisible);
+  // The bars never leave while one of their panels is open.
+  const effectiveHudVisible = $derived(manualHudVisible ?? (uiVisible || chaptersOpen || toolsOpen || moreOpen));
+  // Calm: the bars left by themselves. The cursor goes with them, and moving the mouse brings both back.
+  const calm = $derived(manualHudVisible === null && !effectiveHudVisible);
+  // An EPUB page is a document of its own, out of reach of the cursor rule below, so it is told.
+  $effect(() => {
+    const hideCursor = calm; // read before the loop: the page may not be there yet
+    for (const frame of rootElement?.querySelectorAll("iframe") ?? []) {
+      frame.contentDocument?.documentElement.toggleAttribute("data-reader-calm", hideCursor);
+    }
+  });
+
+  // The browser also sends mouse moves when the page shifts under a resting pointer, so only real travel counts.
+  const POINTER_TRAVEL = 4;
+  let pointerAt: { x: number; y: number } | null = null;
+  function handleMouseMove(event: MouseEvent) {
+    if (pointerAt && Math.hypot(event.clientX - pointerAt.x, event.clientY - pointerAt.y) < POINTER_TRAVEL) return;
+    pointerAt = { x: event.clientX, y: event.clientY };
+    onMouseMove(event);
+  }
 
   function toggleHudFromViewport(event: MouseEvent) {
     const target = event.target as HTMLElement;
@@ -496,7 +515,7 @@
       }
       if (id === "download" || id === "auto-scroll") { moreOpen = false; actionHandlers[id]?.(); }
     }}>
-    {#if id === "chapters"}<List size={17} />
+    {#if id === "chapters"}<ListBullets size={17} />
     {:else if id === "settings" && readerKind !== "manga"}<TextAa size={17} />
     {:else if id === "settings"}<SlidersHorizontal size={17} />
     {:else if id === "bookmark"}<BookmarkSimple size={16} weight={isBookmarked ? "fill" : "regular"} />
@@ -513,7 +532,7 @@
   </button>
 {/snippet}
 
-<div class="root" role="presentation" onmousemove={onMouseMove} bind:this={rootElement} {@attach trackArea}
+<div class="root" class:calm role="presentation" onmousemove={handleMouseMove} bind:this={rootElement} {@attach trackArea}
   style:--cm-l={commentsDock === "left" ? commentsRoom : "0px"}
   style:--cm-r={commentsDock === "right" ? commentsRoom : "0px"}
   style:--cm-b={commentsDock === "bottom" ? commentsRoom : "0px"}
@@ -923,13 +942,16 @@
     justify-content: flex-end;
     align-items: center;
     padding-bottom: var(--component-reader-overlay-padding-bottom);
-    transition: opacity var(--component-reader-transition-fast);
+    transition: opacity 0.35s ease;
   }
 
   .reader-hud-overlay.hidden {
     opacity: var(--component-reader-hidden-opacity);
     pointer-events: none;
   }
+
+  .root.calm .reader-viewport-wrapper,
+  .root.calm .reader-viewport-wrapper :global(*) { cursor: none; }
 
   .reader-back-link:focus-visible,
   .reader-settings-popover :global(button:focus-visible),

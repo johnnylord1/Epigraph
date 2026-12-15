@@ -40,6 +40,26 @@ function mix(left: RgbaColor, right: RgbaColor, leftWeight: number, rightWeight:
   ];
 }
 
+/** CSS Color 4: OKLCH to the sRGB bytes a browser paints, clipped to the gamut. */
+function oklchToRgb(lightness: number, chroma: number, hue: number, alpha: number): RgbaColor {
+  const radians = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(radians);
+  const b = chroma * Math.sin(radians);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const byte = (linear: number) => {
+    const clipped = Math.max(0, Math.min(1, linear));
+    return 255 * (clipped <= 0.0031308 ? 12.92 * clipped : 1.055 * clipped ** (1 / 2.4) - 0.055);
+  };
+  return [
+    byte(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    byte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    byte(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+    alpha,
+  ];
+}
+
 export function resolveCssColor(source: string, token: string): RgbaColor {
   const properties = readCustomProperties(source);
 
@@ -66,6 +86,13 @@ export function resolveCssColor(source: string, token: string): RgbaColor {
     if (rgb) {
       const parts = rgb[1].split(/[,\s/]+/).filter(Boolean).map(Number);
       return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+    }
+
+    const oklch = expression.match(/^oklch\(([^)]+)\)$/i);
+    if (oklch) {
+      const [lightness, chroma, hue, alpha] = oklch[1].split(/[\s/]+/).filter(Boolean)
+        .map((part) => (part.endsWith("%") ? Number(part.slice(0, -1)) / 100 : Number(part)));
+      return oklchToRgb(lightness, chroma, hue, alpha ?? 1);
     }
 
     const variable = expression.match(/^var\((--[\w-]+)(?:,\s*([\s\S]+))?\)$/);

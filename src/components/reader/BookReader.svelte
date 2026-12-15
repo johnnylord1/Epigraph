@@ -704,6 +704,9 @@
         padding: ${epubBodyPadding} !important;
       }
 
+      html[data-reader-calm],
+      html[data-reader-calm] * { cursor: none !important; }
+
       h1,
       h2,
       h3,
@@ -1301,6 +1304,13 @@
         } else {
           showUi();
         }
+      });
+      // The page is a document of its own: hand its mouse moves to the reader, so the bars come back from anywhere.
+      doc.addEventListener("mousemove", (e: MouseEvent) => {
+        const frame = doc.defaultView?.frameElement;
+        if (!frame) return;
+        const { left, top } = frame.getBoundingClientRect();
+        frame.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: left + e.clientX, clientY: top + e.clientY }));
       });
       doc.addEventListener("keydown", (e: KeyboardEvent) => {
         if (token !== loadToken || currentRendition !== rendition) return;
@@ -2373,7 +2383,7 @@
   chapterItems={bookSectionItems}
   chapterFooterLabel={$_("reader_panel_sections", { count: bookSectionItems.length })}
   onchapterselect={selectBookSection}
-  onMouseMove={(event) => { if (event.clientY < 60 || window.innerHeight - event.clientY < 60) showUi(); }}
+  onMouseMove={showUi}
   onHudMouseEnter={keepHudVisible}
   onHudMouseLeave={releaseHudVisibility}
   onclose={() => requestClose("toolbar")}

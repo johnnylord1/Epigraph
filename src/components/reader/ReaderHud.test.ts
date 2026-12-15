@@ -238,6 +238,21 @@ describe("ReaderHud", () => {
     expect(screen.getByTestId("hud-content").textContent).toBe("books content");
   });
 
+  it("keeps the bars while a panel is open and hides the cursor once they leave", async () => {
+    const { container, rerender } = render(ReaderHudFixture, { props: { domain: "books", uiVisible: true } });
+    const overlay = container.querySelector(".reader-hud-overlay");
+    const settings = container.querySelector<HTMLButtonElement>('button[title="Settings"]')!;
+
+    await fireEvent.click(settings);
+    await rerender({ domain: "books", uiVisible: false });
+    expect(overlay?.classList.contains("hidden")).toBe(false);
+    expect(container.querySelector(".root.calm")).toBeNull();
+
+    await fireEvent.click(settings);
+    expect(overlay?.classList.contains("hidden")).toBe(true);
+    expect(container.querySelector(".root.calm")).not.toBeNull();
+  });
+
   it("toggles settings popover on cog click", async () => {
     const { container } = render(ReaderHudFixture, {
       props: {

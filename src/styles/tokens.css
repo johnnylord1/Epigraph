@@ -2497,7 +2497,7 @@
   --component-manga-preview-visible-opacity: 1;
   --component-manga-preview-scale-from: 0.97;
   --component-manga-preview-scale-to: 1;
-  --component-reader-font: var(--font-sans);
+  --component-reader-font: var(--ep-font-ui);
   --component-reader-bg: var(--color-background-void);
   --component-reader-bg-layer:
     radial-gradient(circle at top center, color-mix(in srgb, var(--text-primary) 2%, transparent), transparent 45%),
@@ -2519,7 +2519,7 @@
   --component-reader-faint-fg: var(--text-tertiary);
   --component-reader-accent-fg: var(--color-accent);
   --component-reader-accent-muted-bg: var(--color-accent-muted);
-  --component-reader-accent-strong-fg: var(--accent-bright);
+  --component-reader-accent-strong-fg: var(--ep-accent, var(--accent-bright));
   --component-reader-accent-gradient: linear-gradient(90deg, var(--color-accent), var(--accent-bright));
   --component-reader-shadow: var(--shadow-md);
   --component-reader-shadow-compact: var(--shadow-sm);
@@ -2561,7 +2561,7 @@
   --component-reader-core-action-border: transparent;
   --component-reader-core-action-bg: color-mix(in srgb, var(--color-accent) 12%, transparent);
   --component-reader-core-action-fg: var(--color-accent);
-  --component-reader-core-action-font: var(--font-sans);
+  --component-reader-core-action-font: var(--ep-font-ui);
   --component-reader-core-action-font-size: 10px;
   --component-reader-core-action-font-weight: var(--font-weight-black);
   --component-reader-core-action-letter-spacing: 0;

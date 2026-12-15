@@ -1155,7 +1155,7 @@
     uiVisible={uiVisible}
     chapterItems={chapterSheetItems}
     onchapterselect={selectNovelChapter}
-    onMouseMove={(event) => { if (event.clientY < 60 || window.innerHeight - event.clientY < 60) showUi(); }}
+    onMouseMove={showUi}
     onHudMouseEnter={keepHudVisible}
     onHudMouseLeave={releaseHudVisibility}
     onclose={requestClose}

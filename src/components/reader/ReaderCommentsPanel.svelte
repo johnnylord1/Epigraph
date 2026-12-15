@@ -298,7 +298,7 @@
         <ArrowClockwise size={15} />
       </button>
       <button bind:this={closeButton} type="button" title={$_("reader_comments_close")} aria-label={$_("reader_comments_close")} onclick={onclose}>
-        <X size={15} />
+        <X size={13} />
       </button>
     </div>
   </header>
@@ -482,6 +482,7 @@
     color: var(--ep-accent);
     font: inherit;
     font-size: 13px;
+    font-weight: 500;
     line-height: 19px;
     cursor: pointer;
   }

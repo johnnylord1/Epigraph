@@ -1823,7 +1823,7 @@
   --component-manga-preview-visible-opacity: 1;
   --component-manga-preview-scale-from: 0.97;
   --component-manga-preview-scale-to: 1;
-  --component-reader-font: "Manrope", var(--font-sans);
+  --component-reader-font: var(--ep-font-ui);
   --component-reader-bg: var(--color-reader-void-source);
   --component-reader-bg-layer:
     radial-gradient(circle at top center, color-mix(in srgb, var(--color-highlight-source) 1.5%, transparent), transparent 45%),
@@ -1845,7 +1845,7 @@
   --component-reader-faint-fg: var(--color-reader-faint-source);
   --component-reader-accent-fg: var(--color-reader-accent-source);
   --component-reader-accent-muted-bg: var(--color-reader-accent-muted-source);
-  --component-reader-accent-strong-fg: var(--color-reader-accent-strong-source);
+  --component-reader-accent-strong-fg: var(--ep-accent, var(--color-reader-accent-strong-source));
   --component-reader-accent-gradient: linear-gradient(90deg, var(--color-reader-accent-source), var(--color-reader-accent-strong-source));
   --component-reader-shadow: 0 12px 32px color-mix(in srgb, var(--color-shadow-source) 50%, transparent);
   --component-reader-shadow-compact: 0 4px 16px color-mix(in srgb, var(--color-shadow-source) 45%, transparent);
@@ -1864,7 +1864,7 @@
   --component-reader-core-action-border: 1px solid color-mix(in srgb, var(--color-reader-focus-source) 16%, transparent);
   --component-reader-core-action-bg: color-mix(in srgb, var(--color-reader-focus-source) 10%, transparent);
   --component-reader-core-action-fg: var(--accent-fg);
-  --component-reader-core-action-font: Manrope, Inter, "Segoe UI", sans-serif;
+  --component-reader-core-action-font: var(--ep-font-ui);
   --component-reader-core-action-font-size: 10px;
   --component-reader-core-action-font-weight: 850;
   --component-reader-core-action-letter-spacing: 0;

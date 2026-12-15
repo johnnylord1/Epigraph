@@ -31,7 +31,7 @@
   import { getMangaProgressForScope } from "../../lib/reader/mangaProgressRuntime";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { storedChapterPage } from "../../lib/reader/storedChapterPage";
-  import { chapterHeading } from "../../lib/reader/readerLabels";
+  import { chapterHeading, chapterHeadingLine, chapterHeadingParts } from "../../lib/reader/readerLabels";
   import { setReading } from "../../lib/discord";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
   import { isDiscordPublicImageUrl } from "../../lib/discord/coverResolver";
@@ -504,6 +504,20 @@
   function chapterStartLabel(id: number | undefined) {
     const number = readerChapterNumber(id);
     return number === null ? $_("reader_start_ofUnnumbered") : $_("reader_start_of", { number });
+  }
+
+  function chapterParts(name: string | null | undefined, number: number | null | undefined) {
+    return chapterHeadingParts(name, number, (value) => $_("detail_chapterNumber", { value }));
+  }
+
+  /** The bar's one-line chapter name, as in the novel reader: "Chapter 88 · Night Ledger". */
+  function chapterBarTitle(chapter: { name?: string | null; chapterNumber?: number | null }) {
+    return chapterHeadingLine(chapterParts(chapter.name, chapter.chapterNumber));
+  }
+
+  /** The seam already numbers both chapters, so a name that repeats its number gives only its title. */
+  function seamTitle(name: string, number: number | null) {
+    return chapterParts(name, number).title;
   }
 
   /** A chapter's display name, falling back to its number. */
@@ -1411,6 +1425,7 @@
   function goForward() {
     if (loading) return;
     hasNavigated = true;
+    stepAway();
     if (chapterEndScreen) {
       advancePastChapterEnd();
       return;
@@ -1434,6 +1449,7 @@
   function goBack() {
     if (loading) return;
     hasNavigated = true;
+    stepAway();
     if (chapterEndScreen) {
       chapterEndScreen = false;
       return;
@@ -1542,6 +1558,13 @@
     }, 3000);
   }
 
+  /** Reading on (a page turn, a scrolled strip) lets the bars go at once; the next mouse move brings them back. */
+  function stepAway() {
+    if (toolsOpen || pointerInsideHud) return;
+    if (hideTimer) clearTimeout(hideTimer);
+    uiVisible = false;
+  }
+
   function keepHudVisible() {
     pointerInsideHud = true;
     uiVisible = true;
@@ -1570,7 +1593,9 @@
 
   // Ctrl + wheel zoom belongs to the HUD, which drives setZoom.
   function onWheel(e: WheelEvent) {
-    if (!loading && !e.ctrlKey && !e.shiftKey && containerEl?.contains(e.target as Node)) hasNavigated = true;
+    if (loading || e.ctrlKey || e.shiftKey || !containerEl?.contains(e.target as Node)) return;
+    hasNavigated = true;
+    if (style === "longstrip") stepAway();
   }
 
   function noteScrollIntent() {
@@ -1719,7 +1744,7 @@
 {#snippet stripSeam(aboveId: number, aboveName: string, belowId: number, belowName: string)}
   {@const aboveNumber = readerChapterNumber(aboveId)}
   {@const belowNumber = readerChapterNumber(belowId)}
-  <div class="strip-chapter-seam" class:is-up={stripScrollingUp} aria-label={stripScrollingUp ? aboveName : belowName}>
+  <div class="strip-chapter-seam" class:strip-gap={store.settings.pageGap} class:is-up={stripScrollingUp} aria-label={stripScrollingUp ? aboveName : belowName}>
     <div class="strip-seam-above">
       <span class="strip-seam-n">
         {#if stripScrollingUp}
@@ -1728,7 +1753,7 @@
           {aboveNumber === null ? $_("reader_seam_finishedUnnumbered") : $_("reader_seam_finished", { number: aboveNumber })}
         {/if}
       </span>
-      <span class="strip-seam-t">{aboveName}</span>
+      <span class="strip-seam-t">{seamTitle(aboveName, aboveNumber)}</span>
     </div>
     <span class="strip-seam-ar" aria-hidden="true">
       {#if stripScrollingUp}<CaretUp size={11} weight="bold" />{:else}<CaretDown size={11} weight="bold" />{/if}
@@ -1741,7 +1766,7 @@
           {belowNumber === null ? $_("reader_seam_nextUnnumbered") : $_("reader_seam_next", { number: belowNumber })}
         {/if}
       </span>
-      <span class="strip-seam-t">{belowName}</span>
+      <span class="strip-seam-t">{seamTitle(belowName, belowNumber)}</span>
     </div>
   </div>
 {/snippet}
@@ -1760,22 +1785,22 @@
   actionHandlers={{ download: () => { dlOpen = true; } }}
   zoom={{ value: zoom, min: ZOOM_MIN, max: ZOOM_MAX, step: ZOOM_STEP, label: `${zoomPct}%`, set: setZoom }}
   title={store.activeManga?.title}
-  chapterTitle={displayChapter?.name}
+  chapterTitle={displayChapter ? chapterBarTitle(displayChapter) : undefined}
   progressLabel={loading ? "..." : `${sliderPage} / ${sliderMax}`}
   sliderValue={sliderPage}
   sliderMax={sliderMax}
   sliderPct={sliderPct}
   bookmarkPct={isBookmarked && currentBookmark ? (sliderMax > 1 ? ((currentBookmark.pageNumber - 1) / (sliderMax - 1)) * 100 : 0) : null}
   isBookmarked={isBookmarked}
-  prevChapterLabel={adjacent.prev?.name}
-  nextChapterLabel={adjacent.next?.name}
+  prevChapterLabel={adjacent.prev ? chapterBarTitle(adjacent.prev) : undefined}
+  nextChapterLabel={adjacent.next ? chapterBarTitle(adjacent.next) : undefined}
   prevChapterDisabled={loading || !adjacent.prev}
   nextChapterDisabled={loading || !adjacent.next}
   chapterItems={chapterSheetItems}
   onchapterselect={selectComicChapter}
   uiVisible={uiVisible || chapterEndScreen || chapterStartScreen}
   rtl={pagesRtl}
-  onMouseMove={(e) => { if (e.clientY < 60 || window.innerHeight - e.clientY < 60) showUi(); }}
+  onMouseMove={showUi}
   onclose={exitReader}
   ondetach={inDetachedWindow ? undefined : detachReader}
   ondetails={inDetachedWindow ? undefined : openTitleDetails}
@@ -2446,6 +2471,7 @@
     place-items: center;
     width: 16px;
     height: 20px;
+    padding-bottom: 4px;
     color: var(--ep-ink-3);
   }
 
