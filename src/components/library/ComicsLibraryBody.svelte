@@ -69,12 +69,12 @@
     preferredColumns?: LibraryPreferredGridColumns;
     showProgress?: boolean;
     showOutline?: boolean;
-    onRemoveFromLibrary?: (manga: Manga) => Promise<void> | void;
+    onRemoveFromLibrary?: (manga: Manga, options?: { deleteDownloads: boolean }) => Promise<void> | void;
     onResume?: (manga: Manga) => void;
     onAddToLibrary?: (manga: Manga) => Promise<void> | void;
     onDeleteAllDownloads?: (manga: Manga) => Promise<void> | void;
     onToggleCategory?: (manga: Manga, category: Category) => Promise<void> | void;
-    onBulkRemoveFromLibrary?: (mangaIds: number[]) => Promise<void> | void;
+    onBulkRemoveFromLibrary?: (mangaIds: number[], options?: { deleteDownloads: boolean }) => Promise<void> | void;
     onBulkToggleCategory?: (mangaIds: number[], category: Category) => Promise<void> | void;
     onCreateAndAssign?: (manga: Manga) => Promise<void> | void;
     onCreateCategory?: () => Promise<void> | void;
@@ -131,7 +131,7 @@
   let bulkMoveOpen = $state(false);
   /** The works the Share dialog shows, in library order; null while it is closed. */
   let shareMangas = $state<Manga[] | null>(null);
-  let pendingRemovalManga = $state<Manga | null>(null);
+  let pendingRemoval = $state.raw<Manga[] | null>(null);
   let failedCoverKeys = $state(new Set<string>());
   let coverRetryCounts = $state(new Map<string, number>());
   let coverWakeAttemptedKeys = $state(new Set<string>());
@@ -352,16 +352,25 @@
     }
   }
 
-  async function bulkRemoveFromLibrary() {
+  function askBulkRemoval() {
+    const selected = mangas.filter((manga) => selectedIds.has(manga.id));
+    if (selected.length) pendingRemoval = selected;
+  }
+
+  async function removePending(options: { deleteDownloads: boolean }) {
+    const removal = pendingRemoval;
+    pendingRemoval = null;
+    if (!removal) return;
+    if (!selectMode) {
+      await onRemoveFromLibrary(removal[0], options);
+      return;
+    }
     bulkWorking = true;
     try {
       if (onBulkRemoveFromLibrary) {
-        await onBulkRemoveFromLibrary([...selectedIds]);
+        await onBulkRemoveFromLibrary(removal.map((manga) => manga.id), options);
       } else {
-        for (const id of selectedIds) {
-          const manga = mangas.find((entry) => entry.id === id);
-          if (manga) await onRemoveFromLibrary(manga);
-        }
+        for (const manga of removal) await onRemoveFromLibrary(manga, options);
       }
     } finally {
       bulkWorking = false;
@@ -716,7 +725,7 @@
         label: manga.inLibrary ? translate("ui_removeFromLibrary") : translate("ui_addToLibrary"),
         icon: Books,
         onClick: () => {
-          if (manga.inLibrary) pendingRemovalManga = manga;
+          if (manga.inLibrary) pendingRemoval = [manga];
           else void onAddToLibrary(manga);
         },
       },
@@ -991,7 +1000,7 @@
     function onKeyDown(event: KeyboardEvent) {
       // The Share dialog handles its own keys while it is open.
       if (shareMangas) return;
-      if (event.key === "Escape" && selectMode) exitSelectMode();
+      if (event.key === "Escape" && selectMode && !pendingRemoval && !shareMangas) exitSelectMode();
       if ((event.key === "a" && (event.metaKey || event.ctrlKey)) && selectMode) {
         event.preventDefault();
         selectAll();
@@ -1121,7 +1130,7 @@
         type="button"
         class="sel-btn sel-remove"
         disabled={selectedIds.size === 0 || bulkWorking}
-        onclick={bulkRemoveFromLibrary}
+        onclick={askBulkRemoval}
       >
         <Trash size={13} weight="bold" />
         {$_("sources_actions_remove")}
@@ -1225,15 +1234,12 @@
 {#if shareMangas}
   <LibraryShareModal mangas={shareMangas} coverScope={coverCacheScope()} onClose={() => shareMangas = null} />
 {/if}
-{#if pendingRemovalManga}
+{#if pendingRemoval}
   <LibraryConfirmRemovalModal
-    title={pendingRemovalManga.title}
-    onConfirm={() => {
-      const manga = pendingRemovalManga;
-      pendingRemovalManga = null;
-      if (manga) void onRemoveFromLibrary(manga);
-    }}
-    onClose={() => pendingRemovalManga = null}
+    works={pendingRemoval.map((manga) => ({ title: manga.title, coverSrc: hasUsableCover(manga) ? getCoverSrc(manga) : null }))}
+    downloadedChapters={pendingRemoval.reduce((total, manga) => total + (manga.downloadCount ?? 0), 0)}
+    onConfirm={(options) => void removePending(options)}
+    onClose={() => pendingRemoval = null}
   />
 {/if}
 

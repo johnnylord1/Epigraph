@@ -36,6 +36,7 @@
   import type { PersistedNovelLibraryEntry } from "../../lib/novels/domain";
   import type { Manga } from "../../lib/types";
   import ContextMenu from "../shared/ContextMenu.svelte";
+  import LibraryConfirmRemovalModal from "./LibraryConfirmRemovalModal.svelte";
   import LibraryShareModal from "./LibraryShareModal.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import VirtualLibraryCardGrid from "./VirtualLibraryCardGrid.svelte";
@@ -103,6 +104,7 @@
   let bulkWorking = $state(false);
   let bulkMoveOpen = $state(false);
   let shareMangas = $state<Manga[] | null>(null);
+  let pendingRemoval = $state.raw<BookEntry[] | null>(null);
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let longPressedCardId: string | null = null;
   let scrollReady = false;
@@ -566,15 +568,18 @@
     }
   }
 
-  async function bulkRemoveFromLibrary() {
+  function askBulkRemoval() {
+    const selected = [...selectedCardIds].flatMap((cardId) => bookByCardId.get(cardId) ?? []);
+    if (selected.length) pendingRemoval = selected;
+  }
+
+  async function removePending() {
+    const removal = pendingRemoval;
+    pendingRemoval = null;
+    if (!removal) return;
     bulkWorking = true;
     try {
-      for (const cardId of selectedCardIds) {
-        const book = bookByCardId.get(cardId);
-        if (book) {
-          await removeSingleLocalBook(book);
-        }
-      }
+      for (const book of removal) await removeSingleLocalBook(book);
     } finally {
       bulkWorking = false;
       exitSelectMode();
@@ -667,7 +672,7 @@
               label: translate("ui_removeFromLibrary"),
               icon: Books,
               danger: true,
-              onClick: () => void removeSingleLocalBook(book),
+              onClick: () => (pendingRemoval = [book]),
             } as MenuEntry,
             { separator: true } as MenuEntry,
           ]
@@ -946,7 +951,7 @@
 
     function onKeyDown(event: KeyboardEvent) {
       if (!active || shareMangas) return;
-      if (event.key === "Escape" && selectMode) exitSelectMode();
+      if (event.key === "Escape" && selectMode && !pendingRemoval && !shareMangas) exitSelectMode();
       if (event.key === "a" && (event.metaKey || event.ctrlKey) && selectMode) {
         event.preventDefault();
         selectAll();
@@ -1057,7 +1062,7 @@
           type="button"
           class="sel-btn sel-remove"
           disabled={selectedCardIds.size === 0 || bulkWorking}
-          onclick={bulkRemoveFromLibrary}
+          onclick={askBulkRemoval}
         >
           <Trash size={13} weight="bold" />
           {$_("ui_remove")}
@@ -1159,6 +1164,17 @@
       coverCacheGeneration: 0,
     }}
     onClose={() => (shareMangas = null)}
+  />
+{/if}
+{#if pendingRemoval}
+  <LibraryConfirmRemovalModal
+    kind="books"
+    works={pendingRemoval.map((book) => ({
+      title: book.title,
+      coverSrc: brokenCoverKeys.has(bookCoverKey(book)) ? null : BookAssetResolver.resolveCoverSrc(book),
+    }))}
+    onConfirm={() => void removePending()}
+    onClose={() => (pendingRemoval = null)}
   />
 {/if}
 

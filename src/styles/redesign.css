@@ -350,7 +350,14 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   border-radius: var(--ep-radius-sheet);
   overflow: hidden;
   isolation: isolate;
-  background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
+  background:
+    var(--ep-win-hair),
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 50%, transparent) 0 0.9px, transparent 1.4px) right 72px top 20px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 30%, transparent) 0 0.7px, transparent 1.2px) right 128px top 44px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 35%, transparent) 0 0.8px, transparent 1.3px) right 176px top 14px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star) 22%, transparent) 0 0.7px, transparent 1.2px) right 98px top 70px / 4px 4px no-repeat,
+    radial-gradient(circle, color-mix(in oklch, var(--ep-star-glow) 75%, transparent) 0 1.1px, transparent 1.8px) right 150px top 30px / 5px 5px no-repeat,
+    var(--ep-win-fill);
   box-shadow: var(--ep-win-shadow);
 }
 
@@ -365,6 +372,198 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   pointer-events: none;
   background: var(--ep-lit-dlg-glow);
 }
+
+/* Dialogs (ui/Dialog.svelte): one quiet surface a step above the page. No dividers and no close button:
+   Esc or a click outside closes, and the foot holds only a decision or a secondary action.
+   The overlay lives in <body> while open, so it restates the shell's type. */
+.ep-dlg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--component-library-modal-z-index, 1000);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--ep-ink-1);
+  font-family: var(--ep-font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.003em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ep-dlg-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--ep-scrim);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  cursor: default;
+  animation: ep-dlg-scrim-in 200ms ease both;
+}
+
+html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ep-dlg {
+  --ep-dlg-zoom: 1;
+  display: flex;
+  flex-direction: column;
+  width: 520px;
+  max-width: calc((100vw - 48px) / var(--ep-dlg-zoom));
+  max-height: calc((100vh - 48px) / var(--ep-dlg-zoom));
+  padding: 30px 32px 26px;
+  animation: ep-dlg-in 160ms var(--ep-ease-out) both;
+}
+
+.ep-dlg:focus { outline: none; }
+.ep-dlg--s { width: 440px; }
+.ep-dlg--l { width: 600px; }
+.ep-dlg--wide { width: 880px; }
+
+/* Wide windows: every dialog grows a tenth, so it keeps its weight against the page. */
+@media (min-width: 1600px) {
+  .ep-dlg {
+    --ep-dlg-zoom: 1.1;
+    zoom: 1.1;
+  }
+}
+
+@keyframes ep-dlg-scrim-in { from { opacity: 0; } }
+@keyframes ep-dlg-in { from { opacity: 0; translate: 0 6px; } }
+
+.ep-dlg button { cursor: default; }
+.ep-dlg__head { flex: none; }
+
+.ep-dlg h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: -0.018em;
+  text-wrap: pretty;
+}
+
+.ep-dlg__lede {
+  margin: 6px 0 0;
+  color: var(--ep-ink-2);
+  font-size: 14px;
+  line-height: 21px;
+  text-wrap: pretty;
+}
+
+/* The body takes the scroll of a long dialog, out to the dialog's own edges. */
+.ep-dlg__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 -32px;
+  padding: 0 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.ep-dlg__foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 30px;
+}
+
+.ep-dlg__foot .ep-btn {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+.ep-dlg__foot .ep-btn--ghost:last-child { margin-right: -18px; }
+.ep-dlg__foot .ep-btn--ghost:first-child:not(:last-child).is-start { margin-left: -18px; margin-right: auto; }
+
+.ep-dlg__note {
+  margin: 0 auto 0 0;
+  color: var(--ep-ink-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.ep-dlg__foot kbd {
+  margin-left: 4px;
+  color: inherit;
+  font: 500 11px/1 var(--ep-font-ui);
+  opacity: 0.5;
+}
+
+.ep-dlg .ep-btn--danger {
+  background: var(--ep-danger);
+  color: var(--ep-on-danger);
+  font-weight: 600;
+}
+
+.ep-dlg .ep-btn--danger:hover { background: color-mix(in oklch, var(--ep-danger) 80%, var(--ep-ink-1)); }
+
+/* ask: a centred question, with the faint light behind the covers above it */
+.ep-dlg.is-ask { text-align: center; }
+.ep-dlg.is-ask.is-lit::before { left: 50%; top: -70px; margin-left: -130px; }
+.ep-dlg.is-ask .ep-dlg__foot { justify-content: center; }
+.ep-dlg.is-ask .ep-dlg__foot .ep-btn { min-width: 128px; margin-right: 0; }
+
+/* A choice with its box: the whole row is the target. */
+.ep-dlg-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  color: var(--ep-ink-1);
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+}
+
+.ep-dlg-check__n {
+  margin-left: auto;
+  color: var(--ep-ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.ep-dlg-check:focus-visible {
+  outline: 2px solid var(--ep-accent);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+
+.ep-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--ep-ink-3);
+  color: var(--ep-on-accent);
+}
+
+.ep-check svg { width: 11px; height: 11px; }
+:hover > .ep-check { box-shadow: inset 0 0 0 1.5px var(--ep-ink-2); }
+
+[aria-checked="true"] > .ep-check {
+  background: var(--ep-accent);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-epigraph-reduced-motion="false"]) :is(.ep-dlg, .ep-dlg-backdrop) { animation-duration: 1ms; }
+}
+
+html[data-epigraph-reduced-motion="true"] :is(.ep-dlg, .ep-dlg-backdrop) { animation-duration: 1ms; }
 
 .ep-lit-title {
   width: fit-content;

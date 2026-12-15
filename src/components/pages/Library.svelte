@@ -1427,7 +1427,7 @@
     };
   });
 
-  function openSettingsAt(tab: "storage" | "sync-pair") {
+  function openSettingsAt(tab: "storage" | "sync-pair" | "library") {
     setRuntimeSettingsTab(tab);
     setSettingsOpen(true);
   }
@@ -2274,7 +2274,7 @@
     cache.clear(CACHE_KEYS.LIBRARY);
   }
 
-  async function removeFromLibrary(manga: Manga) {
+  async function removeFromLibrary(manga: Manga, { deleteDownloads = false } = {}) {
     const before = [...store.libraryMangaSnapshot];
     const originalIndex = before.findIndex((entry) => entry.id === manga.id);
     try {
@@ -2287,6 +2287,7 @@
     setLibraryMangaSnapshot(store.libraryMangaSnapshot.filter((entry) => entry.id !== manga.id));
     cache.clearGroup(CACHE_GROUPS.LIBRARY);
     await reloadCategories();
+    if (deleteDownloads) await deleteAllDownloads(manga);
     addToast({
       kind: "success",
       title: translate("ui_removedFromLibrary"),
@@ -2315,7 +2316,7 @@
     });
   }
 
-  async function bulkRemoveFromLibrary(mangaIds: number[]) {
+  async function bulkRemoveFromLibrary(mangaIds: number[], { deleteDownloads = false } = {}) {
     const ids = Array.from(new Set(mangaIds.filter((id) => Number.isFinite(id))));
     if (!ids.length) return;
     const idSet = new Set(ids);
@@ -2324,9 +2325,13 @@
     const successfulIds = ids.filter((id) => !failedIds.includes(id));
     if (successfulIds.length) {
       const successSet = new Set(successfulIds);
+      const removedWithDownloads = allManga.filter((entry) => successSet.has(entry.id) && (entry.downloadCount ?? 0) > 0);
       setLibraryMangaSnapshot(allManga.filter((entry) => !successSet.has(entry.id)));
       cache.clearGroup(CACHE_GROUPS.LIBRARY);
       await reloadCategories();
+      if (deleteDownloads) {
+        for (const manga of removedWithDownloads) await deleteAllDownloads(manga);
+      }
     }
     if (failedIds.length) {
       addToast({
@@ -2718,7 +2723,23 @@
       comics={refreshCategoryInfo("comics")}
       books={refreshCategoryInfo("books")}
       onRun={(selection) => void runLibraryRefresh(selection)}
+      onOpenSettings={() => {
+        closeLibraryRefreshDialog();
+        openSettingsAt("library");
+      }}
       onClose={closeLibraryRefreshDialog}
+    />
+  {/if}
+  {#if featuredRemovalManga}
+    <LibraryConfirmRemovalModal
+      works={[{ title: featuredRemovalManga.title, coverSrc: featuredRemovalManga.thumbnailUrl }]}
+      downloadedChapters={featuredRemovalManga.downloadCount ?? 0}
+      onConfirm={(options) => {
+        const manga = featuredRemovalManga;
+        featuredRemovalManga = null;
+        if (manga) void removeFromLibrary(manga, options);
+      }}
+      onClose={() => (featuredRemovalManga = null)}
     />
   {/if}
 {/if}

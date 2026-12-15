@@ -1,65 +1,138 @@
 <script lang="ts">
-  import { Trash } from "phosphor-svelte";
-  import { onMount } from "svelte";
-  import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
+  import { Check } from "phosphor-svelte";
+  import { formatAppList } from "../../lib/i18n/format";
+  import { _ } from "../../lib/i18n/runtime";
+  import { peekCoverHue, resolveCoverHue } from "../../lib/ui/coverHue";
+  import Cover from "../ui/Cover.svelte";
+  import Dialog from "../ui/Dialog.svelte";
 
-  type Props = { title: string; onConfirm: () => void; onClose: () => void };
-  let { title, onConfirm, onClose }: Props = $props();
-  let overlayEl = $state<HTMLDivElement | null>(null);
-  let modalEl = $state<HTMLDivElement | null>(null);
-  let cancelButtonEl = $state<HTMLButtonElement | null>(null);
+  type Props = {
+    works: ReadonlyArray<{ title: string; coverSrc?: string | null }>;
+    /** Comics stay readable from their source; a book's file and place go with it. */
+    kind?: "comics" | "books";
+    /** Downloaded chapters the works hold together. With none, the dialog doesn't offer to delete them. */
+    downloadedChapters?: number;
+    onConfirm: (options: { deleteDownloads: boolean }) => void;
+    onClose: () => void;
+  };
 
-  function onKey(event: KeyboardEvent) {
-    if (event.key === "Escape") onClose();
-  }
+  const NAMED_WORKS = 3;
+
+  let { works, kind = "comics", downloadedChapters = 0, onConfirm, onClose }: Props = $props();
+  let deleteDownloads = $state(true);
+
+  const one = $derived(works.length === 1);
+  const title = $derived(
+    one ? $_("library_removal_titleOne", { title: works[0].title }) : $_("library_removal_titleMany", { count: works.length }),
+  );
+  const names = $derived.by(() => {
+    if (one) return "";
+    const rest = works.length - NAMED_WORKS;
+    const named = works.slice(0, NAMED_WORKS).map((work) => work.title);
+    return formatAppList(rest > 0 ? [...named, $_("library_removal_andMore", { count: rest })] : named);
+  });
+  const kept = $derived(
+    kind === "books"
+      ? $_(one ? "library_removal_booksOne" : "library_removal_booksMany")
+      : $_(one ? "library_removal_keptOne" : "library_removal_keptMany"),
+  );
+
+  // The first work stands in front, the next two lean out behind it.
+  const fan = $derived.by(() => {
+    const [front, left, right] = works;
+    if (!left) return [{ work: front, place: "front" }];
+    return [{ work: left, place: "left" }, ...(right ? [{ work: right, place: "right" }] : []), { work: front, place: "front" }];
+  });
+
+  const frontCover = $derived(works[0]?.coverSrc ?? "");
+  let hue = $derived(frontCover ? peekCoverHue(frontCover, works[0].title) : 293);
 
   $effect(() => {
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    if (!frontCover) return;
+    let cancelled = false;
+    void resolveCoverHue(frontCover, works[0].title).then((resolved) => {
+      if (!cancelled) hue = resolved;
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
-  onMount(() => {
-    if (!overlayEl || !modalEl) return;
-    return createDialogFocusBoundary({ dialog: modalEl, isolationRoot: overlayEl, initialFocus: cancelButtonEl });
-  });
+  function confirm() {
+    onConfirm({ deleteDownloads: deleteDownloads && downloadedChapters > 0 });
+  }
 </script>
 
-<div bind:this={overlayEl} class="removal-overlay" data-library-confirm>
-  <button class="removal-backdrop" type="button" aria-label="Close removal dialog" onclick={onClose}></button>
-  <div bind:this={modalEl} class="removal-dialog" role="dialog" aria-modal="true" aria-labelledby="removal-title" tabindex="-1">
-    <div class="removal-heading"><Trash size={16} weight="regular" aria-hidden="true" /><h2 id="removal-title">Remove {title}?</h2></div>
-    <p>{title} will leave your library. Your reading progress and downloads stay on this device.</p>
-    <footer>
-      <button bind:this={cancelButtonEl} type="button" class="removal-cancel" onclick={onClose}>Cancel</button>
-      <button type="button" class="removal-confirm" onclick={onConfirm}>Remove from library</button>
-    </footer>
-  </div>
-</div>
+<Dialog
+  {title}
+  size="s"
+  ask
+  litHue={hue}
+  closeLabel={$_("library_removal_close")}
+  onconfirm={confirm}
+  onclose={onClose}
+  data-library-confirm
+>
+  {#snippet header(titleId)}
+    <div class="fan" class:is-pair={fan.length === 2} aria-hidden="true">
+      {#each fan as entry (entry.place)}
+        <span class={["fan-cover", `is-${entry.place}`]}><Cover src={entry.work.coverSrc} /></span>
+      {/each}
+    </div>
+    <h2 id={titleId}>{title}</h2>
+    <p class="ep-dlg__lede">{names ? `${names}. ${kept}` : kept}</p>
+  {/snippet}
+
+  {#if downloadedChapters > 0}
+    <button type="button" class="ep-dlg-check downloads" role="checkbox" aria-checked={deleteDownloads} onclick={() => (deleteDownloads = !deleteDownloads)}>
+      <span class="ep-check">{#if deleteDownloads}<Check weight="bold" aria-hidden="true" />{/if}</span>
+      {downloadedChapters === 1 ? $_("library_removal_downloadsOne") : $_("library_removal_downloads", { count: downloadedChapters })}
+    </button>
+  {/if}
+
+  {#snippet footer()}
+    <button type="button" class="ep-btn ep-btn--ghost" onclick={onClose}>{$_("ui_cancel")}<kbd aria-hidden="true">Esc</kbd></button>
+    <button type="button" class="ep-btn ep-btn--danger" onclick={confirm}>{$_("common_remove")}<kbd aria-hidden="true">Enter</kbd></button>
+  {/snippet}
+</Dialog>
 
 <style>
-  .removal-overlay { position: fixed; inset: 0; z-index: var(--component-library-modal-z-index, 1000); display: grid; place-items: center; padding: 24px; }
-  .removal-backdrop { position: absolute; inset: 0; background: var(--ep-scrim); }
-  .removal-dialog {
+  .fan {
     position: relative;
-    width: min(440px, 100%);
-    padding: 22px 24px 18px;
-    color: var(--ep-ink-1);
-    background: var(--ep-win-fill);
-    background-color: var(--ep-bg-canvas);
-    border-top: 1px solid var(--ep-line);
-    border-radius: var(--ep-radius-lg);
-    animation: removal-in 160ms var(--ep-ease-out) both;
+    width: 200px;
+    height: 112px;
+    margin: 2px auto 24px;
   }
-  .removal-dialog:focus { outline: none; }
-  .removal-heading { display: flex; align-items: center; gap: 9px; }
-  .removal-heading :global(svg) { flex: none; color: var(--ep-danger); }
-  .removal-heading h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; }
-  .removal-dialog > p { margin: 10px 0 0; color: var(--ep-ink-2); font-size: 12.5px; line-height: 18px; }
-  .removal-dialog footer { display: flex; justify-content: flex-end; gap: 18px; margin-top: 22px; }
-  .removal-dialog footer button { min-height: 28px; padding: 0 2px; color: var(--ep-ink-2); background: transparent; font-size: 12.5px; font-weight: 500; }
-  .removal-dialog footer button:hover { color: var(--ep-ink-1); }
-  .removal-dialog footer .removal-confirm { color: var(--ep-danger); }
-  .removal-dialog footer button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 3px; }
-  @keyframes removal-in { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
-  @media (prefers-reduced-motion: reduce) { .removal-dialog { animation-duration: 1ms; } }
+
+  .fan::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    bottom: -10px;
+    left: 50%;
+    width: 170px;
+    height: 18px;
+    margin-left: -85px;
+    border-radius: 50%;
+    background: var(--color-shadow-source);
+    filter: blur(10px);
+    opacity: 0.55;
+  }
+
+  .fan-cover {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 66px;
+    margin-left: -33px;
+    transform: rotate(var(--turn, 0deg)) translateX(var(--shift, 0));
+    transform-origin: 50% 120%;
+  }
+
+  .fan-cover.is-left { --turn: -12deg; --shift: -36px; }
+  .fan-cover.is-right { --turn: 12deg; --shift: 36px; }
+  .is-pair .fan-cover.is-left { --turn: -8deg; --shift: -22px; }
+  .is-pair .fan-cover.is-front { --turn: 8deg; --shift: 22px; }
+  /* A 40px target in the place of an 18px line. */
+  .downloads { justify-content: center; width: auto; margin: 9px auto -11px; }
 </style>

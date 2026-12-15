@@ -273,17 +273,36 @@ describe("LibraryToolbar", () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();
     render(LibraryConfirmRemovalModal, {
-      props: { title: "The Quiet Swordsman", onConfirm, onClose },
+      props: { works: [{ title: "The Quiet Swordsman" }], onConfirm, onClose },
     });
 
     expect(screen.getByRole("dialog", { name: /Remove The Quiet Swordsman/ })).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Remove from library" }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onConfirm.mock.calls).toEqual([[{ deleteDownloads: false }]]);
     expect(onClose).not.toHaveBeenCalled();
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
     await fireEvent.click(screen.getByRole("button", { name: "Close removal dialog" }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  test("names the works of a bulk removal and keeps the downloads when asked to", async () => {
+    const onConfirm = vi.fn();
+    render(LibraryConfirmRemovalModal, {
+      props: {
+        works: ["Vinland Saga", "Berserk", "Vagabond", "Pluto", "Monster"].map((title) => ({ title })),
+        downloadedChapters: 12,
+        onConfirm,
+        onClose: vi.fn(),
+      },
+    });
+
+    expect(screen.getByRole("dialog", { name: /5/ })).toBeTruthy();
+    expect(screen.getByText(/Vinland Saga, Berserk, Vagabond, and 2 more/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("checkbox", { name: /12/ }));
+    await fireEvent.keyDown(window, { key: "Enter" });
+    expect(onConfirm.mock.calls).toEqual([[{ deleteDownloads: false }]]);
   });
 
   test("shows refresh and Add files as named actions and exposes stop while checking", async () => {
