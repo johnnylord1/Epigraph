@@ -454,6 +454,7 @@
   let startupSplashVisible = $state(true);
   let startupLandingApplied = $state(false);
   let failed        = $state(false);
+  let startupStillPreparing = $state(false);
   let notConfigured = $state(false);
   let startupFailureTitle = $state(translate("startup.couldNotStartProfile", { profile: localProfileDisplayName("MAIN", translate) }));
   let startupFailureDetail = $state<string | OperationFailure>(translate("startup.profileUnavailable", {
@@ -2220,6 +2221,7 @@
       ? translate("startup.attachingProfile", { profile: prefix })
       : translate("startup.initializingProfile", { profile: prefix });
     startupFailureTitle = translate("startup.couldNotStartProfile", { profile: prefix });
+    startupStillPreparing = false;
     startupFailureDetail = startupUnavailableDetail();
   }
 
@@ -2860,6 +2862,7 @@
       startupFailsafeTimer = null;
       if (shellReady || failed || notConfigured || !startupSplashVisible || isNovelRuntimeHostWindow) return;
       failed = true;
+      startupStillPreparing = !runtimeAttachOnly;
       startupFailureTitle = runtimeAttachOnly
         ? translate("startup.couldNotAttachProfile", { profile: activeProfileLabel() })
         : translate("startup.couldNotStartProfile", { profile: activeProfileLabel() });
@@ -3189,6 +3192,7 @@
           } else {
             failed = true;
             startupFailureTitle = translate("startup.couldNotStartProfile", { profile: activeProfileLabel() });
+            startupStillPreparing = false;
             startupFailureDetail = operationFailure(err, "outcomes.runtimeUnavailable");
             console.warn("Could not start server:", err);
           }
@@ -3784,6 +3788,7 @@
       } catch (error) {
         failed = true;
         startupFailureTitle = translate("startup.couldNotStartProfile", { profile: activeProfileLabel() });
+        startupStillPreparing = false;
         startupFailureDetail = operationFailure(error, "outcomes.runtimeUnavailable");
         return;
       }
@@ -3998,6 +4003,7 @@
       onDismiss={() => setTimeout(() => devSplash = false, 340)} />
   {:else if startupSplashVisible}
     <SplashScreen mode="loading" interactive={!shellReady} ringFull={serverProbeOk} {failed} {notConfigured}
+      stillPreparing={startupStillPreparing}
       failureTitle={startupFailureTitle}
       failureDetail={typeof startupFailureDetail === "string" ? startupFailureDetail : presentOperationFailure(startupFailureDetail, $_)}
       statusText={startupStatusText}

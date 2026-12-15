@@ -13,6 +13,7 @@
     interactive?: boolean;
     ringFull?: boolean;
     failed?: boolean;
+    stillPreparing?: boolean;
     notConfigured?: boolean;
     failureTitle?: string;
     failureDetail?: string;
@@ -33,6 +34,7 @@
     interactive = true,
     ringFull = false,
     failed = false,
+    stillPreparing = false,
     notConfigured = false,
     failureTitle,
     failureDetail = "",
@@ -67,7 +69,7 @@
     }
     return "loading";
   });
-  const loadingLabel = $derived(ringFull ? $_("ui_ready") : (statusText || $_("startup_initializing")));
+  const loadingLabel = $derived(visualState === "idle" || ringFull ? $_("ui_ready") : (statusText || $_("startup_initializing")));
   const failureLabel = $derived(
     notConfigured
       ? (failureTitle || $_("startup_notConfigured"))
@@ -104,11 +106,6 @@
     } catch {
       return value;
     }
-  }
-
-  function localizedOr(key: string, fallback: string): string {
-    const translated = $_(key);
-    return translated === key ? fallback : translated;
   }
 
   function triggerExit(callback?: () => void) {
@@ -273,7 +270,7 @@
       <EpigraphMark size={96} className="brand-mark" />
       <div class="launch-wordmark">Epigraph</div>
       <div class="launch-status" aria-live="off">{loadingLabel}</div>
-      <div class="launch-progress" role="progressbar" aria-label={loadingLabel} aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressValue}>
+      <div class="launch-progress" class:is-ready={visualState === "idle"} role="progressbar" aria-label={loadingLabel} aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressValue}>
         <span style:--progress={`${progressValue}%`}></span>
       </div>
       {#if visualState === "idle"}<p class="launch-hint">{$_("ui_pressAnyKey")}</p>{/if}
@@ -281,14 +278,14 @@
   {:else if visualState === "pin"}
     <section class="launch-content launch-lock" aria-label={$_("ui_pinRequired")}>
       <EpigraphMark size={72} className="brand-mark" />
-      <h1>{localizedOr("startup.lockedTitle", "Epigraph is locked")}</h1>
-      <p class="launch-detail">{localizedOr("startup.enterPin", "Enter your PIN to continue")}</p>
+      <h1>{$_("startup_lockedTitle")}</h1>
+      <p class="launch-detail">{$_("startup_enterPin")}</p>
       <div class="pin-cells" class:is-shaking={pinShake} role="group" aria-label={$_("ui_pinRequired")} aria-live="off">
         {#each Array.from({ length: pinLength }, (_, index) => index) as index (index)}
           <span class="pin-cell" class:is-filled={index < pinEntry.length} class:is-current={index === pinEntry.length && !pinShake}><i></i></span>
         {/each}
       </div>
-      <span class="pin-feedback" aria-live="polite">{pinShake ? localizedOr("startup.pinIncorrect", "That PIN didn't match. Try again.") : ""}</span>
+      <span class="pin-feedback" aria-live="polite">{pinShake ? $_("startup_pinIncorrect") : ""}</span>
       <button type="button" class="launch-button launch-button--primary" onclick={submitPin}>{$_("ui_unlock")}</button>
     </section>
   {:else}
@@ -297,19 +294,19 @@
       <h1>{failureLabel}</h1>
       {#if failureDetail}<p class="launch-detail">{failureDetail}</p>{/if}
       <div class="launch-actions">
-        <button type="button" class="launch-button launch-button--primary" onclick={handleRetry}>{$_("downloads_actions_retry")}</button>
-        <button type="button" class="launch-button" onclick={handleBypass}>{$_("ui_enterApp")}</button>
+        <button type="button" class="launch-button" class:launch-button--primary={!stillPreparing} onclick={handleRetry}>{$_("downloads_actions_retry")}</button>
+        <button type="button" class="launch-button" class:launch-button--primary={stillPreparing} onclick={handleBypass}>{$_("ui_enterApp")}</button>
       </div>
       <div class="launch-error-meta">
-        {#if retryCountdown !== null}<span role="status">{localizedOr("startup.retryingIn", `Retrying in ${retryCountdown}s`)}</span>{/if}
-        <button type="button" class="launch-settings" onclick={openServerSettings}>{localizedOr("startup.serverSettings", "Server settings")}</button>
+        {#if retryCountdown !== null}<span role="status">{$_("startup_retryingIn", { seconds: retryCountdown })}</span>{/if}
+        <button type="button" class="launch-settings" onclick={openServerSettings}>{$_("startup_serverSettings")}</button>
       </div>
     </section>
   {/if}
 
-  <footer class="launch-foot" aria-label={`${displayedProfile} profile, ${displayedServer}`}>
+  <footer class="launch-foot" aria-label={`${$_("startup_profile", { name: displayedProfile })}, ${displayedServer}`}>
     <span class="launch-foot-dot" class:is-error={visualState === "error"} class:is-ready={visualState === "idle"}></span>
-    <span><strong>{displayedProfile}</strong> {localizedOr("startup.profileLabel", "profile")} <i>·</i> {displayedServer}</span>
+    <span><strong>{$_("startup_profile", { name: displayedProfile })}</strong> <i>·</i> {displayedServer}</span>
   </footer>
 {/snippet}
 
@@ -374,6 +371,8 @@
     overflow: hidden;
     display: grid;
     place-items: center;
+    box-sizing: border-box;
+    padding-bottom: 46px;
     color: var(--ep-ink-1);
     background: var(--ep-bg-base);
     font-family: var(--ep-font-ui);
@@ -385,28 +384,50 @@
   .ep-launch::before,
   .ep-launch::after { content: none !important; display: none !important; }
   .ep-launch.is-exiting { opacity: 0; filter: blur(6px); transform: scale(1.015); pointer-events: none; }
-  .ep-launch :global(.ep-sky) { z-index: 0; opacity: .82; }
-  .ep-launch :global(.ep-sky__wash) { opacity: .82; }
-  .ep-launch[data-state="error"] :global(.ep-sky) { opacity: .42; }
+  .ep-launch :global(.ep-sky) { z-index: 0; --ep-sky-opacity: 1; }
+  .ep-launch :global(.ep-sky__wash) { inset: -20%; background: none; }
+  .ep-launch :global(.ep-sky__wash)::before,
+  .ep-launch :global(.ep-sky__wash)::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(110px);
+    mix-blend-mode: screen;
+  }
+  .ep-launch :global(.ep-sky__wash)::before {
+    left: 30%; top: 18%; width: 46%; height: 50%;
+    background: var(--ep-fr-sky-a); opacity: .34;
+  }
+  .ep-launch :global(.ep-sky__wash)::after {
+    left: 52%; top: 50%; width: 34%; height: 40%;
+    background: var(--ep-fr-sky-b); opacity: .3;
+  }
+  .ep-launch[data-state="error"] :global(.ep-sky) { opacity: .65; filter: saturate(.5); }
   .launch-announcements { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .launch-content { position: relative; z-index: 1; width: min(560px, calc(100% - 48px)); display: flex; flex-direction: column; align-items: center; }
   .launch-content :global(.brand-mark) { width: auto; flex: none; filter: none; }
   .launch-opening :global(.brand-mark) { animation: launch-mark-reveal 680ms var(--ep-ease-out) both; }
   .launch-error :global(.brand-mark) { filter: saturate(.3); }
-  .launch-wordmark { margin-top: 8px; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: 25px; font-weight: 450; letter-spacing: .015em; }
-  .launch-status { margin-top: 26px; color: var(--ep-ink-2); font-size: 13px; }
-  .launch-progress { width: min(240px, 60vw); height: 2px; margin-top: 12px; overflow: hidden; background: var(--ep-track); }
+  .launch-wordmark { margin-top: 26px; font: 600 21px/28px var(--ep-font-ui); letter-spacing: -.015em; }
+  .launch-status { margin-top: 26px; color: var(--ep-ink-2); font-size: 13.5px; line-height: 20px; }
+  .launch-progress { width: 168px; height: 2px; margin-top: 14px; overflow: hidden; background: var(--ep-track); }
+  .launch-progress.is-ready { visibility: hidden; }
   .launch-progress span { display: block; width: var(--progress); height: 100%; background: var(--ep-accent); transition: width 450ms var(--ep-ease-out); }
-  .launch-hint { margin: 18px 0 0; color: var(--ep-ink-3); font-size: 11px; }
+  .launch-hint { margin: 6px 0 0; color: var(--ep-ink-3); font-size: 12px; }
 
   .launch-lock h1,
-  .launch-error h1 { margin: 18px 0 0; color: var(--ep-ink-1); font-family: var(--ep-font-display); font-size: clamp(28px, 3vw, 38px); font-weight: 450; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
-  .launch-detail { max-width: 52ch; margin: 10px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 1.6; text-wrap: balance; }
-  .pin-cells { min-height: 58px; margin-top: 24px; display: flex; align-items: center; justify-content: center; gap: 8px; }
-  .pin-cell { width: 42px; height: 50px; border: 1px solid var(--ep-line); border-radius: var(--ep-radius-sm); display: grid; place-items: center; background: var(--ep-bg-lift); transition: border-color 140ms var(--ep-ease-out), background-color 140ms var(--ep-ease-out), transform 140ms var(--ep-ease-out); }
-  .pin-cell.is-current { border-color: var(--ep-accent); background: var(--ep-accent-soft); }
-  .pin-cell.is-filled i { width: 10px; height: 10px; border-radius: 50%; background: var(--ep-accent); }
+  .launch-error h1 { margin: 30px 0 0; color: var(--ep-ink-1); font: 600 26px/32px var(--ep-font-ui); letter-spacing: -.02em; text-wrap: balance; }
+  .launch-detail { max-width: 46ch; margin: 8px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 1.6; text-wrap: balance; }
+  .pin-cells { margin-top: 30px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .pin-cell { box-sizing: border-box; width: 42px; height: 50px; border: 1px solid transparent; border-radius: var(--ep-radius-lg); display: grid; place-items: center; background: var(--ep-bg-lift); transition: border-color 140ms var(--ep-ease-out), background-color 140ms var(--ep-ease-out), transform 140ms var(--ep-ease-out); }
+  .pin-cell.is-current { border-color: var(--ep-accent); }
+  .pin-cell.is-current i { width: 2px; height: 18px; background: var(--ep-accent); }
+  .pin-cell.is-filled i {
+    width: 16px; height: 16px; background: var(--ep-ink-1);
+    clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  }
+  .pin-cells.is-shaking .pin-cell { border-color: var(--ep-danger); }
   .pin-feedback { min-height: 20px; margin-top: 8px; color: var(--ep-danger); font-size: 11px; }
   .pin-cells.is-shaking { animation: pin-shake 360ms ease-in-out; }
   .launch-actions { margin-top: 22px; display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -421,8 +442,8 @@
   .launch-error-meta { width: min(420px, 100%); min-height: 34px; margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--ep-ink-3); font-size: 11px; }
   .launch-settings { padding: 5px 4px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-accent); background: transparent; font: inherit; cursor: default; }
   .launch-settings:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
-  .launch-foot { position: absolute; right: 24px; bottom: 24px; left: 24px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 9px; color: var(--ep-ink-3); font-size: 11px; line-height: 1.4; }
-  .launch-foot strong { color: var(--ep-ink-2); font-weight: 600; }
+  .launch-foot { position: absolute; right: 24px; bottom: 28px; left: 24px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ep-ink-3); font-size: 12px; line-height: 1.4; }
+  .launch-foot strong { color: var(--ep-ink-2); font-weight: 500; }
   .launch-foot i { padding: 0 4px; color: var(--ep-ink-3); font-style: normal; }
   .launch-foot-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ep-accent); animation: launch-breathe 1400ms ease-in-out infinite alternate; }
   .launch-foot-dot.is-ready { background: var(--ep-ok); animation: none; }
@@ -444,9 +465,9 @@
     .launch-content :global(.brand-mark) { max-height: 72px; }
     .launch-wordmark { margin-top: 4px; }
     .launch-status { margin-top: 18px; }
-    .launch-lock h1, .launch-error h1 { margin-top: 12px; }
+    .launch-lock h1, .launch-error h1 { margin-top: 20px; font-size: 22px; line-height: 28px; }
     .pin-cells { margin-top: 18px; }
-    .launch-foot { bottom: 14px; }
+    .launch-foot { bottom: 18px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .ep-launch, .ep-launch *, .ep-launch *::before, .ep-launch *::after { animation: none !important; transition-duration: 0.01ms !important; }

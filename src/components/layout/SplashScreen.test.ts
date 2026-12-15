@@ -16,6 +16,24 @@ describe("SplashScreen", () => {
     await rerender({ failed: true, notConfigured: true, showCards: false });
     expect(screen.getByRole("alert").textContent).toContain(translate("startup_notConfigured"));
   });
+  test("shows the ready label while idle and translates the lock screen", async () => {
+    applyAppLanguage("pt-BR");
+    const { container } = render(SplashScreen, { props: { mode: "idle", showCards: false } });
+    expect(container.querySelector(".launch-status")?.textContent).toBe(translate("ui_ready"));
+    store.settings = { ...store.settings, appLockEnabled: true, appLockPin: "1234" };
+    await tick();
+    expect(container.querySelector("h1")?.textContent).toBe("Epigraph bloqueado");
+    expect(container.querySelector(".launch-detail")?.textContent).toBe("Digite seu PIN para continuar");
+  });
+
+  test("emphasizes entering the app only while a profile is still starting", async () => {
+    const { container, rerender } = render(SplashScreen, { props: { failed: true, stillPreparing: true, showCards: false } });
+    const primary = () => container.querySelector(".launch-button--primary")?.textContent;
+    expect(primary()).toBe(translate("ui_enterApp"));
+    await rerender({ failed: true, stillPreparing: false, showCards: false });
+    expect(primary()).toBe(translate("downloads_actions_retry"));
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     store.settings = {
