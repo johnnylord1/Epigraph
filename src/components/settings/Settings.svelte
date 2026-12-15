@@ -8,10 +8,10 @@
   import { enterOnChange, leaveView, systemPrefersReducedMotion } from "../../lib/motion/motion";
   import "../pages/migrationModal.css";
   import { slide } from "svelte/transition";
-  import { _, translate } from "../../lib/i18n/runtime";
-  import { Copy, Desktop, DotsSixVertical, DotsThree, DownloadSimple } from "phosphor-svelte";
+  import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
+  import { Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette } from "phosphor-svelte";
   import ContextMenu from "../shared/ContextMenu.svelte";
-  import { migrateThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
+  import { migrateThemeDocument, resolveThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
   import type { CustomTheme } from "../../lib/theme/contract";
   import { requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
   import { formatRelativeTime } from "../../lib/i18n/format";
@@ -134,6 +134,7 @@
   import ReaderChromeSettings from "./ReaderChromeSettings.svelte";
   import NovelCustomizationSettings from "./NovelCustomizationSettings.svelte";
   import SettingsPreviewStage from "./SettingsPreviewStage.svelte";
+  import LangFlag from "../ui/LangFlag.svelte";
   import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
   import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, openSearchSources, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
   import { KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind } from "../../lib/keybinds";
@@ -221,8 +222,20 @@
 
   function openSavedThemeMenu(event: MouseEvent, theme: CustomTheme) {
     const trigger = event.currentTarget as HTMLButtonElement;
-    const { right, bottom } = trigger.getBoundingClientRect();
-    savedThemeMenu = { theme, x: right, y: bottom, trigger };
+    const { left, bottom } = trigger.getBoundingClientRect();
+    savedThemeMenu = { theme, x: left + 2, y: bottom + 6, trigger };
+  }
+
+  /** A saved theme's card: the theme it starts from and its four thumbnail colors, in the order of the built-in swatches. */
+  function savedThemeCard(theme: CustomTheme) {
+    const result = migrateThemeDocument(theme);
+    if (!result.ok) return { description: $_("settings_appearance_saved"), art: "" };
+    const { tokens } = resolveThemeDocument(result.document);
+    const base = BUILTIN_THEMES.find((builtin) => builtin.id === result.document.base);
+    return {
+      description: base ? $_("settings_appearance_fromTheme", { theme: builtinThemeLabel(base, $_) }) : $_("settings_appearance_saved"),
+      art: `--ep-bg-canvas:${tokens["bg-base"]};--ep-bg-base:${tokens["bg-surface"]};--ep-accent:${tokens.accent};--ep-ink-1:${tokens["text-primary"]}`,
+    };
   }
 
   function editSavedTheme(menu: NonNullable<typeof savedThemeMenu>) {
@@ -268,6 +281,7 @@
     version: string | null;
     message: string | null;
   };
+  type FlareInstance = "local" | "docker" | "custom";
   type LocalFlareSolverrStatus = {
     installed: boolean;
     running: boolean;
@@ -389,19 +403,21 @@
     { label: "Go to Sources", keys: ["Ctrl", "4"] },
     { label: "Go to Downloads", keys: ["Ctrl", "5"] },
   ];
-  const SOURCE_LANGUAGE_OPTIONS: readonly { code: string; label: string; count: string }[] = [
-    { code: "en", label: "English", count: "9 sources" },
-    { code: "pt-BR", label: "Portuguese (Brazil)", count: "4 sources" },
-    { code: "ja", label: "Japanese", count: "3 sources" },
-    { code: "es", label: "Spanish", count: "5 sources" },
-    { code: "ko", label: "Korean", count: "2 sources" },
-    { code: "fr", label: "French", count: "2 sources" },
-  ];
+  const sourceLanguages = $derived.by(() => {
+    const codes = new Set(["en", "pt-br", "ja", "es", "ko", "fr"]);
+    for (const source of contentSources) if (source.lang) codes.add(source.lang.toLowerCase());
+    const locale = appliedAppLanguage() ?? resolveAppLocale(store.settings.appLanguage);
+    return [...codes].map(code => ({
+      code,
+      label: code === "all" ? $_("ui_allLanguages") : appLanguageLabel(code, locale, ""),
+    }));
+  });
+  const enabledLanguages = $derived(store.settings.contentSourceLanguages?.map(code => code.toLowerCase())
+    ?? sourceLanguages.map(lang => lang.code));
   function toggleSourceLanguage(code: string) {
-    const current = store.settings.contentSourceLanguages ?? ["en", "pt-BR"];
-    const next = current.includes(code)
-      ? current.filter((item) => item !== code)
-      : [...current, code];
+    const next = enabledLanguages.includes(code)
+      ? enabledLanguages.filter(item => item !== code)
+      : [...enabledLanguages, code];
     updateSettings({ contentSourceLanguages: next });
   }
   const SETTINGS_SEARCH_KEYWORDS: Record<Tab, string[]> = {
@@ -709,10 +725,11 @@
   let settingsSearchAnnouncement = $state("");
   let activeSettingsSearchHit: HTMLElement | null = null;
   let categoriesDetailsPane = $state<"comics" | "books" | null>(null);
-  let contentSourceRulesOpen = $state(false);
-  let contentSourceRulesMode = $state<"allowed" | "blocked">("allowed");
+  let contentSourceRulesMode = $state<"allowed" | "blocked">("blocked");
   let aboutReleasesOpen = $state(false);
-  let securityDetailPane = $state<"auth" | "socks" | "flare" | "pin" | null>(null);
+  let pinEditing = $state(false);
+  let authDraftOpen = $state(false);
+  let socksAdvancedOpen = $state(false);
   const currentGroup = $derived.by(
     () => SETTINGS_GROUPS.find((group) => group.id === activeGroup) ?? SETTINGS_GROUPS[0]
   );
@@ -913,15 +930,16 @@
     settingsSearchAnnouncement = translate("settings.search.resetAnnouncement");
     clearSettingsSearchHighlight();
     categoriesDetailsPane = null;
-    contentSourceRulesOpen = false;
-    contentSourceRulesMode = "allowed";
+    contentSourceRulesMode = "blocked";
+    sourceSearch = "";
     aboutReleasesOpen = false;
-    securityDetailPane = null;
+    pinEditing = false;
+    authDraftOpen = false;
+    socksAdvancedOpen = false;
     advStorageOpen = false;
     storageAdvancedSource = null;
     flareAdvancedOpen = false;
-    flareLocalOpen = false;
-    flareDockerOpen = false;
+    flareInstanceChoice = null;
     backupSavedPath = null;
     backupError = null;
     backupSectionScrollKey = null;
@@ -3164,7 +3182,7 @@
   let splashTriggered = $state(false);
   let showAuthPass     = $state(false);
   let showSocksPass    = $state(false);
-  let pinInput         = $state(store.settings.appLockPin ?? "");
+  let pinInput         = $state("");
   let pinError = $state<OperationFailure | null>(null);
   let secLoading       = $state(false);
   let secError         = $state<OperationFailure | null>(null);
@@ -3190,8 +3208,25 @@
   let flareDockerStatus = $state<DockerFlareSolverrStatus | null>(null);
   let flareDockerBusy  = $state(false);
   let flareAdvancedOpen = $state(false);
-  let flareLocalOpen = $state(false);
-  let flareDockerOpen = $state(false);
+  let flareInstanceChoice = $state<FlareInstance | null>(null);
+  const flareTimeoutOptions = $derived([...new Set([10, 20, 30, 60, 90, 120, 180, 300, flareTimeout])].sort((a, b) => a - b));
+  // An address on another machine is always a custom instance, whatever is installed here.
+  const flareUrlIsHere = $derived(/^(https?:\/\/)?(localhost|127\.0\.0\.1)(:8191)?(\/|$)/i.test(flareUrl.trim() || "localhost"));
+  const flareInstance = $derived<FlareInstance>(
+    flareInstanceChoice
+      ?? (!flareUrlIsHere ? "custom" : flareDockerStatus?.running ? "docker" : flareLocalStatus?.installed || flareLocalAutoStart ? "local" : "custom"),
+  );
+  const flareInstanceLabel = $derived($_(
+    flareInstance === "docker" ? "settings_security_flareDocker" : flareInstance === "local" ? "settings_security_flareLocal" : "settings_security_flareCustom",
+  ));
+  const flareReady = $derived(flareTestState === "ready");
+  const flareVersion = $derived(flareInstance === "docker" ? flareDockerStatus?.version?.trim().replace(/^v/i, "") : "");
+  const flareMeta = $derived(flareReady
+    ? [$_("settings_inline_running"), flareVersion && `v${flareVersion}`].filter(Boolean).join(" · ")
+    : flareTestState === "testing" ? $_("settings_inline_testing")
+    : flareTestState === "not-reachable" ? $_("settings_inline_notReachable")
+    : flareTestState === "check-url" ? $_("settings_inline_checkUrl")
+    : "");
   let flareAutoChecked = $state(false);
   function showSaved(key: string) {
     secSaved = key; secError = null;
@@ -3212,10 +3247,10 @@
       const authOn = s.authMode === "BASIC_AUTH";
       updateSettings({ serverAuthEnabled: authOn, serverAuthUser: s.authUsername });
       authUsername  = s.authUsername;
-      socksEnabled  = s.socksProxyEnabled;  socksHost    = s.socksProxyHost;
-      socksPort     = s.socksProxyPort;     socksVersion = s.socksProxyVersion;
-      socksUsername = s.socksProxyUsername;
-      flareEnabled  = s.flareSolverrEnabled; flareUrl    = s.flareSolverrUrl;
+      socksEnabled  = s.socksProxyEnabled;  socksHost    = s.socksProxyHost ?? "";
+      socksPort     = s.socksProxyPort ?? "1080"; socksVersion = s.socksProxyVersion;
+      socksUsername = s.socksProxyUsername ?? "";
+      flareEnabled  = s.flareSolverrEnabled; flareUrl    = s.flareSolverrUrl ?? "";
       flareTimeout  = s.flareSolverrTimeout; flareSession = s.flareSolverrSessionName;
       flareTtl      = s.flareSolverrSessionTtl; flareFallback = s.flareSolverrAsResponseFallback;
       updateSettings({
@@ -3260,18 +3295,57 @@
       secError = operationFailure(e, "settings_inline_enableAuthFailed");
     } finally { secLoading = false; }
   }
+  const authDirty = $derived(authUsername !== (store.settings.serverAuthUser ?? "") || authPassword !== (store.settings.serverAuthPass ?? ""));
+  async function toggleAuth() {
+    if (store.settings.serverAuthEnabled) await disableAuth();
+    else authDraftOpen = !authDraftOpen;
+  }
   async function disableAuth() {
     secLoading = true; secError = null;
     try {
       await gql(SET_SERVER_AUTH, { authMode: "NONE", authUsername: "", authPassword: "" });
       updateSettings({ serverAuthEnabled: false, serverAuthUser: "", serverAuthPass: "" });
       authUsername = ""; authPassword = "";
+      authDraftOpen = false;
       showSaved("auth");
     } catch (e: any) {
       secError = operationFailure(e, "settings_inline_disableAuthFailed");
     } finally { secLoading = false; }
   }
-  async function saveSocksProxy() {
+  function socksAddressText() {
+    return socksHost.trim() ? `${socksHost.trim()}:${socksPort.trim() || "1080"}` : "";
+  }
+  let socksAddressEdit = $state<string | null>(null);
+  // "host", "host:port" and "[::1]:port" are all accepted; a bare IPv6 address keeps its colons.
+  function readSocksAddress(value: string) {
+    const match = value.trim().match(/^(\[[^\]]+\]|[^:]+)(?::(\d*))?$/);
+    socksHost = match ? match[1] : value.trim();
+    socksPort = match?.[2] || "1080";
+  }
+  async function toggleSocksProxy() {
+    const next = !socksEnabled;
+    socksEnabled = next;
+    // Without an address there is nothing to turn on yet: the field opens and saving it enables the proxy.
+    if (next && !socksHost.trim()) return;
+    if (!next && !store.settings.socksProxyEnabled) return;
+    if (!(await saveSocksProxy())) socksEnabled = !next;
+  }
+  async function commitSocksAddress() {
+    if (socksAddressEdit === null) return;
+    readSocksAddress(socksAddressEdit);
+    socksAddressEdit = null;
+    if (socksHost.trim()) await saveSocksProxy();
+  }
+  async function saveSocksVersion(version: number) {
+    socksVersion = version;
+    if (socksHost.trim()) await saveSocksProxy();
+  }
+  async function saveSocksCredentials() {
+    // The server takes the username and the password together, or neither.
+    if (Boolean(socksUsername.trim()) !== Boolean(socksPassword.trim()) || !socksHost.trim()) return;
+    await saveSocksProxy();
+  }
+  async function saveSocksProxy(): Promise<boolean> {
     secLoading = true; secError = null;
     try {
       const normalized = normalizeSocksProxyInput({
@@ -3293,8 +3367,10 @@
         socksProxyUsername: normalized.username, socksProxyPassword: normalized.password,
       });
       showSaved("socks");
+      return true;
     } catch (e: any) {
       secError = operationFailure(e, "settings_inline_saveSocksFailed");
+      return false;
     } finally { secLoading = false; }
   }
   async function saveFlareSolverr(): Promise<boolean> {
@@ -3318,17 +3394,28 @@
       return false;
     } finally { secLoading = false; }
   }
-  function flareStatusLabel(state = flareTestState) {
-    if (state === "testing") return translate("settings_inline_testing");
-    if (state === "ready") return translate("settings_inline_ready");
-    if (state === "not-reachable") return translate("settings_inline_notReachable");
-    if (state === "check-url") return translate("settings_inline_checkUrl");
-    return "";
+  async function changeFlareTimeout(seconds: number) {
+    const previous = flareTimeout;
+    selectOpen = null;
+    flareTimeout = seconds;
+    if (!(await saveFlareSolverr())) flareTimeout = previous;
   }
-  function flareLocalStateLabel() {
-    if (flareLocalBusy) return translate("settings_inline_checking");
-    if (!flareLocalStatus?.installed) return translate("settings_inline_notInstalled");
-    return flareLocalStatus.running ? translate("settings_inline_running") : translate("settings_inline_installed");
+  async function changeFlareTtl(minutes: number) {
+    const previous = flareTtl;
+    flareTtl = Math.min(60, Math.max(1, minutes));
+    if (flareTtl !== previous && !(await saveFlareSolverr())) flareTtl = previous;
+  }
+  async function toggleFlareFallback() {
+    flareFallback = !flareFallback;
+    if (!(await saveFlareSolverr())) flareFallback = !flareFallback;
+  }
+  async function checkFlare() {
+    if (flareInstance === "local") await refreshFlareLocalStatus();
+    else if (flareInstance === "docker") await refreshFlareDockerStatus();
+    await testFlareSolverr();
+  }
+  async function commitFlareUrl() {
+    if (await saveFlareSolverr()) void testFlareSolverr();
   }
   function flareDockerStateLabel() {
     if (flareDockerBusy) return translate("settings_inline_checking");
@@ -3415,6 +3502,7 @@
     flareLocalBusy = true;
     try {
       flareLocalStatus = await invoke<LocalFlareSolverrStatus>("stop_flaresolverr_local");
+      void testFlareSolverr();
     } catch {
       flareTestState = "check-url";
     } finally {
@@ -3477,21 +3565,53 @@
     flareDockerBusy = true;
     try {
       flareDockerStatus = await invoke<DockerFlareSolverrStatus>("stop_flaresolverr_docker");
+      void testFlareSolverr();
     } catch {
       flareTestState = "check-url";
     } finally {
       flareDockerBusy = false;
     }
   }
+  function startPinEdit() {
+    pinInput = store.settings.appLockPin ?? "";
+    pinError = null;
+    pinEditing = true;
+  }
+  function togglePinLock() {
+    if (store.settings.appLockEnabled || pinEditing) {
+      pinEditing = false;
+      updateSettings({ appLockEnabled: false });
+    } else if ((store.settings.appLockPin?.length ?? 0) >= 4) {
+      updateSettings({ appLockEnabled: true });
+    } else {
+      startPinEdit();
+    }
+  }
+  function onPinKey(event: KeyboardEvent) {
+    if (event.key === "Enter") {
+      commitPin();
+      if (!pinError) pinEditing = false;
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      pinError = null;
+      pinEditing = false;
+    }
+  }
+  function onPinBlur() {
+    if (!pinEditing) return;
+    if (pinInput.length >= 4) commitPin();
+    pinError = null;
+    pinEditing = false;
+  }
+  function focusPin(node: HTMLInputElement) { node.focus(); node.select(); }
   function commitPin() {
     const cleaned = pinInput.replace(/\D/g, "").slice(0, 8);
     pinInput = cleaned;
     if (cleaned.length >= 4) {
-      updateSettings({ appLockPin: cleaned }); pinError = null;
-    } else if (cleaned.length > 0) {
-      pinError = operationFailure(null, "settings_inline_pinHint");
+      updateSettings({ appLockPin: cleaned, appLockEnabled: true }); pinError = null;
     } else {
-      updateSettings({ appLockPin: "" }); pinError = null;
+      pinError = operationFailure(null, "settings_inline_pinHint");
     }
   }
   let trackers:        Tracker[]    = $state([]);
@@ -3909,9 +4029,7 @@
   let newTagInput:           string   = $state("");
   let sourceSearch:          string   = $state("");
   $effect(() => {
-    if (tab === "content" && contentSources.length === 0 && !contentSourcesLoading) {
-      loadContentSources();
-    }
+    if (tab === "content") void loadContentSources();
   });
   async function loadContentSources() {
     contentSourcesLoading = true;
@@ -3966,19 +4084,42 @@
     isNsfw:  boolean;
     sources: Source[];
   }
-  const contentSourcesFiltered = $derived.by(() => {
-    const q = sourceSearch.trim().toLowerCase();
-    const filtered = q
-      ? contentSources.filter(s => s.displayName.toLowerCase().includes(q) || s.lang.toLowerCase().includes(q))
-      : contentSources;
+  const contentSourceGroups = $derived.by(() => {
     const map = new Map<string, ContentSourceGroup>();
-    for (const s of filtered) {
+    for (const s of contentSources) {
       const key = s.name;
       if (!map.has(key)) map.set(key, { name: s.name, iconUrl: s.iconUrl, isNsfw: s.isNsfw, sources: [] });
       map.get(key)!.sources.push(s);
     }
     return Array.from(map.values());
   });
+  function sourceRuleGroups(ruleIds: readonly string[] | undefined) {
+    const ids = new Set(ruleIds ?? []);
+    return contentSourceGroups.filter((group) => group.sources.every((source) => ids.has(source.id)));
+  }
+  const blockedSourceGroups = $derived(sourceRuleGroups(store.settings.nsfwBlockedSourceIds));
+  const allowedSourceGroups = $derived(sourceRuleGroups(store.settings.nsfwAllowedSourceIds));
+  const sourceRuleQuery = $derived(sourceSearch.trim().toLowerCase());
+  function sourceMatches(group: ContentSourceGroup) {
+    return !sourceRuleQuery || group.sources.some((source) =>
+      source.displayName.toLowerCase().includes(sourceRuleQuery) || source.lang.toLowerCase().includes(sourceRuleQuery));
+  }
+  const activeRuleGroups = $derived(contentSourceRulesMode === "blocked" ? blockedSourceGroups : allowedSourceGroups);
+  const shownRuleGroups = $derived(activeRuleGroups.filter(sourceMatches));
+  const addableRuleGroups = $derived(sourceRuleQuery
+    ? contentSourceGroups.filter((group) => !activeRuleGroups.includes(group) && sourceMatches(group))
+    : []);
+  function toggleSourceRule(group: ContentSourceGroup) {
+    const ids = group.sources.map((source) => source.id);
+    if (contentSourceRulesMode === "blocked") toggleSourceBlocked(ids);
+    else toggleSourceAllowed(ids);
+  }
+  function sourceGroupLanguage(group: ContentSourceGroup) {
+    return group.sources.length > 1 ? "multi" : group.sources[0].lang;
+  }
+  function sourceLanguageCount(code: string) {
+    return contentSources.filter((source) => source.lang.toLowerCase() === code.toLowerCase()).length;
+  }
 </script>
 <main class="settings-page n-shell epigraph-port--settings" class:settings-page--first-run={firstRunPane !== null} class:settings-page--external-nav={navigationMode === "external"} out:leaveView|global>
   {#if firstRunPane !== null}<AppTopbar className="n-topbar--settings">
@@ -4600,7 +4741,7 @@
                       <span class="settings-theme-name">{themeName}{#if !systemThemeChoice && (store.settings.theme ?? "nocturne") === theme.id}<Check class="settings-theme-check" size={12} weight="bold" aria-hidden="true" />{/if}</span>
                       <span class="settings-theme-description">{THEME_SHORT[theme.id] ?? theme.description}</span>
                     </button>
-                    <button class="settings-theme-preview-action" type="button" aria-label={`Preview ${themeName}`} onclick={() => previewTheme(theme.id)}>Preview</button>
+                    <button class="settings-theme-preview-action" type="button" aria-label={`${$_("settings_inline_preview")} ${themeName}`} onclick={() => previewTheme(theme.id)}><Eye size={14} aria-hidden="true" />{$_("settings_inline_preview")}</button>
                   </article>
                 {/each}
                 <article class="settings-theme-choice" data-testid="settings-theme-card">
@@ -4615,9 +4756,10 @@
                     <span class="settings-theme-name">System</span>
                     <span class="settings-theme-description">Follows Windows</span>
                   </button>
-                  <button class="settings-theme-preview-action" type="button" aria-label="Preview System" onclick={() => previewTheme("system")}>Preview</button>
+                  <button class="settings-theme-preview-action" type="button" aria-label={`${$_("settings_inline_preview")} System`} onclick={() => previewTheme("system")}><Eye size={14} aria-hidden="true" />{$_("settings_inline_preview")}</button>
                 </article>
                 {#each store.settings.customThemes ?? [] as custom (custom.id)}
+                  {@const card = savedThemeCard(custom)}
                   <article class="settings-theme-choice" data-testid="settings-theme-card">
                     <button
                       class="settings-theme-select"
@@ -4626,15 +4768,15 @@
                       aria-pressed={!systemThemeChoice && store.settings.theme === custom.id}
                       onclick={() => selectBuiltinTheme(custom.id)}
                     >
-                      <span class="settings-theme-art" aria-hidden="true"><span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span></span>
+                      <span class="settings-theme-art" style={card.art} aria-hidden="true"><span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span></span>
                       <span class="settings-theme-name">{custom.name}</span>
-                      <span class="settings-theme-description">Saved theme</span>
+                      <span class="settings-theme-description">{card.description}</span>
                     </button>
-                    <button class="settings-theme-preview-action" type="button" aria-label={`Preview ${custom.name}`} onclick={() => previewTheme(custom.id)}>Preview</button>
+                    <button class="settings-theme-preview-action" type="button" aria-label={`${$_("settings_inline_preview")} ${custom.name}`} onclick={() => previewTheme(custom.id)}><Eye size={14} aria-hidden="true" />{$_("settings_inline_preview")}</button>
                     <button
                       class="settings-theme-menu-action"
                       type="button"
-                      aria-label={`Options for ${custom.name}`}
+                      aria-label={$_("settings_appearance_options", { theme: custom.name })}
                       aria-haspopup="menu"
                       aria-expanded={savedThemeMenu?.theme.id === custom.id}
                       onclick={(event) => openSavedThemeMenu(event, custom)}
@@ -4648,7 +4790,7 @@
                     aria-label="Create new theme"
                     onclick={() => onOpenThemeEditor?.(null)}
                   >
-                    <span class="settings-theme-art settings-theme-art--new" aria-hidden="true">+</span>
+                    <span class="settings-theme-art settings-theme-art--new" aria-hidden="true"><Plus size={22} /></span>
                     <span class="settings-theme-name">New theme</span>
                     <span class="settings-theme-description">Starts from the current one</span>
                   </button>
@@ -5947,7 +6089,7 @@
             <div class="settings-card" data-testid="settings-session-cache" data-preview-anchor="session-cache">
               <div class="settings-card__head">
                 <p class="settings-card__title">{$_("settings_inline_sessionCache")}</p>
-                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={refreshPerfMetrics}>{$_("common_refresh")}</button>
+                <button class="n-btn n-btn--sm n-btn-ghost settings-quiet-head-action" type="button" onclick={refreshPerfMetrics}>{$_("common_refresh")}</button>
               </div>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
@@ -5961,13 +6103,13 @@
                     <div class="settings-mini-row__body">
                       <p class="settings-mini-row__label">{$_("settings_inline_oldestEntry")}</p>
                     </div>
-                    <span class="perf-stat">{fmtAge(perfSnapshot.oldestEntryMs)}</span>
+                    <span class="perf-stat">{fmtAge(perfSnapshot.oldestEntryMs).toLocaleLowerCase()}</span>
                   </div>
                   <div class="settings-row settings-mini-row">
                     <div class="settings-mini-row__body">
                       <p class="settings-mini-row__label">{$_("settings_inline_newestEntry")}</p>
                     </div>
-                    <span class="perf-stat">{fmtAge(perfSnapshot.newestEntryMs)}</span>
+                    <span class="perf-stat">{fmtAge(perfSnapshot.newestEntryMs).toLocaleLowerCase()}</span>
                   </div>
                 {/if}
                 <div class="settings-row settings-mini-row">
@@ -7010,36 +7152,41 @@
             {/if}
 
             <div class="settings-card" data-preview-anchor="app-lock">
-              <p class="settings-card__title">App lock</p>
+              <p class="settings-card__title">{$_("settings_security_appLock")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_requirePinOnOpen")}</p>
-                    <p class="settings-mini-row__hint">
-                      {store.settings.appLockEnabled ? ((store.settings.appLockPin?.length ?? 0) >= 4 ? $_("settings_security_pinActiveHint") : $_("settings_security_pinMissingHint")) : $_("settings_security_pinInactiveHint")}
-                    </p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_requirePinOnLaunch")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_requirePinOnLaunchHint")}</p>
                   </div>
                   <button
                     class="settings-toggle"
-                    class:is-on={store.settings.appLockEnabled ?? false}
+                    class:is-on={pinEditing || !!store.settings.appLockEnabled}
                     type="button"
                     role="switch"
-                    aria-checked={store.settings.appLockEnabled ?? false}
-                    aria-label={$_("settings_inline_requirePinOnOpen")}
-                    onclick={() => {
-                      updateSettings({ appLockEnabled: !(store.settings.appLockEnabled ?? false) });
-                      securityDetailPane = "pin";
-                    }}
+                    aria-checked={pinEditing || !!store.settings.appLockEnabled}
+                    aria-label={$_("settings_inline_requirePinOnLaunch")}
+                    onclick={togglePinLock}
                   ></button>
                 </div>
-                {#if store.settings.appLockEnabled}
+                {#if pinEditing || store.settings.appLockEnabled}
                   <div class="settings-subgroup">
                     <div class="settings-row settings-mini-row">
                       <div class="settings-mini-row__body">
                         <p class="settings-mini-row__label">PIN</p>
-                        <p class="settings-mini-row__hint">{(store.settings.appLockPin?.length ?? 0) >= 4 ? "Configured" : "Not set"}</p>
+                        <p class="settings-mini-row__hint" class:settings-mini-row__hint--bad={Boolean(pinError)}>
+                          {pinError || pinEditing ? $_("settings_inline_pinHint") : (store.settings.appLockPin?.length ?? 0) >= 4 ? $_("settings_inline_pinConfigured") : $_("settings_security_pinMissingHint")}
+                        </p>
                       </div>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "pin" ? null : "pin")}>Change</button>
+                      {#if pinEditing}
+                        <label class="settings-line-field settings-line-field--pin">
+                          <input class="settings-line-field__input" type="password" inputmode="numeric" maxlength={8} value={pinInput} placeholder="••••" autocomplete="off" aria-label="PIN"
+                            oninput={(event) => { pinInput = event.currentTarget.value.replace(/\D/g, "").slice(0, 8); event.currentTarget.value = pinInput; pinError = null; }}
+                            onkeydown={onPinKey} onblur={onPinBlur} use:focusPin />
+                        </label>
+                      {:else}
+                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={startPinEdit}>{$_("ui_change")}</button>
+                      {/if}
                     </div>
                   </div>
                 {/if}
@@ -7054,25 +7201,41 @@
                     <p class="settings-mini-row__label">{$_("settings_inline_serverAuth")}</p>
                     <p class="settings-mini-row__hint">{$_("settings_inline_serverAuthHint")}</p>
                   </div>
-                  <div class="settings-section-actions settings-inline-actions">
-                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "auth" ? null : "auth")}>{$_("settings_inline_edit")}</button>
-                    <button
-                      class="settings-toggle"
-                      class:is-on={store.settings.serverAuthEnabled}
-                      type="button"
-                      role="switch"
-                      aria-checked={store.settings.serverAuthEnabled}
-                      aria-label={$_("settings_inline_enableServerAuthentication")}
-                      onclick={async () => {
-                        if (store.settings.serverAuthEnabled) {
-                          await disableAuth();
-                        } else {
-                          securityDetailPane = "auth";
-                        }
-                      }}
-                    ></button>
-                  </div>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={store.settings.serverAuthEnabled}
+                    type="button"
+                    role="switch"
+                    aria-checked={store.settings.serverAuthEnabled}
+                    aria-label={$_("settings_inline_serverAuth")}
+                    disabled={secLoading}
+                    onclick={toggleAuth}
+                  ></button>
                 </div>
+                {#if store.settings.serverAuthEnabled || authDraftOpen}
+                  <div class="settings-subgroup">
+                    <div class="settings-row settings-mini-row">
+                      <p class="settings-mini-row__label">{$_("settings_inline_username")}</p>
+                      <label class="settings-line-field">
+                        <input class="settings-line-field__input" type="text" bind:value={authUsername} placeholder="admin" spellcheck="false" autocomplete="off" aria-label={$_("settings_inline_username")} onkeydown={(event) => event.key === "Enter" && enableAuth()} />
+                      </label>
+                    </div>
+                    <div class="settings-row settings-mini-row">
+                      <p class="settings-mini-row__label">{$_("settings_inline_password")}</p>
+                      <label class="settings-line-field">
+                        <input class="settings-line-field__input" type={showAuthPass ? "text" : "password"} bind:value={authPassword} placeholder="••••••••" autocomplete="new-password" aria-label={$_("settings_inline_password")} onkeydown={(event) => event.key === "Enter" && enableAuth()} />
+                        <button class="settings-line-field__eye" type="button" onclick={() => (showAuthPass = !showAuthPass)} title={showAuthPass ? $_("settings_security_hidePassword") : $_("settings_security_showPassword")} aria-label={showAuthPass ? $_("settings_security_hidePassword") : $_("settings_security_showPassword")}>
+                          {#if showAuthPass}<EyeSlash size={15} aria-hidden="true" />{:else}<Eye size={15} aria-hidden="true" />{/if}
+                        </button>
+                      </label>
+                    </div>
+                    {#if !store.settings.serverAuthEnabled || authDirty}
+                      <div class="settings-subgroup__actions">
+                        <button class="n-btn n-btn--sm n-btn-primary" type="button" onclick={enableAuth} disabled={secLoading || !authUsername.trim() || !authPassword.trim()}>{secLoading ? $_("common_saving") : store.settings.serverAuthEnabled ? $_("settings_inline_update") : $_("sources_actions_enable")}</button>
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">Image proxy</p>
@@ -7106,7 +7269,23 @@
             </div>
 
             <div class="settings-card" data-preview-anchor="flare-solverr">
-              <p class="settings-card__title">FlareSolverr <span class="settings-card__meta">{flareEnabled ? (flareStatusLabel() || $_("ui_enabled")) : $_("settings_inline_disabled")}</span></p>
+              <div class="settings-card__head">
+                <p class="settings-card__title">FlareSolverr <span class="settings-card__meta settings-card__meta--status">
+                  {#if !flareEnabled}{$_("common_off")}{:else if flareMeta}
+                    <i class="settings-sync-dot" data-tone={flareReady ? "ok" : flareTestState === "testing" ? "idle" : "warn"} aria-hidden="true"></i>{flareMeta}
+                  {/if}
+                </span></p>
+                {#if flareEnabled}
+                  {@const status = flareInstance === "local" ? flareLocalStatus : flareInstance === "docker" && flareDockerStatus?.daemon ? flareDockerStatus : null}
+                  <div class="settings-inline-actions">
+                    <button class="n-btn n-btn--sm n-btn-ghost settings-quiet-head-action" type="button" onclick={checkFlare} disabled={flareTestState === "testing" || secLoading}>{$_("settings_inline_test")}</button>
+                    {#if status?.installed}
+                      <button class="n-btn n-btn--sm n-btn-ghost" class:settings-quiet-head-action={status.running} type="button" disabled={flareLocalBusy || flareDockerBusy}
+                        onclick={flareInstance === "local" ? (status.running ? stopFlareLocal : startFlareLocal) : (status.running ? stopFlareDocker : startFlareDocker)}>{status.running ? $_("settings_inline_stop") : $_("settings_inline_start")}</button>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -7124,20 +7303,100 @@
                     onclick={async () => {
                       const next = !flareEnabled;
                       flareEnabled = next;
-                      if (next) securityDetailPane = "flare";
                       if (!(await saveFlareSolverr())) flareEnabled = !next;
                     }}
                   ></button>
                 </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_proxyMode")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_proxyModeHint")}</p>
+                {#if flareEnabled}
+                  <div class="settings-subgroup">
+                    <div class="settings-row settings-mini-row">
+                      <div class="settings-mini-row__body">
+                        <p class="settings-mini-row__label">{$_("settings_inline_flareInstance")}</p>
+                        {#if flareInstance === "docker" && !flareDockerStatus?.running}<p class="settings-mini-row__hint">{flareDockerStateLabel()}</p>{/if}
+                      </div>
+                      <div class="n-inline-segmented" role="group" aria-label={$_("settings_inline_flareInstance")}>
+                        {#each [["local", "settings_security_flareLocal"], ["docker", "settings_security_flareDocker"], ["custom", "settings_security_flareCustom"]] as const as [id, labelKey] (id)}
+                          <button class="n-inline-segment" class:is-selected={flareInstance === id} aria-pressed={flareInstance === id} type="button" onclick={() => (flareInstanceChoice = id)}>{$_(labelKey)}</button>
+                        {/each}
+                      </div>
+                    </div>
+                    {#if flareInstance === "local"}
+                      <div class="settings-row settings-mini-row">
+                        <div class="settings-mini-row__body">
+                          <p class="settings-mini-row__label">{$_("settings_inline_startWithEpigraph")}</p>
+                          {#if flareLocalStatus && !flareLocalStatus.installed}<p class="settings-mini-row__hint">{$_("settings_security_flareInstallHint")}</p>{/if}
+                        </div>
+                        <button
+                          class="settings-toggle"
+                          class:is-on={flareLocalAutoStart}
+                          type="button"
+                          role="switch"
+                          aria-checked={flareLocalAutoStart}
+                          aria-label={$_("settings_inline_startFlareSolverrOnLaunch")}
+                          title={flareLocalStatus?.path ?? undefined}
+                          onclick={() => setFlareLocalAutoStart(!flareLocalAutoStart)}
+                          disabled={!flareLocalStatus?.installed}
+                        ></button>
+                      </div>
+                    {:else if flareInstance === "custom"}
+                      <div class="settings-row settings-mini-row">
+                        <p class="settings-mini-row__label">{$_("settings_inline_address")}</p>
+                        <label class="settings-line-field">
+                          <input class="settings-line-field__input" type="text" bind:value={flareUrl} placeholder="http://127.0.0.1:8191" spellcheck="false" aria-label={$_("settings_inline_address")} onchange={commitFlareUrl} />
+                        </label>
+                      </div>
+                    {/if}
+                    <div class="settings-row settings-mini-row">
+                      <p class="settings-mini-row__label">{$_("settings_inline_timeout")}</p>
+                      <div class="select-wrap" id="flare-timeout">
+                        <button class="select-btn" type="button" onclick={() => toggleSelect("flare-timeout")}>
+                          <span>{flareTimeout} s</span>
+                          <svg class="select-caret" class:open={selectOpen === "flare-timeout"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                        </button>
+                        {#if selectOpen === "flare-timeout"}
+                          <div class="select-menu">
+                            {#each flareTimeoutOptions as seconds (seconds)}
+                              <button class="select-option" class:active={flareTimeout === seconds} type="button" onclick={() => changeFlareTimeout(seconds)}>{seconds} s</button>
+                            {/each}
+                          </div>
+                        {/if}
+                      </div>
+                    </div>
+                    <div class="settings-row settings-mini-row">
+                      <div class="settings-mini-row__body">
+                        <p class="settings-mini-row__label">{$_("settings_inline_responseFallback")}</p>
+                        <p class="settings-mini-row__hint">{$_("settings_inline_responseFallbackHint")}</p>
+                      </div>
+                      <button
+                        class="settings-toggle"
+                        class:is-on={flareFallback}
+                        type="button"
+                        role="switch"
+                        aria-checked={flareFallback}
+                        aria-label={$_("settings_inline_useFlareResponseFallback")}
+                        onclick={toggleFlareFallback}
+                      ></button>
+                    </div>
+                    <button class="settings-fold" type="button" aria-expanded={flareAdvancedOpen} onclick={() => (flareAdvancedOpen = !flareAdvancedOpen)}>
+                      {$_("settings_inline_advanced")}<CaretDown size={12} aria-hidden="true" />
+                    </button>
+                    {#if flareAdvancedOpen}
+                      <div class="settings-row settings-mini-row">
+                        <p class="settings-mini-row__label">{$_("settings_inline_sessionName")}</p>
+                        <label class="settings-line-field">
+                          <input class="settings-line-field__input" type="text" bind:value={flareSession} placeholder="epigraph" spellcheck="false" aria-label={$_("settings_inline_sessionName")} onchange={() => void saveFlareSolverr()} />
+                        </label>
+                      </div>
+                      <div class="settings-row settings-mini-row">
+                        <p class="settings-mini-row__label">{$_("settings_inline_sessionTtl")}</p>
+                        <label class="settings-line-field settings-line-field--short">
+                          <input class="settings-line-field__input" type="number" min="1" max="60" value={flareTtl} aria-label={$_("settings_inline_sessionTtl")} onchange={(event) => { void changeFlareTtl(Math.round(Number(event.currentTarget.value)) || flareTtl); event.currentTarget.value = String(flareTtl); }} />
+                          min
+                        </label>
+                      </div>
+                    {/if}
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "flare" ? null : "flare")}>
-                    {!flareEnabled ? $_("common_off") : flareDockerStatus?.running ? $_("settings_security_flareDocker") : flareLocalStatus?.running ? $_("settings_security_flareLocal") : $_("settings_security_flareCustom")}
-                  </button>
-                </div>
+                {/if}
               </div>
             </div>
 
@@ -7147,416 +7406,60 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("ui_socksProxy")}</p>
-                    <p class="settings-mini-row__hint">
-                      {socksEnabled ? `${socksHost || translate("ui_unsetHost")}:${socksPort || "1080"}` : "Send source traffic through a proxy"}
-                    </p>
+                    <p class="settings-mini-row__hint">{$_("settings_inline_enableProxyHint")}</p>
                   </div>
-                  <div class="settings-section-actions settings-inline-actions">
-                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = securityDetailPane === "socks" ? null : "socks")}>{$_("settings_inline_edit")}</button>
-                    <button
-                      class="settings-toggle"
-                      class:is-on={socksEnabled}
-                      type="button"
-                      role="switch"
-                      aria-checked={socksEnabled}
-                      aria-label={$_("ui_socksProxy")}
-                      onclick={() => {
-                        if (socksEnabled) {
-                          socksEnabled = false;
-                          void saveSocksProxy();
-                        } else {
-                          securityDetailPane = "socks";
-                        }
-                      }}
-                    ></button>
-                  </div>
+                  <button
+                    class="settings-toggle"
+                    class:is-on={socksEnabled}
+                    type="button"
+                    role="switch"
+                    aria-checked={socksEnabled}
+                    aria-label={$_("ui_socksProxy")}
+                    disabled={secLoading}
+                    onclick={toggleSocksProxy}
+                  ></button>
                 </div>
+                {#if socksEnabled}
+                  <div class="settings-subgroup">
+                    <div class="settings-row settings-mini-row">
+                      <p class="settings-mini-row__label">{$_("settings_inline_address")}</p>
+                      <label class="settings-line-field">
+                        <input class="settings-line-field__input" type="text" value={socksAddressEdit ?? socksAddressText()} placeholder="127.0.0.1:1080" spellcheck="false" aria-label={$_("settings_inline_address")}
+                          oninput={(event) => (socksAddressEdit = event.currentTarget.value)} onchange={commitSocksAddress} />
+                      </label>
+                    </div>
+                    <button class="settings-fold" type="button" aria-expanded={socksAdvancedOpen} onclick={() => (socksAdvancedOpen = !socksAdvancedOpen)}>
+                      {$_("settings_inline_advanced")}<CaretDown size={12} aria-hidden="true" />
+                    </button>
+                    {#if socksAdvancedOpen}
+                      <div class="settings-row settings-mini-row">
+                        <p class="settings-mini-row__label">{$_("settings_inline_version")}</p>
+                        <div class="n-inline-segmented">
+                          {#each [{ id: 4, label: "SOCKS4" }, { id: 5, label: "SOCKS5" }] as option (option.id)}
+                            <button class="n-inline-segment" class:is-selected={socksVersion === option.id} type="button" onclick={() => saveSocksVersion(option.id)}>{option.label}</button>
+                          {/each}
+                        </div>
+                      </div>
+                      <div class="settings-row settings-mini-row">
+                        <p class="settings-mini-row__label">{$_("settings_inline_username")}</p>
+                        <label class="settings-line-field">
+                          <input class="settings-line-field__input" type="text" bind:value={socksUsername} placeholder={$_("common_optional")} spellcheck="false" autocomplete="off" aria-label={$_("settings_inline_username")} onchange={saveSocksCredentials} />
+                        </label>
+                      </div>
+                      <div class="settings-row settings-mini-row">
+                        <p class="settings-mini-row__label">{$_("settings_inline_password")}</p>
+                        <label class="settings-line-field">
+                          <input class="settings-line-field__input" type={showSocksPass ? "text" : "password"} bind:value={socksPassword} placeholder={$_("common_optional")} autocomplete="new-password" aria-label={$_("settings_inline_password")} onchange={saveSocksCredentials} />
+                          <button class="settings-line-field__eye" type="button" onclick={() => (showSocksPass = !showSocksPass)} title={showSocksPass ? $_("settings_security_hidePassword") : $_("settings_security_showPassword")} aria-label={showSocksPass ? $_("settings_security_hideSocksPassword") : $_("settings_security_showSocksPassword")}>
+                          {#if showSocksPass}<EyeSlash size={15} aria-hidden="true" />{:else}<Eye size={15} aria-hidden="true" />{/if}
+                        </button>
+                        </label>
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
               </div>
             </div>
-
-            {#if securityDetailPane === "auth"}
-              <div class="settings-card settings-card--wide">
-                <div class="settings-card__head">
-                  <p class="settings-card__title">{$_("settings_inline_serverAuthentication")}</p>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = null)}>{$_("common_close")}</button>
-                </div>
-                <div class="settings-card__stack">
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_username")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_usernameHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                      <input class="settings-text-input settings-input-line__grow" bind:value={authUsername} placeholder="admin" spellcheck="false" onkeydown={(event) => event.key === "Enter" && enableAuth()} />
-                    </div>
-                  </div>
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_password")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_passwordHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                      <div class="sec-field-wrap settings-input-line__grow">
-                        <input
-                          class="settings-text-input settings-input-line__grow"
-                          type={showAuthPass ? "text" : "password"}
-                          bind:value={authPassword}
-                          placeholder="••••••••"
-                          autocomplete="new-password"
-                          onkeydown={(event) => event.key === "Enter" && enableAuth()}
-                        />
-                        <button class="sec-eye-btn" type="button" onclick={() => (showAuthPass = !showAuthPass)} title={showAuthPass ? $_("settings_security_hidePassword") : $_("settings_security_showPassword")} aria-label={showAuthPass ? $_("settings_security_hidePassword") : $_("settings_security_showPassword")}>
-                          {#if showAuthPass}
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-                          {:else}
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                          {/if}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-card__footer">
-                  {#if store.settings.serverAuthEnabled}
-                    <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={disableAuth} disabled={secLoading}>{secLoading ? $_("common_saving") : $_("sources_actions_disable")}</button>
-                  {/if}
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={enableAuth} disabled={secLoading || !authUsername.trim() || !authPassword.trim()}>{secLoading ? $_("common_saving") : secSaved === "auth" ? $_("common_saved") : store.settings.serverAuthEnabled ? $_("settings_inline_update") : $_("sources_actions_enable")}</button>
-                </div>
-              </div>
-            {/if}
-
-            {#if securityDetailPane === "pin"}
-              <div class="settings-card settings-card--wide">
-                <div class="settings-card__head">
-                  <p class="settings-card__title">{$_("settings_inline_pinLock")}</p>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = null)}>{$_("common_close")}</button>
-                </div>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_requirePinOnLaunch")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_requirePinOnLaunchHint")}</p>
-                    </div>
-                    <button
-                      class="settings-toggle"
-                      class:is-on={store.settings.appLockEnabled ?? false}
-                      type="button"
-                      role="switch"
-                      aria-checked={store.settings.appLockEnabled ?? false}
-                      aria-label={$_("settings_inline_enablePinLock")}
-                      onclick={() => updateSettings({ appLockEnabled: !(store.settings.appLockEnabled ?? false) })}
-                    ></button>
-                  </div>
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">PIN</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_pinHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line settings-input-line--stack">
-                      <div class="settings-input-line">
-                        <input class="settings-text-input sec-pin-input" type="password" inputmode="numeric" maxlength={8} value={pinInput} placeholder="••••" autocomplete="off" oninput={(event) => { pinInput = event.currentTarget.value.replace(/\D/g, "").slice(0, 8); pinError = null; }} onkeydown={(event) => event.key === "Enter" && commitPin()} />
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={commitPin} disabled={pinInput.length > 0 && pinInput.length < 4}>{store.settings.appLockPin && pinInput === store.settings.appLockPin ? $_("common_saved") : $_("common_save")}</button>
-                      </div>
-                      {#if pinError}
-                        <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("ui_pin")} title={$_("settings_inline_pinNeedsAttention")} body={presentOperationFailure(pinError, $_)} />
-                      {/if}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            {/if}
-            {#if securityDetailPane === "socks"}
-              <div class="settings-card settings-card--wide">
-                <div class="settings-card__head">
-                  <p class="settings-card__title">{$_("ui_socksProxy")}</p>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = null)}>{$_("common_close")}</button>
-                </div>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_enableProxy")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_enableProxyHint")}</p>
-                    </div>
-                    <button
-                      class="settings-toggle"
-                      class:is-on={socksEnabled}
-                      type="button"
-                      role="switch"
-                      aria-checked={socksEnabled}
-                      aria-label={$_("settings_inline_enableSocksProxy")}
-                      onclick={() => (socksEnabled = !socksEnabled)}
-                    ></button>
-                  </div>
-
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_version")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_proxyVersionHint")}</p>
-                      </div>
-                    </div>
-                    <div class="n-inline-segmented">
-                      {#each [
-                        { id: 4, label: "SOCKS4" },
-                        { id: 5, label: "SOCKS5" },
-                      ] as option}
-                        <button
-                          class="n-inline-segment"
-                          class:is-selected={socksVersion === option.id}
-                          type="button"
-                          onclick={() => (socksVersion = option.id)}
-                        >
-                          {option.label}
-                        </button>
-                      {/each}
-                    </div>
-                  </div>
-
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_host")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_hostHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                      <input class="settings-text-input settings-input-line__grow" bind:value={socksHost} placeholder="127.0.0.1" spellcheck="false" onkeydown={(event) => event.key === "Enter" && saveSocksProxy()} />
-                    </div>
-                  </div>
-
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_port")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_portHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                      <input class="settings-text-input settings-input-line__grow" bind:value={socksPort} inputmode="numeric" placeholder="1080" onkeydown={(event) => event.key === "Enter" && saveSocksProxy()} />
-                    </div>
-                  </div>
-
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_username")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_proxyOptionalAuthHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                      <input class="settings-text-input settings-input-line__grow" bind:value={socksUsername} placeholder={$_("common_optional")} spellcheck="false" onkeydown={(event) => event.key === "Enter" && saveSocksProxy()} />
-                    </div>
-                  </div>
-
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_password")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_storedLocallyOnSave")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                      <div class="sec-field-wrap settings-input-line__grow">
-                        <input
-                          class="settings-text-input settings-input-line__grow"
-                          type={showSocksPass ? "text" : "password"}
-                          bind:value={socksPassword}
-                          placeholder="••••••••"
-                          autocomplete="new-password"
-                          onkeydown={(event) => event.key === "Enter" && saveSocksProxy()}
-                        />
-                        <button class="sec-eye-btn" type="button" onclick={() => (showSocksPass = !showSocksPass)} title={showSocksPass ? $_("settings_security_hidePassword") : $_("settings_security_showPassword")} aria-label={showSocksPass ? $_("settings_security_hideSocksPassword") : $_("settings_security_showSocksPassword")}>
-                          {#if showSocksPass}
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-                          {:else}
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                          {/if}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-card__footer">
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={saveSocksProxy} disabled={secLoading}>
-                    {secLoading ? $_("common_saving") : secSaved === "socks" ? $_("common_saved") : $_("settings_security_saveProxy")}
-                  </button>
-                </div>
-              </div>
-            {/if}
-            {#if securityDetailPane === "flare"}
-              <div class="settings-card settings-card--wide">
-                <div class="settings-card__head">
-                  <p class="settings-card__title">FlareSolverr</p>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (securityDetailPane = null)}>{$_("common_close")}</button>
-                </div>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_enableFlareSolverr")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_flareSolverrHint")}</p>
-                    </div>
-                    <button
-                      class="settings-toggle"
-                      class:is-on={flareEnabled}
-                      type="button"
-                      role="switch"
-                      aria-checked={flareEnabled}
-                      aria-label={$_("settings_inline_enableFlareSolverr")}
-                      onclick={() => (flareEnabled = !flareEnabled)}
-                    ></button>
-                  </div>
-
-                  <div class="settings-field-block">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">URL</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_flareSolverrUrlHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                  <input class="settings-text-input settings-input-line__grow" bind:value={flareUrl} placeholder="http://127.0.0.1:8191" spellcheck="false" onkeydown={(event) => event.key === "Enter" && saveFlareSolverr()} />
-                    </div>
-                  </div>
-
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_connection")}</p>
-                      <p class="settings-mini-row__hint">{flareStatusLabel() || $_("ui_checkTheInstanceStatusBeforeSaving")}</p>
-                    </div>
-                    <div class="settings-section-actions settings-inline-actions">
-                      <span class="sec-status-pill" class:sec-pill-on={flareTestState === "ready"}>{flareStatusLabel() || $_("downloads_summary_idle")}</span>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => testFlareSolverr()} disabled={flareTestState === "testing" || secLoading}>
-                        {flareTestState === "testing" ? $_("settings_inline_testing") : $_("settings_inline_test")}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="settings-card__surface">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_localInstance")}</p>
-                        <p class="settings-mini-row__hint">{flareLocalStateLabel()}</p>
-                      </div>
-                      <div class="settings-section-actions settings-inline-actions">
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={refreshFlareLocalStatus} disabled={flareLocalBusy}>{$_("common_refresh")}</button>
-                        {#if flareLocalStatus?.installed}
-                          {#if flareLocalStatus.running}
-                            <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={stopFlareLocal} disabled={flareLocalBusy}>{$_("settings_inline_stop")}</button>
-                          {:else}
-                            <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={startFlareLocal} disabled={flareLocalBusy}>{$_("settings_inline_start")}</button>
-                          {/if}
-                        {/if}
-                      </div>
-                    </div>
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_startOnAppLaunch")}</p>
-                        <p class="settings-mini-row__hint">{flareLocalStatus?.path ?? $_("settings_security_flareInstallHint")}</p>
-                      </div>
-                      <button
-                        class="settings-toggle"
-                        class:is-on={flareLocalAutoStart}
-                        type="button"
-                        role="switch"
-                        aria-checked={flareLocalAutoStart}
-                        aria-label={$_("settings_inline_startFlareSolverrOnLaunch")}
-                        onclick={() => setFlareLocalAutoStart(!flareLocalAutoStart)}
-                        disabled={!flareLocalStatus?.installed}
-                      ></button>
-                    </div>
-                  </div>
-
-                  <div class="settings-card__surface">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_dockerInstance")}</p>
-                        <p class="settings-mini-row__hint">{flareDockerStateLabel()}</p>
-                      </div>
-                      <div class="settings-section-actions settings-inline-actions">
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={refreshFlareDockerStatus} disabled={flareDockerBusy}>{$_("common_refresh")}</button>
-                        {#if flareDockerStatus?.installed && flareDockerStatus?.daemon}
-                          {#if flareDockerStatus.running}
-                            <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={stopFlareDocker} disabled={flareDockerBusy}>{$_("settings_inline_stop")}</button>
-                          {:else}
-                            <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={startFlareDocker} disabled={flareDockerBusy}>{$_("settings_inline_start")}</button>
-                          {/if}
-                        {/if}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="settings-card__surface">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_advanced")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings_inline_flareAdvancedHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-card__stack">
-                      <div class="settings-row settings-mini-row">
-                        <div class="settings-mini-row__body">
-                          <p class="settings-mini-row__label">{$_("settings_inline_timeout")}</p>
-                          <p class="settings-mini-row__hint">{$_("settings_inline_timeoutHint")}</p>
-                        </div>
-                        <div class="step-controls">
-                          <button class="step-btn" type="button" onclick={() => (flareTimeout = Math.max(10, flareTimeout - 10))}>-</button>
-                          <span class="step-val">{flareTimeout}s</span>
-                          <button class="step-btn" type="button" onclick={() => (flareTimeout = Math.min(300, flareTimeout + 10))}>+</button>
-                        </div>
-                      </div>
-                      <div class="settings-field-block">
-                        <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                          <div class="settings-mini-row__body">
-                            <p class="settings-mini-row__label">{$_("settings_inline_sessionName")}</p>
-                            <p class="settings-mini-row__hint">{$_("settings_inline_sessionNameHint")}</p>
-                          </div>
-                        </div>
-                        <div class="settings-input-line">
-                  <input class="settings-text-input settings-input-line__grow" bind:value={flareSession} placeholder="epigraph" spellcheck="false" onkeydown={(event) => event.key === "Enter" && saveFlareSolverr()} />
-                        </div>
-                      </div>
-                      <div class="settings-row settings-mini-row">
-                        <div class="settings-mini-row__body">
-                          <p class="settings-mini-row__label">{$_("settings_inline_sessionTtl")}</p>
-                          <p class="settings-mini-row__hint">{$_("settings_inline_sessionTtlHint")}</p>
-                        </div>
-                        <div class="step-controls">
-                          <button class="step-btn" type="button" onclick={() => (flareTtl = Math.max(1, flareTtl - 1))}>-</button>
-                          <span class="step-val">{flareTtl}m</span>
-                          <button class="step-btn" type="button" onclick={() => (flareTtl = Math.min(60, flareTtl + 1))}>+</button>
-                        </div>
-                      </div>
-                      <div class="settings-row settings-mini-row">
-                        <div class="settings-mini-row__body">
-                          <p class="settings-mini-row__label">{$_("settings_inline_responseFallback")}</p>
-                          <p class="settings-mini-row__hint">{$_("settings_inline_responseFallbackHint")}</p>
-                        </div>
-                        <button
-                          class="settings-toggle"
-                          class:is-on={flareFallback}
-                          type="button"
-                          role="switch"
-                          aria-checked={flareFallback}
-                          aria-label={$_("settings_inline_useFlareResponseFallback")}
-                          onclick={() => (flareFallback = !flareFallback)}
-                        ></button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="settings-card__footer">
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={saveFlareSolverr} disabled={secLoading}>
-                    {secLoading ? $_("common_saving") : secSaved === "flare" ? $_("common_saved") : $_("settings_security_saveFlaresolverr")}
-                  </button>
-                </div>
-              </div>
-            {/if}
           </div>
         </section>
         <section
@@ -7573,7 +7476,6 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_showAdultContent")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_showAdultContentHint")}</p>
                   </div>
                   <button role="switch" aria-checked={store.settings.showNsfw} aria-label={$_("settings_inline_showAdultContent")} class="settings-toggle" class:is-on={store.settings.showNsfw} type="button" onclick={() => updateSettings({ showNsfw: !store.settings.showNsfw })}></button>
                 </div>
@@ -7592,42 +7494,43 @@
                     onclick={() => updateSettings({ filterBlockedTags: !store.settings.filterBlockedTags })}
                   ></button>
                 </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <p class="settings-card__title">{$_("settings_inline_blockedTags")}</p>
-              <div class="settings-card__stack">
+                {#if store.settings.filterBlockedTags}
                 {#each (store.settings.nsfwFilteredTags ?? []) as tag}
-                  <div class="settings-row settings-mini-row settings-tag-row">
-                    <span class="settings-mini-row__label">{tag}</span>
-                    <button class="settings-tag-row__remove" type="button" onclick={() => removeTag(tag)} title={$_("settings_inline_removeTag")} aria-label={`Remove ${tag}`}>×</button>
+                  <div class="settings-list-row">
+                    <span class="settings-list-row__name">{tag}</span>
+                    <button class="settings-list-row__act" type="button" onclick={() => removeTag(tag)} title={$_("settings_inline_removeTag")} aria-label={`${$_("settings_inline_removeTag")}: ${tag}`}><X size={13} aria-hidden="true" /></button>
                   </div>
                 {/each}
-                <div class="settings-row settings-mini-row settings-tag-add-row">
+                <label class="settings-line-field settings-line-field--wide">
+                  <Plus size={15} aria-hidden="true" />
                   <input
-                    class="settings-text-input settings-tag-add-input"
-                    placeholder="+ Add tag substring…"
+                    class="settings-line-field__input"
+                    type="text"
+                    placeholder="Add tag substring…"
+                    aria-label={$_("settings_inline_blockedTags")}
                     bind:value={newTagInput}
                     onkeydown={(e) => { if (e.key === "Enter") addTag(); }}
                   />
                   {#if newTagInput.trim()}
                     <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={addTag}>{$_("common_add")}</button>
+                  {:else if (store.settings.nsfwFilteredTags ?? []).length > 0}
+                    <button class="n-btn n-btn--sm n-btn-ghost settings-quiet-head-action" type="button" onclick={resetTags}>{$_("settings_inline_reset")}</button>
                   {/if}
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={resetTags}>{$_("settings_inline_reset")}</button>
-                </div>
+                </label>
+                {/if}
               </div>
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Source languages</p>
-              <p class="settings-card__intro">Sources in other languages stay installed but don't appear in Browse.</p>
+              <p class="settings-card__title">{$_("settings_content_languages")}</p>
+              <p class="settings-card__intro settings-card__intro--quiet settings-list-intro">{$_("settings_content_languagesHint")}</p>
               <div class="settings-card__stack">
-                {#each SOURCE_LANGUAGE_OPTIONS as lang (lang.code)}
-                  {@const enabled = (store.settings.contentSourceLanguages ?? ["en", "pt-BR"]).includes(lang.code)}
+                {#each sourceLanguages as lang (lang.code)}
+                  {@const count = sourceLanguageCount(lang.code)}
+                  {@const enabled = enabledLanguages.includes(lang.code)}
                   <button
                     type="button"
-                    class="settings-row settings-mini-row settings-lang-row"
+                    class="settings-list-row settings-lang-row"
                     class:is-on={enabled}
                     aria-pressed={enabled}
                     onclick={() => toggleSourceLanguage(lang.code)}
@@ -7636,7 +7539,7 @@
                       {#if enabled}<Check size={13} weight="bold" />{/if}
                     </span>
                     <span class="settings-lang-row__label">{lang.label}</span>
-                    <span class="settings-lang-row__count">{lang.count}</span>
+                    <span class="settings-lang-row__count">{#if contentSources.length > 0}{$_(count === 1 ? "sources_count_source" : "sources_count_sources", { count })}{/if}</span>
                   </button>
                 {/each}
               </div>
@@ -7644,72 +7547,41 @@
 
             <div class="settings-card">
               <p class="settings-card__title">{$_("settings_inline_sourceRules")}</p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_allowedSources")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_allowedSourcesHint")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { contentSourceRulesMode = "allowed"; contentSourceRulesOpen = true; }}>{$_("settings_inline_manage")}</button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_blockedSources")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_blockedSourcesHint")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { contentSourceRulesMode = "blocked"; contentSourceRulesOpen = true; }}>{$_("settings_inline_manage")}</button>
-                </div>
+              <div class="settings-subtabs settings-source-tabs">
+                {#each [["blocked", "settings_inline_blockedTab", blockedSourceGroups.length], ["allowed", "settings_inline_allowedTab", allowedSourceGroups.length]] as const as [mode, labelKey, count] (mode)}
+                  <button class="settings-subtab" class:is-active={contentSourceRulesMode === mode} aria-pressed={contentSourceRulesMode === mode} type="button" onclick={() => (contentSourceRulesMode = mode)}>{$_(labelKey)}<b>{count}</b></button>
+                {/each}
               </div>
-              {#if contentSourceRulesOpen}
-                <div class="settings-card__surface" style="margin-top:16px">
-                  <div class="settings-card__head">
-                    <p class="settings-card__title">{contentSourceRulesMode === "allowed" ? $_("settings_inline_allowedSources") : $_("settings_inline_blockedSources")}</p>
-                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (contentSourceRulesOpen = false)}>{$_("common_close")}</button>
+              <div class="settings-card__stack">
+                {#each shownRuleGroups as group (group.name)}
+                  <div class="settings-list-row">
+                    <LangFlag lang={sourceGroupLanguage(group)} />
+                    <span class="settings-list-row__name content-source-name">{group.name}</span>
+                    <button class="settings-list-row__act" type="button" onclick={() => toggleSourceRule(group)} aria-label={`${$_("common_remove")}: ${group.name}`}>{$_("common_remove")}</button>
                   </div>
-                  <p class="settings-card__intro">{$_("settings_inline_sourceRulesHint")}</p>
-                  <div class="content-source-search-wrap">
-                    <input class="settings-text-input" placeholder={$_("settings_inline_filterSources")} bind:value={sourceSearch} />
-                  </div>
-                  {#if contentSourcesLoading}
-                    <NocturneState layout="compact" tone="info" icon="retry" eyebrow={$_("sources.eyebrow")} title={$_("settings_inline_loadingSources")} />
-                  {:else if contentSources.length === 0}
-                    <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("sources.eyebrow")} title={$_("settings_inline_noSourcesFound")} body={$_("feedback.checkSourceConnection")} />
-                  {:else}
-                    <div class="content-source-list">
-                      {#each contentSourcesFiltered as group (group.name)}
-                        {@const ids = group.sources.map((source) => source.id)}
-                        {@const allowed = store.settings.nsfwAllowedSourceIds ?? []}
-                        {@const blocked = store.settings.nsfwBlockedSourceIds ?? []}
-                        {@const isAllowed = ids.every((id) => allowed.includes(id))}
-                        {@const isBlocked = ids.every((id) => blocked.includes(id))}
-                        <div class="content-source-row" class:content-source-allowed={isAllowed} class:content-source-blocked={isBlocked}>
-                          <img src={resolveServiceIconUrl(group.iconUrl, { kind: "source" })} alt="" class="content-source-icon" loading="lazy" decoding="async" onerror={(event) => applyServiceIconFallback(event, "source")} />
-                          <div class="content-source-info">
-                            <span class="content-source-name">{group.name}</span>
-                            <span class="content-source-lang">{group.sources[0].isNsfw ? "NSFW · " : ""}{group.sources.length > 1 ? `${group.sources.length} languages` : group.sources[0].lang.toUpperCase()}</span>
-                          </div>
-                          <div class="content-source-actions">
-                            <button
-                              class="content-action-btn"
-                              class:content-action-active-allow={isAllowed}
-                              type="button"
-                              onclick={() => toggleSourceAllowed(ids)}
-                              title={isAllowed ? $_("settings_security_removeAllowOverride") : $_("settings_security_allowOverride")}
-                            >{$_("settings_inline_allow")}</button>
-                            <button
-                              class="content-action-btn"
-                              class:content-action-active-block={isBlocked}
-                              type="button"
-                              onclick={() => toggleSourceBlocked(ids)}
-                              title={isBlocked ? $_("settings_security_removeBlockOverride") : $_("settings_security_blockOverride")}
-                            >{$_("settings_inline_block")}</button>
-                          </div>
-                        </div>
-                      {/each}
+                {/each}
+                {#if activeRuleGroups.length === 0 && !sourceRuleQuery}
+                  <p class="settings-list-note">{$_(contentSourceRulesMode === "blocked" ? "settings_inline_blockedSourcesEmpty" : "settings_inline_allowedSourcesEmpty")}</p>
+                {/if}
+                <label class="settings-line-field settings-line-field--wide">
+                  <MagnifyingGlass size={15} aria-hidden="true" />
+                  <input class="settings-line-field__input" type="text" placeholder={$_("settings_inline_filterSources")} aria-label={$_("settings_inline_filterSources")} bind:value={sourceSearch} />
+                </label>
+                {#if sourceRuleQuery}
+                  {#each addableRuleGroups as group (group.name)}
+                    <div class="settings-list-row">
+                      <LangFlag lang={sourceGroupLanguage(group)} />
+                      <span class="settings-list-row__name content-source-name">{group.name}</span>
+                      <span class="settings-list-row__meta">{group.isNsfw ? "NSFW · " : ""}{group.sources.length > 1 ? $_("settings_content_languagesCount", { count: group.sources.length }) : group.sources[0].lang.toUpperCase()}</span>
+                      <button class="settings-list-row__act settings-list-row__act--shown" type="button" onclick={() => toggleSourceRule(group)}>{$_(contentSourceRulesMode === "blocked" ? "settings_inline_block" : "settings_inline_allow")}</button>
                     </div>
-                  {/if}
-                </div>
-              {/if}
+                  {:else}
+                    {#if shownRuleGroups.length === 0}
+                      <p class="settings-list-note">{$_(contentSourcesLoading ? "settings_inline_loadingSources" : "settings_inline_noSourcesFound")}</p>
+                    {/if}
+                  {/each}
+                {/if}
+              </div>
             </div>
           </div>
         </section>
@@ -7944,7 +7816,7 @@
         </section>
       </div>
       {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}
-        <SettingsPreviewStage {tab} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
+        <SettingsPreviewStage {tab} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
           refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />
       {/if}
       </div>
@@ -8261,11 +8133,11 @@
     y={menu.y}
     onClose={() => (savedThemeMenu = undefined)}
     items={[
-      { label: "Edit in Theme editor", icon: Pencil, onClick: () => editSavedTheme(menu) },
-      { label: "Duplicate", icon: Copy, onClick: () => duplicateSavedTheme(menu.theme) },
-      { label: $_("ui_exportAsJson"), icon: DownloadSimple, onClick: () => exportSavedTheme(menu.theme) },
+      { label: $_("settings_appearance_editTheme"), icon: Palette, onClick: () => editSavedTheme(menu) },
+      { label: $_("settings_appearance_duplicate"), icon: Copy, onClick: () => duplicateSavedTheme(menu.theme) },
+      { label: $_("settings_inline_exportAsFile"), icon: Export, onClick: () => exportSavedTheme(menu.theme) },
       { separator: true },
-      { label: $_("ui_deleteTheme"), icon: Trash, danger: true, onClick: () => {
+      { label: $_("common_delete"), icon: Trash, danger: true, onClick: () => {
         if (confirm($_("themeEditor_deleteConfirm", { name: menu.theme.name }))) deleteCustomTheme(menu.theme.id);
       } },
     ]}
@@ -8565,27 +8437,8 @@
   .tracker-action { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); flex: 1; min-width: 0; }
   .sec-status-pill { font-family: var(--font-ui); font-size: var(--text-2xs); letter-spacing: 0; text-transform: none; padding: 2px 8px; border-radius: var(--radius-full); border: 0; color: var(--text-faint); background: var(--ui-surface); flex-shrink: 0; cursor: default; }
   .sec-pill-on { color: var(--accent-fg); background: var(--accent-muted); }
-  .sec-field-wrap { position: relative; flex-shrink: 0; }
-  .sec-eye-btn { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; padding: 0; border: none; background: none; color: var(--text-faint); cursor: pointer; transition: color var(--t-base); }
-  .sec-eye-btn:hover { color: var(--text-muted); }
   @keyframes fadeIn  { from { opacity: 0 }           to { opacity: 1 } }
   @keyframes scaleIn { from { transform: scale(0.97); opacity: 0 } to { transform: scale(1); opacity: 1 } }
-  .content-source-search-wrap { padding: 0 var(--sp-3) var(--sp-3); }
-  .content-source-list { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--sp-2); }
-  .content-source-row { display: flex; align-items: center; gap: var(--sp-3); padding: 8px var(--sp-3); border-radius: var(--radius-md); border: 1px solid transparent; transition: background var(--t-fast), border-color var(--t-fast); }
-  .content-source-row:hover { background: var(--bg-raised); }
-  .content-source-allowed { background: color-mix(in srgb, var(--color-success) 6%, transparent); border-color: color-mix(in srgb, var(--color-success) 25%, transparent) !important; }
-  .content-source-blocked  { background: color-mix(in srgb, var(--color-error)   6%, transparent); border-color: color-mix(in srgb, var(--color-error)   25%, transparent) !important; }
-  .content-source-icon { width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0; border: 1px solid var(--border-dim); background: var(--bg-overlay); }
-  .content-source-info { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .content-source-name { font-size: var(--text-sm); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .content-source-lang { font-family: var(--font-ui); font-size: var(--text-2xs); color: var(--text-faint); letter-spacing: var(--tracking-wide); }
-  .content-source-actions { display: flex; gap: var(--sp-1); flex-shrink: 0; }
-  .content-action-btn { font-family: var(--font-ui); font-size: var(--text-2xs); letter-spacing: var(--tracking-wide); padding: 3px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-dim); background: none; color: var(--text-faint); cursor: pointer; transition: color var(--t-base), border-color var(--t-base), background var(--t-base); }
-  .content-action-btn:hover { color: var(--text-muted); border-color: var(--border-strong); background: var(--bg-overlay); }
-  .content-action-active-allow { color: var(--color-success) !important; border-color: color-mix(in srgb, var(--color-success) 40%, transparent) !important; background: color-mix(in srgb, var(--color-success) 10%, transparent) !important; }
-  .content-action-active-block  { color: var(--color-error)   !important; border-color: color-mix(in srgb, var(--color-error)   40%, transparent) !important; background: color-mix(in srgb, var(--color-error)   10%, transparent) !important; }
-
   .backup-modal-overlay { z-index: var(--component-settings-storage-overlay-z-index); }
   .backup-modal { width: min(640px, calc(100vw - 48px)); max-height: min(86vh, 820px); }
   .backup-modal-overlay--first-run {
@@ -8989,16 +8842,6 @@
     cursor: default;
   }
   .settings-page:not(.settings-page--first-run) .settings-inline-add-trigger:hover { color: var(--ep-ink-1); }
-  .settings-page:not(.settings-page--first-run) .settings-tag-row__remove {
-    padding: 0 4px;
-    border: 0;
-    background: transparent;
-    color: var(--ep-ink-3);
-    font-size: 16px;
-    line-height: 1;
-    cursor: default;
-  }
-  .settings-page:not(.settings-page--first-run) .settings-tag-row__remove:hover { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .sr-only {
     position: absolute;
     width: 1px;
@@ -9007,18 +8850,94 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .settings-page:not(.settings-page--first-run) .settings-tag-add-row { gap: 10px; }
-  .settings-page:not(.settings-page--first-run) .settings-tag-add-input {
+  /* list rows like the mockup's: 40px, no hairlines, the action shows on hover */
+  .settings-page:not(.settings-page--first-run) .settings-list-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    color: var(--ep-ink-1);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-list-row :global(.ep-flag) { width: 14px; height: 14px; }
+  .settings-page:not(.settings-page--first-run) .settings-list-row__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-list-row__meta { color: var(--ep-ink-3); font-size: 12px; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-list-row__act {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ep-ink-2);
+    font: 500 12px/18px var(--ep-font-ui);
+    cursor: default;
+    transition: color 150ms;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-list-row:not(:hover):not(:focus-within) .settings-list-row__act:not(.settings-list-row__act--shown) { opacity: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-list-row__act:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-list-note { margin: 0; padding: 8px 0; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
+  /* fields in the pane: only the line under the value */
+  .settings-page:not(.settings-page--first-run) .settings-line-field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    width: 180px;
+    height: 30px;
+    box-shadow: inset 0 -1px 0 var(--ep-line);
+    color: var(--ep-ink-3);
+    font-size: 12px;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-line-field:focus-within { box-shadow: inset 0 -1.5px 0 var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-line-field--wide { width: auto; margin-top: 8px; }
+  .settings-page:not(.settings-page--first-run) .settings-line-field--pin { width: 90px; }
+  .settings-page:not(.settings-page--first-run) .settings-line-field--short { width: 64px; }
+  .settings-page:not(.settings-page--first-run) .settings-line-field > :global(svg) { flex: none; }
+  .settings-page:not(.settings-page--first-run) .settings-line-field input.settings-line-field__input {
     flex: 1;
     min-width: 0;
-    height: auto !important;
-    min-height: 0 !important;
-    border: 0 !important;
-    border-radius: var(--radius-none, 0) !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    padding: 0 !important;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--ep-ink-1);
+    font: 400 12px/18px var(--ep-font-ui);
   }
+  .settings-page:not(.settings-page--first-run) .settings-line-field input[type="password"].settings-line-field__input:not(:placeholder-shown) { letter-spacing: 0.12em; }
+  .settings-page:not(.settings-page--first-run) .settings-line-field input.settings-line-field__input::placeholder { color: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) .settings-line-field__eye { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--ep-ink-3); cursor: default; transition: color 150ms; }
+  .settings-page:not(.settings-page--first-run) .settings-line-field__eye:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-line-field:not(:hover):not(:focus-within) .settings-line-field__eye { opacity: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-card:not(:hover):not(:focus-within) .settings-quiet-head-action { opacity: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-mini-row__hint--bad { color: var(--ep-danger); }
+  .settings-page:not(.settings-page--first-run) .settings-fold {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: 6px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ep-ink-3);
+    font: 500 12px/18px var(--ep-font-ui);
+    cursor: default;
+    transition: color 150ms;
+  }
+  .settings-page:not(.settings-page--first-run) .settings-fold:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-fold > :global(svg) { transition: transform 200ms; }
+  .settings-page:not(.settings-page--first-run) .settings-fold[aria-expanded="true"] > :global(svg) { transform: rotate(180deg); }
+  .settings-page:not(.settings-page--first-run) .settings-subgroup__actions { display: flex; justify-content: flex-end; padding: 8px 0; }
+  .settings-page:not(.settings-page--first-run) .settings-source-tabs { margin: 2px 0 4px; }
+  .settings-page:not(.settings-page--first-run) .settings-source-tabs b { margin-left: 6px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .settings-page:not(.settings-page--first-run) .settings-card__meta--status { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; }
+  .settings-page:not(.settings-page--first-run) .settings-card__meta--status .settings-sync-dot[data-tone="idle"] { background: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="performance"] .perf-stat { color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); font-variant-numeric: tabular-nums; }
   .settings-page:not(.settings-page--first-run) .settings-theme-name {
     display: inline-flex;
     align-items: center;
@@ -9033,6 +8952,9 @@
   /* sub rows read as children of the switch above: quieter label, same 44px row */
   .settings-page:not(.settings-page--first-run) .settings-subgroup .settings-mini-row { min-height: 44px; }
   .settings-page:not(.settings-page--first-run) .settings-subgroup .settings-mini-row__label { font-weight: 400; color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-subgroup > .settings-row:first-child,
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-subgroup + .settings-row { border-top: 1px solid var(--ep-line); }
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-card__head .settings-inline-actions { gap: 14px; }
   .settings-page:not(.settings-page--first-run) .settings-card__intro--quiet { margin: 2px 0 4px; max-width: 60ch; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
   .settings-page:not(.settings-page--first-run) .settings-prose-swatches {
     display: inline-flex;
@@ -9089,8 +9011,13 @@
     font-size: 12.5px;
     color: var(--ep-ink-1);
   }
+  .settings-page:not(.settings-page--first-run) .settings-card__intro.settings-list-intro { margin: 0; font-size: 12px; font-weight: 400; line-height: 17px; }
   .settings-page:not(.settings-page--first-run) .settings-lang-row {
     width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
     text-align: left;
     cursor: default;
     display: grid;
@@ -9100,7 +9027,7 @@
   }
   .settings-page:not(.settings-page--first-run) .settings-lang-row__check { display: grid; place-items: center; color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-lang-row__label { color: var(--ep-ink-3); font-size: 13px; }
-  .settings-page:not(.settings-page--first-run) .settings-lang-row.is-on .settings-lang-row__label { color: var(--ep-ink-1); font-weight: 500; }
+  .settings-page:not(.settings-page--first-run) .settings-lang-row.is-on .settings-lang-row__label { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-lang-row__count { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
   .settings-page:not(.settings-page--first-run) .settings-reset-all-btn {
     border: 0 !important;
@@ -9139,15 +9066,14 @@
   .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="updateAvailable"]) {
     color: var(--ep-warn);
   }
-  .settings-page:not(.settings-page--first-run) .settings-theme-art--new {
+  .settings-page:not(.settings-page--first-run) .settings-theme-select .settings-theme-art--new {
     display: grid;
     place-items: center;
     background: var(--ep-hover);
     box-shadow: none;
     color: var(--ep-ink-2);
-    font-size: 22px;
-    font-weight: 400;
   }
+  .settings-page:not(.settings-page--first-run) .settings-theme-choice--new .settings-theme-select .settings-theme-art--new { opacity: 1; }
   .settings-page:not(.settings-page--first-run) .settings-accent-dots {
     display: inline-flex;
     align-items: center;
@@ -9269,18 +9195,22 @@
   .settings-page:not(.settings-page--first-run) .settings-theme-choice { position: relative; display: grid; flex: 0 0 calc((100% - (var(--per) - 1) * 16px) / var(--per)); align-content: start; gap: var(--sp-1); min-width: 0; scroll-snap-align: start; }
   .settings-page:not(.settings-page--first-run) .settings-theme-preview-action {
     position: absolute;
-    --settings-theme-preview-blur: blur(4px);
-    top: 50%;
+    --settings-theme-preview-blur: blur(8px);
+    top: 0;
     left: 50%;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    margin-top: 28.125%; /* the middle of the 16:9 thumbnail */
     translate: -50% -50%;
-    padding: var(--sp-1) var(--sp-2);
+    padding: 0 10px 0 8px;
     border: 0;
     border-radius: var(--ep-radius-sm);
-    background: var(--ep-bg-overlay);
+    background: var(--ep-win-frost);
     color: var(--ep-ink-1);
     backdrop-filter: var(--settings-theme-preview-blur);
-    font: inherit;
-    font-size: var(--text-2xs);
+    font: 500 12px/18px var(--ep-font-ui);
     opacity: 0;
     pointer-events: none;
     cursor: default;
@@ -9290,15 +9220,16 @@
   .settings-page:not(.settings-page--first-run) .settings-theme-preview-action:hover { color: var(--ep-accent); }
   .settings-theme-menu-action {
     position: absolute;
-    top: var(--sp-1);
-    right: var(--sp-1);
+    top: 6px;
+    right: 6px;
     display: grid;
     place-items: center;
-    width: var(--sp-6);
-    height: var(--sp-6);
+    width: 26px;
+    height: 26px;
+    padding: 0;
     border: 0;
     border-radius: var(--ep-radius-sm);
-    background: var(--ep-bg-overlay);
+    background: var(--ep-win-frost);
     color: var(--ep-ink-1);
     opacity: 0;
     cursor: default;

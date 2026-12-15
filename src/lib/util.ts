@@ -110,6 +110,13 @@ export function shouldHideSource(
 
 // ── Source deduplication ──────────────────────────────────────────────────────
 
+/** A profile with no language preference keeps its full installed catalog. */
+export function filterBrowseLanguages(sources: Source[], languages?: readonly string[]): Source[] {
+  if (!languages) return sources;
+  const enabled = new Set(languages.map(code => code.toLowerCase()));
+  return sources.filter(source => enabled.has(source.lang.toLowerCase()));
+}
+
 export function dedupeSources(sources: Source[], preferredLang: string): Source[] {
   const byName = new Map<string, Source[]>();
   for (const src of sources) {

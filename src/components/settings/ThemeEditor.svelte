@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
-  import { X, FloppyDisk, UploadSimple, DownloadSimple, ArrowLeft, Trash } from "phosphor-svelte";
+  import { X, FloppyDisk, UploadSimple, DownloadSimple, ArrowLeft, Trash, CaretDown } from "phosphor-svelte";
   import {
     store, saveCustomTheme, deleteCustomTheme,
     type HudThemeTokens,
@@ -293,6 +293,10 @@
     ["color-danger", "Danger", "Failed"],
     ["color-info", "Info", "3 new"],
   ] as const;
+  const baseLabel = $derived.by(() => {
+    const theme = BUILTIN_THEMES.find((entry) => entry.id === base);
+    return theme ? builtinThemeLabel(theme, $_) : base;
+  });
   const contrastChecks = [
     ["Text on background", "text-primary", "bg-base"],
     ["Muted text on background", "text-tertiary", "bg-base"],
@@ -305,6 +309,17 @@
     [setupCovers.chainsaw, "12%"],
     [setupCovers.spyfamily, "70%"],
   ] as const;
+
+  const TOKEN_COUNT = $derived(TOKEN_GROUPS.reduce((count, group) => count + group.tokens.length, 0));
+  const cornerStops = Array.from({ length: (cornerRadius.max - cornerRadius.min) / 2 + 1 }, (_, i) => cornerRadius.min + i * 2);
+  const cornerPercent = (value: number) => ((value - cornerRadius.min) / (cornerRadius.max - cornerRadius.min)) * 100;
+  let everyColorOpen = $state(false);
+
+  // The nine colors with their own row above are picked there; any other override was set by hand.
+  const pickedTokens = new Set<keyof ThemeTokens>([...baseColors, ...statusColors].map(([token]) => token));
+  function setByHand(token: keyof ThemeTokens): boolean {
+    return !pickedTokens.has(token) && (token in primitiveOverrides || token in semanticOverrides);
+  }
 
   function measureContrast(foreground: string, background: string): number | null {
     try { return contrastRatio(foreground, background); }
@@ -628,15 +643,13 @@
               <div class="te-page-contrast">
                 <span>{label}</span>
                 <span>{contrast === null ? "—" : `${contrast.toFixed(1)} : 1`}</span>
-                <strong>{contrast === null ? "—" : contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : "Low"}</strong>
+                <strong class:low={contrast !== null && contrast < 4.5}>{contrast === null ? "—" : contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : "Low"}</strong>
               </div>
             {/each}
-          </section>
-          <section class="te-reader-sample">
             <h2>Reader controls</h2>
             <div class="te-reader-example" use:themePreview={{ tokens, hud, motion }} aria-hidden="true">
-              <span>12 / 38</span><i></i>
-              <div><span>Single page</span><strong>Long strip</strong><span>Two pages</span></div>
+              <div class="te-reader-menu"><span>Single page</span><strong>Long strip</strong><span>Two pages</span></div>
+              <div class="te-reader-bar"><span>12</span><i><b></b></i><span>38</span></div>
             </div>
           </section>
         </aside>
@@ -728,15 +741,21 @@
             <label class="te-page-row"><span>Name</span>{@render nameInput()}</label>
             <label class="te-page-row">
               <span>Start from<small>Copies its colors. What you changed is kept.</small></span>
-              <select value={base} onchange={(event) => changeBase(event.currentTarget.value as BuiltinTheme)}>
-                {#each BUILTIN_THEMES as theme (theme.id)}
-                  <option value={theme.id}>{builtinThemeLabel(theme, $_)}</option>
-                {/each}
-              </select>
+              <span class="te-page-select">
+                <select value={base} onchange={(event) => changeBase(event.currentTarget.value as BuiltinTheme)}>
+                  {#each BUILTIN_THEMES as theme (theme.id)}
+                    <option value={theme.id}>{builtinThemeLabel(theme, $_)}</option>
+                  {/each}
+                </select>
+                <CaretDown size={14} aria-hidden="true" />
+              </span>
             </label>
-            <div class="te-page-row"><span>Reset<small>Back to the starting colors</small></span><button type="button" onclick={resetToDefaults}>{$_("ui_reset")}</button></div>
+            <div class="te-page-row"><span>Reset<small>{$_("settings_inline_backToThemeColors", { theme: baseLabel })}</small></span><button type="button" onclick={resetToDefaults}>{$_("ui_reset")}</button></div>
             {#if editingId}
-              <div class="te-page-row"><span>Delete theme</span><button class="te-danger" type="button" onclick={handleDelete}>{$_("ui_deleteTheme")}</button></div>
+              <div class="te-page-row">
+                <span>{$_("ui_deleteTheme")}{#if store.settings.theme === editingId}<small>{$_("settings_inline_appearanceBackToNocturne")}</small>{/if}</span>
+                <button class="te-danger" type="button" onclick={handleDelete}>{$_("common_delete")}</button>
+              </div>
             {/if}
           </section>
           <section class="te-page-group">
@@ -765,10 +784,16 @@
             <label class="te-page-row">
               <span>Corner roundness</span>
               <span class="te-page-range">
-                <input type="range" min={cornerRadius.min} max={cornerRadius.max} step={cornerRadius.step}
-                  aria-label="Corner roundness" value={parseHudNumber(cornerRadius.token)}
-                  oninput={(e) => setHudNumeric(cornerRadius.token, e.currentTarget.valueAsNumber, cornerRadius.unit)} />
-                {parseHudNumber(cornerRadius.token)}
+                <span class="te-page-rail" style:--te-rail={`${cornerPercent(parseHudNumber(cornerRadius.token))}%`}>
+                  <input type="range" min={cornerRadius.min} max={cornerRadius.max} step={cornerRadius.step}
+                    aria-label="Corner roundness" value={parseHudNumber(cornerRadius.token)}
+                    oninput={(e) => setHudNumeric(cornerRadius.token, e.currentTarget.valueAsNumber, cornerRadius.unit)} />
+                  {#each cornerStops as stop (stop)}
+                    <i class:on={stop <= parseHudNumber(cornerRadius.token)} style:left={`${cornerPercent(stop)}%`} aria-hidden="true"></i>
+                  {/each}
+                  <b aria-hidden="true"></b>
+                </span>
+                <span class="te-page-range-value">{parseHudNumber(cornerRadius.token)}</span>
               </span>
             </label>
             {@render colorRow("hud-selection-bg", "Selection", "The chosen item in reader menus")}
@@ -778,10 +803,23 @@
               {@render editorControls("hud")}
             </details>
           </section>
-          <details class="te-page-group">
-            <summary>Every color</summary>
-            {@render editorControls("colors")}
-          </details>
+          <section class="te-page-group">
+            <h2>
+              Every color
+              <button type="button" aria-expanded={everyColorOpen} onclick={() => (everyColorOpen = !everyColorOpen)}>
+                {everyColorOpen ? $_("settings_about_hide") : $_("settings_inline_showAllCount", { count: TOKEN_COUNT })}
+              </button>
+            </h2>
+            <p>{$_("settings_inline_everyColorHint")}</p>
+            {#if everyColorOpen}
+              {#each TOKEN_GROUPS as group (group.label)}
+                <h3>{group.label}</h3>
+                {#each group.tokens as token (token)}
+                  {@render tokenRow(token)}
+                {/each}
+              {/each}
+            {/if}
+          </section>
         {:else}
         <div class="te-editor-tabs">
           <button class:active={editorTab === "colors"} onclick={() => (editorTab = "colors")}>{$_("ui_colors")}</button>
@@ -945,6 +983,24 @@
   </label>
 {/snippet}
 
+{#snippet tokenRow(token: keyof ThemeTokens)}
+  <div class="te-page-token" class:own={setByHand(token)} title={$_(TOKEN_LABELS[token])}>
+    <span class="te-color-swatch" style:background={tokens[token]}>
+      <input class="te-color-picker-input" type="color" value={toValidColorPickerValue(tokens[token])}
+        aria-label={$_(TOKEN_LABELS[token])} oninput={(event) => setThemeToken(token, event.currentTarget.value)} />
+    </span>
+    <span>{token}</span>
+    <input type="text" class:hex={tokens[token].startsWith("#")} value={tokens[token]} aria-label={token} spellcheck={false}
+      oninput={(event) => {
+        const value = event.currentTarget.value.trim();
+        if (isValidThemeTokenValue(value)) setThemeToken(token, value);
+      }}
+      onblur={(event) => {
+        if (!isValidThemeTokenValue(event.currentTarget.value.trim())) event.currentTarget.value = tokens[token];
+      }} />
+  </div>
+{/snippet}
+
 {#snippet nameInput()}
   <input
     bind:value={themeName}
@@ -989,10 +1045,11 @@
     letter-spacing: -0.022em;
   }
   .te-page-heading h1:focus { outline: none; }
-  .te-page .te-header-actions button { padding: 4px; border: 0; background: none; color: var(--ep-ink-2); font: 600 13px/18px var(--ep-font-ui); }
+  .te-page .te-header-actions { gap: 10px; }
+  .te-page .te-header-actions button { height: auto; padding: 0; border: 0; background: none; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); letter-spacing: normal; }
   .te-page .te-header-actions button:hover { color: var(--ep-ink-1); }
   .te-page .te-header-actions :global(svg) { display: none; }
-  .te-page .te-header-actions .te-save-btn { color: var(--ep-accent); }
+  .te-page .te-header-actions .te-save-btn { color: var(--ep-accent); font-weight: 600; }
   .te-page .te-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(300px, 30cqw, 380px);
@@ -1024,79 +1081,110 @@
     min-width: 0;
   }
   .te-page-group, .te-page-preview > section { min-width: 0; }
-  .te-page-group:last-child { grid-column: 1 / -1; }
-  .te-page-group h2, .te-page-group summary, .te-page-preview h2 {
-    color: var(--ep-ink-1);
-    font-size: 14px;
-    font-weight: 600;
-    margin: 0 0 6px;
-  }
-  .te-page-preview h2 { color: var(--ep-ink-3); font-size: 12px; margin-bottom: 12px; }
-  .te-page-preview h2:not(:first-child) { margin-top: 56px; }
-  .te-page-group p, .te-page-row small { margin: 0; display: block; color: var(--ep-ink-3); }
-  .te-page-group p { max-width: 48ch; }
+  .te-page-preview > section + section { grid-row: span 2; }
+  .te-page-group h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 2px; color: var(--ep-ink-1); font: 600 14px/20px var(--ep-font-ui); }
+  .te-page-group h2 button { padding: 0; border: 0; background: none; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); }
+  .te-page-group h2 button:hover { color: var(--ep-ink-1); }
+  .te-page-group h3 { margin: 16px 0 4px; color: var(--ep-ink-3); font: 500 12px/18px var(--ep-font-ui); }
+  .te-page-preview h2 { margin: 2px 0 12px; color: var(--ep-ink-3); font: 500 12px/16px var(--ep-font-ui); }
+  .te-page-preview h2:not(:first-child) { margin-top: 36px; }
+  .te-page-group p { max-width: 60ch; margin: 0 0 4px; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
   .te-page-row {
     display: flex;
-    gap: var(--sp-3);
+    gap: 24px;
     justify-content: space-between;
     align-items: center;
-    min-height: 49px;
+    min-height: 50px;
     padding: 7px 0;
-    border-bottom: 1px solid var(--ep-line);
     color: var(--ep-ink-1);
+    font: 500 13px/18px var(--ep-font-ui);
   }
-  .te-page-row:last-child { border-bottom: 0; }
-  .te-page-row .te-name-input { flex: 0 1 166px; font: inherit; padding: 3px 0; border-bottom-color: var(--ep-line); }
-  .te-page-row select, .te-page-row button { background: none; border: 0; color: var(--ep-ink-2); cursor: default; }
+  .te-page-row + .te-page-row { box-shadow: inset 0 1px 0 var(--ep-line); }
+  .te-page-row > span:first-child { min-width: 0; }
+  .te-page-row > :not(:first-child) { flex-shrink: 0; }
+  .te-page-row small { display: block; margin-top: 2px; color: var(--ep-ink-3); font: 400 12px/16px var(--ep-font-ui); }
+  .te-page-row .te-name-input { flex: 0 1 166px; height: 30px; padding: 0; font: 500 12px/18px var(--ep-font-ui); color: var(--ep-ink-1); border-bottom-color: var(--ep-line); }
+  .te-page-row .te-name-input:focus { border-bottom-color: var(--ep-accent); }
+  .te-page-row select, .te-page-row button { padding: 0; background: none; border: 0; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); cursor: default; }
+  .te-page-row button:hover { color: var(--ep-ink-1); }
   .te-page-row option { background: var(--ep-bg-overlay); }
-  .te-page-row .te-danger { color: var(--color-danger); }
-  .te-page-motion, .te-page-range { display: flex; align-items: center; gap: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .te-page-motion button { text-transform: capitalize; font: inherit; padding: 4px 0; }
-  .te-page-motion button[aria-pressed="true"] { color: var(--ep-ink-1); border-bottom: 2px solid var(--ep-accent); }
-  .te-page-range input { width: 144px; accent-color: var(--ep-accent); }
+  .te-page-row .te-danger, .te-page-row .te-danger:hover { color: var(--ep-danger); }
+  .te-page-select { position: relative; display: flex; align-items: center; color: var(--ep-ink-3); }
+  .te-page-select select { appearance: none; field-sizing: content; padding-right: 20px; color: var(--ep-ink-1); }
+  .te-page-select :global(svg) { position: absolute; right: 0; pointer-events: none; }
+  .te-page-select:hover { color: var(--ep-ink-1); }
+  .te-page-motion { display: flex; gap: 18px; }
+  .te-page-motion button { position: relative; height: 28px; font-size: 12px; text-transform: capitalize; }
+  .te-page-motion button[aria-pressed="true"] { color: var(--ep-ink-1); }
+  .te-page-motion button[aria-pressed="true"]::after { content: ""; position: absolute; bottom: 1px; left: calc(50% - 8px); width: 16px; height: 2px; border-radius: var(--radius-full); background: var(--ep-accent); }
+  .te-page-range { display: flex; align-items: center; gap: 24px; }
+  .te-page-range-value { min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+  .te-page-rail { position: relative; width: 160px; height: 26px; }
+  .te-page-rail::before, .te-page-rail::after { content: ""; position: absolute; left: 0; top: 12px; width: 100%; height: 2px; border-radius: var(--radius-full); background: var(--ep-track); }
+  .te-page-rail::after { width: var(--te-rail); background: var(--ep-accent); }
+  .te-page-rail i { position: absolute; top: 11px; z-index: 1; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--radius-full); background: var(--ep-ink-3); }
+  .te-page-rail i.on { background: var(--ep-accent); }
+  .te-page-rail b { position: absolute; left: var(--te-rail); top: 7px; z-index: 1; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--radius-full); background: var(--ep-ink-1); box-shadow: var(--ep-shadow-cover); transition: transform 140ms var(--ep-ease-out); }
+  .te-page-rail:hover b { transform: scale(1.15); }
+  .te-page-rail:has(input:focus-visible) b { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .te-page-rail input { position: absolute; inset: 0 -6px; z-index: 2; width: 172px; height: 100%; margin: 0; opacity: 0; cursor: default; }
   .te-advanced { margin-top: 12px; }
-  .te-page-group .te-advanced summary { font-size: 12px; color: var(--ep-ink-2); }
+  .te-advanced summary { list-style: none; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); }
+  .te-advanced summary:hover { color: var(--ep-ink-1); }
   .te-advanced .te-token-key { flex-shrink: 1; }
   .te-advanced .te-token-name { flex: 1 0 32%; overflow-wrap: anywhere; }
-  .te-reader-example { display: flex; gap: 12px; align-items: end; background: var(--bg-base); color: var(--text-primary); padding: 14px; font-size: 11px; border-radius: var(--ep-radius-cover); }
-  .te-reader-example i { flex: 1; height: 3px; background: var(--accent-muted); margin-bottom: 7px; }
-  .te-reader-example i::before { content: ""; display: block; width: 32%; height: 100%; background: var(--accent); }
-  .te-reader-example div { display: grid; min-width: 42%; padding: 4px; background: var(--bg-surface); border-radius: var(--hud-popover-radius); }
-  .te-reader-example div > * { padding: 3px 8px; }
-  .te-reader-example strong { background: var(--hud-selection-bg); border: 1px solid var(--hud-selection-border); border-radius: var(--hud-control-radius); }
-  .te-page-color { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; color: var(--ep-ink-2); min-width: 94px; }
+  .te-page-color { display: flex; align-items: center; gap: 10px; color: var(--ep-ink-2); }
+  .te-page-color > span:last-child { min-width: 64px; font: 500 12.5px/18px var(--ep-font-mono); }
   .te-page-color .te-color-swatch { width: 22px; height: 22px; border-radius: var(--ep-radius-sm); }
+  .te-page-token { display: grid; grid-template-columns: 14px auto minmax(0, 1fr); gap: 12px; align-items: center; height: 30px; color: var(--ep-ink-2); font: 400 12.5px/18px var(--ep-font-mono); }
+  .te-page-token .te-color-swatch { width: 14px; height: 14px; border-radius: var(--ep-radius-control-thumb); }
+  .te-page-token > input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--ep-ink-3); font: 500 12px/18px var(--ep-font-mono); text-align: right; text-overflow: ellipsis; }
+  .te-page-token > input.hex { text-transform: uppercase; }
+  .te-page-token.own > input { color: var(--ep-accent); }
+  .te-page-token > input:focus { color: var(--ep-ink-1); box-shadow: 0 1px 0 var(--ep-accent); }
+  .te-reader-example { position: relative; height: 120px; border-radius: var(--ep-radius-lg); background: var(--ep-reader-bg); outline: 1px solid var(--ep-line); color: var(--ep-ink-2); font-size: 10px; }
+  .te-reader-menu { position: absolute; top: 12px; right: 14px; width: 128px; padding: 5px; border-radius: var(--hud-popover-radius); background: var(--bg-surface); }
+  .te-reader-menu > * { display: block; padding: 0 8px; line-height: 22px; border-radius: var(--hud-control-radius); }
+  .te-reader-menu strong { padding: 0 7px; line-height: 20px; border: 1px solid var(--hud-selection-border); background: var(--hud-selection-bg); color: var(--ep-ink-1); font-weight: 400; }
+  .te-reader-bar { position: absolute; inset: auto 14px 14px; display: flex; align-items: center; gap: 10px; line-height: 18px; }
+  .te-reader-bar i { position: relative; flex: 1; height: 3px; border-radius: var(--radius-full); background: var(--ep-reader-track); }
+  .te-reader-bar i::before { content: ""; position: absolute; inset: 0 62% 0 0; border-radius: inherit; background: var(--accent); }
+  .te-reader-bar b { position: absolute; left: 38%; top: -4px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: var(--hud-control-radius); background: var(--ep-ink-1); }
   .te-library-preview {
     height: 250px;
     display: grid;
     grid-template-columns: 92px minmax(0, 1fr);
     overflow: hidden;
-    border: 1px solid var(--ep-line);
-    border-radius: var(--ep-radius-cover);
+    outline: 1px solid var(--ep-line);
+    border-radius: var(--ep-radius-lg);
     background: var(--bg-base);
     color: var(--text-primary);
   }
   .te-library-rail { padding: 14px 8px; background: var(--bg-surface); display: grid; align-content: start; gap: 3px; font-size: 10px; color: var(--text-tertiary); }
-  .te-library-rail > * { padding: 4px 8px; }
-  .te-library-rail strong { color: var(--text-primary); background: var(--accent-muted); border-radius: var(--ep-radius-sm); }
+  .te-library-rail > * { padding: 0 8px; line-height: 22px; }
+  .te-library-rail strong { font-weight: 400; color: var(--text-primary); background: var(--accent-muted); border-radius: var(--ep-radius-sm); }
   .te-library-body { padding: 14px 16px; min-width: 0; }
   .te-library-body > strong { font: 500 15px/20px var(--ep-font-display); }
-  .te-library-body small { display: block; color: var(--text-tertiary); font-size: 10px; }
+  .te-library-body > strong { display: block; }
+  .te-library-body small { display: block; margin-top: 2px; color: var(--text-tertiary); font-size: 9.5px; line-height: 18px; }
   .te-library-covers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
   .te-library-covers > div { min-width: 0; }
   .te-library-covers :global(.ep-cover) { background: var(--bg-raised); }
   .te-library-covers :global(.ep-cover__fallback) { color: var(--text-tertiary); }
   .te-library-covers span { display: block; height: 2px; margin-top: 4px; background: var(--border-dim); }
   .te-library-covers i { display: block; height: 100%; background: var(--accent); }
-  .te-library-covers b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10px/16px var(--ep-font-display); }
+  .te-library-covers b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 5px; font: 500 9.5px/13px var(--ep-font-display); }
   .te-library-actions { display: flex; gap: 12px; align-items: center; color: var(--accent); font-size: 10px; margin-top: 14px; }
-  .te-library-actions strong { padding: 4px 10px; background: var(--accent); color: var(--accent-fg); border-radius: var(--ep-radius-sm); }
-  .te-page-status { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: 12px; color: var(--ep-ink-2); }
-  .te-page-status span { display: flex; align-items: center; gap: var(--sp-2); }
-  .te-page-status i { width: 6px; height: 6px; border-radius: var(--radius-full); }
-  .te-page-contrast { display: grid; grid-template-columns: 1fr auto 32px; gap: 10px; font-variant-numeric: tabular-nums; margin-top: 4px; }
-  .te-page-contrast strong { text-align: right; color: var(--ep-ink-2); }
+  .te-library-actions strong { padding: 0 10px; line-height: 22px; font-weight: 600; background: var(--accent); color: var(--accent-fg); border-radius: var(--ep-radius-sm); }
+  .te-page-status { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; line-height: 18px; color: var(--ep-ink-2); }
+  .te-page-status span { display: flex; align-items: center; gap: 7px; }
+  .te-page-status i { width: 8px; height: 8px; border-radius: var(--radius-full); }
+  .te-page-contrast { display: grid; grid-template-columns: minmax(0, 1fr) auto 40px; gap: 12px; align-items: baseline; color: var(--ep-ink-2); font-size: 12.5px; line-height: 26px; font-variant-numeric: tabular-nums; }
+  .te-page-contrast span + span { color: var(--ep-ink-1); font-weight: 500; }
+  .te-page-contrast strong { color: var(--ep-ok); font-size: 11px; font-weight: 600; text-align: right; }
+  .te-page-contrast strong.low { color: var(--ep-danger); }
   @container (width >= 1200px) {
+    .te-page .te-body { grid-template-rows: auto auto 1fr; }
     .te-page .te-editor-pane { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-row: 1 / span 3; }
     .te-page-preview { grid-row: 1 / span 3; }
   }
@@ -1105,6 +1193,7 @@
     .te-page .te-editor-pane, .te-page-preview { grid-column: 1; grid-template-rows: auto; }
     .te-page .te-editor-pane { grid-row: 1; }
     .te-page-preview { grid-row: 2; gap: 30px; max-width: 380px; }
+    .te-page-preview > section + section { grid-row: auto; }
   }
   /* ── Backdrop ─────────────────────────────────────────────────────────────── */
   .te-backdrop {

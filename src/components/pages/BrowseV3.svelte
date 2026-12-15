@@ -26,7 +26,7 @@
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
   import { cache, CACHE_KEYS, getPageSet } from "../../lib/cache";
   import { loadLibrarySnapshot } from "../../lib/library/snapshot";
-  import { dedupeSources, dedupeMangaById, dedupeMangaByTitle, normalizeTitle, shouldHideNsfw, shouldHideSource } from "../../lib/util";
+  import { filterBrowseLanguages, dedupeSources, dedupeMangaById, dedupeMangaByTitle, normalizeTitle, shouldHideNsfw, shouldHideSource } from "../../lib/util";
   import { store, updateSettings, setSearchPrefill, disengageSearch, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, openReader, setNavPage, setSettingsOpen, setRuntimeSettingsTab, showProgressToast, finishProgressToast, clearProgressToast } from "../../store/state.svelte";
   import type { Chapter, Manga, Source, Tracker, TrackRecord, TrackSearch } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
@@ -831,7 +831,8 @@
   /** The sort the running feed asked for; later pages keep it. */
   let discoverRunSort: CatalogFeed = "popular";
 
-  let allSources:  Source[] = $state([]);
+  let installedMangaSources: Source[] = $state([]);
+  const allSources = $derived(filterBrowseLanguages(installedMangaSources, store.settings.contentSourceLanguages));
   let allNovelSources: InstalledNovelSourceDescriptor[] = $state([]);
   let allTrackers: BrowseTrackerEntry[] = $state([]);
   let loadingSources         = $state(false);
@@ -1289,7 +1290,7 @@
       releaseBrowseTransientState();
       setupState = null;
       setupLoading = true;
-      allSources = [];
+      installedMangaSources = [];
       allNovelSources = [];
       allTrackers = [];
       searchLibraryManga = [];
@@ -1525,12 +1526,12 @@
         }),
       ]);
       if (mangaSources.status === "fulfilled") {
-        allSources = mangaSources.value.sources.nodes.filter((src: Source) => src.id !== "0");
+        installedMangaSources = mangaSources.value.sources.nodes.filter((src: Source) => src.id !== "0");
       } else {
         if (!isSuwayomiSchemaInitializingError(mangaSources.reason)) {
           console.warn("Could not refresh manga sources for Browse.", mangaSources.reason);
         }
-        allSources = [];
+        installedMangaSources = [];
       }
       if (novelSources.status === "fulfilled") {
         allNovelSources = novelSources.value;
@@ -1544,7 +1545,7 @@
         && !contentTypeChosen
         && activeContentType === "manga"
         && mangaSources.status === "fulfilled"
-        && allSources.length === 0
+        && installedMangaSources.length === 0
         && allNovelSources.some((source) => source.enabled)
       ) {
         selectContentType("novels");
@@ -1845,9 +1846,7 @@
     let filtered = allSources;
     if (kw_selectedLangs.size > 0)
       filtered = filtered.filter((s) => kw_selectedLangs.has(s.lang));
-    if (!store.settings.showNsfw)
-      filtered = filtered.filter((s) => !shouldHideSource(s, store.settings));
-    return filtered;
+    return filtered.filter((s) => !shouldHideSource(s, store.settings));
   }
 
   function kwGetVisibleNovelSources(): InstalledNovelSourceDescriptor[] {
@@ -9183,8 +9182,13 @@
         )}
           <div class="kwState" role="status">
             <span class="material-symbols-outlined" aria-hidden="true">search</span>
-            <h3>{activeContentType === "novels" ? $_("browse.search.noNovelData") : $_("browse.search.noMangaData")}</h3>
-            <p>{$_("browse.search.noKeywordResultsBody")}</p>
+            {#if activeContentType === "manga" && installedMangaSources.length && !allSources.length}
+              <h3>{$_("browse_empty_languageFilter")}</h3>
+              <p>{$_("browse_empty_languageFilterHint")}</p>
+            {:else}
+              <h3>{activeContentType === "novels" ? $_("browse.search.noNovelData") : $_("browse.search.noMangaData")}</h3>
+              <p>{$_("browse.search.noKeywordResultsBody")}</p>
+            {/if}
           </div>
         {:else}
           <div class="kwSub">

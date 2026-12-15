@@ -5,10 +5,12 @@
     Check,
     Desktop,
     DeviceMobile,
-    EyeSlash,
+    Eye,
     Globe,
+    HardDrive,
     LockSimple,
     Palette,
+    ShareNetwork,
     ShieldCheck,
   } from "phosphor-svelte";
   import { applyPrivacyFilter } from "../../lib/discord/privacyFilter";
@@ -28,6 +30,7 @@
     readerSubtab = "comics",
     trackerPreviewRows = [],
     refreshSummary,
+    flareInstanceLabel = "Local",
   }: {
     tab: string;
     boundKeys?: readonly string[];
@@ -36,6 +39,7 @@
     trackerPreviewRows?: { id: number; name: string; icon: string; linked: boolean; chapter?: number; status?: string; score?: string }[];
     refreshSummary?: { comicCount: number; bookCount: number | null; skipped: string[] };
     readerSubtab?: "comics" | "novels" | "books";
+    flareInstanceLabel?: string;
   } = $props();
 
   const currentTheme = $derived(BUILTIN_THEMES.find((theme) => theme.id === selectedThemeId));
@@ -66,7 +70,21 @@
   const pinEnabled = $derived(Boolean(store.settings.appLockEnabled));
   const flareEnabled = $derived(Boolean(store.settings.flareSolverrEnabled));
   const proxyEnabled = $derived(Boolean(store.settings.socksProxyEnabled));
-  const perfMode = $derived(store.settings.performanceMode ?? "balanced");
+  const serverAuthUser = $derived((store.settings.serverAuthEnabled && store.settings.serverAuthUser?.trim()) || "");
+  const serverSignIn = $derived(Boolean(store.settings.serverAuthEnabled));
+  const imageProxyEnabled = $derived(store.settings.localImageProxy ?? true);
+  const proxyAddress = $derived([store.settings.socksProxyHost?.trim(), store.settings.socksProxyPort?.trim()].filter(Boolean).join(":"));
+  const roomy = $derived(tab === "keybinds" || tab === "content" || tab === "performance" || tab === "security");
+
+  const PERF_SAMPLES = {
+    eco: { label: "Eco", fps: 30, jitter: 5 },
+    balanced: { label: "Balanced", fps: 60, jitter: 9 },
+    fast: { label: "Fast", fps: 120, jitter: 3 },
+  } as const;
+  const perfSample = $derived(PERF_SAMPLES[store.settings.performanceMode ?? "balanced"] ?? PERF_SAMPLES.balanced);
+  const perfPoints = $derived(Array.from({ length: 41 }, (_unused, step) =>
+    `${step * 10},${30 - Math.round(Math.sin(step * 0.9) * perfSample.jitter * 0.5 + ((step * 37) % 11) * (perfSample.jitter / 11))}`,
+  ).join(" "));
 
   function alignPreview(stage: HTMLElement, _view: string) {
     if (typeof ResizeObserver === "undefined") return;
@@ -93,6 +111,13 @@
     function resetOffsets() {
       for (const element of shifted) element.style.marginBlockStart = "";
       shifted = [];
+    }
+
+    // A transition on the margin would leave the previous offset in the next measurement.
+    const still = new Set<HTMLElement>();
+    function holdStill(element: HTMLElement) {
+      element.style.transitionProperty = "none";
+      still.add(element);
     }
 
     function align() {
@@ -128,6 +153,7 @@
         if (delta < 0 && (!oneColumn || group === visibleGroups[0])) continue;
         // Preserve the gap when the previous preview is taller than its group.
         const element = delta > 0 ? preview : group;
+        holdStill(element);
         element.style.marginBlockStart = `${Math.abs(delta)}px`;
         shifted.push(element);
       }
@@ -140,6 +166,7 @@
         cancelAnimationFrame(frame);
         observer.disconnect();
         resetOffsets();
+        for (const element of still) element.style.transitionProperty = "";
       },
     };
   }
@@ -152,8 +179,9 @@
     ["Ctrl", "Alt", "Space", "Alt", "Ctrl", "←", "↑", "→"],
   ];
   const KEY_WIDTHS: Record<string, number> = {
-    Tab: 1.5, "\\": 1.5, Caps: 1.8, Enter: 2.2, Shift: 2.5, Ctrl: 1.5, Alt: 1.5, Space: 6,
+    Tab: 1.5, "\\": 1.5, Caps: 1.8, Enter: 2.2, Shift: 2.4, Ctrl: 1.5, Alt: 1.5, Space: 0.6, Backspace: 0.2,
   };
+  const keyWidth = (key: string, index: number) => (key === "Shift" && index > 0 ? 2.6 : KEY_WIDTHS[key] ?? 1);
 
   const sidebarShelves = [
     { id: "1", name: "Reading", count: 11, tone: "accent" },
@@ -174,7 +202,7 @@
   });
 </script>
 
-<aside class="ep-spv" data-testid="settings-preview-stage" aria-label="Live settings preview" use:alignPreview={`${tab}:${readerSubtab}`}>
+<aside class="ep-spv" class:ep-spv--roomy={roomy} data-testid="settings-preview-stage" aria-label="Live settings preview" use:alignPreview={`${tab}:${readerSubtab}`}>
   {#if tab === "general"}
     <section class="ep-spv__block" data-preview-for="startup">
       <div class="ep-spv__eyebrow">When Epigraph opens</div>
@@ -229,9 +257,9 @@
         {#each KEYBOARD_ROWS as row, rowIdx (rowIdx)}
           <div class="ep-spv__kbd-row">
             {#each row as key, keyIdx (`${rowIdx}-${keyIdx}`)}
-              <span class="ep-spv__kbd-key" style:flex={KEY_WIDTHS[key] ?? 1}
+              <span class="ep-spv__kbd-key" style:flex={keyWidth(key, keyIdx)}
                 class:is-bound={boundKeys.includes(key)} class:is-hot={previewKeys.includes(key)}>
-                {key === "Backspace" ? "⌫" : key === "Space" ? "␣" : key}
+                {key === "Backspace" ? "⌫" : key === "Space" ? (boundKeys.includes(key) || previewKeys.includes(key) ? "␣" : "") : key}
               </span>
             {/each}
           </div>
@@ -357,7 +385,7 @@
             <Cover src={work.src} size="sm" className="ep-spv__tile" />
             {#if maskedTag}
               <span class="ep-spv__content-mask">
-                <EyeSlash size={12} aria-hidden="true" />
+                <Eye size={14} aria-hidden="true" />
                 <span>{maskedTag}</span>
               </span>
             {/if}
@@ -421,46 +449,39 @@
   {:else if tab === "performance"}
     <section class="ep-spv__block" data-preview-for="performance-mode">
       <div class="ep-spv__eyebrow">Frame time</div>
-      <div class="ep-spv__perf-head">
-        <strong>60 <small>fps</small></strong>
-        <span>{perfMode === "eco" ? "Eco" : perfMode === "fast" ? "Fast" : "Balanced"}</span>
+      <div class="ep-spv__perf">
+        <div class="ep-spv__perf-head">
+          <strong>{perfSample.fps}</strong> fps
+          <span>{perfSample.label}</span>
+        </div>
+        <div class="ep-spv__spark" aria-hidden="true">
+          <svg viewBox="0 0 400 44" preserveAspectRatio="none">
+            <polyline points={perfPoints} />
+            <polyline points={perfPoints} transform="translate(400 0)" />
+          </svg>
+        </div>
       </div>
-      <svg class="ep-spv__spark" viewBox="0 0 240 44" aria-hidden="true">
-        <polyline
-          fill="none"
-          stroke="var(--ep-accent)"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          points="0,28 18,26 36,29 54,24 72,18 90,26 108,32 126,25 144,21 162,27 180,14 198,25 216,28 240,24"
-        />
-      </svg>
     </section>
 
     <section class="ep-spv__block" data-preview-for="session-cache">
       <div class="ep-spv__eyebrow">Memory</div>
-      <div class="ep-spv__mem-bar" aria-hidden="true">
-        <i class="ep-spv__mem-a"></i>
-        <i class="ep-spv__mem-b"></i>
-        <i class="ep-spv__mem-c"></i>
-      </div>
-      <div class="ep-spv__mem-legend">
-        <div><span>Session cache</span><b>182 MB</b></div>
-        <div><span>Decoded pages</span><b>240 MB</b></div>
-        <div><span>App</span><b>110 MB</b></div>
+      <div class="ep-spv__mem">
+        <span style:flex="182"><b>Session cache</b>182 MB</span>
+        <span style:flex="240"><b>Decoded pages</b>240 MB</span>
+        <span style:flex="110"><b>App</b>110 MB</span>
       </div>
     </section>
   {:else if tab === "security"}
     <section class="ep-spv__block" data-preview-for="app-lock">
       <div class="ep-spv__eyebrow">At launch</div>
-      <div class="ep-spv__sec-launch">
-        <EpigraphMark size={18} />
+      <div class="ep-spv__sec-launch" class:is-open={!pinEnabled}>
+        <EpigraphMark size={30} />
         <div>
-          <div class="ep-spv__subhead">{pinEnabled ? "Enter your PIN" : "Opens straight to your library"}</div>
+          <b>{pinEnabled ? "Enter your PIN" : "Opens straight to your library"}</b>
           {#if pinEnabled}
-            <div class="ep-spv__pin-dots" aria-hidden="true">
-              <i class="is-on"></i><i class="is-on"></i><i></i><i></i>
-            </div>
+            <span class="ep-spv__pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          {:else}
+            <span>No PIN is asked at this computer</span>
           {/if}
         </div>
       </div>
@@ -468,30 +489,36 @@
 
     <section class="ep-spv__block" data-preview-for="local-server">
       <div class="ep-spv__eyebrow">Local server</div>
-      <div class="ep-spv__sec-host">
-        <Globe size={15} weight="regular" aria-hidden="true" />
-        <span>127.0.0.1:4567</span>
-      </div>
-      <div class="ep-spv__sec-lines">
-        <div><span class="ep-spv__dot ep-spv__dot--warn"></span><span>Answers any app on this computer</span></div>
-        <div><span class="ep-spv__dot ep-spv__dot--ok"></span><span>Covers load through local proxy</span></div>
+      <div class="ep-spv__srv">
+        <div class="ep-spv__sec-host">
+          {#if serverSignIn}<LockSimple size={16} aria-hidden="true" />{:else}<Globe size={16} aria-hidden="true" />{/if}
+          <b>127.0.0.1:4567</b>
+        </div>
+        <span class="ep-spv__srv-line">
+          <i class="ep-spv__dot {serverSignIn ? 'ep-spv__dot--ok' : 'ep-spv__dot--warn'}" aria-hidden="true"></i>
+          {serverSignIn ? (serverAuthUser ? `Answers after a sign-in as ${serverAuthUser}` : "Answers after a sign-in") : "Answers any app on this computer"}
+        </span>
+        <span class="ep-spv__srv-line">
+          <i class="ep-spv__dot" class:ep-spv__dot--ok={imageProxyEnabled} class:ep-spv__dot--off={!imageProxyEnabled} aria-hidden="true"></i>
+          {imageProxyEnabled ? "Covers load through it" : "Covers load straight from sources"}
+        </span>
       </div>
     </section>
 
     <section class="ep-spv__block" data-preview-for="flare-solverr">
       <div class="ep-spv__eyebrow">Reaching a protected source</div>
-      <div class="ep-spv__hops">
-        <div class="ep-spv__hop"><Desktop size={14} aria-hidden="true" /><div><strong>This desktop</strong></div></div>
+      <div class="ep-spv__route">
+        <div class="ep-spv__hop"><HardDrive size={17} aria-hidden="true" /><div><b>This desktop</b></div></div>
         {#if proxyEnabled}
-          <div class="ep-spv__hop-wire" aria-hidden="true"></div>
-          <div class="ep-spv__hop"><LockSimple size={14} aria-hidden="true" /><div><strong>SOCKS proxy</strong><span>Tunnels requests</span></div></div>
+          <i class="ep-spv__hop-wire" aria-hidden="true"></i>
+          <div class="ep-spv__hop is-on"><ShareNetwork size={17} aria-hidden="true" /><div><b>SOCKS proxy</b>{#if proxyAddress}<span>{proxyAddress}</span>{/if}</div></div>
         {/if}
         {#if flareEnabled}
-          <div class="ep-spv__hop-wire" aria-hidden="true"></div>
-          <div class="ep-spv__hop"><ShieldCheck size={14} aria-hidden="true" /><div><strong>FlareSolverr</strong><span>Local · solves browser checks</span></div></div>
+          <i class="ep-spv__hop-wire" aria-hidden="true"></i>
+          <div class="ep-spv__hop is-on"><ShieldCheck size={17} aria-hidden="true" /><div><b>FlareSolverr</b><span>{flareInstanceLabel} · solves the browser check</span></div></div>
         {/if}
-        <div class="ep-spv__hop-wire" aria-hidden="true"></div>
-        <div class="ep-spv__hop"><Globe size={14} aria-hidden="true" /><div><strong>MangaDex</strong><span>Protected source</span></div></div>
+        <i class="ep-spv__hop-wire" aria-hidden="true"></i>
+        <div class="ep-spv__hop"><Globe size={17} aria-hidden="true" /><div><b>MangaDex</b><span>Protected source</span></div></div>
       </div>
     </section>
   {:else if tab === "devtools"}
@@ -522,6 +549,9 @@
     gap: 10px;
   }
 
+  .ep-spv--roomy { gap: 36px; }
+  .ep-spv--roomy .ep-spv__block { gap: 12px; }
+
   .ep-spv__eyebrow {
     font-size: 12px;
     font-weight: 500;
@@ -546,6 +576,7 @@
   }
 
   .ep-spv__wall--content {
+    padding: 14px;
     mask-image: none;
     -webkit-mask-image: none;
   }
@@ -558,13 +589,14 @@
 
   .ep-spv__content-tile {
     position: relative;
-    border-radius: 5px;
+    border-radius: 4px;
     overflow: hidden;
   }
+  .ep-spv__content-tile :global(.ep-spv__tile) { border-radius: 4px; }
 
   .ep-spv__content-tile.is-masked :global(img) {
-    filter: blur(7px) brightness(0.65);
-    transform: scale(1.08);
+    filter: blur(7px) brightness(0.55);
+    transform: scale(1.15);
   }
 
   .ep-spv__content-mask {
@@ -576,9 +608,10 @@
     justify-content: center;
     gap: 4px;
     padding: 4px;
-    color: var(--ep-ink-1);
+    color: var(--ep-ink-2);
     font-size: 10px;
-    font-weight: 500;
+    font-weight: 400;
+    line-height: 12px;
     text-align: center;
   }
 
@@ -718,7 +751,7 @@
     color: var(--ep-accent);
     font-weight: 600;
   }
-  .ep-spv__kbd-key.is-hot { color: var(--ep-ink-1); }
+  .ep-spv__kbd-key.is-hot { color: var(--ep-ink-1); text-shadow: 0 0 12px var(--ep-accent); }
   @media (prefers-reduced-motion: no-preference) {
     .ep-spv__kbd-key { transition: color 200ms, transform 200ms; }
     .ep-spv__kbd-key.is-hot { transform: translateY(-2px) scale(1.25); }
@@ -1027,143 +1060,200 @@
     color: var(--ep-ink-2);
   }
 
+  .ep-spv__perf { padding: 16px 16px 0; }
+
   .ep-spv__perf-head {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
+    gap: 6px;
+    color: var(--ep-ink-3);
+    font-size: 12px;
   }
 
   .ep-spv__perf-head strong {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 30px;
+    letter-spacing: -0.02em;
     color: var(--ep-ink-1);
     font-variant-numeric: tabular-nums;
   }
 
-  .ep-spv__perf-head small {
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--ep-ink-3);
-  }
-
   .ep-spv__perf-head span {
-    font-size: 12px;
+    margin-left: auto;
     color: var(--ep-accent);
   }
 
   .ep-spv__spark {
-    width: 100%;
-    height: 44px;
+    height: 64px;
+    margin: 8px -16px 0;
+    overflow: hidden;
+    mask-image: linear-gradient(90deg, transparent, var(--ep-ink-1) 15%, var(--ep-ink-1) 85%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, var(--ep-ink-1) 15%, var(--ep-ink-1) 85%, transparent);
+  }
+
+  .ep-spv__spark svg {
+    display: block;
+    width: 200%;
+    height: 100%;
     overflow: visible;
   }
 
-  .ep-spv__mem-bar {
+  .ep-spv__spark polyline {
+    fill: none;
+    stroke: var(--ep-accent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .ep-spv__mem {
     display: flex;
-    gap: 3px;
-    height: 3px;
-    border-radius: 2px;
-    overflow: hidden;
+    gap: 6px;
   }
 
-  .ep-spv__mem-a { flex: 34; background: var(--ep-accent); }
-  .ep-spv__mem-b { flex: 45; background: var(--ep-ink-2); }
-  .ep-spv__mem-c { flex: 21; background: var(--ep-ok); }
-
-  .ep-spv__mem-legend {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-    font-size: 11.5px;
+  .ep-spv__mem span {
+    min-width: 0;
+    padding-top: 10px;
+    box-shadow: inset 0 3px 0 var(--ep-accent);
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
-  .ep-spv__mem-legend span {
+  .ep-spv__mem span:nth-child(2) { box-shadow: inset 0 3px 0 var(--ep-accent-swatch-250); }
+  .ep-spv__mem span:nth-child(3) { box-shadow: inset 0 3px 0 var(--ep-ok); }
+
+  .ep-spv__mem b {
     display: block;
     color: var(--ep-ink-2);
-  }
-
-  .ep-spv__mem-legend b {
     font-weight: 500;
-    color: var(--ep-ink-3);
-    font-variant-numeric: tabular-nums;
   }
 
   .ep-spv__sec-launch {
     display: flex;
     align-items: center;
+    gap: 16px;
+  }
+
+  .ep-spv__sec-launch > div {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ep-spv__sec-launch.is-open > :global(:first-child) { opacity: 0.55; }
+
+  .ep-spv__sec-launch b {
+    color: var(--ep-ink-1);
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+
+  .ep-spv__sec-launch span {
+    color: var(--ep-ink-3);
+    font-size: 12px;
+  }
+
+  .ep-spv__sec-launch .ep-spv__pin-dots {
+    display: flex;
     gap: 10px;
   }
 
-  .ep-spv__pin-dots {
-    display: flex;
-    gap: 6px;
-    margin-top: 6px;
-  }
-
   .ep-spv__pin-dots i {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    border: 1px solid var(--ep-ink-3);
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--ep-accent);
+    box-shadow: inset 0 0 0 1.5px var(--ep-accent);
   }
 
-  .ep-spv__pin-dots i.is-on {
-    background: var(--ep-accent);
-    border-color: var(--ep-accent);
+  .ep-spv__srv {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 
   .ep-spv__sec-host {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 600;
+    gap: 10px;
+    margin-bottom: 2px;
     color: var(--ep-ink-1);
+  }
+
+  .ep-spv__sec-host > :global(svg) { flex: none; color: var(--ep-accent); }
+
+  .ep-spv__sec-host b {
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 22px;
+    letter-spacing: -0.01em;
     font-variant-numeric: tabular-nums;
   }
 
-  .ep-spv__sec-lines {
-    display: grid;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--ep-ink-2);
-  }
-
-  .ep-spv__sec-lines > div {
+  .ep-spv__srv-line {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
+    padding-left: 3px;
+    color: var(--ep-ink-2);
+    font-size: 12.5px;
   }
 
-  .ep-spv__hops {
-    display: grid;
-    gap: 4px;
+  .ep-spv__dot--off { background: var(--ep-ink-3); }
+
+  .ep-spv__route {
+    display: flex;
+    flex-direction: column;
   }
 
   .ep-spv__hop {
     display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    color: var(--ep-ink-2);
+    align-items: center;
+    gap: 14px;
   }
 
-  .ep-spv__hop strong {
+  .ep-spv__hop > :global(svg) { flex: none; color: var(--ep-ink-3); }
+  .ep-spv__hop.is-on > :global(svg) { color: var(--ep-accent); }
+
+  .ep-spv__hop b {
     display: block;
-    font-size: 12.5px;
-    font-weight: 500;
     color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
   }
 
   .ep-spv__hop span {
     display: block;
-    font-size: 11px;
     color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 16px;
   }
 
   .ep-spv__hop-wire {
     width: 1px;
-    height: 14px;
-    margin-left: 6px;
-    border-left: 1px dashed var(--ep-line);
+    height: 22px;
+    margin: 5px 0 5px 8px;
+    background: repeating-linear-gradient(180deg, var(--ep-ink-3) 0 3px, transparent 3px 6px);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ep-spv__spark svg { animation: ep-spv-graph 8s linear infinite; }
+    .ep-spv__hop-wire { animation: ep-spv-route 0.8s linear infinite; }
+    .ep-spv__pin-dots i { animation: ep-spv-pin 4s infinite both; }
+    .ep-spv__pin-dots i:nth-child(2) { animation-delay: 0.35s; }
+    .ep-spv__pin-dots i:nth-child(3) { animation-delay: 0.7s; }
+    .ep-spv__pin-dots i:nth-child(4) { animation-delay: 1.05s; }
+  }
+  @keyframes ep-spv-graph { to { transform: translateX(-50%); } }
+  @keyframes ep-spv-route { to { background-position: 0 6px; } }
+  @keyframes ep-spv-pin {
+    0%, 10%, 80%, 100% { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ep-ink-3); }
+    14%, 70% { background: var(--ep-accent); box-shadow: inset 0 0 0 1.5px var(--ep-accent); }
   }
 
   .ep-spv__log {

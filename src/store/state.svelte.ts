@@ -260,6 +260,7 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "nsfwFilteredTags",
   "nsfwAllowedSourceIds",
   "nsfwBlockedSourceIds",
+  "contentSourceLanguages",
   "libraryTabSort",
   "libraryTabStatus",
   "libraryViewMode",

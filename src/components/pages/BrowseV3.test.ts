@@ -618,7 +618,8 @@ vi.mock("../../lib/cache", () => ({
   getPageSet: vi.fn(() => ({ add: vi.fn() })),
 }));
 
-vi.mock("../../lib/util", () => ({
+vi.mock("../../lib/util", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/util")>()),
   dedupeSources: vi.fn((sources: unknown[]) => sources),
   dedupeMangaById: vi.fn((items: unknown[]) => items),
   dedupeMangaByTitle: vi.fn((items: unknown[]) => items),
@@ -1136,6 +1137,19 @@ describe("BrowseV3", () => {
       expect(sourceMangaSearchMock).not.toHaveBeenCalled();
       expect(screen.getByText("No Suwayomi source data is available yet.")).toBeTruthy();
     });
+  });
+
+  test("explains a language filter that hides every installed comic source", async () => {
+    const previous = browseStore.settings.contentSourceLanguages;
+    try {
+      browseStore.settings.contentSourceLanguages = ["ja"];
+      browseStore.searchPrefill = "filtered";
+      render(BrowseV3);
+      expect(await screen.findByText("No sources in the selected languages.")).toBeTruthy();
+      expect(sourceMangaSearchMock).not.toHaveBeenCalled();
+    } finally {
+      browseStore.settings.contentSourceLanguages = previous;
+    }
   });
 
   test("opens on Books when only novel sources are installed", async () => {

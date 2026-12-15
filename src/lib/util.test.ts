@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Source } from "./types";
-import { dedupeSources, preferredSourceLanguage } from "./util";
+import { filterBrowseLanguages, dedupeSources, preferredSourceLanguage } from "./util";
 
 const source = (id: string, name: string, lang: string): Source => ({
   id,
@@ -9,6 +9,14 @@ const source = (id: string, name: string, lang: string): Source => ({
   displayName: `${name} (${lang})`,
   iconUrl: "",
   isNsfw: false,
+});
+
+it("limits Browse by language only after a choice, without changing the installed list", () => {
+  const sources = [source("1", "A", "pt-br"), source("2", "A", "en"), source("3", "B", "all")];
+  expect(filterBrowseLanguages(sources)).toEqual(sources);
+  expect(filterBrowseLanguages(sources, ["pt-BR", "all"])).toEqual([sources[0], sources[2]]);
+  expect(filterBrowseLanguages(sources, [])).toEqual([]);
+  expect(sources).toHaveLength(3);
 });
 
 describe("dedupeSources", () => {

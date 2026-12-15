@@ -519,6 +519,42 @@ describe("Settings (browser)", () => {
     await expectSettingsScreenshot("settings-content-integrations-content", "Content");
   });
 
+  test("keeps the selected languages and moves a source between rule lists", async () => {
+    renderSettings("content");
+    const english = await screen.findByRole("button", { name: /English.*1 source/ });
+    await fireEvent.click(english);
+    expect(store.settings.contentSourceLanguages).not.toContain("en");
+    await fireEvent.input(screen.getByLabelText("Filter sources…"), { target: { value: "MangaDex" } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Block" }));
+    expect(store.settings.nsfwBlockedSourceIds).toEqual(["mangadex-en", "mangadex-ptbr"]);
+    await fireEvent.click(screen.getByRole("button", { name: /^Allowed/ }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
+    expect(store.settings.nsfwBlockedSourceIds).toEqual([]);
+    expect(store.settings.nsfwAllowedSourceIds).toEqual(["mangadex-en", "mangadex-ptbr"]);
+    await fireEvent.click(screen.getByRole("button", { name: /Remove: MangaDex/ }));
+    expect(store.settings.nsfwAllowedSourceIds).toEqual([]);
+  });
+
+  test("enables the lock only after a valid PIN and keeps it on canceled edits", async () => {
+    renderSettings("security");
+    const toggle = await screen.findByRole("switch", { name: "Require PIN on launch" });
+    await fireEvent.click(toggle);
+    const input = await screen.findByLabelText("PIN");
+    await fireEvent.input(input, { target: { value: "12" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(store.settings.appLockEnabled).toBeFalsy();
+    await fireEvent.input(input, { target: { value: "1234" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(store.settings.appLockEnabled).toBe(true);
+    await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const edit = await screen.findByLabelText("PIN");
+    await fireEvent.input(edit, { target: { value: "" } });
+    await fireEvent.keyDown(edit, { key: "Enter" });
+    await fireEvent.keyDown(edit, { key: "Escape" });
+    expect(store.settings.appLockPin).toBe("1234");
+    expect(store.settings.appLockEnabled).toBe(true);
+  });
+
   test("matches the redesigned Storage pane", async () => {
     renderSettings("storage");
     await expectSettingsScreenshot("settings-system-storage", "Storage");
