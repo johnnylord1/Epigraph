@@ -1730,17 +1730,36 @@
   .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: default; }
   .focus-more-trigger:hover, .focus-more-trigger[aria-expanded="true"] { color: var(--ep-ink-1); background: var(--ep-hover); }
   .focus-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--ep-z-overlay); display: flex; flex-direction: column; align-items: stretch; width: min(238px, calc(100vw - 32px)); padding: 6px; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); }
+  /* The menus here are the app menu (ContextMenu, DetailDownloadMenu): 34px rows across the whole width, 13px ink-1 labels,
+     15px ink-3 icons, a hover tint, rose for danger, accent for the chosen option, 11px ink-3 section heads. */
   .focus-more-menu :global(.series-utility), .focus-more-menu :global(.series-icon), .focus-more-menu :global(.series-action), .focus-more-menu :global(a) {
-    display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 36px; padding: 7px 9px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; text-align: left; text-decoration: none; cursor: default;
+    display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: 100% !important; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm) !important; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; text-align: left; text-decoration: none; cursor: default;
   }
-  .focus-more-menu :global(.series-utility:hover), .focus-more-menu :global(.series-icon:hover), .focus-more-menu :global(.series-action:hover), .focus-more-menu :global(a:hover) { color: var(--ep-ink-1); background: var(--ep-hover); }
-  .focus-more-menu :global(.series-danger) { color: var(--ep-danger); }
-  .focus-more-menu :global(.series-danger:hover) { color: var(--ep-danger); background: var(--ep-danger-soft); }
+  .focus-more-menu :global(:is(.series-utility, .series-icon, .series-action, a) svg) { flex: none; width: 15px; height: 15px; color: var(--ep-ink-3); }
+  .focus-more-menu :global(.series-utility.active) { color: var(--ep-ink-1); background: transparent; }
+  .focus-more-menu :global(.series-utility.active svg) { color: var(--ep-accent); }
+  .focus-more-menu :global(:is(.series-utility, .series-icon, .series-action, a):hover:not(:disabled)) { color: var(--ep-ink-1); background: var(--ep-hover); transform: none; }
+  .focus-more-menu :global(.series-danger), .focus-more-menu :global(.series-danger svg) { color: var(--ep-danger); }
+  .focus-more-menu :global(.series-danger:hover:not(:disabled)) { color: var(--ep-danger); background: var(--ep-danger-soft); }
   .focus-more-menu :global(.fp-wrap), .focus-more-menu :global(.dl-wrap) { position: relative; width: 100%; }
-  .focus-more-menu :global(.fp-menu), .focus-more-menu :global(.ddm) { top: 0; right: auto; bottom: auto; left: calc(100% + 8px); border: 1px solid var(--ep-line); border-radius: var(--ep-radius-md); color: var(--ep-ink-1); background: var(--ep-bg-overlay); box-shadow: var(--ep-shadow-overlay); }
-  .focus-chapter-controls :global(.sort-menu) { right: 0; left: auto; border: 1px solid var(--ep-line); border-radius: var(--ep-radius-md); color: var(--ep-ink-1); background: var(--ep-bg-overlay); box-shadow: var(--ep-shadow-overlay); transform-origin: top right; }
-  .focus-chapter-controls :global(.sort-option) { border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; }
-  .focus-chapter-controls :global(.sort-option:hover), .focus-chapter-controls :global(.sort-option.active) { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .focus-more-menu :global(.fp-menu), .focus-more-menu :global(.ddm) { top: 0; right: auto; bottom: auto; left: calc(100% + 8px); border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); backdrop-filter: none; }
+  .focus-chapter-controls :global(.sort-menu) { right: 0; left: auto; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); backdrop-filter: none; transform-origin: top right; }
+  .focus-more-menu :global(.fp-wrap .fp-menu), .focus-chapter-controls :global(.sort-wrap .sort-menu) { gap: 0; width: min(238px, calc(100vw - 32px)); min-width: 0; padding: 6px; font-family: var(--ep-font-ui); }
+  .focus-more-menu :global(:is(.fp-menu .fp-item, .fp-menu .fp-new)), .focus-chapter-controls :global(.sort-menu .sort-option) {
+    justify-content: flex-start; gap: 10px; height: 34px; min-height: 34px; padding: 0 10px; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; letter-spacing: 0; cursor: default; transform: none;
+  }
+  .focus-more-menu :global(.fp-menu .fp-item-active), .focus-chapter-controls :global(.sort-menu .sort-option.active) { color: var(--ep-accent); font-weight: 500; background: transparent; }
+  .focus-more-menu :global(:is(.fp-menu .fp-item, .fp-menu .fp-new):hover), .focus-chapter-controls :global(.sort-menu .sort-option:hover) { background: var(--ep-hover); }
+  .focus-more-menu :global(.fp-menu .fp-check) { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 15px; color: var(--ep-accent); font-size: 13px; }
+  .focus-more-menu :global(.fp-menu .fp-new .fp-check) { color: var(--ep-ink-3); }
+  .focus-more-menu :global(.fp-menu .fp-div), .focus-chapter-controls :global(.sort-menu .sort-divider) { height: 1px; margin: 6px 10px; background: var(--ep-line); }
+  .focus-chapter-controls :global(.sort-menu .sort-section-label) { margin: 0; padding: 8px 10px 4px; color: var(--ep-ink-3); font: inherit; font-size: 11px; font-weight: 500; line-height: 14px; letter-spacing: 0; text-transform: none; }
+  .focus-more-menu :global(.fp-menu .fp-create) { gap: 4px; padding: 2px 0; }
+  .focus-more-menu :global(.fp-menu .fp-input) { height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-1); background: var(--ep-hover); font: inherit; font-size: 13px; }
+  .focus-more-menu :global(.fp-menu .fp-input:focus) { box-shadow: 0 0 0 1.5px var(--ep-accent); }
+  .focus-more-menu :global(:is(.fp-menu .fp-confirm, .fp-menu .fp-cancel)) { height: 30px; min-width: 30px; padding: 0 8px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 13px; font-weight: 500; transform: none; }
+  .focus-more-menu :global(.fp-menu .fp-confirm:not(:disabled)) { color: var(--ep-accent); }
+  .focus-more-menu :global(:is(.fp-menu .fp-confirm:hover:not(:disabled), .fp-menu .fp-cancel:hover)) { background: var(--ep-hover); }
   .focus-more-menu :global(.dl-unified-btn) { justify-content: flex-start; }
   .focus-chapters { grid-area: chapters; padding: 0; }
   .focus-chapters-head { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; height: 30px; min-height: 30px; margin-bottom: 0; }

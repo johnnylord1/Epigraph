@@ -241,9 +241,9 @@ describe("exhaustive component theme inventory", () => {
     const unconsumed = legacy.filter(({ consumption }) => consumption === "none");
     const dynamic = scoped.filter(({ consumption }) => consumption === "dynamic");
 
-    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2076);
+    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2075);
     expect(active.filter(({ consumption }) => consumption === "dynamic")).toHaveLength(1);
-    expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(14);
+    expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(15);
     expect(legacyOnly).toHaveLength(0);
     // Home, Downloads, Library, Reader, Search, toast (now the title bar notice), and layout-main-sidebar-offset tokens
     // migrated to --ep-* and await Phase 5 cleanup.

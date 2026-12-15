@@ -77,20 +77,22 @@
   --component-popover-border: var(--color-popover-border);
   --component-popover-radius: calc(12px * var(--hud-scale));
   --component-popover-shadow: var(--shadow-popover);
+  /* Menus wear the redesign window surface (solid, 12px, the window shadow and its 1px ring): the bg paints
+     under --ep-win-fill, the border stays unused, and the old values remain as fallbacks. */
   --component-menu-bg: var(--color-popover-surface);
   --component-menu-border: var(--color-popover-border);
-  --component-menu-radius: 14px;
-  --component-menu-shadow:
+  --component-menu-radius: var(--ep-radius-layer, 14px);
+  --component-menu-shadow: var(--ep-win-shadow,
     inset 0 1px 0 color-mix(in srgb, var(--color-highlight-source) 3.5%, transparent),
-    0 18px 48px color-mix(in srgb, var(--color-shadow-source) 48%, transparent);
+    0 18px 48px color-mix(in srgb, var(--color-shadow-source) 48%, transparent));
   --component-menu-z-index: 200;
-  --component-menu-item-fg: color-mix(in srgb, var(--text-secondary) 76%, transparent);
-  --component-menu-item-hover-bg: color-mix(in srgb, var(--color-accent-interactive) 12%, transparent);
-  --component-menu-item-hover-fg: var(--color-text-emphasis);
-  --component-menu-item-danger-fg: var(--color-text-danger-emphasis);
-  --component-menu-item-danger-hover-bg: color-mix(in srgb, var(--color-text-danger-emphasis) 12%, transparent);
-  --component-menu-icon-fg: color-mix(in srgb, var(--text-secondary) 48%, transparent);
-  --component-menu-divider: color-mix(in srgb, var(--text-secondary) 7.5%, transparent);
+  --component-menu-item-fg: var(--ep-ink-1, color-mix(in srgb, var(--text-secondary) 76%, transparent));
+  --component-menu-item-hover-bg: var(--ep-hover, color-mix(in srgb, var(--color-accent-interactive) 12%, transparent));
+  --component-menu-item-hover-fg: var(--ep-ink-1, var(--color-text-emphasis));
+  --component-menu-item-danger-fg: var(--ep-danger, var(--color-text-danger-emphasis));
+  --component-menu-item-danger-hover-bg: var(--ep-danger-soft, color-mix(in srgb, var(--color-text-danger-emphasis) 12%, transparent));
+  --component-menu-icon-fg: var(--ep-ink-3, color-mix(in srgb, var(--text-secondary) 48%, transparent));
+  --component-menu-divider: var(--ep-line, color-mix(in srgb, var(--text-secondary) 7.5%, transparent));
   --component-overlay-bg: var(--color-overlay);
   --component-button-bg: var(--color-control-surface);
   --component-button-bg-hover: var(--color-control-surface-hover);
@@ -1901,16 +1903,17 @@
   --component-reader-core-error-overlay-bg: color-mix(in srgb, var(--color-shadow-source) 72%, transparent);
   --component-reader-core-pdf-figure-radius: 6px;
   --component-reader-core-resume-top: 68px;
-  --component-reader-core-resume-bg: color-mix(in srgb, var(--color-reader-resume-source) 94%, transparent);
-  --component-reader-core-resume-border: 1px solid color-mix(in srgb, var(--color-reader-focus-source) 16%, transparent);
+  /* the reader panels' pane: dark over any page, no ring, no saturation */
+  --component-reader-core-resume-bg: var(--ep-reader-panel-bg, color-mix(in srgb, var(--color-reader-resume-source) 94%, transparent));
+  --component-reader-core-resume-border: 0;
   --component-reader-core-resume-radius: 14px;
   --component-reader-core-resume-padding: 8px 12px;
-  --component-reader-core-resume-font-size: 11px;
-  --component-reader-core-resume-font-weight: 760;
-  --component-reader-core-resume-fg: var(--text-secondary);
+  --component-reader-core-resume-font-size: 12px;
+  --component-reader-core-resume-font-weight: 500;
+  --component-reader-core-resume-fg: var(--ep-ink-1, var(--text-secondary));
   --component-reader-core-resume-z-index: 20;
-  --component-reader-core-resume-shadow: 0 18px 48px color-mix(in srgb, var(--color-shadow-source) 46%, transparent);
-  --component-reader-core-resume-blur: blur(24px) saturate(160%);
+  --component-reader-core-resume-shadow: var(--ep-reader-panel-shadow, 0 18px 48px color-mix(in srgb, var(--color-shadow-source) 46%, transparent));
+  --component-reader-core-resume-blur: var(--component-reader-popover-blur);
   --component-reader-core-resume-in-animation: var(--motion-duration-slow) cubic-bezier(0.16, 1, 0.3, 1) both;
   --component-reader-core-resume-out-animation: 1s ease forwards;
   --component-reader-core-resume-jump-padding: 4px 9px;

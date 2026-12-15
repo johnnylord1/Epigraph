@@ -962,7 +962,7 @@
                 </button>
               </div>
             {:else}
-              <button class="fp-new" type="button" onclick={() => folderCreating = true}>{$_("detail_folders_new")}</button>
+              <button class="fp-new" type="button" onclick={() => folderCreating = true}><span class="fp-check" aria-hidden="true"><FolderSimplePlus size={15} weight="light" /></span>{$_("ui_newFolder")}</button>
             {/if}
           </div>
         {/if}

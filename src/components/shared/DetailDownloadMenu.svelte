@@ -244,20 +244,21 @@
     top: calc(100% + 8px);
     right: 0;
     z-index: var(--component-detail-series-v3-root-dl-dropdown-z-index);
-    width: min(300px, calc(100vw - 32px));
+    /* the app's one menu: window surface, 238px, 6px padding, 34px rows, 12px corner */
+    width: min(238px, calc(100vw - 32px));
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 8px;
+    gap: 2px;
+    padding: 6px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: var(--component-detail-series-v3-root-dl-dropdown-border);
-    border-radius: var(--component-detail-series-v3-root-dl-dropdown-border-radius);
-    color: var(--component-detail-dl-dropdown-color);
-    background: var(--component-detail-series-v3-root-dl-dropdown-background);
-    box-shadow: var(--component-detail-series-v3-root-dl-dropdown-box-shadow);
-    backdrop-filter: var(--component-detail-popover-blur);
-    font-family: var(--font-ui);
+    border: 0;
+    border-radius: var(--ep-radius-layer);
+    color: var(--ep-ink-1);
+    background: var(--ep-win-hair), var(--ep-win-fill);
+    box-shadow: var(--ep-win-shadow);
+    font-family: var(--ep-font-ui);
+    font-size: 13px;
     text-align: left;
     transform-origin: top right;
     animation: ddm-in 160ms ease both;
@@ -273,7 +274,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    padding: 4px 6px 10px;
+    padding: 8px 10px 4px;
     border-bottom: var(--component-detail-dl-pop-head-border-bottom);
   }
   .ddm-head strong {
@@ -284,7 +285,7 @@
     min-width: 0;
     overflow: hidden;
     color: var(--component-detail-dl-item-sub-color);
-    font-size: var(--text-xs);
+    font-size: 11px;
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -296,13 +297,14 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 0 6px;
+    min-height: 34px;
+    padding: 0 3px 0 10px;
   }
   .ddm-label {
     min-width: 0;
     overflow: hidden;
-    color: var(--component-detail-dl-next-sub-color);
-    font-size: var(--text-xs);
+    color: var(--ep-ink-2);
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -312,65 +314,59 @@
     height: 28px;
     padding: 0 8px;
     border: 0;
-    border-radius: var(--component-detail-dl-next-btn-border-radius);
-    color: var(--component-detail-dl-next-btn-color);
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-1);
     background: var(--component-detail-dl-next-btn-background-2);
-    font: var(--component-detail-dl-next-btn-font);
+    font: inherit;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
-    cursor: pointer;
-    transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+    cursor: default;
+    transition: background 140ms ease, color 140ms ease;
   }
-  .ddm-chip:hover:not(:disabled) {
-    color: var(--component-detail-dl-next-btn-color-2);
-    background: var(--component-detail-dl-next-btn-background);
-  }
-  .ddm-chip:active:not(:disabled) { transform: scale(0.94); }
+  .ddm-chip:hover:not(:disabled) { background: var(--ep-line); }
   .ddm-chip:disabled { opacity: var(--component-detail-dl-next-btn-opacity); cursor: default; }
 
   /* minmax(0, 1fr): the range inputs must shrink to the panel instead of widening the column. */
   .ddm-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  .ddm-danger-zone {
-    padding-top: 6px;
+  /* the menus' 1px separator between groups */
+  .ddm-danger-zone::before {
+    content: "";
+    height: 0;
+    margin: 4px 10px;
     border-top: var(--component-detail-dl-danger-zone-border-top);
   }
   .ddm-row {
     width: 100%;
-    min-height: 34px;
+    height: 34px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 0 8px;
+    gap: 10px;
+    padding: 0 10px;
     border: 0;
-    border-radius: var(--component-detail-dl-next-btn-border-radius);
-    color: var(--component-detail-dl-next-btn-color);
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-1);
     background: transparent;
-    font: var(--component-detail-dl-next-btn-font);
-    letter-spacing: 0.03em;
+    font: inherit;
+    font-size: 13px;
     text-align: left;
-    cursor: pointer;
+    cursor: default;
     transition: background 140ms ease, color 140ms ease;
   }
-  .ddm-row:hover:not(:disabled) {
-    color: var(--component-detail-dl-next-btn-color-2);
-    background: var(--component-detail-dl-next-btn-background);
-  }
+  .ddm-row:hover:not(:disabled) { background: var(--ep-hover); }
   .ddm-row:disabled { opacity: var(--component-detail-dl-next-btn-opacity); cursor: default; }
   .ddm-count {
     flex: none;
     display: inline-flex;
     align-items: center;
     color: var(--component-detail-dl-item-sub-color);
-    font-size: var(--text-xs);
+    font-size: 11px;
     font-variant-numeric: tabular-nums;
   }
   .ddm-row-primary { color: var(--component-detail-dl-item-primary-color); }
   .ddm-row-primary .ddm-count { color: var(--component-detail-dl-item-primary-dl-item-sub-color); }
-  .ddm-row-danger { color: var(--component-detail-sel-action-danger-color); }
-  .ddm-row-danger.ddm-row-confirm {
-    color: var(--component-detail-dl-item-danger-color-2);
-    background: var(--component-detail-dl-item-danger-background);
-  }
+  .ddm-row-danger { color: var(--ep-danger); }
+  .ddm-row-danger.ddm-row-confirm,
   .ddm-row-danger:hover:not(:disabled) {
     color: var(--component-detail-dl-item-danger-color-2);
     background: var(--component-detail-dl-item-danger-background);

@@ -43,7 +43,7 @@
 
   const pos = $derived.by(() => {
     const zoom  = parseFloat(document.documentElement.style.zoom || "100") / 100 || 1;
-    const menuW = 200, menuH = items.length * 34;
+    const menuW = 238, menuH = items.length * 34 + 12;
     const vw = window.innerWidth / zoom, vh = window.innerHeight / zoom;
     const sx = x / zoom, sy = y / zoom;
     return {
@@ -105,7 +105,7 @@
         onmouseleave={() => focused = -1}
       >
         <span class="icon" class:icon-danger={mi.danger}>
-          {#if mi.icon}<mi.icon size={13} weight="light" />{/if}
+          {#if mi.icon}<mi.icon size={15} weight="light" />{/if}
         </span>
         <span class="label">{mi.label}</span>
       </button>
@@ -114,41 +114,43 @@
 </div>
 
 <style>
+  /* One menu for the whole app: the window surface of the cover, download and
+     reader More menus (238px, 6px padding, 34px rows, 12px corner), solid so
+     the covers behind it never tint it. */
   .menu {
     position: fixed;
     z-index: var(--component-menu-z-index);
-    min-width: 204px;
-    padding: 7px;
-    border: 1px solid var(--component-menu-border);
+    width: 238px;
+    padding: 6px;
+    border: 0;
     border-radius: var(--component-menu-radius);
-    background: var(--component-menu-bg);
+    color: var(--component-menu-item-fg);
+    /* the window fill is opaque; the theme's menu background stays the bottom layers */
+    background: var(--ep-win-hair), var(--ep-win-fill), var(--component-menu-bg);
     box-shadow: var(--component-menu-shadow);
-    backdrop-filter: var(--blur-backdrop) saturate(120%);
-    animation: scaleIn 320ms var(--ui-spring) both;
+    font-family: var(--ep-font-ui);
+    animation: scaleIn 180ms var(--ep-ease-out) both;
     transform-origin: top left;
   }
   .item {
-    display: flex; align-items: center; gap: 9px;
-    width: 100%; min-height: 34px; padding: 0 10px;
-    border-radius: var(--component-menu-item-radius);
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; height: 34px; padding: 0 10px;
+    border: 0; border-radius: var(--component-menu-item-radius);
     color: var(--component-menu-item-fg);
-    font: var(--weight-bold) 11px/1 "Manrope", var(--font-sans);
-    letter-spacing: 0.03em;
-    text-align: left; cursor: pointer;
-    transition: background 140ms ease, color 140ms ease, transform 140ms ease;
-    background: none; border: none; outline: none;
+    background: none;
+    font: inherit; font-size: 13px; line-height: 18px;
+    text-align: left; cursor: default; outline: none;
   }
   .item:hover:not(.disabled), .item.focused:not(.disabled) { background: var(--component-menu-item-hover-bg); color: var(--component-menu-item-hover-fg); }
-  .item:active:not(.disabled) { transform: scale(0.985); }
   .item.danger { color: var(--component-menu-item-danger-fg); }
   .item.danger:hover:not(.disabled), .item.danger.focused:not(.disabled) { background: var(--component-menu-item-danger-hover-bg); }
-  .item.disabled { opacity: 0.3; cursor: default; pointer-events: none; }
+  .item.disabled { opacity: 0.4; pointer-events: none; }
   .icon {
     display: flex; align-items: center; justify-content: center;
-    width: 18px; height: 18px; flex-shrink: 0;
+    width: 15px; height: 15px; flex-shrink: 0;
     color: var(--component-menu-icon-fg); border-radius: var(--component-menu-icon-radius);
   }
-  .icon-danger { color: var(--component-menu-item-danger-fg); opacity: 0.78; }
-  .label { flex: 1; line-height: 1.3; }
-  .sep { height: 1px; background: var(--component-menu-divider); margin: 6px 2px; }
+  .icon-danger { color: var(--component-menu-item-danger-fg); }
+  .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sep { height: 1px; margin: 6px 10px; background: var(--component-menu-divider); }
 </style>
