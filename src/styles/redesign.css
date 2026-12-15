@@ -416,7 +416,8 @@ html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
   max-width: calc((100vw - 48px) / var(--ep-dlg-zoom));
   max-height: calc((100vh - 48px) / var(--ep-dlg-zoom));
   padding: 30px 32px 26px;
-  animation: ep-dlg-in 160ms var(--ep-ease-out) both;
+  /* Not `both`: a held translate would keep the dialog a containing block and clip the menus that float over it. */
+  animation: ep-dlg-in 160ms var(--ep-ease-out) backwards;
 }
 
 .ep-dlg:focus { outline: none; }
@@ -465,6 +466,11 @@ html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
+
+.ep-dlg.is-gliding .ep-dlg__body { overflow-y: hidden; }
+
+/* A long list fades out while more is below. Not while a menu floats past it: the mask would cut the menu. */
+.ep-dlg:not(.is-gliding) .ep-dlg__body.is-clipped:not(:has(.mg-menu)) { mask-image: var(--component-migration-list-fade); }
 
 .ep-dlg__foot {
   display: flex;

@@ -7,6 +7,8 @@
   import type { HTMLAttributes } from "svelte/elements";
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { _ } from "../../lib/i18n/runtime";
+  import { glideHeight } from "../../lib/motion/motion";
+  import { fadeWhileClipped } from "../pages/migrationFade";
 
   interface Props extends Omit<HTMLAttributes<HTMLDivElement>, "title" | "children"> {
     title: string;
@@ -96,6 +98,7 @@
     ></button>
     <div
       bind:this={dialogElement}
+      use:glideHeight
       class={["ep-dlg ep-layer--dlg", `ep-dlg--${size}`, ask && "is-ask", litHue !== null && "is-lit"]}
       style:--ep-lit-hue={litHue === null ? undefined : Math.round(litHue)}
       role="dialog"
@@ -116,7 +119,7 @@
         {/if}
       </header>
       {#if children}
-        <div class="ep-dlg__body">{@render children()}</div>
+        <div class="ep-dlg__body" {@attach fadeWhileClipped}>{@render children()}</div>
       {/if}
       {#if footer}
         <footer class="ep-dlg__foot">{@render footer()}</footer>

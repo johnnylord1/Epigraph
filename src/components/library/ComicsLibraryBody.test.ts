@@ -27,7 +27,8 @@ vi.mock("../../lib/client", async (importOriginal) => ({
   gql: vi.fn(async () => null),
 }));
 
-vi.mock("../../lib/library/shareImage", () => ({
+vi.mock("../../lib/library/shareImage", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/library/shareImage")>(),
   loadShareCovers: vi.fn(async () => []),
   renderShareImage: vi.fn(),
 }));

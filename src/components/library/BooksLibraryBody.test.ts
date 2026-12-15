@@ -267,7 +267,7 @@ describe("BooksLibraryBody", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Share" }));
     const shareDialog = await screen.findByRole("dialog");
-    expect(shareDialog.querySelector(".share-list")?.textContent).toBe("- Source Novel");
+    expect(shareDialog.querySelector("pre")?.textContent).toBe("- Source Novel");
   });
 
   test("renders large source novel shelves through the virtual grid lazy resolver", async () => {
@@ -488,6 +488,6 @@ describe("BooksLibraryBody", () => {
     await fireEvent.click(shareBtn);
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector(".share-list")?.textContent).toBe("- Omniscient Reader's Viewpoint");
+    expect(dialog.querySelector("pre")?.textContent).toBe("- Omniscient Reader's Viewpoint");
   });
 });

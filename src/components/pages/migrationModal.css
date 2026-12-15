@@ -1086,7 +1086,8 @@ button.mgd-card:not(:disabled):is(:hover, :focus-visible) .mgd-radio > svg { vis
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.mgm-rows.is-clipped { mask-image: var(--component-migration-list-fade); }
+/* Not while a row menu is open: the mask would cut the part of it that floats past the list. */
+.mgm-rows.is-clipped:not(:has(.mg-menu)) { mask-image: var(--component-migration-list-fade); }
 .mgm-row {
   position: relative;
   display: grid;
