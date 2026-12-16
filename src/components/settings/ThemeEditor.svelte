@@ -26,6 +26,7 @@
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
   import NocturneState from "../shared/NocturneState.svelte";
+  import ThemeDeleteDialog from "./ThemeDeleteDialog.svelte";
   import {
     DEFAULT_BUILTIN_THEME_ID,
     BUILTIN_THEMES,
@@ -450,10 +451,16 @@
     }
   }
 
+  let deleteAsked = $state(false);
+
   function handleDelete() {
     if (!editingId) { onClose(); return; }
-    if (!confirm(translate("themeEditor_deleteConfirm", { name: themeName }))) return;
-    deleteCustomTheme(editingId);
+    deleteAsked = true;
+  }
+
+  function confirmDelete() {
+    deleteAsked = false;
+    if (editingId) deleteCustomTheme(editingId);
     onClose();
   }
 
@@ -527,7 +534,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && !e.defaultPrevented) {
+    if (e.key === "Escape" && !e.defaultPrevented && !deleteAsked) {
       e.preventDefault();
       onClose();
     }
@@ -535,6 +542,10 @@
 </script>
 
 <svelte:window onkeydown={onKey} />
+
+{#if deleteAsked}
+  <ThemeDeleteDialog name={themeName} onConfirm={confirmDelete} onClose={() => (deleteAsked = false)} />
+{/if}
 
 <!-- ── Main editor ────────────────────────────────────────────────────────────── -->
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->

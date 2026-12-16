@@ -138,6 +138,7 @@ export type RuntimeSettingsTab =
   | "sync"
   | "reader-novels" | "reader-books" | "reader-presets"
   | "sync-pair"
+  | "sync-device"
   | "security"
   | "content"
   | "about"

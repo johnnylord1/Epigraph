@@ -19,7 +19,7 @@
   import "../../lib/i18n/runtime";
   import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS } from "../../lib/search/settingsCatalog";
   import { PROSE_READER_SETTING_KEYS, READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
-  import { Book, Image, Sliders, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, PaintBrush, ListChecks, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile } from "phosphor-svelte";
+  import { Book, Image, Sliders, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, PaintBrush, ListChecks, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile, HardDrive, Pause, Play } from "phosphor-svelte";
   import {
     getVersion,
     invoke,
@@ -124,7 +124,17 @@
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import SyncdConnectionPanel from "./SyncdConnectionPanel.svelte";
-  import { syncdListPairedDevicesIfRunning, type SyncdPairedDeviceView } from "../../lib/syncdDesktop";
+  import ThemeDeleteDialog from "./ThemeDeleteDialog.svelte";
+  import {
+    syncdGetReplicationState,
+    syncdListPairedDevicesIfRunning,
+    syncdPauseReplication,
+    syncdResumeReplication,
+    syncdRevokePairedDevice,
+    type SyncdPairedDeviceView,
+    type SyncdReplicationSnapshot,
+  } from "../../lib/syncdDesktop";
+  import { syncdDeviceStatus, syncdPlatformLabel, syncdWhen } from "../../lib/syncdDeviceStatus";
   import SettingsSidebarContent from "./SettingsSidebarContent.svelte";
   import { loadNovelLibraryState } from "../../lib/novels/libraryState";
   import { shouldRefreshNovelEntry } from "../../lib/novels/libraryRefresh";
@@ -198,10 +208,60 @@
   }: Props = $props();
   let themeImportInput = $state<HTMLInputElement>();
   let savedThemeMenu = $state<{ theme: CustomTheme; x: number; y: number; trigger: HTMLButtonElement }>();
+  let themeToDelete = $state<{ id: string; name: string }>();
   let syncDialog = $state<"pairing" | "details" | null>(null);
   let syncDevices = $state<SyncdPairedDeviceView[]>([]);
   let syncDevice = $state<SyncdPairedDeviceView>();
+  let syncReplication = $state.raw<SyncdReplicationSnapshot | null>(null);
+  let syncDeviceMenu = $state<{ device: SyncdPairedDeviceView; x: number; y: number }>();
+  let syncForgetAskId = $state<string | null>(null);
   let syncDialogTrigger: HTMLElement | null = null;
+  const syncPaused = $derived(syncReplication?.paused ?? false);
+  const syncLastAtMs = $derived(syncReplication?.lastAppliedAtMs ?? syncReplication?.lastConnectedAtMs ?? null);
+  const syncPreviewDevice = $derived(syncDevices.find((device) => !syncdDeviceStatus(device).inactive));
+
+  async function loadSyncDevices(profile: string) {
+    const [devices, replication] = await Promise.all([
+      syncdListPairedDevicesIfRunning().catch(() => null),
+      syncdGetReplicationState(profile).catch(() => null),
+    ]);
+    if (profile !== currentRuntimeProfileId) return;
+    if (devices) syncDevices = devices.filter((device) => device.profileId === profile);
+    syncReplication = replication;
+  }
+
+  /** The title bar's "All details": the first device in use, or the pane when nothing is paired. */
+  async function openFirstSyncDevice() {
+    if (!currentRuntimeProfileId) return;
+    await loadSyncDevices(currentRuntimeProfileId);
+    const device = syncPreviewDevice ?? syncDevices[0];
+    if (device && tab === "sync" && !syncDialog) openSyncDialog("details", undefined, device);
+  }
+
+  function openSyncDeviceMenu(event: MouseEvent, device: SyncdPairedDeviceView) {
+    const { right, bottom } = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    syncDeviceMenu = { device, x: right - 238, y: bottom + 6 };
+  }
+
+  async function toggleSyncPaused() {
+    const profile = currentRuntimeProfileId;
+    if (!profile) return;
+    try {
+      syncReplication = await (syncPaused ? syncdResumeReplication(profile) : syncdPauseReplication(profile));
+    } catch {
+      addToast({ kind: "error", title: translate("ui_syncActionFailed") });
+    }
+  }
+
+  async function forgetSyncDevice(device: SyncdPairedDeviceView) {
+    syncForgetAskId = null;
+    try {
+      await syncdRevokePairedDevice(device.deviceId);
+      syncDevices = syncDevices.filter((candidate) => candidate.deviceId !== device.deviceId);
+    } catch {
+      addToast({ kind: "error", title: translate("ui_syncActionFailed") });
+    }
+  }
 
   function openSyncDialog(view: "pairing" | "details", trigger?: HTMLElement, device?: SyncdPairedDeviceView) {
     syncDevice = device;
@@ -226,6 +286,12 @@
     const trigger = event.currentTarget as HTMLButtonElement;
     const { left, bottom } = trigger.getBoundingClientRect();
     savedThemeMenu = { theme, x: left + 2, y: bottom + 6, trigger };
+  }
+
+  function confirmThemeDelete() {
+    const theme = themeToDelete;
+    themeToDelete = undefined;
+    if (theme) deleteCustomTheme(theme.id);
   }
 
   /** A saved theme's card: the theme it starts from and its four thumbnail colors, in the order of the built-in swatches. */
@@ -797,7 +863,7 @@
     if (!requestedTab) return null;
     if (requestedTab.startsWith("reader-")) return "reader";
     if (requestedTab === "folders") return "categories";
-    if (requestedTab === "sync-pair") return "sync";
+    if (requestedTab === "sync-pair" || requestedTab === "sync-device") return "sync";
     return requestedTab as Tab;
   }
   function ensurePaneHydrated(nextTab: Tab) {
@@ -813,6 +879,8 @@
   }
   function openTab(nextTab: Tab) {
     savedThemeMenu = undefined;
+    syncDeviceMenu = undefined;
+    syncForgetAskId = null;
     if (themeEditor) onCloseThemeEditor?.();
     if (nextTab === tab) return;
     if (tab === "sync" && syncDialog !== null) closeSyncDialog();
@@ -841,16 +909,13 @@
       openReaderPage(request === "reader-presets" ? "presets" : "main");
     }
     if (request === "sync-pair") openSyncDialog("pairing");
+    if (request === "sync-device") void openFirstSyncDevice();
     setRuntimeSettingsTab(null);
   });
   $effect(() => {
     const profile = currentRuntimeProfileId;
     if (tab !== "sync" || syncDialog || !profile) return;
-    let active = true;
-    void syncdListPairedDevicesIfRunning().then((devices) => {
-      if (active) syncDevices = (devices ?? []).filter((device) => device.profileId === profile);
-    }).catch(() => {});
-    return () => { active = false; };
+    void untrack(() => loadSyncDevices(profile));
   });
   function openGroup(groupId: SettingsGroupId) {
     activeGroup = groupId;
@@ -1118,7 +1183,7 @@
   }
   function close() { setSettingsOpen(false); }
   function onKey(e: KeyboardEvent) {
-    if (e.key !== "Escape" || e.defaultPrevented || listeningKey || themeEditor || syncDialog) return;
+    if (e.key !== "Escape" || e.defaultPrevented || listeningKey || themeEditor || syncDialog || themeToDelete) return;
     if (tab === "reader" && readerPage !== "main") {
       e.preventDefault();
       openReaderPage("main");
@@ -7056,62 +7121,73 @@
           aria-hidden={tab !== "sync"}
         >
           {#if shouldRenderPane("sync")}
-            <div class="settings-sync-page">
+            <div class="settings-grid settings-sync-page">
               <div class="settings-card" data-preview-anchor="devices">
-                <p class="settings-card__title">Devices</p>
+                <p class="settings-card__title">{$_("syncd_pane_devices")}</p>
                 <div class="settings-card__stack settings-sync-devices">
                   <div class="settings-sync-dev">
-                    <Desktop size={18} aria-hidden="true" />
+                    <HardDrive size={18} aria-hidden="true" />
                     <div class="settings-sync-dev__body">
-                      <p class="settings-sync-dev__name">This desktop</p>
-                      <p class="settings-sync-dev__meta">{IS_WINDOWS ? "Windows 11" : "Desktop"}</p>
+                      <p class="settings-sync-dev__name">{$_("syncd_pane_thisDesktop")}</p>
+                      <p class="settings-sync-dev__meta">{IS_WINDOWS ? "Windows 11" : $_("syncd_pane_desktop")}</p>
                     </div>
                   </div>
                   {#each syncDevices as device (device.deviceId)}
-                    <div class="settings-sync-dev" class:is-inactive={device.inactive}>
-                      {#if device.platform === "android"}<DeviceMobile size={18} aria-hidden="true" />{:else}<Desktop size={18} aria-hidden="true" />{/if}
+                    {@const status = syncdDeviceStatus(device, syncPaused)}
+                    <div class="settings-sync-dev" class:is-inactive={status.inactive} class:is-paused={syncPaused}>
+                      {#if /android|ios|phone|tablet/i.test(device.platform)}<DeviceMobile size={18} aria-hidden="true" />{:else}<HardDrive size={18} aria-hidden="true" />{/if}
                       <div class="settings-sync-dev__body">
+                        {#if syncForgetAskId === device.deviceId}
+                        <p class="settings-sync-dev__name" role="status">{$_("syncd_pane_forgetConfirm", { name: device.deviceName })}</p>
+                        {:else}
                         <p class="settings-sync-dev__name">{device.deviceName}</p>
-                        <p class="settings-sync-dev__meta">{device.inactive ? $_("syncd_modal_pairedDeviceInactiveHint") : device.platform === "android" ? "Android" : device.platform === "desktop" ? "Desktop" : device.platform}</p>
+                        <p class="settings-sync-dev__meta">{syncdPlatformLabel(device.platform)}{status.inactive ? ` · ${$_("syncd_pane_unused", { count: status.unusedDays })}` : ""}</p>
+                        {/if}
                       </div>
                       <div class="settings-sync-dev__acts">
-                        <span class="settings-sync-dev__st">
-                          <span class="settings-sync-dot" data-tone={device.inactive ? "bad" : device.lastSeenAtMs && Date.now() - device.lastSeenAtMs > 86_400_000 ? "warn" : "ok"}></span>
-                          {device.inactive ? $_("syncd_modal_pairedDeviceInactive") : device.lastSeenAtMs ? `Last seen ${fmtAge(device.lastSeenAtMs)}` : "Paired"}
-                        </span>
-                        <button class="settings-sync-dev__link" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget, device)}>Details</button>
-                        {#if device.inactive}<button class="syncd-link-again" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>{$_("syncd_pairAgain")}</button>{/if}
+                        {#if syncForgetAskId === device.deviceId}
+                        <button class="settings-sync-dev__link settings-sync-dev__link--danger" type="button" onclick={() => void forgetSyncDevice(device)}>{$_("syncd_action_forget")}</button>
+                        <button class="settings-sync-dev__link" type="button" onclick={() => (syncForgetAskId = null)}>{$_("ui_cancel")}</button>
+                        {:else}
+                        <span class="settings-sync-dev__st"><span class={["ep-dot", status.tone !== "off" && `ep-dot--${status.tone}`]} aria-hidden="true"></span>{status.row}</span>
+                        {#if status.inactive}
+                          <button class="settings-sync-dev__link settings-sync-dev__link--again" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>{$_("syncd_pairAgain")}</button>
+                        {:else}
+                          <button class="settings-sync-dev__link" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget, device)}>{$_("syncd_pane_details")}</button>
+                        {/if}
+                        <button class="ep-ib ep-ib--sm settings-sync-dev__more" type="button" aria-haspopup="menu" aria-expanded={syncDeviceMenu?.device.deviceId === device.deviceId} aria-label={$_("syncd_pane_more", { name: device.deviceName })} onclick={(event) => openSyncDeviceMenu(event, device)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
+                        {/if}
                       </div>
                     </div>
                   {/each}
                   <button class="settings-sync-dev settings-sync-dev--add" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>
                     <Plus size={16} aria-hidden="true" />
-                    <span>Pair a device</span>
+                    <span>{$_("syncd_modal_pairDesktop")}</span>
                   </button>
                 </div>
               </div>
               <div class="settings-card">
-                <p class="settings-card__title">What syncs</p>
+                <p class="settings-card__title">{$_("syncd_pane_whatSyncs")}</p>
                 <div class="settings-card__stack">
                   <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Library and reading progress</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeLibrary ?? true} aria-label="Library and reading progress" class="settings-toggle" class:is-on={store.settings.syncScopeLibrary ?? true} type="button" onclick={() => updateSettings({ syncScopeLibrary: !(store.settings.syncScopeLibrary ?? true) })}></button>
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_library")}</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeLibrary ?? true} aria-label={$_("syncd_cat_library")} class="settings-toggle" class:is-on={store.settings.syncScopeLibrary ?? true} type="button" onclick={() => updateSettings({ syncScopeLibrary: !(store.settings.syncScopeLibrary ?? true) })}></button>
                   </div>
                   <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Categories</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeCategories ?? true} aria-label="Categories" class="settings-toggle" class:is-on={store.settings.syncScopeCategories ?? true} type="button" onclick={() => updateSettings({ syncScopeCategories: !(store.settings.syncScopeCategories ?? true) })}></button>
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_categories")}</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeCategories ?? true} aria-label={$_("syncd_cat_categories")} class="settings-toggle" class:is-on={store.settings.syncScopeCategories ?? true} type="button" onclick={() => updateSettings({ syncScopeCategories: !(store.settings.syncScopeCategories ?? true) })}></button>
                   </div>
                   <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Trackers</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeTrackers ?? true} aria-label="Trackers" class="settings-toggle" class:is-on={store.settings.syncScopeTrackers ?? true} type="button" onclick={() => updateSettings({ syncScopeTrackers: !(store.settings.syncScopeTrackers ?? true) })}></button>
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_trackers")}</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeTrackers ?? true} aria-label={$_("syncd_cat_trackers")} class="settings-toggle" class:is-on={store.settings.syncScopeTrackers ?? true} type="button" onclick={() => updateSettings({ syncScopeTrackers: !(store.settings.syncScopeTrackers ?? true) })}></button>
                   </div>
                   <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Extensions and repositories</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeExtensions ?? true} aria-label="Extensions and repositories" class="settings-toggle" class:is-on={store.settings.syncScopeExtensions ?? true} type="button" onclick={() => updateSettings({ syncScopeExtensions: !(store.settings.syncScopeExtensions ?? true) })}></button>
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_extensions")}</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeExtensions ?? true} aria-label={$_("syncd_cat_extensions")} class="settings-toggle" class:is-on={store.settings.syncScopeExtensions ?? true} type="button" onclick={() => updateSettings({ syncScopeExtensions: !(store.settings.syncScopeExtensions ?? true) })}></button>
                   </div>
                   <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">Settings</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeSettings ?? false} aria-label="Settings" class="settings-toggle" class:is-on={store.settings.syncScopeSettings ?? false} type="button" onclick={() => updateSettings({ syncScopeSettings: !(store.settings.syncScopeSettings ?? false) })}></button>
+                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_settings")}</p></div>
+                    <button role="switch" aria-checked={store.settings.syncScopeSettings ?? false} aria-label={$_("syncd_cat_settings")} class="settings-toggle" class:is-on={store.settings.syncScopeSettings ?? false} type="button" onclick={() => updateSettings({ syncScopeSettings: !(store.settings.syncScopeSettings ?? false) })}></button>
                   </div>
                 </div>
               </div>
@@ -7119,10 +7195,10 @@
                 <p class="settings-card__title">{$_("ui_diagnostics")}</p>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Replication check</p>
-                    <p class="settings-mini-row__hint">{$_("syncd_modal_connectionDetails")}</p>
+                    <p class="settings-mini-row__label">{$_("syncd_pane_replicationCheck")}</p>
+                    <p class="settings-mini-row__hint">{syncLastAtMs ? $_("syncd_live_lastSync", { when: syncdWhen(syncLastAtMs) }) : $_("syncd_modal_connectionDetails")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget)}>Open</button>
+                  <button class="settings-sync-open" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget)}>{$_("syncd_pane_open")}</button>
                 </div>
               </div>
               {#if tab === "sync" && syncDialog}
@@ -7820,7 +7896,7 @@
         </section>
       </div>
       {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}
-        <SettingsPreviewStage {tab} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
+        <SettingsPreviewStage {tab} syncDevice={syncPreviewDevice} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
           refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />
       {/if}
       </div>
@@ -8141,9 +8217,24 @@
       { label: $_("settings_appearance_duplicate"), icon: Copy, onClick: () => duplicateSavedTheme(menu.theme) },
       { label: $_("settings_inline_exportAsFile"), icon: Export, onClick: () => exportSavedTheme(menu.theme) },
       { separator: true },
-      { label: $_("common_delete"), icon: Trash, danger: true, onClick: () => {
-        if (confirm($_("themeEditor_deleteConfirm", { name: menu.theme.name }))) deleteCustomTheme(menu.theme.id);
-      } },
+      { label: $_("common_delete"), icon: Trash, danger: true, onClick: () => (themeToDelete = { id: menu.theme.id, name: menu.theme.name }) },
+    ]}
+  />
+{/if}
+{#if themeToDelete}
+  <ThemeDeleteDialog name={themeToDelete.name} onClose={() => (themeToDelete = undefined)} onConfirm={confirmThemeDelete} />
+{/if}
+{#if syncDeviceMenu}
+  {@const menu = syncDeviceMenu}
+  <ContextMenu
+    x={menu.x}
+    y={menu.y}
+    onClose={() => (syncDeviceMenu = undefined)}
+    items={[
+      ...(syncReplication?.activeSessionKey && !syncdDeviceStatus(menu.device).inactive
+        ? [{ label: syncPaused ? $_("syncd_pane_resume") : $_("syncd_pane_pause"), icon: syncPaused ? Play : Pause, onClick: () => void toggleSyncPaused() }]
+        : []),
+      { label: $_("syncd_pane_forget"), icon: Trash, danger: true, onClick: () => (syncForgetAskId = menu.device.deviceId) },
     ]}
   />
 {/if}
@@ -9297,28 +9388,30 @@
   .settings-page:not(.settings-page--first-run) .settings-theme-description { overflow: hidden; color: var(--ep-ink-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-theme-select.is-selected .settings-theme-name { color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-theme-select:focus-visible .settings-theme-art { outline: 1px solid var(--ep-accent); outline-offset: 2px; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-page { display: grid; gap: var(--sp-6); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-page > .settings-card { gap: var(--sp-1); }
   .settings-page:not(.settings-page--first-run) .settings-sync-devices { gap: 0; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 58px; padding: 0 8px; margin: 0 -8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ep-ink-2); font: inherit; text-align: left; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev:hover > :global(svg) { color: var(--ep-ink-1); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev > :global(svg) { justify-self: center; color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev > :global(svg) { color: var(--ep-ink-2); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__body { min-width: 0; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__name { margin: 0; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta { margin: 2px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev__acts { display: flex; align-items: center; gap: 16px; font-size: 12px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__acts { display: flex; align-items: center; gap: 8px; font-size: 12px; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__st { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-2); white-space: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--ep-ok); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dot[data-tone="warn"] { background: var(--ep-warn); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dot[data-tone="bad"] { background: var(--ep-danger); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link { padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font: inherit; font-size: 12px; cursor: pointer; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link:hover, .settings-sync-dev__link:focus-visible { color: var(--ep-ink-1); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-inactive .settings-sync-dev__name { color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link { margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); white-space: nowrap; cursor: pointer; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link--again { color: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link--danger { color: var(--ep-danger); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__link:not(.settings-sync-dev__link--danger):hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__more { margin-right: -8px; color: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev:is(.is-inactive, .is-paused) .settings-sync-dev__name { color: var(--ep-ink-2); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-inactive > :global(svg) { color: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-open { padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); cursor: pointer; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-open:hover { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add { min-height: 48px; cursor: pointer; color: var(--ep-accent); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > :global(svg) { color: var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > :global(svg) { justify-self: center; color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > span { grid-column: 2 / -1; font-size: 13px; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-intro { display: grid; gap: var(--sp-1); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-intro h2 { margin: 0; color: var(--ep-ink-1); font-size: var(--text-md); font-weight: var(--weight-medium); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-intro p { max-width: 40rem; margin: 0; color: var(--ep-ink-3); font-size: var(--text-xs); line-height: var(--leading-base); }
 
   @container settings-appearance (width < 1100px) {
     .settings-page:not(.settings-page--first-run) .settings-theme-gallery { --per: 4; }
@@ -9397,7 +9490,6 @@
     .settings-page:not(.settings-page--first-run) .settings-pane-header { padding: var(--sp-3) var(--sp-3); }
     .settings-page:not(.settings-page--first-run) .settings-pane-header__title { font-size: var(--text-xl); }
   }
-  .syncd-link-again { border: 0; background: transparent; color: var(--ep-accent); font: inherit; white-space: nowrap; }
 </style>
 
 

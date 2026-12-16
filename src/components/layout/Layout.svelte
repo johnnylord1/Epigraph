@@ -7,6 +7,7 @@
     closeActivityPanel,
     hadPersistedStoreAtStartup,
     openSearchBrowseFeatured,
+    openSearchPalette,
     openSearchSources,
     setNavPage,
     setRuntimeSettingsTab,
@@ -17,11 +18,16 @@
   import type { EpigraphRestorePlan } from "../../lib/backup/epigraphRestorePlanner";
   import type { BackupLaunchIntent } from "../../lib/backup/backupRollout";
   import {
+    syncdGetReplicationState,
     syncdGetSyncProgressIfRunning,
     syncdListPairedDevicesIfRunning,
+    syncdPauseReplication,
+    syncdResumeReplication,
     type SyncdPairedDeviceView,
+    type SyncdReplicationSnapshot,
     type SyncdSyncProgress,
   } from "../../lib/syncdDesktop";
+  import { loadNotFoundWorks, type NotFoundWorkView } from "../../lib/syncdNotFoundWorks";
   import Sidebar from "./Sidebar.svelte";
   import ShellTitleBar from "./ShellTitleBar.svelte";
   import SyncDetailsModal from "../settings/SyncDetailsModal.svelte";
@@ -71,21 +77,31 @@
   let syncDetailsOpen = $state(false);
   let syncDetailsDevice = $state<SyncdPairedDeviceView | null>(null);
   let syncDetailsProgress = $state<SyncdSyncProgress | null>(null);
+  let syncDetailsWaitingWorks = $state.raw<NotFoundWorkView[]>([]);
+  let syncDetailsReplication = $state.raw<SyncdReplicationSnapshot | null>(null);
+  const SYNC_DETAILS_REFRESH_MS = 3000;
 
   async function refreshSyncDetailsData() {
-    try {
-      const [devices, progress] = await Promise.all([
-        syncdListPairedDevicesIfRunning().catch(() => [] as SyncdPairedDeviceView[]),
-        syncdGetSyncProgressIfRunning().catch(() => null),
-      ]);
-      const active = devices.find((d) => !d.inactive);
-      syncDetailsDevice = active ?? devices[0] ?? null;
-      syncDetailsProgress = progress;
-    } catch {
-      syncDetailsDevice = null;
-      syncDetailsProgress = null;
-    }
+    const profile = store.runtimeResolvedLocalProfileId;
+    const [devices, progress, waitingWorks, replication] = await Promise.all([
+      syncdListPairedDevicesIfRunning().catch(() => [] as SyncdPairedDeviceView[]),
+      syncdGetSyncProgressIfRunning().catch(() => null),
+      loadNotFoundWorks().catch(() => [] as NotFoundWorkView[]),
+      profile ? syncdGetReplicationState(profile).catch(() => null) : null,
+    ]);
+    const active = devices.find((d) => !d.inactive);
+    syncDetailsDevice = active ?? devices[0] ?? null;
+    syncDetailsProgress = progress;
+    syncDetailsWaitingWorks = waitingWorks;
+    syncDetailsReplication = replication;
   }
+
+  // The dialog shows live progress, so it keeps asking while it is open.
+  $effect(() => {
+    if (!syncDetailsOpen) return;
+    const timer = setInterval(() => void refreshSyncDetailsData(), SYNC_DETAILS_REFRESH_MS);
+    return () => clearInterval(timer);
+  });
 
   function toggleSyncDetails() {
     if (syncDetailsOpen) {
@@ -101,6 +117,26 @@
     syncDetailsOpen = false;
     setRuntimeSettingsTab("sync-pair");
     setSettingsOpen(true);
+  }
+
+  function openSyncDeviceDetails() {
+    syncDetailsOpen = false;
+    setRuntimeSettingsTab("sync-device");
+    setSettingsOpen(true);
+  }
+
+  async function toggleSyncDetailsPause() {
+    const profile = store.runtimeResolvedLocalProfileId;
+    if (!profile) return;
+    const paused = syncDetailsReplication?.paused ?? false;
+    syncDetailsReplication = await (paused ? syncdResumeReplication(profile) : syncdPauseReplication(profile))
+      .catch(() => syncDetailsReplication);
+  }
+
+  function findWaitingWork(work: NotFoundWorkView) {
+    syncDetailsOpen = false;
+    openSearchSources("browse");
+    openSearchPalette("browse", work.title, { browseContentType: "manga" });
   }
 
   const firstRunPendingAtLaunch = readFirstRunPending();
@@ -934,8 +970,14 @@
     <SyncDetailsModal
       device={syncDetailsDevice}
       progress={syncDetailsProgress}
+      waitingWorks={syncDetailsWaitingWorks}
+      paused={syncDetailsReplication?.paused ?? false}
+      lastSyncAtMs={syncDetailsReplication?.lastAppliedAtMs ?? syncDetailsReplication?.lastConnectedAtMs ?? null}
       onClose={() => { syncDetailsOpen = false; }}
       onPairAgain={openSyncPairingFromDetails}
+      onAllDetails={openSyncDeviceDetails}
+      onTogglePause={syncDetailsReplication?.activeSessionKey ? toggleSyncDetailsPause : undefined}
+      onFind={findWaitingWork}
     />
   {/if}
 

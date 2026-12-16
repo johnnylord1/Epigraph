@@ -23,6 +23,7 @@ export const SETTINGS_SEARCH_KEYWORDS: Record<SearchSettingsEntry["tab"], string
   security: ["pin", "proxy", "auth", "socks", "flaresolverr", "security", "syncd", "pairing", "tls", "mdns"],
   sync: ["sync", "devices", "phone", "android", "pairing", "lan", "replication"],
   "sync-pair": ["pair", "new device", "qr", "code", "phone"],
+  "sync-device": ["sync details", "pause sync", "forget device"],
   about: ["version", "release", "update", "github", "discord", "about"],
   devtools: ["debug", "splash", "dev", "build info", "tools", "diagnostics"],
 };

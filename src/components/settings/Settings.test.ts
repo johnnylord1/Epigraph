@@ -395,6 +395,28 @@ describe("Settings", () => {
     expect(onOpenThemeEditor).toHaveBeenCalledWith(null, file);
   });
 
+  test("deletes a saved theme only after its question is answered", async () => {
+    store.settings.customThemes = [{ id: "custom:cedar", name: "Cedar" }] as never;
+    renderSettings();
+    await fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const ask = async () => {
+      await fireEvent.click(screen.getByRole("button", { name: "Options for Cedar" }));
+      await fireEvent.click(await screen.findByText("Delete"));
+      return screen.findByRole("dialog", { name: /Cedar/ });
+    };
+
+    const first = await ask();
+    expect(store.settings.customThemes).toHaveLength(1);
+    await fireEvent.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(store.settings.customThemes).toHaveLength(1);
+
+    const second = await ask();
+    await fireEvent.click(within(second).getByRole("button", { name: "Delete" }));
+    expect(store.settings.customThemes).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   test("opens and closes pairing separately from the Sync settings page", async () => {
     store.setRuntimeSettingsTab("sync");
     renderSettings();
@@ -406,6 +428,50 @@ describe("Settings", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("heading", { name: "Sync" })).toBeTruthy();
     expect(document.activeElement).toBe(pair);
+  });
+
+  test("forgets a paired device from its row only after the row asks", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    const device = {
+      deviceId: "phone-1", deviceName: "Pixel 8", platform: "android", profileId: "main",
+      grantedScopes: ["books:global"], lastSeenAtMs: Date.now(), inactive: false,
+    };
+    const live = { localProfileId: "main", activeSessionKey: "session-a", replicationStatus: "live", paused: false, lastAppliedScopes: [] };
+    invokeMock.mockImplementation((async (command: string, args?: Record<string, any>) => {
+      if (command === "syncd_list_paired_devices_if_running") return [device];
+      if (command === "syncd_get_replication_state") return live;
+      if (command === "syncd_pause_replication") return { ...live, paused: true };
+      return original(command, args);
+    }) as typeof original);
+    // Tauri replaces window.confirm with an async version, which is always truthy; the row must not rely on it.
+    vi.stubGlobal("confirm", async () => false);
+    store.runtimeResolvedLocalProfileId = "main";
+    store.setRuntimeSettingsTab("sync");
+    const revoked = () => invokeMock.mock.calls.filter(([command]) => command === "syncd_revoke_paired_device");
+    const choose = async (name: string) => {
+      await fireEvent.click(await screen.findByRole("button", { name: "More actions for Pixel 8" }));
+      await fireEvent.click(await screen.findByText(name));
+    };
+    try {
+      renderSettings();
+      await choose("Forget device");
+      expect(await screen.findByText("Forget Pixel 8? It will have to pair again")).toBeTruthy();
+      expect(revoked()).toHaveLength(0);
+      await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(revoked()).toHaveLength(0);
+
+      await choose("Pause sync");
+      expect(await screen.findByText("Paused · still trusted")).toBeTruthy();
+      expect(revoked()).toHaveLength(0);
+
+      await choose("Forget device");
+      await fireEvent.click(await screen.findByRole("button", { name: "Forget" }));
+      await waitFor(() => expect(revoked()).toEqual([["syncd_revoke_paired_device", { deviceId: "phone-1" }]]));
+      await waitFor(() => expect(screen.queryByText("Pixel 8")).toBeNull());
+    } finally {
+      invokeMock.mockImplementation(original);
+      vi.unstubAllGlobals();
+    }
   });
 
   test("puts Appearance actions beside its lede and keeps gallery cards and switches on the mockup geometry", async () => {

@@ -86,7 +86,7 @@ describe("SyncDetailsModal", () => {
     });
 
     const dialog = screen.getByRole("dialog", { name: "Sync details" });
-    expect(within(dialog).getAllByText("Pixel 8")).toHaveLength(2);
+    expect(within(dialog).getAllByText("Pixel 8")).toHaveLength(1);
     expect(within(dialog).getByText("Waiting for a source")).toBeTruthy();
     expect(within(dialog).getByText("The Lantern Keeper")).toBeTruthy();
     expect(within(dialog).getByText("MangaDex · 3 changes")).toBeTruthy();
@@ -105,7 +105,7 @@ describe("SyncDetailsModal", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Sync details" });
     expect(within(dialog).getByText("Synced and ready")).toBeTruthy();
-    expect(within(dialog).getAllByText("Pixel 8")).toHaveLength(2);
+    expect(within(dialog).getAllByText("Pixel 8")).toHaveLength(1);
   });
 
   test("names the inactivity period and offers Pair again for an inactive device", async () => {
@@ -124,5 +124,23 @@ describe("SyncDetailsModal", () => {
     expect(within(dialog).getByText(/unused for 41 days/i)).toBeTruthy();
     await fireEvent.click(within(dialog).getByRole("button", { name: "Pair again" }));
     expect(onPairAgain).toHaveBeenCalledOnce();
+  });
+
+  test("opens all details, and pauses or resumes only when there is a session", async () => {
+    const onAllDetails = vi.fn();
+    const onTogglePause = vi.fn();
+    const props = { device: activeDevice, progress, waitingWorks: [], onClose: vi.fn(), onPairAgain: vi.fn(), onAllDetails };
+    const view = render(SyncDetailsModal, { props });
+
+    await fireEvent.click(screen.getByRole("button", { name: "All details" }));
+    expect(onAllDetails).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Pause sync" })).toBeNull();
+
+    await view.rerender({ ...props, onTogglePause });
+    await fireEvent.click(screen.getByRole("button", { name: "Pause sync" }));
+    expect(onTogglePause).toHaveBeenCalledOnce();
+    await view.rerender({ ...props, onTogglePause, paused: true });
+    expect(screen.getByRole("button", { name: "Resume sync" })).toBeTruthy();
+    expect(screen.getAllByText(/still trusted/).length).toBeGreaterThan(0);
   });
 });

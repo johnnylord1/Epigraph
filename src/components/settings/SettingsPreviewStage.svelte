@@ -3,7 +3,6 @@
     ArrowLeft,
     ArrowRight,
     Check,
-    Desktop,
     DeviceMobile,
     Eye,
     Globe,
@@ -17,6 +16,8 @@
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
   import { builtinThemeLabel } from "../../lib/theme/themeLabels";
   import { _ } from "../../lib/i18n/runtime";
+  import { syncdDeviceStatus } from "../../lib/syncdDeviceStatus";
+  import type { SyncdPairedDeviceView } from "../../lib/syncdDesktop";
   import { store } from "../../store/state.svelte";
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
@@ -31,6 +32,7 @@
     trackerPreviewRows = [],
     refreshSummary,
     flareInstanceLabel = "Local",
+    syncDevice,
   }: {
     tab: string;
     boundKeys?: readonly string[];
@@ -40,6 +42,8 @@
     refreshSummary?: { comicCount: number; bookCount: number | null; skipped: string[] };
     readerSubtab?: "comics" | "novels" | "books";
     flareInstanceLabel?: string;
+    /** The paired device the Sync preview shows; none draws a generic phone. */
+    syncDevice?: SyncdPairedDeviceView;
   } = $props();
 
   const currentTheme = $derived(BUILTIN_THEMES.find((theme) => theme.id === selectedThemeId));
@@ -75,6 +79,9 @@
   const imageProxyEnabled = $derived(store.settings.localImageProxy ?? true);
   const proxyAddress = $derived([store.settings.socksProxyHost?.trim(), store.settings.socksProxyPort?.trim()].filter(Boolean).join(":"));
   const roomy = $derived(tab === "keybinds" || tab === "content" || tab === "performance" || tab === "security");
+
+  const syncDeviceIsPhone = $derived(!syncDevice || /android|ios|phone|tablet/i.test(syncDevice.platform));
+  const syncFlowing = $derived(Boolean(syncDevice && syncdDeviceStatus(syncDevice).tone === "ok"));
 
   const PERF_SAMPLES = {
     eco: { label: "Eco", fps: 30, jitter: 5 },
@@ -425,25 +432,23 @@
     </section>
   {:else if tab === "sync"}
     <section class="ep-spv__block" data-preview-for="devices">
-      <div class="ep-spv__eyebrow">Connection</div>
+      <div class="ep-spv__eyebrow">{$_("syncd_dev_connection")}</div>
       <div class="ep-spv__sync">
         <div class="ep-spv__sync-node">
-          <Desktop size={18} weight="regular" aria-hidden="true" />
-          <span>This desktop</span>
+          <HardDrive size={24} aria-hidden="true" />
+          <span>{$_("syncd_pane_thisDesktop")}</span>
         </div>
         <div class="ep-spv__sync-wire" aria-hidden="true">
-          <span class="ep-spv__dot ep-spv__dot--accent"></span>
-          <span class="ep-spv__sync-line"></span>
-          <span class="ep-spv__dot ep-spv__dot--ok"></span>
+          {#if syncFlowing}<i></i><i></i><i></i><i class="is-back"></i><i class="is-back"></i>{/if}
         </div>
         <div class="ep-spv__sync-node">
-          <DeviceMobile size={18} weight="regular" aria-hidden="true" />
-          <span>Phone</span>
+          {#if syncDeviceIsPhone}<DeviceMobile size={24} aria-hidden="true" />{:else}<HardDrive size={24} aria-hidden="true" />{/if}
+          <span class="ep-trunc">{syncDevice?.deviceName ?? $_("syncd_pane_phone")}</span>
         </div>
-      </div>
-      <div class="ep-spv__sync-meta">
-        <span class="ep-spv__dot ep-spv__dot--ok" aria-hidden="true"></span>
-        <span>Local network · ready to pair</span>
+        <div class="ep-spv__sync-meta">
+          <span class="ep-spv__dot ep-spv__dot--ok" aria-hidden="true"></span>
+          <span>{syncDevice ? $_("syncd_pane_localNetwork") : $_("syncd_pane_readyToPair")}</span>
+        </div>
       </div>
     </section>
   {:else if tab === "performance"}
@@ -1022,43 +1027,22 @@
     flex: none;
   }
 
-  .ep-spv__sync {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 14px;
-    padding: 8px 0;
-  }
-
-  .ep-spv__sync-node {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    color: var(--ep-ink-2);
-    font-size: 12px;
-  }
-
-  .ep-spv__sync-wire {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .ep-spv__sync-line {
-    flex: 1;
-    height: 1px;
-    border-top: 1px dashed var(--ep-line);
-  }
-
-  .ep-spv__sync-meta {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-size: 11.5px;
-    color: var(--ep-ink-2);
-  }
+  .ep-spv__sync { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 28px 22px 16px; }
+  .ep-spv__sync-node { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 76px; color: var(--ep-ink-2); font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+  .ep-spv__sync-node .ep-trunc { max-width: 100%; }
+  .ep-spv__sync-wire { position: relative; flex: 1; height: 1px; container-type: inline-size; }
+  .ep-spv__sync-wire::before { position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--ep-accent), transparent); content: ""; opacity: 0.35; }
+  .ep-spv__sync-wire i { position: absolute; top: -2px; left: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--ep-accent); opacity: 0; animation: ep-spv-sync-flow 2.4s linear infinite; }
+  .ep-spv__sync-wire i:nth-child(2) { animation-delay: 0.8s; }
+  .ep-spv__sync-wire i:nth-child(3) { animation-delay: 1.6s; }
+  .ep-spv__sync-wire i.is-back { background: var(--ep-ok); animation-direction: reverse; animation-delay: 0.4s; }
+  .ep-spv__sync-wire i.is-back + i.is-back { animation-delay: 1.6s; }
+  .ep-spv__sync-meta { display: flex; flex-basis: 100%; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
+  @keyframes ep-spv-sync-flow { 0% { opacity: 0; transform: translateX(0); } 15%, 85% { opacity: 1; } 100% { opacity: 0; transform: translateX(calc(100cqw - 5px)); } }
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-spv__sync-wire i { left: 69%; opacity: 1; animation: none; }
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-spv__sync-wire i:nth-child(2) { left: 34%; }
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-spv__sync-wire i:nth-child(4) { left: 47%; }
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-spv__sync-wire i:is(:nth-child(3), :nth-child(5)) { display: none; }
 
   .ep-spv__perf { padding: 16px 16px 0; }
 

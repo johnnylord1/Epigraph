@@ -91,6 +91,7 @@ export default defineWorkspace([
         "src/components/settings/ThemeEditorThemeTokens.test.ts",
         "src/components/settings/SettingsBrandCardThemeTokens.test.ts",
         "src/components/settings/SyncdSessionDetails.test.ts",
+        "src/components/settings/SyncDetailsModal.test.ts",
         "src/components/settings/SuwayomiUpdatePanel.test.ts",
         "src/components/settings/SuwayomiUpdateThemeTokens.test.ts",
         "src/components/settings/Settings.test.ts",

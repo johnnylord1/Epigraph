@@ -10,6 +10,7 @@ function renderModal(overrides: { section?: "comics" | "books"; busy?: boolean }
     comics: { count: 108, updated: ["Reading", "Weekly"], skipped: ["Completed"] },
     books: { count: 31, updated: ["Reading", "Web novels"], skipped: ["Finished"] },
     onRun: vi.fn(),
+    onOpenSettings: vi.fn(),
     onClose: vi.fn(),
     ...overrides,
   };

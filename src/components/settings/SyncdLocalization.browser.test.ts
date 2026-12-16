@@ -124,12 +124,12 @@ describe("Syncd localization (browser)", () => {
         expiresAtMs: Date.now() + 60_000, status: "pending", requestedScopes: [],
         bootstrapBundle: "{}", hostReady: true,
       });
-      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN" } });
+      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "MAIN", autoStartHost: true } });
       const code = await screen.findByTestId("syncd-host-pin");
       expect(code.textContent).toBe("482 913");
       const qr = screen.getByTestId("syncd-host-qr-surface").getBoundingClientRect();
       const pin = code.getBoundingClientRect();
-      const body = document.querySelector(".syncd-modal__body")!.getBoundingClientRect();
+      const body = document.querySelector(".pair")!.getBoundingClientRect();
       expect(Math.abs(qr.left + qr.width / 2 - pin.left - pin.width / 2)).toBeLessThanOrEqual(1);
       expect(qr.top).toBeGreaterThanOrEqual(body.top);
       expect(qr.bottom).toBeLessThan(pin.top);

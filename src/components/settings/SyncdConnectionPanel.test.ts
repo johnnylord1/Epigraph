@@ -71,6 +71,7 @@ vi.mock("../../lib/syncdDesktop", () => ({
     paused: false,
     lastAppliedScopes: [],
   })),
+  syncdGetSyncProgressIfRunning: vi.fn(async () => null),
   syncdGetSessionCatalog: vi.fn(async () => ({
     localProfileId: "main",
     activeSessionKey: null,
@@ -101,7 +102,8 @@ vi.mock("../../lib/syncdDesktop", () => ({
 }));
 
 import SyncdConnectionPanel from "./SyncdConnectionPanel.svelte";
-import { store } from "../../store/state.svelte";
+import { addToast, store } from "../../store/state.svelte";
+import { pairingVerificationCode } from "../../lib/syncPairingVerification";
 import { refreshFirstRunSyncLibrary } from "../../lib/setup/firstRunSyncReadiness";
 import {
   listenSyncdDesktopState,
@@ -116,7 +118,9 @@ import {
   syncdGetSessionCatalog,
   syncdHostDecidePairing,
   syncdListPairedDevices,
+  syncdPauseReplication,
   syncdRevokePairedDevice,
+  syncdStartHostPairing,
   syncdUpdatePairedDeviceGrantedScopes,
 } from "../../lib/syncdDesktop";
 import type { SyncdReplicationSnapshot } from "../../lib/syncdDesktop";
@@ -158,10 +162,10 @@ describe("SyncdConnectionPanel", () => {
       attemptedOrigin: origin, tlsCertSha256: "test", localDeviceName: "Home", fallbackOrigins: [], status: "claimed" as const };
     vi.mocked(syncdConnectWithBootstrap).mockResolvedValueOnce(state);
     render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "Main", autoStartHost: true } });
-    await fireEvent.click(await screen.findByRole("button", { name: "Join another computer" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Join it" }));
     await fireEvent.click(await screen.findByRole("button", { name: /Studio/ }));
     const field = await screen.findByRole("textbox", { name: "Pairing code" });
-    const submit = screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement;
+    const submit = screen.getByRole("button", { name: "Join" }) as HTMLButtonElement;
     await fireEvent.input(field, { target: { value: "123" } });
     expect(submit.disabled).toBe(true);
     await fireEvent.input(field, { target: { value: "123 456" } });
@@ -170,7 +174,8 @@ describe("SyncdConnectionPanel", () => {
     expect(syncdConnectWithBootstrap).not.toHaveBeenCalled();
     await fireEvent.input(field, { target: { value: "123 789" } });
     await fireEvent.click(submit);
-    expect(await screen.findByText("Waiting for approval")).toBeTruthy();
+    expect(await screen.findByText("Waiting for approval…")).toBeTruthy();
+    expect(screen.getByText(pairingVerificationCode("test"))).toBeTruthy();
     expect(syncdResolvePairingPin).toHaveBeenLastCalledWith({ origin, tlsCertSha256: "test", fallbackOrigins: [], pin: "123789" });
     expect(syncdConnectWithBootstrap).toHaveBeenCalledWith({ localProfileId: "main", bootstrapBundle: "bundle", manualOrigin: origin });
     await act(() => pairingStatusListener?.({ ...state, status: "rejected" }));
@@ -676,5 +681,257 @@ describe("SyncdConnectionPanel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(store.openSearchSources).toHaveBeenCalledWith("browse");
     expect(store.openSearchPalette).toHaveBeenCalledWith("browse", "Missing Manga", { browseContentType: "manga" });
+  });
+
+  describe("Settings pairing dialog", () => {
+    const origin = "https://192.0.2.9:4877";
+    const studio = {
+      instanceName: "studio", deviceName: "Studio", effectiveOrigin: origin, discoveryOrigin: origin,
+      serverId: "desktop", effectiveSource: "advertised-endpoint" as const, tlsCertSha256: "studio-cert",
+      supportsBootstrapSessionCreate: true, supportsBootstrapSessionFetch: true,
+      supportsLivePairingStatus: true, fallbackOrigins: [],
+    };
+    const joinState = {
+      localProfileId: "main", remoteProfileId: "studio", remoteOrigin: origin, sessionId: "join-1",
+      attemptedOrigin: origin, tlsCertSha256: "studio-cert", localDeviceName: "Home", fallbackOrigins: [],
+      status: "claimed" as const,
+    };
+    const claim = {
+      ...hostState, status: "claimed" as const, claimedDeviceId: "android-2", claimedDeviceName: "Pixel 8", claimedPlatform: "android",
+    };
+    const olderPixel = {
+      deviceId: "android-1", deviceName: "Pixel 8", platform: "android" as const, profileId: "main",
+      grantedScopes: ["books:global"], lastSeenAtMs: Date.now(), inactive: false,
+    };
+
+    /* Each code the Core opens is a new session, as in the app. */
+    beforeEach(() => {
+      let session = 0;
+      vi.mocked(syncdStartHostPairing).mockImplementation(async () => ({ ...hostState, sessionId: `pairing-${++session}` }));
+      vi.mocked(syncdGetActiveHostPairing).mockImplementation(async () => null);
+    });
+    afterEach(() => {
+      vi.mocked(syncdStartHostPairing).mockImplementation(async () => hostState);
+    });
+
+    async function openPairing() {
+      const onClose = vi.fn();
+      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "Main", autoStartHost: true, onClose } });
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(within(dialog).getByTestId("syncd-host-pin")).toBeTruthy());
+      await waitFor(() => expect(pairingStatusListener).not.toBeNull());
+      return { dialog, onClose };
+    }
+
+    async function openJoin() {
+      vi.mocked(syncdListDiscoveryCandidates).mockResolvedValue([studio]);
+      vi.mocked(syncdResolvePairingPin).mockResolvedValue("bundle");
+      vi.mocked(syncdConnectWithBootstrap).mockResolvedValue(joinState);
+      const view = await openPairing();
+      await fireEvent.click(screen.getByRole("button", { name: "Join it" }));
+      await fireEvent.click(await screen.findByRole("button", { name: /Studio/ }));
+      await fireEvent.input(screen.getByRole("textbox", { name: "Pairing code" }), { target: { value: "123456" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Join" }));
+      await screen.findByText("Waiting for approval…");
+      return view;
+    }
+
+    test("shows the request code and waits for the user's answer", async () => {
+      const { dialog, onClose } = await openPairing();
+      await act(() => pairingStatusListener?.(claim));
+
+      expect(within(dialog).getByText("Pixel 8 wants to pair")).toBeTruthy();
+      expect(within(dialog).getByTestId("syncd-host-verification").textContent).toBe(pairingVerificationCode("sha256-test"));
+      expect(within(dialog).getByTestId("syncd-requested-scopes").textContent).toContain("Books");
+      expect(document.activeElement).not.toBe(within(dialog).getByTestId("syncd-host-approve"));
+      expect(syncdHostDecidePairing).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    test("Pair approves, confirms without a toast and then closes", async () => {
+      const { dialog, onClose } = await openPairing();
+      await act(() => pairingStatusListener?.(claim));
+      vi.mocked(syncdHostDecidePairing).mockResolvedValue({ ...claim, status: "approved" });
+      vi.useFakeTimers();
+      await fireEvent.click(within(dialog).getByTestId("syncd-host-approve"));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+
+      expect(syncdHostDecidePairing).toHaveBeenCalledWith("pairing-1", "approve");
+      expect(within(dialog).getByText("Pixel 8 paired")).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(900));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(addToast).not.toHaveBeenCalled();
+      expect(syncdRevokePairedDevice).not.toHaveBeenCalled();
+    });
+
+    test("Deny rejects the request and returns to a new code", async () => {
+      const { dialog, onClose } = await openPairing();
+      await act(() => pairingStatusListener?.(claim));
+      vi.mocked(syncdHostDecidePairing).mockResolvedValue({ ...claim, status: "rejected" });
+      await fireEvent.click(within(dialog).getByTestId("syncd-host-reject"));
+
+      expect(await within(dialog).findByText("Denied · nothing was shared")).toBeTruthy();
+      expect(syncdHostDecidePairing).toHaveBeenCalledWith("pairing-1", "reject");
+      expect(syncdStartHostPairing).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(within(dialog).getByTestId("syncd-host-qr-image").getAttribute("data-session-id")).toBe("pairing-2"));
+
+      // A late report about the denied request cannot bring it back.
+      await act(() => pairingStatusListener?.(claim));
+      expect(within(dialog).queryByTestId("syncd-host-approve")).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    test("returns to a new code when the request ends before an answer", async () => {
+      const { dialog } = await openPairing();
+      await act(() => pairingStatusListener?.(claim));
+      await act(() => pairingStatusListener?.({ ...claim, status: "expired" }));
+
+      expect(await within(dialog).findByText("Request ended · nothing was shared")).toBeTruthy();
+      expect(syncdStartHostPairing).toHaveBeenCalledTimes(2);
+      expect(syncdHostDecidePairing).not.toHaveBeenCalled();
+      expect(within(dialog).queryByTestId("syncd-host-approve")).toBeNull();
+    });
+
+    test("ignores reports that arrive while the user's decision is being sent", async () => {
+      const { dialog, onClose } = await openPairing();
+      await act(() => pairingStatusListener?.(claim));
+      let answer: (value: typeof claim) => void = () => {};
+      vi.mocked(syncdHostDecidePairing).mockImplementation(() => new Promise((resolve) => { answer = resolve as never; }));
+      await fireEvent.click(within(dialog).getByTestId("syncd-host-approve"));
+      await act(() => pairingStatusListener?.({ ...claim, status: "expired" }));
+
+      expect(within(dialog).getByTestId("syncd-host-verification")).toBeTruthy();
+      expect((within(dialog).getByTestId("syncd-host-approve") as HTMLButtonElement).disabled).toBe(true);
+      expect(syncdStartHostPairing).toHaveBeenCalledTimes(1);
+      await act(() => answer({ ...claim, status: "approved" as never }));
+      expect(await within(dialog).findByText("Pixel 8 paired")).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    test("leaves the older pairing alone unless its switch is turned on", async () => {
+      vi.mocked(syncdListPairedDevices).mockResolvedValue([olderPixel]);
+      vi.mocked(syncdRevokePairedDevice).mockResolvedValue(undefined);
+      const { dialog } = await openPairing();
+      await act(() => pairingStatusListener?.(claim));
+      vi.mocked(syncdHostDecidePairing).mockResolvedValue({ ...claim, status: "approved" });
+      const older = await within(dialog).findByRole("checkbox", { name: /forget the older Pixel 8/ });
+      expect((older as HTMLInputElement).checked).toBe(false);
+
+      await fireEvent.click(older);
+      expect(syncdRevokePairedDevice).not.toHaveBeenCalled();
+      await fireEvent.click(within(dialog).getByTestId("syncd-host-approve"));
+      await waitFor(() => expect(syncdRevokePairedDevice).toHaveBeenCalledWith("android-1"));
+      expect(syncdRevokePairedDevice).toHaveBeenCalledOnce();
+      expect(await within(dialog).findByText("Pixel 8 paired")).toBeTruthy();
+    });
+
+    test("only the request sent from this dialog moves it", async () => {
+      const { dialog, onClose } = await openJoin();
+      await act(() => pairingStatusListener?.({ ...joinState, sessionId: "older", status: "connected" }));
+      expect(onClose).not.toHaveBeenCalled();
+      expect(within(dialog).queryByText("Paired with Studio")).toBeNull();
+
+      vi.useFakeTimers();
+      await act(() => pairingStatusListener?.({ ...joinState, status: "connected" }));
+      expect(within(dialog).getByText("Paired with Studio")).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(900));
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    test("stops with an identity warning when the other computer's certificate does not match", async () => {
+      const { dialog, onClose } = await openJoin();
+      await act(() => pairingStatusListener?.({ ...joinState, status: "tls_mismatch" }));
+      expect(within(dialog).getByText("Couldn't confirm this is Studio. Try again on the same network.")).toBeTruthy();
+      expect(within(dialog).getByText("Nothing was shared.")).toBeTruthy();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    test("opens a new code when the old one ended while joining", async () => {
+      vi.mocked(syncdListDiscoveryCandidates).mockResolvedValue([]);
+      const { dialog } = await openPairing();
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Join it" }));
+      await act(() => pairingStatusListener?.({ ...hostState, status: "expired" }));
+      expect(syncdStartHostPairing).toHaveBeenCalledTimes(1);
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+      await waitFor(() => expect(syncdStartHostPairing).toHaveBeenCalledTimes(2));
+      expect(await within(dialog).findByTestId("syncd-host-pin")).toBeTruthy();
+    });
+
+    test("loads a pairing package from a QR image on the nearby step", async () => {
+      vi.mocked(syncdListDiscoveryCandidates).mockResolvedValue([]);
+      const { dialog } = await openPairing();
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Join it" }));
+      await fireEvent.change(within(dialog).getByTestId("syncd-qr-file-input"), { target: { files: [new File(["x"], "qr.png", { type: "image/png" })] } });
+      expect(((await within(dialog).findByTestId("syncd-bootstrap-bundle-input")) as HTMLTextAreaElement).value).toBe(hostState.bootstrapBundle);
+      expect(syncdConnectWithBootstrap).not.toHaveBeenCalled();
+    });
+
+    test("closes with Escape or a click outside and decides nothing", async () => {
+      const { dialog, onClose } = await openPairing();
+      await act(() => pairingStatusListener?.(claim));
+      expect(within(dialog).queryByRole("button", { name: "Close" })).toBeNull();
+      await fireEvent.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+      await fireEvent.click(dialog.parentElement!);
+      expect(onClose).toHaveBeenCalledOnce();
+      await fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledTimes(2);
+      expect(syncdHostDecidePairing).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Settings device dialog", () => {
+    const device = {
+      deviceId: "android-1", deviceName: "Pixel 8", platform: "android" as const, profileId: "main",
+      grantedScopes: ["comics:profile:main", "books:global"], lastSeenAtMs: Date.now(), inactive: false,
+    };
+    const tablet = { ...device, deviceId: "android-9", deviceName: "Tablet" };
+
+    async function openDevice() {
+      const onClose = vi.fn();
+      vi.mocked(syncdListPairedDevices).mockResolvedValue([device, tablet]);
+      render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "Main", initialView: "details", selectedDevice: device, onClose } });
+      return { dialog: await screen.findByRole("dialog", { name: "Pixel 8" }), onClose };
+    }
+
+    test("forgets only this device, after its confirmation", async () => {
+      vi.mocked(syncdRevokePairedDevice).mockResolvedValue(undefined);
+      const { dialog, onClose } = await openDevice();
+      expect(within(dialog).queryByText("Tablet")).toBeNull();
+
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Forget device" }));
+      expect(within(dialog).getByText("Forget Pixel 8? It will have to pair again")).toBeTruthy();
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(syncdRevokePairedDevice).not.toHaveBeenCalled();
+
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Forget device" }));
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Forget" }));
+      await waitFor(() => expect(syncdRevokePairedDevice).toHaveBeenCalledWith("android-1"));
+      expect(syncdRevokePairedDevice).toHaveBeenCalledOnce();
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    });
+
+    test("changes only the scope that was switched", async () => {
+      vi.mocked(syncdUpdatePairedDeviceGrantedScopes).mockResolvedValue({ ...device, grantedScopes: ["comics:profile:main"] });
+      const { dialog } = await openDevice();
+      await fireEvent.click(within(dialog).getByRole("checkbox", { name: "Books" }));
+      await waitFor(() => expect(syncdUpdatePairedDeviceGrantedScopes).toHaveBeenCalledWith("android-1", "main", ["comics:profile:main"]));
+    });
+
+    test("pauses sync without removing the pairing", async () => {
+      const live = { localProfileId: "main", activeSessionKey: "session-a", replicationStatus: "live", paused: false, lastAppliedScopes: [] } as SyncdReplicationSnapshot;
+      vi.mocked(syncdGetReplicationState).mockResolvedValue(live);
+      vi.mocked(syncdPauseReplication).mockImplementation(async () => {
+        vi.mocked(syncdGetReplicationState).mockResolvedValue({ ...live, paused: true });
+        return { ...live, paused: true };
+      });
+      const { dialog, onClose } = await openDevice();
+      await fireEvent.click(await within(dialog).findByRole("button", { name: "Pause sync" }));
+      expect(await within(dialog).findByRole("button", { name: "Resume sync" })).toBeTruthy();
+      expect(syncdPauseReplication).toHaveBeenCalledWith("main");
+      expect(syncdRevokePairedDevice).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
   });
 });
