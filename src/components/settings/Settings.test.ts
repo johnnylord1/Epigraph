@@ -498,6 +498,7 @@ describe("Settings", () => {
   });
 
   test("updates the live Reader preview when the reading direction changes", async () => {
+    store.settings.pageStyle = "single";
     renderSettings();
     await fireEvent.click(screen.getByRole("button", { name: "Reader" }));
 

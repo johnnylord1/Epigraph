@@ -160,7 +160,6 @@
   --color-settings-danger-text-hover: var(--color-danger);
   --color-settings-danger-surface: var(--color-danger-bg);
   --color-settings-danger-border: var(--color-danger);
-  --color-settings-toggle-source: var(--color-surface-secondary);
   --color-settings-input-focus-source: var(--color-popover);
   --color-settings-menu-top: var(--color-popover);
   --color-settings-menu-base: var(--color-elevated);
@@ -996,11 +995,7 @@
   --component-settings-danger-fg-hover: var(--color-danger);
   --component-settings-danger-bg-hover: var(--color-danger-bg);
   --component-settings-danger-border-hover: var(--color-danger);
-  --component-settings-toggle-bg: var(--color-surface-secondary);
   --component-settings-toggle-shadow: none;
-  --component-settings-toggle-knob-bg: var(--text-tertiary);
-  --component-settings-toggle-on-bg: var(--color-accent);
-  --component-settings-toggle-on-knob-bg: var(--text-inverse);
   --component-settings-toggle-hover-shadow: var(--component-focus-ring);
   --component-settings-chip-bg: var(--ui-surface);
   --component-settings-chip-border: transparent;
@@ -1016,7 +1011,6 @@
   --component-settings-select-menu-bg: var(--component-menu-bg);
   --component-settings-select-menu-border: var(--component-menu-border);
   --component-settings-select-menu-shadow: var(--component-menu-shadow);
-  --component-settings-step-button-radius: 12px;
   --component-settings-select-button-radius: 14px;
   --component-settings-select-menu-z-index: 1200;
   --component-settings-mini-action-radius: 10px;
@@ -1029,11 +1023,6 @@
   --component-settings-meter-critical-bg: var(--color-danger);
   --component-settings-overlay-bg: var(--component-overlay-bg);
   --component-settings-overlay-blur: var(--blur-backdrop);
-  --component-settings-color-picker-group-gap: var(--space-sm);
-  --component-settings-color-picker-size: 24px;
-  --component-settings-color-picker-border: 1px solid var(--color-divider);
-  --component-settings-color-picker-bg: transparent;
-  --component-settings-color-picker-radius: var(--radius-full);
   --component-theme-editor-backdrop-bg: var(--component-overlay-bg);
   --component-theme-editor-backdrop-z-index: var(--z-modal);
   --component-theme-editor-backdrop-animation: var(--duration-fast) var(--easing-standard);

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { ArrowsClockwise, MagnifyingGlass, ArrowUpRight } from "phosphor-svelte";
+  import { MagnifyingGlass } from "phosphor-svelte";
+  import { _ } from "../../lib/i18n/runtime";
+  import EpigraphMark from "../ui/EpigraphMark.svelte";
 
   type NavItem = { id: string; label: string; description?: string; icon: any; keywords?: string[] };
   type NavGroup = { id: string; label: string; items: NavItem[] };
@@ -8,7 +10,6 @@
     groups,
     activeSection,
     query = $bindable(""),
-    brandMark,
     themeName = "Nocturne",
     appVersion = "…",
     updateMessage = "",
@@ -19,7 +20,6 @@
     groups: NavGroup[];
     activeSection: string;
     query?: string;
-    brandMark: string;
     themeName?: string;
     appVersion?: string;
     updateMessage?: string;
@@ -28,6 +28,8 @@
     onOpenProject?: () => void;
   } = $props();
 
+  /** a nightly tag is longer than the row; the whole one is in the tooltip. */
+  const shortVersion = $derived(appVersion.replace(/^(\d+(?:\.\d+)*)-.*$/, "$1-…"));
   const normalizedQuery = $derived(query.trim().toLocaleLowerCase());
   const filteredGroups = $derived(groups
     .map((group) => ({
@@ -57,19 +59,19 @@
   }
 </script>
 
-<aside class="settings-navigator" aria-label="Settings">
+<aside class="settings-navigator" aria-label={$_("shell_navigation_settings")}>
   <header class="settings-navigator__header">
-    <h2>Settings</h2>
+    <h2>{$_("shell_navigation_settings")}</h2>
     <label class="settings-navigator__search">
       <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
-      <input bind:value={query} type="search" placeholder="Find a setting" aria-label="Find a setting" onkeydown={handleSearchKeydown} />
+      <input bind:value={query} type="search" placeholder={$_("settings_sidebar_find")} aria-label={$_("settings_sidebar_find")} onkeydown={handleSearchKeydown} />
     </label>
   </header>
 
-  <nav class="settings-navigator__sections" aria-label="Settings sections">
+  <nav class="settings-navigator__sections" aria-label={$_("settings_sidebar_sections")}>
     {#if filteredGroups.length}
       {#each filteredGroups as group (group.id)}
-        <section class="settings-navigator__group" aria-label={group.label || "More"}>
+        <section class="settings-navigator__group" aria-label={group.label || $_("home_calendarMore")}>
           {#if group.label}<h3>{group.label}</h3>{/if}
           {#each group.items as item (item.id)}
             <button
@@ -88,26 +90,26 @@
         </section>
       {/each}
     {:else}
-      <p class="settings-navigator__empty" role="status">No settings found</p>
+      <p class="settings-navigator__empty" role="status">{$_("settings_sidebar_empty")}</p>
     {/if}
   </nav>
 
   <footer class="settings-navigator__footer">
     <div class="settings-navigator__brand">
-      <img class="settings-navigator__mark" src={brandMark} alt="" />
+      <EpigraphMark size={26} />
       <span class="settings-navigator__brand-copy">
         <span class="settings-navigator__brand-head">
           <strong>Epigraph</strong>
-          <small>v{appVersion}</small>
+          <small title={appVersion}>{shortVersion}</small>
         </span>
         <button class="settings-navigator__update-line" type="button" onclick={onCheckUpdates}>
           <span class="settings-navigator__status-dot" aria-hidden="true"></span>
-          <span>{updateMessage || "Up to date"}</span>
+          <span>{updateMessage || $_("suwayomi_update_state_upToDate")}</span>
         </button>
       </span>
       <div class="settings-navigator__brand-actions">
-        <button class="settings-navigator__icon-btn" type="button" aria-label="Open Epigraph on GitHub" title="Open Epigraph on GitHub" onclick={onOpenProject}>
-          <ArrowUpRight size={15} weight="regular" aria-hidden="true" />
+        <button class="settings-navigator__icon-btn" type="button" aria-label={$_("settings_sidebar_github")} title={$_("settings_sidebar_github")} onclick={onOpenProject}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" /></svg>
         </button>
       </div>
     </div>
@@ -121,17 +123,17 @@
     min-width: 0;
     min-height: 0;
     height: 100%;
-    padding: 12px 14px 16px;
+    padding: 8px 14px 16px;
     color: var(--ep-ink-1);
     background: transparent;
     font-family: var(--ep-font-ui);
     font-size: 13px;
     line-height: 18px;
   }
-  .settings-navigator__header { display: grid; gap: 8px; padding: 0 12px 0 14px; }
+  .settings-navigator__header { display: grid; }
   .settings-navigator__header h2 {
-    margin: 0;
-    padding: 0;
+    margin: 2px 0 17px;
+    padding: 0 12px 0 14px;
     color: var(--ep-ink-1);
     font-family: var(--ep-font-ui);
     font-size: 20px;
@@ -142,18 +144,20 @@
   .settings-navigator__search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 15.5px;
     min-width: 0;
-    height: 34px;
-    padding: 0;
+    height: 26px;
+    margin: 0 12px 8px;
+    padding: 0 0 0 1.5px;
     color: var(--ep-ink-3);
     background: transparent;
     border: 0;
-    border-bottom: 1px solid var(--ep-line);
     border-radius: 0;
-    transition: border-color 140ms var(--ep-ease-out);
+    box-shadow: inset 0 -1px 0 var(--ep-line);
+    transition: box-shadow 140ms var(--ep-ease-out);
   }
-  .settings-navigator__search:focus-within { border-bottom-color: var(--ep-accent); box-shadow: none; }
+  .settings-navigator__search :global(svg) { flex: none; }
+  .settings-navigator__search:focus-within { box-shadow: inset 0 -1.5px 0 var(--ep-accent); }
   .settings-navigator__search input {
     width: 100%;
     min-width: 0;
@@ -167,9 +171,9 @@
   }
   .settings-navigator__search input::placeholder { color: var(--ep-ink-3); }
   .settings-navigator__search input::-webkit-search-cancel-button { cursor: pointer; }
-  .settings-navigator__sections { flex: 1; min-height: 0; overflow: auto; padding: 10px 0 12px; }
+  .settings-navigator__sections { flex: 1; min-height: 0; overflow: auto; padding: 0 0 12px; }
   .settings-navigator__item + .settings-navigator__item { margin-top: 1px; }
-  .settings-navigator__group + .settings-navigator__group { margin-top: 16px; }
+  .settings-navigator__group { padding-top: 16px; }
   .settings-navigator__group h3 {
     margin: 0 0 10px;
     padding-inline: 14px 12px;
@@ -198,6 +202,7 @@
     cursor: default;
     transition: color var(--t-fast);
   }
+  .settings-navigator__item :global(svg) { flex: none; margin: 0 1px; }
   .settings-navigator__item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .settings-navigator__item:hover { color: var(--ep-ink-1); background: transparent; }
   .settings-navigator__item.is-active { color: var(--ep-ink-1); font-weight: 400; background: transparent; }
@@ -213,9 +218,10 @@
   :global(.epigraph-app-shell.is-rail) .settings-navigator__search {
     justify-content: center;
     height: 28px;
-    margin-bottom: 6px;
+    margin: 0 0 6px;
     padding: 0;
     border: 0;
+    box-shadow: none;
     border-radius: var(--ep-radius-md);
   }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__search input {
@@ -237,35 +243,28 @@
     opacity: 1;
   }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__sections { padding: 0; scrollbar-width: none; }
+  :global(.epigraph-app-shell.is-rail) .settings-navigator__group { padding-top: 0; }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__group + .settings-navigator__group { margin-top: 2px; }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__item { justify-content: center; padding: 0; }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__item:focus-visible { outline-offset: -2px; }
   .settings-navigator__footer {
     flex: none;
-    margin: auto 6px 0 14px;
-    padding: 14px 0 2px;
+    margin: auto 2px 0 6px;
+    padding: 18px 4px 4px 6px;
     border: 0;
-    border-top: 1px solid var(--ep-line);
     border-radius: 0;
-    background: transparent;
+    background: linear-gradient(90deg, var(--ep-line), transparent) top / 100% 1px no-repeat;
     box-shadow: none;
   }
-  .settings-navigator__brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .settings-navigator__mark {
-    display: block;
-    width: var(--sp-6);
-    height: var(--sp-6);
-    flex: none;
-    object-fit: contain;
-  }
+  .settings-navigator__brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .settings-navigator__brand-copy { display: grid; flex: 1; min-width: 0; gap: 2px; }
-  .settings-navigator__brand-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .settings-navigator__brand-head { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
   .settings-navigator__brand-head strong { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-semibold); line-height: 17px; white-space: nowrap; }
   .settings-navigator__brand-head small { color: var(--ep-ink-3); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-navigator__update-line {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -276,10 +275,10 @@
     text-align: left;
     cursor: default;
   }
-  .settings-navigator__update-line:hover { color: var(--ep-ink-1); }
+  .settings-navigator__update-line:hover { color: var(--ep-accent); }
   .settings-navigator__status-dot {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     background: var(--ep-ok);
     flex: none;
@@ -295,10 +294,9 @@
     color: var(--ep-ink-3);
     background: transparent;
     cursor: pointer;
-    transition: color var(--t-fast), background var(--t-fast);
+    transition: color var(--t-fast);
   }
-  .settings-navigator__icon-btn + .settings-navigator__icon-btn { margin-left: -2px; }
-  .settings-navigator__icon-btn:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .settings-navigator__icon-btn:hover { color: var(--ep-ink-1); }
   @media (max-width: 720px) {
     .settings-navigator { padding: var(--sp-3); }
     .settings-navigator__header h2 { font-size: var(--text-md); }

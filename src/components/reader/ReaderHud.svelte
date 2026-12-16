@@ -19,7 +19,7 @@
   } from "phosphor-svelte";
   import { store, updateSettings } from "../../store/state.svelte";
   import { READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
-  import { readerChromeSettings, READER_CHROME_LABELS, type ReaderChromeAction } from "../../lib/reader/readerChrome";
+  import { readerChromeSettings, type ReaderChromeAction } from "../../lib/reader/readerChrome";
   import {
     clampCommentsSize, commentsBadge, readCommentsPosition, readCommentsSize, readerCommentsStorage, saveCommentsPosition,
     saveCommentsSize, type CommentsPosition, type ReaderCommentsTarget,
@@ -91,6 +91,9 @@
     inspectorTab?: string;
     inspectorActionLabel?: string;
     inspectorActionActive?: boolean;
+    /** a scope switch stays as quiet as a label until it is on */
+    inspectorActionQuiet?: boolean;
+    inspectorActionTitle?: string;
     /** The head's action reads as a status: a mint dot and the label (reading aloud is playing). */
     inspectorActionPlaying?: boolean;
     oninspectoraction?: () => void;
@@ -156,6 +159,8 @@
     inspectorTab = $bindable("reader"),
     inspectorActionLabel = "",
     inspectorActionActive = false,
+    inspectorActionQuiet = false,
+    inspectorActionTitle = undefined,
     inspectorActionPlaying = false,
     oninspectoraction,
     chapterItems = [],
@@ -504,8 +509,8 @@
     id === "bookmark" ? (inMenu && readerKind !== "book" ? $_("reader_more_bookmarkChapter") : $_("bookDetail_filter_bookmark")) :
     id === "download" && inMenu ? $_("reader_more_downloadChapters") :
     id === "read-aloud" ? $_("reader_panel_readAloud") : id === "search" ? $_("reader_panel_searchBook") :
-    id === "translate" ? $_("reader_panel_translate") : id === "auto-scroll" ? $_("reader_panel_autoScroll") :
-    id === "detach" ? $_("reader_detach") : READER_CHROME_LABELS[id]}
+    id === "translate" ? $_("reader_panel_translate") : id === "detach" ? $_("reader_detach") :
+    id === "download" ? $_("reader_more_downloadChapters").replace("…", "") : $_("reader_panel_autoScroll")}
   <button type="button" class:reader-top-action={!inMenu} data-reader-action={id}
     class:active={id === "chapters" && chaptersOpen || id === "settings" && toolsOpen || id === "bookmark" && isBookmarked}
     aria-pressed={id === "bookmark" ? isBookmarked : id === "auto-scroll" ? autoScrolling : undefined}
@@ -637,8 +642,9 @@
               <button
                 type="button"
                 class="reader-inspector-action"
-                class:is-link={Boolean(oninspectoraction)}
+                class:is-link={!inspectorActionQuiet}
                 class:is-accent={inspectorActionActive}
+                title={inspectorActionTitle}
                 onclick={() => oninspectoraction?.()}
               >
                 {inspectorActionLabel}
@@ -1271,7 +1277,7 @@
     color: var(--ep-ink-2);
   }
 
-  button.reader-inspector-action:hover {
+  button.reader-inspector-action:not(.is-accent):hover {
     color: var(--ep-ink-1);
   }
 

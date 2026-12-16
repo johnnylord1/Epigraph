@@ -9,7 +9,7 @@
   import "../pages/migrationModal.css";
   import { slide } from "svelte/transition";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
-  import { Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette } from "phosphor-svelte";
+  import { BookOpen, Cloud, Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette, SlidersHorizontal, Target } from "phosphor-svelte";
   import ContextMenu from "../shared/ContextMenu.svelte";
   import { migrateThemeDocument, resolveThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
   import type { CustomTheme } from "../../lib/theme/contract";
@@ -18,8 +18,7 @@
   import { operationFailure, presentOperationFailure, restoreNote, restorePayloadSummary, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import "../../lib/i18n/runtime";
   import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS } from "../../lib/search/settingsCatalog";
-  import { PROSE_READER_SETTING_KEYS, READER_BRIGHTNESS_SETTING_KEY, type ReaderKind } from "../../lib/reader/readerSettingsScope";
-  import { Book, Image, Sliders, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, PaintBrush, ListChecks, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile, HardDrive, Pause, Play } from "phosphor-svelte";
+  import { Book, Image, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile, HardDrive, Pause, Play } from "phosphor-svelte";
   import {
     getVersion,
     invoke,
@@ -98,13 +97,7 @@
   import { BOOKS_FILTER_OPTIONS } from "../../lib/library/booksSection";
   import { setAskBeforeLibraryRefresh, shouldAskBeforeLibraryRefresh } from "../../lib/library/refreshPrompt";
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
-  import { BUILTIN_THEME_CONTRACTS } from "../../lib/theme/contract";
   import { builtinThemeLabel } from "../../lib/theme/themeLabels";
-  import {
-    DEFAULT_PROSE_READER_BACKGROUND_COLOR,
-    DEFAULT_PROSE_READER_TEXT_COLOR,
-  } from "../../lib/reader/prosePalette";
-  import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import {
     countBooksForCategory,
     createBooksCategory,
@@ -117,7 +110,6 @@
     sortBooksCategories,
     toggleBooksCategoryUpdateRule,
   } from "../../lib/library/domainCategories";
-  import splashMark from "../../assets/epigraph-splash-mark.png";
   import hardcoverLogo from "../../assets/service-icons/hardcover.png";
   import AppTopbar from "../layout/AppTopbar.svelte";
   import ActivityButton from "../layout/ActivityButton.svelte";
@@ -142,13 +134,15 @@
   import Cover from "../ui/Cover.svelte";
   import { excludedMangaIdsFromCategories } from "../../lib/library/updateRuntime";
   import ReaderChromeSettings from "./ReaderChromeSettings.svelte";
+  import ReaderSettings from "./ReaderSettings.svelte";
   import NovelCustomizationSettings from "./NovelCustomizationSettings.svelte";
   import SettingsPreviewStage from "./SettingsPreviewStage.svelte";
+  import { readTtsPreferences } from "../../lib/reader/ttsPreferences";
   import LangFlag from "../ui/LangFlag.svelte";
   import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
   import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, openSearchSources, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
   import { KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind } from "../../lib/keybinds";
-  import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, FitMode, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab, ProseReaderTheme } from "../../store/state.svelte";
+  import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab } from "../../store/state.svelte";
   import type { Keybinds } from "../../lib/keybinds";
   import type { Tracker } from "../../lib/types";
   import type { AvailableExtensionEntry, NativeSourceRestoreChoice, OverlayEntry, ParsedBackup, ReconciliationAnalysis, ReconciliationClusterResult, RestoreReadinessSummary, SourceInventoryEntry } from "../../lib/reconciliation/types";
@@ -339,7 +333,7 @@
   const EPIGRAPH_GITHUB_URL = `https://github.com/${EPIGRAPH_GITHUB_REPO}`;
   type Tab = "general" | "appearance" | "reader" | "library" | "performance" | "keybinds" | "storage" | "categories" | "tracking" | "security" | "sync" | "content" | "about" | "devtools";
   type SettingsGroupId = "app" | "reader-library" | "content" | "system" | "advanced";
-  type SettingsNavItem = { id: Tab; labelKey: string; descKey: string; icon: any; label?: string; description?: string; keywords?: string[] };
+  type SettingsNavItem = { id: Tab; labelKey: string; descKey: string; icon: any; keywords?: string[] };
   type SettingsNavGroup = { id: SettingsGroupId; labelKey: string; icon: any; items: SettingsNavItem[] };
   type FlareTestState = "idle" | "testing" | "ready" | "not-reachable" | "check-url";
   type DockerFlareSolverrStatus = {
@@ -363,7 +357,7 @@
       icon: Gear,
       items: [
         { id: "general",    labelKey: "settings.nav.general",    descKey: "settings.desc.general",    icon: Gear       },
-        { id: "appearance", labelKey: "settings.nav.appearance", descKey: "settings.desc.appearance", icon: PaintBrush },
+        { id: "appearance", labelKey: "settings.nav.appearance", descKey: "settings.desc.appearance", icon: Palette    },
         { id: "keybinds",   labelKey: "settings.nav.keybinds",   descKey: "settings.desc.keybinds",   icon: Keyboard   },
       ],
     },
@@ -372,7 +366,7 @@
       labelKey: "settings.nav.readerLibrary",
       icon: Book,
       items: [
-        { id: "reader",     labelKey: "settings.nav.reader",     descKey: "settings.desc.reader",     icon: Book         },
+        { id: "reader",     labelKey: "settings.nav.reader",     descKey: "settings.desc.reader",     icon: BookOpen     },
         { id: "library",    labelKey: "settings.nav.library",    descKey: "settings.desc.library",    icon: Image        },
         { id: "categories", labelKey: "settings.nav.categories", descKey: "settings.desc.categories", icon: FolderSimple },
       ],
@@ -383,7 +377,7 @@
       icon: ShieldCheck,
       items: [
         { id: "content",    labelKey: "settings.nav.content",  descKey: "settings.desc.content",  icon: ShieldCheck },
-        { id: "tracking",   labelKey: "settings.nav.tracking", descKey: "settings.desc.tracking", icon: ListChecks  },
+        { id: "tracking",   labelKey: "settings.nav.tracking", descKey: "settings.desc.tracking", icon: Target      },
       ],
     },
     {
@@ -391,9 +385,9 @@
       labelKey: "settings.nav.system",
       icon: HardDrives,
       items: [
-        { id: "sync", labelKey: "", descKey: "", icon: DeviceMobile, label: "Sync", description: "Secure sync between this desktop and your other devices.", keywords: ["phone", "pairing", "desktop", "replication"] },
-        { id: "storage",     labelKey: "settings.nav.storage",     descKey: "settings.desc.storage",     icon: HardDrives },
-        { id: "performance", labelKey: "settings.nav.performance", descKey: "settings.desc.performance", icon: Sliders    },
+        { id: "sync", labelKey: "settings.sidebar.sync", descKey: "settings.sidebar.syncDesc", icon: Cloud, keywords: ["phone", "pairing", "desktop", "replication"] },
+        { id: "storage",     labelKey: "settings.nav.storage",     descKey: "settings.desc.storage",     icon: HardDrive  },
+        { id: "performance", labelKey: "settings.nav.performance", descKey: "settings.desc.performance", icon: SlidersHorizontal },
         { id: "security",    labelKey: "settings.nav.security",    descKey: "settings.desc.security",    icon: Lock       },
       ],
     },
@@ -427,25 +421,26 @@
     id: group.id,
     label:
       group.id === "reader-library"
-        ? "Reading"
+        ? $_("settings_sidebar_reading")
         : group.id === "content"
-          ? "Sources"
+          ? $_("settings_sidebar_sources")
           : group.id === "advanced"
             ? ""
             : $_(group.labelKey),
     items: group.items.map((item) => ({
       id: item.id,
-      label: item.label ?? (item.labelKey ? $_(item.labelKey) : "Sync"),
-      description: item.description ?? (item.descKey ? $_(item.descKey) : ""),
+      label: $_(item.labelKey),
+      description: $_(item.descKey),
       keywords: item.keywords ?? SETTINGS_SEARCH_KEYWORDS[item.id],
       icon: item.icon,
     })),
   })));
   let readerSubtab = $state<"comics" | "novels" | "books">("comics");
+  let readerTts = $state(readTtsPreferences());
   let readerPage = $state<"main" | "controls" | "presets" | "replace" | "code">("main");
   let novelCustomizationPane: { startPreset: () => void; startRule: () => void; chooseImportFile: () => void } | undefined = $state(undefined);
-  const readerPageTitle = $derived(({ main: "", controls: "On-screen controls", presets: "Style presets", replace: "Find and replace", code: "Custom CSS and JS" })[readerPage]);
-  const readerPageDescription = $derived(({ main: "", controls: "Where the bars sit while you read, and what the top bar keeps.", presets: "Save how novels look and switch with one click.", replace: "Clean up what sources leave in their chapters.", code: "Your own styles and scripts for the novel reader." })[readerPage]);
+  const readerPageTitle = $derived(({ main: "", controls: $_("settings_readerPane_controls"), presets: $_("settings_readerPane_presets"), replace: $_("settings_readerPane_replace"), code: $_("settings_readerPane_code") })[readerPage]);
+  const readerPageDescription = $derived(({ main: "", controls: $_("settings_controls_page_controls"), presets: $_("settings_controls_page_presets"), replace: $_("settings_controls_page_replace"), code: $_("settings_controls_page_code") })[readerPage]);
   const readerKind = $derived(readerSubtab === "comics" ? "manga" : readerSubtab === "novels" ? "novel" : "book");
   $effect(() => { if (tab !== "reader") readerPage = "main"; });
   $effect(() => {
@@ -591,22 +586,6 @@
     about: true,
     devtools: true,
   };
-  const PAGE_STYLE_LABELS: Record<string, string> = {
-    single: "settings_reader_singlePage",
-    longstrip: "settings_reader_longStrip",
-    fade: "ui_fade",
-  };
-  const READING_DIRECTION_LABELS: Record<string, string> = {
-    ltr: "settings_reader_leftToRight",
-    rtl: "settings_reader_rightToLeft",
-  };
-  const FIT_MODE_LABELS: Record<string, string> = {
-    width: "ui_fitWidth",
-    height: "ui_fitHeight",
-    screen: "ui_fitScreen",
-    original: "ui_original11",
-  };
-
   function idleTimeoutLabel(value: number | null | undefined): string {
     const minutes = Number(value ?? 5);
     if (minutes <= 0) return $_("common.never");
@@ -641,19 +620,6 @@
     return translate("settings_inline_balancedHint");
   }
 
-  function pageStyleLabel(value: Settings["pageStyle"]): string {
-    const normalized = value === "double" ? "single" : value;
-    return $_(PAGE_STYLE_LABELS[normalized] ?? PAGE_STYLE_LABELS.single);
-  }
-
-  function readingDirectionLabel(value: Settings["readingDirection"]): string {
-    return $_(READING_DIRECTION_LABELS[value] ?? READING_DIRECTION_LABELS.ltr);
-  }
-
-  function fitModeLabel(value: FitMode | null | undefined): string {
-    const normalized = value ?? "width";
-    return $_(FIT_MODE_LABELS[normalized] ?? FIT_MODE_LABELS.width);
-  }
   type UiDensityMode = "compact" | "default" | "comfort";
 
   function uiDensityMode(value: number | null | undefined): UiDensityMode {
@@ -837,25 +803,14 @@
       return p.length === 1 ? p.toUpperCase() : p;
     });
   }
-  const NOVEL_SWATCH_THEMES: readonly { id: ProseReaderTheme; label: string; contractId: keyof typeof BUILTIN_THEME_CONTRACTS }[] = [
-    { id: "sepia", label: "Sepia", contractId: "sepia" },
-    { id: "warm", label: "Warm", contractId: "warm" },
-    { id: "dark", label: "Dark", contractId: "dark" },
-    { id: "light", label: "Light", contractId: "light" },
-    { id: "nocturne", label: "Nocturne", contractId: "nocturne" },
-    { id: "oled", label: "AMOLED", contractId: "amoled" },
-    { id: "forest", label: "Forest", contractId: "forest" },
-    { id: "slate", label: "Slate", contractId: "slate" },
-    { id: "nord", label: "Nord", contractId: "midnight" },
-  ];
   const currentGroupLabel = $derived.by(() => $_(currentGroup.labelKey));
   const currentTabMeta = $derived.by(
     () => {
       const item = currentGroup.items.find((entry) => entry.id === tab) ?? currentGroup.items[0];
       return {
         ...item,
-        label: item.label ?? (item.labelKey ? $_(item.labelKey) : "Sync"),
-        desc: item.description ?? (item.descKey ? $_(item.descKey) : "Secure sync between this desktop and your other devices."),
+        label: $_(item.labelKey),
+        desc: $_(item.descKey),
       };
     }
   );
@@ -3203,39 +3158,6 @@
     openSettings: "settings_keybind_openSettings",
     toggleBookmark: "settings_keybind_toggleBookmark",
   };
-  // Each reader keeps its own options: novels use `proseReader*`, books `bookProseReader*`.
-  type ProseReaderKind = keyof typeof PROSE_READER_SETTING_KEYS;
-  type ProseSettingName = keyof typeof PROSE_READER_SETTING_KEYS.novel;
-  type ProseSettingValue<N extends ProseSettingName> = (typeof store.settings)[(typeof PROSE_READER_SETTING_KEYS.novel)[N]];
-  function proseSetting<N extends ProseSettingName>(kind: ProseReaderKind, name: N): ProseSettingValue<N> {
-    return store.settings[PROSE_READER_SETTING_KEYS[kind][name]] as ProseSettingValue<N>;
-  }
-  function updateProseSettings(kind: ProseReaderKind, patch: { [N in ProseSettingName]?: ProseSettingValue<N> }) {
-    const keys = PROSE_READER_SETTING_KEYS[kind];
-    updateSettings(Object.fromEntries(
-      Object.entries(patch).map(([name, value]) => [keys[name as ProseSettingName], value]),
-    ) as Partial<typeof store.settings>);
-  }
-  const PROSE_THEME_LABEL_KEYS: Record<string, string> = {
-    nocturne: "ui_nocturne", dark: "ui_dark", sepia: "ui_sepia", light: "ui_light", oled: "ui_oled",
-    slate: "settings_reader_themeSlate", forest: "settings_reader_themeForest", nord: "Nord", warm: "settings_reader_themeWarm",
-  };
-  function proseThemeLabel(theme: string) {
-    const key = PROSE_THEME_LABEL_KEYS[theme];
-    return key?.includes("_") ? translate(key) : (key ?? theme);
-  }
-  const PDF_FIT_LABEL_KEYS: Record<string, string> = { width: "ui_width", page: "settings_reader_pdfFitPage", actual: "settings_reader_pdfFitActual" };
-  function readerBrightness(kind: ReaderKind) {
-    return store.settings[READER_BRIGHTNESS_SETTING_KEY[kind]] ?? 1;
-  }
-  function stepReaderBrightness(kind: ReaderKind, delta: number) {
-    const next = Math.round(Math.min(1, Math.max(0.2, readerBrightness(kind) + delta)) * 100) / 100;
-    updateSettings({ [READER_BRIGHTNESS_SETTING_KEY[kind]]: next });
-  }
-  function stepBookReaderZoom(delta: number) {
-    const next = Math.round(Math.min(4, Math.max(0.5, (store.settings.bookReaderZoom ?? 1) + delta)) * 100) / 100;
-    updateSettings({ bookReaderZoom: next });
-  }
   function appLanguageOptionLabel(code: AppLanguageCode, systemLabel: string) {
     return appLanguageLabel(code, resolveAppLocale(store.settings.appLanguage), systemLabel);
   }
@@ -4238,10 +4160,9 @@
       groups={settingsNavGroups}
       activeSection={tab}
       bind:query={settingsNavQuery}
-      brandMark={splashMark}
       themeName={themeLabel(previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme))}
       appVersion={appVersion}
-      updateMessage={updateCheck?.update_available ? `v${updateCheck.version} available` : ""}
+      updateMessage={updateCheck?.update_available ? $_("settings_sidebar_updateAvailable", { version: updateCheck.version }) : ""}
       onSelect={(section) => openTab(section as Tab)}
       onCheckUpdates={openUpdatesPanel}
       onOpenProject={openProjectGithub}
@@ -4279,11 +4200,11 @@
         {:else if tab === "reader" && readerPage !== "main"}
           <div class="settings-appearance-actions">
             {#if readerPage === "presets"}
-              <button type="button" class="settings-appearance-action" onclick={() => novelCustomizationPane?.startPreset()}><Plus size={14} /> Save current look</button>
+              <button type="button" class="settings-appearance-action settings-appearance-action--accent" onclick={() => novelCustomizationPane?.startPreset()}><Plus size={14} aria-hidden="true" />{$_("settings_novelStyle_saveLook")}</button>
             {:else if readerPage === "replace"}
-              <button type="button" class="settings-appearance-action" onclick={() => novelCustomizationPane?.startRule()}><Plus size={14} /> Add rule</button>
+              <button type="button" class="settings-appearance-action settings-appearance-action--accent" onclick={() => novelCustomizationPane?.startRule()}><Plus size={14} aria-hidden="true" />{$_("settings_novelStyle_addRule")}</button>
             {:else if readerPage === "code"}
-              <button type="button" class="settings-appearance-action settings-appearance-action--quiet" onclick={() => novelCustomizationPane?.chooseImportFile()}>Import file</button>
+              <button type="button" class="settings-appearance-action settings-appearance-action--quiet" onclick={() => novelCustomizationPane?.chooseImportFile()}>{$_("settings_novelStyle_importFile")}</button>
             {/if}
           </div>
         {:else if tab === "keybinds"}
@@ -5037,10 +4958,10 @@
           aria-hidden={tab !== "reader"}
         >
           {#if readerPage === "main" || readerPage === "controls"}
-          <div class="settings-subtabs" role="tablist" aria-label="Reader type">
-            <button type="button" role="tab" aria-selected={readerSubtab === "comics"} class="settings-subtab" class:is-active={readerSubtab === "comics"} onclick={() => { if (readerPage !== "controls") readerPage = "main"; readerSubtab = "comics"; }}>Comics</button>
-            <button type="button" role="tab" aria-selected={readerSubtab === "novels"} class="settings-subtab" class:is-active={readerSubtab === "novels"} onclick={() => (readerSubtab = "novels")}>Novels</button>
-            <button type="button" role="tab" aria-selected={readerSubtab === "books"} class="settings-subtab" class:is-active={readerSubtab === "books"} onclick={() => { if (readerPage !== "controls") readerPage = "main"; readerSubtab = "books"; }}>Books</button>
+          <div class="settings-subtabs" role="tablist" aria-label={$_("settings_readerPane_tabs")}>
+            <button type="button" role="tab" aria-selected={readerSubtab === "comics"} class="settings-subtab" class:is-active={readerSubtab === "comics"} onclick={() => { if (readerPage !== "controls") readerPage = "main"; readerSubtab = "comics"; }}>{$_("library_sections_comics")}</button>
+            <button type="button" role="tab" aria-selected={readerSubtab === "novels"} class="settings-subtab" class:is-active={readerSubtab === "novels"} onclick={() => (readerSubtab = "novels")}>{$_("ui_novels")}</button>
+            <button type="button" role="tab" aria-selected={readerSubtab === "books"} class="settings-subtab" class:is-active={readerSubtab === "books"} onclick={() => { if (readerPage !== "controls") readerPage = "main"; readerSubtab = "books"; }}>{$_("common_books")}</button>
           </div>
           {/if}
           {#if readerPage === "controls"}
@@ -5048,649 +4969,7 @@
           {:else if readerPage !== "main" && readerSubtab === "novels"}
             <NovelCustomizationSettings bind:this={novelCustomizationPane} page={readerPage} />
           {:else}
-          <div class="settings-grid">
-            {#if readerSubtab === "comics"}
-            <div class="settings-card" data-preview-anchor="reader-pages">
-              <p class="settings-card__title">Pages</p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_pageStyle")}</p>
-                  </div>
-                  <div class="n-inline-segmented">
-                    <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "single"} type="button" onclick={() => updateSettings({ pageStyle: "single" })}>{$_("settings_inline_single")}</button>
-                    <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "double"} type="button" onclick={() => updateSettings({ pageStyle: "double" })}>{$_("settings_inline_double")}</button>
-                    <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "longstrip"} type="button" onclick={() => updateSettings({ pageStyle: "longstrip" })}>Strip</button>
-                    <button class="n-inline-segment" class:is-selected={store.settings.pageStyle === "fade"} type="button" onclick={() => updateSettings({ pageStyle: "fade" })}>Fade</button>
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_readingDirection")}</p>
-                  </div>
-                  <div class="n-inline-segmented">
-                    <button class="n-inline-segment" class:is-selected={store.settings.readingDirection === "ltr"} type="button" onclick={() => updateSettings({ readingDirection: "ltr" })} title={$_("settings_reader_leftToRight")}>Left to right</button>
-                    <button class="n-inline-segment" class:is-selected={store.settings.readingDirection === "rtl"} type="button" onclick={() => updateSettings({ readingDirection: "rtl" })} title={$_("settings_reader_rightToLeft")}>Right to left</button>
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Fit</p>
-                  </div>
-                  <div class="select-wrap" id="fit-mode">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("fit-mode")}>
-                      <span>{fitModeLabel(store.settings.fitMode)}</span>
-                      <svg class="select-caret" class:open={selectOpen === "fit-mode"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                    </button>
-                    {#if selectOpen === "fit-mode"}
-                      <div class="select-menu">
-                        {#each [["width","ui_fitWidth"],["height","ui_fitHeight"],["screen","ui_fitScreen"],["original","ui_original11"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.fitMode ?? "width") === v} onclick={() => { updateSettings({ fitMode: v as FitMode }); selectOpen = null; }}>{$_(l)}</button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Zoom</p>
-                  </div>
-                  <div class="select-wrap" id="reader-comic-zoom">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("reader-comic-zoom")}>
-                      <span>{Math.round((store.settings.readerZoom ?? 1) * 100)}%</span>
-                      <svg class="select-caret" class:open={selectOpen === "reader-comic-zoom"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                    </button>
-                    {#if selectOpen === "reader-comic-zoom"}
-                      <div class="select-menu">
-                        {#each [0.5, 0.75, 1, 1.25, 1.5, 2] as z}
-                          <button class="select-option" class:active={Math.round((store.settings.readerZoom ?? 1) * 100) === Math.round(z * 100)} onclick={() => { updateSettings({ readerZoom: z }); selectOpen = null; }}>{Math.round(z * 100)}%</button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Zoom starts at</p>
-                    <p class="settings-mini-row__hint">Where a page wider than the window opens</p>
-                  </div>
-                  <div class="select-wrap" id="reader-zoom-start">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("reader-zoom-start")}>
-                      <span>{(store.settings.readerZoomStart ?? "auto") === "auto" ? "Automatic" : (store.settings.readerZoomStart ?? "auto")}</span>
-                      <svg class="select-caret" class:open={selectOpen === "reader-zoom-start"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                    </button>
-                    {#if selectOpen === "reader-zoom-start"}
-                      <div class="select-menu">
-                        {#each [["auto","Automatic"],["left","Left"],["center","Center"],["right","Right"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.readerZoomStart ?? "auto") === v} onclick={() => { updateSettings({ readerZoomStart: v as any }); selectOpen = null; }}>{l}</button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Zoom into wide pages</p>
-                    <p class="settings-mini-row__hint">Open a spread zoomed in on its first half</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerZoomWidePages ?? false} aria-label="Zoom into wide pages" class="settings-toggle" class:is-on={store.settings.readerZoomWidePages ?? false} type="button" onclick={() => updateSettings({ readerZoomWidePages: !(store.settings.readerZoomWidePages ?? false) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Double in wide windows</p>
-                    <p class="settings-mini-row__hint">Single switches to Double while the window is wider than tall</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerDoubleInWideWindows ?? false} aria-label="Double in wide windows" class="settings-toggle" class:is-on={store.settings.readerDoubleInWideWindows ?? false} type="button" onclick={() => updateSettings({ readerDoubleInWideWindows: !(store.settings.readerDoubleInWideWindows ?? false) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Split wide pages</p>
-                    <p class="settings-mini-row__hint">Show a two-page spread as two pages in Single</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerSplitWidePages ?? true} aria-label="Split wide pages" class="settings-toggle" class:is-on={store.settings.readerSplitWidePages ?? true} type="button" onclick={() => updateSettings({ readerSplitWidePages: !(store.settings.readerSplitWidePages ?? true) })}></button>
-                </div>
-                {#if store.settings.readerSplitWidePages ?? true}
-                  <div class="settings-subgroup">
-                    <div class="settings-row settings-mini-row">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">Right half first</p>
-                      </div>
-                      <button role="switch" aria-checked={store.settings.readerSplitRightFirst ?? false} aria-label="Right half first" class="settings-toggle" class:is-on={store.settings.readerSplitRightFirst ?? false} type="button" onclick={() => updateSettings({ readerSplitRightFirst: !(store.settings.readerSplitRightFirst ?? false) })}></button>
-                    </div>
-                  </div>
-                {/if}
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Remember per title</p>
-                    <p class="settings-mini-row__hint">Style, direction and fit stay with each title you change them in</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerRememberPerTitle ?? true} aria-label="Remember per title" class="settings-toggle" class:is-on={store.settings.readerRememberPerTitle ?? true} type="button" onclick={() => updateSettings({ readerRememberPerTitle: !(store.settings.readerRememberPerTitle ?? true) })}></button>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <p class="settings-card__title">Strip <span class="settings-card__meta">Long strip only</span></p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_pageGap")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_pageGapHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.pageGap} aria-label={$_("settings_inline_pageGap")} class="settings-toggle" class:is-on={store.settings.pageGap} type="button" onclick={() => updateSettings({ pageGap: !store.settings.pageGap })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_overlayBars")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_overlayBarsHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.overlayBars ?? false} aria-label={$_("settings_inline_overlayBars")} class="settings-toggle" class:is-on={store.settings.overlayBars ?? false} type="button" onclick={() => updateSettings({ overlayBars: !(store.settings.overlayBars ?? false) })}></button>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <p class="settings-card__title">Look</p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Color filter</p>
-                  </div>
-                  <div class="n-inline-segmented">
-                    {#each [["none","Off"],["grayscale","Gray"],["invert","Invert"],["sepia","Sepia"]] as [v, l]}
-                      <button class="n-inline-segment" class:is-selected={(store.settings.readerColorFilter ?? "none") === v} type="button" onclick={() => updateSettings({ readerColorFilter: v as any })}>{l}</button>
-                    {/each}
-                  </div>
-                </div>
-                {@render readerBrightnessRow("manga")}
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_optimizeContrast")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_optimizeContrastHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.optimizeContrast} aria-label={$_("settings_inline_optimizeContrast")} class="settings-toggle" class:is-on={store.settings.optimizeContrast} type="button" onclick={() => updateSettings({ optimizeContrast: !store.settings.optimizeContrast })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Crop borders</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerCropBorders ?? false} aria-label="Crop borders" class="settings-toggle" class:is-on={store.settings.readerCropBorders ?? false} type="button" onclick={() => updateSettings({ readerCropBorders: !(store.settings.readerCropBorders ?? false) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Page number</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerShowPageNumber ?? true} aria-label="Page number" class="settings-toggle" class:is-on={store.settings.readerShowPageNumber ?? true} type="button" onclick={() => updateSettings({ readerShowPageNumber: !(store.settings.readerShowPageNumber ?? true) })}></button>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <p class="settings-card__title">Chapters &amp; While reading</p>
-              <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_autoNextChapter")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_autoNextChapterHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.autoNextChapter ?? false} aria-label={$_("settings_inline_autoNextChapter")} class="settings-toggle" class:is-on={store.settings.autoNextChapter ?? false} type="button" onclick={() => updateSettings({ autoNextChapter: !(store.settings.autoNextChapter ?? false) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Chapter end page</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerChapterEndPage ?? true} aria-label="Chapter end page" class="settings-toggle" class:is-on={store.settings.readerChapterEndPage ?? true} type="button" onclick={() => updateSettings({ readerChapterEndPage: !(store.settings.readerChapterEndPage ?? true) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_markReadOnNext")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_markReadOnNextHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.markReadOnNext ?? true} aria-label={$_("settings_inline_markReadOnNext")} class="settings-toggle" class:is-on={store.settings.markReadOnNext ?? true} type="button" disabled={store.settings.autoNextChapter ?? false} onclick={() => updateSettings({ markReadOnNext: !(store.settings.markReadOnNext ?? true) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_autoBookmark")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_autoBookmarkHint")}</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.autoBookmark ?? true} aria-label={$_("settings_inline_autoBookmark")} class="settings-toggle" class:is-on={store.settings.autoBookmark ?? true} type="button" onclick={() => updateSettings({ autoBookmark: !(store.settings.autoBookmark ?? true) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_pagesToPreload")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_pagesToPreloadHint")}</p>
-                  </div>
-                  <div class="step-controls">
-                    <button class="step-btn" type="button" onclick={() => updateSettings({ preloadPages: Math.max(0, store.settings.preloadPages - 1) })} disabled={store.settings.preloadPages <= 0}>-</button>
-                    <span class="step-val">{store.settings.preloadPages}</span>
-                    <button class="step-btn" type="button" onclick={() => updateSettings({ preloadPages: Math.min(10, store.settings.preloadPages + 1) })} disabled={store.settings.preloadPages >= 10}>+</button>
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Keep the screen awake</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerKeepAwake ?? true} aria-label="Keep the screen awake" class="settings-toggle" class:is-on={store.settings.readerKeepAwake ?? true} type="button" onclick={() => updateSettings({ readerKeepAwake: !(store.settings.readerKeepAwake ?? true) })}></button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Open in full screen</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.readerOpenFullscreen ?? false} aria-label="Open in full screen" class="settings-toggle" class:is-on={store.settings.readerOpenFullscreen ?? false} type="button" onclick={() => updateSettings({ readerOpenFullscreen: !(store.settings.readerOpenFullscreen ?? false) })}></button>
-                </div>
-              </div>
-            </div>
-            {/if}
-
-            {#snippet readerBrightnessRow(kind: ReaderKind)}
-              <div class="settings-row settings-mini-row">
-                <div class="settings-mini-row__body">
-                  <p class="settings-mini-row__label">{$_("ui_brightness")}</p>
-                  <p class="settings-mini-row__hint">{$_("settings_reader_brightnessHint")}</p>
-                </div>
-                <div class="step-controls">
-                  <button class="step-btn" type="button" aria-label={$_("ui_decreaseBrightness")} onclick={() => stepReaderBrightness(kind, -0.05)} disabled={readerBrightness(kind) <= 0.2}>-</button>
-                  <span class="step-val">{Math.round(readerBrightness(kind) * 100)}%</span>
-                  <button class="step-btn" type="button" aria-label={$_("ui_increaseBrightness")} onclick={() => stepReaderBrightness(kind, 0.05)} disabled={readerBrightness(kind) >= 1}>+</button>
-                </div>
-              </div>
-            {/snippet}
-
-            {#snippet proseDefaultsCard(kind: ProseReaderKind)}
-              {@const fontFamily = proseSetting(kind, "fontFamily") || "Georgia, serif"}
-              <div class="settings-card settings-card--wide" data-reader-settings={kind}>
-                <p class="settings-card__title">{$_(kind === "novel" ? "settings_reader_novelTypography" : "settings_reader_bookTypography")}</p>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_defaultFontFamily")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_defaultFontFamilyHint")}</p>
-                    </div>
-                    <div class="select-wrap prose-font-select" id={`prose-font-${kind}`}>
-                      <button class="select-btn" type="button" onclick={() => toggleSelect(`prose-font-${kind}`)}>
-                        <span>{PROSE_READER_FONTS.find(([value]) => value === fontFamily)?.[1] ?? fontFamily.split(",")[0].replace(/["']/g, "")}</span>
-                        <svg class="select-caret" class:open={selectOpen === `prose-font-${kind}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                      </button>
-                      {#if selectOpen === `prose-font-${kind}`}
-                        <div class="select-menu">
-                          {#each PROSE_READER_FONTS as [v, l] (v)}
-                            <button class="select-option" class:active={fontFamily === v} onclick={() => { updateProseSettings(kind, { fontFamily: v }); selectOpen = null; }}>{l}</button>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_defaultFontSize")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_defaultFontSizeHint")}</p>
-                    </div>
-                    <div class="step-controls">
-                      <button class="step-btn" type="button" onclick={() => updateProseSettings(kind, { fontSize: Math.max(12, (proseSetting(kind, "fontSize") ?? 18) - 1) })} disabled={(proseSetting(kind, "fontSize") ?? 18) <= 12}>-</button>
-                      <span class="step-val">{proseSetting(kind, "fontSize") ?? 18}px</span>
-                      <button class="step-btn" type="button" onclick={() => updateProseSettings(kind, { fontSize: Math.min(32, (proseSetting(kind, "fontSize") ?? 18) + 1) })} disabled={(proseSetting(kind, "fontSize") ?? 18) >= 32}>+</button>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_defaultLineHeight")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_defaultLineHeightHint")}</p>
-                    </div>
-                    <div class="step-controls">
-                      <button class="step-btn" type="button" onclick={() => updateProseSettings(kind, { lineHeight: Math.round(Math.max(1.2, (proseSetting(kind, "lineHeight") ?? 1.75) - 0.05) * 100) / 100 })} disabled={(proseSetting(kind, "lineHeight") ?? 1.75) <= 1.2}>-</button>
-                      <span class="step-val">{(proseSetting(kind, "lineHeight") ?? 1.75).toFixed(2)}</span>
-                      <button class="step-btn" type="button" onclick={() => updateProseSettings(kind, { lineHeight: Math.round(Math.min(2.4, (proseSetting(kind, "lineHeight") ?? 1.75) + 0.05) * 100) / 100 })} disabled={(proseSetting(kind, "lineHeight") ?? 1.75) >= 2.4}>+</button>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_defaultColumnWidth")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_defaultColumnWidthHint")}</p>
-                    </div>
-                    <div class="step-controls">
-                      <button class="step-btn" type="button" onclick={() => updateProseSettings(kind, { contentWidth: Math.max(520, (proseSetting(kind, "contentWidth") ?? 760) - 40) })} disabled={(proseSetting(kind, "contentWidth") ?? 760) <= 520}>-</button>
-                      <span class="step-val">{proseSetting(kind, "contentWidth") ?? 760}px</span>
-                      <button class="step-btn" type="button" onclick={() => updateProseSettings(kind, { contentWidth: Math.min(1600, (proseSetting(kind, "contentWidth") ?? 760) + 40) })} disabled={(proseSetting(kind, "contentWidth") ?? 760) >= 1600}>+</button>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_textAlignment")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_textAlignmentHint")}</p>
-                    </div>
-                    <div class="n-inline-segmented">
-                      <button class="n-inline-segment" class:is-selected={(proseSetting(kind, "textAlign") ?? "left") === "left"} type="button" onclick={() => updateProseSettings(kind, { textAlign: "left" })}>{$_("settings_inline_left")}</button>
-                      <button class="n-inline-segment" class:is-selected={(proseSetting(kind, "textAlign") ?? "left") === "justify"} type="button" onclick={() => updateProseSettings(kind, { textAlign: "justify" })}>{$_("settings_inline_justify")}</button>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_proseReaderTheme")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_proseReaderThemeHint")}</p>
-                    </div>
-                    <div class="select-wrap" id={`prose-theme-${kind}`}>
-                      <button class="select-btn" type="button" onclick={() => toggleSelect(`prose-theme-${kind}`)}>
-                        <span>{proseThemeLabel(proseSetting(kind, "theme") ?? "nocturne")}</span>
-                        <svg class="select-caret" class:open={selectOpen === `prose-theme-${kind}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                      </button>
-                      {#if selectOpen === `prose-theme-${kind}`}
-                        <div class="select-menu">
-                          {#each [["nocturne","ui_nocturne"], ["dark","ui_dark"], ["sepia","ui_sepia"], ["light","ui_light"], ["oled","ui_oled"], ["slate","settings_reader_themeSlate"], ["forest","settings_reader_themeForest"], ["nord","Nord"], ["warm","settings_reader_themeWarm"]] as [v, l]}
-                            <button class="select-option" class:active={(proseSetting(kind, "theme") ?? "nocturne") === v} onclick={() => { updateProseSettings(kind, { theme: v as any }); selectOpen = null; }}>{l.includes("_") ? $_(l) : l}</button>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_customPaletteColors")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_customPaletteColorsHint")}</p>
-                    </div>
-                    <div class="prose-color-pickers">
-                      <input
-                        type="color"
-                        value={proseSetting(kind, "textColor") || DEFAULT_PROSE_READER_TEXT_COLOR}
-                        onchange={(e) => updateProseSettings(kind, { theme: "nocturne", textColor: e.currentTarget.value })}
-                        class="prose-color-picker"
-                        title={$_("settings_inline_customTextColor")}
-                      />
-                      <input
-                        type="color"
-                        value={proseSetting(kind, "backgroundColor") || DEFAULT_PROSE_READER_BACKGROUND_COLOR}
-                        onchange={(e) => updateProseSettings(kind, { theme: "nocturne", backgroundColor: e.currentTarget.value })}
-                        class="prose-color-picker"
-                        title={$_("settings_inline_customPaperColor")}
-                      />
-                    </div>
-                  </div>
-                  {#if kind === "book"}
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_bookReaderFlow")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_bookReaderFlowHint")}</p>
-                    </div>
-                    <div class="n-inline-segmented">
-                      <button class="n-inline-segment" class:is-selected={(store.settings.bookReaderFlow ?? "paginated") === "paginated"} type="button" onclick={() => updateSettings({ bookReaderFlow: "paginated" })}>{$_("settings_inline_paginated")}</button>
-                      <button class="n-inline-segment" class:is-selected={(store.settings.bookReaderFlow ?? "paginated") === "scrolled"} type="button" onclick={() => updateSettings({ bookReaderFlow: "scrolled" })}>{$_("settings_inline_continuous")}</button>
-                    </div>
-                  </div>
-                  {/if}
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{$_("settings_inline_fullWidthReadingPanel")}</p>
-                      <p class="settings-mini-row__hint">{$_("settings_inline_fullWidthReadingPanelHint")}</p>
-                    </div>
-                    <button role="switch" aria-checked={proseSetting(kind, "fullWidth") ?? false} aria-label={$_("settings_inline_fullWidthReadingPanel")} class="settings-toggle" class:is-on={proseSetting(kind, "fullWidth") ?? false} type="button" onclick={() => updateProseSettings(kind, { fullWidth: !(proseSetting(kind, "fullWidth") ?? false) })}></button>
-                  </div>
-                  {@render readerBrightnessRow(kind)}
-                </div>
-              </div>
-            {/snippet}
-
-            {#if readerSubtab === "novels"}
-              {@const novelFont = proseSetting("novel", "fontFamily") || "Georgia, serif"}
-              {@const novelTheme = proseSetting("novel", "theme") ?? "nocturne"}
-              {@const novelSize = proseSetting("novel", "fontSize") ?? 18}
-              {@const novelLine = proseSetting("novel", "lineHeight") ?? 1.75}
-              <div class="settings-card settings-card--wide" data-reader-settings="novel" data-preview-anchor="reader-appearance">
-                <p class="settings-card__title">Appearance</p>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Theme</p>
-                    </div>
-                    <div class="settings-prose-swatches" role="radiogroup" aria-label={$_("settings_inline_proseReaderTheme")}>
-                      {#each NOVEL_SWATCH_THEMES as swatch (swatch.id)}
-                        {@const swTokens = BUILTIN_THEME_CONTRACTS[swatch.contractId].ep}
-                        <button
-                          type="button"
-                          class="settings-prose-swatch"
-                          class:is-selected={novelTheme === swatch.id}
-                          aria-pressed={novelTheme === swatch.id}
-                          title={swatch.label}
-                          style={`--sw-bg:${swTokens["ep-bg-canvas"]};--sw-fg:${swTokens["ep-ink-1"]};--sw-bd:${swTokens["ep-line"]};`}
-                          onclick={() => updateProseSettings("novel", { theme: swatch.id })}
-                        >Aa</button>
-                      {/each}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Custom colors</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.novelCustomColors ?? false} aria-label="Custom colors" class="settings-toggle" class:is-on={store.settings.novelCustomColors ?? false} type="button" onclick={() => updateSettings({ novelCustomColors: !(store.settings.novelCustomColors ?? false) })}></button>
-                  </div>
-                  {#if store.settings.novelCustomColors}
-                    <div class="settings-row settings-mini-row">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_customPaletteColors")}</p>
-                      </div>
-                      <div class="prose-color-pickers">
-                        <input type="color" value={proseSetting("novel", "textColor") || DEFAULT_PROSE_READER_TEXT_COLOR} onchange={(e) => updateProseSettings("novel", { theme: "nocturne", textColor: e.currentTarget.value })} class="prose-color-picker" title={$_("settings_inline_customTextColor")} />
-                        <input type="color" value={proseSetting("novel", "backgroundColor") || DEFAULT_PROSE_READER_BACKGROUND_COLOR} onchange={(e) => updateProseSettings("novel", { theme: "nocturne", backgroundColor: e.currentTarget.value })} class="prose-color-picker" title={$_("settings_inline_customPaperColor")} />
-                      </div>
-                    </div>
-                  {/if}
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Brightness</p>
-                    </div>
-                    <div class="settings-inline-slider">
-                      <input type="range" min="0.2" max="1" step="0.05" value={readerBrightness("novel")} aria-label="Brightness" class="scale-slider" oninput={(e) => updateSettings({ [READER_BRIGHTNESS_SETTING_KEY.novel]: Number(e.currentTarget.value) })} />
-                      <span class="settings-slider-val">{Math.round(readerBrightness("novel") * 100)}%</span>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Color filter</p>
-                    </div>
-                    <div class="n-inline-segmented">
-                      {#each [["off","Off"],["gray","Gray"],["invert","Invert"],["sepia","Sepia"]] as [v, l]}
-                        <button class="n-inline-segment" class:is-selected={(store.settings.novelColorFilter ?? "off") === v} type="button" onclick={() => updateSettings({ novelColorFilter: v as any })}>{l}</button>
-                      {/each}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Custom tint</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.novelCustomTint ?? false} aria-label="Custom tint" class="settings-toggle" class:is-on={store.settings.novelCustomTint ?? false} type="button" onclick={() => updateSettings({ novelCustomTint: !(store.settings.novelCustomTint ?? false) })}></button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-card settings-card--wide">
-                <p class="settings-card__title">Type</p>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Font</p>
-                    </div>
-                    <div class="select-wrap prose-font-select" id="prose-font-novel">
-                      <button class="select-btn" type="button" onclick={() => toggleSelect("prose-font-novel")}>
-                        <span>{PROSE_READER_FONTS.find(([value]) => value === novelFont)?.[1] ?? novelFont.split(",")[0].replace(/["']/g, "")}</span>
-                        <svg class="select-caret" class:open={selectOpen === "prose-font-novel"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                      </button>
-                      {#if selectOpen === "prose-font-novel"}
-                        <div class="select-menu">
-                          {#each PROSE_READER_FONTS as [v, l] (v)}
-                            <button class="select-option" class:active={novelFont === v} onclick={() => { updateProseSettings("novel", { fontFamily: v }); selectOpen = null; }}>{l}</button>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Size</p>
-                    </div>
-                    <div class="settings-inline-slider">
-                      <input type="range" min="12" max="32" step="1" value={novelSize} aria-label={$_("settings_inline_defaultFontSize")} class="scale-slider" oninput={(e) => updateProseSettings("novel", { fontSize: Number(e.currentTarget.value) })} />
-                      <span class="settings-slider-val">{novelSize}</span>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Line height</p>
-                    </div>
-                    <div class="settings-inline-slider">
-                      <input type="range" min="1.2" max="2.4" step="0.05" value={novelLine} aria-label={$_("settings_inline_defaultLineHeight")} class="scale-slider" oninput={(e) => updateProseSettings("novel", { lineHeight: Number(e.currentTarget.value) })} />
-                      <span class="settings-slider-val">{novelLine.toFixed(2)}</span>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Paragraph spacing</p>
-                    </div>
-                    <div class="settings-inline-slider">
-                      <input type="range" min="0" max="2" step="0.25" value={store.settings.novelParagraphSpacing ?? 1} aria-label="Paragraph spacing" class="scale-slider" oninput={(e) => updateSettings({ novelParagraphSpacing: Number(e.currentTarget.value) })} />
-                      <span class="settings-slider-val">{store.settings.novelParagraphSpacing ?? 1} em</span>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">First-line indent</p>
-                    </div>
-                    <div class="settings-inline-slider">
-                      <input type="range" min="0" max="2" step="0.5" value={store.settings.novelFirstLineIndent ?? 0} aria-label="First-line indent" class="scale-slider" oninput={(e) => updateSettings({ novelFirstLineIndent: Number(e.currentTarget.value) })} />
-                      <span class="settings-slider-val">{(store.settings.novelFirstLineIndent ?? 0) === 0 ? "Off" : `${store.settings.novelFirstLineIndent} em`}</span>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Source fonts</p>
-                      <p class="settings-mini-row__hint">Use the source's own fonts when it sends them</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.novelSourceFonts ?? false} aria-label="Source fonts" class="settings-toggle" class:is-on={store.settings.novelSourceFonts ?? false} type="button" onclick={() => updateSettings({ novelSourceFonts: !(store.settings.novelSourceFonts ?? false) })}></button>
-                  </div>
-                </div>
-              </div>
-            {/if}
-
-            {#if readerSubtab === "books"}
-              <div class="settings-card settings-card--wide" data-reader-settings="book" data-preview-anchor="reader-epub">
-                <p class="settings-card__title">EPUB</p>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Flow</p>
-                    </div>
-                    <div class="n-inline-segmented">
-                      <button class="n-inline-segment" class:is-selected={(store.settings.bookReaderFlow ?? "paginated") === "paginated"} type="button" onclick={() => updateSettings({ bookReaderFlow: "paginated" })}>Page</button>
-                      <button class="n-inline-segment" class:is-selected={(store.settings.bookReaderFlow ?? "paginated") === "scrolled"} type="button" onclick={() => updateSettings({ bookReaderFlow: "scrolled" })}>Scroll</button>
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Book styles</p>
-                      <p class="settings-mini-row__hint">Keep the book's own CSS: drop caps, small caps, centered headings</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.bookStyles ?? true} aria-label="Book styles" class="settings-toggle" class:is-on={store.settings.bookStyles ?? true} type="button" onclick={() => updateSettings({ bookStyles: !(store.settings.bookStyles ?? true) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Book scripts</p>
-                      <p class="settings-mini-row__hint">Let the book run its own JavaScript, for interactive EPUBs</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.bookScripts ?? false} aria-label="Book scripts" class="settings-toggle" class:is-on={store.settings.bookScripts ?? false} type="button" onclick={() => updateSettings({ bookScripts: !(store.settings.bookScripts ?? false) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Own text settings</p>
-                      <p class="settings-mini-row__hint">Off: theme, font and spacing follow the Novels tab</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.bookOwnTextSettings ?? false} aria-label="Own text settings" class="settings-toggle" class:is-on={store.settings.bookOwnTextSettings ?? false} type="button" onclick={() => updateSettings({ bookOwnTextSettings: !(store.settings.bookOwnTextSettings ?? false) })}></button>
-                  </div>
-                </div>
-              </div>
-
-              {#if store.settings.bookOwnTextSettings}
-                {@render proseDefaultsCard("book")}
-              {/if}
-
-              <div class="settings-card settings-card--wide" data-preview-anchor="reader-pdf">
-                <p class="settings-card__title">PDF</p>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Fit</p>
-                    </div>
-                    <div class="n-inline-segmented">
-                      {#each [["width","Width"],["height","Height"],["page","Page"],["actual","Actual"]] as [v, l]}
-                        <button class="n-inline-segment" class:is-selected={(store.settings.pdfFitMode ?? "width") === v} type="button" onclick={() => updateSettings({ pdfFitMode: v as any })}>{l}</button>
-                      {/each}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Zoom</p>
-                    </div>
-                    <div class="select-wrap" id="reader-pdf-zoom">
-                      <button class="select-btn" type="button" onclick={() => toggleSelect("reader-pdf-zoom")}>
-                        <span>{Math.round((store.settings.bookReaderZoom ?? 1) * 100)}%</span>
-                        <svg class="select-caret" class:open={selectOpen === "reader-pdf-zoom"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                      </button>
-                      {#if selectOpen === "reader-pdf-zoom"}
-                        <div class="select-menu">
-                          {#each [0.5, 0.75, 1, 1.25, 1.5, 2] as z}
-                            <button class="select-option" class:active={Math.round((store.settings.bookReaderZoom ?? 1) * 100) === Math.round(z * 100)} onclick={() => { updateSettings({ bookReaderZoom: z }); selectOpen = null; }}>{Math.round(z * 100)}%</button>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Flow</p>
-                    </div>
-                    <div class="n-inline-segmented">
-                      {#each [["page","Page"],["scroll","Scroll"],["sideways","Sideways"]] as [v, l]}
-                        <button class="n-inline-segment" class:is-selected={(store.settings.pdfFlowMode ?? "page") === v} type="button" onclick={() => updateSettings({ pdfFlowMode: v as any })}>{l}</button>
-                      {/each}
-                    </div>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Two pages</p>
-                      <p class="settings-mini-row__hint">Facing pages, like an open book</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.pdfTwoPages ?? false} aria-label="Two pages" class="settings-toggle" class:is-on={store.settings.pdfTwoPages ?? false} type="button" onclick={() => updateSettings({ pdfTwoPages: !(store.settings.pdfTwoPages ?? false) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Dark PDF</p>
-                      <p class="settings-mini-row__hint">Invert pages for night reading</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.pdfDarkMode ?? false} aria-label={$_("settings_inline_pdfDarkMode")} class="settings-toggle" class:is-on={store.settings.pdfDarkMode ?? false} type="button" onclick={() => updateSettings({ pdfDarkMode: !(store.settings.pdfDarkMode ?? false) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">Reflow</p>
-                      <p class="settings-mini-row__hint">Rewrap the text so it reads like an EPUB</p>
-                    </div>
-                    <button role="switch" aria-checked={store.settings.pdfReflow ?? false} aria-label="Reflow" class="settings-toggle" class:is-on={store.settings.pdfReflow ?? false} type="button" onclick={() => updateSettings({ pdfReflow: !(store.settings.pdfReflow ?? false) })}></button>
-                  </div>
-                </div>
-              </div>
-            {/if}
-            <section class="settings-card settings-card--wide">
-              <p class="settings-card__title">While reading</p>
-              <button class="n-btn n-btn-ghost reader-page-link" type="button" onclick={() => openReaderPage("controls")}>
-                <span>On-screen controls</span><CaretRight size={15} />
-              </button>
-            </section>
-            {#if readerSubtab === "novels"}
-              <section class="settings-card settings-card--wide">
-                <p class="settings-card__title">Customization</p>
-                {#each [["presets", "Style presets"], ["replace", "Find and replace"], ["code", "Custom CSS and JS"]] as [page, label] (page)}
-                  <button class="n-btn n-btn-ghost reader-page-link" type="button" onclick={() => openReaderPage(page as "presets" | "replace" | "code")}>
-                    <span>{label}</span><CaretRight size={15} />
-                  </button>
-                {/each}
-              </section>
-            {/if}
-          </div>
+            <ReaderSettings reader={readerSubtab} bind:tts={readerTts} openPage={openReaderPage} />
           {/if}
         </section>
         <section
@@ -7895,7 +7174,7 @@
         </section>
       </div>
       {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}
-        <SettingsPreviewStage {tab} syncDevice={syncPreviewDevice} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
+        <SettingsPreviewStage {tab} tts={readerTts} syncDevice={syncPreviewDevice} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
           refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />
       {/if}
       </div>
@@ -8242,7 +7521,6 @@
   function focusEl(node: HTMLElement) { setTimeout(() => node.focus(), 0); }
 </script>
 <style>
-  .reader-page-link { display: flex; width: 100%; justify-content: space-between; align-items: center; min-height: 42px; text-align: start; }
 
   :global(.settings-storage-cover) { width: 30px; height: 42px; flex-shrink: 0; }
   .settings-storage-work-size { font-variant-numeric: tabular-nums; min-width: 75px; text-align: right; }
@@ -8297,34 +7575,10 @@
   .settings-update-category:hover:not(:disabled) { background: var(--ep-hover); }
   .settings-update-category:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
   .settings-update-category__check { display: grid; place-items: center; color: var(--ep-accent); }
-  .step-controls { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; }
-  .step-btn { font-family: var(--font-ui); font-size: 12px; font-weight: 700; width: 30px; height: 30px; border-radius: var(--component-settings-step-button-radius); border: 1px solid var(--component-settings-input-border); background: var(--component-settings-button-bg); color: var(--component-settings-text-secondary); cursor: pointer; transition: color var(--t-base), border-color var(--t-base), background var(--t-base), transform 100ms ease; display: flex; align-items: center; justify-content: center; }
-  .step-btn:hover:not(:disabled) { color: var(--component-settings-text-primary); border-color: var(--component-settings-border-strong); background: var(--component-settings-button-bg-hover); }
-  .step-btn:active:not(:disabled) { transform: scale(0.97); }
-  .step-btn:disabled { opacity: 0.3; cursor: default; }
-  .step-val { font-family: var(--font-ui); font-size: 11px; color: var(--component-settings-text-muted); letter-spacing: 0; min-width: 40px; text-align: center; text-transform: none; }
   .select-wrap { position: relative; flex-shrink: 0; }
-  /* Reader pane: one heading per reader so manga, novel and book options never read as shared. */
-  .settings-reader-group { grid-column: 1 / -1; margin: 10px 0 -4px; padding: 0 2px; font-family: var(--font-ui); font-size: 13px; font-weight: 700; letter-spacing: 0.02em; color: var(--component-settings-text-secondary); }
-  .settings-reader-group:first-child { margin-top: 0; }
   .settings-subgroup { display: grid; margin-left: 14px; padding-left: 12px; border-left: 2px solid var(--component-settings-border-dim); transition: opacity 120ms ease; }
   .settings-subgroup.is-disabled { opacity: 0.55; }
 
-  .prose-color-pickers {
-    display: flex;
-    gap: var(--component-settings-color-picker-group-gap);
-  }
-
-  .prose-color-picker {
-    width: var(--component-settings-color-picker-size);
-    height: var(--component-settings-color-picker-size);
-    padding: 0;
-    border: var(--component-settings-color-picker-border);
-    border-radius: var(--component-settings-color-picker-radius);
-    overflow: hidden;
-    background: var(--component-settings-color-picker-bg);
-    cursor: pointer;
-  }
   .select-btn { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; font-size: 12px; font-weight: 600; color: var(--component-settings-text-primary); background: var(--component-settings-input-bg); border: 1px solid var(--component-settings-input-border); border-radius: var(--component-settings-select-button-radius); padding: 0 12px; cursor: pointer; min-width: 130px; transition: background 250ms ease, transform 450ms var(--ui-spring); }
   .select-btn:hover { background: var(--component-settings-surface-overlay); }
   .select-btn:active { transform: scale(0.97); }
@@ -8333,7 +7587,6 @@
   .select-caret { color: var(--text-faint); transition: transform var(--t-base); flex-shrink: 0; margin-left: auto; }
   .select-caret.open { transform: rotate(180deg); }
   .select-menu { position: absolute; top: calc(100% + 4px); right: 0; min-width: 100%; background: var(--component-settings-select-menu-bg); border: 1px solid var(--component-settings-select-menu-border); border-radius: var(--radius-md); padding: var(--sp-1); z-index: var(--component-settings-select-menu-z-index); box-shadow: var(--component-settings-select-menu-shadow); animation: scaleIn 320ms var(--ui-spring) both; transform-origin: top right; }
-  .prose-font-select .select-menu { max-height: min(45vh, 280px); overflow-y: auto; }
   .select-option { display: block; width: 100%; padding: 6px var(--sp-3); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-secondary); background: none; border: none; cursor: pointer; text-align: left; transition: background var(--t-fast), color var(--t-fast); }
   .select-option:hover { background: var(--bg-overlay); color: var(--text-primary); }
   .select-option.active { color: var(--accent-fg); background: var(--accent-muted); }
@@ -9050,47 +8303,6 @@
   .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-subgroup + .settings-row { border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-card__head .settings-inline-actions { gap: 14px; }
   .settings-page:not(.settings-page--first-run) .settings-card__intro--quiet { margin: 2px 0 4px; max-width: 60ch; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
-  .settings-page:not(.settings-page--first-run) .settings-prose-swatches {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .settings-page:not(.settings-page--first-run) .settings-prose-swatch {
-    width: 28px;
-    height: 28px;
-    border: 1px solid var(--sw-bd);
-    border-radius: var(--ep-radius-sm);
-    background: var(--sw-bg);
-    color: var(--sw-fg);
-    font-family: var(--ep-font-display);
-    font-size: 12px;
-    font-weight: 500;
-    display: grid;
-    place-items: center;
-    cursor: default;
-  }
-  .settings-page:not(.settings-page--first-run) .settings-prose-swatch.is-selected {
-    border-color: var(--ep-accent);
-    box-shadow: 0 0 0 1px var(--ep-accent);
-  }
-  .settings-page:not(.settings-page--first-run) .settings-inline-slider {
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 170px;
-  }
-  .settings-page:not(.settings-page--first-run) .settings-inline-slider .scale-slider {
-    width: 120px;
-  }
-  .settings-page:not(.settings-page--first-run) .settings-slider-val {
-    min-width: 38px;
-    text-align: right;
-    color: var(--ep-ink-1);
-    font-size: 12.5px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
   .settings-page:not(.settings-page--first-run) .settings-density-slider--inline {
     width: 220px;
     max-width: 100%;
@@ -9237,7 +8449,6 @@
   .settings-page:not(.settings-page--first-run) .settings-row + .settings-row { border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__label { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__hint { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
-  .settings-page:not(.settings-page--first-run) .settings-reader-group { margin: 0; padding: var(--sp-3) 0 0; color: var(--ep-ink-3); font-size: var(--text-sm); font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
   .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-meta-card { display: grid; gap: var(--sp-1); }
   .settings-page:not(.settings-page--first-run) .tracker-status-pill,
@@ -9444,6 +8655,10 @@
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action:hover) { color: var(--ep-accent); background: none; }
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action):disabled) { opacity: 0.45; }
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action--quiet) { color: var(--ep-ink-2); }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action--accent) { color: var(--ep-accent); }
+  /* the words share the title's baseline; the icon only sits beside them */
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action) { align-items: baseline; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action > svg) { align-self: center; }
   /* groups sit where the mock puts them: 32px under the title, 30px between groups, rows 2px under a group title */
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid) { row-gap: 30px; padding-top: 14px; }
   /* checklist groups stack 40px rows with no gap, like the mock list */
@@ -9460,7 +8675,7 @@
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-btn.n-btn--sm:not(.settings-rail-action).n-btn-danger:hover:not(:disabled)) { color: var(--ep-danger); opacity: 0.8; }
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb))) { gap: 18px; }
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb)) > .n-inline-segment) {
-    height: 28px; padding: 0; border-radius: unset;
+    height: 28px; min-height: 28px; padding: 0; border-radius: unset;
     font: 500 12px/18px var(--ep-font-ui); color: var(--ep-ink-2); transition: color 150ms;
   }
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .n-inline-segmented:not(:has(> .n-segmented__thumb)) > .n-inline-segment:hover),

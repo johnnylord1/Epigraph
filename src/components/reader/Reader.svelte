@@ -37,6 +37,7 @@
   import {
     resolveComicReaderSettings,
     setComicReaderTitlePreferences,
+    setComicTitleViewScope,
   } from "../../lib/reader/comicReaderSettings";
   import {
     buildComicPageGroups,
@@ -441,7 +442,7 @@
 
   function updateComicViewPreferences(patch: Partial<Pick<Settings, "pageStyle" | "readingDirection" | "fitMode">>) {
     const titleId = store.activeManga?.id;
-    if (comicSettings.rememberPerTitle && titleId !== undefined) {
+    if (comicSettings.ownTitleView && titleId !== undefined) {
       updateSettings({
         comicReaderTitlePreferences: setComicReaderTitlePreferences(
           titleId,
@@ -452,6 +453,17 @@
       return;
     }
     updateSettings(patch);
+  }
+
+  function toggleTitleViewScope() {
+    updateSettings({
+      comicReaderTitlePreferences: setComicTitleViewScope(
+        store.activeManga?.id,
+        !comicSettings.ownTitleView,
+        { pageStyle: comicSettings.requestedPageStyle, readingDirection: comicSettings.readingDirection, fitMode: comicSettings.fitMode },
+        store.settings.comicReaderTitlePreferences,
+      ),
+    });
   }
 
   const currentBookmark = $derived(displayChapter ? store.bookmarks.find(b => b.chapterId === displayChapter!.id) : undefined);
@@ -1986,8 +1998,11 @@
   bind:toolsOpen={toolsOpen}
   bind:inspectorTab
   inspectorTabs={[{ id: "reader", label: $_("ui_reader") }, { id: "view", label: $_("reader_panel_view") }]}
-  inspectorActionLabel={inspectorTab === "view" ? $_("ui_reset") : $_("reader_panel_allTitles")}
-  oninspectoraction={inspectorTab === "view" ? resetReaderViewSettings : undefined}
+  inspectorActionLabel={inspectorTab === "view" ? $_("ui_reset") : comicSettings.ownTitleView ? $_("reader_panel_thisTitle") : $_("reader_panel_allTitles")}
+  inspectorActionTitle={inspectorTab === "view" ? undefined : $_("reader_panel_thisTitleHint")}
+  inspectorActionActive={inspectorTab !== "view" && comicSettings.ownTitleView}
+  inspectorActionQuiet={inspectorTab !== "view"}
+  oninspectoraction={inspectorTab === "view" ? resetReaderViewSettings : toggleTitleViewScope}
   onallsettings={inDetachedWindow ? undefined : openReaderSettings}
   readerKind="manga"
   scrollable={style === "longstrip"}
@@ -2121,12 +2136,22 @@
               <Switch checked={Boolean(store.settings.offsetDoubleSpreads)} label={$_("ui_toggleOffsetSpreads")} onchange={(v) => updateSettings({ offsetDoubleSpreads: v })} />
             </div>
           {/if}
+          {#if style === "single"}
+            <div class="rp-row" title={$_("settings_readerPane_splitWideHint")}>
+              <span class="rp-k">{$_("settings_readerPane_splitWide")}</span>
+              <Switch checked={comicSettings.splitWidePages} label={$_("settings_readerPane_splitWide")} onchange={(v) => updateSettings({ readerSplitWidePages: v })} />
+            </div>
+          {/if}
           {#if style === "longstrip"}
             <div class="rp-row">
               <span class="rp-k">{$_("ui_pageGap")}</span>
               <Switch checked={Boolean(store.settings.pageGap)} label={$_("ui_togglePageGap")} onchange={(v) => updateSettings({ pageGap: v })} />
             </div>
           {/if}
+          <div class="rp-row" title={$_("settings_readerPane_cropHint")}>
+            <span class="rp-k">{$_("settings_readerPane_crop")}</span>
+            <Switch checked={comicSettings.cropBorders} label={$_("settings_readerPane_crop")} onchange={(v) => updateSettings({ readerCropBorders: v })} />
+          </div>
           <div class="rp-row">
             <span class="rp-k">{$_("ui_optimizeContrast")}</span>
             <Switch checked={Boolean(store.settings.optimizeContrast)} label={$_("ui_toggleContrastOptimization")} onchange={(v) => updateSettings({ optimizeContrast: v })} />

@@ -1,6 +1,9 @@
 import type { FitMode, PageStyle, ReadingDirection, Settings } from "../../store/state.svelte";
 
-export type ComicReaderTitlePreference = Partial<Pick<Settings, "pageStyle" | "readingDirection" | "fitMode">>;
+export type ComicReaderTitlePreference = Partial<Pick<Settings, "pageStyle" | "readingDirection" | "fitMode">> & {
+  /** Set from the reader's "This title / All titles" switch; unset follows "Remember per title". */
+  own?: boolean;
+};
 export type ComicReaderTitlePreferences = Record<string, ComicReaderTitlePreference>;
 
 export type ComicReaderSettings = Pick<Settings,
@@ -30,6 +33,8 @@ export type ResolvedComicReaderSettings = {
   splitWidePages: boolean;
   splitRightFirst: boolean;
   rememberPerTitle: boolean;
+  /** Style, direction and fit belong to this title alone. */
+  ownTitleView: boolean;
   showPageNumber: boolean;
   cropBorders: boolean;
   preloadPages: number;
@@ -56,6 +61,7 @@ export function normalizeComicReaderTitlePreferences(value: unknown): ComicReade
     if (preference.fitMode === "width" || preference.fitMode === "height" || preference.fitMode === "screen" || preference.fitMode === "original") {
       normalized.fitMode = preference.fitMode;
     }
+    if (typeof preference.own === "boolean") normalized.own = preference.own;
     return Object.keys(normalized).length ? [[id, normalized] as const] : [];
   });
 
@@ -94,6 +100,29 @@ export function clearComicReaderTitlePreferences(
   return next;
 }
 
+export function hasOwnComicTitleView(
+  titleId: string | number | null | undefined,
+  settings: Pick<Settings, "readerRememberPerTitle" | "comicReaderTitlePreferences">,
+): boolean {
+  if (!titleKey(titleId)) return false;
+  return getComicReaderTitlePreferences(titleId, settings.comicReaderTitlePreferences).own
+    ?? settings.readerRememberPerTitle === true;
+}
+
+/** Gives the title its own view, starting from the one on screen, or sends it back to the view every title shares. */
+export function setComicTitleViewScope(
+  titleId: string | number | null | undefined,
+  own: boolean,
+  current: Required<Omit<ComicReaderTitlePreference, "own">>,
+  preferences: ComicReaderTitlePreferences,
+): ComicReaderTitlePreferences {
+  return setComicReaderTitlePreferences(
+    titleId,
+    own ? { ...current, own: true } : { own: false },
+    clearComicReaderTitlePreferences(titleId, preferences),
+  );
+}
+
 export function isWideReaderWindow(width: number, height: number): boolean {
   return Number.isFinite(width) && Number.isFinite(height) && width > height;
 }
@@ -103,7 +132,8 @@ export function resolveComicReaderSettings(
   titleId?: string | number | null,
   windowSize?: { width: number; height: number },
 ): ResolvedComicReaderSettings {
-  const titlePreferences = settings.readerRememberPerTitle === true
+  const ownTitleView = hasOwnComicTitleView(titleId, settings);
+  const titlePreferences = ownTitleView
     ? getComicReaderTitlePreferences(titleId, settings.comicReaderTitlePreferences)
     : {};
   const requestedPageStyle = titlePreferences.pageStyle
@@ -137,6 +167,7 @@ export function resolveComicReaderSettings(
     splitWidePages: settings.readerSplitWidePages ?? false,
     splitRightFirst: settings.readerSplitRightFirst ?? false,
     rememberPerTitle,
+    ownTitleView,
     showPageNumber: settings.readerShowPageNumber ?? true,
     cropBorders: settings.readerCropBorders ?? false,
     preloadPages: Math.max(0, Math.min(10, Math.trunc(settings.preloadPages ?? 3))),

@@ -1,7 +1,5 @@
 <script lang="ts">
   import {
-    ArrowLeft,
-    ArrowRight,
     Check,
     DeviceMobile,
     Eye,
@@ -22,6 +20,8 @@
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
+  import ReaderPreview from "./ReaderPreview.svelte";
+  import type { TtsPreferences } from "../../lib/reader/ttsPreferences";
 
   let {
     tab,
@@ -29,9 +29,10 @@
     previewKeys = [],
     selectedThemeId = store.settings.theme,
     readerSubtab = "comics",
+    tts,
     trackerPreviewRows = [],
     refreshSummary,
-    flareInstanceLabel = "Local",
+    flareInstanceLabel,
     syncDevice,
   }: {
     tab: string;
@@ -41,7 +42,8 @@
     trackerPreviewRows?: { id: number; name: string; icon: string; linked: boolean; chapter?: number; status?: string; score?: string }[];
     refreshSummary?: { comicCount: number; bookCount: number | null; skipped: string[] };
     readerSubtab?: "comics" | "novels" | "books";
-    flareInstanceLabel?: string;
+    tts: TtsPreferences;
+    flareInstanceLabel: string;
     /** The paired device the Sync preview shows; none draws a generic phone. */
     syncDevice?: SyncdPairedDeviceView;
   } = $props();
@@ -49,12 +51,10 @@
   const currentTheme = $derived(BUILTIN_THEMES.find((theme) => theme.id === selectedThemeId));
   const customTheme = $derived((store.settings.customThemes ?? []).find((theme) => theme.id === selectedThemeId));
   const selectedThemeExists = $derived(Boolean(currentTheme || customTheme || selectedThemeId === "system"));
-  const readingDirection = $derived(store.settings.readingDirection === "rtl" ? "Right to left" : "Left to right");
-  const isRtl = $derived(store.settings.readingDirection === "rtl");
   const themeName = $derived(
     currentTheme
       ? builtinThemeLabel(currentTheme, $_)
-      : customTheme?.name ?? (selectedThemeId === "system" ? "System" : "Nocturne"),
+      : customTheme?.name ?? (selectedThemeId === "system" ? $_("ui_system") : "Nocturne"),
   );
 
   const sampleWorks = [
@@ -66,7 +66,7 @@
   const discordPreview = $derived(applyPrivacyFilter({
     kind: "reader",
     details: featured.title,
-    state: "Chapter 12",
+    state: $_("detail_chapterNumber", { value: 12 }),
     largeImage: featured.src,
   }, store.settings));
   const showNsfw = $derived(Boolean(store.settings.showNsfw));
@@ -76,7 +76,6 @@
   const proxyEnabled = $derived(Boolean(store.settings.socksProxyEnabled));
   const serverAuthUser = $derived((store.settings.serverAuthEnabled && store.settings.serverAuthUser?.trim()) || "");
   const serverSignIn = $derived(Boolean(store.settings.serverAuthEnabled));
-  const imageProxyEnabled = $derived(store.settings.localImageProxy ?? true);
   const proxyAddress = $derived([store.settings.socksProxyHost?.trim(), store.settings.socksProxyPort?.trim()].filter(Boolean).join(":"));
   const roomy = $derived(tab === "keybinds" || tab === "content" || tab === "performance" || tab === "security");
 
@@ -84,9 +83,9 @@
   const syncFlowing = $derived(Boolean(syncDevice && syncdDeviceStatus(syncDevice).tone === "ok"));
 
   const PERF_SAMPLES = {
-    eco: { label: "Eco", fps: 30, jitter: 5 },
-    balanced: { label: "Balanced", fps: 60, jitter: 9 },
-    fast: { label: "Fast", fps: 120, jitter: 3 },
+    eco: { label: "settings_inline_eco", fps: 30, jitter: 5 },
+    balanced: { label: "settings_inline_balanced", fps: 60, jitter: 9 },
+    fast: { label: "settings_inline_fast", fps: 120, jitter: 3 },
   } as const;
   const perfSample = $derived(PERF_SAMPLES[store.settings.performanceMode ?? "balanced"] ?? PERF_SAMPLES.balanced);
   const perfPoints = $derived(Array.from({ length: 41 }, (_unused, step) =>
@@ -130,7 +129,7 @@
     function align() {
       resetOffsets();
       const pane = stage.parentElement?.querySelector<HTMLElement>(".settings-pane:not([hidden])");
-      const groups = [...(pane?.querySelectorAll<HTMLElement>(".settings-card") ?? [])];
+      const groups = [...(pane?.querySelectorAll<HTMLElement>(".settings-card, .groups > .grp") ?? [])];
       const previews = [...stage.querySelectorAll<HTMLElement>("[data-preview-for]")];
       const elements = new Set([stage, ...groups, ...previews]);
       if (pane) elements.add(pane);
@@ -152,7 +151,7 @@
       const oneColumn = visibleGroups.every((node) => node.offsetLeft === visibleGroups[0]?.offsetLeft);
       for (const preview of previews) {
         const group = groups.find((node) => node.dataset.previewAnchor === preview.dataset.previewFor && node.getClientRects().length);
-        const title = group?.querySelector<HTMLElement>(".settings-card__title");
+        const title = group?.querySelector<HTMLElement>(".settings-card__title, h3");
         const label = preview.querySelector<HTMLElement>(".ep-spv__eyebrow");
         if (!group || !title || !label) continue;
         const delta = labelCenter(title) - labelCenter(label);
@@ -190,11 +189,11 @@
   };
   const keyWidth = (key: string, index: number) => (key === "Shift" && index > 0 ? 2.6 : KEY_WIDTHS[key] ?? 1);
 
-  const sidebarShelves = [
-    { id: "1", name: "Reading", count: 11, tone: "accent" },
-    { id: "2", name: "Completed", count: 6, tone: "ok" },
-    { id: "3", name: "Plan to Read", count: 7, tone: "warn" },
-  ];
+  const sidebarShelves = $derived([
+    { id: "1", name: $_("tracking_status_reading"), count: 11, tone: "accent" },
+    { id: "2", name: $_("tracking_status_completed"), count: 6, tone: "ok" },
+    { id: "3", name: $_("tracking_status_planToRead"), count: 7, tone: "warn" },
+  ]);
 
   const updateHours = $derived(Math.max(1, Number(store.settings.libraryUpdateIntervalHours ?? 12)));
   let updateClock = $state(Date.now());
@@ -209,11 +208,11 @@
   });
 </script>
 
-<aside class="ep-spv" class:ep-spv--roomy={roomy} data-testid="settings-preview-stage" aria-label="Live settings preview" use:alignPreview={`${tab}:${readerSubtab}`}>
+<aside class="ep-spv" class:ep-spv--roomy={roomy} data-testid="settings-preview-stage" aria-label={$_("settings_stage_label")} use:alignPreview={`${tab}:${readerSubtab}`}>
   {#if tab === "general"}
     <section class="ep-spv__block" data-preview-for="startup">
-      <div class="ep-spv__eyebrow">When Epigraph opens</div>
-      <div class="ep-spv__subhead">{launchIntoLibrary ? "Library" : "Home"}</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_opens")}</div>
+      <div class="ep-spv__subhead">{launchIntoLibrary ? $_("shell_navigation_library") : $_("shell_navigation_home")}</div>
       <div class="ep-spv__wall" aria-hidden="true">
         {#each sampleWorks as work (work.src)}
           <Cover src={work.src} size="sm" className="ep-spv__tile" />
@@ -222,20 +221,20 @@
     </section>
 
     <section class="ep-spv__block" data-preview-for="notifications">
-      <div class="ep-spv__eyebrow">Notifications</div>
+      <div class="ep-spv__eyebrow">{$_("ui_notifications")}</div>
       <div class="ep-spv__ntf">
         <span class="ep-spv__ntf-ic"><EpigraphMark size={16} /></span>
         <div class="ep-spv__ntf-copy">
-          <div class="ep-spv__ntf-app">Epigraph <span>now</span></div>
+          <div class="ep-spv__ntf-app">Epigraph <span>{$_("settings_stage_now")}</span></div>
           <div class="ep-spv__ntf-t ep-trunc">{notification.title}</div>
-          <div class="ep-spv__ntf-m">Chapter 95 is out</div>
+          <div class="ep-spv__ntf-m">{$_("settings_stage_chapterOut", { value: 95 })}</div>
         </div>
         <Cover src={notification.src} size="sm" className="ep-spv__ntf-cov" />
       </div>
     </section>
 
     <section class="ep-spv__block" data-preview-for="discord">
-      <div class="ep-spv__eyebrow">On Discord</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_discord")}</div>
       <div class="ep-spv__dc">
         {#if discordPreview.largeImage === featured.src}
           <Cover src={featured.src} size="sm" className="ep-spv__dc-cov" />
@@ -254,12 +253,12 @@
       <div class="ep-spv__caption">
         <Palette size={16} weight="regular" aria-hidden="true" />
         <span>{themeName}</span>
-        {#if selectedThemeExists}<Check size={15} weight="bold" aria-label="Selected" />{/if}
+        {#if selectedThemeExists}<Check size={15} weight="bold" aria-label={$_("settings_inline_selected")} />{/if}
       </div>
     </div>
   {:else if tab === "keybinds"}
     <section class="ep-spv__block" data-preview-for="shortcuts">
-      <div class="ep-spv__eyebrow">Keyboard</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_keyboard")}</div>
       <div class="ep-spv__kbd" aria-hidden="true">
         {#each KEYBOARD_ROWS as row, rowIdx (rowIdx)}
           <div class="ep-spv__kbd-row">
@@ -274,69 +273,10 @@
       </div>
     </section>
   {:else if tab === "reader"}
-    {#if readerSubtab === "comics"}
-      <section class="ep-spv__block" aria-live="polite" data-preview-for="reader-pages">
-        <div class="ep-spv__eyebrow">Page</div>
-        <div class="ep-spv__comic-stage">
-          <div class="ep-spv__comic-sheet" class:is-double={store.settings.pageStyle === "double"}>
-            <div class="ep-spv__comic-page">
-              <img src={featured.src} alt="" class="ep-spv__comic-art" />
-              <span class="ep-spv__comic-num">1</span>
-            </div>
-            {#if store.settings.pageStyle === "double"}
-              <div class="ep-spv__comic-page">
-                <img src={notification.src} alt="" class="ep-spv__comic-art" />
-                <span class="ep-spv__comic-num">2</span>
-              </div>
-            {/if}
-          </div>
-          <div class="ep-spv__comic-dir">
-            {#if isRtl}<ArrowLeft size={12} aria-hidden="true" />{/if}
-            <span>{readingDirection}</span>
-            {#if !isRtl}<ArrowRight size={12} aria-hidden="true" />{/if}
-          </div>
-        </div>
-      </section>
-    {:else if readerSubtab === "novels"}
-      <section class="ep-spv__block" aria-live="polite" data-preview-for="reader-appearance">
-        <div class="ep-spv__eyebrow">Page</div>
-        <div class="ep-spv__prose-card">
-          <span class="ep-spv__prose-ch">Chapter 12</span>
-          <h3>The Salt Ledger</h3>
-          <p>The lamplighters came at dusk, one street at a time, and the harbour learned their names before it learned the ships.</p>
-          <p>Mara kept the ledger open on her knees. Every flame was a line, every line a promise she had not yet broken.</p>
-          <p class="ep-spv__prose-fade">By the ninth bell the fog had found the steps, and the stone quay held onto the quiet.</p>
-        </div>
-      </section>
-    {:else}
-      <section class="ep-spv__block" aria-live="polite" data-preview-for="reader-epub">
-        <div class="ep-spv__eyebrow">EPUB</div>
-        <div class="ep-spv__prose-card ep-spv__prose-card--epub">
-          <span class="ep-spv__prose-roman">IX</span>
-          <h3>The Salt Ledger</h3>
-          <p>The lamplighters came at dusk, one street at a time, and the harbour learned their names before it learned the ships.</p>
-          <p class="ep-spv__prose-fade">Mara kept the ledger open on her knees. Every flame was a line, every line a promise.</p>
-        </div>
-      </section>
-      <section class="ep-spv__block" aria-live="polite" data-preview-for="reader-pdf">
-        <div class="ep-spv__eyebrow">PDF</div>
-        <div class="ep-spv__pdf-card" aria-hidden="true">
-          <div class="ep-spv__pdf-page">
-            <span class="ep-spv__pdf-title"></span>
-            <span class="ep-spv__pdf-line"></span>
-            <span class="ep-spv__pdf-line"></span>
-            <span class="ep-spv__pdf-line is-short"></span>
-            <span class="ep-spv__pdf-gap"></span>
-            <span class="ep-spv__pdf-line"></span>
-            <span class="ep-spv__pdf-line"></span>
-            <span class="ep-spv__pdf-line is-mid"></span>
-          </div>
-        </div>
-      </section>
-    {/if}
+    <ReaderPreview reader={readerSubtab} {tts} />
   {:else if tab === "library"}
     <section class="ep-spv__block" data-preview-for="library-display">
-      <div class="ep-spv__eyebrow">Library</div>
+      <div class="ep-spv__eyebrow">{$_("shell_navigation_library")}</div>
       <div class="ep-spv__wall" aria-hidden="true">
         {#each sampleWorks as work (work.src)}
           <Cover src={work.src} size="sm" className="ep-spv__tile" />
@@ -345,33 +285,33 @@
     </section>
 
     <section class="ep-spv__block" data-preview-for="library-updates">
-      <div class="ep-spv__eyebrow">Next update check</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_nextCheck")}</div>
       <div class="ep-spv__ring-row">
         <svg class="ep-spv__ring" viewBox="0 0 36 36" aria-hidden="true">
           <circle class="ep-spv__ring-track" cx="18" cy="18" r="14" />
           <circle class="ep-spv__ring-fill" cx="18" cy="18" r="14" />
         </svg>
         <div class="ep-spv__ring-copy">
-          <strong>{!store.settings.autoLibraryUpdatesEnabled ? "Automatic updates off" :
-            nextRefreshMinutes === 0 ? "Due" : nextRefreshMinutes < 60 ? `In ${nextRefreshMinutes} min` :
-            `In ${Math.floor(nextRefreshMinutes / 60)} h ${nextRefreshMinutes % 60} min`}</strong>
-          {#if store.settings.autoLibraryUpdatesEnabled}<span>Every {updateHours} hours</span>{/if}
+          <strong>{!store.settings.autoLibraryUpdatesEnabled ? $_("settings_stage_checksOff") :
+            nextRefreshMinutes === 0 ? $_("settings_stage_due") : nextRefreshMinutes < 60 ? $_("settings_stage_inMinutes", { count: nextRefreshMinutes }) :
+            $_("settings_stage_inHours", { hours: Math.floor(nextRefreshMinutes / 60), minutes: nextRefreshMinutes % 60 })}</strong>
+          {#if store.settings.autoLibraryUpdatesEnabled}<span>{updateHours === 1 ? $_("settings_stage_everyHour") : $_("settings_stage_everyHours", { count: updateHours })}</span>{/if}
         </div>
       </div>
     </section>
     {#if refreshSummary}
       <section class="ep-spv__block" data-preview-for="library-refresh-scope" aria-live="polite">
-        <div class="ep-spv__eyebrow">Each refresh checks</div>
+        <div class="ep-spv__eyebrow">{$_("settings_stage_eachRefresh")}</div>
         <div class="ep-spv__refresh-totals">
-          <div><strong>{refreshSummary.comicCount}</strong><span>comics</span></div>
-          <div><strong>{refreshSummary.bookCount ?? "\u2014"}</strong><span>books</span></div>
+          <div><strong>{refreshSummary.comicCount}</strong><span>{$_("settings_stage_comics")}</span></div>
+          <div><strong>{refreshSummary.bookCount ?? "\u2014"}</strong><span>{$_("settings_stage_books")}</span></div>
         </div>
-        {#if refreshSummary.skipped.length}<p class="ep-spv__tr-status">Skipped: {refreshSummary.skipped.join(", ")}.</p>{/if}
+        {#if refreshSummary.skipped.length}<p class="ep-spv__tr-status">{$_("settings_stage_skipped", { list: refreshSummary.skipped.join(", ") })}</p>{/if}
       </section>
     {/if}
   {:else if tab === "categories"}
     <section class="ep-spv__block" data-preview-for="categories">
-      <div class="ep-spv__eyebrow">In the sidebar</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_sidebar")}</div>
       <div class="ep-spv__shelves">
         {#each sidebarShelves as shelf (shelf.id)}
           <div class="ep-spv__shelf-row">
@@ -384,10 +324,10 @@
     </section>
   {:else if tab === "content"}
     <section class="ep-spv__block" data-preview-for="content-filters">
-      <div class="ep-spv__eyebrow">What Browse shows</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_browse")}</div>
       <div class="ep-spv__wall ep-spv__wall--content" aria-hidden="true">
         {#each sampleWorks as work, idx (work.src)}
-          {@const maskedTag = idx === 2 && blockTagsEnabled ? "body horror" : idx === 5 && blockTagsEnabled ? "gore" : idx === 6 && !showNsfw ? "18+" : ""}
+          {@const maskedTag = idx === 2 && blockTagsEnabled ? $_("settings_stage_tagBodyHorror") : idx === 5 && blockTagsEnabled ? $_("settings_stage_tagGore") : idx === 6 && !showNsfw ? "18+" : ""}
           <div class="ep-spv__content-tile" class:is-masked={Boolean(maskedTag)}>
             <Cover src={work.src} size="sm" className="ep-spv__tile" />
             {#if maskedTag}
@@ -402,7 +342,7 @@
     </section>
   {:else if tab === "tracking"}
     <section class="ep-spv__block" data-preview-for="trackers">
-      <div class="ep-spv__eyebrow">Example · {featured.title}</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_example", { title: featured.title })}</div>
       <div class="ep-spv__trackers">
         {#each trackerPreviewRows as row (row.id)}
           <div class="ep-spv__tr-row" class:is-off={!row.linked}>
@@ -410,23 +350,23 @@
               {#if row.icon}<img src={row.icon} alt="" />{:else}{row.name.slice(0, 2)}{/if}
             </span>
             <span class="ep-spv__tr-name ep-trunc">{row.name}</span>
-            <span class="ep-spv__tr-status ep-trunc">{!row.linked ? "Not linked" :
-              row.chapter !== undefined ? `Chapter ${row.chapter}${row.status ? ` \u00b7 ${row.status}` : ""}` : "Connected"}</span>
+            <span class="ep-spv__tr-status ep-trunc">{!row.linked ? $_("tracking_notLinked") :
+              row.chapter !== undefined ? `${$_("detail_chapterNumber", { value: row.chapter })}${row.status ? ` \u00b7 ${row.status}` : ""}` : $_("settings_inline_connected")}</span>
             <span class="ep-spv__tr-score">{row.linked ? row.score ?? "" : ""}</span>
           </div>
         {:else}
-          <span class="ep-spv__tr-status">Tracker availability has not loaded.</span>
+          <span class="ep-spv__tr-status">{$_("settings_stage_trackersLoading")}</span>
         {/each}
       </div>
     </section>
 
     <section class="ep-spv__block" data-preview-for="tracking-sync">
-      <div class="ep-spv__eyebrow">When you finish a chapter</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_finish")}</div>
       <div class="ep-spv__dc">
         <Cover src={featured.src} size="sm" className="ep-spv__ntf-cov" />
         <div class="ep-spv__dc-copy">
           <div class="ep-spv__fin-t ep-trunc">{featured.title}</div>
-          <div class="ep-spv__fin-m">{#if store.settings.trackAutoUpdate === false}Automatic updates off{:else}{@const linked = trackerPreviewRows.filter((row) => row.linked && row.chapter !== undefined)}{linked.length ? `Chapter ${linked[0].chapter} → ${linked.length === 1 ? "1 tracker" : `${linked.length} trackers`}` : "No linked trackers"}{/if}</div>
+          <div class="ep-spv__fin-m">{#if store.settings.trackAutoUpdate === false}{$_("settings_stage_checksOff")}{:else}{@const linked = trackerPreviewRows.filter((row) => row.linked && row.chapter !== undefined)}{!linked.length ? $_("settings_stage_noTrackers") : linked.length === 1 ? $_("settings_stage_oneTracker", { chapter: linked[0].chapter! }) : $_("settings_stage_trackers", { chapter: linked[0].chapter!, count: linked.length })}{/if}</div>
         </div>
       </div>
     </section>
@@ -453,11 +393,11 @@
     </section>
   {:else if tab === "performance"}
     <section class="ep-spv__block" data-preview-for="performance-mode">
-      <div class="ep-spv__eyebrow">Frame time</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_frameTime")}</div>
       <div class="ep-spv__perf">
         <div class="ep-spv__perf-head">
           <strong>{perfSample.fps}</strong> fps
-          <span>{perfSample.label}</span>
+          <span>{perfSample.label === "settings_inline_eco" ? $_("settings_inline_eco") : perfSample.label === "settings_inline_fast" ? $_("settings_inline_fast") : $_("settings_inline_balanced")}</span>
         </div>
         <div class="ep-spv__spark" aria-hidden="true">
           <svg viewBox="0 0 400 44" preserveAspectRatio="none">
@@ -469,31 +409,31 @@
     </section>
 
     <section class="ep-spv__block" data-preview-for="session-cache">
-      <div class="ep-spv__eyebrow">Memory</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_memory")}</div>
       <div class="ep-spv__mem">
-        <span style:flex="182"><b>Session cache</b>182 MB</span>
-        <span style:flex="240"><b>Decoded pages</b>240 MB</span>
-        <span style:flex="110"><b>App</b>110 MB</span>
+        <span style:flex="182"><b>{$_("settings_inline_sessionCache")}</b>182 MB</span>
+        <span style:flex="240"><b>{$_("settings_stage_decoded")}</b>240 MB</span>
+        <span style:flex="110"><b>{$_("settings_nav_app")}</b>110 MB</span>
       </div>
     </section>
   {:else if tab === "security"}
     <section class="ep-spv__block" data-preview-for="app-lock">
-      <div class="ep-spv__eyebrow">At launch</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_launch")}</div>
       <div class="ep-spv__sec-launch" class:is-open={!pinEnabled}>
         <EpigraphMark size={30} />
         <div>
-          <b>{pinEnabled ? "Enter your PIN" : "Opens straight to your library"}</b>
+          <b>{pinEnabled ? $_("settings_stage_enterPin") : $_("settings_stage_straight")}</b>
           {#if pinEnabled}
             <span class="ep-spv__pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           {:else}
-            <span>No PIN is asked at this computer</span>
+            <span>{$_("settings_stage_noPin")}</span>
           {/if}
         </div>
       </div>
     </section>
 
     <section class="ep-spv__block" data-preview-for="local-server">
-      <div class="ep-spv__eyebrow">Local server</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_server")}</div>
       <div class="ep-spv__srv">
         <div class="ep-spv__sec-host">
           {#if serverSignIn}<LockSimple size={16} aria-hidden="true" />{:else}<Globe size={16} aria-hidden="true" />{/if}
@@ -501,34 +441,30 @@
         </div>
         <span class="ep-spv__srv-line">
           <i class="ep-spv__dot {serverSignIn ? 'ep-spv__dot--ok' : 'ep-spv__dot--warn'}" aria-hidden="true"></i>
-          {serverSignIn ? (serverAuthUser ? `Answers after a sign-in as ${serverAuthUser}` : "Answers after a sign-in") : "Answers any app on this computer"}
-        </span>
-        <span class="ep-spv__srv-line">
-          <i class="ep-spv__dot" class:ep-spv__dot--ok={imageProxyEnabled} class:ep-spv__dot--off={!imageProxyEnabled} aria-hidden="true"></i>
-          {imageProxyEnabled ? "Covers load through it" : "Covers load straight from sources"}
+          {serverSignIn ? (serverAuthUser ? $_("settings_stage_signInAs", { user: serverAuthUser }) : $_("settings_stage_signIn")) : $_("settings_stage_anyApp")}
         </span>
       </div>
     </section>
 
     <section class="ep-spv__block" data-preview-for="flare-solverr">
-      <div class="ep-spv__eyebrow">Reaching a protected source</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_reaching")}</div>
       <div class="ep-spv__route">
-        <div class="ep-spv__hop"><HardDrive size={17} aria-hidden="true" /><div><b>This desktop</b></div></div>
+        <div class="ep-spv__hop"><HardDrive size={17} aria-hidden="true" /><div><b>{$_("syncd_pane_thisDesktop")}</b></div></div>
         {#if proxyEnabled}
           <i class="ep-spv__hop-wire" aria-hidden="true"></i>
-          <div class="ep-spv__hop is-on"><ShareNetwork size={17} aria-hidden="true" /><div><b>SOCKS proxy</b>{#if proxyAddress}<span>{proxyAddress}</span>{/if}</div></div>
+          <div class="ep-spv__hop is-on"><ShareNetwork size={17} aria-hidden="true" /><div><b>{$_("settings_stage_socks")}</b>{#if proxyAddress}<span>{proxyAddress}</span>{/if}</div></div>
         {/if}
         {#if flareEnabled}
           <i class="ep-spv__hop-wire" aria-hidden="true"></i>
-          <div class="ep-spv__hop is-on"><ShieldCheck size={17} aria-hidden="true" /><div><b>FlareSolverr</b><span>{flareInstanceLabel} · solves the browser check</span></div></div>
+          <div class="ep-spv__hop is-on"><ShieldCheck size={17} aria-hidden="true" /><div><b>FlareSolverr</b><span>{$_("settings_stage_solves", { instance: flareInstanceLabel })}</span></div></div>
         {/if}
         <i class="ep-spv__hop-wire" aria-hidden="true"></i>
-        <div class="ep-spv__hop"><Globe size={17} aria-hidden="true" /><div><b>MangaDex</b><span>Protected source</span></div></div>
+        <div class="ep-spv__hop"><Globe size={17} aria-hidden="true" /><div><b>MangaDex</b><span>{$_("settings_stage_protected")}</span></div></div>
       </div>
     </section>
   {:else if tab === "devtools"}
     <section class="ep-spv__block" data-preview-for="devtools">
-      <div class="ep-spv__eyebrow">Log</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_log")}</div>
       <div class="ep-spv__log">
         <div><span class="ep-spv__log-ts">09:12:04</span> <span class="ep-spv__log-lvl">INFO</span> sync ready · local profile</div>
         <div><span class="ep-spv__log-ts">09:12:05</span> <span class="ep-spv__log-lvl">INFO</span> library snapshot warm (142 works)</div>
@@ -762,132 +698,16 @@
     .ep-spv__kbd-key.is-hot { transform: translateY(-2px) scale(1.25); }
   }
 
-  .ep-spv__comic-stage {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 0;
-  }
 
-  .ep-spv__comic-sheet {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-  }
 
-  .ep-spv__comic-page {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-  }
 
-  .ep-spv__comic-art {
-    width: 112px;
-    height: 164px;
-    object-fit: cover;
-    border-radius: 3px;
-    filter: grayscale(1) contrast(1.08);
-    box-shadow: var(--ep-shadow-cover);
-  }
 
-  .ep-spv__comic-sheet.is-double .ep-spv__comic-art {
-    width: 92px;
-    height: 136px;
-  }
 
-  .ep-spv__comic-num {
-    font-size: 11px;
-    color: var(--ep-ink-3);
-    font-variant-numeric: tabular-nums;
-  }
 
-  .ep-spv__comic-dir {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--ep-ink-2);
-    font-size: 12px;
-  }
 
-  .ep-spv__prose-card {
-    position: relative;
-    padding: 18px 18px 20px;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-bg-base);
-    box-shadow: inset 0 0 0 1px var(--ep-line);
-    overflow: hidden;
-  }
-  .ep-spv__prose-ch { display: block; color: var(--ep-ink-3); font-size: 10px; }
-  .ep-spv__prose-roman { display: block; text-align: center; color: var(--ep-ink-3); font-size: 9.5px; letter-spacing: 0.14em; }
-  .ep-spv__prose-card h3 {
-    margin: 4px 0 10px;
-    color: var(--ep-ink-1);
-    font-family: var(--ep-font-display);
-    font-size: 15px;
-    font-weight: 500;
-  }
-  .ep-spv__prose-card--epub h3 { text-align: center; font-style: italic; }
-  .ep-spv__prose-card p {
-    margin: 0 0 8px;
-    color: var(--ep-ink-2);
-    font-family: var(--ep-font-display);
-    font-size: 12px;
-    line-height: 1.55;
-  }
-  .ep-spv__prose-card p:last-child { margin-bottom: 0; }
-  .ep-spv__prose-fade { opacity: 0.35; }
-  .ep-spv__pdf-card {
-    padding: 16px 24px 0;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-bg-base);
-    box-shadow: inset 0 0 0 1px var(--ep-line);
-    display: grid;
-    place-items: end center;
-    overflow: hidden;
-  }
-  .ep-spv__pdf-page {
-    width: 150px;
-    padding: 18px 16px 20px;
-    border-radius: var(--ep-radius-sm) var(--ep-radius-sm) 0 0;
-    background: var(--ep-bg-lift);
-    box-shadow: var(--ep-shadow-cover);
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .ep-spv__pdf-title { width: 52%; height: 6px; margin-bottom: 6px; border-radius: var(--radius-full); background: var(--ep-ink-2); }
-  .ep-spv__pdf-line { width: 100%; height: 3px; border-radius: var(--radius-full); background: var(--ep-ink-3); opacity: 0.5; }
-  .ep-spv__pdf-line.is-short { width: 72%; }
-  .ep-spv__pdf-line.is-mid { width: 84%; }
-  .ep-spv__pdf-gap { height: 6px; }
-  .ep-spv__reader-page {
-    padding: 4px 0 4px 16px;
-    border-left: 1px solid var(--ep-line);
-    color: var(--ep-ink-2);
-  }
 
-  .ep-spv__reader-page > span {
-    color: var(--ep-ink-3);
-    font-size: 11px;
-  }
 
-  .ep-spv__reader-page h3 {
-    margin: 6px 0 10px;
-    color: var(--ep-ink-1);
-    font-family: var(--ep-font-display);
-    font-size: 17px;
-    font-weight: 500;
-  }
 
-  .ep-spv__reader-page p {
-    margin: 0 0 8px;
-    font-family: var(--ep-font-display);
-    font-size: 13px;
-    line-height: 1.55;
-  }
 
   .ep-spv__ring-row {
     display: flex;
@@ -1187,7 +1007,6 @@
     font-size: 12.5px;
   }
 
-  .ep-spv__dot--off { background: var(--ep-ink-3); }
 
   .ep-spv__route {
     display: flex;

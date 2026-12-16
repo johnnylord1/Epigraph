@@ -637,16 +637,9 @@
   const proseFontFamily = $derived(store.settings.proseReaderFontFamily || "Georgia, serif");
   const proseTextAlign = $derived(store.settings.proseReaderTextAlign ?? "left");
   const prosePalette = $derived.by(() => {
-    // Missing values retain the previous theme behavior for existing profiles.
-    if (novelReaderSettings.legacyCustomColorBehavior) {
-      return resolveProseReaderPalette(
-        proseTheme,
-        novelReaderSettings.customTextColor,
-        novelReaderSettings.customBackgroundColor,
-      );
-    }
+    // Custom colors belong to Nocturne: picking another theme always shows that theme.
     return novelReaderSettings.customColors
-      ? resolveProseReaderPalette("nocturne", novelReaderSettings.customTextColor, novelReaderSettings.customBackgroundColor)
+      ? resolveProseReaderPalette(proseTheme, novelReaderSettings.customTextColor, novelReaderSettings.customBackgroundColor)
       : resolveProseReaderPalette(proseTheme);
   });
   const proseLayoutKey = $derived(

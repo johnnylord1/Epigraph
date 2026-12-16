@@ -2623,7 +2623,7 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   height: calc(22px * var(--hud-scale));
   border: none;
   border-radius: 999px;
-  background: var(--component-settings-toggle-bg);
+  background: var(--ep-track);
   cursor: pointer;
   flex: 0 0 auto;
   transition: background 180ms ease, opacity 140ms ease, transform 90ms ease, box-shadow 180ms ease;
@@ -2638,12 +2638,12 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   width: calc(18px * var(--hud-scale));
   height: calc(18px * var(--hud-scale));
   border-radius: 999px;
-  background: var(--component-settings-toggle-knob-bg);
+  background: color-mix(in oklch, var(--ep-ink-1) 55%, transparent);
   transition: transform 180ms ease, background 180ms ease;
 }
 
 .epigraph-port--settings .settings-toggle.is-on {
-  background: var(--component-settings-toggle-on-bg);
+  background: var(--ep-accent);
 }
 
 .epigraph-port--settings .settings-toggle:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -2656,7 +2656,7 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
 
 .epigraph-port--settings .settings-toggle.is-on::after {
   transform: translateX(calc(18px * var(--hud-scale)));
-  background: var(--component-settings-toggle-on-knob-bg);
+  background: var(--ep-on-accent);
 }
 
 .epigraph-port--settings .settings-toggle:disabled,

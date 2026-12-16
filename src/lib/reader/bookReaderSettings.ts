@@ -26,6 +26,7 @@ export type BookReaderSettingsSource = Partial<Pick<Settings,
   | "proseReaderTextColor"
   | "proseReaderBackgroundColor"
   | "proseReaderTheme"
+  | "novelCustomColors"
   | "proseReaderTextAlign"
   | "proseReaderFullWidth"
   | "proseReaderMargin"
@@ -86,8 +87,9 @@ export function resolveBookReaderSettings(settings: BookReaderSettingsSource): R
         lineHeight: settings.proseReaderLineHeight ?? 1.75,
         paragraphSpacing: settings.proseReaderParagraphSpacing ?? 1.1,
         contentWidth: settings.proseReaderContentWidth ?? 760,
-        textColor: settings.proseReaderTextColor ?? DEFAULT_PROSE_READER_TEXT_COLOR,
-        backgroundColor: settings.proseReaderBackgroundColor ?? DEFAULT_PROSE_READER_BACKGROUND_COLOR,
+        // the Novels colors count only while its Custom colors switch is on, as in the novel reader
+        textColor: (settings.novelCustomColors !== false && settings.proseReaderTextColor) || DEFAULT_PROSE_READER_TEXT_COLOR,
+        backgroundColor: (settings.novelCustomColors !== false && settings.proseReaderBackgroundColor) || DEFAULT_PROSE_READER_BACKGROUND_COLOR,
         theme: settings.proseReaderTheme ?? "nocturne",
         textAlign: settings.proseReaderTextAlign ?? "left",
         fullWidth: settings.proseReaderFullWidth ?? false,

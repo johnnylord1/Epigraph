@@ -61,7 +61,14 @@ export const DEFAULT_NOVEL_CUSTOMIZATION: NovelCustomization = {
 };
 
 export function captureNovelLook(settings: Settings): NovelLook {
-  return Object.fromEntries(lookKeys.map((key) => [key, settings[key]])) as NovelLook;
+  return {
+    ...Object.fromEntries(lookKeys.map((key) => [key, settings[key]])),
+    // Colors that are switched off are not part of the look on screen.
+    ...(settings.novelCustomColors === false && {
+      proseReaderTextColor: DEFAULT_PROSE_READER_TEXT_COLOR,
+      proseReaderBackgroundColor: DEFAULT_PROSE_READER_BACKGROUND_COLOR,
+    }),
+  } as NovelLook;
 }
 
 export function novelLookMatches(look: NovelLook, current: NovelLook): boolean {

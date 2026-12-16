@@ -2,6 +2,7 @@
   import { translate } from "../../lib/i18n/runtime";
   import { _ } from "../../lib/i18n/runtime";
   import { PDF_FIT_LABEL_KEYS, chapterMinutesLeft, readerValueLabel } from "../../lib/reader/readerLabels";
+  import { PROSE_READER_SETTING_KEYS } from "../../lib/reader/readerSettingsScope";
   import ProsePanel from "./ProsePanel.svelte";
   import ReaderPanelSlider from "./ReaderPanelSlider.svelte";
   import AutoScrollControls from "./AutoScrollControls.svelte";
@@ -865,9 +866,8 @@
   function cycleProseTheme() {
     const themes = ["nocturne", "dark", "sepia", "light", "oled", "slate", "forest", "nord", "warm"] as const;
     const current = themes.findIndex((theme) => theme === proseTheme);
-    updateSettings(bookReaderSettings.ownTextSettings
-      ? { bookProseReaderTheme: themes[(current + 1) % themes.length] }
-      : { proseReaderTheme: themes[(current + 1) % themes.length] });
+    const keys = PROSE_READER_SETTING_KEYS[bookReaderSettings.ownTextSettings ? "book" : "novel"];
+    updateSettings({ [keys.theme]: themes[(current + 1) % themes.length] });
   }
 
   function updateIllustrationScale(delta: number) {

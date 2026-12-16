@@ -264,7 +264,7 @@ describe("novel reader progress lifecycle", () => {
     expect(disk.state.chapters.every((chapter: { unread: boolean }) => chapter.unread)).toBe(true);
   });
 
-  test("custom colors turn on explicitly while unset values keep the old theme behavior", async () => {
+  test("custom colors belong to Nocturne, and another theme keeps its own", async () => {
     const { container } = render(NovelReader);
     await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
     const article = container.querySelector("article")!;
@@ -279,6 +279,10 @@ describe("novel reader progress lifecycle", () => {
     });
 
     store.settings.novelCustomColors = true;
+    await Promise.resolve();
+    expect(getComputedStyle(article).color).toBe("rgb(25, 21, 29)");
+
+    store.settings.proseReaderTheme = "nocturne";
     await waitFor(() => {
       expect(getComputedStyle(article).color).toBe("rgb(32, 48, 64)");
       expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(240, 224, 208)");
@@ -286,8 +290,8 @@ describe("novel reader progress lifecycle", () => {
 
     store.settings.novelCustomColors = false;
     await waitFor(() => {
-      expect(getComputedStyle(article).color).toBe("rgb(25, 21, 29)");
-      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(248, 244, 236)");
+      expect(getComputedStyle(article).color).not.toBe("rgb(32, 48, 64)");
+      expect(getComputedStyle(viewer).backgroundColor).not.toBe("rgb(240, 224, 208)");
     });
   });
 

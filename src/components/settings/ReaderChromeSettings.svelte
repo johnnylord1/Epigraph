@@ -1,11 +1,12 @@
 <script lang="ts">
   import {
     AppWindow, ArrowDown, ArrowUp, CaretLeft, DotsSixVertical, DotsThree, DownloadSimple, Globe,
-    List, MagnifyingGlass, Pause, Play, PushPin, SlidersHorizontal, SpeakerHigh,
+    ListBullets, MagnifyingGlass, Pause, Play, PushPin, SlidersHorizontal, SpeakerHigh, TextAa,
   } from "phosphor-svelte";
   import type { Component } from "svelte";
+  import { _ } from "../../lib/i18n/runtime";
   import type { ReaderKind } from "../../lib/reader/readerSettingsScope";
-  import { readerChromeSettings, READER_CHROME_LABELS, type ReaderChromeAction, type ReaderChromeSettings } from "../../lib/reader/readerChrome";
+  import { readerChromeSettings, type ReaderChromeAction, type ReaderChromeSettings } from "../../lib/reader/readerChrome";
   import { store, updateSettings } from "../../store/state.svelte";
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
@@ -17,17 +18,31 @@
   const shown = $derived(config.actions.filter((action) => action.visible));
   let dragged = $state<number | null>(null);
 
-  const ICONS: Record<ReaderChromeAction, Component<{ size?: number }>> = {
-    chapters: List, settings: SlidersHorizontal, bookmark: PushPin, download: DownloadSimple, detach: AppWindow,
+  const ICONS = $derived<Record<ReaderChromeAction, Component<{ size?: number }>>>({
+    chapters: ListBullets, settings: text ? TextAa : SlidersHorizontal, bookmark: PushPin, download: DownloadSimple, detach: AppWindow,
     "read-aloud": SpeakerHigh, "auto-scroll": Play, search: MagnifyingGlass, translate: Globe,
-  };
-  const SETTINGS_NAMES: Record<ReaderKind, string> = { manga: "Reader and view", novel: "Text, reading and voice", book: "Text, layout, reading and voice" };
+  });
   function actionName(id: ReaderChromeAction) {
-    if (id === "chapters" && kind === "book") return "Contents";
-    if (id === "settings") return SETTINGS_NAMES[kind];
-    return READER_CHROME_LABELS[id];
+    switch (id) {
+      case "chapters": return kind === "book" ? $_("detail_contents") : $_("settings_readerPane_chapters");
+      case "settings": return kind === "manga" ? $_("settings_controls_settingsComics") : kind === "novel" ? $_("settings_controls_settingsNovels") : $_("settings_controls_settingsBooks");
+      case "bookmark": return $_("bookDetail_filter_bookmark");
+      case "download": return $_("reader_more_downloadChapters").replace("…", "");
+      case "detach": return $_("reader_detach");
+      case "read-aloud": return $_("reader_panel_readAloud");
+      case "auto-scroll": return $_("reader_panel_autoScroll");
+      case "search": return $_("reader_panel_searchBook");
+      case "translate": return $_("reader_panel_translate");
+    }
   }
-  const title = (value: string) => (value === "hover" ? "On hover" : value[0].toUpperCase() + value.slice(1));
+  // the stage's buttons are narrow: the text panels' long name shortens to its first part
+  const shortName = (id: ReaderChromeAction) => (id === "settings" && text ? $_("settings_controls_shortText") : actionName(id));
+  const VALUES = $derived<Record<string, string>>({
+    off: $_("common_off"), bottom: $_("settings_controls_bottom"), top: $_("settings_controls_top"), middle: $_("settings_controls_middle"),
+    side: $_("settings_controls_side"), left: $_("settings_controls_left"), right: $_("settings_controls_right"), corner: $_("settings_controls_corner"),
+    half: $_("settings_controls_half"), full: $_("settings_controls_full"), hover: $_("settings_controls_hover"), always: $_("settings_controls_always"),
+    thin: $_("settings_controls_thin"), wide: $_("settings_controls_wide"),
+  });
 
   function change(patch: Partial<ReaderChromeSettings>) {
     updateSettings({ readerChrome: { ...store.settings.readerChrome, [kind]: { ...config, ...patch } } });
@@ -71,12 +86,6 @@
     const bright = config.edgeBrightness ? take(config.brightnessSide, 14) : 0;
     return { scroll, progress, bright };
   });
-  const where = $derived([
-    config.progress === "off" ? "No progress" : config.progress === "side" ? `Progress up the ${config.progressSide} side` : `Progress at the ${config.progress}`,
-    config.edgeBrightness ? `brightness on the ${config.brightnessSide} edge${config.brightnessVisibility === "always" ? "" : " on hover"}` : "",
-    config.scrollbar !== "off" ? `scrollbar ${config.scrollbar}` : "",
-    text ? `read aloud ${config.speechPlace === "corner" ? "in the corner" : `at the ${config.speechPlace}`}` : "",
-  ].filter(Boolean).join(" · ") + ".");
 </script>
 
 {#snippet choices(label: string, values: string[], current: string, set: (value: string) => void, sub = false)}
@@ -85,7 +94,7 @@
     <div class="n-inline-segmented" role="group" aria-label={label}>
       {#each values as value (value)}
         <button type="button" class="n-inline-segment" class:is-selected={value === current}
-          aria-pressed={value === current} onclick={() => set(value)}>{title(value)}</button>
+          aria-pressed={value === current} onclick={() => set(value)}>{VALUES[value]}</button>
       {/each}
     </div>
   </div>
@@ -105,43 +114,43 @@
 <div class="controls-layout">
   <div class="groups" bind:this={groupsEl}>
     <section class="grp">
-      <h3>Progress</h3>
-      {@render choices("Progress", ["bottom", "top", "side", "off"], config.progress, (progress) => change({ progress: progress as ReaderChromeSettings["progress"] }))}
+      <h3>{$_("settings_controls_progress")}</h3>
+      {@render choices($_("settings_controls_progress"), ["bottom", "top", "side", "off"], config.progress, (progress) => change({ progress: progress as ReaderChromeSettings["progress"] }))}
       {#if config.progress === "side"}
-        {@render choices("Side", ["left", "right"], config.progressSide, (progressSide) => change({ progressSide: progressSide as "left" | "right" }), true)}
-        {@render choices("Length", ["half", "full"], config.sideLength, (sideLength) => change({ sideLength: sideLength as "half" | "full" }), true)}
+        {@render choices($_("settings_controls_side"), ["left", "right"], config.progressSide, (progressSide) => change({ progressSide: progressSide as "left" | "right" }), true)}
+        {@render choices($_("settings_controls_length"), ["half", "full"], config.sideLength, (sideLength) => change({ sideLength: sideLength as "half" | "full" }), true)}
       {/if}
-      {#if config.progress !== "off"}{@render toggle("Numbers", config.numbers, (numbers) => change({ numbers }), text ? "Percent and time left in the chapter" : "Page and page count")}{/if}
-      {@render toggle("Line while hidden", config.quietLine, (quietLine) => change({ quietLine }), "A hairline stays at the bottom when the bars fade")}
+      {#if config.progress !== "off"}{@render toggle($_("settings_controls_numbers"), config.numbers, (numbers) => change({ numbers }), text ? $_("settings_controls_numbersText") : $_("settings_controls_numbersPages"))}{/if}
+      {@render toggle($_("settings_controls_quietLine"), config.quietLine, (quietLine) => change({ quietLine }), $_("settings_controls_quietLineHint"))}
     </section>
     <section class="grp">
-      <h3>Brightness</h3>
-      {@render toggle("Edge slider", config.edgeBrightness, (edgeBrightness) => change({ edgeBrightness }), "Drag along an edge of the window to dim the page, without opening a panel")}
+      <h3>{$_("ui_brightness")}</h3>
+      {@render toggle($_("settings_controls_edgeSlider"), config.edgeBrightness, (edgeBrightness) => change({ edgeBrightness }), $_("settings_controls_edgeSliderHint"))}
       {#if config.edgeBrightness}
-        {@render choices("Edge", ["left", "right"], config.brightnessSide, (brightnessSide) => change({ brightnessSide: brightnessSide as "left" | "right" }), true)}
-        {@render choices("Place", ["top", "middle", "bottom"], config.brightnessPlace, (brightnessPlace) => change({ brightnessPlace: brightnessPlace as ReaderChromeSettings["brightnessPlace"] }), true)}
-        {@render choices("Show", ["hover", "always"], config.brightnessVisibility, (brightnessVisibility) => change({ brightnessVisibility: brightnessVisibility as "hover" | "always" }), true)}
+        {@render choices($_("settings_controls_edge"), ["left", "right"], config.brightnessSide, (brightnessSide) => change({ brightnessSide: brightnessSide as "left" | "right" }), true)}
+        {@render choices($_("settings_controls_place"), ["top", "middle", "bottom"], config.brightnessPlace, (brightnessPlace) => change({ brightnessPlace: brightnessPlace as ReaderChromeSettings["brightnessPlace"] }), true)}
+        {@render choices($_("settings_controls_show"), ["hover", "always"], config.brightnessVisibility, (brightnessVisibility) => change({ brightnessVisibility: brightnessVisibility as "hover" | "always" }), true)}
       {/if}
-      {@render toggle("Shift + wheel", config.brightnessWheel, (brightnessWheel) => change({ brightnessWheel }), "Dims and brightens anywhere on the page")}
+      {@render toggle($_("settings_controls_wheel"), config.brightnessWheel, (brightnessWheel) => change({ brightnessWheel }), $_("settings_controls_wheelHint"))}
     </section>
     <section class="grp">
-      <h3>Scrollbar{#if !text}<span class="meta">Long strip only</span>{/if}</h3>
-      {@render choices("Scrollbar", ["off", "left", "right"], config.scrollbar, (scrollbar) => change({ scrollbar: scrollbar as ReaderChromeSettings["scrollbar"] }))}
+      <h3>{$_("settings_controls_scrollbar")}{#if !text}<span class="meta">{$_("settings_readerPane_stripOnly")}</span>{/if}</h3>
+      {@render choices($_("settings_controls_scrollbar"), ["off", "left", "right"], config.scrollbar, (scrollbar) => change({ scrollbar: scrollbar as ReaderChromeSettings["scrollbar"] }))}
       {#if config.scrollbar !== "off"}
-        {@render choices("Width", ["thin", "wide"], config.scrollbarWidth, (scrollbarWidth) => change({ scrollbarWidth: scrollbarWidth as "thin" | "wide" }), true)}
-        {@render toggle("Chapter marks", config.chapterMarks, (chapterMarks) => change({ chapterMarks }), "A tick where each loaded chapter starts", true)}
+        {@render choices($_("settings_controls_width"), ["thin", "wide"], config.scrollbarWidth, (scrollbarWidth) => change({ scrollbarWidth: scrollbarWidth as "thin" | "wide" }), true)}
+        {@render toggle($_("settings_controls_marks"), config.chapterMarks, (chapterMarks) => change({ chapterMarks }), $_("settings_controls_marksHint"), true)}
       {/if}
     </section>
     {#if text}
       <section class="grp">
-        <h3>Read aloud bar</h3>
-        {@render choices("Place", ["bottom", "top", "corner"], config.speechPlace, (speechPlace) => change({ speechPlace: speechPlace as ReaderChromeSettings["speechPlace"] }))}
-        {@render toggle("Stays while reading", config.speechPersistent, (speechPersistent) => change({ speechPersistent }), "Stays on screen when the other bars fade")}
+        <h3>{$_("settings_controls_speechBar")}</h3>
+        {@render choices($_("settings_controls_place"), ["bottom", "top", "corner"], config.speechPlace, (speechPlace) => change({ speechPlace: speechPlace as ReaderChromeSettings["speechPlace"] }))}
+        {@render toggle($_("settings_controls_speechStays"), config.speechPersistent, (speechPersistent) => change({ speechPersistent }), $_("settings_controls_speechStaysHint"))}
       </section>
     {/if}
     <section class="grp" data-stage-anchor="top-bar">
-      <h3>Top bar</h3>
-      <p class="gd">Drag to change the order. A hidden button moves into More.</p>
+      <h3>{$_("settings_controls_topBar")}</h3>
+      <p class="gd">{$_("settings_controls_topBarHint")}</p>
       {#each config.actions as action, index (action.id)}
         {@const name = actionName(action.id)}
         {@const Icon = ICONS[action.id]}
@@ -153,25 +162,25 @@
           <div class="set__text"><span class="set__label"><span class="grip"><DotsSixVertical size={15} /></span><span class="bi"><Icon size={15} /></span>{name}</span></div>
           <div class="tbb__controls">
             <span class="tbb__move">
-              <button class="tbb__arrow" type="button" disabled={index === 0} aria-label={`Move ${name} up`} onclick={() => move(index, index - 1)}><ArrowUp size={14} /></button>
-              <button class="tbb__arrow" type="button" disabled={index === config.actions.length - 1} aria-label={`Move ${name} down`} onclick={() => move(index, index + 1)}><ArrowDown size={14} /></button>
+              <button class="tbb__arrow" type="button" disabled={index === 0} aria-label={$_("settings_controls_moveUp", { name })} onclick={() => move(index, index - 1)}><ArrowUp size={14} /></button>
+              <button class="tbb__arrow" type="button" disabled={index === config.actions.length - 1} aria-label={$_("settings_controls_moveDown", { name })} onclick={() => move(index, index + 1)}><ArrowDown size={14} /></button>
             </span>
-            <button class="settings-toggle" class:is-on={action.visible} type="button" role="switch" aria-label={`Show ${name}`} aria-checked={action.visible}
+            <button class="settings-toggle" class:is-on={action.visible} type="button" role="switch" aria-label={$_("settings_controls_showAction", { name })} aria-checked={action.visible}
               onclick={() => change({ actions: config.actions.map((item) => item.id === action.id ? { ...item, visible: !item.visible } : item) })}></button>
           </div>
         </div>
       {/each}
       <div class="set tbb fixed">
-        <div class="set__text"><span class="set__label"><span class="grip"></span><span class="bi"><DotsThree size={15} /></span>More</span></div>
-        <span class="tbb__fixed">Always last</span>
+        <div class="set__text"><span class="set__label"><span class="grip"></span><span class="bi"><DotsThree size={15} /></span>{$_("settings_controls_more")}</span></div>
+        <span class="tbb__fixed">{$_("settings_controls_last")}</span>
       </div>
     </section>
   </div>
 
-  <aside class="stage" aria-label="Reader controls preview" bind:this={stageEl}>
+  <aside class="stage" aria-label={$_("settings_controls_stage")} bind:this={stageEl}>
     <div class="stb">
-      <div class="stl">While reading</div>
-      <div class="osc" class:osc--text={text} role="img" aria-label={where}>
+      <div class="stl">{$_("settings_readerPane_whileReading")}</div>
+      <div class="osc" class:osc--text={text} aria-hidden="true">
         {#if text}
           <div class="ob">
             {#each [92, 100, 96, 70, 0, 100, 94, 98, 60, 0, 97, 88] as width, line (line)}
@@ -186,18 +195,18 @@
           <span class="tt">{sampleTitle}</span>
           {#each shown as action (action.id)}
             {@const Icon = ICONS[action.id]}
-            <span class="ti" title={READER_CHROME_LABELS[action.id]}><Icon size={11} /></span>
+            <span class="ti" title={actionName(action.id)}><Icon size={11} /></span>
           {/each}
           <DotsThree size={11} />
         </div>
         {#if text}
-          <span class="oa oa--{config.speechPlace}"><Pause size={9} weight="fill" />{#if config.speechPlace === "corner"}<b>6</b>&nbsp;/ 41{:else}Paragraph <b>6</b>&nbsp;/ 41 · 1.2×{/if}</span>
+          <span class="oa oa--{config.speechPlace}"><Pause size={9} weight="fill" />{#if config.speechPlace === "corner"}<b>6</b>&nbsp;/ 41{:else}{$_("settings_controls_sample", { value: 6, total: 41 })} · 1.2×{/if}</span>
         {/if}
         {#if config.progress === "side"}
           <span class="op side" style:left={config.progressSide === "left" ? `${lanes.progress}px` : null} style:right={config.progressSide === "right" ? `${lanes.progress}px` : null}
             style:height={config.sideLength === "half" ? "46%" : "78%"}>{#if config.numbers}<span>46</span>{/if}<span class="ln"><b></b></span></span>
         {:else if config.progress !== "off"}
-          <span class="op op--{config.progress}"><span class="ln"><b></b></span>{#if config.numbers}<span>{text ? "46% · 14 min left" : "12 / 38"}</span>{/if}</span>
+          <span class="op op--{config.progress}"><span class="ln"><b></b></span>{#if config.numbers}<span>{text ? $_("settings_controls_minutes") : "12 / 38"}</span>{/if}</span>
         {/if}
         {#if config.scrollbar !== "off"}
           <span class="osb" style:left={config.scrollbar === "left" ? `${lanes.scroll}px` : null} style:right={config.scrollbar === "right" ? `${lanes.scroll}px` : null}
@@ -211,13 +220,13 @@
       </div>
     </div>
     <div class="stb" style:margin-top={`${topBarOffset}px`}>
-      <div class="stl">Top bar</div>
+      <div class="stl">{$_("settings_controls_topBar")}</div>
       <div class="otb">
         {#each shown as action (action.id)}
           {@const Icon = ICONS[action.id]}
-          <span><Icon size={17} />{actionName(action.id).split(",")[0]}</span>
+          <span><Icon size={17} />{shortName(action.id)}</span>
         {/each}
-        <span><DotsThree size={17} />More</span>
+        <span><DotsThree size={17} />{$_("settings_controls_more")}</span>
       </div>
     </div>
   </aside>
@@ -229,7 +238,7 @@
   .groups { display: grid; grid-template-columns: var(--settings-group-columns); gap: 8px var(--settings-group-gap); align-content: start; align-items: start; }
   .grp { min-width: 0; padding-top: 22px; }
   .grp h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 2px; font: 600 14px/20px var(--ep-font-ui); color: var(--ep-ink-1); }
-  .grp h3 .meta { font-weight: 400; color: var(--ep-ink-3); }
+  .grp h3 .meta { font: 400 12px/16px var(--ep-font-ui); color: var(--ep-ink-3); }
   .gd { margin: 2px 0 4px; max-width: 60ch; font-size: 12px; line-height: 17px; color: var(--ep-ink-3); }
   .set { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 24px; min-height: 50px; padding: 7px 0; }
   .set + .set { box-shadow: inset 0 1px 0 var(--ep-line); }

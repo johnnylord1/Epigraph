@@ -1,5 +1,5 @@
 /// <reference types="@vitest/browser/matchers" />
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page } from "@vitest/browser/context";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
@@ -536,6 +536,27 @@ describe("manga reader progress lifecycle", () => {
     render(Reader);
     await waitFor(() => expect(preloadBlobUrls).toHaveBeenCalled());
     expect(preloadBlobUrls.mock.calls[0][0]).toHaveLength(expected);
+  });
+
+  test("the options panel keeps the view for this title and turns splitting and cropping on", async () => {
+    store.settings.pageStyle = "single";
+    store.settings.readingDirection = "ltr";
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    await fireEvent.click(container.querySelectorAll(".reader-top-actions button")[1]!);
+    await waitFor(() => expect(container.querySelector(".rp-panel")).toBeTruthy());
+    await fireEvent.click(within(container).getByRole("switch", { name: "Split wide pages" }));
+    await fireEvent.click(within(container).getByRole("switch", { name: "Crop borders" }));
+    expect(store.settings.readerSplitWidePages).toBe(true);
+    expect(store.settings.readerCropBorders).toBe(true);
+
+    await fireEvent.click(within(container).getByRole("button", { name: "All titles" }));
+    await fireEvent.click(within(container).getByRole("button", { name: "Right to left" }));
+    expect(store.settings.readingDirection).toBe("ltr");
+    expect(store.settings.comicReaderTitlePreferences["91"]).toMatchObject({ own: true, pageStyle: "single", readingDirection: "rtl" });
+
+    await fireEvent.click(within(container).getByRole("button", { name: "This title" }));
+    await waitFor(() => expect(within(container).getByRole("button", { name: "Left to right" }).getAttribute("aria-pressed")).toBe("true"));
   });
 
   test("stores changed style and direction per title only while remember-per-title is enabled", async () => {

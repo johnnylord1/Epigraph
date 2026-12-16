@@ -7,6 +7,7 @@ import {
   normalizeComicReaderTitlePreferences,
   resolveComicReaderSettings,
   setComicReaderTitlePreferences,
+  setComicTitleViewScope,
 } from "./comicReaderSettings";
 
 const resolve = (patch: Record<string, unknown> = {}, titleId?: string | number, windowSize?: { width: number; height: number }) =>
@@ -81,6 +82,24 @@ describe("comic reader setting resolution", () => {
 });
 
 describe("per-title comic reader preferences", () => {
+  it("lets one title leave or join the shared view whatever remember-per-title says", () => {
+    const current = { pageStyle: "double" as const, readingDirection: "rtl" as const, fitMode: "height" as const };
+    const own = setComicTitleViewScope(41, true, current, {});
+    expect(own).toEqual({ "41": { ...current, own: true } });
+    expect(normalizeComicReaderTitlePreferences(own)).toEqual(own);
+    expect(resolve({ pageStyle: "single", comicReaderTitlePreferences: own }, 41)).toMatchObject({
+      pageStyle: "double", readingDirection: "rtl", fitMode: "height", ownTitleView: true, rememberPerTitle: false,
+    });
+    expect(resolve({ pageStyle: "single", comicReaderTitlePreferences: own }, 42)).toMatchObject({ pageStyle: "single", ownTitleView: false });
+
+    const shared = setComicTitleViewScope(41, false, current, own);
+    expect(shared).toEqual({ "41": { own: false } });
+    expect(resolve({ pageStyle: "single", readerRememberPerTitle: true, comicReaderTitlePreferences: shared }, 41)).toMatchObject({
+      pageStyle: "single", ownTitleView: false,
+    });
+    expect(resolve({ readerRememberPerTitle: true }, 42).ownTitleView).toBe(true);
+  });
+
   it("gets, sets, and clears only the selected title's preference", () => {
     const initial = { "41": { pageStyle: "double" as const }, "42": { fitMode: "height" as const } };
     expect(getComicReaderTitlePreferences(41, initial)).toEqual({ pageStyle: "double" });

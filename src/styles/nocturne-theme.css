@@ -528,11 +528,7 @@
   --component-settings-danger-fg-hover: var(--color-settings-danger-text-hover);
   --component-settings-danger-bg-hover: color-mix(in srgb, var(--color-settings-danger-surface) 18%, transparent);
   --component-settings-danger-border-hover: color-mix(in srgb, var(--color-settings-danger-border) 24%, transparent);
-  --component-settings-toggle-bg: color-mix(in srgb, var(--color-settings-toggle-source) 20%, transparent);
-  --component-settings-toggle-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-highlight-source) 3%, transparent);
-  --component-settings-toggle-knob-bg: color-mix(in srgb, var(--text-secondary) 56%, transparent);
-  --component-settings-toggle-on-bg: var(--accent-bright);
-  --component-settings-toggle-on-knob-bg: var(--color-on-accent-muted);
+  --component-settings-toggle-shadow: none;
   --component-settings-toggle-hover-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-highlight-source) 4%, transparent),
     0 0 0 1px color-mix(in srgb, var(--accent-bright) 8%, transparent);
   --component-settings-chip-bg: var(--ui-surface);
@@ -556,11 +552,6 @@
   --component-settings-meter-critical-bg: var(--gradient-settings-meter-critical);
   --component-settings-overlay-bg: color-mix(in srgb, var(--color-shadow-source) 72%, transparent);
   --component-settings-overlay-blur: blur(4px);
-  --component-settings-color-picker-group-gap: 8px;
-  --component-settings-color-picker-size: 24px;
-  --component-settings-color-picker-border: 1px solid color-mix(in srgb, var(--color-highlight-source) 10%, transparent);
-  --component-settings-color-picker-bg: transparent;
-  --component-settings-color-picker-radius: 9999px;
   --component-theme-editor-backdrop-bg: var(--component-settings-overlay-bg);
   --component-theme-editor-backdrop-z-index: 200;
   --component-theme-editor-backdrop-animation: 0.14s ease;
@@ -1770,7 +1761,6 @@
   --color-window-control-hover-fg-source: #f8f4ff;
   --color-window-control-close-source: #b8304a;
   --color-settings-raised-source: #151519;
-  --color-settings-toggle-source: #948f9a;
   --color-settings-input-focus-source: #19171f;
   --color-text-on-deep-source: #ffffff;
   --color-deep-panel-source: #18161f;

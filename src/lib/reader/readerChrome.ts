@@ -26,18 +26,6 @@ const defaultActions: Record<ReaderKind, ReaderChromeAction[]> = {
   book: ["chapters", "settings", "read-aloud", "search", "bookmark", "detach"],
 };
 
-export const READER_CHROME_LABELS: Record<ReaderChromeAction, string> = {
-  chapters: "Chapters",
-  settings: "Reader and view",
-  bookmark: "Bookmark",
-  download: "Download chapters",
-  "auto-scroll": "Auto-scroll",
-  search: "Search in book",
-  translate: "Translate",
-  detach: "Open in a new window",
-  "read-aloud": "Read aloud",
-};
-
 export function readerChromeSettings(kind: ReaderKind, overrides?: Partial<ReaderChromeSettings>): ReaderChromeSettings {
   const actions = defaultActions[kind].map((id) => ({ id, visible: id === "chapters" || id === "settings" }));
   const ordered = new Map<ReaderChromeAction, ReaderChromeSettings["actions"][number]>();

@@ -12,7 +12,6 @@ const TOKEN_CONSUMERS: Record<string, string> = {
   "--component-sources-novel-repo-action-radius": "src/components/pages/SourcesView.svelte",
   "--component-reader-slider-input-z-index": "src/components/reader/ReaderHud.svelte",
   "--component-reader-slider-checkpoint-z-index": "src/components/reader/ReaderHud.svelte",
-  "--component-settings-step-button-radius": "src/components/settings/Settings.svelte",
   "--component-settings-select-button-radius": "src/components/settings/Settings.svelte",
   "--component-settings-select-menu-z-index": "src/components/settings/Settings.svelte",
   "--component-settings-mini-action-radius": "src/components/settings/Settings.svelte",

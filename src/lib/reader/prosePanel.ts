@@ -18,7 +18,11 @@ export function panelLook(kind: Kind, settings: Settings): NovelLook {
 }
 
 export function panelPatch(kind: Kind, patch: Partial<NovelLook>): Partial<Settings> {
-  if (kind === "novel") return patch;
+  if (kind === "novel") {
+    // New colors, typed in or from a preset, show again after custom colors were switched off.
+    const recolors = "proseReaderTextColor" in patch || "proseReaderBackgroundColor" in patch;
+    return recolors ? { ...patch, novelCustomColors: undefined } : patch;
+  }
   return {
     ...Object.fromEntries(fields.filter(key => novel[key] in patch).map(key => [book[key], patch[novel[key]]])),
     ...("proseReaderMargin" in patch && { bookProseReaderMargin: patch.proseReaderMargin }),

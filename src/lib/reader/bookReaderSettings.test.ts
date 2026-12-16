@@ -65,6 +65,15 @@ describe("book reader settings", () => {
     expect(resolveBookReaderSettings({ bookOwnTextSettings: true }).ownTextSettings).toBe(true);
   });
 
+  it("ignores the Novels colors while its custom colors are switched off", () => {
+    expect(resolveBookReaderSettings({
+      bookOwnTextSettings: false,
+      novelCustomColors: false,
+      proseReaderTextColor: "#203040",
+      proseReaderBackgroundColor: "#f0e0d0",
+    }).text).toMatchObject({ textColor: "#ffffff", backgroundColor: "#131316" });
+  });
+
   it("resolves PDF flow, facing pages, and height fit without changing real page numbers", () => {
     expect(resolveBookReaderSettings({
       bookReaderFlow: "scrolled",
