@@ -3341,6 +3341,7 @@
   "settings_reader_ltrShort": "LTR",
   "settings_reader_rtlShort": "RTL",
   "settings_reader_pdfFitPage": "Page",
+  "settings_reader_pdfFitHeight": "Height",
   "settings_reader_pdfFitActual": "Actual",
   "settings_reader_themeSlate": "Slate",
   "settings_reader_themeForest": "Forest",

@@ -31,14 +31,38 @@ describe("BookReader PDF initialization", () => {
     const claim = render.indexOf("pdfRenderBusy = true;");
     expect(guard).toBeGreaterThan(-1);
     expect(claim).toBeGreaterThan(guard);
-    expect(claim).toBeLessThan(render.indexOf("await drawPdfPage(targetPage)"));
+    expect(claim).toBeLessThan(render.indexOf("await drawPdfPage(target, canvas)"));
     expect(render).toContain("await renderPdfPage(queuedPage);");
+  });
+
+  it("renders paired PDF pages while persisting progress on their real page numbers", () => {
+    const render = source.slice(source.indexOf("async function renderPdfPage("), source.indexOf("async function drawPdfPage("));
+    expect(render).toContain("resolvePdfSpreadStartPage(targetPage, totalPages, pdfTwoPages)");
+    expect(render).toContain("[spreadStart, spreadStart + 1]");
+    expect(render).toContain("await drawPdfPage(target, canvas)");
+    expect(render).toContain("syncPdfProgress(targetPage)");
+    expect(source).toContain("resolveAdjacentPdfPage(pageNumber, totalPages, pdfTwoPages && !pdfReflowMode, 1)");
+    expect(source).toContain("resolveAdjacentPdfPage(pageNumber, totalPages, pdfTwoPages && !pdfReflowMode, -1)");
+  });
+
+  it("routes all PDF layouts through the resolved PDF flow and tracks sideways pages horizontally", () => {
+    expect(source).toContain('pdfFlowMode !== "page"');
+    expect(source).toContain('class:sideways={isSidewaysPdf}');
+    expect(source).toContain("const pageStart = isSidewaysPdf ? rect.left : rect.top");
+    expect(source).toContain('scrollBy({ left: isSidewaysPdf ?');
+    expect(source).toContain('viewer.scrollBy({ left: event.deltaY, behavior: "auto" })');
   });
 
   it("flushes authoritative book progress when the reader closes or the app exits", () => {
     expect(source).toContain("flushBookLibraryPersistence");
     expect(source).toContain('window.addEventListener("pagehide", flushBookProgress)');
     expect(source).toContain("await flushBookLibraryPersistence()");
+  });
+
+  it("keeps the book's own panel rows while its text comes from the Novels settings", () => {
+    expect(source).toContain('<ProsePanel kind="book" novelText={!bookReaderSettings.ownTextSettings}');
+    expect(source).toContain("resolveBookReaderSettings(store.settings)");
+    expect(source).toContain("class:full-width-panel={bookTextSettings.fullWidth}");
   });
 });
 

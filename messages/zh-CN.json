@@ -3341,6 +3341,7 @@
   "settings_reader_ltrShort": "左→右",
   "settings_reader_rtlShort": "右→左",
   "settings_reader_pdfFitPage": "整页",
+  "settings_reader_pdfFitHeight": "高度",
   "settings_reader_pdfFitActual": "实际大小",
   "settings_reader_themeSlate": "石板",
   "settings_reader_themeForest": "森林",

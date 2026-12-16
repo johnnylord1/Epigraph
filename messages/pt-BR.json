@@ -3341,6 +3341,7 @@
   "settings_reader_ltrShort": "E→D",
   "settings_reader_rtlShort": "D→E",
   "settings_reader_pdfFitPage": "Página",
+  "settings_reader_pdfFitHeight": "Altura",
   "settings_reader_pdfFitActual": "Real",
   "settings_reader_themeSlate": "Ardósia",
   "settings_reader_themeForest": "Floresta",

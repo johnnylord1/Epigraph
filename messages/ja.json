@@ -3341,6 +3341,7 @@
   "settings_reader_ltrShort": "左→右",
   "settings_reader_rtlShort": "右→左",
   "settings_reader_pdfFitPage": "ページ",
+  "settings_reader_pdfFitHeight": "高さ",
   "settings_reader_pdfFitActual": "実寸",
   "settings_reader_themeSlate": "スレート",
   "settings_reader_themeForest": "フォレスト",

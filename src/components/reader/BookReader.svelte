@@ -76,6 +76,15 @@
   import { clampReaderPage, registerReaderCloseGuard, selectDominantReaderPage, type VisibleReaderPage } from "../../lib/reader/runtime";
   import { resolveReaderRuntimeSettings } from "../../lib/reader/readerRuntimeSettings";
   import { bindReaderScreenWakeLock } from "../../lib/reader/readerScreenWakeLock";
+  import {
+    groupPdfPageNumbers,
+    resolveAdjacentPdfPage,
+    resolveBookReaderSettings,
+    resolvePdfFitScale,
+    resolvePdfProgressPage,
+    type PdfFlowMode,
+    resolvePdfSpreadStartPage,
+  } from "../../lib/reader/bookReaderSettings";
   import { setGenericReading, setTtsPresence } from "../../lib/discord";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
   import { isDiscordPublicImageUrl } from "../../lib/discord/coverResolver";
@@ -87,8 +96,6 @@
   import { isReaderControlKeyboardTarget, registerReaderCommandHandler } from "../../lib/reader/commands";
   import TtsControls from "./TtsControls.svelte";
   import {
-    DEFAULT_PROSE_READER_BACKGROUND_COLOR,
-    DEFAULT_PROSE_READER_TEXT_COLOR,
     resolveProseReaderPalette,
   } from "../../lib/reader/prosePalette";
 
@@ -96,6 +103,10 @@
   const ZOOM_MIN = 0.5;
   const ZOOM_MAX = 4;
 
+  const bookReaderSettings = $derived(resolveBookReaderSettings(store.settings));
+  const bookTextSettings = $derived(bookReaderSettings.text);
+  const pdfFlowMode = $derived(bookReaderSettings.pdfFlowMode);
+  const pdfTwoPages = $derived(bookReaderSettings.pdfTwoPages);
   const keepAwake = $derived(resolveReaderRuntimeSettings(store.settings).keepAwake);
   $effect(() => bindReaderScreenWakeLock(keepAwake));
   const MAX_PDF_CANVAS_PIXELS = 16_000_000;
@@ -135,14 +146,14 @@
   const isBookmarked = $derived(!!currentBookmark);
   const zoom = $derived(store.settings.bookReaderZoom ?? 1);
   const zoomPct = $derived(Math.round(zoom * 100));
-  const proseTheme = $derived(store.settings.bookProseReaderTheme ?? "nocturne");
-  const proseFontSize = $derived(store.settings.bookProseReaderFontSize ?? 18);
-  const proseLineHeight = $derived(store.settings.bookProseReaderLineHeight ?? 1.75);
-  const proseParagraphSpacing = $derived(store.settings.bookProseReaderParagraphSpacing ?? 1.1);
-  const proseContentWidth = $derived(store.settings.bookProseReaderContentWidth ?? 760);
-  const proseFontFamily = $derived(store.settings.bookProseReaderFontFamily || "Georgia, serif");
-  const proseTextAlign = $derived(store.settings.bookProseReaderTextAlign ?? "left");
-  const pdfFitMode = $derived(store.settings.pdfFitMode ?? "width");
+  const proseTheme = $derived(bookTextSettings.theme);
+  const proseFontSize = $derived(bookTextSettings.fontSize);
+  const proseLineHeight = $derived(bookTextSettings.lineHeight);
+  const proseParagraphSpacing = $derived(bookTextSettings.paragraphSpacing);
+  const proseContentWidth = $derived(bookTextSettings.contentWidth);
+  const proseFontFamily = $derived(bookTextSettings.fontFamily);
+  const proseTextAlign = $derived(bookTextSettings.textAlign);
+  const pdfFitMode = $derived(bookReaderSettings.pdfFitMode);
   const pdfDarkMode = $derived(store.settings.pdfDarkMode ?? false);
   const pdfReflowMode = $derived(store.settings.pdfReflowMode ?? false);
   const pdfReflowCleanBackgrounds = $derived(store.settings.pdfReflowCleanBackgrounds ?? true);
@@ -153,12 +164,10 @@
     return Array.from(new Set([...loaded, ...loading])).sort((left, right) => left - right);
   });
   const prosePalette = $derived.by(() => {
-    const textColor: string = store.settings.bookProseReaderTextColor ?? DEFAULT_PROSE_READER_TEXT_COLOR;
-    const backgroundColor: string = store.settings.bookProseReaderBackgroundColor ?? DEFAULT_PROSE_READER_BACKGROUND_COLOR;
     return resolveProseReaderPalette(
       proseTheme,
-      textColor,
-      backgroundColor,
+      bookTextSettings.textColor,
+      bookTextSettings.backgroundColor,
     );
   });
   const pdfSections = $derived(
@@ -170,6 +179,7 @@
 
   let hostEl: HTMLDivElement | null = $state(null);
   let canvasEl: HTMLCanvasElement | null = $state(null);
+  let canvasSecondaryEl: HTMLCanvasElement | null = $state(null);
   let loading = $state(false);
   let error: string | null = $state(null);
   let uiVisible = $state(true);
@@ -376,6 +386,8 @@
   // Set before the page is fetched so a second render cannot start on the same canvas meanwhile.
   let pdfRenderBusy = false;
   let pdfDocumentGeneration = $state(0);
+  /** The first page's own size, which stands in for pages not drawn yet. */
+  let pdfPageSize: { width: number; height: number } | null = null;
   let pendingPdfPage: number | null = null;
   let reflowedPages = $state<ReflowedPage[]>([]);
   let reflowLoadingPages = $state<Set<number>>(new Set());
@@ -490,7 +502,10 @@
 
   const isPdf = $derived(activeBook?.subtype === "pdf");
   const isReflow = $derived(isPdf && pdfReflowMode);
-  const isScrolled = $derived(isReflow || store.settings.bookReaderFlow === "scrolled");
+  const isScrolled = $derived(isReflow || (isPdf ? pdfFlowMode !== "page" : store.settings.bookReaderFlow === "scrolled"));
+  const isSidewaysPdf = $derived(isPdf && !pdfReflowMode && pdfFlowMode === "sideways");
+  const pdfPageGroups = $derived(groupPdfPageNumbers(totalPages, pdfTwoPages));
+  const pdfSpreadStartPage = $derived(resolvePdfSpreadStartPage(pageNumber, totalPages, pdfTwoPages));
   const speaking = $derived(ttsStateVersion >= 0 && tts.state.isPlaying);
   const bookInspectorTabs = $derived(isPdf
     ? [...(isReflow ? [{ id: "text", label: $_("ui_text") }] : []), { id: "page", label: $_("bookDetail_page") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]
@@ -682,8 +697,8 @@
 
   // Pages leave the margins to epub.js's column gap; a scrolled book has no columns, so each chapter carries them.
   const EPUB_PAGE_GAP = 140;
-  const margin = $derived(store.settings.bookProseReaderMargin);
-  const indent = $derived(store.settings.bookFirstLineIndent);
+  const margin = $derived(bookTextSettings.margin);
+  const indent = $derived(bookTextSettings.indent);
   const bookStyles = $derived(store.settings.bookStyles ?? true);
   const spread = $derived(Boolean(store.settings.bookTwoPages && store.settings.bookReaderFlow === "paginated"));
   const epubBodyPadding = $derived(store.settings.bookReaderFlow === "scrolled" ? `92px ${margin ?? 70}px 96px` : "0");
@@ -795,7 +810,7 @@
   async function applyEpubThemeKeepingPlace() {
     const rendition = currentRendition;
     if (!rendition || activeBook?.subtype !== "epub") return;
-    const layoutKey = `${indent}|${margin}|${bookStyles}|${proseContentWidth}|${store.settings.bookProseReaderFullWidth}|${zoomPct}|${proseFontSize}|${proseLineHeight}|${proseParagraphSpacing}|${proseFontFamily}|${proseTextAlign}`;
+    const layoutKey = `${indent}|${margin}|${bookStyles}|${proseContentWidth}|${bookTextSettings.fullWidth}|${zoomPct}|${proseFontSize}|${proseLineHeight}|${proseParagraphSpacing}|${proseFontFamily}|${proseTextAlign}`;
     const layoutChanged = epubLayoutKey !== "" && epubLayoutKey !== layoutKey;
     epubLayoutKey = layoutKey;
     // While the book is opening it settles on the saved spot by itself.
@@ -820,7 +835,7 @@
   }
 
   function pdfZoomAnchorCandidates(viewer: HTMLElement): HTMLElement[] {
-    if (store.settings.bookReaderFlow === "scrolled") {
+    if (pdfFlowMode !== "page") {
       return Array.from(viewer.querySelectorAll<HTMLElement>(".pdf-page-wrapper"));
     }
     return canvasEl ? [canvasEl] : [];
@@ -850,7 +865,9 @@
   function cycleProseTheme() {
     const themes = ["nocturne", "dark", "sepia", "light", "oled", "slate", "forest", "nord", "warm"] as const;
     const current = themes.findIndex((theme) => theme === proseTheme);
-    updateSettings({ bookProseReaderTheme: themes[(current + 1) % themes.length] });
+    updateSettings(bookReaderSettings.ownTextSettings
+      ? { bookProseReaderTheme: themes[(current + 1) % themes.length] }
+      : { proseReaderTheme: themes[(current + 1) % themes.length] });
   }
 
   function updateIllustrationScale(delta: number) {
@@ -1047,7 +1064,7 @@
 
   function syncPdfProgress(nextPage = pageNumber, elementIndex = 0) {
     if (!activeBook || activeBook.subtype !== "pdf") return;
-    pageNumber = clampReaderPage(nextPage, totalPages);
+    pageNumber = resolvePdfProgressPage(clampReaderPage(nextPage, totalPages), totalPages, pdfTwoPages && !pdfReflowMode);
     progressPercent = totalPages > 1 ? (pageNumber - 1) / (totalPages - 1) : 1;
     currentLocation = pdfReflowMode ? getReflowElementKey(pageNumber, elementIndex) : null;
     currentHref = null;
@@ -1144,8 +1161,11 @@
 
   function scrollToPdfPage(targetPage = pageNumber, behavior: ScrollBehavior = "smooth") {
     const selector = pdfReflowMode ? ".pdf-reflow-page" : ".pdf-page-wrapper";
-    const el = document.querySelector(`${selector}[data-page="${targetPage}"]`);
-    el?.scrollIntoView({ behavior, block: "start" });
+    const scrollPage = pdfTwoPages && !pdfReflowMode
+      ? resolvePdfSpreadStartPage(targetPage, totalPages, true)
+      : targetPage;
+    const el = document.querySelector(`${selector}[data-page="${scrollPage}"]`);
+    el?.scrollIntoView({ behavior, block: isSidewaysPdf ? "nearest" : "start", inline: isSidewaysPdf ? "start" : "nearest" });
   }
 
   function updateEpubProgress(location: any, persist = true) {
@@ -1393,7 +1413,7 @@
       setStage("pdf.reflow.ready");
       return;
     }
-    if (!currentPdfDoc || !canvasEl || !activeBook) return;
+    if (pdfFlowMode !== "page" || !currentPdfDoc || !activeBook) return;
     if (pdfRenderBusy) {
       pendingPdfPage = targetPage;
       try {
@@ -1405,7 +1425,19 @@
     pdfRenderBusy = true;
     let rendered = false;
     try {
-      rendered = await drawPdfPage(targetPage);
+      await tick();
+      const spreadStart = resolvePdfSpreadStartPage(targetPage, totalPages, pdfTwoPages);
+      const pages = pdfTwoPages && spreadStart < totalPages ? [spreadStart, spreadStart + 1] : [spreadStart];
+      rendered = !!canvasEl;
+      for (const [index, target] of pages.entries()) {
+        const canvas = index === 0 ? canvasEl : canvasSecondaryEl;
+        if (!canvas) {
+          rendered = false;
+          break;
+        }
+        rendered = await drawPdfPage(target, canvas);
+        if (!rendered) break;
+      }
     } finally {
       pdfRenderBusy = false;
       pdfRenderTask = null;
@@ -1430,13 +1462,13 @@
   }
 
   /** Draws one page on the canvas; false when it was cancelled or the book changed meanwhile. */
-  async function drawPdfPage(targetPage: number): Promise<boolean> {
+  async function drawPdfPage(targetPage: number, canvas: HTMLCanvasElement): Promise<boolean> {
     const token = loadToken;
     const documentRef = currentPdfDoc;
     const bookId = activeBook?.id;
+    if (!documentRef || !bookId) return false;
     const page = await documentRef.getPage(targetPage);
-    if (token !== loadToken || documentRef !== currentPdfDoc || bookId !== activeBook?.id || !canvasEl) return false;
-    const canvas = canvasEl;
+    if (token !== loadToken || documentRef !== currentPdfDoc || bookId !== activeBook?.id || !canvas.isConnected) return false;
     const ctx = canvas.getContext("2d");
     if (!ctx) return false;
 
@@ -1444,11 +1476,23 @@
     const stage = canvas.parentElement;
     const availableWidth = Math.max(320, (stage?.clientWidth ?? window.innerWidth) - 48);
     const availableHeight = Math.max(320, window.innerHeight - 150);
-    const fitScale = pdfFitMode === "actual"
-      ? 1
-      : pdfFitMode === "page"
-        ? Math.min(availableWidth / nativeViewport.width, availableHeight / nativeViewport.height)
-        : availableWidth / nativeViewport.width;
+    let fitWidth = nativeViewport.width;
+    let fitHeight = nativeViewport.height;
+    const spreadStart = resolvePdfSpreadStartPage(targetPage, totalPages, pdfTwoPages);
+    const pairedPageNumber = pdfTwoPages && pdfFlowMode === "page"
+      ? targetPage === spreadStart ? spreadStart + 1 : spreadStart
+      : null;
+    if (pairedPageNumber !== null && pairedPageNumber <= totalPages) {
+      const pairedPage = await documentRef.getPage(pairedPageNumber);
+      if (token !== loadToken || documentRef !== currentPdfDoc || bookId !== activeBook?.id || !canvas.isConnected) return false;
+      const pairedViewport = pairedPage.getViewport({ scale: 1 });
+      fitWidth += pairedViewport.width;
+      fitHeight = Math.max(fitHeight, pairedViewport.height);
+    }
+    const pageGap = pdfTwoPages && pdfFlowMode === "page" && stage
+      ? Number.parseFloat(getComputedStyle(stage).columnGap) || 0
+      : 0;
+    const fitScale = resolvePdfFitScale(pdfFitMode, fitWidth + pageGap, fitHeight, availableWidth, availableHeight);
     const baseScale = Math.max(0.1, zoom) * Math.max(0.1, fitScale);
     const baseViewport = page.getViewport({ scale: baseScale });
     const dpr = window.devicePixelRatio || 1;
@@ -1522,7 +1566,14 @@
       return;
     }
 
+    const firstViewport = (await pdf.getPage(1)).getViewport({ scale: 1 });
+    if (token !== loadToken) {
+      await pdf.destroy();
+      return;
+    }
+
     currentPdfDoc = pdf;
+    pdfPageSize = { width: firstViewport.width, height: firstViewport.height };
     pdfDocumentGeneration += 1;
     setStage("pdf.ready");
     auditReader("books.reader.pdf.ready", {
@@ -1538,7 +1589,7 @@
       scrollToPdfPage(pageNumber, "auto");
       syncPdfProgress(pageNumber);
       setStage("pdf.reflow.ready");
-    } else if (store.settings.bookReaderFlow === "scrolled") {
+    } else if (pdfFlowMode !== "page") {
       syncPdfProgress(pageNumber);
       await tick();
       scrollToPdfPage(pageNumber, "auto");
@@ -1621,13 +1672,14 @@
       void Promise.resolve(rendition?.prev?.()).then(() => settleAtSectionEnd(rendition, fromSection));
       return;
     }
-    if (pageNumber > 1) {
-      pageNumber -= 1;
+    const previousPage = resolveAdjacentPdfPage(pageNumber, totalPages, pdfTwoPages && !pdfReflowMode, -1);
+    if (previousPage < pageNumber) {
+      pageNumber = previousPage;
       if (pdfReflowMode) {
         loadReflowPagesAround(pageNumber);
         scrollToPdfPage(pageNumber);
         syncPdfProgress(pageNumber);
-      } else if (store.settings.bookReaderFlow === "scrolled") {
+      } else if (pdfFlowMode !== "page") {
         scrollToPdfPage(pageNumber);
       } else {
         void renderPdfPage(pageNumber);
@@ -1680,13 +1732,14 @@
       void currentRendition?.next?.();
       return;
     }
-    if (pageNumber < totalPages) {
-      pageNumber += 1;
+    const nextPage = resolveAdjacentPdfPage(pageNumber, totalPages, pdfTwoPages && !pdfReflowMode, 1);
+    if (nextPage > pageNumber) {
+      pageNumber = nextPage;
       if (pdfReflowMode) {
         loadReflowPagesAround(pageNumber);
         scrollToPdfPage(pageNumber);
         syncPdfProgress(pageNumber);
-      } else if (store.settings.bookReaderFlow === "scrolled") {
+      } else if (pdfFlowMode !== "page") {
         scrollToPdfPage(pageNumber);
       } else {
         void renderPdfPage(pageNumber);
@@ -1713,7 +1766,7 @@
       loadReflowPagesAround(pageNumber);
       scrollToPdfPage(pageNumber);
       syncPdfProgress(pageNumber);
-    } else if (store.settings.bookReaderFlow === "scrolled") {
+    } else if (pdfFlowMode !== "page") {
       scrollToPdfPage(pageNumber);
     } else {
       void renderPdfPage(pageNumber);
@@ -1832,10 +1885,14 @@
       distance += Math.min(now - last, 100) * ([12, 22, 35, 55, 85][speed] ?? 35) / 1000;
       last = now;
       if (distance >= 1) {
-        viewer.scrollTop += Math.floor(distance);
+        if (isSidewaysPdf) viewer.scrollLeft += Math.floor(distance);
+        else viewer.scrollTop += Math.floor(distance);
         distance %= 1;
       }
-      if (viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 1) autoScrolling = false;
+      const reachedEnd = isSidewaysPdf
+        ? viewer.scrollLeft + viewer.clientWidth >= viewer.scrollWidth - 1
+        : viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 1;
+      if (reachedEnd) autoScrolling = false;
       else frame = requestAnimationFrame(move);
     }
     return () => cancelAnimationFrame(frame);
@@ -1857,9 +1914,9 @@
     }
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      if ((store.settings.bookReaderFlow === "scrolled" || pdfReflowMode) && activeBook?.subtype === "pdf") {
+      if (isScrolled && activeBook?.subtype === "pdf") {
         const viewerEl = document.querySelector(".book-viewer");
-        viewerEl?.scrollBy({ top: -viewerEl.clientHeight * 0.85, behavior: "smooth" });
+        viewerEl?.scrollBy({ left: isSidewaysPdf ? -viewerEl.clientWidth * 0.85 : 0, top: isSidewaysPdf ? 0 : -viewerEl.clientHeight * 0.85, behavior: "smooth" });
       } else {
         goPrev();
       }
@@ -1867,9 +1924,9 @@
     }
     if (event.key === "ArrowRight" || event.key === " ") {
       event.preventDefault();
-      if ((store.settings.bookReaderFlow === "scrolled" || pdfReflowMode) && activeBook?.subtype === "pdf") {
+      if (isScrolled && activeBook?.subtype === "pdf") {
         const viewerEl = document.querySelector(".book-viewer");
-        viewerEl?.scrollBy({ top: viewerEl.clientHeight * 0.85, behavior: "smooth" });
+        viewerEl?.scrollBy({ left: isSidewaysPdf ? viewerEl.clientWidth * 0.85 : 0, top: isSidewaysPdf ? 0 : viewerEl.clientHeight * 0.85, behavior: "smooth" });
       } else {
         goNext();
       }
@@ -1912,7 +1969,11 @@
     activeBook ? `${activeBook.id}|${activeBook.subtype}|${activeBook.assetPath}` : null,
   );
   // Settings are replaced as a whole on many unrelated changes; only the flow itself matters here.
-  const activeBookReaderFlow = $derived(store.settings.bookReaderFlow);
+  const activeBookReaderFlow = $derived(
+    activeBook?.subtype === "pdf" && !pdfReflowMode
+      ? pdfFlowMode === "page" ? "paginated" : "scrolled"
+      : store.settings.bookReaderFlow,
+  );
 
   $effect(() => {
     const key = activeBookLoadKey;
@@ -1961,7 +2022,7 @@
     }
     if (book?.subtype === "pdf" && pdf) {
       untrack(() => {
-        const layoutKey = `${pdfDocumentGeneration}|${pdfReflowMode}`;
+        const layoutKey = `${pdfDocumentGeneration}|${pdfReflowMode}|${pdfFlowMode}|${pdfTwoPages}`;
         const zoomOnly = pdfLayoutKey === layoutKey;
         pdfLayoutKey = layoutKey;
         if (pdfReflowMode) {
@@ -1981,7 +2042,7 @@
     bookStyles;
     indent;
     proseContentWidth;
-    store.settings.bookProseReaderFullWidth;
+    bookTextSettings.fullWidth;
     proseTheme;
     proseFontSize;
     proseLineHeight;
@@ -2009,8 +2070,11 @@
       return;
     }
     if (activeBook?.subtype === "pdf" && currentPdfDoc && !pdfReflowMode) {
+      pdfFlowMode;
+      pdfTwoPages;
       untrack(() => {
-        void renderPdfPage(pageNumber);
+        if (pdfFlowMode === "page") void renderPdfPage(pageNumber);
+        else void tick().then(() => scrollToPdfPage(pageNumber, "auto"));
       });
     }
   });
@@ -2041,9 +2105,7 @@
   function handleViewerClick(e: MouseEvent) {
     if ((e.target as HTMLElement).closest("button, input, select, a")) return;
 
-    if (store.settings.bookReaderFlow === "scrolled" || pdfReflowMode) {
-      return;
-    }
+    if (isScrolled) return;
 
     const width = window.innerWidth;
     const x = e.clientX;
@@ -2057,8 +2119,16 @@
   }
 
   function handleViewerWheel(event: WheelEvent) {
-    if (!pdfReflowMode || activeBook?.subtype !== "pdf") return;
+    if (activeBook?.subtype !== "pdf") return;
     const viewer = event.currentTarget as HTMLElement;
+    if (isSidewaysPdf) {
+      if (!event.deltaX && event.deltaY) {
+        event.preventDefault();
+        viewer.scrollBy({ left: event.deltaY, behavior: "auto" });
+      }
+      return;
+    }
+    if (!pdfReflowMode) return;
     if (event.deltaY < 0 && viewer.scrollTop < 96) {
       void loadPreviousReflowPages();
       return;
@@ -2080,18 +2150,25 @@
 
   function trackPdfPageVisibility(pageNum: number, entry: IntersectionObserverEntry) {
     const viewerRect = (entry.target as Element).closest(".book-viewer")?.getBoundingClientRect();
-    const rootTop = Math.max(0, viewerRect?.top ?? 0);
-    const rootBottom = Math.min(window.innerHeight, viewerRect?.bottom ?? window.innerHeight);
     const rect = entry.boundingClientRect;
-    const visiblePixels = Math.max(0, Math.min(rect.bottom, rootBottom) - Math.max(rect.top, rootTop));
-    const denominator = Math.max(1, Math.min(rect.height, rootBottom - rootTop));
+    const rootStart = isSidewaysPdf
+      ? Math.max(0, viewerRect?.left ?? 0)
+      : Math.max(0, viewerRect?.top ?? 0);
+    const rootEnd = isSidewaysPdf
+      ? Math.min(window.innerWidth, viewerRect?.right ?? window.innerWidth)
+      : Math.min(window.innerHeight, viewerRect?.bottom ?? window.innerHeight);
+    const pageStart = isSidewaysPdf ? rect.left : rect.top;
+    const pageEnd = isSidewaysPdf ? rect.right : rect.bottom;
+    const pageSize = isSidewaysPdf ? rect.width : rect.height;
+    const visiblePixels = Math.max(0, Math.min(pageEnd, rootEnd) - Math.max(pageStart, rootStart));
+    const denominator = Math.max(1, Math.min(pageSize, rootEnd - rootStart));
     if (visiblePixels <= 0) {
       visiblePdfPages.delete(pageNum);
     } else {
       visiblePdfPages.set(pageNum, {
         pageNumber: pageNum,
         visibleRatio: visiblePixels / denominator,
-        centerDistance: Math.abs(((rect.top + rect.bottom) / 2) - ((rootTop + rootBottom) / 2)),
+        centerDistance: Math.abs(((pageStart + pageEnd) / 2) - ((rootStart + rootEnd) / 2)),
       });
     }
     scheduleDominantPdfProgress();
@@ -2111,7 +2188,7 @@
 
   function lazyRenderPdfPage(
     node: HTMLElement,
-    params: { pageNum: number; zoom: number; pdfFitMode: PdfFitMode; documentGeneration: number },
+    params: { pageNum: number; zoom: number; pdfFitMode: PdfFitMode; pdfFlowMode: PdfFlowMode; documentGeneration: number },
   ) {
     let observer: IntersectionObserver | null = null;
     let localRenderTask: any = null;
@@ -2119,6 +2196,18 @@
     let isIntersecting = false;
     let pageNum = params.pageNum;
     let renderGeneration = 0;
+
+    // A page not drawn yet (or let go again) holds the height it will have, so the pages after it stay put.
+    function reserveHeight(size = pdfPageSize) {
+      if (!size || isSidewaysPdf) {
+        node.style.minHeight = "";
+        return;
+      }
+      const availableWidth = Math.max(320, (node.clientWidth || window.innerWidth) - 48);
+      const availableHeight = Math.max(320, window.innerHeight - 150);
+      const fitScale = resolvePdfFitScale(pdfFitMode, size.width, size.height, availableWidth, availableHeight);
+      node.style.minHeight = `${size.height * Math.max(0.1, zoom) * Math.max(0.1, fitScale)}px`;
+    }
 
     async function render() {
       if (!currentPdfDoc || canvas) return;
@@ -2144,11 +2233,13 @@
         const nativeViewport = page.getViewport({ scale: 1 });
         const availableWidth = Math.max(320, (node.clientWidth || window.innerWidth) - 48);
         const availableHeight = Math.max(320, window.innerHeight - 150);
-        const fitScale = pdfFitMode === "actual"
-          ? 1
-          : pdfFitMode === "page"
-            ? Math.min(availableWidth / nativeViewport.width, availableHeight / nativeViewport.height)
-            : availableWidth / nativeViewport.width;
+        const fitScale = resolvePdfFitScale(
+          pdfFitMode,
+          nativeViewport.width,
+          nativeViewport.height,
+          availableWidth,
+          availableHeight,
+        );
         const baseScale = Math.max(0.1, zoom) * Math.max(0.1, fitScale);
         const baseViewport = page.getViewport({ scale: baseScale });
         const dpr = window.devicePixelRatio || 1;
@@ -2163,6 +2254,7 @@
         canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
         canvas.style.width = `${viewport.width}px`;
         canvas.style.height = `${viewport.height}px`;
+        if (!isSidewaysPdf) node.style.minHeight = `${viewport.height}px`;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         // The canvas has its new size now; keep the zoomed passage in view while the pages around it resize.
@@ -2193,6 +2285,7 @@
       }
     }
 
+    reserveHeight();
     observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         isIntersecting = entry.isIntersecting;
@@ -2204,18 +2297,19 @@
         }
       });
     }, {
-      rootMargin: "80% 0px 80% 0px",
+      rootMargin: "80% 80% 80% 80%",
       threshold: 0.05
     });
 
     observer.observe(node);
 
     return {
-      update(nextParams: { pageNum: number; zoom: number; pdfFitMode: PdfFitMode; documentGeneration: number }) {
+      update(nextParams: { pageNum: number; zoom: number; pdfFitMode: PdfFitMode; pdfFlowMode: PdfFlowMode; documentGeneration: number }) {
         forgetPdfPageVisibility(pageNum);
         params = nextParams;
         pageNum = nextParams.pageNum;
         cleanup();
+        reserveHeight();
         if (isIntersecting) {
           void render();
         }
@@ -2339,9 +2433,12 @@
   <div class="rp-row">
     <span class="rp-k">{$_("ui_flow")}</span>
     <div class="rp-seg">
-      {#each ["paginated", "scrolled"] as flow (flow)}
-        <button type="button" class:on={store.settings.bookReaderFlow === flow} aria-pressed={store.settings.bookReaderFlow === flow}
-          onclick={() => updateSettings({ bookReaderFlow: flow === "paginated" ? "paginated" : "scrolled" })}>
+      {#each ["paginated", "scrolled"] as const as flow (flow)}
+        {@const on = isPdf ? (pdfFlowMode === "page") === (flow === "paginated") : store.settings.bookReaderFlow === flow}
+        <button type="button" class:on aria-pressed={on}
+          onclick={() => updateSettings(isPdf && store.settings.pdfFlowMode
+            ? { pdfFlowMode: flow === "paginated" ? "page" : "scroll" }
+            : { bookReaderFlow: flow })}>
           {flow === "paginated" ? $_("bookDetail_page") : $_("ui_scroll")}
         </button>
       {/each}
@@ -2362,7 +2459,7 @@
     : inspectorTab === "layout" ? "EPUB"
     : inspectorTab === "page" ? (totalPages === 1 ? $_("books_pageCountOne") : $_("bookDetail_pageCount", { count: totalPages }))
     : ""}
-  oninspectoraction={inspectorTab === "text" ? () => editBook(panelPatch("book", nightLook)) : undefined}
+  oninspectoraction={inspectorTab === "text" ? () => editBook(panelPatch(bookReaderSettings.ownTextSettings ? "book" : "novel", nightLook)) : undefined}
   onallsettings={inDetachedWindow ? undefined : () => openPanelSettings()}
   speechPlaying={ttsStateVersion >= 0 && tts.state.isPlaying}
   speechActive={ttsStateVersion >= 0 && (tts.state.isPlaying || tts.state.isPaused)}
@@ -2474,7 +2571,7 @@
           <div class="rp-rows">
             <div class="rp-row"><span class="rp-k">{$_("reader_panel_fit")}</span>
               <div class="rp-seg">
-                {#each ["width", "page", "actual"] as fit (fit)}
+                {#each pdfFitMode === "height" ? ["width", "height", "page", "actual"] : ["width", "page", "actual"] as fit (fit)}
                   <button type="button" class:on={pdfFitMode === fit} aria-pressed={pdfFitMode === fit} onclick={() => updateSettings({ pdfFitMode: fit as PdfFitMode })}>{readerValueLabel(PDF_FIT_LABEL_KEYS, fit, $_)}</button>
                 {/each}
               </div>
@@ -2491,7 +2588,7 @@
         {/if}
       </div>
     {:else}
-      <ProsePanel kind="book" tab={inspectorTab} change={editBook} reflow={isReflow} openSettings={inDetachedWindow ? undefined : openPanelSettings} />
+      <ProsePanel kind="book" novelText={!bookReaderSettings.ownTextSettings} tab={inspectorTab} change={editBook} reflow={isReflow} openSettings={inDetachedWindow ? undefined : openPanelSettings} />
     {/if}
   {/snippet}
 
@@ -2501,9 +2598,10 @@
     class:pdf={activeBook?.subtype === "pdf"}
     class:pdf-dark={pdfDarkMode}
     class:pdf-reflow={pdfReflowMode}
+    class:pdf-sideways={isSidewaysPdf}
     class:spread
     class:epub-scrolled={store.settings.bookReaderFlow === "scrolled"}
-    class:full-width-panel={store.settings.bookProseReaderFullWidth}
+    class:full-width-panel={bookTextSettings.fullWidth}
     style={`--book-indent:${indent ?? 0}em;--book-margin:${margin ?? 0}px;--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-text-align:${proseTextAlign};--pdf-reflow-image-scale:${pdfReflowIllustrationScale};`}
     onclick={handleViewerClick}
     onwheel={handleViewerWheel}
@@ -2553,17 +2651,32 @@
             </section>
           {/each}
         </div>
-      {:else if store.settings.bookReaderFlow === "scrolled"}
-        <div class="pdf-scroll-stage">
-          {#each Array.from({ length: totalPages }, (_, i) => i + 1) as pageNum (pageNum)}
-            <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, documentGeneration: pdfDocumentGeneration }}>
-              <!-- Canvas is dynamically appended in the lazyRenderPdfPage action -->
-            </div>
-          {/each}
+      {:else if pdfFlowMode !== "page"}
+        <div class="pdf-scroll-stage" class:sideways={isSidewaysPdf}>
+          {#if pdfTwoPages}
+            {#each pdfPageGroups as pages (pages[0])}
+              <div class="pdf-page-spread">
+                {#each pages as pageNum (pageNum)}
+                  <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, pdfFlowMode, documentGeneration: pdfDocumentGeneration }}>
+                    <!-- Canvas is dynamically appended in the lazyRenderPdfPage action -->
+                  </div>
+                {/each}
+              </div>
+            {/each}
+          {:else}
+            {#each Array.from({ length: totalPages }, (_, i) => i + 1) as pageNum (pageNum)}
+              <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, pdfFlowMode, documentGeneration: pdfDocumentGeneration }}>
+                <!-- Canvas is dynamically appended in the lazyRenderPdfPage action -->
+              </div>
+            {/each}
+          {/if}
         </div>
       {:else}
-        <div class="pdf-stage">
+        <div class="pdf-stage" class:two-pages={pdfTwoPages}>
           <canvas bind:this={canvasEl}></canvas>
+          {#if pdfTwoPages && pdfSpreadStartPage < totalPages}
+            <canvas bind:this={canvasSecondaryEl}></canvas>
+          {/if}
         </div>
       {/if}
     {/if}
@@ -2618,6 +2731,10 @@
     padding: var(--sp-5) 0;
   }
 
+  .book-viewer.pdf.pdf-sideways {
+    scroll-snap-type: x proximity;
+  }
+
   /* the page itself, as in the novel reader: no card, the text set 92px down in the 760px column */
   .epub-host {
     box-sizing: border-box;
@@ -2648,6 +2765,11 @@
     background: var(--component-reader-core-pdf-page-bg);
     border-radius: var(--component-reader-core-pdf-page-radius);
     box-shadow: var(--component-reader-core-pdf-page-shadow);
+  }
+
+  .pdf-stage.two-pages {
+    align-items: flex-start;
+    gap: var(--sp-4);
   }
 
   .book-viewer.pdf-dark .pdf-stage canvas,
@@ -2777,12 +2899,72 @@
     padding: var(--sp-4) 0;
   }
 
+  .pdf-scroll-stage.sideways {
+    flex-direction: row;
+    align-items: stretch;
+    width: 100%;
+    min-width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    padding: var(--sp-4);
+  }
+
+  .pdf-scroll-stage.sideways > .pdf-page-wrapper,
+  .pdf-scroll-stage.sideways > .pdf-page-spread {
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    min-height: 0;
+    scroll-snap-align: start;
+  }
+
+  .pdf-page-spread {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-4);
+    width: 100%;
+    min-height: 500px;
+  }
+
+  .pdf-page-spread .pdf-page-wrapper {
+    box-sizing: border-box;
+    flex: 0 1 calc(50% - var(--sp-2));
+    width: calc(50% - var(--sp-2));
+    min-width: 0;
+  }
+
+  /* facing pages meet at the middle of the window, as they do in page mode */
+  .pdf-page-spread .pdf-page-wrapper:first-child:not(:only-child) {
+    justify-content: flex-end;
+  }
+
+  .pdf-page-spread .pdf-page-wrapper:last-child:not(:only-child) {
+    justify-content: flex-start;
+  }
+
+  .pdf-scroll-stage.sideways .pdf-page-spread {
+    min-height: 0;
+  }
+
+  .pdf-scroll-stage.sideways > .pdf-page-wrapper {
+    min-height: 0;
+  }
+
+  .pdf-scroll-stage.sideways .pdf-page-spread .pdf-page-wrapper {
+    min-height: 0;
+    height: 100%;
+  }
+
   .pdf-page-wrapper {
     display: flex;
     justify-content: center;
     align-items: center;
     width: 100%;
     min-height: 500px;
+    /* Reduced motion gives everything a tiny transition; the reserved height has to count at once. */
+    transition-property: none;
     position: relative;
   }
 

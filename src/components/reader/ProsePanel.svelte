@@ -9,9 +9,11 @@
   import { panelLook, panelPatch } from "../../lib/reader/prosePanel";
   import Switch from "../ui/Switch.svelte";
 
-  let { kind, tab, change, openSettings, reflow = false }: {
+  let { kind, tab, change, openSettings, reflow = false, novelText = false }: {
     kind: "novel" | "book";
     tab: string;
+    /** A book that shares the Novels text settings: same rows, read from and saved to the Novels profile. */
+    novelText?: boolean;
     reflow?: boolean;
     change: (patch: Partial<Settings>) => void;
     openSettings?: (presets?: boolean) => void;
@@ -22,7 +24,8 @@
   const THEME_ORDER: string[] = ["sepia", "oled", "dark", "light", "nocturne", "slate", "forest", "nord", "warm"];
   const themes = (Object.keys(PROSE_READER_PALETTES) as ProseReaderTheme[])
     .sort((a, b) => THEME_ORDER.indexOf(a) - THEME_ORDER.indexOf(b));
-  const look = $derived(panelLook(kind, store.settings));
+  const profile = $derived(novelText ? "novel" : kind);
+  const look = $derived(panelLook(profile, store.settings));
   const fontName = $derived(PROSE_READER_FONTS.find(([value]) => value === look.proseReaderFontFamily)?.[1] ?? look.proseReaderFontFamily.split(",")[0]);
   const palette = $derived(resolveProseReaderPalette(look.proseReaderTheme, look.proseReaderTextColor, look.proseReaderBackgroundColor));
   const styles = $derived(store.settings.novelCustomization ?? DEFAULT_NOVEL_CUSTOMIZATION);
@@ -33,7 +36,7 @@
   let name = $state("");
 
   function edit(patch: Partial<NovelLook>) {
-    change(panelPatch(kind, patch));
+    change(panelPatch(profile, patch));
   }
 
   function chooseStyle(select: HTMLSelectElement) {
@@ -43,8 +46,8 @@
     if (value === ":manage") return openSettings?.(true);
     const preset = styles.presets.find(p => p.id === value);
     if (preset) change({
-      ...panelPatch(kind, { ...nightLook, ...preset.look }),
-      ...(kind === "novel" && { novelCustomization: { ...styles, activePreset: preset.id } }),
+      ...panelPatch(profile, { ...nightLook, ...preset.look }),
+      ...(profile === "novel" && { novelCustomization: { ...styles, activePreset: preset.id } }),
     });
   }
 
@@ -54,7 +57,7 @@
     const preset = { id: crypto.randomUUID(), name: name.trim(), look: $state.snapshot(look) };
     change({ novelCustomization: {
       ...styles, presets: [...styles.presets, preset],
-      activePreset: kind === "novel" ? preset.id : styles.activePreset,
+      activePreset: profile === "novel" ? preset.id : styles.activePreset,
     } });
     naming = false;
     name = "";

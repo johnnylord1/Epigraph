@@ -12,6 +12,7 @@ export const PROSE_THEME_LABEL_KEYS: Readonly<Record<string, string>> = {
 
 export const PDF_FIT_LABEL_KEYS: Readonly<Record<string, string>> = {
   width: "ui_width",
+  height: "settings_reader_pdfFitHeight",
   page: "settings_reader_pdfFitPage",
   actual: "settings_reader_pdfFitActual",
 };
