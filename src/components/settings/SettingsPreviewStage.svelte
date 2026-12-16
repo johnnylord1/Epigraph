@@ -16,6 +16,7 @@
   import { _ } from "../../lib/i18n/runtime";
   import { syncdDeviceStatus } from "../../lib/syncdDeviceStatus";
   import type { SyncdPairedDeviceView } from "../../lib/syncdDesktop";
+  import { resolvePerformanceSettings } from "../../lib/runtimeSettings";
   import { store } from "../../store/state.svelte";
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
@@ -34,18 +35,21 @@
     refreshSummary,
     flareInstanceLabel,
     syncDevice,
+    logLines = [],
   }: {
     tab: string;
     boundKeys?: readonly string[];
     previewKeys?: readonly string[];
     selectedThemeId?: string;
-    trackerPreviewRows?: { id: number; name: string; icon: string; linked: boolean; chapter?: number; status?: string; score?: string }[];
+    trackerPreviewRows?: { id: number; name: string; icon: string | null; linked: boolean; chapter?: number; status?: string; score?: string }[];
     refreshSummary?: { comicCount: number; bookCount: number | null; skipped: string[] };
     readerSubtab?: "comics" | "novels" | "books";
     tts: TtsPreferences;
     flareInstanceLabel: string;
     /** The paired device the Sync preview shows; none draws a generic phone. */
     syncDevice?: SyncdPairedDeviceView;
+    /** The last lines of the app log; without any the preview has nothing to show. */
+    logLines?: readonly { time: string; level: string; message: string }[];
   } = $props();
 
   const currentTheme = $derived(BUILTIN_THEMES.find((theme) => theme.id === selectedThemeId));
@@ -83,11 +87,12 @@
   const syncFlowing = $derived(Boolean(syncDevice && syncdDeviceStatus(syncDevice).tone === "ok"));
 
   const PERF_SAMPLES = {
-    eco: { label: "settings_inline_eco", fps: 30, jitter: 5 },
-    balanced: { label: "settings_inline_balanced", fps: 60, jitter: 9 },
-    fast: { label: "settings_inline_fast", fps: 120, jitter: 3 },
+    eco: { label: "settings_inline_eco", jitter: 5 },
+    balanced: { label: "settings_inline_balanced", jitter: 9 },
+    fast: { label: "settings_inline_fast", jitter: 3 },
   } as const;
   const perfSample = $derived(PERF_SAMPLES[store.settings.performanceMode ?? "balanced"] ?? PERF_SAMPLES.balanced);
+  const pagesAhead = $derived(resolvePerformanceSettings(store.settings).preloadPages);
   const perfPoints = $derived(Array.from({ length: 41 }, (_unused, step) =>
     `${step * 10},${30 - Math.round(Math.sin(step * 0.9) * perfSample.jitter * 0.5 + ((step * 37) % 11) * (perfSample.jitter / 11))}`,
   ).join(" "));
@@ -393,10 +398,10 @@
     </section>
   {:else if tab === "performance"}
     <section class="ep-spv__block" data-preview-for="performance-mode">
-      <div class="ep-spv__eyebrow">{$_("settings_stage_frameTime")}</div>
+      <div class="ep-spv__eyebrow">{$_("settings_stage_whileReading")}</div>
       <div class="ep-spv__perf">
         <div class="ep-spv__perf-head">
-          <strong>{perfSample.fps}</strong> fps
+          <strong>{pagesAhead}</strong> {$_("settings_stage_pagesAhead")}
           <span>{perfSample.label === "settings_inline_eco" ? $_("settings_inline_eco") : perfSample.label === "settings_inline_fast" ? $_("settings_inline_fast") : $_("settings_inline_balanced")}</span>
         </div>
         <div class="ep-spv__spark" aria-hidden="true">
@@ -462,13 +467,13 @@
         <div class="ep-spv__hop"><Globe size={17} aria-hidden="true" /><div><b>MangaDex</b><span>{$_("settings_stage_protected")}</span></div></div>
       </div>
     </section>
-  {:else if tab === "devtools"}
+  {:else if tab === "devtools" && logLines.length > 0}
     <section class="ep-spv__block" data-preview-for="devtools">
       <div class="ep-spv__eyebrow">{$_("settings_stage_log")}</div>
       <div class="ep-spv__log">
-        <div><span class="ep-spv__log-ts">09:12:04</span> <span class="ep-spv__log-lvl">INFO</span> sync ready · local profile</div>
-        <div><span class="ep-spv__log-ts">09:12:05</span> <span class="ep-spv__log-lvl">INFO</span> library snapshot warm (142 works)</div>
-        <div><span class="ep-spv__log-ts">09:12:06</span> <span class="ep-spv__log-lvl">INFO</span> theme active: {themeName}</div>
+        {#each logLines as line, index (index)}
+          <div title={line.message}><span class="ep-spv__log-ts">{line.time}</span> <span class="ep-spv__log-lvl" data-level={line.level}>{line.level}</span> {line.message}</div>
+        {/each}
       </div>
     </section>
   {/if}
@@ -614,10 +619,10 @@
   }
 
   .ep-spv__dc :global(.ep-spv__dc-cov) {
-    width: 44px;
-    height: 62px;
+    width: 60px;
+    height: 60px;
     flex: none;
-    border-radius: 5px;
+    border-radius: 8px;
   }
 
   .ep-spv__dc-copy {
@@ -1061,7 +1066,9 @@
 
   .ep-spv__log {
     display: grid;
-    gap: 6px;
+    gap: 4px;
+    margin-top: 12px;
+    padding: 0 16px;
     font-family: "Cascadia Mono", Consolas, monospace;
     font-size: 11px;
     line-height: 16px;
@@ -1069,5 +1076,8 @@
   }
 
   .ep-spv__log-ts { color: var(--ep-ink-3); }
-  .ep-spv__log-lvl { color: var(--ep-ok); }
+  .ep-spv__log-lvl { color: var(--ep-ink-3); }
+  .ep-spv__log-lvl[data-level="INFO"] { color: var(--ep-ok); }
+  .ep-spv__log-lvl[data-level="WARN"] { color: var(--ep-warn); }
+  .ep-spv__log-lvl[data-level="ERROR"] { color: var(--ep-danger); }
 </style>

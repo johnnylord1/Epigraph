@@ -47,6 +47,8 @@
     hasMore?: boolean;
     /** The match being linked. */
     linkingId?: string | null;
+    /** Said at the foot of the rows once a service is linked. */
+    note?: string | null;
     onchoose: (serviceId: string) => void;
     onback: () => void;
     onquery: (query: string) => void;
@@ -80,6 +82,7 @@
     searchFailed = false,
     hasMore = false,
     linkingId = null,
+    note = null,
     onchoose,
     onback,
     onquery,
@@ -104,6 +107,7 @@
   let brokenLogos = $state<string[]>([]);
 
   const chosen = $derived(choosing === null ? null : services.find((service) => service.id === choosing) ?? null);
+  const footNote = $derived(note && !loading && !loadError && services.some((service) => service.link) ? note : null);
   const heading = $derived(chosen ? $_("tracking.matchOn", { name: chosen.name }) : $_("home_sections_tracking"));
 
   let sampledHue = $state<{ url: string; hue: number } | null>(null);
@@ -373,7 +377,7 @@
   litHue={coverHue}
   {onescape}
   {onclose}
-  footer={chosen ? footer : undefined}
+  footer={chosen || footNote ? footer : undefined}
 >
   {#snippet header(titleId)}
     <div class="work">
@@ -458,7 +462,11 @@
 </Dialog>
 
 {#snippet footer()}
-  <button type="button" class="ep-btn ep-btn--ghost" onclick={back}>{$_("ui_back")}<kbd aria-hidden="true">Esc</kbd></button>
+  {#if chosen}
+    <button type="button" class="ep-btn ep-btn--ghost" onclick={back}>{$_("ui_back")}<kbd aria-hidden="true">Esc</kbd></button>
+  {:else}
+    <p class="ep-dlg__note">{footNote}</p>
+  {/if}
 {/snippet}
 
 <style>

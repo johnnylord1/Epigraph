@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   compareEpigraphVersions,
   desktopReleaseNotes,
+  releaseHeadline,
   isAuthorizedEpigraphUpdate,
   normalizeEpigraphVersion,
   sortEpigraphReleaseHistory,
@@ -79,5 +80,12 @@ describe("desktopReleaseNotes", () => {
   it("shows notes without platform headings whole", () => {
     const body = "## Downloads\n\n- Installer.\n\n### Fixed\n\n- Desktop fix.";
     expect(desktopReleaseNotes(body)).toBe(body);
+  });
+
+  it("names a release after its first change, without Markdown", () => {
+    expect(releaseHeadline("### Fixed\n\n- Keeps `booksCategory` in **order**, see [notes](https://example.invalid).\n- Second")).toBe(
+      "Keeps booksCategory in order, see notes",
+    );
+    expect(releaseHeadline("### Changed\n\nOnly prose.")).toBe("");
   });
 });

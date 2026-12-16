@@ -383,6 +383,7 @@
   {searchNote}
   {searchFailed}
   {linkingId}
+  note={store.settings.trackAutoUpdate ?? true ? $_("tracking.updatesWhenFinished") : null}
   onchoose={choose}
   onback={leaveSearch}
   onquery={onSearchInput}

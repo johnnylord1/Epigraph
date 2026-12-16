@@ -1,6 +1,7 @@
 /// <reference types="@vitest/browser/matchers" />
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getLocalProfileMeta } from "../../lib/localProfiles";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
@@ -497,9 +498,11 @@ describe("Settings (browser)", () => {
     expect(keys("is-bound")).not.toContain("F");
   });
 
-  test("keeps the profile creation row readable in a narrow app window", () => {
+  test("keeps the profile creation row readable in a narrow app window", async () => {
     renderSettings(null, 800);
     const row = document.querySelector<HTMLElement>('[data-testid="create-local-profile"]');
+    row?.querySelector<HTMLButtonElement>("button")?.click();
+    await tick();
     const body = row?.querySelector<HTMLElement>(".settings-mini-row__body");
 
     expect(row).toBeTruthy();
@@ -617,7 +620,7 @@ describe("Settings (browser)", () => {
   test("shows measured download sizes and opens Downloads", async () => {
     renderSettings("storage");
     const work = await screen.findByText("Downloaded work");
-    expect(work.closest(".settings-row")?.textContent).toMatch(/5 downloaded/);
+    expect(work.closest(".settings-storage-work")?.textContent).toMatch(/5 downloaded/);
     await fireEvent.click(screen.getByRole("button", { name: "Manage downloads" }));
     expect(store.navPage).toBe("downloads");
   });

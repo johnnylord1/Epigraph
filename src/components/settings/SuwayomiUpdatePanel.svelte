@@ -288,7 +288,7 @@
 
   async function openLog() {
     try {
-      await invoke("open_app_logs");
+      await invoke("open_app_logs", { profileId: null });
     } catch (error) {
       console.error("Failed to open app logs:", error);
       addToast({ kind: "error", title: translate("ui_couldnTOpenTheAppLogs") });

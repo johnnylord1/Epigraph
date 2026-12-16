@@ -16,7 +16,6 @@ const TOKEN_CONSUMERS: Record<string, string> = {
   "--component-settings-select-menu-z-index": "src/components/settings/Settings.svelte",
   "--component-settings-mini-action-radius": "src/components/settings/Settings.svelte",
   "--component-settings-storage-overlay-z-index": "src/components/settings/Settings.svelte",
-  "--component-settings-scrollbar-radius": "src/components/settings/Settings.svelte",
   "--component-menu-item-radius": "src/components/shared/ContextMenu.svelte",
   "--component-menu-icon-radius": "src/components/shared/ContextMenu.svelte",
 };

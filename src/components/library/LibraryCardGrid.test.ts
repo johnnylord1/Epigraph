@@ -31,6 +31,33 @@ describe("LibraryCardGrid", () => {
     }
   });
 
+  test("drops the unread and downloaded numbers when Show counts is off, and keeps the status", async () => {
+    const previous = store.settings.libraryShowCounts;
+    const base: LibraryCardVM = {
+      id: "comic:1", title: "Work", subtitle: "Author", coverSrc: null, coverFit: "cover", metaChips: [],
+      badges: [{ kind: "unread", label: "3 new" }, { kind: "download", label: "5 local" }, { kind: "status", label: "Ongoing" }],
+      progress: null, selectable: false, selected: false, disabled: false,
+      sourceMetricBanner: { sourceName: "Source", flagLabel: "en", newCount: 3, downloadedCount: 5 } as LibraryCardVM["sourceMetricBanner"],
+    };
+    try {
+      store.settings.libraryShowCounts = true;
+      const shown = render(VirtualLibraryCardGrid, { props: { items: [base], viewMode: "grid", effectiveColumns: 1 } });
+      expect(shown.container.querySelector(".card-counts")?.getAttribute("title")).toBe("3 unread · 5 downloaded");
+      cleanup();
+
+      store.settings.libraryShowCounts = false;
+      const hidden = render(VirtualLibraryCardGrid, { props: { items: [base], viewMode: "grid", effectiveColumns: 1 } });
+      expect(hidden.container.querySelector(".card-counts")).toBeNull();
+      cleanup();
+
+      const list = render(VirtualLibraryCardGrid, { props: { items: [base], viewMode: "list" } });
+      expect(list.container.textContent).toContain("Ongoing");
+      expect(list.container.textContent).not.toMatch(/3 new|5 local/);
+    } finally {
+      store.settings.libraryShowCounts = previous;
+    }
+  });
+
   test("runs a day rail above the rows where a recent's day starts and names it at the day's first card", async () => {
     const days = ["Today", "Today", "Today", "Yesterday", "Yesterday"];
     const items: LibraryCardVM[] = days.map((_, index) => ({

@@ -573,9 +573,7 @@ export interface Settings {
   readerBackground?:       "black" | "gray" | "white" | "auto";
   readerColorFilter?:      "off" | "gray" | "invert" | "sepia";
   accentHue?:              number | null;
-  windowMaterial?:         "mica" | "acrylic" | "solid";
   titleFont?:              "newsreader" | "literata" | "inter";
-  syncAppearance?:         boolean;
   coverGlow?:              boolean;
   blurDialogs?:            boolean;
   /**
@@ -701,14 +699,12 @@ export interface Settings {
   readerDebug?:            boolean;
   trackAutoUpdate?:        boolean;
   trackPrivateByDefault?:  boolean;
-  trackPreferOauth?:       boolean;
   syncScopeLibrary?:       boolean;
   syncScopeCategories?:    boolean;
   syncScopeTrackers?:      boolean;
   syncScopeExtensions?:    boolean;
   syncScopeSettings?:      boolean;
   saveChaptersAsCbz?:      boolean;
-  downloadsConcurrent?:    number;
   downloadWhileReading?:   "off" | "2" | "3" | "5" | "10";
   deleteChaptersAfterReading?: "never" | "immediately" | "7d" | "30d";
   /** When deleting after reading was switched on; chapters read before it stay. */
@@ -717,7 +713,6 @@ export interface Settings {
   keepBookmarkedChapters?: boolean;
   autoBackupSchedule?:     "off" | "daily" | "weekly";
   contentSourceLanguages?: string[];
-  updateChannel?:          "stable" | "beta";
   libraryDensityPreset?:   "compact" | "default" | "comfort";
   novelColorFilter?:       "off" | "gray" | "invert" | "sepia";
   novelCustomColors?:      boolean;
@@ -736,7 +731,6 @@ export interface Settings {
   pdfTwoPages?:            boolean;
   pdfReflow?:              boolean;
   downloadNewChapters?:    "never" | "wifi" | "always";
-  localImageProxy?:        boolean;
   /** Side padding of the novel column, in px (reader panel "Margins"). */
   proseReaderMargin?:      number;
   bookProseReaderMargin?:  number;

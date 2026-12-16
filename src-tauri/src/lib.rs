@@ -732,11 +732,68 @@ fn local_flaresolverr_logs_dir() -> PathBuf {
     local_flaresolverr_tools_dir().join("logs")
 }
 
-fn app_logs_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")));
-    base.join("Epigraph").join("logs")
+/// The server of a local profile writes its log next to that profile's data.
+fn app_logs_dir(profile_id: Option<&str>) -> Result<PathBuf, String> {
+    let profile_key = match profile_id {
+        Some(id) => local_server_profile_key_from_id(Some(id))
+            .ok_or_else(|| "Invalid profile id.".to_string())?,
+        None => "main".to_string(),
+    };
+    Ok(local_server_root_for_profile_key(&profile_key).join("logs"))
+}
+
+const APP_LOG_TAIL_BYTES: u64 = 64 * 1024;
+const APP_LOG_TAIL_LINES: usize = 4;
+const APP_LOG_MESSAGE_CHARS: usize = 160;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct AppLogLine {
+    time: String,
+    level: String,
+    message: String,
+}
+
+/// `2026-12-16 16:56:33.609 [worker-8] INFO  some.Logger - message`; stack trace lines are skipped.
+fn parse_app_log_line(line: &str) -> Option<AppLogLine> {
+    let (stamp, rest) = line.split_once(" [")?;
+    let (_, clock) = stamp.split_once(' ')?;
+    let time = clock.split('.').next()?;
+    if time.len() != 8 || !time.chars().all(|ch| ch.is_ascii_digit() || ch == ':') {
+        return None;
+    }
+    let (_, rest) = rest.split_once("] ")?;
+    let (level, rest) = rest.trim_start().split_once(' ')?;
+    if !matches!(level, "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR") {
+        return None;
+    }
+    let (_, message) = rest.split_once(" - ")?;
+    let message = suwayomi_runtime::sanitize_log_line(message.trim(), &[]);
+    if message.is_empty() {
+        return None;
+    }
+    Some(AppLogLine {
+        time: time.to_string(),
+        level: level.to_string(),
+        message: message.chars().take(APP_LOG_MESSAGE_CHARS).collect(),
+    })
+}
+
+fn read_app_log_tail_from(path: &Path) -> std::io::Result<Vec<AppLogLine>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(APP_LOG_TAIL_BYTES)))?;
+    let mut bytes = Vec::new();
+    file.take(APP_LOG_TAIL_BYTES).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<AppLogLine> = text
+        .lines()
+        .rev()
+        .filter_map(parse_app_log_line)
+        .take(APP_LOG_TAIL_LINES)
+        .collect();
+    lines.reverse();
+    Ok(lines)
 }
 
 fn webview2_argument_present(arguments: &str, argument: &str) -> bool {
@@ -1486,9 +1543,20 @@ fn open_flaresolverr_local_logs() -> Result<(), String> {
     Ok(())
 }
 
+/// The last lines the profile's server wrote; empty when it has no log yet.
 #[tauri::command]
-fn open_app_logs() -> Result<(), String> {
-    let logs_dir = app_logs_dir();
+async fn read_app_log_tail(profile_id: Option<String>) -> Result<Vec<AppLogLine>, String> {
+    let path = app_logs_dir(profile_id.as_deref())?.join("application.log");
+    match read_app_log_tail_from(&path) {
+        Ok(lines) => Ok(lines),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+fn open_app_logs(profile_id: Option<String>) -> Result<(), String> {
+    let logs_dir = app_logs_dir(profile_id.as_deref())?;
     if !logs_dir.exists() {
         return Err("Logs unavailable".to_string());
     }
@@ -3015,6 +3083,38 @@ server.maxSourcesInParallel = 6
             managed_startup_owner("sandbox", 4781),
             ManagedStartupOwner::Desktop
         );
+    }
+
+    #[test]
+    fn app_logs_live_next_to_the_profile_data() {
+        let main_logs = local_server_profile_root(LocalServerProfile::Main).join("logs");
+        assert_eq!(app_logs_dir(None).unwrap(), main_logs);
+        assert_eq!(app_logs_dir(Some("main")).unwrap(), main_logs);
+        assert!(app_logs_dir(Some("..\\other")).is_err());
+    }
+
+    #[test]
+    fn app_log_tail_keeps_the_last_entries_without_stack_traces_or_secrets() {
+        let dir = crate::syncd::test_dir::tempdir().unwrap();
+        let path = dir.path().join("application.log");
+        std::fs::write(
+            &path,
+            "2026-12-16 16:56:31.000 [main] INFO  a.Server - one\n\
+             2026-12-16 16:56:32.000 [main] INFO  a.Server - two\n\
+             2026-12-16 16:56:33.609 [worker-8] ERROR a.Log - Failed token=abc done\n\
+             \tat java.base/java.net.Socket.connect(Unknown Source)\n\
+             \t... 6 common frames omitted\n\
+             2026-12-16 16:56:34.000 [main] WARN  a.Server - four\n\
+             2026-12-16 16:56:35.000 [main] DEBUG a.Server - five\n",
+        )
+        .unwrap();
+
+        let lines = read_app_log_tail_from(&path).unwrap();
+
+        let messages: Vec<&str> = lines.iter().map(|line| line.message.as_str()).collect();
+        assert_eq!(messages, ["two", "Failed token=<redacted> done", "four", "five"]);
+        assert_eq!(lines[1].time, "16:56:33");
+        assert_eq!(lines[1].level, "ERROR");
     }
 
     #[test]
@@ -8726,6 +8826,7 @@ pub fn run() {
             open_flaresolverr_local_folder,
             open_flaresolverr_local_logs,
             open_app_logs,
+            read_app_log_tail,
             get_flaresolverr_docker_status,
             start_flaresolverr_docker,
             stop_flaresolverr_docker,

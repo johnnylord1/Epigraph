@@ -2,7 +2,7 @@
   import { _ } from "../../lib/i18n/runtime";
   import { BookOpen, Books, CheckSquare, Play, Stack } from "phosphor-svelte";
   import { requiresAuthenticatedMediaFetch, resolvedImage } from "../../lib/imageCache";
-  import type { LibraryCardVM } from "../../lib/library/contracts";
+  import type { LibraryCardBadgeVM, LibraryCardVM } from "../../lib/library/contracts";
   import {
     canRunLibraryMotion,
     DEFAULT_LIBRARY_MOTION_ENVIRONMENT,
@@ -14,6 +14,8 @@
     vm: LibraryCardVM;
     viewMode?: "grid" | "compact_grid" | "list";
     showProgress?: boolean;
+    /** The unread and downloaded numbers on the card. */
+    showCounts?: boolean;
     showOutline?: boolean;
     showSelectableState?: boolean;
     onOpen?: (id: string, event: MouseEvent | KeyboardEvent) => void;
@@ -35,6 +37,7 @@
     vm,
     viewMode = "grid",
     showProgress = true,
+    showCounts = true,
     showOutline = true,
     showSelectableState = false,
     onOpen = () => {},
@@ -94,18 +97,19 @@
   const gridSubtitle = $derived((timelineCaption ? timelineCaption.detail : vm.subtitle)?.trim() ?? "");
   const gridSourceName = $derived((timelineCaption ? timelineCaption.note : vm.sourceMetricBanner?.sourceName)?.trim() ?? "");
   const gridReadingMark = $derived(gridLead ? null : vm.readingMark ?? null);
-  const gridUnreadCount = $derived(gridLead || vm.readingMark !== undefined ? 0 : Math.max(0, Number(vm.sourceMetricBanner?.newCount ?? 0) || 0));
-  const gridDownloadedCount = $derived(Math.max(0, Number(vm.sourceMetricBanner?.downloadedCount ?? 0) || 0));
-  const gridCountsTooltip = $derived(`${gridUnreadCount} unread · ${gridDownloadedCount} downloaded`);
+  const badges = $derived(showCounts ? vm.badges : vm.badges.filter(isNotCount));
+  const gridUnreadCount = $derived(!showCounts || gridLead || vm.readingMark !== undefined ? 0 : Math.max(0, Number(vm.sourceMetricBanner?.newCount ?? 0) || 0));
+  const gridDownloadedCount = $derived(showCounts ? Math.max(0, Number(vm.sourceMetricBanner?.downloadedCount ?? 0) || 0) : 0);
+  const gridCountsTooltip = $derived($_("library.card.counts", { unread: gridUnreadCount, downloaded: gridDownloadedCount }));
   const primaryGridBadge = $derived(
     viewMode !== "list"
-      ? (vm.primaryGridBadge !== undefined
+      ? (vm.primaryGridBadge !== undefined && (showCounts || !vm.primaryGridBadge || isNotCount(vm.primaryGridBadge))
         ? vm.primaryGridBadge
         : (vm.sourceMetricBanner
           ? null
-          : (vm.badges.find((badge) => badge.kind === "unread")
-            ?? vm.badges.find((badge) => badge.kind === "status")
-            ?? vm.badges.find((badge) => badge.kind === "download")
+          : (badges.find((badge) => badge.kind === "unread")
+            ?? badges.find((badge) => badge.kind === "status")
+            ?? badges.find((badge) => badge.kind === "download")
             ?? null)))
       : null,
   );
@@ -116,7 +120,7 @@
       : false
   );
   const topLeftBadges = $derived(
-    showOverlayBadges && viewMode === "list"
+    showCounts && showOverlayBadges && viewMode === "list"
       ? (vm.listTopLeftBadges ?? vm.badges
           .filter((badge) => badge.kind === "unread" || badge.kind === "download")
           .sort((left) => (left.kind === "unread" ? -1 : 1)))
@@ -146,6 +150,10 @@
     "Missing file": "library.card.missingFile",
     "Metadata only": "library.card.metadataOnly",
   };
+
+  function isNotCount(badge: LibraryCardBadgeVM): boolean {
+    return badge.kind !== "unread" && badge.kind !== "download";
+  }
 
   function localizeCardLabel(label: string): string {
     const key = CARD_LABEL_KEYS[label];
@@ -434,12 +442,12 @@
       {@const listMeta = timelineCaption
         ? [gridLead, gridSubtitle, gridSourceName].filter(Boolean)
         : [vm.subtitle, ...vm.metaChips.map(localizeCardLabel)].filter(Boolean)}
-      {#if listMeta.length || vm.badges.length}
+      {#if listMeta.length || badges.length}
         <p class="list-meta" class:list-meta--lead={Boolean(gridLead)}>
           {#each listMeta as text, index (index)}
             <span>{text}</span>
           {/each}
-          {#each gridLead ? vm.badges.filter((badge) => badge.kind !== "unread") : vm.badges as badge, index (badge.kind + badge.label + index)}
+          {#each gridLead ? badges.filter((badge) => badge.kind !== "unread") : badges as badge, index (badge.kind + badge.label + index)}
             <span class={`list-mark list-mark-${badge.kind}`}>{localizeCardLabel(badge.label)}</span>
           {/each}
         </p>

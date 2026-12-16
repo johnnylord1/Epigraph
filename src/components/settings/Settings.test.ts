@@ -524,7 +524,7 @@ describe("Settings", () => {
     expect(systemTheme.getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("keeps the available Epigraph update action visible when release history is hidden", async () => {
+  test("keeps the available Epigraph update action apart from the release history", async () => {
     epigraphUpdateFixture.releases = [
       {
         tag_name: "v4.3.0",
@@ -547,15 +547,16 @@ describe("Settings", () => {
     await fireEvent.click(screen.getByRole("button", { name: "About" }));
 
     const availableUpdate = await screen.findByTestId("epigraph-update-available");
-    expect(within(availableUpdate).getByText("v4.3.0 available")).toBeTruthy();
+    expect(within(availableUpdate).getByText("4.3.0 available")).toBeTruthy();
     expect(within(availableUpdate).getByRole("button")).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Browse" }));
     const releaseHistory = screen.getByTestId("epigraph-release-history");
     expect(within(releaseHistory).queryByRole("button", { name: "Install" })).toBeNull();
     expect(within(releaseHistory).queryByRole("button", { name: "View" })).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Hide" }));
 
+    const newest = within(releaseHistory).getByRole("button", { name: /Version 4\.3\.0/ });
+    await fireEvent.click(newest);
+    expect(within(releaseHistory).getByText("New reader fixes.")).toBeTruthy();
     expect(screen.getByTestId("epigraph-update-available")).toBeTruthy();
   });
 
@@ -632,6 +633,42 @@ describe("Settings", () => {
       expect(runtime.loadBookLibraryState).toHaveBeenCalledWith({ profileId: "test" });
     });
     flushSpy.mockRestore();
+  });
+
+  test("shows the server's own download and backup settings and writes a choice back to it", async () => {
+    const originalImplementation = gqlMock.getMockImplementation();
+    const writes: [string, unknown][] = [];
+    gqlMock.mockImplementation((async (query: string, variables?: unknown) => {
+      if (query.includes("SetSuwayomiSetting")) { writes.push([query, variables]); return {}; }
+      if (query.includes("downloadAsCbz")) return { settings: { downloadAsCbz: false } };
+      if (query.includes("autoDownloadNewChapters")) return { settings: { autoDownloadNewChapters: true } };
+      if (query.includes("backupInterval")) return { settings: { backupInterval: 3 } };
+      return originalImplementation!(query);
+    }) as any);
+    try {
+      renderSettings();
+      await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
+
+      const cbz = await screen.findByRole("switch", { name: "Save chapters as CBZ" });
+      await waitFor(() => expect(cbz.getAttribute("aria-checked")).toBe("false"));
+      expect(document.querySelector("#storage-dl-new .select-btn")?.textContent?.trim()).toBe("Always");
+      expect(screen.getByText("Every 3 days")).toBeTruthy();
+
+      await fireEvent.click(cbz);
+      expect(cbz.getAttribute("aria-checked")).toBe("true");
+      expect(store.settings.saveChaptersAsCbz).toBe(true);
+      await waitFor(() => expect(writes).toEqual([[expect.stringContaining("downloadAsCbz"), { value: true }]]));
+    } finally {
+      gqlMock.mockImplementation(originalImplementation!);
+    }
+  });
+
+  test("starts with nothing downloaded ahead and nothing deleted after reading", async () => {
+    renderSettings();
+    await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
+
+    expect(document.querySelector("#storage-dl-reading .select-btn")?.textContent?.trim()).toBe("Off");
+    expect(screen.getByText("Delete chapters after reading").closest(".settings-row")?.querySelector(".select-btn")?.textContent?.trim()).toBe("Never");
   });
 
   test("uses bundled branding for the native Hardcover tracker", async () => {
@@ -1025,6 +1062,14 @@ describe("Settings", () => {
     store.settings.discordRpc = true;
     expect(store.settings.discordRpc).toBe(true);
 
+    // The row asks first; Cancel changes nothing.
+    await fireEvent.click(screen.getByRole("button", { name: "Reset all settings" }));
+    expect(screen.getByText("Return every setting to its default?")).toBeTruthy();
+    expect(store.settings.discordRpc).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(store.settings.discordRpc).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Reset all settings" }));
     await fireEvent.click(screen.getByRole("button", { name: "Reset all settings" }));
 
     expect(store.settings.discordRpc).toBe(DEFAULT_SETTINGS.discordRpc);
@@ -1130,15 +1175,43 @@ describe("Settings", () => {
     expect(screen.getByRole("button", { name: "Default :4567" })).toBeTruthy();
     expect(screen.queryByText(/MAIN/)).toBeNull();
 
-    const resetButton = screen.getByRole("button", { name: "Reset data" });
-    await fireEvent.click(resetButton);
-    expect(screen.getByText("Click Reset data again to permanently remove this profile workspace data.")).toBeTruthy();
+    const row = within(document.querySelector<HTMLElement>('[data-testid="reset-local-profile"]')!);
+    await fireEvent.click(row.getByRole("button", { name: "Reset…" }));
+    expect(row.getByText("Delete this profile's library, data and downloads for good?")).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm reset" }));
+    // Cancel goes back without touching anything.
+    await fireEvent.click(row.getByRole("button", { name: "Cancel" }));
+    expect(row.getByText("Deletes its library, server data and downloads.")).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith("reset_local_profile_data", expect.anything());
+
+    await fireEvent.click(row.getByRole("button", { name: "Reset…" }));
+    await fireEvent.click(row.getByRole("button", { name: "Confirm reset" }));
 
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("reset_local_profile_data", { profileId: "main" });
     });
+  });
+
+  test("creates a profile from the form the New profile button opens", async () => {
+    renderSettings();
+    const row = document.querySelector<HTMLElement>('[data-testid="create-local-profile"]')!;
+    expect(within(row).queryByRole("textbox")).toBeNull();
+
+    await fireEvent.click(within(row).getByRole("button", { name: "New profile" }));
+    const port = within(row).getByRole("textbox", { name: "Server port" });
+    await fireEvent.input(port, { target: { value: "49a11" } });
+    expect((port as HTMLInputElement).value).toBe("4911");
+
+    // Esc closes the form, not Settings.
+    await fireEvent.keyDown(port, { key: "Escape" });
+    expect(within(row).queryByRole("textbox")).toBeNull();
+    expect(store.settingsOpen).toBe(true);
+
+    await fireEvent.click(within(row).getByRole("button", { name: "New profile" }));
+    await fireEvent.input(within(row).getByRole("textbox", { name: "Server port" }), { target: { value: "4911" } });
+    await fireEvent.keyDown(within(row).getByRole("textbox", { name: "Server port" }), { key: "Enter" });
+    expect(store.settings.customLocalProfiles?.map((profile) => profile.port)).toEqual([4911]);
+    expect(within(row).queryByRole("textbox")).toBeNull();
   });
 
   test("starts setup over from General without touching the library", async () => {

@@ -2944,43 +2944,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   align-self: start;
 }
 
-.epigraph-port--settings .settings-reset-card__surface {
-  margin-top: calc(6px * var(--hud-scale));
-}
-
-.epigraph-port--settings .settings-reset-all-btn {
-  min-height: calc(36px * var(--hud-scale));
-  padding-inline: calc(16px * var(--hud-scale));
-  border-radius: calc(16px * var(--hud-scale));
-  border: 1px solid var(--component-settings-chip-active-border);
-  background: var(--component-settings-chip-active-bg);
-  color: var(--component-settings-nav-active-fg);
-  font-family: var(--component-settings-font);
-  font-size: calc(11px * var(--hud-scale));
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  transition:
-    transform 90ms ease,
-    border-color var(--duration-normal) ease,
-    background var(--duration-normal) ease,
-    box-shadow var(--duration-normal) ease;
-}
-
-.epigraph-port--settings .settings-reset-all-btn:hover:not(:disabled) {
-  border-color: var(--component-settings-button-border-hover);
-  background: var(--component-settings-button-bg-hover);
-  box-shadow: var(--component-settings-button-shadow-hover);
-}
-
-.epigraph-port--settings .settings-reset-all-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.epigraph-port--settings .settings-reset-all-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--component-focus-ring);
-}
-
 .epigraph-port--settings .settings-text-input {
   width: 200px;
 }

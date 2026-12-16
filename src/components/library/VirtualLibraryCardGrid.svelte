@@ -3,6 +3,7 @@
   import type { LibraryViewMode } from "../../lib/libraryDisplay";
   import {
     estimateLibraryVirtualRowSize,
+    libraryGridGap,
     virtualRowsToItemRange,
   } from "../../lib/library/virtualGrid";
   import LibraryCard from "./LibraryCard.svelte";
@@ -91,14 +92,17 @@
   let motionEnvironment: LibraryMotionEnvironment = $state(DEFAULT_LIBRARY_MOTION_ENVIRONMENT);
 
   // "Auto" fills the row like the mockup's `repeat(auto-fill, minmax(min, 1fr))`: 150px covers
-  // with a 24px gutter in the grid, 104px covers with a 14px gutter in the compact grid.
+  // with a 24px gutter in the grid, 104px covers with a 14px gutter in the compact grid. The density
+  // setting moves the gutters.
+  const density = $derived(store.settings.libraryDensityPreset ?? "default");
+  const densityGap = $derived(libraryGridGap(viewMode, density));
   const autoColumns = $derived(store.settings.libraryPreferredGridColumns === "auto");
   const autoGrid = $derived(viewMode === "grid" && autoColumns);
   const autoCompact = $derived(viewMode === "compact_grid" && autoColumns);
   const safeColumns = $derived.by(() => {
     if (viewMode === "list") return 1;
-    if (autoGrid && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + 24) / (150 + 24)));
-    if (autoCompact && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + 14) / (104 + 14)));
+    if (autoGrid && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + densityGap.column) / (150 + densityGap.column)));
+    if (autoCompact && viewportWidth > 0) return Math.max(1, Math.floor((viewportWidth + densityGap.column) / (104 + densityGap.column)));
     return Math.max(1, effectiveColumns || 1);
   });
   const resolvedItemCount = $derived(itemCount ?? items.length);
@@ -114,10 +118,10 @@
   let viewportScrollTop = $state(0);
   let viewportClientHeight = $state(0);
 
-  const fallbackColumnGap = $derived(viewMode === "compact_grid" ? 14 : 24);
-  const fallbackRowGap = $derived(viewMode === "list" ? 2 : viewMode === "compact_grid" ? 18 : 30);
-  const columnGap = $derived(viewMode === "list" ? 0 : columnGapPx || fallbackColumnGap);
-  const rowGap = $derived(viewMode === "list" ? 2 : rowGapPx || fallbackRowGap);
+  // Only the default density takes its gutters from the stylesheet.
+  const measuresGap = $derived(viewMode !== "list" && density === "default");
+  const columnGap = $derived((measuresGap && columnGapPx) || densityGap.column);
+  const rowGap = $derived((measuresGap && rowGapPx) || densityGap.row);
   const columnWidth = $derived.by(() => {
     const usable = Math.max(0, viewportWidth - columnGap * (safeColumns - 1));
     return usable > 0 ? usable / safeColumns : 148;
@@ -126,7 +130,7 @@
     if (viewMode === "list") return estimateLibraryVirtualRowSize(viewMode, listRowHeight) - 2;
     const copyHeight = viewMode === "compact_grid" ? 25 : 47;
     return Math.max(
-      estimateLibraryVirtualRowSize(viewMode) - fallbackRowGap,
+      estimateLibraryVirtualRowSize(viewMode) - libraryGridGap(viewMode).row,
       Math.ceil(columnWidth * 1.5 + copyHeight),
     );
   });
@@ -426,6 +430,7 @@
         vm={item.vm}
         {viewMode}
         {showProgress}
+        showCounts={store.settings.libraryShowCounts ?? true}
         {showOutline}
         {showSelectableState}
         {onOpen}

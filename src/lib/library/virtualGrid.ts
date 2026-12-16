@@ -1,6 +1,25 @@
 import type { LibraryCardVM } from "./contracts";
 import type { LibraryViewMode } from "../libraryDisplay";
 
+export type LibraryDensityPreset = "compact" | "default" | "comfort";
+
+export interface LibraryGridGap {
+  column: number;
+  row: number;
+}
+
+// The space between works in pixels. "default" is library.html; the other two move it without
+// touching the covers' own size, which the zoom and the column count set.
+const LIBRARY_GRID_GAPS: Record<LibraryDensityPreset, Record<LibraryViewMode, LibraryGridGap>> = {
+  compact: { grid: { column: 14, row: 20 }, compact_grid: { column: 8, row: 12 }, list: { column: 0, row: 0 } },
+  default: { grid: { column: 24, row: 30 }, compact_grid: { column: 14, row: 18 }, list: { column: 0, row: 2 } },
+  comfort: { grid: { column: 34, row: 40 }, compact_grid: { column: 20, row: 26 }, list: { column: 0, row: 8 } },
+};
+
+export function libraryGridGap(viewMode: LibraryViewMode, density: LibraryDensityPreset = "default"): LibraryGridGap {
+  return (LIBRARY_GRID_GAPS[density] ?? LIBRARY_GRID_GAPS.default)[viewMode];
+}
+
 export interface VirtualLibraryRow {
   index: number;
   startIndex: number;

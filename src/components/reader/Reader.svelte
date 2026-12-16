@@ -62,6 +62,7 @@
   import type { Manga } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
+  import ReaderDebugTiles from "./ReaderDebugTiles.svelte";
   import Switch from "../ui/Switch.svelte";
   import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
 
@@ -2365,6 +2366,10 @@
       )}
     {/if}
   </div>
+
+  {#if store.settings.readerDebug}
+    <ReaderDebugTiles container={containerEl} />
+  {/if}
 
   {#if dlOpen && store.activeChapter}
     {@const queueable = adjacent.remaining.filter(c => !c.isDownloaded)}

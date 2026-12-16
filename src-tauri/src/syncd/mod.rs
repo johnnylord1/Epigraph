@@ -22,7 +22,7 @@ pub mod suwayomi_process;
 pub mod suwayomi_tracker_prefs;
 pub mod suwayomi_tracking_mirror;
 #[cfg(test)]
-mod test_dir;
+pub(crate) mod test_dir;
 pub mod tls;
 pub mod tracker_credentials;
 pub mod tracking;

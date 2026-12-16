@@ -96,7 +96,7 @@ describe("detail surfaces theme tokens", () => {
     const nocturne = detailDefinitionsIn(readRepoFile("src/styles/nocturne-theme.css"));
     const consumed = consumedDetailTokens(DETAIL_SURFACE_FILES.map(readRepoFile).join("\n"));
 
-    expect(definitions.size).toBe(254);
+    expect(definitions.size).toBe(199);
     expect([...definitions].filter((token) => !consumed.has(token)).sort()).toEqual([]);
     expect([...consumed].filter((token) => !definitions.has(token)).sort()).toEqual([]);
     expect([...nocturne].filter((token) => !definitions.has(token)).sort()).toEqual([]);

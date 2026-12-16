@@ -72,3 +72,14 @@ export function desktopReleaseNotes(body: string): string {
   }
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
+
+/** One line for a release: its first change, without the Markdown. Empty when the notes list nothing. */
+export function releaseHeadline(notes: string): string {
+  const item = notes.split("\n").find((line) => /^\s*[-*]\s+\S/.test(line));
+  return (item ?? "")
+    .replace(/^\s*[-*]\s+/, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*]/g, "")
+    .replace(/[:.]\s*$/, "")
+    .trim();
+}

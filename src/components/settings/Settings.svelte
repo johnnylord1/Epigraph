@@ -14,18 +14,21 @@
   import { migrateThemeDocument, resolveThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
   import type { CustomTheme } from "../../lib/theme/contract";
   import { requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
-  import { formatRelativeTime } from "../../lib/i18n/format";
+  import { formatAppDate, formatRelativeTime } from "../../lib/i18n/format";
+  import { trackerLogoUrl } from "../../lib/tracking/trackerLogo";
   import { operationFailure, presentOperationFailure, restoreNote, restorePayloadSummary, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import "../../lib/i18n/runtime";
   import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS } from "../../lib/search/settingsCatalog";
-  import { Book, Image, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile, HardDrive, Pause, Play } from "phosphor-svelte";
+  import { Book, Image, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, DownloadSimple, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile, HardDrive, Pause, Play, ArrowSquareOut } from "phosphor-svelte";
   import {
     getVersion,
     invoke,
+    isGpuAccelerationSettingSupported,
     listen,
     openDialog,
     openExternal as openUrl,
     saveDialog,
+    setGpuAccelerationSetting,
     tauriFetch,
   } from "../../lib/bridge";
   import {
@@ -36,6 +39,14 @@
     publishTrackerLogout,
   } from "../../lib/syncdTrackerCredentials";
   import { gql, gqlUpload, getServerAuthHeader, getServerUrl, serverFileUrl } from "../../lib/client";
+  import {
+    readSuwayomiSettings,
+    writeSuwayomiSetting,
+    type SuwayomiSettingKey,
+    type SuwayomiSettingsSnapshot,
+    type SuwayomiSettingValues,
+  } from "../../lib/settings/suwayomiSettings";
+  import { buildDeleteAfterReadingPatch, type DeleteAfterReading } from "../../lib/downloads/readChapterCleanup";
   import { withSuwayomiOperationLease } from "../../lib/suwayomiUpdateLock.svelte";
   import { cache, CACHE_KEYS } from "../../lib/cache";
   import { setMigrationPresence } from "../../lib/discord";
@@ -150,6 +161,7 @@
   import { APP_LANGUAGE_OPTIONS, appLanguageLabel, resolveAppLocale, type AppLanguageCode } from "../../lib/i18n/languages";
   import {
     desktopReleaseNotes,
+    releaseHeadline,
     isAuthorizedEpigraphUpdate,
     sortEpigraphReleaseHistory,
     type EpigraphReleaseInfo,
@@ -637,52 +649,13 @@
   ];
 
   const activeAccentHue = $derived(store.settings.accentHue ?? 293);
-  const activeWindowMaterial = $derived(store.settings.windowMaterial ?? "mica");
   const activeTitleFont = $derived(store.settings.titleFont ?? "newsreader");
   const activeTitleFontLabel = $derived(
     APPEARANCE_TITLE_FONTS.find((font) => font.id === activeTitleFont)?.label ?? "Newsreader",
   );
   const coverGlowOn = $derived(store.settings.coverGlow ?? true);
   const blurDialogsOn = $derived(store.settings.blurDialogs ?? true);
-  const syncAppearanceOn = $derived(store.settings.syncAppearance ?? true);
   const interfaceSizePct = $derived(Math.round((store.settings.uiZoom ?? 1) * 100));
-
-  function selectAccentHue(hue: number) {
-    updateSettings({ accentHue: hue });
-    if (typeof document !== "undefined") {
-      if (hue === 293) {
-        document.documentElement.style.removeProperty("--ep-accent");
-        document.documentElement.style.removeProperty("--ep-accent-soft");
-      } else {
-        document.documentElement.style.setProperty("--ep-accent", `var(--ep-accent-swatch-${hue})`);
-        document.documentElement.style.setProperty("--ep-accent-soft", `color-mix(in oklch, var(--ep-accent-swatch-${hue}) 14%, transparent)`);
-      }
-    }
-  }
-
-  function selectTitleFont(id: "newsreader" | "literata" | "inter") {
-    updateSettings({ titleFont: id });
-    const font = APPEARANCE_TITLE_FONTS.find((item) => item.id === id);
-    if (font && typeof document !== "undefined") {
-      document.documentElement.style.setProperty("--ep-font-display", font.stack);
-    }
-  }
-
-  function toggleCoverGlow() {
-    const next = !coverGlowOn;
-    updateSettings({ coverGlow: next });
-    if (typeof document !== "undefined") {
-      document.documentElement.dataset.epigraphCoverGlow = next ? "true" : "false";
-    }
-  }
-
-  function toggleBlurDialogs() {
-    const next = !blurDialogsOn;
-    updateSettings({ blurDialogs: next });
-    if (typeof document !== "undefined") {
-      document.documentElement.dataset.epigraphBlurDialogs = next ? "true" : "false";
-    }
-  }
 
   function applyUiDensity(mode: UiDensityMode) {
     updateSettings({
@@ -721,11 +694,11 @@
     return custom?.name ?? "Nocturne";
   }
   // short card lines from the Appearance mockup; the long ones stay for first run
-  const THEME_SHORT: Record<string, string> = {
-    nocturne: "Violet graphite", dark: "Neutral graphite", amoled: "True black", midnight: "Blue-black",
-    slate: "Soft gray, gentler contrast", forest: "Deep green", ocean: "Deep teal blue", rosewood: "Dark rose",
-    dusk: "Plum and peach", warm: "Umber and amber", "high-contrast": "Clear edges", light: "Cool off-white",
-    mist: "Lavender light", sepia: "Warm paper", "light-contrast": "Stronger edges",
+  const THEME_SHORT_KEYS: Record<string, string> = {
+    nocturne: "theme_short_nocturne", dark: "theme_short_dark", amoled: "theme_short_amoled", midnight: "theme_short_midnight",
+    slate: "theme_short_slate", forest: "theme_short_forest", ocean: "theme_short_ocean", rosewood: "theme_short_rosewood",
+    dusk: "theme_short_dusk", warm: "theme_short_warm", "high-contrast": "theme_short_highContrast", light: "theme_short_light",
+    mist: "theme_short_mist", sepia: "theme_short_sepia", "light-contrast": "theme_short_lightContrast",
   };
   let tab = $state<Tab>("general");
   let activeGroup: SettingsGroupId = $state("app");
@@ -760,7 +733,6 @@
   let activeSettingsSearchHit: HTMLElement | null = null;
   let categoriesDetailsPane = $state<"comics" | "books" | null>(null);
   let contentSourceRulesMode = $state<"allowed" | "blocked">("blocked");
-  let aboutReleasesOpen = $state(false);
   let pinEditing = $state(false);
   let authDraftOpen = $state(false);
   let socksAdvancedOpen = $state(false);
@@ -776,7 +748,16 @@
   }
   function scrollThemeGallery(direction: -1 | 1) {
     if (!themeGalleryEl) return;
-    themeGalleryEl.scrollBy({ left: direction * themeGalleryEl.clientWidth * 0.8, behavior: "smooth" });
+    // A page of cards; the 16px gap lines the next page up with the edge.
+    themeGalleryEl.scrollBy({ left: direction * (themeGalleryEl.clientWidth + 16), behavior: "smooth" });
+  }
+  let themeGalleryAtStart = $state(true);
+  let themeGalleryAtEnd = $state(false);
+  function readThemeGalleryEnds() {
+    if (!themeGalleryEl) return;
+    const { scrollLeft, scrollWidth, clientWidth } = themeGalleryEl;
+    themeGalleryAtStart = scrollLeft <= 4;
+    themeGalleryAtEnd = scrollLeft >= scrollWidth - clientWidth - 4;
   }
   function selectBuiltinTheme(id: string) {
     systemThemeChoice = false;
@@ -836,6 +817,7 @@
     savedThemeMenu = undefined;
     syncDeviceMenu = undefined;
     syncForgetAskId = null;
+    clearAsk = null;
     if (themeEditor) onCloseThemeEditor?.();
     if (nextTab === tab) return;
     if (tab === "sync" && syncDialog !== null) closeSyncDialog();
@@ -880,9 +862,20 @@
     const nextIndex = Number((event.currentTarget as HTMLInputElement).value);
     updateSettings({ libraryPreferredGridColumns: libraryDensityOptionFromIndex(nextIndex) });
   }
+  const logProfileId = $derived.by(() => currentRuntimeProfileId ?? persistedDefaultProfileId);
+  let logTail = $state.raw<{ time: string; level: string; message: string }[]>([]);
+  $effect(() => {
+    if (tab !== "devtools") return;
+    const profileId = logProfileId;
+    let current = true;
+    invoke<{ time: string; level: string; message: string }[]>("read_app_log_tail", { profileId })
+      .then((lines) => { if (current) logTail = Array.isArray(lines) ? lines : []; })
+      .catch(() => { if (current) logTail = []; });
+    return () => { current = false; };
+  });
   async function openAppLogs() {
     try {
-      await invoke("open_app_logs");
+      await invoke("open_app_logs", { profileId: logProfileId });
     } catch (error) {
       console.error("Failed to open app logs:", error);
       addToast({ kind: "error", title: translate("ui_couldnTOpenTheAppLogs") });
@@ -944,6 +937,14 @@
   function handleSettingsSearchFocusOut() {
     disengageSearch();
   }
+  // Clearing data asks once on its own row; only one row asks at a time.
+  let clearAsk = $state<"history" | "wipe" | "settings" | null>(null);
+
+  function confirmClear(run: () => void) {
+    clearAsk = null;
+    run();
+  }
+
   function resetAllSettingsToDefaults() {
     resetSettings();
     listeningKey = null;
@@ -954,7 +955,6 @@
     categoriesDetailsPane = null;
     contentSourceRulesMode = "blocked";
     sourceSearch = "";
-    aboutReleasesOpen = false;
     pinEditing = false;
     authDraftOpen = false;
     socksAdvancedOpen = false;
@@ -1037,6 +1037,9 @@
   let profileCreateLabel = $state("");
   let profileCreatePort = $state("");
   let profileCreateError: OperationFailure | null = $state(null);
+  let profileCreateOpen = $state(false);
+  let profileCreateButton: HTMLButtonElement | null = $state(null);
+  let profileResetError: { id: LocalProfileId; failure: OperationFailure } | null = $state(null);
   let profileDataDeleteConfirmId: LocalProfileId | null = $state(null);
   let profileDataDeleteBusy: LocalProfileId | null = $state(null);
   const profileOptions = $derived.by(() => getAllLocalProfiles(store.settings.customLocalProfiles));
@@ -1076,13 +1079,37 @@
         defaultLocalProfileId: profile.id,
         serverUrl: meta?.serverUrl ?? `http://127.0.0.1:${profile.port}`,
       });
-      profileCreateLabel = "";
-      profileCreatePort = "";
+      closeProfileCreate();
     } catch (error) {
       profileCreateError = error instanceof LocalProfileInputError
         ? operationFailure(null, error.code === "port-in-use" ? "profiles_portInUse" : "profiles_portOutOfRange")
         : operationFailure(error, "outcomes.failed");
     }
+  }
+
+  function closeProfileCreate() {
+    profileCreateLabel = "";
+    profileCreatePort = "";
+    profileCreateError = null;
+    profileCreateOpen = false;
+    void tick().then(() => profileCreateButton?.focus());
+  }
+
+  // Enter submits and Esc only closes the form; Settings closes on Esc too.
+  function onProfileCreateKey(event: KeyboardEvent) {
+    if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") {
+      event.preventDefault();
+      if (profileCreatePort.trim()) createLocalProfileFromSettings();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeProfileCreate();
+    }
+  }
+
+  function askProfileReset(profileId: LocalProfileId) {
+    profileResetError = null;
+    profileDataDeleteConfirmId = profileId;
   }
 
   function deleteLocalProfileFromSettings(profileId: LocalProfileId) {
@@ -1111,15 +1138,10 @@
 
   async function resetLocalProfileDataFromSettings(profileId: LocalProfileId) {
     const normalized = normalizeLocalProfileId(profileId);
-    if (!normalized) return;
-    if (profileDataDeleteConfirmId !== normalized) {
-      profileDataDeleteConfirmId = normalized;
-      profileCreateError = operationFailure(null, "outcomes.confirmProfileReset");
-      return;
-    }
+    if (!normalized || profileDataDeleteConfirmId !== normalized) return;
 
     profileDataDeleteBusy = normalized;
-    profileCreateError = null;
+    profileResetError = null;
     try {
       await invoke<boolean>("reset_local_profile_data", { profileId: normalized });
       addToast({
@@ -1129,10 +1151,10 @@
           ? translate("settings_profile_resetRestartHint")
           : translate("settings_profile_resetNextStartHint"),
       });
-      profileDataDeleteConfirmId = null;
     } catch (error) {
-      profileCreateError = operationFailure(error, "outcomes.failed");
+      profileResetError = { id: normalized, failure: operationFailure(error, "outcomes.failed") };
     } finally {
+      profileDataDeleteConfirmId = null;
       profileDataDeleteBusy = null;
     }
   }
@@ -1392,7 +1414,58 @@
     }).filter((segment) => segment.bytes > 0);
   });
 
+  // Suwayomi owns these three. A choice made here is also kept by the app, which sends it again to the
+  // next server it connects to; until then the rows show the server's own value.
+  let serverSettings = $state.raw<SuwayomiSettingsSnapshot | null>(null);
+  function serverValue<K extends SuwayomiSettingKey>(key: K) {
+    const read = serverSettings?.[key];
+    return read?.status === "available" ? (read.value as Extract<SuwayomiSettingsSnapshot[K], { status: "available" }>["value"]) : undefined;
+  }
+  const saveAsCbz = $derived(store.settings.saveChaptersAsCbz ?? serverValue("saveChaptersAsCbz") ?? true);
+  const downloadNewChapters = $derived.by((): "never" | "always" => {
+    const chosen = store.settings.downloadNewChapters;
+    // "wifi" is an old choice that never did anything.
+    if (chosen === "never" || chosen === "always") return chosen;
+    return serverValue("downloadNewChapters") ? "always" : "never";
+  });
+  const BACKUP_DAYS = { off: 0, daily: 1, weekly: 7 } as const;
+  const backupDays = $derived(
+    store.settings.autoBackupSchedule ? BACKUP_DAYS[store.settings.autoBackupSchedule] : serverValue("autoBackupSchedule") ?? 1,
+  );
+
+  function backupDaysLabel(days: number): string {
+    if (days === 0) return $_("common_off");
+    if (days === 1) return $_("settings_storagePane_daily");
+    if (days === 7) return $_("settings_storagePane_weekly");
+    return $_("settings_storagePane_everyDays", { days });
+  }
+
+  function saveServerSetting<K extends SuwayomiSettingKey>(key: K, value: SuwayomiSettingValues[K]) {
+    updateSettings({ [key]: value } as Partial<Settings>);
+    void writeSuwayomiSetting(gql, key, value).catch(() => {});
+  }
+
+  const downloadAhead = $derived(store.settings.downloadWhileReading ?? "off");
+  const deleteAfterReading = $derived<DeleteAfterReading>(store.settings.deleteChaptersAfterReading ?? "never");
+  const DELETE_AFTER_KEYS: Record<DeleteAfterReading, string> = {
+    never: "settings_storagePane_never",
+    immediately: "settings_storagePane_immediately",
+    "7d": "settings_storagePane_after7",
+    "30d": "settings_storagePane_after30",
+  };
+
+  let gpuSettingSupported = $state(false);
+  onMount(() => {
+    void isGpuAccelerationSettingSupported().then((supported) => { gpuSettingSupported = supported; }).catch(() => {});
+  });
+  function toggleGpuAcceleration() {
+    const next = !store.settings.gpuAcceleration;
+    updateSettings({ gpuAcceleration: next });
+    void setGpuAccelerationSetting(next).catch(() => {});
+  }
+
   async function fetchStorage() {
+    void readSuwayomiSettings(gql).then((values) => { serverSettings = values; });
     storageAttempted = true;
     storageLoading = true; storageError = null;
     try {
@@ -3607,7 +3680,7 @@
   const trackerPreviewRows = $derived(trackers.map((tracker) => ({
     id: tracker.id,
     name: tracker.name,
-    icon: resolveServiceIconUrl(tracker, { kind: "tracker" }),
+    icon: trackerLogoUrl(tracker.name, tracker.icon),
     linked: tracker.isLoggedIn,
     chapter: 12,
   })));
@@ -3858,6 +3931,7 @@
   let releasesError   = $state<OperationFailure | null>(null);
   let updateCheck     = $state<EpigraphUpdateStatus | null>(null);
   let updateCheckError = $state<OperationFailure | null>(null);
+  let updateCheckedAt = $state<number | null>(null);
   let expandedTag     = $state<string | null>(null);
   let updatePhase     = $state<UpdatePhase>("idle");
   let updateError     = $state<OperationFailure | null>(null);
@@ -3876,7 +3950,6 @@
   });
   function openUpdatesPanel() {
     openTab("about");
-    aboutReleasesOpen = true;
     releasesError = null;
     void loadReleases();
   }
@@ -3928,6 +4001,7 @@
       }
       if (updateResult.status === "fulfilled") {
         updateCheck = updateResult.value;
+        updateCheckedAt = Date.now();
       } else {
         updateCheck = null;
         updateCheckError = operationFailure(updateResult.reason, "settings_inline_couldNotFetchReleases");
@@ -3946,9 +4020,10 @@
     releases.find((release) => isAuthorizedEpigraphUpdate(release, updateCheck)) ?? null
   );
   function fmtDate(iso: string): string {
-    if (!iso) return "";
-    const d = new Date(iso);
-    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    const date = new Date(iso);
+    if (!iso || Number.isNaN(date.getTime())) return "";
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return formatAppDate(date, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
   }
   $effect(() => {
     // The listener registers asynchronously; a teardown that wins the race must still release it.
@@ -4001,12 +4076,6 @@
     targetTag   = null;
     dlBytes     = 0;
     dlTotal     = null;
-  }
-  function fmtProgress(): string {
-    if (dlTotal) {
-      return `${fmtBytes(dlBytes)} / ${fmtBytes(dlTotal)} (${Math.round((dlBytes / dlTotal) * 100)}%)`;
-    }
-    return fmtBytes(dlBytes);
   }
   function triggerSplash() {
     splashTriggered = true;
@@ -4181,18 +4250,18 @@
         </div>
         {#if tab === "appearance"}
           <div class="settings-appearance-actions">
-            <button class="settings-appearance-action" type="button" onclick={() => onOpenThemeEditor?.(null)}>
-              <Plus size={14} weight="bold" aria-hidden="true" />{$_("settings_inline_newTheme")}
+            <button class="settings-appearance-action settings-appearance-action--accent" type="button" onclick={() => onOpenThemeEditor?.(null)}>
+              <Plus size={15} aria-hidden="true" />{$_("settings_inline_newTheme")}
             </button>
             <input type="file" accept=".json,application/json" hidden bind:this={themeImportInput} onchange={pickThemeFile} data-testid="settings-theme-import-file" />
-            <button class="settings-appearance-action settings-appearance-action--quiet" type="button" onclick={() => themeImportInput?.click()}>
-              <FileArrowUp size={14} weight="bold" aria-hidden="true" />Import theme
+            <button class="settings-appearance-action settings-appearance-action--quiet settings-appearance-action--import" type="button" onclick={() => themeImportInput?.click()}>
+              <DownloadSimple size={15} aria-hidden="true" />{$_("settings_appearance_importTheme")}
             </button>
-            <div class="settings-theme-gallery-controls" aria-label="Theme gallery controls">
-              <button class="settings-theme-gallery-arrow" type="button" aria-label="Previous themes" onclick={() => scrollThemeGallery(-1)}>
+            <div class="settings-theme-gallery-controls">
+              <button class="settings-theme-gallery-arrow" class:is-end={themeGalleryAtStart} type="button" aria-label={$_("settings_appearance_previousThemes")} onclick={() => scrollThemeGallery(-1)}>
                 <CaretLeft size={15} weight="bold" aria-hidden="true" />
               </button>
-              <button class="settings-theme-gallery-arrow" type="button" aria-label="Next themes" onclick={() => scrollThemeGallery(1)}>
+              <button class="settings-theme-gallery-arrow" class:is-end={themeGalleryAtEnd} type="button" aria-label={$_("settings_appearance_nextThemes")} onclick={() => scrollThemeGallery(1)}>
                 <CaretRight size={15} weight="bold" aria-hidden="true" />
               </button>
             </div>
@@ -4526,7 +4595,6 @@
                     <p class="settings-mini-row__label">{$_("settings.general.profiles.active")}</p>
                     <p class="settings-mini-row__hint">{$_("settings.general.profiles.activeHint")}</p>
                   </div>
-                  <div class="settings-input-line">
                     <div class="select-wrap" id="general-profile">
                       <button class="select-btn" type="button" onclick={() => toggleSelect("general-profile")}>
                         <span>{nextLaunchProfileSummary}</span>
@@ -4534,7 +4602,7 @@
                       </button>
                       {#if selectOpen === "general-profile"}
                         <div class="select-menu">
-                          {#each profileOptions as profile}
+                          {#each profileOptions as profile (profile.id)}
                             <button
                               class="select-option"
                               class:active={persistedDefaultProfileId === profile.id}
@@ -4550,54 +4618,30 @@
                         </div>
                       {/if}
                     </div>
-                    <button
-                      class="n-btn n-btn--sm n-btn-ghost n-btn-danger"
-                      type="button"
-                      disabled={profileDataDeleteBusy === persistedDefaultProfileId}
-                      title={$_("settings.general.profiles.resetTitle")}
-                      onclick={() => resetLocalProfileDataFromSettings(persistedDefaultProfileId)}
-                    >
-                      {profileDataDeleteBusy === persistedDefaultProfileId
-                        ? $_("common.resetting")
-                        : profileDataDeleteConfirmId === persistedDefaultProfileId
-                          ? $_("common.confirmReset")
-                          : $_("common.resetData")}
-                    </button>
-                  </div>
                 </div>
                 {#if normalizeCustomLocalProfiles(store.settings.customLocalProfiles).length > 0}
                   <div class="settings-card__stack settings-profile-list" data-testid="custom-profile-list">
-                    {#each normalizeCustomLocalProfiles(store.settings.customLocalProfiles) as profile}
+                    {#each normalizeCustomLocalProfiles(store.settings.customLocalProfiles) as profile (profile.id)}
                       {@const meta = getLocalProfileMeta(profile.id, store.settings.customLocalProfiles)}
                       {#if meta}
                         <div class="settings-row settings-mini-row">
                           <div class="settings-mini-row__body">
                             <p class="settings-mini-row__label">{meta.label}</p>
-                            <p class="settings-mini-row__hint">{meta.serverUrl}</p>
+                            {@render profileResetHint(meta.id, meta.serverUrl)}
                           </div>
-                          <div class="settings-input-line">
-                            <button
-                              class="n-btn n-btn--sm n-btn-ghost"
-                              type="button"
-                              disabled={currentRuntimeProfileId === meta.id || profileDataDeleteBusy === meta.id}
-                              title={currentRuntimeProfileId === meta.id ? $_("settings.general.profiles.deleteActiveTitle") : $_("settings.general.profiles.deleteTitle")}
-                              onclick={() => deleteLocalProfileFromSettings(meta.id)}
-                            >
-                              {$_("common.delete")}
-                            </button>
-                            <button
-                              class="n-btn n-btn--sm n-btn-ghost n-btn-danger"
-                              type="button"
-                              disabled={profileDataDeleteBusy === meta.id}
-                              title={$_("settings.general.profiles.resetDiskTitle")}
-                              onclick={() => resetLocalProfileDataFromSettings(meta.id)}
-                            >
-                              {profileDataDeleteBusy === meta.id
-                                ? $_("common.resetting")
-                                : profileDataDeleteConfirmId === meta.id
-                                  ? $_("common.confirmReset")
-                                  : $_("common.resetData")}
-                            </button>
+                          <div class="settings-profile-actions">
+                            {#if profileDataDeleteConfirmId !== meta.id}
+                              <button
+                                class="n-btn n-btn--sm n-btn-ghost"
+                                type="button"
+                                disabled={currentRuntimeProfileId === meta.id}
+                                title={currentRuntimeProfileId === meta.id ? $_("settings.general.profiles.deleteActiveTitle") : $_("settings.general.profiles.deleteTitle")}
+                                onclick={() => deleteLocalProfileFromSettings(meta.id)}
+                              >
+                                {$_("common.delete")}
+                              </button>
+                            {/if}
+                            {@render profileResetButtons(meta.id, meta.label)}
                           </div>
                         </div>
                       {/if}
@@ -4605,34 +4649,56 @@
                   </div>
                 {/if}
 
-                <div class="settings-row settings-mini-row settings-row--stacked" data-testid="create-local-profile">
+                <div class="settings-row settings-mini-row" class:settings-row--stacked={profileCreateOpen} data-testid="create-local-profile">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings.general.profiles.create")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings.general.profiles.createHint")}</p>
+                    {#if profileCreateOpen}<p class="settings-mini-row__hint">{$_("settings.general.profiles.createHint")}</p>{/if}
                   </div>
-                  <div class="settings-input-line">
-                    <input
-                      class="settings-text-input settings-input-line__grow"
-                      bind:value={profileCreateLabel}
-                      placeholder={$_("settings.general.profiles.namePlaceholder")}
-                      spellcheck="false"
-                      onkeydown={(event) => event.key === "Enter" && createLocalProfileFromSettings()}
-                    />
-                    <input
-                      class="settings-text-input settings-text-input--short"
-                      bind:value={profileCreatePort}
-                      inputmode="numeric"
-                      placeholder="4867"
-                      oninput={(event) => (profileCreatePort = event.currentTarget.value.replace(/\D/g, "").slice(0, 5))}
-                      onkeydown={(event) => event.key === "Enter" && createLocalProfileFromSettings()}
-                    />
-                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={createLocalProfileFromSettings} disabled={!profileCreatePort.trim()}>
-                      {$_("common.create")}
+                  {#if profileCreateOpen}
+                    <!-- svelte-ignore a11y_no_static_element_interactions -->
+                    <div class="settings-profile-form" onkeydown={onProfileCreateKey}>
+                      <input
+                        class="settings-text-input settings-input-line__grow"
+                        bind:value={profileCreateLabel}
+                        placeholder={$_("settings.general.profiles.namePlaceholder")}
+                        aria-label={$_("settings.general.profiles.namePlaceholder")}
+                        spellcheck="false"
+                        use:focusInput
+                      />
+                      <input
+                        class="settings-text-input settings-text-input--short"
+                        value={profileCreatePort}
+                        inputmode="numeric"
+                        placeholder="4867"
+                        aria-label={$_("settings.general.profiles.port")}
+                        oninput={(event) => {
+                          profileCreatePort = event.currentTarget.value.replace(/\D/g, "").slice(0, 5);
+                          event.currentTarget.value = profileCreatePort;
+                        }}
+                      />
+                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={closeProfileCreate}>{$_("ui_cancel")}</button>
+                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={createLocalProfileFromSettings} disabled={!profileCreatePort.trim()}>
+                        {$_("common.create")}
+                      </button>
+                    </div>
+                  {:else}
+                    <button class="n-btn n-btn--sm n-btn-ghost" type="button" bind:this={profileCreateButton} onclick={() => (profileCreateOpen = true)}>
+                      <Plus size={15} aria-hidden="true" />{$_("settings.general.profiles.new")}
                     </button>
-                  </div>
-                  {#if profileCreateError}
-                    <p class="settings-mini-row__hint settings-error-text">{presentOperationFailure(profileCreateError, $_)}</p>
                   {/if}
+                  {#if profileCreateError}
+                    <p class="settings-mini-row__hint settings-mini-row__hint--bad" role="alert">{presentOperationFailure(profileCreateError, $_)}</p>
+                  {/if}
+                </div>
+
+                <div class="settings-row settings-mini-row" data-testid="reset-local-profile">
+                  <div class="settings-mini-row__body">
+                    <p class="settings-mini-row__label">{$_("settings.general.profiles.reset")}</p>
+                    {@render profileResetHint(persistedDefaultProfileId, $_("settings.general.profiles.resetHint"))}
+                  </div>
+                  <div class="settings-profile-actions">
+                    {@render profileResetButtons(persistedDefaultProfileId, "")}
+                  </div>
                 </div>
               </div>
             </div>
@@ -4712,7 +4778,7 @@
         >
           <div class="settings-grid">
             <div class="settings-card settings-card--wide">
-              <div class="settings-theme-gallery" aria-label="Theme choices" bind:this={themeGalleryEl}>
+              <div class="settings-theme-gallery" aria-label={$_("settings_appearance_themeChoices")} onscroll={readThemeGalleryEnds} bind:this={themeGalleryEl}>
                 {#each BUILTIN_THEMES as theme (theme.id)}
                   {@const themeName = builtinThemeLabel(theme, $_)}
                   <article class="settings-theme-choice" data-testid="settings-theme-card">
@@ -4727,7 +4793,7 @@
                         <span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span>
                       </span>
                       <span class="settings-theme-name">{themeName}{#if !systemThemeChoice && (store.settings.theme ?? "nocturne") === theme.id}<Check class="settings-theme-check" size={12} weight="bold" aria-hidden="true" />{/if}</span>
-                      <span class="settings-theme-description">{THEME_SHORT[theme.id] ?? theme.description}</span>
+                      <span class="settings-theme-description">{THEME_SHORT_KEYS[theme.id] ? $_(THEME_SHORT_KEYS[theme.id]) : theme.description}</span>
                     </button>
                     <button class="settings-theme-preview-action" type="button" aria-label={`${$_("settings_inline_preview")} ${themeName}`} onclick={() => previewTheme(theme.id)}><Eye size={14} aria-hidden="true" />{$_("settings_inline_preview")}</button>
                   </article>
@@ -4741,10 +4807,10 @@
                     onclick={() => { systemThemeChoice = true; previewThemeId = null; onSelectSystemTheme(); }}
                   >
                     <span class="settings-theme-art settings-theme-art--system" aria-hidden="true"><span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span></span>
-                    <span class="settings-theme-name">System</span>
-                    <span class="settings-theme-description">Follows Windows</span>
+                    <span class="settings-theme-name">{$_("ui_system")}</span>
+                    <span class="settings-theme-description">{$_("settings_appearance_followsWindows")}</span>
                   </button>
-                  <button class="settings-theme-preview-action" type="button" aria-label={`${$_("settings_inline_preview")} System`} onclick={() => previewTheme("system")}><Eye size={14} aria-hidden="true" />{$_("settings_inline_preview")}</button>
+                  <button class="settings-theme-preview-action" type="button" aria-label={`${$_("settings_inline_preview")} ${$_("ui_system")}`} onclick={() => previewTheme("system")}><Eye size={14} aria-hidden="true" />{$_("settings_inline_preview")}</button>
                 </article>
                 {#each store.settings.customThemes ?? [] as custom (custom.id)}
                   {@const card = savedThemeCard(custom)}
@@ -4775,56 +4841,36 @@
                   <button
                     class="settings-theme-select"
                     type="button"
-                    aria-label="Create new theme"
+                    aria-label={$_("settings_appearance_createTheme")}
                     onclick={() => onOpenThemeEditor?.(null)}
                   >
                     <span class="settings-theme-art settings-theme-art--new" aria-hidden="true"><Plus size={22} /></span>
-                    <span class="settings-theme-name">New theme</span>
-                    <span class="settings-theme-description">Starts from the current one</span>
+                    <span class="settings-theme-name">{$_("settings_inline_newTheme")}</span>
+                    <span class="settings-theme-description">{$_("settings_appearance_newThemeHint")}</span>
                   </button>
                 </article>
               </div>
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Color</p>
+              <p class="settings-card__title">{$_("settings_appearance_color")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Accent</p>
-                    <p class="settings-mini-row__hint">Changes only the accent of the current theme.</p>
+                    <p class="settings-mini-row__label">{$_("settings_appearance_accent")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_appearance_accentHint")}</p>
                   </div>
-                  <div class="settings-accent-dots" role="radiogroup" aria-label="Accent color">
+                  <div class="settings-accent-dots" role="radiogroup" aria-label={$_("settings_appearance_accentColor")}>
                     {#each APPEARANCE_ACCENT_HUES as hue (hue)}
                       <button
                         type="button"
                         class="settings-accent-dot"
                         class:is-selected={activeAccentHue === hue}
-                        aria-label={`Accent hue ${hue}`}
+                        aria-label={$_("settings_appearance_accentHue", { hue })}
                         aria-pressed={activeAccentHue === hue}
                         style={`--swatch: var(--ep-accent-swatch-${hue})`}
-                        onclick={() => selectAccentHue(hue)}
+                        onclick={() => updateSettings({ accentHue: hue })}
                       ></button>
-                    {/each}
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Window material</p>
-                    <p class="settings-mini-row__hint">Mica lets the desktop tint the sidebar.</p>
-                  </div>
-                  <div class="n-inline-segmented" role="radiogroup" aria-label="Window material">
-                    {#each [
-                      { id: "mica", label: "Mica" },
-                      { id: "acrylic", label: "Acrylic" },
-                      { id: "solid", label: "Solid" },
-                    ] as mat (mat.id)}
-                      <button
-                        class="n-inline-segment"
-                        class:is-selected={activeWindowMaterial === mat.id}
-                        type="button"
-                        onclick={() => updateSettings({ windowMaterial: mat.id as "mica" | "acrylic" | "solid" })}
-                      >{mat.label}</button>
                     {/each}
                   </div>
                 </div>
@@ -4832,21 +4878,21 @@
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Text</p>
+              <p class="settings-card__title">{$_("settings_appearance_text")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Interface size</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_interfaceScaleHint")}</p>
+                    <p class="settings-mini-row__label">{$_("settings_appearance_interfaceSize")}</p>
                   </div>
                   <div class="settings-scale-slider">
                     <input
                       type="range"
                       min="85"
+                      style:--fill={(interfaceSizePct - 85) / 30}
                       max="115"
                       step="5"
                       value={interfaceSizePct}
-                      aria-label="Interface size"
+                      aria-label={$_("settings_appearance_interfaceSize")}
                       oninput={(event) => updateSettings({ uiZoom: Number(event.currentTarget.value) / 100 })}
                     />
                     <span class="settings-scale-val">{interfaceSizePct}%</span>
@@ -4854,8 +4900,8 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Title font</p>
-                    <p class="settings-mini-row__hint">Used for work titles and authors.</p>
+                    <p class="settings-mini-row__label">{$_("settings_appearance_titleFont")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_appearance_titleFontHint")}</p>
                   </div>
                   <div class="select-wrap" id="appearance-title-font">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("appearance-title-font")}>
@@ -4870,7 +4916,7 @@
                             class:active={activeTitleFont === font.id}
                             type="button"
                             onclick={() => {
-                              selectTitleFont(font.id);
+                              updateSettings({ titleFont: font.id });
                               selectOpen = null;
                             }}
                           >
@@ -4881,36 +4927,21 @@
                     {/if}
                   </div>
                 </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Sync appearance</p>
-                    <p class="settings-mini-row__hint">Use the same theme on paired devices.</p>
-                  </div>
-                  <button
-                    role="switch"
-                    aria-checked={syncAppearanceOn}
-                    aria-label="Sync appearance"
-                    class="settings-toggle"
-                    class:is-on={syncAppearanceOn}
-                    type="button"
-                    onclick={() => updateSettings({ syncAppearance: !syncAppearanceOn })}
-                  ></button>
-                </div>
               </div>
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Motion</p>
+              <p class="settings-card__title">{$_("settings_appearance_motion")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Reduce motion</p>
-                    <p class="settings-mini-row__hint">Turn off page transitions.</p>
+                    <p class="settings-mini-row__label">{$_("settings_appearance_reduceMotion")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_appearance_reduceMotionHint")}</p>
                   </div>
                   <button
                     role="switch"
                     aria-checked={!animationsOn}
-                    aria-label="Reduce motion"
+                    aria-label={$_("settings_appearance_reduceMotion")}
                     class="settings-toggle"
                     class:is-on={!animationsOn}
                     type="button"
@@ -4919,31 +4950,31 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Cover glow</p>
-                    <p class="settings-mini-row__hint">Tint the page with the cover colors.</p>
+                    <p class="settings-mini-row__label">{$_("settings_appearance_coverGlow")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_appearance_coverGlowHint")}</p>
                   </div>
                   <button
                     role="switch"
                     aria-checked={coverGlowOn}
-                    aria-label="Cover glow"
+                    aria-label={$_("settings_appearance_coverGlow")}
                     class="settings-toggle"
                     class:is-on={coverGlowOn}
                     type="button"
-                    onclick={toggleCoverGlow}
+                    onclick={() => updateSettings({ coverGlow: !coverGlowOn })}
                   ></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Blur behind dialogs</p>
+                    <p class="settings-mini-row__label">{$_("settings_appearance_blurDialogs")}</p>
                   </div>
                   <button
                     role="switch"
                     aria-checked={blurDialogsOn}
-                    aria-label="Blur behind dialogs"
+                    aria-label={$_("settings_appearance_blurDialogs")}
                     class="settings-toggle"
                     class:is-on={blurDialogsOn}
                     type="button"
-                    onclick={toggleBlurDialogs}
+                    onclick={() => updateSettings({ blurDialogs: !blurDialogsOn })}
                   ></button>
                 </div>
               </div>
@@ -4999,7 +5030,7 @@
                     <p class="settings-mini-row__label">{$_("settings_inline_density")}</p>
                   </div>
                   <div class="n-inline-segmented">
-                    {#each [["compact","Compact"],["default","Default"],["comfort","Comfort"]] as [preset, label]}
+                    {#each [["compact", $_("settings_inline_compact")], ["default", $_("ui_default")], ["comfort", $_("settings_inline_comfort")]] as [preset, label] (preset)}
                       <button class="n-inline-segment" class:is-selected={(store.settings.libraryDensityPreset ?? "default") === preset} type="button" onclick={() => updateSettings({ libraryDensityPreset: preset as any })}>{label}</button>
                     {/each}
                   </div>
@@ -5322,16 +5353,16 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_readingHistory")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_historyEntriesHint", { count: store.history.length })}</p>
+                    <p class="settings-mini-row__hint">{clearAsk === "history" ? $_("settings_inline_clearHistoryQuestion") : $_("settings_inline_historyEntriesHint", { count: store.history.length })}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={clearHistory} disabled={store.history.length === 0}>{$_("settings_inline_clear")}</button>
+                  {@render clearButtons("history", $_("settings_inline_clear"), clearHistory, store.history.length === 0)}
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_wipeAllData")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_wipeAllDataHint")}</p>
+                    <p class="settings-mini-row__hint">{$_(clearAsk === "wipe" ? "settings_inline_wipeAllDataQuestion" : "settings_inline_wipeAllDataHint")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={wipeAllData}>{$_("settings_inline_wipe")}</button>
+                  {@render clearButtons("wipe", $_("settings_inline_wipe"), wipeAllData)}
                 </div>
               </div>
             </div>
@@ -5391,13 +5422,15 @@
             <div class="settings-card">
               <p class="settings-card__title">{$_("settings_inline_rendering")}</p>
               <div class="settings-card__stack">
+                {#if gpuSettingSupported}
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_gpuAcceleration")}</p>
                     <p class="settings-mini-row__hint">{$_("settings_inline_gpuAccelerationHint")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.gpuAcceleration} aria-label={$_("settings_inline_gpuAcceleration")} class="settings-toggle" class:is-on={store.settings.gpuAcceleration} type="button" onclick={() => updateSettings({ gpuAcceleration: !store.settings.gpuAcceleration })}></button>
+                  <button role="switch" aria-checked={store.settings.gpuAcceleration} aria-label={$_("settings_inline_gpuAcceleration")} class="settings-toggle" class:is-on={store.settings.gpuAcceleration} type="button" onclick={toggleGpuAcceleration}></button>
                 </div>
+                {/if}
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_renderLimit")}</p>
@@ -5784,47 +5817,29 @@
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Downloads</p>
+              <p class="settings-card__title">{$_("shell_navigation_downloads")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Save chapters as CBZ</p>
-                    <p class="settings-mini-row__hint">One file per chapter instead of a folder.</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_cbz")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_storagePane_cbzHint")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.saveChaptersAsCbz ?? true} aria-label="Save chapters as CBZ" class="settings-toggle" class:is-on={store.settings.saveChaptersAsCbz ?? true} type="button" onclick={() => updateSettings({ saveChaptersAsCbz: !(store.settings.saveChaptersAsCbz ?? true) })}></button>
+                  <button role="switch" aria-checked={saveAsCbz} aria-label={$_("settings_storagePane_cbz")} class="settings-toggle" class:is-on={saveAsCbz} type="button" onclick={() => saveServerSetting("saveChaptersAsCbz", !saveAsCbz)}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Downloads at once</p>
-                  </div>
-                  <div class="select-wrap" id="storage-dl-concurrent">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("storage-dl-concurrent")}>
-                      <span>{store.settings.downloadsConcurrent ?? 3}</span>
-                      <svg class="select-caret" class:open={selectOpen === "storage-dl-concurrent"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                    </button>
-                    {#if selectOpen === "storage-dl-concurrent"}
-                      <div class="select-menu">
-                        {#each [1, 2, 3, 5] as n}
-                          <button class="select-option" class:active={(store.settings.downloadsConcurrent ?? 3) === n} type="button" onclick={() => { updateSettings({ downloadsConcurrent: n }); selectOpen = null; }}>{n}</button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Download new chapters</p>
-                    <p class="settings-mini-row__hint">For works on the Reading shelf.</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_newChapters")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_storagePane_newChaptersHint")}</p>
                   </div>
                   <div class="select-wrap" id="storage-dl-new">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("storage-dl-new")}>
-                      <span>{(store.settings.downloadNewChapters ?? "never") === "always" ? "Always" : (store.settings.downloadNewChapters ?? "never") === "wifi" ? "On Wi-Fi" : "Never"}</span>
+                      <span>{downloadNewChapters === "always" ? $_("settings_storagePane_always") : $_("settings_storagePane_never")}</span>
                       <svg class="select-caret" class:open={selectOpen === "storage-dl-new"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-dl-new"}
                       <div class="select-menu">
-                        {#each [["never","Never"],["wifi","On Wi-Fi"],["always","Always"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.downloadNewChapters ?? "never") === v} type="button" onclick={() => { updateSettings({ downloadNewChapters: v as any }); selectOpen = null; }}>{l}</button>
+                        {#each ["never", "always"] as const as option (option)}
+                          <button class="select-option" class:active={downloadNewChapters === option} type="button" onclick={() => { saveServerSetting("downloadNewChapters", option); selectOpen = null; }}>{option === "always" ? $_("settings_storagePane_always") : $_("settings_storagePane_never")}</button>
                         {/each}
                       </div>
                     {/if}
@@ -5832,18 +5847,18 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Download while reading</p>
-                    <p class="settings-mini-row__hint">For works in your library, once the next chapter is downloaded.</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_whileReading")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_storagePane_whileReadingHint")}</p>
                   </div>
                   <div class="select-wrap" id="storage-dl-reading">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("storage-dl-reading")}>
-                      <span>{(store.settings.downloadWhileReading ?? "2") === "off" ? "Off" : `Next ${store.settings.downloadWhileReading ?? "2"} chapters`}</span>
+                      <span>{downloadAhead === "off" ? $_("common_off") : $_("settings_storagePane_nextChapters", { count: downloadAhead })}</span>
                       <svg class="select-caret" class:open={selectOpen === "storage-dl-reading"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-dl-reading"}
                       <div class="select-menu">
-                        {#each [["off","Off"],["2","Next 2 chapters"],["3","Next 3 chapters"],["5","Next 5 chapters"],["10","Next 10 chapters"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.downloadWhileReading ?? "2") === v} type="button" onclick={() => { updateSettings({ downloadWhileReading: v as any }); selectOpen = null; }}>{l}</button>
+                        {#each ["off", "2", "3", "5", "10"] as const as option (option)}
+                          <button class="select-option" class:active={downloadAhead === option} type="button" onclick={() => { updateSettings({ downloadWhileReading: option }); selectOpen = null; }}>{option === "off" ? $_("common_off") : $_("settings_storagePane_nextChapters", { count: option })}</button>
                         {/each}
                       </div>
                     {/if}
@@ -5853,22 +5868,22 @@
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Cleanup</p>
+              <p class="settings-card__title">{$_("settings_storagePane_cleanup")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Delete chapters after reading</p>
-                    <p class="settings-mini-row__hint">Keeps the last two read chapters.</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_deleteAfter")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_storagePane_deleteAfterHint")}</p>
                   </div>
                   <div class="select-wrap" id="storage-delete-after">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("storage-delete-after")}>
-                      <span>{(store.settings.deleteChaptersAfterReading ?? "7d") === "never" ? "Never" : (store.settings.deleteChaptersAfterReading ?? "7d") === "immediately" ? "Immediately" : (store.settings.deleteChaptersAfterReading ?? "7d") === "30d" ? "After 30 days" : "After 7 days"}</span>
+                      <span>{$_(DELETE_AFTER_KEYS[deleteAfterReading])}</span>
                       <svg class="select-caret" class:open={selectOpen === "storage-delete-after"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-delete-after"}
                       <div class="select-menu">
-                        {#each [["never","Never"],["immediately","Immediately"],["7d","After 7 days"],["30d","After 30 days"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.deleteChaptersAfterReading ?? "7d") === v} type="button" onclick={() => { updateSettings({ deleteChaptersAfterReading: v as any }); selectOpen = null; }}>{l}</button>
+                        {#each ["never", "immediately", "7d", "30d"] as const as option (option)}
+                          <button class="select-option" class:active={deleteAfterReading === option} type="button" onclick={() => { updateSettings(buildDeleteAfterReadingPatch(store.settings, option)); selectOpen = null; }}>{$_(DELETE_AFTER_KEYS[option])}</button>
                         {/each}
                       </div>
                     {/if}
@@ -5876,21 +5891,21 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Also when marked read</p>
-                    <p class="settings-mini-row__hint">Chapters you mark read without opening them.</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_markedRead")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_storagePane_markedReadHint")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.deleteChaptersWhenMarkedRead ?? false} aria-label="Also when marked read" class="settings-toggle" class:is-on={store.settings.deleteChaptersWhenMarkedRead ?? false} type="button" onclick={() => updateSettings({ deleteChaptersWhenMarkedRead: !(store.settings.deleteChaptersWhenMarkedRead ?? false) })}></button>
+                  <button role="switch" aria-checked={store.settings.deleteChaptersWhenMarkedRead ?? false} aria-label={$_("settings_storagePane_markedRead")} class="settings-toggle" class:is-on={store.settings.deleteChaptersWhenMarkedRead ?? false} type="button" onclick={() => updateSettings({ deleteChaptersWhenMarkedRead: !(store.settings.deleteChaptersWhenMarkedRead ?? false) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Keep bookmarked chapters</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_keepBookmarked")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.keepBookmarkedChapters ?? true} aria-label="Keep bookmarked chapters" class="settings-toggle" class:is-on={store.settings.keepBookmarkedChapters ?? true} type="button" onclick={() => updateSettings({ keepBookmarkedChapters: !(store.settings.keepBookmarkedChapters ?? true) })}></button>
+                  <button role="switch" aria-checked={store.settings.keepBookmarkedChapters ?? true} aria-label={$_("settings_storagePane_keepBookmarked")} class="settings-toggle" class:is-on={store.settings.keepBookmarkedChapters ?? true} type="button" onclick={() => updateSettings({ keepBookmarkedChapters: !(store.settings.keepBookmarkedChapters ?? true) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Image cache</p>
-                    <p class="settings-mini-row__hint">Covers and pages</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_imageCache")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_storagePane_imageCacheHint")}</p>
                   </div>
                   <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={handleClearCache} disabled={clearing}>
                     {cleared ? $_("settings.storage.cleared") : clearing ? $_("settings.storage.clearing") : $_("settings.storage.clear")}
@@ -5904,18 +5919,18 @@
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Automatic backup</p>
-                    <p class="settings-mini-row__hint">{$_("settings.storage.backupsIntro")}</p>
+                    <p class="settings-mini-row__label">{$_("settings_storagePane_autoBackup")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_storagePane_autoBackupHint")}</p>
                   </div>
                   <div class="select-wrap" id="storage-auto-backup">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("storage-auto-backup")}>
-                      <span>{(store.settings.autoBackupSchedule ?? "daily") === "off" ? "Off" : (store.settings.autoBackupSchedule ?? "daily") === "weekly" ? "Weekly" : "Daily"}</span>
+                      <span>{backupDaysLabel(backupDays)}</span>
                       <svg class="select-caret" class:open={selectOpen === "storage-auto-backup"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "storage-auto-backup"}
                       <div class="select-menu">
-                        {#each [["off","Off"],["daily","Daily"],["weekly","Weekly"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.autoBackupSchedule ?? "daily") === v} type="button" onclick={() => { updateSettings({ autoBackupSchedule: v as any }); selectOpen = null; }}>{l}</button>
+                        {#each ["off", "daily", "weekly"] as const as option (option)}
+                          <button class="select-option" class:active={backupDays === BACKUP_DAYS[option]} type="button" onclick={() => { saveServerSetting("autoBackupSchedule", option); selectOpen = null; }}>{backupDaysLabel(BACKUP_DAYS[option])}</button>
                         {/each}
                       </div>
                     {/if}
@@ -5943,29 +5958,25 @@
 
             <section class="settings-card settings-card--wide" aria-labelledby="largest-downloads">
               <div class="settings-card__head">
-                <h2 class="settings-card__title" id="largest-downloads">Taking the most room <span class="settings-card__meta">Downloaded chapters</span></h2>
-                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openDownloadsFromStorage}>Manage downloads</button>
+                <h2 class="settings-card__title" id="largest-downloads">{$_("settings_storagePane_mostRoom")} <span class="settings-card__meta">{$_("settings_storagePane_downloadedChapters")}</span></h2>
+                <button class="n-btn n-btn--sm n-btn-ghost settings-storage-quiet-link" type="button" onclick={openDownloadsFromStorage}>{$_("settings_storagePane_manageDownloads")}</button>
               </div>
-              <div class="settings-card__stack">
+              <div class="settings-storage-works">
                 {#each largestDownloads as work (`${work.source}/${work.title}`)}
                   {@const chapterCount = work.manga?.chapterCount ?? work.manga?.chapters?.totalCount}
-                  <div class="settings-row settings-mini-row">
+                  {@const readCount = chapterCount != null && work.manga?.unreadCount != null ? Math.max(0, chapterCount - work.manga.unreadCount) : null}
+                  <div class="settings-storage-work">
                     {#if work.manga}
                       <Cover src={resolveMangaCoverUrl(work.manga.thumbnailUrl, { context: "library" })} alt="" size="sm" className="settings-storage-cover" />
                     {/if}
-                    <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{work.manga?.title ?? work.title}</p>
-                      <p class="settings-mini-row__hint">
-                        {work.chapters} downloaded
-                        {#if chapterCount != null && work.manga?.unreadCount != null}
-                          {' \u00b7 '}{Math.max(0, chapterCount - work.manga.unreadCount)} read in series
-                        {/if}
-                      </p>
+                    <div class="settings-storage-work__copy">
+                      <p class="settings-storage-work__title ep-work-title ep-trunc">{work.manga?.title ?? work.title}</p>
+                      <p class="settings-mini-row__hint ep-trunc">{work.chapters === 1 ? $_("settings_storagePane_oneDownloaded") : $_("settings_storagePane_countDownloaded", { count: work.chapters })}{readCount != null ? ` \u00b7 ${$_("settings_storagePane_readInSeries", { count: readCount })}` : ""}</p>
                     </div>
-                    <strong class="settings-storage-work-size" style:--work-share={`${(work.bytes / Math.max(1, largestDownloads[0]?.bytes ?? 1)) * 100}%`}>{fmtBytes(work.bytes)}</strong>
+                    <strong class="settings-storage-work-size" style:--work-share={`${(work.bytes / Math.max(1, largestDownloads[0]?.bytes ?? 1)) * 100}%`}>{fmtBytes(work.bytes)}<i aria-hidden="true"></i></strong>
                   </div>
                 {:else}
-                  <p class="settings-card__intro">{storageLoading ? "Scanning downloads..." : storageInfo ? "No downloaded chapters found." : "Download sizes are unavailable for this server."}</p>
+                  <p class="settings-card__intro">{storageLoading ? $_("settings_storagePane_scanning") : storageInfo ? $_("settings_storagePane_noDownloads") : $_("settings_storagePane_sizesUnavailable")}</p>
                 {/each}
               </div>
             </section>
@@ -6379,13 +6390,6 @@
                   </div>
                   <button role="switch" aria-checked={store.settings.trackPrivateByDefault ?? false} aria-label="Private by default" class="settings-toggle" class:is-on={store.settings.trackPrivateByDefault ?? false} type="button" onclick={() => updateSettings({ trackPrivateByDefault: !(store.settings.trackPrivateByDefault ?? false) })}></button>
                 </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Prefer OAuth login</p>
-                    <p class="settings-mini-row__hint">Sign in through the tracker's page instead of a password</p>
-                  </div>
-                  <button role="switch" aria-checked={store.settings.trackPreferOauth ?? true} aria-label="Prefer OAuth login" class="settings-toggle" class:is-on={store.settings.trackPreferOauth ?? true} type="button" onclick={() => updateSettings({ trackPreferOauth: !(store.settings.trackPreferOauth ?? true) })}></button>
-                </div>
               </div>
             </div>
           </div>
@@ -6594,21 +6598,6 @@
                     {/if}
                   </div>
                 {/if}
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Image proxy</p>
-                    <p class="settings-mini-row__hint">Load covers through the local server</p>
-                  </div>
-                  <button
-                    class="settings-toggle"
-                    class:is-on={store.settings.localImageProxy ?? true}
-                    type="button"
-                    role="switch"
-                    aria-checked={store.settings.localImageProxy ?? true}
-                    aria-label="Image proxy"
-                    onclick={() => updateSettings({ localImageProxy: !(store.settings.localImageProxy ?? true) })}
-                  ></button>
-                </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_desktopSyncPairing")}</p>
@@ -6952,158 +6941,107 @@
         >
           <div class="settings-grid">
             <div class="settings-card">
-              <p class="settings-card__title">This build</p>
+              <p class="settings-card__title">{$_("settings_about_thisBuild")}</p>
               <div class="settings-card__stack">
-                <div class="settings-row settings-mini-row">
+                <div
+                  class="settings-row settings-mini-row"
+                  aria-live="polite"
+                  data-testid={availableUpdateRelease && updatePhase === "idle" ? "epigraph-update-available" : undefined}
+                >
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Version {appVersion}</p>
+                    <p class="settings-mini-row__label">{$_("suwayomi.update.versionLabel", { version: appVersion })}</p>
                     <p class="settings-mini-row__hint">
-                      {#if onLatestVersion}
-                        <span class="settings-about-ok">{$_("settings_inline_latestVersion")}</span>
-                      {:else if updateCheckError && !releasesLoading}
+                      {#if updatePhase === "downloading"}
+                        {$_("settings_about_downloading", { version: stripV(targetTag ?? "") })}{" \u00b7 "}<b>{dlTotal ? $_("settings_about_downloaded", { done: fmtBytes(dlBytes), total: fmtBytes(dlTotal) }) : fmtBytes(dlBytes)}</b>
+                      {:else if updatePhase === "ready"}
+                        {$_("settings_about_ready", { version: stripV(targetTag ?? "") })}
+                      {:else if updatePhase === "error"}
+                        <span class="settings-about-bad">{$_("settings_inline_updateFailed")}</span>{" \u00b7 "}{presentOperationFailure(updateError, $_)}
+                      {:else if releasesLoading}
+                        <span class="settings-about-spin anim-spin" aria-hidden="true"></span>{$_("settings_about_checking")}
+                      {:else if availableUpdateRelease}
+                        {@const headline = releaseHeadline(desktopReleaseNotes(availableUpdateRelease.body))}
+                        <span class="settings-about-new">{$_("settings_about_updateAvailable", { version: stripV(availableUpdateRelease.tag_name) })}</span>{headline ? ` \u00b7 ${headline}` : ""}
+                      {:else if onLatestVersion}
+                        <span class="settings-about-ok">{$_("settings_inline_latestVersion")}</span>{updateCheckedAt ? ` \u00b7 ${$_("settings_about_checkedAt", { when: formatRelativeTime(updateCheckedAt) })}` : ""}
+                      {:else if updateCheckError}
                         <span class="settings-about-warn">{$_("feedback.signedUpdatesTitle")}</span>
                       {:else}
                         {$_("settings_inline_currentBuild")}
                       {/if}
                     </p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { releasesError = null; loadReleases(); }} disabled={releasesLoading}>
-                    {releasesLoading ? $_("ui_loading") : $_("ui_checkUpdates")}
-                  </button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Channel</p>
-                    <p class="settings-mini-row__hint">Beta builds arrive about a week before Stable</p>
-                  </div>
-                  <div class="select-wrap" id="about-channel">
-                    <button class="select-btn" type="button" onclick={() => toggleSelect("about-channel")}>
-                      <span>{(store.settings.updateChannel ?? "stable") === "beta" ? "Beta" : "Stable"}</span>
-                      <svg class="select-caret" class:open={selectOpen === "about-channel"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
-                    </button>
-                    {#if selectOpen === "about-channel"}
-                      <div class="select-menu">
-                        {#each [["stable","Stable"],["beta","Beta"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.updateChannel ?? "stable") === v} type="button" onclick={() => { updateSettings({ updateChannel: v as any }); selectOpen = null; }}>{l}</button>
-                        {/each}
+                    {#if updatePhase === "downloading"}
+                      <div class="ep-line settings-about-line" role="progressbar" aria-label={$_("settings_about_downloading", { version: stripV(targetTag ?? "") })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={dlTotal ? Math.round((dlBytes / dlTotal) * 100) : undefined}>
+                        <div class="ep-line__fill" style:width={`${dlTotal ? (dlBytes / dlTotal) * 100 : 0}%`}></div>
                       </div>
                     {/if}
                   </div>
+                  {#if updatePhase === "ready"}
+                    <button class="ep-btn ep-btn--primary" type="button" onclick={restartNow}>{$_("settings_inline_restartNow")}</button>
+                  {:else if updatePhase === "error"}
+                    <button class="ep-btn" type="button" onclick={() => { cancelUpdate(); void loadReleases(); }}>{$_("firstRun_sync_tryAgain")}</button>
+                  {:else if updatePhase === "idle" && !releasesLoading}
+                    {#if availableUpdateRelease}
+                      <button class="ep-btn ep-btn--primary" type="button" onclick={() => installUpdate(availableUpdateRelease)}>
+                        {IS_WINDOWS ? $_("settings_inline_install") : $_("settings_inline_openOnGithub")}
+                      </button>
+                    {:else}
+                      <button class="ep-link settings-about-check" type="button" onclick={() => void loadReleases()}>
+                        {updateCheckError ? $_("firstRun_sync_tryAgain") : $_("suwayomi_update_checkForUpdates")}
+                      </button>
+                    {/if}
+                  {/if}
                 </div>
                 <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body"><p class="settings-mini-row__label">Platform</p></div>
-                  <span class="perf-stat">{IS_WINDOWS ? "Windows 11 · x64" : "Desktop"}</span>
+                  <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("settings_about_platform")}</p></div>
+                  <span class="settings-about-value">{IS_WINDOWS ? "Windows \u00b7 x64" : $_("settings_about_desktop")}</span>
                 </div>
                 <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body"><p class="settings-mini-row__label">Build mode</p></div>
-                  <span class="perf-stat">{import.meta.env.MODE === "production" ? "Release" : "Development"}</span>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_releaseHistory")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_releaseHistoryHint")}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => { aboutReleasesOpen = !aboutReleasesOpen; if (aboutReleasesOpen) loadReleases(); }}>
-                    {aboutReleasesOpen ? $_("settings_about_hide") : $_("common_browse")}
-                  </button>
-                </div>
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">GitHub</p>
-                    <p class="settings-mini-row__hint">{EPIGRAPH_GITHUB_REPO}</p>
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openProjectGithub}>{$_("settings_inline_open")}</button>
+                  <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("settings_about_buildMode")}</p></div>
+                  <span class="settings-about-value">{import.meta.env.MODE === "production" ? $_("settings_about_release") : $_("settings_about_development")}</span>
                 </div>
               </div>
-              {#if availableUpdateRelease && updatePhase === "idle"}
-                <div class="update-ready-row update-ready-row--available" data-testid="epigraph-update-available">
-                  <span class="update-ready-label">{$_("settings_about_updateAvailable", { version: availableUpdateRelease.tag_name })}</span>
-                  <button class="update-action-btn primary" type="button" onclick={() => installUpdate(availableUpdateRelease)}>
-                    {IS_WINDOWS ? $_("settings_inline_install") : $_("settings_inline_openOnGithub")}
-                  </button>
-                </div>
-              {/if}
-              {#if updatePhase === "downloading" && IS_WINDOWS}
-                <div class="update-progress-wrap">
-                  <div class="update-progress-bar">
-                    <div class="update-progress-fill" style="width:{dlTotal ? Math.round((dlBytes / dlTotal) * 100) : 0}%"></div>
-                  </div>
-                  <div class="update-progress-row">
-                    <span class="update-progress-label">Downloading {targetTag ?? "update"}...</span>
-                    <span class="update-progress-val">{fmtProgress()}</span>
-                  </div>
-                </div>
-              {/if}
-              {#if updatePhase === "ready"}
-                <div class="update-ready-row">
-                  <span class="update-ready-label">{targetTag} downloaded - restart to finish installing.</span>
-                  <button class="update-action-btn primary" type="button" onclick={restartNow}>{$_("settings_inline_restartNow")}</button>
-                  <button class="n-btn n-btn--sm n-btn-ghost settings-mini-action" type="button" onclick={cancelUpdate} title={$_("settings_inline_dismiss")}>{$_("settings_inline_dismiss")}</button>
-                </div>
-              {/if}
-              {#if updatePhase === "error"}
-                <div class="settings-state">
-                  <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("settings_brand_updates")} title={$_("settings_inline_updateFailed")} body={presentOperationFailure(updateError, $_)} />
-                </div>
-                <div class="update-error-row">
-                  <button class="n-btn n-btn--sm n-btn-ghost settings-mini-action" type="button" onclick={cancelUpdate}>{$_("settings_inline_dismiss")}</button>
-                </div>
-              {/if}
-              {#if aboutReleasesOpen}
-              <div class="settings-card__surface" style="margin-top:16px" data-testid="epigraph-release-history">
-                <div class="settings-card__head">
-                  <p class="settings-card__title">{$_("settings_inline_releases")}</p>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (aboutReleasesOpen = false)}>{$_("common_close")}</button>
-                </div>
-                {#if releasesError}
-                  <div class="settings-state">
-                    <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("ui_releases")} title={$_("settings_inline_couldNotFetchReleases")} body={presentOperationFailure(releasesError, $_)} />
-                  </div>
-                {:else if releasesLoading}
-                  <NocturneState layout="compact" busy tone="info" eyebrow={$_("ui_releases")} title={$_("settings_inline_fetchingReleases")} />
-                {:else if releases.length === 0}
-                  <NocturneState layout="compact" tone="info" icon="info" eyebrow={$_("ui_releases")} title={$_("settings_inline_noReleasesFound")} />
-                {:else}
-                  <div class="release-list-scroll">
-                    <div class="release-list">
-                      {#each releases as release}
-                        {@const isCurrent = isCurrentVersion(release.tag_name)}
-                        {@const isExpanded = expandedTag === release.tag_name}
-                        {@const notes = desktopReleaseNotes(release.body)}
-                        <div class="release-row" class:current={isCurrent}>
-                          <div class="release-header">
-                            <div class="release-meta">
-                              <span class="release-tag">{release.tag_name}</span>
-                              {#if isCurrent}
-                                <span class="release-badge current-badge">{$_("ui_installed")}</span>
-                              {/if}
-                              {#if release.published_at}
-                                <span class="release-date">{fmtDate(release.published_at)}</span>
-                              {/if}
-                            </div>
-                            <div class="release-actions">
-                              {#if notes}
-                                <button class="release-changelog-btn" type="button" onclick={() => expandedTag = isExpanded ? null : release.tag_name}>{isExpanded ? $_("settings_about_hide") : $_("settings_about_changelog")}</button>
-                              {/if}
-                            </div>
-                          </div>
-                          {#if isExpanded && notes}
-                            <div class="release-body">
-                              <pre class="release-body-pre">{notes}</pre>
-                            </div>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
-              </div>
-              {/if}
             </div>
             <div class="settings-card settings-card--suwayomi">
-              <p class="settings-card__title">Suwayomi server</p>
-              <p class="settings-suwayomi-intro">The server that reads comic sources. Its updates are manual: Epigraph saves a snapshot first and rolls back if the new version fails its health check.</p>
+              <p class="settings-card__title">{$_("settings_about_suwayomi")}</p>
+              <p class="settings-suwayomi-intro">{$_("settings_about_suwayomiHint")}</p>
               <SuwayomiUpdatePanel />
+            </div>
+            <div class="settings-card" data-testid="epigraph-release-history">
+              <p class="settings-card__title">{$_("settings_inline_releaseHistory")}</p>
+              <div class="settings-card__stack">
+                {#each releases.slice(0, 4) as release (release.tag_name)}
+                  {@const notes = desktopReleaseNotes(release.body)}
+                  {@const headline = releaseHeadline(notes)}
+                  {@const version = $_("suwayomi.update.versionLabel", { version: stripV(release.tag_name) })}
+                  {@const isExpanded = expandedTag === release.tag_name}
+                  <div class="settings-row settings-mini-row settings-release">
+                    <button
+                      class="settings-release__head"
+                      type="button"
+                      disabled={!notes}
+                      aria-expanded={notes ? isExpanded : undefined}
+                      onclick={() => (expandedTag = isExpanded ? null : release.tag_name)}
+                    >
+                      <span class="settings-mini-row__body">
+                        <span class="settings-mini-row__label">{headline || version}</span>
+                        <span class="settings-mini-row__hint">{[headline ? version : "", isCurrentVersion(release.tag_name) ? $_("ui_installed") : ""].filter(Boolean).join(" \u00b7 ")}</span>
+                      </span>
+                      <span class="settings-about-value">{fmtDate(release.published_at)}</span>
+                    </button>
+                    {#if isExpanded && notes}
+                      <pre class="settings-release__notes">{notes}</pre>
+                    {/if}
+                  </div>
+                {:else}
+                  <p class="settings-suwayomi-intro">
+                    {releasesLoading ? $_("settings_inline_fetchingReleases") : releasesError ? $_("settings_inline_couldNotFetchReleases") : $_("settings_inline_noReleasesFound")}
+                  </p>
+                {/each}
+              </div>
+              <button class="ep-link ep-link--accent settings-about-changelog" type="button" onclick={() => void openUrl(`${EPIGRAPH_GITHUB_URL}/releases`)}>
+                {$_("settings_about_changelog")}<ArrowSquareOut size={13} weight="regular" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </section>
@@ -7152,21 +7090,19 @@
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_buildMode")}</p>
                   </div>
-                  <span class="perf-stat">{import.meta.env.MODE === "production" ? "Release" : "Debug"}</span>
+                  <span class="settings-about-value">{import.meta.env.MODE === "production" ? $_("settings_about_release") : $_("settings_about_development")}</span>
                 </div>
               </div>
             </div>
             <div class="settings-card settings-reset-card">
               <p class="settings-card__title">{$_("settings_inline_resetSettings")}</p>
               <div class="settings-card__surface settings-reset-card__surface">
-                <div class="settings-row settings-mini-row settings-mini-row--stretch">
+                <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_resetAllConfigsToDefault")}</p>
-                    <p class="settings-mini-row__hint">{$_("settings_inline_resetAllConfigsHint")}</p>
+                    <p class="settings-mini-row__hint">{$_(clearAsk === "settings" ? "settings_inline_resetAllConfigsQuestion" : "settings_inline_resetAllConfigsHint")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm settings-reset-all-btn" type="button" onclick={resetAllSettingsToDefaults}>
-                    {$_("settings_inline_resetAllSettings")}
-                  </button>
+                  {@render clearButtons("settings", $_("settings_inline_resetAllSettings"), resetAllSettingsToDefaults)}
                 </div>
               </div>
             </div>
@@ -7174,7 +7110,7 @@
         </section>
       </div>
       {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}
-        <SettingsPreviewStage {tab} tts={readerTts} syncDevice={syncPreviewDevice} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
+        <SettingsPreviewStage {tab} logLines={logTail} tts={readerTts} syncDevice={syncPreviewDevice} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
           refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />
       {/if}
       </div>
@@ -7520,27 +7456,59 @@
   function focusInput(node: HTMLElement) { node.focus(); }
   function focusEl(node: HTMLElement) { setTimeout(() => node.focus(), 0); }
 </script>
+
+{#snippet clearButtons(id: "history" | "wipe" | "settings", label: string, run: () => void, disabled = false)}
+  <div class="settings-profile-actions">
+    {#if clearAsk === id}
+      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (clearAsk = null)}>{$_("ui_cancel")}</button>
+      <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={() => confirmClear(run)}>{label}</button>
+    {:else}
+      <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" {disabled} onclick={() => (clearAsk = id)}>{label}</button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet profileResetHint(id: LocalProfileId, rest: string)}
+  {#if profileResetError?.id === id}
+    <p class="settings-mini-row__hint settings-mini-row__hint--bad" role="alert">{presentOperationFailure(profileResetError.failure, $_)}</p>
+  {:else}
+    <p class="settings-mini-row__hint">{profileDataDeleteConfirmId === id ? $_("settings.general.profiles.resetQuestion") : rest}</p>
+  {/if}
+{/snippet}
+
+{#snippet profileResetButtons(id: LocalProfileId, name: string)}
+  {#if profileDataDeleteBusy === id}
+    <span class="settings-profile-busy" role="status">{$_("common.resetting")}</span>
+  {:else if profileDataDeleteConfirmId === id}
+    <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (profileDataDeleteConfirmId = null)}>{$_("ui_cancel")}</button>
+    <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={() => resetLocalProfileDataFromSettings(id)}>{$_("common.confirmReset")}</button>
+  {:else}
+    <button
+      class="n-btn n-btn--sm n-btn-ghost n-btn-danger"
+      type="button"
+      disabled={profileDataDeleteBusy !== null}
+      aria-label={name ? `${$_("settings.general.profiles.reset")}: ${name}` : undefined}
+      onclick={() => askProfileReset(id)}
+    >{$_("settings.general.profiles.resetAction")}</button>
+  {/if}
+{/snippet}
 <style>
 
-  :global(.settings-storage-cover) { width: 30px; height: 42px; flex-shrink: 0; }
-  .settings-storage-work-size { font-variant-numeric: tabular-nums; min-width: 75px; text-align: right; }
-  .settings-storage-work-size::after {
-    content: "";
-    display: block;
-    width: var(--work-share, 0%);
-    height: 2px;
-    margin: 4px 0 0 auto;
-    background: var(--ep-accent);
+  .settings-storage-works { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 6px var(--settings-group-gap, 40px); margin-top: 8px; }
+  .settings-storage-work {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 14px;
+    min-height: 51px; padding: 9px 0; border-bottom: 1px solid var(--ep-line);
   }
+  .settings-storage-work__copy { grid-column: 2; min-width: 0; }
+  .settings-storage-work__copy:first-child { grid-column: 1 / span 2; }
+  .settings-storage-work__title { margin: 0; font-size: 14px; line-height: 18px; }
+  .settings-storage-work .settings-mini-row__hint { margin-top: 2px; }
+  :global(.settings-storage-cover) { width: 34px; height: 51px; flex-shrink: 0; border-radius: var(--ep-radius-cover); }
+  .settings-storage-work-size { color: var(--ep-ink-1); font: 500 13px/18px var(--ep-font-ui); font-variant-numeric: tabular-nums; text-align: right; }
+  .settings-storage-work-size i { display: block; width: 64px; height: 2px; margin-top: 6px; overflow: hidden; border-radius: var(--radius-full); background: var(--ep-track); }
+  .settings-storage-work-size i::before { content: ""; display: block; width: var(--work-share, 0%); height: 100%; background: var(--ep-accent); }
   .settings-storage-grid { align-items: start; }
   .settings-storage-grid > .settings-card--wide { grid-column: 1 / -1; }
-  @container settings-appearance (min-width: 760px) {
-    .settings-page:not(.settings-page--first-run) .settings-grid.settings-storage-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 40px;
-      row-gap: 32px;
-    }
-  }
   .settings-page [data-settings-pane="tracking"] .settings-grid { padding-top: 12px; }
   .settings-page:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-grid > .settings-card--wide { grid-column: 1 / -1; }
   .settings-page [data-settings-pane="tracking"] .settings-mini-row--tracker { min-height: 48px; border-top: 0; align-items: center; }
@@ -7702,10 +7670,6 @@
     border-color: var(--component-settings-border-focus) !important;
     box-shadow: var(--component-focus-ring);
   }
-  .release-list-scroll { max-height: 336px; overflow-y: auto; padding: 0 var(--sp-1); scrollbar-width: thin; scrollbar-color: var(--border-base) transparent; }
-  .release-list-scroll::-webkit-scrollbar { width: 4px; }
-  .release-list-scroll::-webkit-scrollbar-track { background: transparent; }
-  .release-list-scroll::-webkit-scrollbar-thumb { background: var(--border-base); border-radius: var(--component-settings-scrollbar-radius); }
   .folder-delete:hover:not(:disabled) { color: var(--color-error) !important; }
   .folder-hidden { opacity: 0.35; }
   .folder-default-active { color: var(--accent-fg) !important; }
@@ -7713,68 +7677,28 @@
     color: var(--color-warning) !important;
     border-color: var(--color-warning-bg) !important;
   }
-  .release-list { display: flex; flex-direction: column; gap: 1px; padding: 0 var(--sp-1); }
-  .release-row {
-    border-radius: var(--radius-md);
-    border: 1px solid transparent;
-    transition: background var(--t-fast), border-color var(--t-fast);
-    overflow: hidden;
+  .settings-release { display: block; }
+  .settings-release__head {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px;
+    width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default;
   }
-  .release-row:hover { background: var(--bg-raised); }
-  .release-row.current {
-    border-color: var(--accent-dim);
-    background: var(--accent-muted);
+  .settings-release__head:not(:disabled) { cursor: pointer; }
+  .settings-release__head:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 4px; border-radius: var(--ep-radius-sm); }
+  .settings-release__head .settings-mini-row__label,
+  .settings-release__head .settings-mini-row__hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-release__head:not(:disabled):hover .settings-mini-row__label { color: var(--ep-accent); }
+  .settings-release__notes {
+    max-height: 260px; margin: 8px 0 6px; overflow-y: auto; scrollbar-width: thin;
+    color: var(--ep-ink-2); font: 400 12px/18px var(--ep-font-ui); white-space: pre-wrap; overflow-wrap: anywhere;
   }
-  .release-header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: var(--sp-2) var(--sp-3); gap: var(--sp-3);
+  .settings-about-value { color: var(--ep-ink-2); font: 400 13px/18px var(--ep-font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .settings-about-line { width: min(260px, 100%); margin-top: 10px; }
+  .settings-about-check { font-size: 13px; white-space: nowrap; }
+  .settings-about-changelog { display: inline-flex; align-items: center; gap: 6px; justify-self: start; align-self: flex-start; margin-top: 10px; font-size: 13px; }
+  .settings-about-spin {
+    display: inline-block; width: 10px; height: 10px; margin-inline-end: 8px; vertical-align: -1px;
+    border: 1.5px solid var(--ep-track); border-top-color: var(--ep-accent); border-radius: var(--radius-full);
   }
-  .release-meta { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; flex-wrap: wrap; }
-  .release-tag { font-family: var(--font-ui); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--text-secondary); letter-spacing: var(--tracking-wide); flex-shrink: 0; }
-  .release-badge { font-family: var(--font-ui); font-size: 10px; padding: 1px 5px; border-radius: var(--radius-sm); letter-spacing: var(--tracking-wide); flex-shrink: 0; }
-  .current-badge { background: var(--accent-muted); border: 1px solid var(--accent-dim); color: var(--accent-fg); }
-  .release-date { font-family: var(--font-ui); font-size: var(--text-2xs); color: var(--text-faint); letter-spacing: var(--tracking-wide); flex-shrink: 0; }
-  .release-actions { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
-  .release-changelog-btn {
-    font-family: var(--font-ui); font-size: var(--text-2xs); letter-spacing: var(--tracking-wide);
-    padding: 2px 8px; border-radius: var(--radius-sm);
-    border: 1px solid var(--border-dim); background: none; color: var(--text-faint);
-    cursor: pointer; transition: color var(--t-base), border-color var(--t-base);
-  }
-  .release-changelog-btn:hover { color: var(--text-muted); border-color: var(--border-strong); }
-  .update-action-btn {
-    font-family: var(--font-ui); font-size: var(--text-2xs); letter-spacing: var(--tracking-wide);
-    padding: 3px 10px; border-radius: var(--radius-sm);
-    border: 1px solid var(--border-dim); background: none; color: var(--text-muted);
-    cursor: pointer; flex-shrink: 0;
-    transition: color var(--t-base), border-color var(--t-base), background var(--t-base);
-  }
-  .update-action-btn:hover:not(:disabled) { color: var(--text-secondary); border-color: var(--border-strong); }
-  .update-action-btn.primary { background: var(--accent-muted); border-color: var(--accent-dim); color: var(--accent-fg); }
-  .update-action-btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
-  .update-action-btn:disabled { opacity: 0.4; cursor: default; }
-  .release-body { padding: 0 var(--sp-3) var(--sp-3); }
-  .release-body-pre {
-    font-family: var(--font-ui); font-size: var(--text-xs); color: var(--text-muted);
-    letter-spacing: var(--tracking-wide); line-height: var(--leading-snug);
-    white-space: pre-wrap; word-break: break-word; margin: 0;
-    max-height: 220px; overflow-y: auto;
-  }
-  .update-progress-wrap { padding: var(--sp-1) var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); }
-  .update-progress-bar { height: 4px; background: var(--bg-overlay); border-radius: var(--radius-full); overflow: hidden; }
-  .update-progress-fill { height: 100%; background: var(--accent); border-radius: var(--radius-full); transition: width 0.3s ease; }
-  .update-progress-row { display: flex; justify-content: space-between; align-items: center; }
-  .update-progress-label { font-family: var(--font-ui); font-size: var(--text-xs); color: var(--text-faint); letter-spacing: var(--tracking-wide); }
-  .update-progress-val   { font-family: var(--font-ui); font-size: var(--text-xs); color: var(--text-secondary); letter-spacing: var(--tracking-wide); }
-  .update-ready-row {
-    display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
-    padding: var(--sp-2) var(--sp-3);
-    background: var(--accent-muted); border-radius: var(--radius-md);
-    margin: 0 var(--sp-3) var(--sp-2);
-  }
-  .update-ready-row--available { margin-top: var(--sp-3); }
-  .update-ready-label { font-family: var(--font-ui); font-size: var(--text-xs); color: var(--accent-fg); letter-spacing: var(--tracking-wide); flex: 1; }
-  .update-error-row { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) 0 0; }
   .tracker-identity { display: flex; align-items: center; gap: var(--sp-3); flex-shrink: 0; }
   .tracker-logo { width: 28px; height: 28px; border-radius: var(--radius-sm); object-fit: contain; flex-shrink: 0; }
   .tracker-name-block { display: flex; flex-direction: column; gap: 3px; }
@@ -8335,16 +8259,10 @@
   .settings-page:not(.settings-page--first-run) .settings-lang-row__label { color: var(--ep-ink-3); font-size: 13px; }
   .settings-page:not(.settings-page--first-run) .settings-lang-row.is-on .settings-lang-row__label { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-lang-row__count { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .settings-page:not(.settings-page--first-run) .settings-reset-all-btn {
-    border: 0 !important;
-    background: transparent !important;
-    color: var(--ep-danger) !important;
-    padding: 0 !important;
-    font-weight: 500;
-  }
-  .settings-page:not(.settings-page--first-run) .settings-reset-all-btn:hover { opacity: 0.85; }
   .settings-page:not(.settings-page--first-run) .settings-about-ok { color: var(--ep-ok); }
   .settings-page:not(.settings-page--first-run) .settings-about-warn { color: var(--ep-warn); }
+  .settings-page:not(.settings-page--first-run) .settings-about-bad { color: var(--ep-danger); }
+  .settings-page:not(.settings-page--first-run) .settings-about-new { color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-card--suwayomi {
     --component-updater-pill-border: transparent;
     --component-updater-pill-radius: var(--radius-none, 0);
@@ -8364,12 +8282,12 @@
     box-shadow: none;
   }
   .settings-page:not(.settings-page--first-run) .settings-suwayomi-intro { margin: -2px 0 4px; max-width: 64ch; color: var(--ep-ink-3); font-size: 12px; line-height: 1.5; }
-  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="upToDate"]) { display: none; }
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-summary) { margin: 0; padding-inline: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill:is([data-state="upToDate"], [data-state="updateAvailable"])) { display: none; }
   .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill) {
     align-self: center;
   }
-  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="readyToInstall"]),
-  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="updateAvailable"]) {
+  .settings-page:not(.settings-page--first-run) .settings-card--suwayomi :global(.suwayomi-update-pill[data-state="readyToInstall"]) {
     color: var(--ep-warn);
   }
   .settings-page:not(.settings-page--first-run) .settings-theme-select .settings-theme-art--new {
@@ -8405,9 +8323,31 @@
     gap: 10px;
   }
   .settings-page:not(.settings-page--first-run) .settings-scale-slider input {
-    width: 128px;
-    accent-color: var(--ep-accent);
+    appearance: none;
+    width: 140px;
+    height: 18px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
   }
+  .settings-page:not(.settings-page--first-run) .settings-scale-slider input::-webkit-slider-runnable-track {
+    height: 2px;
+    border-radius: var(--radius-full);
+    /* the fill ends under the knob's middle at every step */
+    background: linear-gradient(var(--ep-accent), var(--ep-accent)) 0 0 / calc(6px + (100% - 12px) * var(--fill)) 100% no-repeat var(--ep-track);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-scale-slider input::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -5px;
+    border-radius: var(--radius-full);
+    background: var(--ep-ink-1);
+  }
+  .settings-page:not(.settings-page--first-run) .settings-profile-actions,
+  .settings-page:not(.settings-page--first-run) .settings-profile-form { display: flex; align-items: center; gap: 18px; flex: none; }
+  .settings-page:not(.settings-page--first-run) .settings-profile-form { flex-wrap: wrap; row-gap: 10px; width: 100%; }
+  .settings-page:not(.settings-page--first-run) .settings-profile-busy { color: var(--ep-ink-3); font-size: 12px; }
   .settings-page:not(.settings-page--first-run) .settings-scale-val {
     min-width: 34px;
     text-align: right;
@@ -8447,6 +8387,7 @@
     box-shadow: none;
   }
   .settings-page:not(.settings-page--first-run) .settings-row + .settings-row { border-top: 1px solid var(--ep-line); }
+  .settings-page:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-row + .settings-row { border-top: 0; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__label { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__hint { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
   .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }
@@ -8473,19 +8414,21 @@
   }
   .settings-page:not(.settings-page--first-run) .settings-appearance-action--quiet { color: var(--ep-ink-2); }
   .settings-page:not(.settings-page--first-run) .settings-appearance-action:hover { color: var(--ep-ink-1); }
-  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-controls { display: flex; gap: var(--sp-1); }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-controls { display: flex; gap: 4px; align-self: center; }
   .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow {
     display: grid;
     place-items: center;
-    width: var(--sp-7);
-    height: var(--sp-7);
+    width: 30px;
+    height: 30px;
     border: 0;
     border-radius: var(--radius-full);
     background: var(--ep-hover);
-    color: var(--ep-ink-2);
+    color: var(--ep-ink-1);
     cursor: default;
   }
-  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow.is-end { background: none; color: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) .settings-appearance-action--import { margin: 0 18px 0 27px; }
+  .settings-page:not(.settings-page--first-run) .settings-appearance-action--import > :global(svg) { color: var(--ep-ink-3); }
   .settings-page:not(.settings-page--first-run) .settings-theme-gallery {
     --per: 6;
     display: flex;
@@ -8594,8 +8537,8 @@
     background: var(--ep-accent);
   }
   .settings-page:not(.settings-page--first-run) .settings-theme-art--system .pv-sb { background: var(--ep-bg-lift); }
-  .settings-page:not(.settings-page--first-run) .settings-theme-name { overflow: hidden; color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
-  .settings-page:not(.settings-page--first-run) .settings-theme-description { overflow: hidden; color: var(--ep-ink-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-name { margin-top: 4px; line-height: 18px; overflow: hidden; color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-theme-description { margin-top: -4px; overflow: hidden; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-theme-select.is-selected .settings-theme-name { color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-theme-select:focus-visible .settings-theme-art { outline: 1px solid var(--ep-accent); outline-offset: 2px; }
   .settings-page:not(.settings-page--first-run) .settings-sync-page > .settings-card { gap: var(--sp-1); }
@@ -8661,6 +8604,7 @@
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-appearance-action > svg) { align-self: center; }
   /* groups sit where the mock puts them: 32px under the title, 30px between groups, rows 2px under a group title */
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid) { row-gap: 30px; padding-top: 14px; }
+  :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-grid) { padding-top: 0; }
   /* checklist groups stack 40px rows with no gap, like the mock list */
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid > section.settings-card:has(> .settings-update-category)) { gap: 0; }
   :global(.settings-page.epigraph-port--settings.n-shell:not(.settings-page--first-run) .settings-grid > section.settings-card:has(> .settings-update-category) > .settings-card__title) { margin-bottom: 4px; }
