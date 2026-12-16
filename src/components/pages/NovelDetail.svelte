@@ -236,6 +236,7 @@
   const HARDCOVER_STATUS_KEYS: Record<string, string> = {
     "Want to Read": "hardcover_statusWantToRead",
     "Currently Reading": "hardcover_statusCurrentlyReading",
+    Paused: "hardcover_statusPaused",
     Read: "hardcover_statusRead",
     "Did Not Finish": "hardcover_statusDidNotFinish",
   };
@@ -1141,7 +1142,9 @@
     title={activeDetail.novel.title}
     author={activeDetail.novel.author}
     sourceNovelId={activeDetail.novel.id}
-    contentLabel={$_("ui_novel")}
+    coverUrl={displayedNovel?.coverUrl ?? activeDetail.novel.coverUrl ?? null}
+    progressLabel={novelCounts.total > 0 && novelCounts.read > 0 ? $_("home.inLibraryProgress", { read: novelCounts.read, total: novelCounts.total }) : null}
+    progressPercent={(readStats && activeDetail.inLibrary ? readStats.progressPercent : novelCounts.progressPercent) * 100}
     onClose={() => trackingOpen = false}
   />
 {/if}

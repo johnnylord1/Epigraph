@@ -6,11 +6,7 @@
   import FirstRunTitle from "./FirstRunTitle.svelte";
 
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
-  import anilistLogo from "../../assets/service-icons/anilist.png";
-  import myanimelistLogo from "../../assets/service-icons/myanimelist.png";
-  import kitsuLogo from "../../assets/service-icons/kitsu.png";
-  import mangaupdatesLogo from "../../assets/service-icons/mangaupdates.png";
-  import hardcoverLogo from "../../assets/service-icons/hardcover.png";
+  import { trackerLogoUrl } from "../../lib/tracking/trackerLogo";
   import { setupCovers } from "./setupCovers";
   import { _ } from "../../lib/i18n/runtime";
   import { operationError } from "../../lib/i18n/operationPresentation";
@@ -274,26 +270,8 @@
     return { short: provider.name.slice(0, 2).toUpperCase(), tone: "mal" };
   }
 
-  const BUNDLED_TRACKER_LOGOS: Record<string, string> = {
-    anilist: anilistLogo,
-    myanimelist: myanimelistLogo,
-    kitsu: kitsuLogo,
-    mangaupdates: mangaupdatesLogo,
-    hardcover: hardcoverLogo,
-  };
-
-  function bundledTrackerLogo(name: string): string | null {
-    const n = name.toLowerCase().replace(/[^a-z]/g, "");
-    const key = Object.keys(BUNDLED_TRACKER_LOGOS).find((k) => n.includes(k));
-    return key ? BUNDLED_TRACKER_LOGOS[key] : null;
-  }
-
   function trackerIconSrc(provider: FirstRunTrackerProvider): string | null {
-    const bundled = bundledTrackerLogo(provider.name);
-    if (bundled) return bundled;
-    if (!provider.iconUrl || brokenTrackerIcons.includes(provider.id)) return null;
-    const resolved = resolveServiceIconUrl(provider.iconUrl, { kind: "tracker" });
-    return resolved && !resolved.startsWith("data:image/svg+xml") ? resolved : null;
+    return trackerLogoUrl(provider.name, brokenTrackerIcons.includes(provider.id) ? null : provider.iconUrl);
   }
 </script>
 
@@ -403,7 +381,7 @@
         style:top={`${node.y}%`}
         style:--d={idx}
       >
-        <b data-tone={node.id}><img src={BUNDLED_TRACKER_LOGOS[node.match]} alt="" /></b>
+        <b data-tone={node.id}><img src={trackerLogoUrl(node.match)} alt="" /></b>
         <span>{node.label}</span>
       </div>
     {/each}

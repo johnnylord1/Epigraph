@@ -1033,7 +1033,9 @@
       author={activeBook.author}
       libraryTitle={activeBook.title}
       sourceNovelId={activeBook.id}
-      contentLabel={t("bookDetail.contentLabel")}
+      coverUrl={coverSrc && !coverBroken ? coverSrc : null}
+      progressLabel={showProgress && activeProgress && readPercent > 0 ? (activePresentation?.progressSummary ?? $_("home.inLibraryProgress", { read: readSectionCount, total: displaySectionCount })) : null}
+      progressPercent={readPercent * 100}
       onHardcoverLinkChanged={updateBookHardcoverLink}
       onClose={() => trackingOpen = false}
     />

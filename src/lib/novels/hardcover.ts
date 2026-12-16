@@ -451,7 +451,9 @@ export async function upsertHardcoverUserBook(
   input: {
     book: HardcoverBookSearchResult;
     sourceNovelId?: string | null;
-    status?: string | null;
+    /** Left out, the book keeps the status it has on the account. */
+    status?: string;
+    /** The reader's own rating. Left out, it stays as it is on the account; null clears it. */
     rating?: number | null;
     progress?: number | null;
   },
@@ -460,9 +462,19 @@ export async function upsertHardcoverUserBook(
   const token = state.auth.token;
   if (!state.auth.connected || !token) throw new Error("Connect Hardcover in Settings first.");
 
+  const existing = state.records.find((record) => record.bookId === input.book.id);
+  const normalizedToken = normalizeHardcoverAuthToken(token);
+  const userId = state.auth.userId ?? (await validateHardcoverToken(normalizedToken)).userId;
+  // Linking alone changes nothing on a book the reader already keeps there.
+  const linksOnly = input.status === undefined && input.rating === undefined;
+  const remote = (linksOnly || !existing?.userBookId) && userId
+    ? await findHardcoverUserBook(normalizedToken, userId, input.book.id)
+    : null;
+  const kept = remote ?? (existing ? { status: existing.status, rating: existing.rating } : null);
+
   const now = Date.now();
   const localRecord: HardcoverNovelTrackRecord = {
-    userBookId: null,
+    userBookId: remote?.userBookId ?? null,
     bookId: input.book.id,
     title: input.book.title,
     authors: input.book.authors,
@@ -470,31 +482,31 @@ export async function upsertHardcoverUserBook(
     tags: input.book.tags,
     moods: input.book.moods,
     coverUrl: input.book.coverUrl,
-    status: input.status ?? "Want to Read",
+    status: input.status ?? kept?.status ?? "Want to Read",
     workStatus: input.book.workStatus,
-    rating: input.rating ?? input.book.rating,
-    progress: input.progress ?? null,
+    rating: input.rating !== undefined ? input.rating : kept?.rating ?? null,
+    progress: input.progress ?? existing?.progress ?? null,
     remoteUrl: input.book.url,
     updatedAt: now,
     sourceNovelId: input.sourceNovelId ?? null,
     sourceTitleKey: recommendationTitleKey(input.book.title, "novel"),
   };
 
-  const existing = state.records.find((record) =>
-    record.bookId === localRecord.bookId
-    || Boolean(localRecord.sourceNovelId && record.sourceNovelId === localRecord.sourceNovelId)
-  );
-  const normalizedToken = normalizeHardcoverAuthToken(token);
-  const userId = state.auth.userId ?? (await validateHardcoverToken(normalizedToken)).userId;
-  localRecord.userBookId = await writeHardcoverUserBook(normalizedToken, {
-    userId,
-    existingUserBookId: existing?.userBookId ?? null,
-    record: localRecord,
-  });
+  if (!linksOnly || !remote) {
+    localRecord.userBookId = await writeHardcoverUserBook(normalizedToken, {
+      // A book looked up and not found was removed there: it is added again.
+      userBookId: remote?.userBookId ?? (linksOnly && userId ? null : existing?.userBookId ?? null),
+      bookId: localRecord.bookId,
+      status: localRecord.status,
+      rating: input.rating,
+    });
+  }
 
   const records = [
     localRecord,
-    ...state.records.filter((record) => record.bookId !== localRecord.bookId && record.sourceNovelId !== localRecord.sourceNovelId),
+    ...state.records.filter((record) =>
+      record.bookId !== localRecord.bookId
+      && (!localRecord.sourceNovelId || record.sourceNovelId !== localRecord.sourceNovelId)),
   ];
   return saveHardcoverState({ ...state, records }, scopeInput).records[0];
 }
@@ -730,7 +742,8 @@ function normalizeHardcoverUserBook(value: unknown): HardcoverNovelTrackRecord |
     coverUrl: book.coverUrl,
     status: normalizeText(record.user_book_status?.status) ?? normalizeHardcoverStatusId(coerceNumber(record.status_id)),
     workStatus: book.workStatus,
-    rating: coerceNumber(record.rating) ?? book.rating,
+    // Only the reader's own rating: the book's average is the community's, not theirs.
+    rating: coerceNumber(record.rating),
     progress: null,
     remoteUrl: book.url,
     updatedAt: Date.parse(normalizeText(record.updated_at) ?? "") || Date.now(),
@@ -1100,38 +1113,51 @@ function summarizeHardcoverResponse(body: string): string {
   return trimmed.slice(0, 220);
 }
 
+async function findHardcoverUserBook(
+  token: string,
+  userId: number,
+  bookId: number,
+): Promise<{ userBookId: number; status: string | null; rating: number | null } | null> {
+  const data = await hardcoverGraphql<{
+    user_books?: Array<{ id?: unknown; status_id?: unknown; rating?: unknown }>;
+  }>(token, `
+    query EpigraphHardcoverFindUserBook($userId: Int!, $bookId: Int!) {
+      user_books(
+        where: {
+          user_id: { _eq: $userId }
+          book_id: { _eq: $bookId }
+        }
+        limit: 1
+      ) {
+        id
+        status_id
+        rating
+      }
+    }
+  `, { userId, bookId });
+  const found = data.user_books?.[0];
+  const userBookId = coerceNumber(found?.id);
+  if (!userBookId) return null;
+  return {
+    userBookId,
+    status: normalizeHardcoverStatusId(coerceNumber(found?.status_id)),
+    rating: coerceNumber(found?.rating),
+  };
+}
+
 async function writeHardcoverUserBook(
   token: string,
   input: {
-    userId: number | null;
-    existingUserBookId: number | null;
-    record: HardcoverNovelTrackRecord;
+    userBookId: number | null;
+    bookId: number;
+    status: string | null;
+    /** Undefined leaves the rating out of the request, so Hardcover keeps the one it has. */
+    rating: number | null | undefined;
   },
 ): Promise<number> {
-  const statusId = hardcoverStatusId(input.record.status);
-  let userBookId = input.existingUserBookId;
+  const statusId = hardcoverStatusId(input.status);
 
-  if (!userBookId && input.userId) {
-    const existing = await hardcoverGraphql<{ user_books?: Array<{ id?: unknown }> }>(token, `
-      query EpigraphHardcoverFindUserBook($userId: Int!, $bookId: Int!) {
-        user_books(
-          where: {
-            user_id: { _eq: $userId }
-            book_id: { _eq: $bookId }
-          }
-          limit: 1
-        ) {
-          id
-        }
-      }
-    `, {
-      userId: input.userId,
-      bookId: input.record.bookId,
-    });
-    userBookId = coerceNumber(existing.user_books?.[0]?.id);
-  }
-
-  if (userBookId) {
+  if (input.userBookId) {
     const updated = await hardcoverGraphql<{
       update_user_book?: { id?: unknown; error?: unknown };
     }>(token, `
@@ -1142,13 +1168,13 @@ async function writeHardcoverUserBook(
         }
       }
     `, {
-      id: userBookId,
+      id: input.userBookId,
       statusId,
-      rating: input.record.rating,
+      rating: input.rating,
     });
     const error = normalizeText(updated.update_user_book?.error);
     if (error) throw new Error(`Hardcover could not update this book. ${error}`);
-    return coerceNumber(updated.update_user_book?.id) ?? userBookId;
+    return coerceNumber(updated.update_user_book?.id) ?? input.userBookId;
   }
 
   const inserted = await hardcoverGraphql<{
@@ -1161,9 +1187,9 @@ async function writeHardcoverUserBook(
       }
     }
   `, {
-    bookId: input.record.bookId,
+    bookId: input.bookId,
     statusId,
-    rating: input.record.rating,
+    rating: input.rating,
   });
   const error = normalizeText(inserted.insert_user_book?.error);
   if (error) throw new Error(`Hardcover could not add this book. ${error}`);
@@ -1443,7 +1469,8 @@ function normalizeHardcoverStatusId(statusId: number | null): string | null {
     case 1: return "Want to Read";
     case 2: return "Currently Reading";
     case 3: return "Read";
-    case 4: return "Did Not Finish";
+    case 4: return "Paused";
+    case 5: return "Did Not Finish";
     default: return null;
   }
 }
@@ -1452,7 +1479,8 @@ function hardcoverStatusId(status: string | null | undefined): number {
   const normalized = status?.trim().toLowerCase() ?? "";
   if (normalized === "currently reading") return 2;
   if (normalized === "read") return 3;
-  if (normalized === "did not finish") return 4;
+  if (normalized === "paused") return 4;
+  if (normalized === "did not finish") return 5;
   return 1;
 }
 

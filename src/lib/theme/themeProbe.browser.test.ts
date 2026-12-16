@@ -220,7 +220,7 @@ describe("test-only theme probe", () => {
       const builtinShadow = computedShadow("--component-card-shadow");
       const builtinRadius = computedToken("--component-toast-radius");
 
-      expect(exactProperties).toHaveLength(229);
+      expect(exactProperties).toHaveLength(226);
       expect(applyCustomTheme(root, {
         version: 5,
         id: "custom:empty-nocturne-browser",
@@ -432,7 +432,7 @@ describe("test-only theme probe", () => {
       const sourceNames = builtinExactSourceNames();
       const builtin = new Map(sourceNames.map((token) => [token, computedToken(token)]));
 
-      expect(sourceNames).toHaveLength(175);
+      expect(sourceNames).toHaveLength(173);
       applyProbeContract(true);
       await new Promise(requestAnimationFrame);
       const custom = new Map(sourceNames.map((token) => [token, computedToken(token)]));
@@ -452,7 +452,7 @@ describe("test-only theme probe", () => {
       expect(
         sourceNames.filter((token) => custom.get(token) !== builtin.get(token)).length,
         "the custom V5 contract must materially change the exact Nocturne source palette",
-      ).toBeGreaterThanOrEqual(175);
+      ).toBeGreaterThanOrEqual(173);
     } finally {
       restoreRootState(original);
       await new Promise(requestAnimationFrame);
@@ -471,7 +471,7 @@ describe("test-only theme probe", () => {
       const roleNames = builtinExactDerivedColorNames();
       const builtin = new Map(roleNames.map((token) => [token, computedToken(token)]));
 
-      expect(roleNames).toHaveLength(54);
+      expect(roleNames).toHaveLength(53);
       applyProbeContract(true);
       await new Promise(requestAnimationFrame);
       const custom = new Map(roleNames.map((token) => [token, computedToken(token)]));

@@ -22,6 +22,7 @@
   import { migrationPeekFor, openMigrationDialog } from "./migrationLayer.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import TrackingPanel from "../shared/TrackingPanel.svelte";
+  import { trackerStatusLabel } from "../../lib/tracking/trackerDialog";
   import SeriesDetailV3Shell from "../shared/SeriesDetailV3Shell.svelte";
   import DetailDownloadMenu from "../shared/DetailDownloadMenu.svelte";
   import ChapterListOptions, { EMPTY_CHAPTER_FILTERS, type ChapterStatusFilters } from "../shared/ChapterListOptions.svelte";
@@ -961,7 +962,8 @@
     .filter((tracker) => tracker.isLoggedIn)
     .map((tracker) => {
       const record = trackRecords.find((entry) => entry.trackerId === tracker.id) ?? null;
-      const status = record ? tracker.statuses?.find((entry) => entry.value === record.status)?.name ?? null : null;
+      const statusName = record ? tracker.statuses?.find((entry) => entry.value === record.status)?.name ?? null : null;
+      const status = statusName ? trackerStatusLabel(statusName, $_) : null;
       const score = record && record.displayScore && Number(record.score ?? record.displayScore) !== 0 ? record.displayScore : null;
       return { id: tracker.id, name: tracker.name, record, status, score };
     }));
@@ -1371,7 +1373,7 @@
     mangaId={store.activeManga.id}
     mangaTitle={store.activeManga.title}
     coverUrl={resolveMangaCoverUrl(manga ?? store.activeManga, { context: "detail", persistence: store.activeManga.inLibrary ? "persistent" : "memory", cacheGeneration: store.libraryCoverCacheGeneration })}
-    progressLabel={totalCount > 0 ? $_("detail.progressRead", { read: readCount, total: totalCount }) : null}
+    progressLabel={totalCount > 0 ? $_("home.inLibraryProgress", { read: readCount, total: totalCount }) : null}
     progressPercent={progressPct}
     onClose={() => trackingOpen = false}
   />{/if}

@@ -22,6 +22,7 @@ const ALLOWLIST: Record<string, AllowlistEntry> = {
   "src/components/pages/BrowseV3.svelte": { count: 16, status: "Active exception", reason: "External provider branding and inline provider SVG assets." },
   "src/components/pages/NovelDetail.svelte": { count: 5, status: "Active exception", reason: "Standalone exported HTML document palette." },
   "src/lib/reader/prosePalette.ts": { count: 27, status: "Active exception", reason: "Independent user-selectable prose palettes and swatches." },
+  "src/lib/reader/novelReaderSettings.ts": { count: 1, status: "Active exception", reason: "Default of the reader's user-selectable custom tint." },
   "src/components/settings/ThemeEditor.svelte": { count: 1, status: "Active exception", reason: "Color-input normalization fallback." },
   "src/lib/i18n/languageFlags.ts": { count: 177, status: "Active exception", reason: "Simplified national flag artwork for source languages." },
   "src/lib/assets/serviceIconResolver.ts": { count: 3, status: "Active exception", reason: "Generated fallback service asset." },
@@ -51,7 +52,6 @@ const MIGRATED_TOKEN_CONSUMERS: Record<string, string> = {
   "--component-library-card-progress-liquid-wave-bg": "src/components/library/LibraryCard.svelte",
   "--component-library-card-progress-liquid-wave-mask": "src/components/library/LibraryCard.svelte",
   "--component-reader-core-epub-link-fg": "src/components/reader/BookReader.svelte",
-  "--component-tracking-record-select-indicator-bg": "src/components/shared/TrackingPanel.svelte",
 };
 
 function productionFiles(path: string): string[] {
@@ -95,6 +95,7 @@ describe("production direct visual value gate", () => {
       "src/components/library/LibraryCard.svelte",
       "src/components/shared/TrackingPanel.svelte",
       "src/components/shared/NovelTrackingPanel.svelte",
+      "src/components/shared/TrackerDialog.svelte",
     ];
 
     expect(migratedFiles.map((path) => [path, directVisualCount(path)])).toEqual(

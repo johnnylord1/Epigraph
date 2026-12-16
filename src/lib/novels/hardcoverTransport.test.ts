@@ -11,6 +11,7 @@ import {
   searchHardcoverBooks,
   upsertHardcoverUserBook,
   validateHardcoverToken,
+  type HardcoverNovelTrackRecord,
 } from "./hardcover";
 
 const storage = new Map<string, string>();
@@ -178,6 +179,94 @@ describe("Hardcover transport contracts", () => {
     expect(request.query).toContain("update_user_book");
     expect(request.variables).toMatchObject({ id: 55, statusId: 3, rating: 5 });
     expect(httpFetch).toHaveBeenCalledTimes(1);
+  });
+
+  const answer = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+  const sent = (call: number) => JSON.parse(String(httpFetch.mock.calls[call][1].body)) as { query: string; variables: Record<string, unknown> };
+  const kept = (over: Partial<HardcoverNovelTrackRecord> = {}): HardcoverNovelTrackRecord => ({
+    userBookId: 55,
+    bookId: hardcoverBook.id,
+    title: hardcoverBook.title,
+    authors: [],
+    genres: [],
+    tags: [],
+    moods: [],
+    coverUrl: null,
+    status: "Currently Reading",
+    workStatus: null,
+    rating: 4,
+    progress: null,
+    remoteUrl: null,
+    updatedAt: 1,
+    sourceNovelId: "novel:lotm",
+    sourceTitleKey: "novel:lord of the mysteries",
+    ...over,
+  });
+  // Each test signs in with its own token: the request limiter remembers them.
+  const signIn = (token: string, records: HardcoverNovelTrackRecord[] = []) => {
+    const state = createEmptyHardcoverState(scope);
+    saveHardcoverState({ ...state, auth: { ...state.auth, connected: true, token, userId: 7 }, records }, scope);
+  };
+
+  it("linking a new book never sends the community average as the reader's rating", async () => {
+    signIn("link-new-token");
+    httpFetch
+      .mockResolvedValueOnce(answer({ user_books: [] }))
+      .mockResolvedValueOnce(answer({ insert_user_book: { id: 55, error: null } }));
+
+    await expect(upsertHardcoverUserBook(scope, { book: hardcoverBook, sourceNovelId: "novel:lotm" }))
+      .resolves.toMatchObject({ userBookId: 55, status: "Want to Read", rating: null });
+
+    expect(sent(1).variables).toMatchObject({ bookId: 1435, statusId: 1 });
+    expect(sent(1).variables).not.toHaveProperty("rating");
+  });
+
+  it("linking a book already on the account writes nothing there and keeps its status and rating", async () => {
+    signIn("link-kept-token");
+    httpFetch.mockResolvedValueOnce(answer({ user_books: [{ id: 91, status_id: 3, rating: 3.5 }] }));
+
+    await expect(upsertHardcoverUserBook(scope, { book: hardcoverBook, sourceNovelId: "novel:lotm" }))
+      .resolves.toMatchObject({ userBookId: 91, status: "Read", rating: 3.5, sourceNovelId: "novel:lotm" });
+    expect(httpFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("changing the status alone leaves the rating out of the request", async () => {
+    signIn("status-token", [kept()]);
+    httpFetch.mockResolvedValueOnce(answer({ update_user_book: { id: 55, error: null } }));
+
+    await expect(upsertHardcoverUserBook(scope, { book: hardcoverBook, sourceNovelId: "novel:lotm", status: "Read" }))
+      .resolves.toMatchObject({ status: "Read", rating: 4 });
+    expect(sent(0).variables).toMatchObject({ id: 55, statusId: 3 });
+    expect(sent(0).variables).not.toHaveProperty("rating");
+  });
+
+  it("no score clears the rating and keeps the status", async () => {
+    signIn("clear-token", [kept()]);
+    httpFetch.mockResolvedValueOnce(answer({ update_user_book: { id: 55, error: null } }));
+
+    await expect(upsertHardcoverUserBook(scope, { book: hardcoverBook, sourceNovelId: "novel:lotm", rating: null }))
+      .resolves.toMatchObject({ status: "Currently Reading", rating: null });
+    expect(sent(0).variables).toEqual({ id: 55, statusId: 2, rating: null });
+  });
+
+  it("linking another book leaves the one linked before untouched on the account", async () => {
+    signIn("relink-token", [kept({ bookId: 9, userBookId: 12 })]);
+    httpFetch
+      .mockResolvedValueOnce(answer({ user_books: [] }))
+      .mockResolvedValueOnce(answer({ insert_user_book: { id: 55, error: null } }));
+
+    await upsertHardcoverUserBook(scope, { book: hardcoverBook, sourceNovelId: "novel:lotm" });
+
+    expect(sent(1).query).toContain("insert_user_book");
+    expect(httpFetch.mock.calls.map((_, call) => sent(call).query).join()).not.toContain("update_user_book");
+    expect(loadHardcoverState(scope).records).toMatchObject([{ bookId: 1435, userBookId: 55 }]);
+  });
+
+  it.each([["Paused", 4], ["Did Not Finish", 5]])("sends %s as status %i", async (status, statusId) => {
+    signIn(`status-${statusId}-token`, [kept()]);
+    httpFetch.mockResolvedValueOnce(answer({ update_user_book: { id: 55, error: null } }));
+    await upsertHardcoverUserBook(scope, { book: hardcoverBook, sourceNovelId: "novel:lotm", status });
+    expect(sent(0).variables).toMatchObject({ statusId });
   });
 
   it("does not report a local tracking success when the remote write fails", async () => {
