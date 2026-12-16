@@ -263,7 +263,9 @@ the user one operational workspace:
 
 - Comic reader modes include single-page, double-page, and long-strip layouts.
   The HUD provides page/chapter navigation, keyboard commands, zoom, fullscreen,
-  progress, bookmarks, and reader preferences.
+  progress, bookmarks, and reader preferences. The Options panel also splits
+  wide pages and crops borders; style, direction and fit can be kept for one
+  title or applied to all of them (**This title / All titles**).
 - Downloaded comic chapters have a native offline fallback that reads local CBZ
   assets, preserves source-page order, and keeps offline progress separate from
   display segmentation.
@@ -275,7 +277,8 @@ the user one operational workspace:
 - The novel details page refreshes **Continue** after sync and can recover the
   chapter and reading position from synced partial progress.
 - The PDF reader supports local page navigation, zoom, page progress,
-  bookmarks, and the desktop book asset boundary.
+  bookmarks, and the desktop book asset boundary. Pages can be shown one or two
+  at a time or sideways, fitted to the width or the height.
 - Novel reading runs through an isolated hidden runtime host with an explicit
   capability allowlist for trusted source plugins. Chapter HTML is adapted to
   the common reader shell rather than granting plugins unrestricted desktop
@@ -304,7 +307,10 @@ the user one operational workspace:
   public page have no comments. Detached reader windows show their own panel,
   resolved through the main window.
 - Downloads expose queued, active, finished, failed, pause, resume, cancel,
-  retry, and local/offline states.
+  retry, and local/offline states. Optionally, the next chapters of a library
+  comic download while you read, and read chapters are deleted from disk. The
+  last two read chapters and bookmarked ones are kept; both options are off by
+  default.
 
 Implementation: [library components](../src/components/library/),
 [book modules](../src/lib/books/),
@@ -371,7 +377,9 @@ Implementation: [migration modules](../src/lib/migration/),
 
 - Suwayomi tracker providers are discovered dynamically and expose OAuth,
   search, status, score, progress, private/public state, and tracker-bound
-  detail actions.
+  detail actions. Reading a comic chapter, or marking it read, sends the new
+  progress to the linked trackers; this can be turned off in the Tracking window
+  and never lowers the progress a tracker already has.
 - Hardcover is a native scoped integration for book/novel records, ratings,
   status, search, cover enrichment, and recommendation signals. Rate-limit
   cooldowns and cached records keep background enrichment bounded.
