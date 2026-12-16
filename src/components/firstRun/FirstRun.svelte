@@ -106,6 +106,8 @@
     (firstRun.welcomePending ?? (isFreshFirstRun || (!initialState && Boolean(firstRun.cancellable))))));
   const systemThemeActive = $derived(store.settings.themeFollowsSystem === true);
   let themeRail = $state<HTMLDivElement>();
+  let themesAtStart = $state(true);
+  let themesAtEnd = $state(false);
   let selectedEntryPath = $state<FirstRunPath>(untrack(() => firstRun.path ?? "fresh"));
   let contentType = $state<ContentType>(untrack(() => firstRun.sourceContentType ?? "manga"));
   let backupWorkflow = $state<ReturnType<typeof createProductionFirstRunBackupWorkflow> | null>(null);
@@ -195,6 +197,12 @@
 
   function chooseSystemTheme(event: MouseEvent) {
     chooseTheme(resolveSystemTheme(), event, true);
+  }
+
+  function updateThemeEnds() {
+    if (!themeRail) return;
+    themesAtStart = themeRail.scrollLeft <= 2;
+    themesAtEnd = themeRail.scrollLeft + themeRail.clientWidth >= themeRail.scrollWidth - 2;
   }
 
   function scrollThemes(direction: -1 | 1) {
@@ -501,7 +509,7 @@
           <p data-enter style:--enter-index={6}>{$_("firstRun.welcome.lede")}</p>
           <div class="welcome-actions" data-enter style:--enter-index={9}>
             <button class="fr-btn fr-btn--primary fr-btn--large welcome-start" type="button" onclick={startWelcome}>
-              {$_("firstRun.welcome.getStarted")}<CaretRight size={15} />
+              {$_("firstRun.welcome.getStarted")}<CaretRight size={14} />
             </button>
             <button class="welcome-backup-link" type="button" onclick={startBackupFromWelcome}>
               {$_("firstRun.welcome.haveBackup")}
@@ -523,7 +531,7 @@
                 </option>
               {/each}
             </select>
-            <CaretDown size={12} weight="bold" aria-hidden="true" />
+            <CaretDown size={14} aria-hidden="true" />
           </label>
           <span class="welcome-version">{APP_VERSION_LABEL}</span>
         </footer>
@@ -545,12 +553,12 @@
               </p>
             </div>
             <div class="theme-heading-arrows">
-              <button class="theme-scroll" type="button" aria-label={$_("firstRun.theme.previous")} onclick={() => scrollThemes(-1)}><CaretLeft size={15} /></button>
-              <button class="theme-scroll" type="button" aria-label={$_("firstRun.theme.next")} onclick={() => scrollThemes(1)}><CaretRight size={15} /></button>
+              <button class="theme-scroll" class:is-dim={themesAtStart} type="button" aria-label={$_("firstRun.theme.previous")} onclick={() => scrollThemes(-1)}><CaretLeft size={15} /></button>
+              <button class="theme-scroll" class:is-dim={themesAtEnd} type="button" aria-label={$_("firstRun.theme.next")} onclick={() => scrollThemes(1)}><CaretRight size={15} /></button>
             </div>
           </div>
           <div class="theme-carousel" data-enter>
-            <div class="theme-row" bind:this={themeRail} role="radiogroup" aria-label={$_("firstRun.theme.label")}>
+            <div class="theme-row" bind:this={themeRail} onscroll={updateThemeEnds} role="radiogroup" aria-label={$_("firstRun.theme.label")}>
             {#each BUILTIN_THEMES as theme, idx (theme.id)}
               {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].ep}
               <button
@@ -626,7 +634,7 @@
                   <span class="backup-file backup-file--front"><i></i><b>.epb</b><span>342 titles</span></span>
                 {:else}
                   <span class="fresh-cover-wall">
-                    {#each ENTRY_MINI_COVER_URLS.slice(0, 15) as src, cover (cover)}
+                    {#each ENTRY_MINI_COVER_URLS.slice(0, 10) as src, cover (cover)}
                       <i class="entry-mini-cover" style:--cover-index={cover}><img {src} alt="" loading="eager" decoding="async" /></i>
                     {/each}
                   </span>
@@ -718,7 +726,11 @@
             {/each}
           </div>
           <FirstRunTitle text={$_("firstRun.shell.completeTitle")} effect="focus" />
-          <p class="fr-lede complete-lede" data-enter>{$_("firstRun.shell.completeLede")}</p>
+          <p class="fr-lede complete-lede" data-enter>{libraryCount === 1
+            ? $_("firstRun.shell.completeOnShelfOne")
+            : libraryCount > 1
+              ? $_("firstRun.shell.completeOnShelf", { count: libraryCount })
+              : $_("firstRun.shell.completeLede")}</p>
           {#if novelLibraryCheck === "error"}
             <div class="fr-error" role="alert" data-enter>
               <span>{$_("shell.pageState.failedTitle")}</span>
@@ -741,21 +753,22 @@
     position: absolute;
     inset: 0;
     overflow: auto;
-    padding: 20px var(--first-run-gutter) 24px;
-    scrollbar-gutter: stable;
+    padding: 0 var(--first-run-gutter);
+    scrollbar-width: none;
   }
 
   .first-run-page-inner {
     width: 100%;
+    max-width: calc(1680px - 2 * var(--first-run-gutter));
     min-height: 100%;
-    margin: 0;
+    margin: 0 auto;
     display: flex;
     flex-direction: column;
   }
 
   .first-run-page-inner :global(h1) {
     max-width: 720px;
-    margin: 0;
+    margin: 12px 0 0;
     color: var(--ep-ink-1);
     font-family: var(--ep-font-ui);
     font-size: clamp(30px, 3cqw, 44px);
@@ -766,15 +779,17 @@
     text-wrap: balance;
   }
 
-  .first-run-page[data-page="complete"] { padding-bottom: 100px; }
-  .first-run-page[data-page="discover"] {
-    padding-top: calc(3cqh + 8px);
-    padding-inline: clamp(32px, 7cqw, 140px);
-  }
+  .first-run-page[data-page="complete"] { padding-bottom: 84px; }
+  .first-run-page[data-page="discover"] { padding-top: 3cqh; }
+  .first-run-page:is([data-page="theme"], [data-page="entry"]) { padding-top: 4cqh; }
+  .first-run-page:is([data-page="theme"], [data-page="entry"]) .first-run-page-inner :global(h1) { margin-top: 8px; }
   .first-run-page:is([data-page="discover"], [data-page="sources"]) .first-run-page-inner { height: 100%; }
 
   @container (width < 1180px) or (height < 800px) {
-    .entry-heading :global(h1) { font-size: clamp(26px, 2.8cqw, 34px); }
+    .first-run-page[data-page="complete"] { padding-bottom: 64px; }
+    .complete :global(h1) { margin-top: 10px; font-size: clamp(28px, 3.2cqw, 38px); }
+    .complete-lede { margin-bottom: 22px; }
+    .first-run-page-inner :global(h1) { margin-top: 6px; font-size: clamp(26px, 2.8cqw, 34px); }
   }
 
   @container (width < 1180px) {
@@ -784,12 +799,16 @@
       max-width: clamp(493px, 62cqw, 580px);
       margin-inline: auto;
     }
+    /* The content narrows to one column; the actions stay on the page margins. */
+    .first-run-page:is([data-page="backup"], [data-page="trackers"], [data-page="sources"]) :global(.fr-footer) {
+      margin-inline: calc((100% - 100cqw + 2 * var(--first-run-gutter)) / 2);
+    }
+  }
+
+  @container (width < 1140px) {
     .first-run-page[data-page="sources"] .first-run-page-inner {
       max-width: clamp(527px, 66cqw, 620px);
       margin-inline: auto;
-    }
-    .first-run-page:is([data-page="backup"], [data-page="trackers"], [data-page="sources"]) .first-run-page-inner :global(h1) {
-      font-size: clamp(28px, 2.8cqw, 34px);
     }
   }
 
@@ -928,8 +947,8 @@
     font-family: var(--ep-font-ui);
     font-size: clamp(38px, 4cqw, 58px);
     font-weight: 600;
-    line-height: 1.08;
-    letter-spacing: -0.025em;
+    line-height: 1.12;
+    letter-spacing: -0.03em;
     text-wrap: balance;
   }
   .welcome-copy p {
@@ -948,12 +967,6 @@
     gap: 18px;
   }
   .welcome-start {
-    height: 38px;
-    min-height: 38px;
-    padding: 0 18px 0 16px;
-    border-radius: 9px;
-    font-size: 13.5px;
-    gap: 10px;
     box-shadow: 0 14px 40px -12px var(--ep-accent);
   }
   .welcome-backup-link {
@@ -979,7 +992,7 @@
   .welcome-foot {
     position: absolute;
     right: var(--first-run-gutter);
-    bottom: 24px;
+    bottom: 32px;
     left: var(--first-run-gutter);
     z-index: 2;
     display: flex;
@@ -992,17 +1005,14 @@
     align-items: center;
     gap: 6px;
     height: 30px;
-    padding: 0 8px;
+    padding: 0 8px 0 10px;
     border-radius: var(--ep-radius-md);
-    background: transparent;
-    color: var(--ep-ink-2);
-    font-size: 12.5px;
-    font-weight: 500;
-  }
-  .welcome-lang:hover {
     background: var(--ep-hover);
     color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: 500;
   }
+  .welcome-lang:hover { background: var(--ep-pressed); }
   .welcome-lang :global(svg) {
     flex: none;
     color: var(--ep-ink-3);
@@ -1014,7 +1024,9 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    padding-right: 4px;
+    letter-spacing: inherit;
+    padding: 0;
+    field-sizing: content;
     cursor: default;
   }
   .welcome-lang select option {
@@ -1024,7 +1036,7 @@
   .welcome-version {
     font-size: 12px;
     line-height: 16px;
-    color: var(--ep-ink-2);
+    color: var(--ep-ink-3);
     font-variant-numeric: tabular-nums;
   }
   @keyframes welcome-wall-in { from { transform: rotateX(62deg) rotateZ(-14deg) translateY(14%); opacity: 0; } }
@@ -1046,18 +1058,16 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 12px 0;
     text-align: center;
   }
-  .complete :global(h1) { position: relative; z-index: 20; max-width: none; font-size: clamp(34px, 3.6cqw, 50px); }
-  .complete-lede { margin: 12px auto 30px; }
+  .complete :global(h1) { position: relative; z-index: 20; max-width: none; margin-top: 18px; font-size: clamp(34px, 3.6cqw, 50px); }
+  .complete-lede { max-width: none; margin: 12px auto 30px; }
   .complete-fan {
     --cw: min(132px, calc((100cqh - 300px) * 0.34));
     position: relative;
     width: calc(var(--cw) * 5);
     max-width: 100%;
     height: calc(var(--cw) * 2.05);
-    margin-bottom: 18px;
   }
   .complete-bloom {
     position: absolute;
@@ -1097,14 +1107,11 @@
     height: 100%;
     object-fit: cover;
   }
+  .complete-action { box-shadow: none; }
   .complete-actions { display: flex; align-items: center; justify-content: center; gap: 8px; }
 
   @keyframes complete-draw { to { stroke-dashoffset: 0; } }
   @keyframes complete-halo { from { transform: scale(1); opacity: .4; } to { transform: scale(1.8); opacity: 0; } }
-
-  @media (max-width: 900px) {
-    .first-run-page { padding-top: 16px; }
-  }
 
   @media (max-width: 560px) {
     .first-run-page { padding-inline: 16px; }
@@ -1114,13 +1121,11 @@
   }
 
   @media (max-height: 700px) {
-    .first-run-page { padding-top: 12px; padding-bottom: 16px; }
-    .welcome-mark { width: 68px; height: 72px; }
+    .welcome-bloom { width: 68px; height: 68px; }
     .welcome-mark :global(img) { height: 68px !important; }
-    .welcome-copy :global(h1) { margin-top: 14px; font-size: clamp(32px, 3.6vw, 44px); }
-    .welcome-copy p { margin-top: 10px; font-size: 13px; line-height: 1.5; }
-    .welcome-actions { margin-top: 18px; }
-    .complete-lede { margin-bottom: 16px; }
+    .welcome-copy :global(h1) { margin-top: 22px; font-size: clamp(32px, 3.6cqw, 46px); }
+    .welcome-copy p { margin-top: 12px; font-size: 14.5px; line-height: 22px; }
+    .welcome-actions { margin-top: 24px; gap: 14px; }
   }
 
   @media (prefers-reduced-motion: reduce) {

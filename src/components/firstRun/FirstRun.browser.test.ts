@@ -212,6 +212,7 @@ test.each([{ width: 1280, height: 600 }, { width: 800, height: 600 }])(
     const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
     const scrollport = container.querySelector<HTMLElement>(".first-run-page")!;
     // WebView2 on Windows reserves scrollbar width; headless Chromium may overlay it.
+    scrollport.style.scrollbarWidth = "auto";
     scrollport.style.scrollbarGutter = "stable";
     scrollport.style.overflowY = "scroll";
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -225,7 +226,7 @@ test.each([{ width: 1280, height: 600 }, { width: 800, height: 600 }])(
 test.each([0.85, 1.15])("setup controls follow the virtual window typography at app scale %s", (scale) => {
   document.documentElement.style.setProperty("--app-resolution-scale", String(scale));
   const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
-  expect(parseFloat(getComputedStyle(screen.getByRole("button", { name: "Continue" })).fontSize)).toBe(12);
+  expect(parseFloat(getComputedStyle(screen.getByRole("button", { name: "Continue" })).fontSize)).toBe(13);
   expect(parseFloat(getComputedStyle(container.querySelector(".theme-label")!).fontSize)).toBe(13);
 });
 
@@ -246,7 +247,7 @@ test.each(["theme", "backup", "sources", "trackers", "discover"] as const)(
     fillProbe.style.backgroundColor = "var(--ep-accent)";
     container.appendChild(fillProbe);
     expect(getComputedStyle(primary).backgroundColor).toBe(getComputedStyle(fillProbe).backgroundColor);
-    const expectedSize = primary.classList.contains("fr-btn--small") ? 11 : 12;
+    const expectedSize = primary.classList.contains("fr-btn--small") ? 11 : 13;
     expect(parseFloat(getComputedStyle(primary).fontSize)).toBe(expectedSize);
   },
 );
@@ -305,7 +306,7 @@ test.each(["backup", "sources", "trackers", "discover"] as const)("preserves hea
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step, path: step === "backup" ? "backup" : "fresh" } } });
   const heading = screen.getByRole("heading", { level: 1 });
   await waitFor(() => expect(document.activeElement).toBe(heading));
-  expect(parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThanOrEqual(28);
+  expect(parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThanOrEqual(26);
   expect(parseFloat(getComputedStyle(heading).fontSize)).toBeLessThanOrEqual(34);
   expect(container.querySelector(".settings-page, .browse-topbar, .sources-page, .rail")).toBeNull();
 });

@@ -10,7 +10,7 @@
 
 <style>
   .fr-title { outline: none; }
-  .fr-word { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .1em; margin-bottom: -.1em; }
+  .fr-word { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .08em; margin-bottom: -.08em; }
   .fr-word > span { display: inline-block; animation: fr-word-rise 0.9s calc(0.15s + var(--d, 0) * 55ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .fr-title--focus .fr-word > span { animation: fr-word-focus 1.05s calc(0.18s + var(--d, 0) * 75ms) cubic-bezier(0.16, 1, 0.3, 1) both; }
   .fr-title--glide .fr-word > span { animation: fr-word-glide 0.88s calc(0.12s + var(--d, 0) * 50ms) cubic-bezier(0.2, 0.8, 0.2, 1) both; }

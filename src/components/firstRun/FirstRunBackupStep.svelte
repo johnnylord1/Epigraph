@@ -3,13 +3,8 @@
   import FirstRunDependencies from "./FirstRunDependencies.svelte";
   import type { MangaRestoreChoices } from "../../lib/backup/mangaRestoreDependencies";
   import {
-    Archive,
-    ArrowClockwise,
     CaretLeft,
-    CaretRight,
-    CheckCircle,
     Check,
-    GitMerge,
     Plus,
     WarningCircle,
     X,
@@ -176,6 +171,22 @@
     return labels.length > 0 ? labels.join(", ") : $_("firstRun.backup.none");
   }
 
+  function fileSummary(file: BackupWorkflowFile): string {
+    const { app } = backupFormat(file.name);
+    if (file.status !== "ready") return `${app} · ${kindLabel(file)}`;
+    const parts = [app, $_("firstRun.backup.titleCount", { count: file.workCount })];
+    if (file.repositoryCount > 1) parts.push(`${file.repositoryCount} ${$_("firstRun.backup.repositories")}`);
+    return parts.join(" · ");
+  }
+
+  /* The card of a format counts what its backups hold once they are read. */
+  function cardLabel(tag: string, fallback: string): string {
+    const read = readyFiles.filter((file) => backupFormat(file.name).tag === tag);
+    if (read.length === 0) return fallback;
+    const count = read.reduce((sum, file) => sum + file.workCount, 0);
+    return `${backupFormat(read[0].name).app} · ${$_("firstRun.backup.titleCount", { count })}`;
+  }
+
   /* The chip and app on each backup row, from the file's extension. */
   function backupFormat(name: string): { tag: string; app: string } {
     const lower = name.toLowerCase();
@@ -199,11 +210,11 @@
             <span class="backup-format" aria-hidden="true">{#if file.status === "invalid"}<WarningCircle size={15} />{:else}{backupFormat(file.name).tag}{/if}</span>
             <span class="fr-row-copy">
               <strong>{file.name}</strong>
-              <small>{#if file.status === "inspecting"}<span class="inspecting" aria-label={$_("firstRun.backup.inspecting")}></span>{:else}{backupFormat(file.name).app} · {file.status === "ready" ? $_("firstRun.backup.titleCount", { count: file.workCount }) : kindLabel(file)}{/if}</small>
+              <small>{#if file.status === "inspecting"}<span class="inspecting" aria-label={$_("firstRun.backup.inspecting")}></span>{:else}{fileSummary(file)}{/if}</small>
               {#if file.error}<small class="file-error" role="alert">{operationError(file.cause ?? file.error, "outcomes.invalidBackup", $_)}</small>{/if}
             </span>
-            {#if file.status === "ready"}<span class="backup-read" in:arrive><Check size={13} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
-            {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} onclick={() => removeFile(file.key)}><X size={14} weight="bold" /></button>{/if}
+            {#if file.status === "ready"}<span class="backup-read" in:arrive><Check size={14} weight="bold" />{$_("firstRun.backup.read")}</span>{/if}
+            {#if editable}<button class="fr-link fr-link--quiet backup-remove" type="button" aria-label={$_("firstRun.backup.remove", { name: file.name })} onclick={() => removeFile(file.key)}><X size={15} /></button>{/if}
           </div>
         {/each}
       </div>
@@ -214,15 +225,15 @@
       <div class="backup-deck">
         <div class="backup-sheet backup-sheet--zip">
           <strong>.zip</strong>
-          <span>LNReader</span>
+          <span>{cardLabel("LNR", "LNReader")}</span>
         </div>
         <div class="backup-sheet backup-sheet--tachibk">
           <strong>.tachibk</strong>
-          <span>Mihon · Tachiyomi</span>
+          <span>{cardLabel("MIH", "Mihon · Tachiyomi")}</span>
         </div>
         <div class="backup-sheet backup-sheet--epb">
           <strong>.epb</strong>
-          <span>Epigraph backup</span>
+          <span>{cardLabel("EPB", "Epigraph")}</span>
         </div>
         <div class="backup-stream">
           {#each BACKUP_STREAM_COVERS as item (item.src)}
@@ -248,7 +259,7 @@
       <div class="backup-files" data-enter>
         <div class="fr-section-label">{$_("firstRun.backup.backupsLabel")}</div>
         {@render backupFiles(true)}
-        <button class="fr-link backup-add" type="button" disabled={working} onclick={chooseFiles}><Plus size={13} weight="bold" />{files.length ? $_("firstRun.backup.addAnother") : $_("firstRun.backup.add")}</button>
+        <button class="fr-link backup-add" type="button" disabled={working} onclick={chooseFiles}><Plus size={14} />{files.length ? $_("firstRun.backup.addAnother") : $_("firstRun.backup.add")}</button>
         <input bind:this={fileInput} class="native-file-input" type="file" multiple accept=".epigraphbk,.aethonbk,.tachibk,.proto,.gz,.zip" onchange={onInputChange} />
       </div>
     </div>
@@ -275,8 +286,10 @@
     <p class="fr-lede">{$_("firstRun.backup.reviewLede")}</p>
   {/if}
   {#if !completedResult}
+    <div class="fr-section-label">{$_("firstRun.backup.backupsLabel")}</div>
     {@render backupFiles(false)}
   {/if}
+  <div class="fr-section-label">{libraryKindsLabel()}</div>
   <div class="summary-strip">
     <div><strong aria-label={String(summary.workCount)} use:countUp={summary.workCount}></strong><span>{$_("firstRun.backup.titles")}</span></div>
     <div><strong aria-label={String(repositoryTotal)} use:countUp={repositoryTotal}></strong><span>{$_("firstRun.backup.repositories")}</span></div>
@@ -284,21 +297,8 @@
     <div><strong aria-label={String(summary.conflictCount)} use:countUp={summary.conflictCount}></strong><span>{$_("firstRun.backup.conflicts")}</span></div>
   </div>
 
-  <ul class="review-list">
-    <li><CheckCircle size={20} /><strong>{$_("firstRun.backup.library")}</strong><span>{libraryKindsLabel()}</span></li>
-    <li><Archive size={20} /><strong>{$_("firstRun.backup.dependencies")}</strong><span>{$_("firstRun.backup.dependencyCount", { repositories: repositoryTotal, extensions: extensionTotal })}</span></li>
-    <li><GitMerge size={20} /><strong>{$_("firstRun.backup.merge")}</strong><span>{$_("firstRun.backup.overlapCount", { count: summary.conflictCount })}</span></li>
-  </ul>
-
   {#if summary.conflictCount > 0}
-    <details class="merge-decisions">
-      <summary>{$_("firstRun.backup.mergeDecisions")}</summary>
-      <div class="backup-list">
-        {#each readyFiles.filter((file) => file.conflictCount > 0) as file (file.key)}
-          <div class="fr-row backup-row"><span class="fr-mark"><GitMerge size={19} /></span><span class="fr-row-copy"><strong>{file.name}</strong><small>{$_("firstRun.backup.mergeRule", { count: file.conflictCount })}</small></span><span class="tag">{$_("firstRun.backup.reviewed")}</span></div>
-        {/each}
-      </div>
-    </details>
+    <p class="merge-rule">{$_("firstRun.backup.mergeRule", { count: summary.conflictCount })}</p>
   {/if}
 
   {#if readyFiles.some(file => file.libraryKinds.includes("manga") || file.libraryKinds.includes("novels"))}
@@ -337,7 +337,7 @@
     {#if completedResult && restoreWarnings.length > 0}
       <button class="fr-btn fr-btn--primary" type="button" onclick={() => { if (completedResult) onRestored(completedResult); }}>{$_("firstRun.sources.continue")}</button>
     {:else}
-      <button class="fr-btn fr-btn--primary" type="button" disabled={working || readyFiles.length === 0} onclick={restoreAll}><ArrowClockwise size={16} /> {$_("firstRun.backup.restoreAll")}</button>
+      <button class="fr-btn fr-btn--primary" type="button" disabled={working || readyFiles.length === 0} onclick={restoreAll}>{$_("firstRun.backup.restoreAll")}</button>
     {/if}
   </div>
 {/if}
@@ -350,19 +350,17 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
     gap: 4cqw;
-    padding: 12px 0;
   }
-  .review { min-width: 0; }
+  .backup-col-main, .review { max-width: 520px; }
   .backup-col-main { min-width: 0; display: flex; flex-direction: column; }
   .backup-art {
     position: relative;
     display: grid;
     place-items: center;
-    min-height: 300px;
   }
   .backup-deck {
     position: relative;
-    width: min(460px, 100%, calc((100cqh - 190px) * 1.04));
+    width: min(520px, 100%, calc((100cqh - 190px) * 1.04));
     aspect-ratio: 1 / 0.95;
   }
   .backup-sheet {
@@ -371,7 +369,7 @@
     top: 56%;
     width: 56%;
     aspect-ratio: 3 / 2.3;
-    padding: 20px 22px;
+    padding: 22px 24px;
     border-radius: var(--ep-radius-sheet);
     background: linear-gradient(160deg, var(--ep-bg-lift), var(--ep-bg-canvas));
     box-shadow: 0 -10px 40px -10px color-mix(in oklch, var(--ep-bg-base) 82%, transparent), inset 0 0 0 1px color-mix(in oklch, var(--ep-ink-1) 9%, transparent), var(--ep-shadow-cover);
@@ -380,8 +378,8 @@
     gap: 6px;
     overflow: hidden;
   }
-  .backup-sheet strong { color: var(--ep-ink-1); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
-  .backup-sheet span { color: var(--ep-ink-3); font-size: 12px; }
+  .backup-sheet strong { color: var(--ep-ink-1); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+  .backup-sheet span { color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
   .backup-sheet--zip { transform: translate(-72%, -96%) rotate(-6deg); }
   .backup-sheet--tachibk { transform: translate(-50%, -66%) rotate(3deg); }
   .backup-sheet--epb {
@@ -440,41 +438,35 @@
     100% { opacity: 0; transform: translate(var(--x), -220px) scale(1) rotate(var(--r)); }
   }
   .native-file-input { display: none; }
-  .backup-files { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 26px; max-width: 400px; }
-  .backup-files .backup-list { align-self: stretch; margin-top: 0; }
-  .backup-format { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--ep-radius-control-thumb); color: var(--ep-ink-2); background: var(--ep-pressed); font-size: 8.5px; font-weight: 700; letter-spacing: .02em; }
+  .backup-files { display: flex; flex-direction: column; align-items: flex-start; }
+  .backup-files .backup-list { align-self: stretch; }
+  .backup-format { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--ep-radius-md); color: var(--ep-ink-2); background: var(--ep-bg-lift); font-size: 10px; font-weight: 600; letter-spacing: .02em; }
   .backup-row.is-invalid .backup-format { color: var(--ep-danger); background: color-mix(in srgb, var(--ep-danger) 12%, transparent); }
-  .backup-read { display: inline-flex; align-items: center; gap: 5px; color: var(--ep-ink-3); font-size: 11px; }
+  .backup-read { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
   .backup-read :global(svg) { color: var(--ep-ok); }
-  .backup-remove { padding: 4px; color: var(--ep-ink-3); }
+  .backup-remove { width: 26px; height: 26px; margin-left: -4px; justify-content: center; color: var(--ep-ink-3); }
   .backup-remove:hover { color: var(--ep-danger); }
-  .backup-add { display: inline-flex; align-items: center; gap: 7px; padding: 4px 0; color: var(--ep-ink-2); font-size: 12px; }
-  .backup-list { display: grid; gap: 2px; margin-top: 10px; }
-  @media (width < 1180px) {
+  .backup-add { gap: 8px; margin-top: 8px; color: var(--ep-ink-2); }
+  .backup-add > :global(svg) { width: 14px; height: 14px; }
+  .backup-list { display: grid; }
+  @container (width < 1180px) {
     .backup-split { grid-template-columns: 1fr; }
     .backup-art { display: none; }
+    .backup-col-main, .review { width: 100%; max-width: 580px; margin-inline: auto; }
   }
-  .backup-row.is-invalid .fr-mark { color: var(--ep-danger); background: color-mix(in srgb, var(--ep-danger) 12%, transparent); }
   .inspecting { display: inline-block; width: 110px; height: 10px; border-radius: 5px; vertical-align: middle; background: linear-gradient(90deg, var(--ep-pressed) 25%, color-mix(in srgb, var(--ep-ink-1) 14%, transparent) 50%, var(--ep-pressed) 75%); background-size: 300% 100%; animation: fr-shimmer 1.2s linear infinite; }
   .file-error { color: var(--ep-danger) !important; }
-  .tag { padding: 4px 9px; border-radius: 8px; color: var(--ep-ink-2); background: var(--ep-pressed); font-size: 11px; font-weight: 700; }
-  .review { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .review { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   /* Plain figures on the page, no tiles (DESIGN.md: no stacked boxes). */
-  .summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 24px; margin-top: 20px; }
-  .summary-strip > div { display: grid; gap: 2px; }
-  .summary-strip strong { color: var(--ep-ink-1); font-size: 26px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-  .summary-strip span { color: var(--ep-ink-3); font-size: 12px; }
-  .review-list { list-style: none; display: grid; margin: 16px 0 0; padding: 0; }
-  .review-list li { min-height: 44px; display: grid; grid-template-columns: 24px 150px 1fr; align-items: center; gap: 10px; padding: 0 8px; color: var(--ep-ok); }
-  .review-list strong { color: var(--ep-ink-1); font-size: 13px; }
-  .review-list span { color: var(--ep-ink-3); font-size: 13px; }
-  .merge-decisions { margin-top: 12px; color: var(--ep-ink-2); font-size: 13px; }
-  .merge-decisions summary { padding: 4px 8px; color: var(--ep-accent); font-weight: 700; cursor: pointer; }
-  .restore-progress { margin-top: 16px; padding: 14px; border-radius: 14px; background: var(--ep-hover); }
-  .progress-copy { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 9px; color: var(--ep-ink-2); font-size: 12.5px; }
-  .progress-copy strong { font-variant-numeric: tabular-nums; }
-  .progress-track { height: 6px; overflow: hidden; border-radius: 999px; background: var(--ep-pressed); }
-  .progress-track i { position: relative; display: block; height: 100%; overflow: hidden; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--ep-accent) 60%, var(--ep-ok)), var(--ep-ok)); transition: width .5s var(--ep-ease-out); }
+  .summary-strip { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 16px 32px; margin-top: 8px; }
+  .summary-strip strong { display: block; color: var(--ep-ink-1); font-size: 28px; font-weight: 600; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .summary-strip span { display: block; margin-top: 5px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
+  .merge-rule { margin: 14px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; }
+  .restore-progress { margin-top: 24px; }
+  .progress-copy { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; color: var(--ep-ink-1); font-size: 15px; font-weight: 500; line-height: 20px; }
+  .progress-copy strong { color: var(--ep-ink-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .progress-track { height: 3px; margin-top: 14px; overflow: hidden; border-radius: 2px; background: var(--ep-track); }
+  .progress-track i { position: relative; display: block; height: 100%; overflow: hidden; border-radius: inherit; background: linear-gradient(90deg, color-mix(in oklch, var(--ep-accent) 60%, var(--ep-bg-base)), var(--ep-accent)); transition: width .5s var(--ep-ease-out); }
   .progress-track i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ep-ink-1) 40%, transparent), transparent); animation: backup-sheen 1.4s linear infinite; }
   .progress-track i.is-done::after { animation: none; opacity: 0; }
   .restore-error { margin: 14px 0 0; }
@@ -482,11 +474,10 @@
   .restore-notes { scroll-margin-bottom: 96px; }
   .restore-progress ul { margin: 0; padding-left: 18px; color: var(--ep-ink-2); font-size: 12.5px; }
   .note-count { color: var(--ep-ink-3); font-weight: 600; font-variant-numeric: tabular-nums; }
-  @keyframes backup-bob { 50% { transform: translateY(-5px); } }
   @keyframes backup-sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-  @media (max-width: 680px) {
-    .summary-strip { grid-template-columns: repeat(2, 1fr); }
-    .review-list li { grid-template-columns: 24px 100px 1fr; }
-    .fr-footer { flex-wrap: wrap; }
+  @container (width < 1180px) or (height < 800px) {
+    .summary-strip { gap: 12px 24px; }
+    .summary-strip strong { font-size: 24px; }
+    .merge-rule { margin-top: 10px; font-size: 12.5px; }
   }
 </style>

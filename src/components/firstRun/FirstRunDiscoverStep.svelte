@@ -4,11 +4,9 @@
     CaretLeft,
     CaretRight,
     BookOpenText,
-    Books,
     Check,
     ImageSquare,
     MagnifyingGlass,
-    Plus,
     WarningCircle,
   } from "phosphor-svelte";
   import { prefersReducedMotion, pulse } from "../../lib/motion/firstRunMotion";
@@ -164,17 +162,19 @@
     <FirstRunTitle text={$_("firstRun.discover.title")} effect="glide" />
     <p class="visually-hidden">{$_("firstRun.discover.lede")}</p>
   </div>
-  <div class="discover-kind" role="group" aria-label={$_("browse.contentType")}>
-    <button type="button" aria-pressed={shownKind === "manga"} disabled={saving} onclick={() => { selectedKind = "manga"; }}>{$_("common_comics")}</button>
-    <button type="button" aria-pressed={shownKind === "novel"} disabled={saving} onclick={() => { selectedKind = "novel"; }}>{$_("common_books")}</button>
+  <div class="discover-tools">
+    <div class="discover-kind" role="group" aria-label={$_("browse.contentType")}>
+      <button type="button" aria-pressed={shownKind === "manga"} disabled={saving} onclick={() => { selectedKind = "manga"; }}>{$_("common_comics")}</button>
+      <button type="button" aria-pressed={shownKind === "novel"} disabled={saving} onclick={() => { selectedKind = "novel"; }}>{$_("common_books")}</button>
+    </div>
+    <form class="discover-toolbar" onsubmit={(event) => { event.preventDefault(); void submitSearch(); }}>
+      <label class="fr-field discover-search">
+        <MagnifyingGlass size={15} />
+        <input type="search" bind:value={query} aria-label={$_("firstRun.discover.searchLabel")} placeholder={$_("firstRun.discover.searchPlaceholder")} />
+        {#if query.trim()}<button class="fr-link" type="submit" disabled={loading || saving}>{$_("firstRun.discover.search")}</button>{/if}
+      </label>
+    </form>
   </div>
-  <form class="discover-toolbar" onsubmit={(event) => { event.preventDefault(); void submitSearch(); }}>
-    <label class="fr-field discover-search">
-      <MagnifyingGlass size={15} />
-      <input type="search" bind:value={query} aria-label={$_("firstRun.discover.searchLabel")} placeholder={$_("firstRun.discover.searchPlaceholder")} />
-      {#if query.trim()}<button class="fr-link" type="submit" disabled={loading || saving}>{$_("firstRun.discover.search")}</button>{/if}
-    </label>
-  </form>
 </div>
 
 {#if error || failedSources.length}
@@ -209,8 +209,6 @@
                 <img src={item.kind === "manga" ? resolveMangaCoverUrl(item.coverUrl, { context: "discover", cacheGeneration: store.libraryCoverCacheGeneration }) : item.coverUrl} alt="" loading="lazy" decoding="async" onerror={hideBrokenCover} />
               {/key}
             {/if}
-            <span class="cover-shine" aria-hidden="true"></span>
-            <span class="cover-ring" aria-hidden="true"></span>
             <button
               class="add"
               class:is-on={item.inLibrary}
@@ -220,8 +218,7 @@
               aria-label={item.inLibrary ? $_("firstRun.discover.inLibraryNamed", { name: item.title }) : $_("firstRun.discover.addNamed", { name: item.title })}
               onclick={(event) => add(item, event.currentTarget)}
             >
-              <span class="add-plus"><Plus size={15} weight="bold" /></span>
-              <span class="add-check"><Check size={15} weight="bold" /></span>
+              <span class="add-mark">{#if item.status === "adding"}<span class="fr-spinner"></span>{:else}<Check size={14} weight="bold" />{/if}</span>
             </button>
           </div>
           <div class="work-copy">
@@ -237,8 +234,7 @@
 <div class="fr-footer">
   <button class="fr-btn" type="button" disabled={loading || saving} onclick={onBack}><CaretLeft class="fr-arrow-back" size={16} /> {$_("firstRun.discover.back")}</button>
   <span class="fr-spacer"></span>
-  {#if shelfStack.length > 0}
-    <span class="shelf-stack" style:--n={shelfStack.length} aria-hidden="true">
+  <span class="shelf-stack" style:--n={shelfStack.length} aria-hidden="true">
       {#each shelfStack as added, idx (added.id)}
         {#if added.coverUrl}
           <img
@@ -250,45 +246,45 @@
         {/if}
       {/each}
     </span>
-  {/if}
-  <span class="counter" class:is-empty={addedCount === 0} class:is-bumped={counterBump} bind:this={counter} aria-live="polite">
-    {#if shelfStack.length === 0}<Books size={14} />{/if}<span class="counter-number">{addedCount}</span>{addedCount === 1 ? $_("firstRun.discover.addedOne") : $_("firstRun.discover.added")}
+  <span class="counter" class:is-bumped={counterBump} bind:this={counter} aria-live="polite">
+    <span class="counter-number">{addedCount}</span>{addedCount === 1 ? $_("firstRun.discover.addedOne") : $_("firstRun.discover.added")}
   </span>
   <button class="fr-btn fr-btn--primary fr-discover-finish" type="button" disabled={saving} onclick={onContinue}>{$_("firstRun.discover.finish")}</button>
 </div>
 
 <style>
-  .discover-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; flex-wrap: wrap; margin-bottom: 26px; }
+  .discover-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 0 28px; flex-wrap: wrap; margin-bottom: 26px; }
+  .discover-head :global(h1) { margin-top: 8px !important; }
   .discover-head > div:first-child { min-width: 0; }
-  .discover-kind { display: flex; align-self: center; gap: 16px; margin-inline-start: auto; }
-  .discover-kind button { padding: 0; color: var(--ep-ink-3); font-weight: 600; cursor: default; }
+  .discover-tools { display: flex; align-items: center; gap: 22px; margin-inline-start: auto; padding-bottom: 4px; }
+  .discover-kind { display: flex; gap: 18px; }
+  .discover-kind button { padding: 0; color: var(--ep-ink-3); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.015em; cursor: default; transition: color 0.4s; }
+  .discover-kind button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: 4px; }
   .discover-kind button:hover,
   .discover-kind button[aria-pressed="true"] { color: var(--ep-ink-1); }
-  .discover-toolbar { flex: 0 1 220px; width: 100%; }
-  .discover-search { min-height: 32px; }
+  .discover-toolbar { width: 220px; }
   .shelf-stack {
     position: relative;
-    height: 38px;
-    width: calc(24px + var(--n, 0) * 12px);
-    margin-right: 6px;
+    height: 40px;
+    width: calc(26px + var(--n, 0) * 12px);
+    margin-right: 14px;
     transition: width 0.45s var(--ep-ease-out);
   }
   .shelf-mini-cover {
     position: absolute;
     top: 0;
     left: calc(var(--i) * 12px);
-    width: 25px;
-    height: 37px;
-    border-radius: var(--ep-radius-control-thumb);
+    width: 26px;
+    height: 39px;
+    border-radius: 4px;
     object-fit: cover;
     transform: rotate(calc((var(--i) - 2) * 3deg));
     box-shadow: var(--ep-shadow-cover), 0 0 0 1.5px var(--ep-bg-base);
     animation: discover-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
   }
-  .counter { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; color: var(--ep-ink-2); font-size: 13px; font-weight: 500; transition: transform .35s var(--ep-ease-out), opacity .3s; }
-  .counter.is-empty { color: var(--ep-ink-3); }
+  .counter { margin-right: 8px; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; white-space: nowrap; transition: transform .35s var(--ep-ease-out), opacity .3s; }
   .counter.is-bumped { transform: scale(1.08); color: var(--ep-ink-1); }
-  .counter-number { min-width: .7em; text-align: center; color: var(--ep-ink-1); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .counter-number { margin-right: .28em; color: var(--ep-ink-1); font-weight: 600; font-variant-numeric: tabular-nums; }
   .cover-wall {
     flex: 1 1 0;
     min-height: 0;
@@ -296,7 +292,7 @@
     scrollbar-width: none;
     margin: 0 -16px;
     padding: 14px 16px 60px;
-    mask-image: linear-gradient(var(--ep-ink-1) calc(100% - 90px), transparent);
+    mask-image: linear-gradient(black calc(100% - 12px), transparent);
   }
   .work-grid {
     display: grid;
@@ -317,7 +313,7 @@
     display: grid;
     place-items: center;
     overflow: hidden;
-    border-radius: var(--ep-radius-cover);
+    border-radius: 7px;
     color: var(--ep-ink-3);
     background: var(--ep-bg-lift);
     box-shadow: var(--ep-shadow-cover);
@@ -327,36 +323,27 @@
   .work-card:hover .cover { transform: translateY(-4px); }
   .work-card.is-added .cover { box-shadow: 0 0 0 2px var(--ep-accent), 0 18px 40px -16px var(--ep-accent); }
   .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .cover-shine { display: none; }
-  .cover-ring { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ep-accent); opacity: 0; transition: opacity .25s; pointer-events: none; }
-  .work-card.is-added .cover-ring { opacity: 1; }
-  .add {
+  /* The whole cover is the button; its mark only shows what happened. */
+  .add { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+  .add:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
+  .add:disabled { cursor: default; }
+  .add-mark {
     position: absolute;
     top: 8px;
     right: 8px;
     width: 24px;
     height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--ep-radius-sm);
     display: grid;
     place-items: center;
-    color: var(--ep-ink-1);
-    background: color-mix(in oklch, var(--ep-bg-base) 76%, transparent);
+    border-radius: 7px;
+    color: var(--ep-on-accent);
+    background: var(--ep-accent);
     opacity: 0;
-    transform: scale(0.45) rotate(-18deg);
-    cursor: pointer;
-    transition: opacity .25s, transform .4s cubic-bezier(0.2, 1.4, 0.4, 1), background .2s, color .2s;
+    transform: scale(0.4) rotate(-20deg);
+    transition: opacity 0.3s, transform 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
   }
-  .work-card:hover .add, .add:focus-visible, .add.is-on { opacity: 1; transform: none; }
-  .add:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
-  .add:disabled { cursor: default; }
-  .add > span { position: absolute; display: grid; place-items: center; transition: transform .35s var(--ep-ease-out), opacity .2s; }
-  .add-check { opacity: 0; transform: scale(.3); }
-  .add.is-on { color: var(--ep-on-accent); background: var(--ep-accent); }
-  .add.is-on .add-plus { opacity: 0; transform: scale(.3); }
-  .add.is-on .add-check { opacity: 1; transform: none; }
-  .add.is-busy .add-plus { animation: discover-spin .8s linear infinite; }
+  .add.is-on .add-mark, .add.is-busy .add-mark { opacity: 1; transform: none; }
+  .add.is-busy .add-mark { color: var(--ep-ink-1); background: color-mix(in oklch, var(--ep-bg-base) 76%, transparent); }
   .work-copy { display: grid; gap: 3px; margin-top: 10px; }
   .work-copy strong {
     color: var(--ep-ink-1);
@@ -373,7 +360,6 @@
   }
   .work-copy small { color: var(--ep-ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  @keyframes discover-spin { to { transform: rotate(360deg); } }
   @keyframes discover-in { from { opacity: 0; transform: translateY(-30px) rotateX(-40deg); filter: blur(8px); } }
   @keyframes discover-pop { from { transform: scale(1.28) rotate(0); } }
   :global(.discover-flyer) {
@@ -385,9 +371,12 @@
     pointer-events: none;
   }
   @container (width < 1180px) {
-    .discover-head { gap: 16px; margin-bottom: 16px; }
-    .discover-toolbar { flex-basis: 170px; }
+    .discover-toolbar { width: 170px; }
     .work-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px 16px; }
+  }
+  @container (width < 1180px) or (height < 800px) {
+    .discover-head { margin-bottom: 16px; }
+    .work-copy { margin-top: 8px; }
     .work-copy strong { font-size: 14px; line-height: 18px; }
   }
   @container (width < 700px) {

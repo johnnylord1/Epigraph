@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { invoke, listen, openExternal as openUrl, type UnlistenFn } from "../../lib/bridge";
-  import { ArrowClockwise, CaretLeft, CaretRight, Check, Key, Link, User, WarningCircle, X } from "phosphor-svelte";
+  import { ArrowClockwise, CaretLeft, Check, Key, Link, LockSimple, User, WarningCircle } from "phosphor-svelte";
   import { findByData, flash, motionFade, motionFly, spring } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";
 
@@ -30,17 +30,19 @@
   let username = $state("");
   let password = $state("");
   let token = $state("");
+  let tokenInput = $state<HTMLInputElement>();
   let loading = $state(true);
   let busy = $state(false);
   let opening = $state(false);
   let autoCapturing = $state(false);
-  let authCard: HTMLElement | undefined = $state();
   let sheetReturnFocus: HTMLElement | null = null;
   let mounted = false;
   let authGeneration = 0;
   let nativeSessionId: string | null = null;
   const oauthListeners: UnlistenFn[] = [];
   let error = $state<{ cause: unknown; fallback: string } | null>(null);
+  /* While the login window is open the row itself waits. The sheet only opens when something has to be typed. */
+  const waitingId = $derived(active?.authMode === "oauth" && (opening || autoCapturing || busy) ? active.id : null);
 
   function stopCapture() {
     authGeneration += 1;
@@ -103,7 +105,6 @@
     token = "";
     sheetReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     active = provider;
-    void tick().then(() => { if (mounted) (authCard?.querySelector<HTMLInputElement>("input") ?? authCard)?.focus(); });
     if (provider.authMode === "oauth" && provider.authUrl) {
       const generation = authGeneration;
       const sessionId = crypto.randomUUID();
@@ -144,9 +145,18 @@
 
   function close() {
     if (busy || opening) return;
-    clearForm();
-    sheetReturnFocus?.focus();
+    const id = active?.id;
+    const returnFocus = sheetReturnFocus;
     sheetReturnFocus = null;
+    clearForm();
+    void tick().then(() => {
+      if (returnFocus?.isConnected) returnFocus.focus();
+      else if (id) findByData(document, "tracker", id)?.querySelector<HTMLElement>("button")?.focus();
+    });
+  }
+
+  function focusSheet(node: HTMLElement) {
+    (node.querySelector<HTMLInputElement>("input") ?? node).focus();
   }
 
   function clearForm() {
@@ -160,7 +170,11 @@
   }
 
   async function connectHardcover(provider: FirstRunTrackerProvider) {
-    if (!mounted || busy || opening || !token.trim()) return;
+    if (!mounted || busy || opening) return;
+    if (!token.trim()) {
+      tokenInput?.focus();
+      return;
+    }
     busy = true;
     error = null;
     try {
@@ -243,6 +257,10 @@
     return providers.some((p) => p.connected && p.name.toLowerCase().includes(nameFragment));
   }
 
+  function trackerWaiting(nameFragment: string) {
+    return waitingId !== null && active !== null && active.name.toLowerCase().includes(nameFragment);
+  }
+
   function trackerBadge(provider: FirstRunTrackerProvider): { short: string; tone: string } {
     const n = provider.name.toLowerCase();
     if (n.includes("anilist")) return { short: "AL", tone: "al" };
@@ -281,34 +299,45 @@
 
 {#snippet trackerRow(provider: FirstRunTrackerProvider)}
   {@const badge = trackerBadge(provider)}
-  <div class="fr-row tracker-row" class:is-connected={provider.connected} data-tracker={provider.id}>
-    <span class="flip" class:is-on={provider.connected} aria-hidden="true">
-      <span class="flip-inner">
-        <span class="flip-front" data-tone={badge.tone}>
-          {#if trackerIconSrc(provider)}
-            <img src={trackerIconSrc(provider)} alt="" onerror={() => { brokenTrackerIcons = [...brokenTrackerIcons, provider.id]; }} />
-          {:else}
-            <span class="tracker-initials">{badge.short}</span>
-          {/if}
-        </span>
-        <span class="flip-back"><Check size={16} weight="bold" /></span>
-      </span>
+  {@const waiting = waitingId === provider.id}
+  {@const takesToken = provider.kind === "hardcover" && !provider.connected}
+  <div class="fr-row tracker-row" class:is-connected={provider.connected} class:is-tall={waiting || takesToken} data-tracker={provider.id}>
+    <span class="tracker-tile" data-tone={badge.tone} aria-hidden="true">
+      {#if trackerIconSrc(provider)}
+        <img src={trackerIconSrc(provider)} alt="" onerror={() => { brokenTrackerIcons = [...brokenTrackerIcons, provider.id]; }} />
+      {:else}
+        <span class="tracker-initials">{badge.short}</span>
+      {/if}
     </span>
-    <span class="fr-row-copy"><strong>{provider.name}</strong>{#if provider.connected}<small class="is-connected">{$_("firstRun.trackers.connected")}</small>{/if}</span>
+    <div class="fr-row-copy">
+      <strong>{provider.name}</strong>
+      {#if provider.connected && provider.account}<small>{provider.account}</small>{/if}
+      {#if waiting}
+        <p class="tracker-wait" role="status">{$_("firstRun.trackers.finishSignin", { name: provider.name })} <button class="fr-link" type="button" disabled={busy || opening} onclick={() => begin(provider)}>{$_("firstRun.trackers.openAgain")}</button></p>
+      {/if}
+      {#if takesToken}
+        <form class="hardcover-token" onsubmit={(event) => { event.preventDefault(); void connectHardcover(provider); }}>
+          <label class="fr-field"><LockSimple size={15} /><input type="password" bind:this={tokenInput} bind:value={token} aria-label={$_("firstRun.trackers.hardcoverToken")} placeholder={$_("firstRun.trackers.pasteToken")} disabled={busy || opening} /></label>
+          <button class="fr-btn fr-btn--small" type="submit" disabled={busy || opening} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })}>{$_("firstRun.trackers.connect")}</button>
+        </form>
+      {/if}
+    </div>
     {#if provider.connected}
-      <button class="fr-link fr-link--quiet fr-link--danger" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.disconnectNamed", { name: provider.name })} onclick={() => disconnect(provider)}>{$_("firstRun.trackers.disconnect")}</button>
-    {:else if provider.kind === "hardcover"}
-      <button class="fr-link" type="button" onclick={() => openExternal("https://hardcover.app/account/api")}>{$_("firstRun.trackers.getApiKey")}</button>
+      <span class="tracker-state">
+        <span class="tracker-state-label"><Check size={14} weight="bold" />{$_("firstRun.trackers.connected")}</span>
+        <button class="fr-link fr-link--quiet fr-link--danger" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.disconnectNamed", { name: provider.name })} onclick={() => disconnect(provider)}>{$_("firstRun.trackers.disconnect")}</button>
+      </span>
+    {:else if waiting}
+      <span class="tracker-state is-waiting">
+        <span class="tracker-state-label"><span class="fr-spinner"></span>{$_("firstRun.trackers.connecting")}</span>
+        <button class="fr-link fr-link--quiet" type="button" disabled={busy || opening} onclick={close}>{$_("firstRun.sync.cancel")}</button>
+      </span>
+    {:else if takesToken}
+      <button class="fr-link tracker-key" type="button" onclick={() => openExternal("https://hardcover.app/account/api")}>{$_("firstRun.trackers.getApiKey")}</button>
     {:else}
-      <button class="fr-btn fr-btn--small tracker-connect" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })} onclick={() => begin(provider)}>{$_("firstRun.trackers.connect")}</button>
+      <button class="fr-btn fr-btn--small" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })} onclick={() => begin(provider)}>{$_("firstRun.trackers.connect")}</button>
     {/if}
   </div>
-  {#if provider.kind === "hardcover" && !provider.connected}
-    <form class="hardcover-token" onsubmit={(event) => { event.preventDefault(); void connectHardcover(provider); }}>
-      <label class="fr-field"><Key size={14} /><input type="password" bind:value={token} aria-label={$_("firstRun.trackers.hardcoverToken")} placeholder={$_("firstRun.trackers.pasteToken")} disabled={busy || opening} /></label>
-      <button class="fr-btn fr-btn--small tracker-connect" type="submit" disabled={busy || opening || !token.trim()} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })}>{$_("firstRun.trackers.connect")}</button>
-    </form>
-  {/if}
 {/snippet}
 
 <div class="tracker-layout">
@@ -334,7 +363,7 @@
           </div>
         {/if}
         {#if providers.some((provider) => provider.kind === "hardcover")}
-          <div class="fr-section-label books-label" data-enter>{$_("firstRun.trackers.booksGroup")}</div>
+          <div class="fr-section-label" data-enter>{$_("firstRun.trackers.booksGroup")}</div>
           <div class="tracker-grid">
             {#each providers.filter((provider) => provider.kind === "hardcover") as provider (provider.id)}<div data-enter>{@render trackerRow(provider)}</div>{/each}
           </div>
@@ -351,12 +380,13 @@
           id={`fr-tr-l${idx}`}
           class="constellation-path"
           class:is-on={on}
+          class:is-waiting={trackerWaiting(node.match)}
           d={`M50 50 Q${node.qx} ${node.qy} ${node.x} ${node.y}`}
         />
       {/each}
       {#each CONSTELLATION_NODES as node, idx (node.id)}
         {#if trackerConnected(node.match) || (idx === 0 && !providers.some((p) => p.connected))}
-          <circle class="constellation-dot" r="0.95">
+          <circle class="constellation-dot" r="0.9">
             <animateMotion dur="2.2s" repeatCount="indefinite">
               <mpath href={`#fr-tr-l${idx}`} />
             </animateMotion>
@@ -368,6 +398,7 @@
       <div
         class="constellation-node"
         class:is-on={trackerConnected(node.match)}
+        class:is-waiting={trackerWaiting(node.match)}
         style:left={`${node.x}%`}
         style:top={`${node.y}%`}
         style:--d={idx}
@@ -394,13 +425,12 @@
 </div>
 </div>
 
-{#if active}
+{#if active && !waitingId}
   <button class="fr-scrim" type="button" tabindex="-1" aria-hidden="true" disabled={busy || opening} transition:motionFade={{ duration: 250 }} onclick={close}></button>
-  <div class="fr-sheet auth-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label={$_("firstRun.trackers.connectionNamed", { name: active.name })} bind:this={authCard} onkeydown={(event) => { if (event.key === "Escape" && !busy && !opening) { event.preventDefault(); close(); } }} transition:motionFly={{ y: 80, duration: 650, easing: spring }}>
+  <div class="fr-sheet auth-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label={$_("firstRun.trackers.connectionNamed", { name: active.name })} use:focusSheet onkeydown={(event) => { if (event.key === "Escape" && !busy && !opening) { event.preventDefault(); close(); } }} transition:motionFly={{ y: 80, duration: 650, easing: spring }}>
     <header>
-      <span class="fr-mark"><img src={resolveServiceIconUrl(active.iconUrl, { kind: "tracker" })} alt="" onerror={(event) => applyServiceIconFallback(event, "tracker")} /></span>
+      <span class="auth-mark"><img src={trackerIconSrc(active) ?? resolveServiceIconUrl(active.iconUrl, { kind: "tracker" })} alt="" onerror={(event) => applyServiceIconFallback(event, "tracker")} /></span>
       <strong>{active.name}</strong>
-      <button class="fr-link fr-link--quiet" type="button" disabled={busy || opening} onclick={close}><X size={14} />{$_("firstRun.trackers.close")}</button>
     </header>
     {#if error}
       <div class="fr-error" role="alert"><WarningCircle size={18} /><span>{operationError(error.cause, error.fallback, $_)}</span></div>
@@ -409,14 +439,8 @@
       <p>{$_("firstRun.trackers.hardcoverHelp")}</p>
       <label class="fr-field"><Key size={16} /><input type="password" bind:value={token} aria-label={$_("firstRun.trackers.hardcoverToken")} placeholder={$_("firstRun.trackers.apiToken")} onkeydown={(event) => event.key === "Enter" && submit()} /></label>
     {:else if active.authMode === "oauth"}
-      <div class="auth-wait" role="status">
-        <span class="browser-art" aria-hidden="true"><i></i><i></i><span class="scan"></span></span>
-        <span>{autoCapturing ? $_("firstRun.trackers.finishSignin", { name: active.name }) : $_("firstRun.trackers.redirectHelp")}</span>
-      </div>
-      <details class="redirect" open={!autoCapturing}>
-        <summary><CaretRight size={13} />{$_("firstRun.trackers.useRedirect")}</summary>
-        <label class="fr-field"><Link size={16} /><input bind:value={callback} aria-label={$_("firstRun.trackers.authCallback")} placeholder={$_("firstRun.trackers.redirectPlaceholder")} onkeydown={(event) => event.key === "Enter" && submit()} /></label>
-      </details>
+      <p>{$_("firstRun.trackers.redirectHelp")}</p>
+      <label class="fr-field"><Link size={16} /><input bind:value={callback} aria-label={$_("firstRun.trackers.authCallback")} placeholder={$_("firstRun.trackers.redirectPlaceholder")} onkeydown={(event) => event.key === "Enter" && submit()} /></label>
     {:else}
       <p>{$_("firstRun.trackers.credentialsHelp", { name: active.name })}</p>
       <label class="fr-field"><User size={16} /><input bind:value={username} aria-label={$_("firstRun.trackers.username")} placeholder={$_("firstRun.trackers.username")} /></label>
@@ -442,19 +466,30 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(300px, 1fr) minmax(280px, 0.95fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
-    gap: clamp(28px, 4vw, 60px);
-    padding: 8px 0;
+    gap: 4cqw;
   }
-  .tracker-col-main { min-width: 0; }
-  .tracker-grid { display: grid; grid-template-columns: 1fr; gap: 2px; max-width: 420px; }
-  .tracker-connect { min-width: 64px; justify-content: center; }
-  .hardcover-token { display: flex; align-items: center; gap: 8px; margin: 2px 0 0 44px; }
-  .hardcover-token .fr-field { flex: 1; min-width: 0; min-height: 30px; }
+  .tracker-col-main { min-width: 0; max-width: 520px; }
+  .tracker-row.is-tall { align-items: flex-start; padding-top: 9px; padding-bottom: 10px; }
+  .tracker-row.is-tall .tracker-tile, .tracker-key { margin-top: 2px; }
+  .tracker-key, .tracker-state { flex: none; }
+  .tracker-wait { margin: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
+  .tracker-wait .fr-link { display: inline; margin-left: 3px; font-size: 12px; line-height: 17px; }
+  /* The state reads at rest; pointing at the row (or tabbing to it) offers the way out in its place. */
+  .tracker-state { display: grid; align-items: center; justify-items: end; }
+  .tracker-state > * { grid-area: 1 / 1; transition: opacity 180ms, color 180ms; }
+  .tracker-state-label { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; white-space: nowrap; }
+  .tracker-state-label :global(svg) { color: var(--ep-ok); }
+  .tracker-state.is-waiting .tracker-state-label { gap: 8px; color: var(--ep-ink-3); }
+  .tracker-state .fr-link { opacity: 0; }
+  .tracker-row:hover .tracker-state .fr-link:not(:disabled), .tracker-state .fr-link:focus-visible { opacity: 1; }
+  .tracker-row:hover .tracker-state:has(.fr-link:not(:disabled)) .tracker-state-label, .tracker-state:has(.fr-link:focus-visible) .tracker-state-label { opacity: 0; }
+  .hardcover-token { display: flex; gap: 8px; margin-top: 6px; }
+  .hardcover-token .fr-field { flex: 1; min-width: 0; }
   .tracker-constellation {
     position: relative;
-    width: min(490px, 100%, calc(100cqh - 190px));
+    width: min(520px, 100%, calc(100cqh - 190px));
     aspect-ratio: 1;
     margin: auto;
     display: grid;
@@ -463,18 +498,19 @@
   .constellation-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .constellation-path {
     fill: none;
-    stroke: color-mix(in oklch, var(--ep-ink-1) 14%, transparent);
+    stroke: color-mix(in oklch, var(--ep-ink-1) 12%, transparent);
     stroke-width: 0.35;
     stroke-dasharray: 1 1.6;
     animation: tr-dash 3s linear infinite;
   }
   .constellation-path.is-on {
     stroke: var(--ep-accent);
-    stroke-width: 0.52;
+    stroke-width: 0.5;
     stroke-dasharray: none;
     filter: drop-shadow(0 0 1.5px var(--ep-accent));
-    opacity: 0.85;
+    opacity: 0.8;
   }
+  .constellation-path.is-waiting { stroke: var(--ep-accent); opacity: 0.45; }
   .constellation-dot {
     fill: var(--ep-ink-1);
     filter: drop-shadow(0 0 2px var(--ep-accent));
@@ -513,9 +549,8 @@
     width: 6px;
     height: 6px;
     border-radius: 999px;
-    background: var(--ep-ok);
-    box-shadow: 0 0 10px var(--ep-ok);
-    animation: tr-pulse 2s ease-in-out infinite;
+    background: var(--ep-accent);
+    animation: tr-pulse 1.8s ease-out infinite;
   }
   .hub-roll {
     display: inline-block;
@@ -554,11 +589,11 @@
   }
   .constellation-node b img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .constellation-node:not(.is-on) b {
-    filter: saturate(0.42) brightness(0.68);
+    filter: saturate(0.3) brightness(0.6);
   }
+  .constellation-node.is-waiting b { filter: none; animation: tr-breathe 1.6s ease-in-out infinite; }
   .constellation-node.is-on b {
     filter: none;
-    box-shadow: 0 0 0 2px color-mix(in oklch, var(--ep-accent) 45%, transparent), var(--ep-shadow-cover);
   }
   .constellation-node span {
     color: var(--ep-ink-3);
@@ -566,47 +601,36 @@
     white-space: nowrap;
   }
   .constellation-node.is-on span { color: var(--ep-ink-1); }
-  .constellation-node b[data-tone="al"], .flip-front[data-tone="al"] { background: linear-gradient(140deg, var(--ep-tracker-al), color-mix(in oklch, var(--ep-tracker-al) 68%, var(--ep-bg-base))); }
-  .constellation-node b[data-tone="mal"], .flip-front[data-tone="mal"] { background: linear-gradient(140deg, var(--ep-tracker-mal), color-mix(in oklch, var(--ep-tracker-mal) 68%, var(--ep-bg-base))); }
-  .constellation-node b[data-tone="kt"], .flip-front[data-tone="kt"] { background: linear-gradient(140deg, var(--ep-tracker-kitsu), color-mix(in oklch, var(--ep-tracker-kitsu) 68%, var(--ep-bg-base))); }
-  .constellation-node b[data-tone="mu"], .flip-front[data-tone="mu"] { background: linear-gradient(140deg, var(--ep-tracker-ol), color-mix(in oklch, var(--ep-tracker-ol) 68%, var(--ep-bg-base))); }
-  .constellation-node b[data-tone="hc"], .flip-front[data-tone="hc"] { background: linear-gradient(140deg, var(--ep-accent), color-mix(in oklch, var(--ep-accent) 62%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="al"], .tracker-tile[data-tone="al"] { background: linear-gradient(140deg, var(--ep-tracker-al), color-mix(in oklch, var(--ep-tracker-al) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="mal"], .tracker-tile[data-tone="mal"] { background: linear-gradient(140deg, var(--ep-tracker-mal), color-mix(in oklch, var(--ep-tracker-mal) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="kt"], .tracker-tile[data-tone="kt"] { background: linear-gradient(140deg, var(--ep-tracker-kitsu), color-mix(in oklch, var(--ep-tracker-kitsu) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="mu"], .tracker-tile[data-tone="mu"] { background: linear-gradient(140deg, var(--ep-tracker-ol), color-mix(in oklch, var(--ep-tracker-ol) 68%, var(--ep-bg-base))); }
+  .constellation-node b[data-tone="hc"], .tracker-tile[data-tone="hc"] { background: linear-gradient(140deg, var(--ep-accent), color-mix(in oklch, var(--ep-accent) 62%, var(--ep-bg-base))); }
   .tracker-initials { color: var(--ep-on-accent); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
   @keyframes tr-dash { to { stroke-dashoffset: -10.4; } }
   @keyframes tr-node-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } }
-  @keyframes tr-pulse { 50% { opacity: 0.45; transform: scale(0.85); } }
+  @keyframes tr-pulse { from { box-shadow: 0 0 0 0 var(--ep-accent); } 70%, 100% { box-shadow: 0 0 0 9px transparent; } }
+  @keyframes tr-breathe { 50% { box-shadow: 0 0 0 6px color-mix(in oklch, var(--ep-accent) 18%, transparent), var(--ep-shadow-cover); } }
   @keyframes tr-roll { 0%, 45% { transform: none; } 50%, 100% { transform: translateY(-13px); } }
-  .books-label { margin-top: 16px; }
-  @media (width < 1180px) {
-    .tracker-split { grid-template-columns: 1fr; }
+  .tracker-tile { width: 32px; height: 32px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: var(--ep-radius-md); background: var(--ep-bg-base); }
+  .tracker-tile img { width: 100%; height: 100%; object-fit: contain; }
+  @container (width < 1180px) {
+    .tracker-split { grid-template-columns: minmax(0, 1fr); }
+    .tracker-col-main { max-width: 580px; }
     .tracker-constellation { display: none; }
   }
-  .fr-row-copy small.is-connected { color: var(--ep-ok); }
-  .flip { width: 34px; height: 34px; flex: none; perspective: 300px; }
-  .flip-inner { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .9s var(--ep-ease-out); }
-  .flip.is-on .flip-inner { transform: rotateY(180deg); }
-  .flip-front, .flip-back { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: 10px; backface-visibility: hidden; }
-  .flip-front { background: var(--ep-bg-base); }
-  .flip-front img { width: 100%; height: 100%; object-fit: contain; }
-  .flip-back { color: var(--ep-ok); background: color-mix(in srgb, var(--ep-ok) 18%, var(--ep-bg-base)); transform: rotateY(180deg); }
+  @container (height < 800px) {
+    .tracker-row { min-height: 40px; }
+    .tracker-row.is-tall { padding-top: 7px; padding-bottom: 8px; }
+    .hardcover-token { margin-top: 4px; }
+  }
   .auth-sheet { display: grid; gap: 12px; }
-  .auth-sheet header { display: flex; align-items: center; gap: 12px; }
-  .auth-sheet header strong { flex: 1; color: var(--ep-ink-1); font-size: 16px; font-weight: 750; }
-  .auth-sheet p { margin: 0; color: var(--ep-ink-3); font-size: 12.5px; line-height: 1.55; }
+  .auth-actions .fr-spacer { flex: 1; }
+  .auth-mark { width: 28px; height: 28px; flex: none; overflow: hidden; border-radius: var(--ep-radius-sm); }
+  .auth-mark img { width: 100%; height: 100%; display: block; object-fit: contain; }
+  .auth-sheet p { margin-bottom: 4px; }
   .auth-sheet .fr-error { margin: 0; }
-  .auth-wait { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; color: var(--ep-ink-2); background: var(--ep-hover); font-size: 12.5px; line-height: 1.5; }
-  .browser-art { position: relative; width: 56px; height: 42px; flex: none; overflow: hidden; border-radius: 8px; background: var(--ep-pressed); }
-  .browser-art::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px; background: var(--ep-line); }
-  .browser-art i { position: absolute; left: 8px; right: 8px; height: 4px; border-radius: 2px; background: var(--ep-line); }
-  .browser-art i:nth-child(1) { top: 16px; }
-  .browser-art i:nth-child(2) { top: 24px; right: 20px; }
-  .scan { position: absolute; left: 0; right: 0; height: 14px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ep-accent) 35%, transparent), transparent); animation: trackers-scan 1.6s ease-in-out infinite; }
-  .redirect summary { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 4px; color: var(--ep-accent); font-size: 12px; font-weight: 650; list-style: none; cursor: pointer; }
-  .redirect summary::-webkit-details-marker { display: none; }
-  .redirect summary :global(svg) { transition: transform .4s var(--ep-ease-out); }
-  .redirect[open] summary :global(svg) { transform: rotate(90deg); }
-  .auth-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  @keyframes trackers-scan { from { top: -14px; } to { top: 42px; } }
+  .auth-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   @media (max-width: 560px) {
     .fr-footer { flex-wrap: wrap; }
   }

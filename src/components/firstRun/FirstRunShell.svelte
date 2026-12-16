@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
-  import { Check, WarningCircle, X } from "phosphor-svelte";
+  import { Check, WarningCircle } from "phosphor-svelte";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import SkyField from "../ui/SkyField.svelte";
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
@@ -119,10 +119,7 @@
           <span class="first-run-notice" role="status"><WarningCircle size={16} />{notice}</span>
         {/if}
         {#if cancel}
-          <button class="fr-btn first-run-cancel" type="button" onclick={cancel.onCancel}>
-            {#if cancel.label.toLowerCase().includes("cancel")}<X size={16} />{/if}
-            {cancel.label}
-          </button>
+          <button class="fr-link first-run-cancel" type="button" onclick={cancel.onCancel}>{cancel.label}</button>
         {/if}
         <WindowControlsInline variant="titlebar" />
       </div>
