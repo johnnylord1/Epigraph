@@ -31,6 +31,7 @@ export const GET_LIBRARY_SEARCH_SNAPSHOT = `
       nodes {
         id
         title
+        author
         thumbnailUrl
         realUrl
         inLibrary

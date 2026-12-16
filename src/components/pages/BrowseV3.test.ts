@@ -1482,7 +1482,8 @@ describe("BrowseV3", () => {
       expect(within(dialog).getAllByText("Comick").length).toBeGreaterThan(0);
       return dialog;
     });
-    expect(screen.getAllByRole("dialog", { name: "MangaDex" })).toHaveLength(1);
+    // The extension's own dialog steps aside while this one is open, and comes back after it.
+    expect(screen.queryByRole("dialog", { name: "MangaDex" })).toBeNull();
     expect(within(massDialog).getByRole("button", { name: /Cancel/ })).toBeTruthy();
     expect(within(massDialog).queryByRole("button", { name: /close/i })).toBeNull();
     expect(screen.queryByText("PT-BR")).toBeNull();

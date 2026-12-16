@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { _ } from "../../lib/i18n/runtime";
+  import { onMount } from "svelte";
+  import { Check, CircleNotch, Warning } from "phosphor-svelte";
+  import { invoke } from "../../lib/bridge";
+  import { formatRelativeTime } from "../../lib/i18n/format";
+  import { _, translate } from "../../lib/i18n/runtime";
   import {
     getSuwayomiRuntimeStatus,
     installSuwayomiRuntimeUpdate,
@@ -14,6 +17,8 @@
     refreshSuwayomiUpdateUx,
     suwayomiUpdateUx,
   } from "../../lib/suwayomiUpdateUx.svelte";
+  import { addToast } from "../../store/state.svelte";
+  import Dialog from "../ui/Dialog.svelte";
 
   type UpdateUiState =
     | "checking"
@@ -36,9 +41,6 @@
   let message = $state("");
   let detailsOpen = $state(false);
   let changelogOpen = $state(false);
-  let detailsDialog: HTMLDialogElement | null = $state(null);
-  let detailsButton: HTMLButtonElement | null = $state(null);
-  let closeButton: HTMLButtonElement | null = $state(null);
   let operationSerial = 0;
   let lastAppliedCachedCheckKey = "";
 
@@ -52,16 +54,33 @@
   const hasChangelog = $derived(Boolean(releaseNotes));
   const currentVersion = $derived(checkResult?.currentVersion ?? runtime?.version ?? $_("suwayomi.update.unknown"));
   const latestVersion = $derived(checkResult?.latestCompatibleVersion ?? $_("suwayomi.update.none"));
+  /** The build inside the server file, for a version name that leaves it out. */
+  const currentRevision = $derived.by(() => {
+    const revision = runtime?.jarVersion?.revision ?? "";
+    const digits = revision.replace(/\D/g, "");
+    return runtime?.version === currentVersion && digits && !currentVersion.includes(digits) ? revision : "";
+  });
   const runtimeModeLabel = $derived.by(() => {
     switch (runtime?.mode) {
       case "managed-bundled":
-      case "managed-runtime": return "Managed by Epigraph";
-      case "managed-user-binary": return "Your own server binary";
-      case "external": return "External server";
+      case "managed-runtime": return $_("suwayomi.update.modeManaged");
+      case "managed-user-binary": return $_("suwayomi.update.modeUserBinary");
+      case "external": return $_("suwayomi.update.state.external");
       default: return $_("suwayomi.update.runtimeChecking");
     }
   });
-  const lastCheckedLabel = $derived(formatDateTime(suwayomiUpdateUx.lastCheckedAt));
+  const lastCheckedLabel = $derived(suwayomiUpdateUx.lastCheckedAt ? formatRelativeTime(suwayomiUpdateUx.lastCheckedAt) : $_("common_never"));
+
+  // What the dialog is about. None of this decides what runs: the actions keep their own guards.
+  const isOwnServer = $derived(uiState === "external" || uiState === "userManagedBinary");
+  const isInstalling = $derived(uiState === "installing" || uiState === "restarting");
+  const isRolledBack = $derived((uiState === "failed" || uiState === "rollingBack") && message === $_("suwayomi.update.safeRollbackMessage"));
+  const statusTone = $derived(uiState === "upToDate" ? "ok"
+    : uiState === "updateAvailable" || uiState === "readyToInstall" ? "warn"
+      : uiState === "failed" || uiState === "blocked" || uiState === "rollingBack" ? "danger" : "");
+  const offersDownload = $derived(canDownload || uiState === "downloading");
+  const confirmAction = $derived(canInstall ? installUpdate : canDownload ? downloadUpdate : undefined);
+  const serverAddress = $derived((runtime?.serverUrl ?? "").replace(/^https?:\/\//i, "").replace(/\/$/, ""));
 
   function applyRuntimeStatus(status: SuwayomiRuntimeStatus) {
     runtime = status;
@@ -235,19 +254,6 @@
   });
 
   $effect(() => {
-    if (!detailsOpen) return;
-    void tick().then(() => {
-      if (!detailsDialog) return;
-      if (typeof detailsDialog.showModal === "function") {
-        if (!detailsDialog.open) detailsDialog.showModal();
-      } else {
-        detailsDialog.setAttribute("open", "");
-      }
-      closeButton?.focus();
-    });
-  });
-
-  $effect(() => {
     const result = suwayomiUpdateUx.lastCheck;
     if (!result) return;
     const cachedCheckKey = `${suwayomiUpdateUx.lastCheckedAt ?? ""}:${result.status}:${result.updateAllowed}:${result.latestCompatibleVersion ?? ""}:${result.blockReason ?? ""}`;
@@ -280,30 +286,31 @@
     }
   }
 
-  function formatDateTime(value: number | null) {
-    if (!value) return $_("common_never");
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(value));
+  async function openLog() {
+    try {
+      await invoke("open_app_logs");
+    } catch (error) {
+      console.error("Failed to open app logs:", error);
+      addToast({ kind: "error", title: translate("ui_couldnTOpenTheAppLogs") });
+    }
   }
 
-  function closeDetails() {
-    detailsDialog?.close();
-    detailsOpen = false;
-    void tick().then(() => detailsButton?.focus());
+  // Settings closes on Esc too, and its window listener runs before the dialog's. Claiming the key here leaves it to the dialog.
+  function keepSettingsOpen(event: KeyboardEvent) {
+    if (event.key === "Escape" && detailsOpen) event.preventDefault();
   }
 </script>
+
+<svelte:document onkeydown={keepSettingsOpen} />
 
 <div class="settings-card settings-card--wide suwayomi-update-panel suwayomi-update-panel--compact" data-testid="suwayomi-update-panel">
   <div class="settings-row settings-mini-row suwayomi-update-summary">
     <div class="settings-mini-row__body">
-      <p class="settings-mini-row__label">Version {currentVersion}</p>
-      <p class="settings-mini-row__hint">{runtimeModeLabel}{#if uiState === "updateAvailable" && checkResult?.latestCompatibleVersion} · <span class="suwayomi-update-next">{checkResult.latestCompatibleVersion} available</span>{/if}</p>
+      <p class="settings-mini-row__label">{$_("suwayomi.update.versionLabel", { version: currentVersion })}</p>
+      <p class="settings-mini-row__hint">{runtimeModeLabel}{#if uiState === "updateAvailable" && checkResult?.latestCompatibleVersion} · <span class="suwayomi-update-next">{$_("suwayomi.update.versionAvailable", { version: checkResult.latestCompatibleVersion })}</span>{/if}</p>
     </div>
     <span class="suwayomi-update-pill" data-state={uiState}>{stateLabel(uiState)}</span>
     <button
-      bind:this={detailsButton}
       class="n-btn n-btn--sm n-btn-ghost"
       type="button"
       aria-haspopup="dialog"
@@ -312,107 +319,96 @@
   </div>
 </div>
 
-{#if detailsOpen}
-  <dialog
-    bind:this={detailsDialog}
-    class="suwayomi-update-modal"
-    aria-label={$_("suwayomi.update.detailsTitle")}
-    onclose={() => (detailsOpen = false)}
-    onkeydown={(event) => {
-      if (event.key === "Escape") closeDetails();
-    }}
-    onclick={(event) => {
-      if (event.target === detailsDialog) closeDetails();
-    }}
-  >
-      <div class="settings-card__head">
-        <div>
-          <p class="settings-card__title">{$_("suwayomi.update.detailsTitle")}</p>
-          <p class="settings-card__intro settings-card__intro--body">
-            {$_("suwayomi.update.detailsIntro")}
-          </p>
-        </div>
-        <button bind:this={closeButton} class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={closeDetails}>{$_("common_close")}</button>
-      </div>
+{#snippet checkButton(look: string)}
+  <button type="button" class={look} aria-busy={uiState === "checking"} disabled={!canCheck} onclick={() => checkUpdates()}>
+    {uiState === "checking" ? $_("suwayomi.update.state.checking") : suwayomiUpdateUx.lastCheckedAt ? $_("suwayomi.update.checkAgain") : $_("suwayomi.update.checkForUpdates")}
+  </button>
+{/snippet}
 
-      <div class="suwayomi-update-modal__status">
-        <span class="suwayomi-update-pill" data-state={uiState}>{stateLabel(uiState)}</span>
-        <span>{message}</span>
-      </div>
+{#snippet statusValue(label: string, tone: string)}
+  <dd class={["value", tone]}><span class={["ep-dot", tone && `ep-dot--${tone}`]} aria-hidden="true"></span>{label}</dd>
+{/snippet}
 
-      <div class="settings-card__stack">
-    <div class="settings-row settings-mini-row">
-      <div class="settings-mini-row__body">
-        <p class="settings-mini-row__label">{$_("ui_runtime")}</p>
-        <p class="settings-mini-row__hint">{runtime?.mode ?? $_("suwayomi.update.runtimeChecking")}{runtime?.version ? ` - ${runtime.version}` : ""}</p>
-      </div>
-      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={refreshRuntime} disabled={busy}>{$_("common_refresh")}</button>
-    </div>
+{#snippet foot()}
+  {#if isRolledBack}
+    <span class="ep-dlg__note"><button type="button" class="ep-link" onclick={openLog}>{$_("suwayomi.update.openLog")}</button></span>
+    {@render checkButton("ep-btn")}
+  {:else if canInstall || offersDownload}
+    <span class="ep-dlg__note">{@render checkButton("ep-link")}</span>
+    <button type="button" class="ep-btn ep-btn--ghost" onclick={() => (detailsOpen = false)}>{$_("suwayomi.update.later")}<kbd aria-hidden="true">Esc</kbd></button>
+    {#if canInstall}
+      <button type="button" class="ep-btn ep-btn--primary" onclick={installUpdate}>{$_("suwayomi.update.installUpdate")}<kbd aria-hidden="true">Enter</kbd></button>
+    {:else}
+      <button type="button" class="ep-btn ep-btn--primary" aria-busy={uiState === "downloading"} disabled={!canDownload} onclick={downloadUpdate}>
+        {uiState === "downloading" ? $_("suwayomi.update.state.downloading") : $_("suwayomi.update.downloadUpdate")}<kbd aria-hidden="true">Enter</kbd>
+      </button>
+    {/if}
+  {:else}
+    {@render checkButton("ep-btn")}
+  {/if}
+{/snippet}
 
-    <div class="settings-row settings-mini-row">
-      <div class="settings-mini-row__body">
-        <p class="settings-mini-row__label">{$_("suwayomi.update.currentVersion")}</p>
-        <p class="settings-mini-row__hint">{currentVersion}</p>
-      </div>
-    </div>
-
-    <div class="settings-row settings-mini-row">
-      <div class="settings-mini-row__body">
-        <p class="settings-mini-row__label">{$_("suwayomi.update.latestAvailable")}</p>
-        <p class="settings-mini-row__hint">{latestVersion}</p>
-      </div>
-      {#if hasChangelog}
-        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (changelogOpen = true)}>{$_("suwayomi.update.viewChangelog")}</button>
-      {/if}
-    </div>
-
-    <div class="settings-row settings-mini-row">
-      <div class="settings-mini-row__body">
-        <p class="settings-mini-row__label">{$_("suwayomi.update.lastChecked")}</p>
-        <p class="settings-mini-row__hint">{lastCheckedLabel}</p>
-      </div>
-    </div>
-
-    <div class="settings-row settings-mini-row">
-      <div class="settings-mini-row__body">
-        <p class="settings-mini-row__label">{$_("suwayomi.update.status")}</p>
-        <p class="settings-mini-row__hint">{message}</p>
-      </div>
-    </div>
-  </div>
-
-      <div class="settings-card__footer settings-card__footer--actions">
-        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => checkUpdates()} disabled={!canCheck}>
-          {uiState === "checking" ? $_("suwayomi.update.state.checking") : $_("suwayomi.update.checkForUpdates")}
-        </button>
-        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={downloadUpdate} disabled={!canDownload}>
-          {uiState === "downloading" ? $_("suwayomi.update.state.downloading") : $_("suwayomi.update.downloadUpdate")}
-        </button>
-        <button class="n-btn n-btn--sm" type="button" onclick={installUpdate} disabled={!canInstall}>
-          {uiState === "installing" || uiState === "restarting" ? $_("suwayomi.update.state.installing") : $_("suwayomi.update.installUpdate")}
-        </button>
-      </div>
-  </dialog>
-{/if}
-
+<!-- The changelog takes the place of the details, and closing it goes back to them. -->
 {#if changelogOpen && hasChangelog}
-  <div class="suwayomi-update-changelog-backdrop" role="presentation" onclick={() => (changelogOpen = false)}>
-    <dialog
-      open
-      class="suwayomi-update-changelog"
-      aria-label={$_("suwayomi.update.changelogTitle")}
-      onclick={(event) => event.stopPropagation()}
-    >
-      <div class="settings-card__head">
-        <div>
-          <p class="settings-card__title">{$_("suwayomi.update.changelogTitle")}</p>
-          <p class="settings-card__intro">{checkResult?.releaseTag ?? checkResult?.latestCompatibleVersion}</p>
-        </div>
-        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (changelogOpen = false)}>{$_("common_close")}</button>
+  <Dialog
+    title={$_("suwayomi.update.changelogTitle")}
+    lede={checkResult?.releaseTag ?? checkResult?.latestCompatibleVersion ?? undefined}
+    size="l"
+    onclose={() => (changelogOpen = false)}
+  >
+    <p class="changelog">{releaseNotes}</p>
+  </Dialog>
+{:else if detailsOpen}
+  <Dialog
+    title={isInstalling
+      ? $_("suwayomi.update.updatingTitle", { version: staged?.version ?? latestVersion })
+      : isRolledBack ? $_("suwayomi.update.rolledBackTitle") : $_("suwayomi.update.detailsTitle")}
+    lede={isInstalling ? $_("suwayomi.update.updatingIntro") : isOwnServer || isRolledBack ? undefined : $_("suwayomi.update.detailsIntro")}
+    size={isOwnServer || isRolledBack ? "s" : "m"}
+    onconfirm={confirmAction}
+    onclose={() => (detailsOpen = false)}
+    footer={runtimeAllowsUpdate && !isInstalling ? foot : undefined}
+  >
+    {#if isInstalling}
+      <!-- One command saves the snapshot, installs, restarts and checks: it reports nothing in between. -->
+      <div class="steps" role="status">
+        <div class="step done"><Check size={15} aria-hidden="true" /><span>{$_("suwayomi.update.stepDownload")}</span></div>
+        <div class="step now"><CircleNotch size={14} weight="bold" class="anim-spin" aria-hidden="true" /><span>{$_("suwayomi.update.stepInstall")}</span></div>
       </div>
-      <pre class="suwayomi-update-changelog__body">{releaseNotes}</pre>
-    </dialog>
-  </div>
+    {:else if isRolledBack}
+      <div class="rolledBack" role="alert"><Warning size={16} aria-hidden="true" /><span>{message}</span></div>
+    {:else if isOwnServer}
+      <dl class="facts">
+        <dt>{$_("suwayomi.update.status")}</dt>
+        {@render statusValue(stateLabel(uiState), "")}
+        <dt>{$_("suwayomi.update.address")}</dt>
+        <dd class="value">{serverAddress}</dd>
+        <dt>{$_("suwayomi.update.version")}</dt>
+        <dd class="value">{currentVersion}{#if currentRevision}<span class="quiet">{currentRevision}</span>{/if}</dd>
+      </dl>
+      <p class="ownServer">{uiState === "external" ? $_("suwayomi.update.externalBody") : $_("suwayomi.update.userBinaryBody")}</p>
+    {:else}
+      <dl class="facts">
+        <dt>{$_("suwayomi.update.status")}</dt>
+        {@render statusValue(stateLabel(uiState), statusTone)}
+        <dt>{$_("suwayomi.update.currentVersion")}</dt>
+        <dd class="value">{currentVersion}{#if currentRevision}<span class="quiet">{currentRevision}</span>{/if}</dd>
+        <dt>{$_("suwayomi.update.latestAvailable")}</dt>
+        <dd class="value">
+          {latestVersion}
+          {#if hasChangelog}<button type="button" class="ep-link" onclick={() => (changelogOpen = true)}>{$_("suwayomi.update.viewChangelog")}</button>{/if}
+        </dd>
+        <dt>{$_("ui_runtime")}</dt>
+        <dd class="value">
+          {runtimeModeLabel}
+          <button type="button" class="ep-link" onclick={refreshRuntime} disabled={busy}>{$_("common_refresh")}</button>
+        </dd>
+        <dt>{$_("suwayomi.update.lastChecked")}</dt>
+        <dd class="value">{lastCheckedLabel}</dd>
+      </dl>
+      {#if statusTone === "danger"}<p class="reason" role="alert">{message}</p>{/if}
+    {/if}
+  </Dialog>
 {/if}
 
 <style>
@@ -461,67 +457,94 @@
     border-color: var(--component-updater-pill-available-border);
   }
 
-  .suwayomi-update-changelog-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: var(--component-updater-backdrop-z-index);
+  .facts {
     display: grid;
-    place-items: center;
-    padding: var(--component-updater-backdrop-padding);
-    background: var(--component-updater-backdrop-bg);
-    backdrop-filter: var(--component-updater-backdrop-blur);
+    grid-template-columns: 120px minmax(0, 1fr);
+    column-gap: 16px;
+    margin: 20px 0 0;
+    font-size: 14px;
   }
 
-  .suwayomi-update-modal,
-  .suwayomi-update-changelog {
-    position: fixed;
-    inset: 0;
-    width: min(var(--component-updater-modal-width), calc(100vw - var(--component-updater-modal-viewport-inset)));
-    max-height: min(var(--component-updater-modal-max-height), calc(100vh - var(--component-updater-modal-viewport-inset)));
-    margin: auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--component-updater-modal-gap);
-    padding: var(--component-updater-modal-padding);
-    border: 1px solid var(--component-updater-modal-border);
-    border-radius: var(--component-updater-modal-radius);
-    box-sizing: border-box;
-    background: var(--component-updater-modal-bg);
-    color: var(--component-updater-modal-fg);
-    box-shadow: var(--component-updater-modal-shadow);
-  }
-
-  .suwayomi-update-modal::backdrop {
-    background: var(--component-updater-modal-backdrop-bg);
-    backdrop-filter: var(--component-updater-modal-backdrop-blur);
-  }
-
-  .suwayomi-update-modal__status {
+  .facts :is(dt, dd) {
     display: flex;
     align-items: center;
-    gap: var(--component-updater-status-gap);
-    min-height: var(--component-updater-status-min-height);
-    padding: var(--component-updater-status-padding);
-    border: 1px solid var(--component-updater-status-border);
-    border-radius: var(--component-updater-status-radius);
-    background: var(--component-updater-status-bg);
-    color: var(--component-updater-status-fg);
-    font-size: var(--component-updater-status-font-size);
-    line-height: var(--component-updater-status-line-height);
+    gap: 8px;
+    min-height: 38px;
+    margin: 0;
   }
 
-  .suwayomi-update-changelog__body {
-    min-height: 0;
-    overflow: auto;
-    margin: 0;
-    padding: var(--component-updater-changelog-padding);
-    border: 1px solid var(--component-updater-changelog-border);
-    border-radius: var(--component-updater-changelog-radius);
-    background: var(--component-updater-changelog-bg);
-    color: var(--component-updater-changelog-fg);
-    font-family: var(--component-updater-changelog-font);
-    font-size: var(--component-updater-changelog-font-size);
-    line-height: var(--component-updater-changelog-line-height);
+  .facts dt {
+    color: var(--ep-ink-3);
+    font-size: 13px;
+  }
+
+  .value {
+    min-width: 0;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .value .ep-link { margin-left: auto; }
+  .value.ok { color: var(--ep-ok); }
+  .value.warn { color: var(--ep-warn); }
+  .value.danger { color: var(--ep-danger); }
+
+  .quiet {
+    color: var(--ep-ink-3);
+    font-weight: 400;
+  }
+
+  .reason,
+  .ownServer {
+    margin: 16px 0 0;
+    color: var(--ep-ink-2);
+    font-size: 14px;
+    line-height: 21px;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+
+  .steps {
+    margin-top: 20px;
+    font-size: 14px;
+  }
+
+  .step {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  .step.done { color: var(--ep-ink-2); }
+  .step.done :global(svg) { color: var(--ep-ok); }
+  .step.now { font-weight: 500; }
+
+  .rolledBack {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 10px;
+    color: var(--ep-ink-2);
+    font-size: 14px;
+    line-height: 21px;
+    text-wrap: pretty;
+  }
+
+  .rolledBack :global(svg) {
+    margin-top: 3px;
+    color: var(--ep-danger);
+  }
+
+  .changelog {
+    margin: 20px 0 0;
+    color: var(--ep-ink-2);
+    font-size: 13.5px;
+    line-height: 21px;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
+    user-select: text;
   }
 </style>

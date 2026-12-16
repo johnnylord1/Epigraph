@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
-  import { CircleNotch, StackSimple, Trash, X } from "phosphor-svelte";
+  import { currentAppLocale, formatRelativeTime } from "../../lib/i18n/format";
+  import { languageFlagName } from "../../lib/i18n/languageFlags";
+  import { CaretDown, Check, CircleNotch, Lock, Warning } from "phosphor-svelte";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import type { ManagedExtension } from "../../lib/managedExtensions";
   import type {
@@ -19,8 +20,9 @@
     type NovelPluginSetting,
     type NovelPluginSettingValues,
   } from "../../lib/novels/pluginSettings";
-  import NocturneState from "../shared/NocturneState.svelte";
   import { repositoryLabel as repositoryIdentityLabel } from "../../lib/repositoryIdentity";
+  import Dialog from "../ui/Dialog.svelte";
+  import Switch from "../ui/Switch.svelte";
 
   let {
     extension,
@@ -43,6 +45,7 @@
     onInstall,
     onRemove,
     onMassMigration,
+    onRetryPreferences,
     onSelectPreferenceSource,
     onUpdatePreference,
     onUpdateNovelSetting,
@@ -60,7 +63,7 @@
     novelSettings?: readonly NovelPluginSetting[];
     novelSettingValues?: Readonly<NovelPluginSettingValues>;
     selectedPreferenceSourceId?: string;
-    /** False while another dialog (mass migration) sits on top and owns Escape. */
+    /** False while another dialog (mass migration) has taken this one's place. */
     dismissible?: boolean;
     /** True while a work opened from the mass migration dialog shows in the page's place. */
     suspended?: boolean;
@@ -69,30 +72,51 @@
     onInstall: (extension: ManagedExtension) => void;
     onRemove: (extension: ManagedExtension) => void;
     onMassMigration?: (extension: ManagedExtension) => void;
+    /** Loads every preference again after the whole load failed. */
+    onRetryPreferences?: (extension: ManagedExtension) => void;
     onSelectPreferenceSource: (sourceId: string) => void;
     onUpdatePreference: (input: SourcePreferenceUpdateInput) => void;
     onUpdateNovelSetting?: (setting: NovelPluginSetting, value: boolean | string | string[]) => void;
   } = $props();
 
-  const description = $derived(
-    extension.isInstalled
-      ? extension.kind === "novels"
-        ? $_("extensionSettings_descriptionNovel", { name: extension.name })
-        : $_("extensionSettings_descriptionManga", { name: extension.name })
-      : $_("extensionSettings_descriptionAvailable", { name: extension.name }),
-  );
+  type FieldValue = boolean | string | string[];
+
+  /** One preference row, whoever declares it: a Suwayomi source or a novel plugin. */
+  interface Field {
+    key: string;
+    title: string;
+    summary?: string | null;
+    control: "switch" | "select" | "multi" | "text" | "unsupported";
+    value: boolean | string | readonly string[] | null;
+    options: readonly { value: string; label: string }[];
+    /** The type the runtime sent, when Epigraph has no control for it. */
+    upstreamType?: string;
+    disabled: boolean;
+    secret?: boolean;
+    maxLength?: number;
+    savingLabel: string;
+    commit: (value: FieldValue) => void;
+  }
+
+  const MAX_NAMED_LANGUAGES = 3;
+  const ALL_LANGUAGE_TAGS = new Set(["all", "multi", "mul", ""]);
+
+  let detailsOpen = $state(false);
+  let openListKey = $state<string | null>(null);
+
+  const isNovel = $derived(extension.kind === "novels");
   const originLabel = $derived(
-    extension.kind === "novels"
+    isNovel
       ? $_("extensionSettings_originNovel")
       : $_("extensionSettings_originManga"),
   );
   const repositoryLabel = $derived(
-    extension.kind === "novels"
+    isNovel
       ? (extension.repositoryUrl ? repositoryIdentityLabel(extension.repositoryUrl) : $_("sources_repositories_novelRepository"))
       : extension.apkName || $_("sources_repositories_extensionRepository"),
   );
   const artifactLabel = $derived(
-    extension.kind === "novels"
+    isNovel
       ? extension.apkName || extension.novelPluginId || $_("extensionSettings_novelPlugin")
       : extension.apkName || $_("extensionSettings_repositoryPackage"),
   );
@@ -104,65 +128,36 @@
         : $_("sources_status_available"),
   );
 
-  let panel = $state<HTMLElement | null>(null);
-
-  $effect(() => {
-    // Move focus into the dialog so keyboard users land on it and Escape reaches it.
-    panel?.focus({ preventScroll: true });
-  });
-
-  // Everything around the panel is inert while it is open, except while it steps aside for a
-  // work opened from the mass migration dialog: that page and its Back have to work.
-  const inerted: HTMLElement[] = [];
-
-  onMount(() => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    let branch: HTMLElement = panel!;
-    while (branch.parentElement) {
-      const parent = branch.parentElement;
-      for (const sibling of Array.from(parent.children)) {
-        if (sibling === branch || !(sibling instanceof HTMLElement) || sibling.inert) continue;
-        inerted.push(sibling);
-      }
-      branch = parent;
-      if (parent === document.body) break;
-    }
-    return () => {
-      for (const sibling of inerted) sibling.inert = false;
-      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-    };
-  });
-
-  $effect(() => {
-    const inert = !suspended;
-    for (const sibling of inerted) sibling.inert = inert;
-  });
-
-  function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && dismissible && !event.defaultPrevented) {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab" || !dismissible) return;
-    const focusable = Array.from(panel?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-    ) ?? []);
-    if (!focusable.length) {
-      event.preventDefault();
-      panel?.focus({ preventScroll: true });
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && (document.activeElement === first || !panel?.contains(document.activeElement))) {
-      event.preventDefault();
-      last.focus({ preventScroll: true });
-    } else if (!event.shiftKey && (document.activeElement === last || !panel?.contains(document.activeElement))) {
-      event.preventDefault();
-      first.focus({ preventScroll: true });
-    }
+  function languageLabel(tag: string): string {
+    if (ALL_LANGUAGE_TAGS.has(tag.trim().toLowerCase())) return $_("ui_allLanguages");
+    const locale = currentAppLocale();
+    const name = languageFlagName(tag, locale);
+    return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
   }
+
+  // The languages the extension's sources are in. An extension for every language reads as one phrase.
+  const languagesLabel = $derived.by(() => {
+    const languages = [...new Set(preferenceGroups.map((group) => group.source.language))]
+      .filter((language) => !ALL_LANGUAGE_TAGS.has(language.trim().toLowerCase()));
+    if (languages.length === 0 || languages.length > MAX_NAMED_LANGUAGES) return languageLabel(extension.lang);
+    return languages.map(languageLabel).join(", ");
+  });
+
+  const isReadOnly = $derived(!isNovel && preferenceAccess === "read-only" && !preferenceLoading && !preferenceLoadError);
+  /** Who owns these preferences. Unknown until they load. */
+  const ownerLabel = $derived.by(() => {
+    if (!extension.isInstalled) return $_("sources_status_available");
+    if (preferenceLoading || preferenceLoadError) return "";
+    if (isNovel) return $_("extensionSettings_novelSettingsLocal");
+    if (preferenceAccess === "read-write") return $_("extensionSettings_suwayomiManaged");
+    return isReadOnly ? $_("extensionSettings_readOnly") : "";
+  });
+  const metaLine = $derived([
+    `v${extension.versionName}`,
+    languagesLabel,
+    ownerLabel,
+    extension.hasUpdate ? $_("ui_updateReady") : "",
+  ].filter(Boolean).join(" · "));
 
   function novelSettingKey(setting: NovelPluginSetting): string {
     return `novel:${setting.key}`;
@@ -198,14 +193,58 @@
     });
   }
 
-  function selectedValues(event: Event): string[] {
-    return Array.from((event.currentTarget as HTMLSelectElement).selectedOptions)
-      .map((option) => option.value);
+  function novelField(setting: NovelPluginSetting): Field {
+    const key = novelSettingKey(setting);
+    const base = {
+      key,
+      title: setting.label,
+      value: currentNovelPluginSettingValue(setting, novelSettingValues) as FieldValue,
+      options: [],
+      disabled: preferenceBusyKey === key,
+      savingLabel: $_("common_saving"),
+      commit: (value: FieldValue) => onUpdateNovelSetting?.(setting, value),
+    };
+    switch (setting.type) {
+      case "Switch":
+        return { ...base, control: "switch" };
+      case "Select":
+        return { ...base, control: "select", options: setting.options };
+      case "CheckboxGroup":
+        return { ...base, control: "multi", options: setting.options };
+      default:
+        return { ...base, control: "text", secret: isSecretNovelSetting(setting), maxLength: NOVEL_PLUGIN_TEXT_SETTING_MAX_LENGTH };
+    }
   }
 
-  function isSelectedPreferenceValue(preference: SourcePreference, value: string): boolean {
-    const current = currentPreferenceValue(preference);
-    return Array.isArray(current) && current.includes(value);
+  function preferenceField(group: SourcePreferenceGroup, preference: SourcePreference, position: number): Field {
+    const key = preferenceKey(group.source.id, position);
+    const isEditable = preferenceAccess === "read-write" && preference.enabled && preferenceBusyKey !== key;
+    const base = {
+      key,
+      title: preference.title,
+      summary: preference.summary,
+      value: currentPreferenceValue(preference),
+      options: [],
+      disabled: !isEditable,
+      savingLabel: $_("extensionSettings_savingAndVerifying"),
+      commit: (value: FieldValue) => updatePreference(group, position, preference, value),
+    };
+    switch (preference.type) {
+      case "CheckBoxPreference":
+      case "SwitchPreference":
+        return { ...base, control: "switch" };
+      case "ListPreference":
+      case "MultiSelectListPreference":
+        return {
+          ...base,
+          control: preference.type === "ListPreference" ? "select" : "multi",
+          options: preference.entryValues.map((value, index) => ({ value, label: preference.entries[index] ?? value })),
+        };
+      case "EditTextPreference":
+        return { ...base, control: "text", value: base.value ?? preference.text ?? "" };
+      default:
+        return { ...base, control: "unsupported", upstreamType: preference.upstreamType };
+    }
   }
 
   // A novel source moves its novels as a comics source moves its works.
@@ -215,17 +254,41 @@
       ?? preferenceGroups[0]
       ?? null,
   );
+  /** The source being shown, for a Suwayomi extension whose preferences could be read. */
+  const sourceGroup = $derived(
+    isNovel || preferenceLoading || preferenceLoadError || preferenceAccess === "unsupported" ? null : selectedPreferenceGroup,
+  );
+  const sourceGroupLoading = $derived(sourceGroup?.status === "pending" || sourceGroup?.status === "loading");
+  const fields = $derived.by((): Field[] => {
+    if (!extension.isInstalled || preferenceLoading || preferenceLoadError) return [];
+    if (isNovel) return novelSettings.map(novelField);
+    if (!sourceGroup || sourceGroup.error || sourceGroupLoading) return [];
+    return sourceGroup.preferences.map((preference, position) => preferenceField(sourceGroup, preference, position));
+  });
+  /** Why there is nothing to set, when that is how it is. */
+  const emptyText = $derived.by(() => {
+    if (isNovel) return $_("extensionSettings_noPreferencesDeclared");
+    if (preferenceAccess === "unsupported") return $_("extensionSettings_preferencesUnsupported");
+    return sourceGroup ? $_("extensionSettings_sourceNoPreferences") : $_("extensionSettings_noSourcesRegistered");
+  });
 
-  function reportStatusLabel(status: ObservedCompatibilityReport["aggregateStatus"]): string {
-    return status === "PASS"
-      ? $_("extensionSettings_passed")
-      : status === "DEGRADED"
-        ? $_("extensionSettings_degraded")
-        : status === "FAIL"
-          ? $_("extensionSettings_failed")
-          : status === "CANCELLED"
-            ? $_("extensionSettings_cancelled")
-            : $_("extensionSettings_inconclusive");
+  function selectedOptions(field: Field): readonly string[] {
+    return Array.isArray(field.value) ? field.value : [];
+  }
+
+  function selectedOptionsLabel(field: Field): string {
+    const selected = selectedOptions(field);
+    const labels = field.options.filter((option) => selected.includes(option.value)).map((option) => option.label);
+    return labels.length > 0 ? labels.join(", ") : $_("extensionSettings_noneSelected");
+  }
+
+  /** The values stay in the order the source declares them, like a native multiple select. */
+  function toggleOption(field: Field, value: string) {
+    const current = selectedOptions(field);
+    const adding = !current.includes(value);
+    field.commit(field.options
+      .map((option) => option.value)
+      .filter((option) => (option === value ? adding : current.includes(option))));
   }
 
   const stageLabelKeys: Record<string, string> = {
@@ -240,6 +303,13 @@
     return key ? $_(key) : stage.label;
   }
 
+  function stageDetail(stage: ObservedCompatibilityStage, report: ObservedCompatibilityReport): string {
+    if (stage.id === "runtime-readiness") return `${report.adapterProfile} · ${report.runtimeVersion}`;
+    if (stage.id === "source-registration" && stage.status === "PASS") return $_("extensionSettings_stageAnswered", { name: extension.name });
+    if (stage.status === "NOT_OBSERVED") return $_("extensionSettings_stageNotReported");
+    return "";
+  }
+
   function stageStatusLabel(status: ObservedCompatibilityStage["status"]): string {
     switch (status) {
       case "PASS": return $_("extensionSettings_passed");
@@ -252,1229 +322,630 @@
       default: return $_("extensionSettings_inconclusive");
     }
   }
+
+  function stageTone(status: ObservedCompatibilityStage["status"]): "ok" | "warn" | "danger" | "" {
+    if (status === "PASS") return "ok";
+    if (status === "FAIL" || status === "TIMED_OUT") return "danger";
+    return status === "INCONCLUSIVE" ? "warn" : "";
+  }
+
+  const canCheckCompatibility = $derived(Boolean(onCheckCompatibility)
+    && (Boolean(compatibilityReport) || (extension.kind === "manga" && extension.isInstalled)));
+  const showsCompatibility = $derived(!preferenceLoading && (Boolean(compatibilityReport) || canCheckCompatibility));
+  // The runtime answers with the four stages together, so a running check has no stage to point at.
+  const compatibilityMeta = $derived([
+    compatibilityReport
+      ? compatibilityReport.runtimeScope === "REMOTE_SHARED" ? $_("extensionSettings_remoteRuntime") : $_("extensionSettings_localRuntime")
+      : "",
+    compatibilityBusy
+      ? $_("extensionSettings_checkingNow")
+      : compatibilityReport
+        ? $_("extensionSettings_checkedWhen", { when: formatRelativeTime(compatibilityReport.completedAt) })
+        : "",
+  ].filter(Boolean).join(" · "));
+
+  const note = $derived.by(() => {
+    if (fields.length === 0) return "";
+    if (isNovel) return $_("extensionSettings_novelSettingsHint");
+    return isReadOnly ? $_("extensionSettings_noteRemote") : $_("extensionSettings_noteNextSearch");
+  });
+  const hasFooter = $derived(!extension.isInstalled || (!preferenceLoading && (Boolean(note) || canCheckCompatibility)));
+
+  function install() {
+    if (!busy) onInstall(extension);
+  }
+
+  function closeOpenList(): boolean {
+    if (!openListKey) return false;
+    openListKey = null;
+    return true;
+  }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
-
-<div class="settingsLayer" class:is-suspended={suspended} aria-hidden={suspended} inert={suspended}>
-<div class="settingsBackdrop" onclick={onClose} aria-hidden="true"></div>
-
-<div
-  class="settingsPanel"
-  class:settingsPanelSingle={!extension.isInstalled}
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="extension-settings-title"
-  tabindex="-1"
-  bind:this={panel}
->
-  <header class="settingsHeader">
-    <div class="extensionIdentity">
-      <img
-        class="extensionIcon"
-        src={resolveServiceIconUrl(extension.iconUrl, { kind: "extension" })}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        onerror={(event) => applyServiceIconFallback(event, "extension")}
-      />
-      <div class="identityCopy">
-        <p class="eyebrow">{$_("ui_extensionSettings")}</p>
-        <h2 id="extension-settings-title">{extension.name}</h2>
-        <div class="extensionMeta">
-          <span>{extension.lang.toUpperCase()}</span>
-          <span>v{extension.versionName}</span>
-          {#if extension.hasUpdate}<span>{$_("ui_updateReady")}</span>{/if}
-        </div>
-      </div>
+{#snippet head(titleId: string)}
+  <div class="identity">
+    <img
+      src={resolveServiceIconUrl(extension.iconUrl, { kind: "extension" })}
+      alt=""
+      decoding="async"
+      onerror={(event) => applyServiceIconFallback(event, "extension")}
+    />
+    <div class="identityCopy">
+      <h2 id={titleId}>{extension.name}</h2>
+      <p class="meta">
+        {#if isReadOnly}
+          <Lock size={13} aria-hidden="true" />
+        {:else}
+          <span
+            class={["ep-dot", preferenceLoadError ? "ep-dot--danger" : extension.isInstalled && (isNovel ? "ep-dot--accent" : "ep-dot--ok")]}
+            aria-hidden="true"
+          ></span>
+        {/if}
+        <span>{metaLine}</span>
+      </p>
     </div>
-    <button class="closeBtn" type="button" onclick={onClose} aria-label={$_("ui_closeExtensionSettings")}>
-      <X size={16} weight="bold" />
-    </button>
-  </header>
-
-  <div class="settingsBody">
-  <div class="settingsAside">
-  <p class="description">{description}</p>
-
-  <section class="detailsSection">
-    <div class="detailTopline">
-      <span>{$_("ui_extensionDetails")}</span>
-      <small>{originLabel}</small>
-    </div>
-    <div class="detailsGrid">
-      <div class="detailItem detailItemWide">
-        <span class="fieldLabel">{$_("ui_package")}</span>
-        <strong>{extension.pkgName}</strong>
-      </div>
-      <div class="detailItem">
-        <span class="fieldLabel">{$_("ui_installState")}</span>
-        <strong>{installStateLabel}</strong>
-      </div>
-      <div class="detailItem">
-        <span class="fieldLabel">{$_("sources_table_language")}</span>
-        <strong>{extension.lang.toUpperCase()}</strong>
-      </div>
-      <div class="detailItem">
-        <span class="fieldLabel">{$_("sources_table_version")}</span>
-        <strong>v{extension.versionName}</strong>
-      </div>
-      <div class="detailItem detailItemWide">
-        <span class="fieldLabel">{extension.kind === "novels" ? $_("sources_table_repository") : $_("ui_apkPackage")}</span>
-        <strong>{repositoryLabel}</strong>
-      </div>
-      {#if artifactLabel !== repositoryLabel}
-        <div class="detailItem detailItemWide">
-          <span class="fieldLabel">{extension.kind === "novels" ? $_("ui_pluginArtifact") : $_("ui_apkPackage")}</span>
-          <strong>{artifactLabel}</strong>
-        </div>
-      {/if}
-      {#if extension.kind === "novels" && extension.novelPluginId}
-        <div class="detailItem detailItemWide">
-          <span class="fieldLabel">{$_("ui_novelPluginId")}</span>
-          <strong>{extension.novelPluginId}</strong>
-        </div>
-      {/if}
-      {#if extension.isObsolete}
-        <div class="detailWarning">{$_("ui_thisExtensionIsMarkedObsoleteByTheRepository")}</div>
-      {/if}
-    </div>
-  </section>
-
-  {#if compatibilityReport}
-    <details class="compatibilitySection" open>
-      <summary>
-        <span>{$_("extensionSettings_compatibility")}</span>
-        <strong
-          class:reportFailed={compatibilityReport.aggregateStatus === "FAIL"}
-          class:reportDegraded={compatibilityReport.aggregateStatus !== "PASS" && compatibilityReport.aggregateStatus !== "FAIL"}
-        >{reportStatusLabel(compatibilityReport.aggregateStatus)}</strong>
-      </summary>
-      <div class="compatibilityMeta">
-        <span>{compatibilityReport.adapterProfile}</span>
-        <span>{compatibilityReport.runtimeVersion}</span>
-        <span>{compatibilityReport.runtimeScope === "REMOTE_SHARED" ? $_("extensionSettings_remoteRuntime") : $_("extensionSettings_localRuntime")}</span>
-      </div>
-      <div class="compatibilityStages">
-        {#each compatibilityReport.stages as stage}
-          <div>
-            <span>{stageLabel(stage)}</span>
-            <strong>{stageStatusLabel(stage.status)}</strong>
-          </div>
-        {/each}
-      </div>
-      {#if onCheckCompatibility}
-        <button
-          class="compatibilityProbeButton"
-          type="button"
-          disabled={compatibilityBusy}
-          onclick={() => onCheckCompatibility?.(extension)}
-        >{compatibilityBusy ? $_("extensionSettings_checking") : $_("extensionSettings_checkAgain")}</button>
-      {/if}
-    </details>
-  {:else if extension.kind === "manga" && extension.isInstalled && onCheckCompatibility}
-    <section class="compatibilitySection compatibilityEmpty">
-      <div>
-        <strong>{$_("extensionSettings_compatibility")}</strong>
-        <span>{$_("extensionSettings_noCompatibility")}</span>
-      </div>
-      <button
-        class="compatibilityProbeButton"
-        type="button"
-        disabled={compatibilityBusy}
-        onclick={() => onCheckCompatibility?.(extension)}
-      >{compatibilityBusy ? $_("extensionSettings_checking") : $_("extensionSettings_checkCompatibility")}</button>
-    </section>
-  {/if}
-
-  {#if !extension.isInstalled}
-    <section class="availablePanel">
-      <button class="primaryCta" type="button" disabled={busy} onclick={() => onInstall(extension)}>
-        {busy ? $_("sources_actions_installing") : $_("ui_installExtension")}
-      </button>
-    </section>
-  {:else}
-    {#if canMassMigrate && onMassMigration}
-      <section class="availablePanel">
-        <button class="primaryCta massMigrationCta" type="button" disabled={busy} onclick={() => onMassMigration?.(extension)}>
-          <StackSimple size={15} weight="bold" />
-          {$_("massMigration_title")}
-        </button>
-      </section>
-    {/if}
-
-    <section class="removePanel">
-      <button class="dangerCta" type="button" disabled={busy} onclick={() => onRemove(extension)}>
-        <Trash size={15} weight="bold" />
-        {$_("sources_actions_remove")}
-      </button>
-    </section>
-  {/if}
   </div>
+{/snippet}
 
-  {#if extension.isInstalled}
-  <div class="settingsMain">
-    <section class="settingsSection">
-      <div class="sectionTitle">
-        <span>{$_("extensionSettings_sourcePreferences")}</span>
-        <small>
-          {extension.kind === "novels"
-            ? $_("extensionSettings_novelSettingsLocal")
-            : preferenceAccess === "read-write"
-              ? $_("extensionSettings_suwayomiManaged")
-              : preferenceAccess === "read-only"
-                ? $_("extensionSettings_readOnly")
-                : $_("ui_unavailable")}
-        </small>
-      </div>
+{#snippet loadingState(text: string)}
+  <div class="state" role="status">
+    <CircleNotch size={12} weight="bold" class="anim-spin" aria-hidden="true" />
+    <span>{text}</span>
+  </div>
+  <div aria-hidden="true">
+    {#each [0, 1, 2] as row (row)}
+      <div class="skeletonRow"><div><i></i><i></i></div><b></b></div>
+    {/each}
+  </div>
+{/snippet}
 
-      {#if preferenceLoading}
-        <div class="preferenceState" aria-live="polite">
-          <span class="preferenceSpinner"><CircleNotch size={15} weight="bold" /></span>
-          <span>{$_("extensionSettings_loadingPreferences")}</span>
-        </div>
+{#snippet failedState(title: string, reason: string, retry?: () => void)}
+  <div role="alert">
+    <div class="state stateFailed">
+      <Warning size={16} aria-hidden="true" />
+      <span>{title}</span>
+      {#if retry}<button type="button" class="ep-link" onclick={retry}>{$_("firstRun_sync_tryAgain")}</button>{/if}
+    </div>
+    <p class="why">{readableErrorText(reason)}</p>
+  </div>
+{/snippet}
+
+{#snippet fieldRow(field: Field)}
+  {@const saving = preferenceBusyKey === field.key}
+  {@const listOpen = field.control === "multi" && openListKey === field.key}
+  <div class="row" class:quiet={field.disabled && !saving}>
+    <div class="copy">
+      <div class="label">{field.title}</div>
+      {#if field.summary}<div class="desc">{field.summary}</div>{/if}
+      {#if saving}
+        <div class="desc" role="status">{field.savingLabel}</div>
+      {:else if preferenceErrors[field.key]}
+        <div class="desc bad" role="alert">{readableErrorText(preferenceErrors[field.key])}</div>
+      {/if}
+    </div>
+    {#if field.control === "switch"}
+      <Switch label={field.title} checked={field.value === true} disabled={field.disabled} onchange={field.commit} />
+    {:else if field.control === "select"}
+      <span class="select">
+        <select
+          aria-label={field.title}
+          value={String(field.value ?? "")}
+          disabled={field.disabled}
+          onchange={(event) => field.commit(event.currentTarget.value)}
+        >
+          {#each field.options as option, index (`${index}:${option.value}`)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+        <CaretDown size={14} aria-hidden="true" />
+      </span>
+    {:else if field.control === "multi"}
+      <button
+        type="button"
+        class="pick"
+        aria-label={`${field.title}: ${selectedOptionsLabel(field)}`}
+        aria-expanded={listOpen}
+        disabled={field.disabled && !saving}
+        onclick={() => (openListKey = listOpen ? null : field.key)}
+      >
+        <span class="ep-trunc">{selectedOptionsLabel(field)}</span>
+        <CaretDown size={14} aria-hidden="true" />
+      </button>
+    {:else if field.control === "text"}
+      <input
+        class="text"
+        aria-label={field.title}
+        type={field.secret ? "password" : "text"}
+        autocomplete="off"
+        spellcheck="false"
+        maxlength={field.maxLength}
+        value={String(field.value ?? "")}
+        disabled={field.disabled}
+        onchange={(event) => field.commit(event.currentTarget.value)}
+      />
+    {:else}
+      <span class="unsupported">{$_("ui_unsupported")} {field.upstreamType}</span>
+    {/if}
+  </div>
+  {#if listOpen}
+    <div class="options" role="group" aria-label={field.title}>
+      {#each field.options as option, index (`${index}:${option.value}`)}
+        {@const selected = selectedOptions(field).includes(option.value)}
+        <button type="button" class="ep-dlg-check" role="checkbox" aria-checked={selected} disabled={field.disabled} onclick={() => toggleOption(field, option.value)}>
+          <span class="ep-check">{#if selected}<Check weight="bold" aria-hidden="true" />{/if}</span>
+          <span>{option.label}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet detail(label: string, value: string)}
+  <div class="detail"><dt>{label}</dt><dd>{value}</dd></div>
+{/snippet}
+
+{#snippet foot()}
+  {#if !extension.isInstalled}
+    <button type="button" class="ep-btn ep-btn--ghost" onclick={onClose}>{$_("ui_cancel")}<kbd aria-hidden="true">Esc</kbd></button>
+    <button type="button" class="ep-btn ep-btn--primary" aria-busy={busy} disabled={busy} onclick={install}>
+      {busy ? $_("sources_actions_installing") : $_("ui_installExtension")}<kbd aria-hidden="true">Enter</kbd>
+    </button>
+  {:else}
+    {#if note}<p class="ep-dlg__note">{note}</p>{/if}
+    {#if canCheckCompatibility}
+      <button type="button" class="ep-btn" aria-busy={compatibilityBusy} disabled={compatibilityBusy} onclick={() => onCheckCompatibility?.(extension)}>
+        {#if compatibilityBusy}
+          {$_("extensionSettings_checking")}
+        {:else}
+          {compatibilityReport ? $_("extensionSettings_checkAgain") : $_("extensionSettings_checkCompatibility")}
+        {/if}
+      </button>
+    {/if}
+  {/if}
+{/snippet}
+
+<!-- Mass migration opens in the page, under a dialog's layer: this one steps aside and comes back after it. -->
+{#if dismissible && !suspended}
+  <Dialog
+    title={extension.name}
+    header={head}
+    footer={hasFooter ? foot : undefined}
+    onescape={closeOpenList}
+    onconfirm={extension.isInstalled ? undefined : install}
+    onclose={onClose}
+  >
+    <div class="content">
+      {#if !extension.isInstalled}
+        <p class="about">{$_("extensionSettings_descriptionAvailable", { name: extension.name })}</p>
+      {:else if preferenceLoading}
+        {@render loadingState($_("extensionSettings_loadingPreferences"))}
       {:else if preferenceLoadError}
-        <NocturneState
-          layout="compact"
-          tone="danger"
-          icon="warning"
-          eyebrow={$_("extensionSettings_sourcePreferences")}
-          title={$_("extensionSettings_preferencesLoadFailed")}
-          body={preferenceLoadError}
-        />
-      {:else if extension.kind === "novels"}
-        {#if novelSettings.length > 0}
-          <div class="preferenceGroup">
-            <div class="preferenceGroupHeader">
-              <small>{$_("extensionSettings_novelSettingsHint")}</small>
-              <small>{$_("extensionSettings_settingsCount", { count: novelSettings.length })}</small>
-            </div>
-            {#each novelSettings as setting (setting.key)}
-              {@const key = novelSettingKey(setting)}
-              {@const isBusy = preferenceBusyKey === key}
-              {@const value = currentNovelPluginSettingValue(setting, novelSettingValues)}
-              <div class="preferenceRow">
-                <div class="preferenceCopy">
-                  <strong>{setting.label}</strong>
+        {@render failedState(
+          $_("extensionSettings_preferencesLoadFailed"),
+          preferenceLoadError,
+          onRetryPreferences && (() => onRetryPreferences(extension)),
+        )}
+      {:else}
+        {#if sourceGroup && preferenceGroups.length > 1}
+          <label class="row">
+            <span class="label">{$_("sources_table_source")}</span>
+            <span class="select">
+              <select
+                value={sourceGroup.source.id}
+                onchange={(event) => onSelectPreferenceSource(event.currentTarget.value)}
+              >
+                {#each preferenceGroups as group (group.source.id)}
+                  <option value={group.source.id}>
+                    {group.source.displayName || group.source.name} ({group.source.language.toUpperCase()})
+                  </option>
+                {/each}
+              </select>
+              <CaretDown size={14} aria-hidden="true" />
+            </span>
+          </label>
+        {/if}
+        {#if sourceGroup && sourceGroupLoading}
+          {@render loadingState($_("extensionSettings_loadingSourcePreferences"))}
+        {:else if sourceGroup?.error}
+          {@const sourceId = sourceGroup.source.id}
+          {@render failedState(
+            $_("extensionSettings_sourcePreferencesFailed"),
+            sourceGroup.error,
+            () => onSelectPreferenceSource(sourceId),
+          )}
+        {:else if fields.length === 0}
+          <p class="empty">{emptyText}</p>
+        {:else}
+          {#each fields as field (field.key)}
+            {@render fieldRow(field)}
+          {/each}
+        {/if}
+      {/if}
+    </div>
+
+    {#if showsCompatibility}
+      <section>
+        <h3 class="section">
+          <span>{$_("extensionSettings_compatibility")}</span>
+          {#if compatibilityMeta}
+            <span class="sectionMeta">
+              {#if compatibilityBusy}<CircleNotch size={12} weight="bold" class="anim-spin" aria-hidden="true" />{/if}
+              <span>{compatibilityMeta}</span>
+            </span>
+          {/if}
+        </h3>
+        {#if compatibilityReport}
+          <div class="compatibilityStages" aria-busy={compatibilityBusy}>
+            {#each compatibilityReport.stages as stage (stage.id)}
+              {@const stageNote = compatibilityBusy ? "" : stageDetail(stage, compatibilityReport)}
+              <div class="stage">
+                <div>
+                  <div class="stageName">{stageLabel(stage)}</div>
+                  {#if compatibilityBusy || stageNote}<div class="stageDetail">{stageNote || " "}</div>{/if}
                 </div>
-
-                {#if setting.type === "Switch"}
-                  <input
-                    aria-label={setting.label}
-                    type="checkbox"
-                    checked={value === true}
-                    disabled={isBusy}
-                    onchange={(event) => onUpdateNovelSetting?.(
-                      setting,
-                      (event.currentTarget as HTMLInputElement).checked,
-                    )}
-                  />
-                {:else if setting.type === "Select"}
-                  <select
-                    aria-label={setting.label}
-                    value={String(value)}
-                    disabled={isBusy}
-                    onchange={(event) => onUpdateNovelSetting?.(
-                      setting,
-                      (event.currentTarget as HTMLSelectElement).value,
-                    )}
-                  >
-                    {#each setting.options as option (option.value)}
-                      <option value={option.value}>{option.label}</option>
-                    {/each}
-                  </select>
-                {:else if setting.type === "CheckboxGroup"}
-                  <select
-                    aria-label={setting.label}
-                    multiple
-                    disabled={isBusy}
-                    onchange={(event) => onUpdateNovelSetting?.(setting, selectedValues(event))}
-                  >
-                    {#each setting.options as option (option.value)}
-                      <option
-                        value={option.value}
-                        selected={Array.isArray(value) && value.includes(option.value)}
-                      >{option.label}</option>
-                    {/each}
-                  </select>
-                {:else}
-                  <input
-                    aria-label={setting.label}
-                    type={isSecretNovelSetting(setting) ? "password" : "text"}
-                    autocomplete="off"
-                    spellcheck="false"
-                    maxlength={NOVEL_PLUGIN_TEXT_SETTING_MAX_LENGTH}
-                    value={String(value)}
-                    disabled={isBusy}
-                    onchange={(event) => onUpdateNovelSetting?.(
-                      setting,
-                      (event.currentTarget as HTMLInputElement).value,
-                    )}
-                  />
-                {/if}
-
-                {#if isBusy}
-                  <span class="preferenceFeedback" aria-live="polite">{$_("common_saving")}</span>
-                {:else if preferenceErrors[key]}
-                  <span class="preferenceFeedback preferenceFeedbackError" role="alert">
-                    {readableErrorText(preferenceErrors[key])}
-                  </span>
+                {#if !compatibilityBusy}
+                  <span class={["result", stageTone(stage.status)]}><span class="resultDot" aria-hidden="true"></span>{stageStatusLabel(stage.status)}</span>
                 {/if}
               </div>
             {/each}
           </div>
         {:else}
-          <p class="preferenceEmpty">{$_("extensionSettings_noPreferencesDeclared")}</p>
+          <p class="never">{$_("extensionSettings_noCompatibility")}</p>
         {/if}
-      {:else if preferenceAccess === "unsupported"}
-        <p class="preferenceEmpty">
-          {$_("extensionSettings_preferencesUnsupported")}
-        </p>
-      {:else if preferenceGroups.length === 0}
-        <p class="preferenceEmpty">{$_("extensionSettings_noSourcesRegistered")}</p>
-      {:else if selectedPreferenceGroup}
-        {#if preferenceGroups.length > 1}
-          <label class="preferenceSourcePicker">
-            <span>{$_("sources_table_source")}</span>
-            <select
-              value={selectedPreferenceSourceId}
-              onchange={(event) => {
-                onSelectPreferenceSource((event.currentTarget as HTMLSelectElement).value);
-              }}
-            >
-              {#each preferenceGroups as group}
-                <option value={group.source.id}>
-                  {group.source.displayName || group.source.name} ({group.source.language.toUpperCase()})
-                </option>
-              {/each}
-            </select>
-          </label>
-        {/if}
+      </section>
+    {/if}
 
-        {@const group = selectedPreferenceGroup}
-          <div class="preferenceGroup">
-            <div class="preferenceGroupHeader">
-              <span>
-                <strong>{group.source.displayName || group.source.name}</strong>
-                <small>{group.source.language.toUpperCase()}</small>
-              </span>
-              <small>{$_("extensionSettings_settingsCount", { count: group.preferences.length })}</small>
-            </div>
-
-            {#if group.status === "pending" || group.status === "loading"}
-              <div class="preferenceState" aria-live="polite">
-                <span class="preferenceSpinner"><CircleNotch size={15} weight="bold" /></span>
-                <span>{$_("extensionSettings_loadingSourcePreferences")}</span>
-              </div>
-            {:else if group.error}
-              <NocturneState
-                layout="compact"
-                tone="danger"
-                icon="warning"
-                eyebrow={group.source.displayName || group.source.name}
-                title={$_("extensionSettings_sourcePreferencesFailed")}
-                body={group.error}
-              />
-            {:else if group.preferences.length === 0}
-              <p class="preferenceEmpty">{$_("extensionSettings_sourceNoPreferences")}</p>
-            {:else}
-              {#each group.preferences as preference, position (`${group.source.id}:${position}:${preference.key}`)}
-                {@const key = preferenceKey(group.source.id, position)}
-                {@const isBusy = preferenceBusyKey === key}
-                {@const isEditable = preferenceAccess === "read-write" && preference.enabled && !isBusy}
-                <div class="preferenceRow" class:preferenceDisabled={!preference.enabled}>
-                  <div class="preferenceCopy">
-                    <strong>{preference.title}</strong>
-                    {#if preference.summary}<small>{preference.summary}</small>{/if}
-                  </div>
-
-                  {#if preference.type === "CheckBoxPreference" || preference.type === "SwitchPreference"}
-                    <input
-                      aria-label={preference.title}
-                      type="checkbox"
-                      checked={currentPreferenceValue(preference) === true}
-                      disabled={!isEditable}
-                      onchange={(event) => updatePreference(
-                        group,
-                        position,
-                        preference,
-                        (event.currentTarget as HTMLInputElement).checked,
-                      )}
-                    />
-                  {:else if preference.type === "ListPreference"}
-                    <select
-                      aria-label={preference.title}
-                      value={String(currentPreferenceValue(preference) ?? "")}
-                      disabled={!isEditable}
-                      onchange={(event) => updatePreference(
-                        group,
-                        position,
-                        preference,
-                        (event.currentTarget as HTMLSelectElement).value,
-                      )}
-                    >
-                      {#each preference.entryValues as value, index}
-                        <option {value}>{preference.entries[index] ?? value}</option>
-                      {/each}
-                    </select>
-                  {:else if preference.type === "EditTextPreference"}
-                    <input
-                      aria-label={preference.title}
-                      value={String(currentPreferenceValue(preference) ?? preference.text ?? "")}
-                      disabled={!isEditable}
-                      onchange={(event) => updatePreference(
-                        group,
-                        position,
-                        preference,
-                        (event.currentTarget as HTMLInputElement).value,
-                      )}
-                    />
-                  {:else if preference.type === "MultiSelectListPreference"}
-                    <select
-                      aria-label={preference.title}
-                      multiple
-                      disabled={!isEditable}
-                      onchange={(event) => updatePreference(
-                        group,
-                        position,
-                        preference,
-                        selectedValues(event),
-                      )}
-                    >
-                      {#each preference.entryValues as value, index}
-                        <option
-                          {value}
-                          selected={isSelectedPreferenceValue(preference, value)}
-                        >{preference.entries[index] ?? value}</option>
-                      {/each}
-                    </select>
-                  {:else}
-                    <span class="unsupportedPreference">
-                      {$_("ui_unsupported")} {preference.upstreamType}
-                    </span>
-                  {/if}
-
-                  {#if isBusy}
-                    <span class="preferenceFeedback" aria-live="polite">{$_("extensionSettings_savingAndVerifying")}</span>
-                  {:else if preferenceErrors[key]}
-                    <span class="preferenceFeedback preferenceFeedbackError" role="alert">
-                      {readableErrorText(preferenceErrors[key])}
-                    </span>
-                  {/if}
-                </div>
-              {/each}
-            {/if}
-          </div>
+    <div class="more">
+      <button type="button" class="ep-link" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
+        {$_("ui_extensionDetails")}<span class="turn" class:open={detailsOpen}><CaretDown size={12} aria-hidden="true" /></span>
+      </button>
+      {#if canMassMigrate && onMassMigration}
+        <button type="button" class="ep-link" disabled={busy} onclick={() => onMassMigration?.(extension)}>{$_("massMigration_title")}</button>
       {/if}
-    </section>
-  </div>
-  {/if}
-  </div>
-</div>
-</div>
+      {#if extension.isInstalled}
+        <button type="button" class="ep-link ep-link--danger" disabled={busy} onclick={() => onRemove(extension)}>{$_("sources_actions_remove")}</button>
+      {/if}
+    </div>
+    {#if extension.isObsolete}
+      <p class="obsolete">{$_("ui_thisExtensionIsMarkedObsoleteByTheRepository")}</p>
+    {/if}
+    {#if detailsOpen}
+      <dl class="details">
+        {@render detail($_("ui_package"), extension.pkgName)}
+        {@render detail($_("ui_installState"), `${installStateLabel} · ${originLabel}`)}
+        {@render detail(isNovel ? $_("sources_table_repository") : $_("ui_apkPackage"), repositoryLabel)}
+        {#if artifactLabel !== repositoryLabel}
+          {@render detail(isNovel ? $_("ui_pluginArtifact") : $_("ui_apkPackage"), artifactLabel)}
+        {/if}
+        {#if isNovel && extension.novelPluginId}
+          {@render detail($_("ui_novelPluginId"), extension.novelPluginId)}
+        {/if}
+      </dl>
+    {/if}
+  </Dialog>
+{/if}
 
 <style>
-  /* A centered dialog: identity on top, details and actions on the left, source preferences on the right. */
-  .settingsLayer {
-    position: fixed;
-    inset: 0;
-    z-index: var(--component-sources-settings-mobile-panel-z-index);
-    display: grid;
-    place-items: center;
-    padding: 64px 32px 28px;
-  }
-
-  .settingsLayer.is-suspended { display: none; }
-
-  .settingsBackdrop {
-    position: absolute;
-    inset: 0;
-    background: var(--component-sources-settings-mobile-backdrop-bg);
-    animation: fadeIn 140ms ease both;
-  }
-
-  .settingsPanel {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: min(980px, 100%);
-    height: min(720px, 100%);
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
-    border: 1px solid var(--component-sources-settings-mobile-border);
-    border-radius: var(--component-sources-settings-dialog-radius);
-    background: var(--component-sources-settings-dialog-bg);
-    box-shadow: var(--component-sources-settings-dialog-shadow);
-    outline: none;
-    animation: dialogIn 180ms ease both;
-  }
-
-  .settingsPanelSingle {
-    width: min(560px, 100%);
-    height: auto;
-    max-height: 100%;
-  }
-
-  .settingsHeader,
-  .extensionIdentity,
-  .extensionMeta,
-  .sectionTitle {
+  .identity {
     display: flex;
     align-items: center;
-  }
-
-  .settingsHeader {
-    justify-content: space-between;
     gap: 16px;
-    padding: 20px 24px 18px;
-    border-bottom: 1px solid var(--component-sources-panel-border);
-    background: var(--component-sources-settings-panel-bg);
   }
 
-  .extensionIdentity {
-    gap: 14px;
-    min-width: 0;
-  }
-
-  .extensionIcon {
-    width: 48px;
-    height: 48px;
-    flex: 0 0 auto;
-    border-radius: var(--component-sources-settings-item-radius);
+  .identity img {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--ep-radius-layer);
     object-fit: cover;
-    background: var(--component-sources-settings-icon-bg);
-    border: 1px solid var(--component-sources-settings-icon-border);
   }
 
-  .identityCopy {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
+  .identityCopy { min-width: 0; }
 
-  .eyebrow,
-  .fieldLabel,
-  .detailTopline small,
-  .sectionTitle small {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--component-sources-subtle-fg);
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 20px;
-    line-height: 1.2;
-    color: var(--component-sources-title-fg);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .extensionMeta {
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  .extensionMeta span {
-    border: 1px solid var(--component-sources-settings-icon-border);
-    border-radius: var(--component-sources-settings-meta-radius);
-    padding: 2px 9px;
-    font-family: var(--font-ui);
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--component-sources-muted-fg);
-    background: var(--component-sources-badge-bg);
-  }
-
-  .closeBtn {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    flex: 0 0 auto;
-    border-radius: var(--component-sources-settings-close-radius);
-    color: var(--component-sources-control-fg);
-    border: 1px solid var(--component-sources-settings-panel-border);
-    background: var(--component-sources-hint-bg);
-    transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
-  }
-
-  .closeBtn:hover {
-    color: var(--component-sources-strong-fg);
-    border-color: var(--component-sources-control-hover-border);
-    background: var(--component-sources-control-hover-bg);
-  }
-
-  .closeBtn:focus-visible {
-    outline: 2px solid var(--component-sources-card-focus-outline);
-    outline-offset: 2px;
-  }
-
-  .settingsBody {
-    display: grid;
-    grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
-    flex: 1 1 auto;
-    min-height: 0;
-  }
-
-  .settingsPanelSingle .settingsBody {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .settingsAside,
-  .settingsMain {
-    min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--component-sources-scrollbar-thumb) transparent;
-  }
-
-  .settingsAside {
-    display: flex;
-    flex-direction: column;
-    padding: 16px 20px;
-    border-right: 1px solid var(--component-sources-panel-border);
-  }
-
-  .settingsPanelSingle .settingsAside {
-    border-right: 0;
-  }
-
-  .settingsMain {
-    padding: 18px 24px 22px;
-  }
-
-  .description {
-    margin: 0 0 12px;
-    color: var(--component-sources-body-fg);
-    font-size: 12.5px;
-    line-height: 1.45;
-  }
-
-  .availablePanel,
-  .detailsSection,
-  .compatibilitySection {
-    border: 0;
-    border-top: 1px solid var(--component-sources-panel-border);
-    border-radius: var(--ep-radius-sm);
-    background: transparent;
-    padding: 12px 0;
-  }
-
-  .detailsSection {
-    display: grid;
-    gap: 6px;
-  }
-
-  .compatibilitySection summary,
-  .compatibilityStages div,
-  .compatibilityMeta {
+  .meta {
     display: flex;
     align-items: center;
-  }
-
-  .compatibilitySection summary {
-    justify-content: space-between;
-    gap: 10px;
-    color: var(--component-sources-strong-fg);
+    gap: 7px;
+    margin: 3px 0 0;
+    color: var(--ep-ink-3);
     font-size: 13px;
-    font-weight: 850;
-    cursor: pointer;
+    line-height: 18px;
   }
 
-  .compatibilitySection summary strong {
-    color: var(--component-sources-installed-fg);
-    font-family: var(--font-ui);
-    font-size: 12px;
-    text-transform: none;
-  }
+  .meta :global(svg) { flex: none; }
 
-  .compatibilitySection summary strong.reportFailed {
-    color: var(--component-sources-danger-fg);
-  }
+  .content { margin-top: 12px; }
 
-  .compatibilitySection summary strong.reportDegraded {
-    color: var(--component-sources-warning-fg);
-  }
-
-  .compatibilityMeta {
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-top: 10px;
-  }
-
-  .compatibilityMeta span {
-    border: 1px solid var(--component-sources-settings-icon-border);
-    border-radius: var(--component-sources-settings-meta-radius);
-    padding: 2px 8px;
-    color: var(--component-sources-muted-fg);
-    background: var(--component-sources-badge-bg);
-    font-family: var(--font-ui);
-    font-size: 10px;
-  }
-
-  .compatibilityStages {
+  .row {
     display: grid;
-    gap: 6px;
-    margin-top: 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
+    align-items: center;
+    min-height: 56px;
+    font-size: 14px;
   }
 
-  .compatibilityStages div {
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: var(--component-sources-settings-item-radius);
-    border: 1px solid var(--component-sources-available-border);
-    background: var(--component-sources-variant-bg);
-    color: var(--component-sources-cell-fg);
-    font-size: 12px;
-  }
-
-  .compatibilityStages strong {
-    color: var(--component-sources-muted-fg);
-    font-family: var(--font-ui);
-    font-size: 11px;
-  }
-
-  .compatibilityEmpty {
-    display: grid;
-    gap: 8px;
-  }
-
-  .compatibilityEmpty div {
-    display: grid;
-    gap: 4px;
-    color: var(--component-sources-strong-fg);
-    font-size: 13px;
-  }
-
-  .compatibilityEmpty span {
-    color: var(--component-sources-body-fg);
-    font-size: 12px;
-    line-height: 1.4;
-  }
-
-  .compatibilityProbeButton {
-    min-height: 32px;
-    margin-top: 10px;
-    padding: 0 14px;
-    border-radius: var(--component-sources-settings-item-radius);
-    border: 1px solid var(--component-sources-control-border);
-    background: var(--component-sources-control-bg);
-    color: var(--component-sources-control-fg);
-    font-size: 12px;
-    font-weight: 800;
-  }
-
-  .compatibilityEmpty .compatibilityProbeButton {
-    margin-top: 0;
-  }
-
-  .compatibilityProbeButton:hover:not(:disabled) {
-    border-color: var(--component-sources-control-hover-border);
-    background: var(--component-sources-control-hover-bg);
-    color: var(--component-sources-strong-fg);
-  }
-
-  .compatibilityProbeButton:focus-visible,
-  .primaryCta:focus-visible,
-  .dangerCta:focus-visible {
-    outline: 2px solid var(--component-sources-card-focus-outline);
-    outline-offset: 2px;
-  }
-
-  .compatibilityProbeButton:disabled {
-    opacity: 0.55;
-  }
-
-  .detailTopline {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4px 10px;
-  }
-
-  .detailTopline span {
-    color: var(--component-sources-strong-fg);
-    font-size: 13px;
-    font-weight: 900;
-  }
-
-  .availablePanel {
-    display: grid;
-    gap: 10px;
-  }
-
-  .detailsGrid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
-
-  /* Short facts sit on one line (label left, value right); long identifiers keep their own line. */
-  .detailItem {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
+  .copy {
     min-width: 0;
-    padding: 3px 0;
-  }
-
-  .detailItem strong {
-    text-align: right;
-  }
-
-  .detailItemWide {
-    display: grid;
-    gap: 2px;
     padding: 4px 0;
   }
 
-  .detailItemWide strong {
-    text-align: left;
+  .label {
+    font-weight: 500;
+    line-height: 18px;
   }
 
-  .detailItemWide,
-  .detailWarning {
-    grid-column: 1 / -1;
-  }
-
-  .detailWarning {
-    padding: 10px 12px;
-    border-radius: var(--component-sources-control-radius);
-    color: var(--component-sources-warning-fg);
-    background: var(--component-sources-warning-bg);
-    border: 1px solid var(--component-sources-warning-border);
-    font-size: 12px;
-    line-height: 1.4;
-  }
-
-  .detailItem strong {
-    color: var(--component-sources-cell-fg);
+  .desc {
+    margin-top: 2px;
+    color: var(--ep-ink-3);
     font-size: 13px;
-    font-weight: 700;
+    line-height: 18px;
     overflow-wrap: anywhere;
   }
 
-  .primaryCta,
-  .dangerCta {
+  .desc.bad { color: var(--ep-danger); }
+
+  .select {
+    position: relative;
+    display: inline-flex;
+    max-width: 240px;
+  }
+
+  .select :global(svg),
+  .pick :global(svg) {
+    flex: none;
+    color: var(--ep-ink-3);
+  }
+
+  .select :global(svg) {
+    position: absolute;
+    top: 10px;
+    right: 8px;
+    pointer-events: none;
+  }
+
+  select,
+  .pick,
+  .text {
+    height: 34px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
+    font: inherit;
+    font-weight: 500;
+    transition: background-color 140ms var(--ep-ease-out);
+  }
+
+  select {
+    max-width: 100%;
+    padding: 0 28px 0 10px;
+    appearance: none;
+    cursor: default;
+    field-sizing: content;
+    text-overflow: ellipsis;
+  }
+
+  option {
+    background: var(--ep-bg-overlay);
+    color: var(--ep-ink-1);
+  }
+
+  .pick {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 36px;
-    font-size: 13px;
+    gap: 6px;
+    max-width: 240px;
+    padding: 0 8px 0 10px;
   }
 
-  .primaryCta {
-    border-radius: var(--component-sources-search-radius);
-    background: var(--component-sources-primary-bg);
-    color: var(--component-sources-primary-ink);
-    font-weight: 900;
-    border: 1px solid var(--component-sources-primary-border);
-    box-shadow: var(--component-sources-primary-shadow);
+  .text {
+    width: 200px;
+    padding: 0 10px;
+    font-weight: 400;
   }
 
-  .primaryCta:disabled,
-  .dangerCta:disabled {
-    opacity: 0.55;
-  }
+  select:hover,
+  .pick:hover,
+  .text:hover { background: var(--ep-pressed); }
 
-  .removePanel {
-    margin-top: auto;
-    padding-top: 12px;
-    border-top: 1px solid var(--component-sources-panel-border);
-  }
-
-  .dangerCta {
-    border: 1px solid var(--component-sources-danger-border);
-    border-radius: var(--component-sources-control-radius);
-    color: var(--component-sources-danger-fg);
-    background: var(--component-sources-danger-bg);
-    font-weight: 800;
-  }
-
-  .settingsSection {
-    display: grid;
-    gap: 14px;
-  }
-
-  .sectionTitle {
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .sectionTitle span {
-    font-size: 16px;
-    font-weight: 900;
-    color: var(--component-sources-strong-fg);
-  }
-
-  input,
-  select {
-    min-height: 36px;
-    border-radius: var(--component-sources-settings-item-radius);
-    border: 1px solid var(--component-sources-settings-icon-border);
-    background: var(--component-sources-field-bg);
-    color: var(--component-sources-field-fg);
-    padding: 0 12px;
-    outline: none;
-    font: inherit;
-    font-size: 13px;
-  }
-
-  input:focus,
-  select:focus {
-    border-color: var(--component-sources-control-hover-border);
-  }
-
-  input:focus-visible,
-  select:focus-visible {
-    outline: 2px solid var(--component-sources-card-focus-outline);
+  select:focus-visible,
+  .pick:focus-visible,
+  .text:focus-visible {
+    outline: 2px solid var(--ep-accent);
     outline-offset: 2px;
   }
 
-  input[type="checkbox"] {
-    appearance: none;
-    flex: 0 0 auto;
-    width: 40px;
-    height: 24px;
-    min-height: 24px;
-    border-radius: var(--component-sources-settings-meta-radius);
-    padding: 0;
-    background: var(--component-sources-toggle-track-bg);
-    position: relative;
-    cursor: pointer;
-    transition: background 160ms ease;
+  /* Read-only: the values stay readable, the controls go quiet. */
+  .quiet :is(.select, .pick, .text) {
+    opacity: 0.45;
+    pointer-events: none;
   }
 
-  input[type="checkbox"]:disabled {
-    cursor: default;
+  .unsupported {
+    max-width: 200px;
+    color: var(--ep-ink-3);
+    font-size: 13px;
+    text-align: right;
+    overflow-wrap: anywhere;
   }
 
-  input[type="checkbox"]::after {
-    content: "";
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 16px;
-    height: 16px;
-    border-radius: var(--component-sources-settings-meta-radius);
-    background: var(--component-sources-toggle-knob-bg);
-    transition: transform 160ms ease;
-  }
+  .options { padding: 0 0 8px 2px; }
 
-  input[type="checkbox"]:checked {
-    background: var(--component-sources-toggle-on-bg);
-  }
-
-  input[type="checkbox"]:checked::after {
-    transform: translateX(16px);
-  }
-
-  .preferenceState,
-  .preferenceGroupHeader,
-  .preferenceRow {
+  .state {
     display: flex;
     align-items: center;
-  }
-
-  .preferenceState {
     gap: 10px;
-    min-width: 0;
-    padding: 12px 14px;
-    border-radius: var(--component-sources-settings-item-radius);
-    border: 1px solid var(--component-sources-available-border);
-    background: var(--component-sources-variant-bg);
-    color: var(--component-sources-cell-fg);
-    font-size: 12px;
-    line-height: 1.45;
+    min-height: 56px;
+    color: var(--ep-ink-2);
+    font-size: 13.5px;
   }
 
-  .preferenceState > span,
-  .preferenceState > strong {
-    min-width: 0;
-  }
+  .state :global(svg) { flex: none; }
+  .stateFailed { color: var(--ep-danger); }
+  .state .ep-link { margin-left: auto; font-size: inherit; }
 
-  .preferenceFeedbackError {
-    color: var(--component-sources-danger-fg);
-  }
-
-  .preferenceSpinner {
-    display: inline-flex;
-    flex: 0 0 auto;
-    animation: spin 800ms linear infinite;
-  }
-
-  .unsupportedPreference {
-    border: 1px solid var(--component-sources-settings-icon-border);
-    border-radius: var(--component-sources-settings-meta-radius);
-    padding: 3px 9px;
-    color: var(--component-sources-muted-fg);
-    background: var(--component-sources-badge-bg);
-    font-family: var(--font-ui);
-    font-size: 11px;
+  .why {
+    max-width: 46ch;
+    margin: 0;
+    padding: 8px 2px 0;
+    color: var(--ep-ink-3);
+    font-size: 13px;
+    line-height: 19px;
     overflow-wrap: anywhere;
   }
 
-  .preferenceEmpty {
+  .about {
     margin: 0;
-    color: var(--component-sources-body-fg);
-    font-size: 12px;
-    line-height: 1.45;
+    padding-top: 4px;
+    color: var(--ep-ink-2);
+    font-size: 14px;
+    line-height: 21px;
+    text-wrap: pretty;
   }
 
-  .preferenceSourcePicker {
+  .empty,
+  .never {
+    max-width: 44ch;
+    margin: 0;
+    padding: 8px 0 2px;
+    color: var(--ep-ink-3);
+    font-size: 14px;
+    line-height: 19px;
+  }
+
+  .skeletonRow {
     display: grid;
-    gap: 6px;
-    color: var(--component-sources-cell-fg);
-    font-size: 12px;
-    font-weight: 800;
+    grid-template-columns: minmax(0, 1fr) 120px;
+    column-gap: 24px;
+    align-items: center;
+    min-height: 56px;
   }
 
-  .preferenceSourcePicker select {
-    width: min(100%, 420px);
+  .skeletonRow :is(i, b) {
+    display: block;
+    background: var(--ep-hover);
   }
 
-  .preferenceGroup {
-    display: grid;
-    border: 1px solid var(--component-sources-available-border);
-    border-radius: var(--component-sources-settings-item-radius);
-    background: var(--component-sources-variant-bg);
-    overflow: hidden;
+  .skeletonRow i {
+    width: 70%;
+    height: 10px;
+    border-radius: var(--ep-radius-control-thumb);
   }
 
-  .preferenceGroupHeader {
-    justify-content: space-between;
-    gap: 10px;
-    padding: 12px 16px;
-    color: var(--component-sources-strong-fg);
-    font-size: 13px;
+  .skeletonRow i + i {
+    width: 55%;
+    height: 8px;
+    margin-top: 7px;
   }
 
-  .preferenceGroupHeader > span {
+  .skeletonRow b {
+    height: 30px;
+    border-radius: var(--ep-radius-md);
+  }
+
+  .section {
     display: flex;
     align-items: baseline;
-    min-width: 0;
     gap: 8px;
-  }
-
-  .preferenceGroupHeader small {
-    color: var(--component-sources-subtle-fg);
-    font-family: var(--font-ui);
-    font-size: 11px;
-    font-weight: 800;
-    text-transform: none;
-  }
-
-  .preferenceGroup > .preferenceState,
-  .preferenceGroup > .preferenceEmpty {
-    margin: 0 16px 14px;
-  }
-
-  .preferenceRow {
-    position: relative;
-    justify-content: space-between;
-    gap: 16px;
-    min-width: 0;
-    padding: 14px 16px 18px;
-    border-top: 1px solid var(--component-sources-panel-border);
-  }
-
-  .preferenceRow select,
-  .preferenceRow input:not([type="checkbox"]) {
-    flex: 0 0 auto;
-    width: min(280px, 44%);
-  }
-
-  .preferenceRow select[multiple] {
-    min-height: 96px;
-    padding: 6px 8px;
-  }
-
-  .preferenceRow select[multiple] option {
-    padding: 2px 6px;
-    border-radius: var(--component-sources-settings-meta-radius);
-  }
-
-  .preferenceRow select[multiple] option:checked {
-    background: var(--component-sources-toggle-on-bg);
-    color: var(--component-sources-primary-ink);
-  }
-
-  .preferenceCopy {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
-
-  .preferenceCopy strong {
-    color: var(--component-sources-cell-fg);
+    margin: 24px 0 4px;
+    color: var(--ep-ink-3);
     font-size: 13px;
-    font-weight: 750;
+    font-weight: 500;
+    line-height: 18px;
+  }
+
+  .sectionMeta {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+    font-weight: 400;
+  }
+
+  .sectionMeta > span { display: inline-block; }
+  .sectionMeta > span::first-letter { text-transform: uppercase; }
+
+  .stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 18px;
+    align-items: center;
+    min-height: 50px;
+    font-size: 14px;
+    line-height: 18px;
+  }
+
+  .stageDetail {
+    margin-top: 1px;
+    color: var(--ep-ink-3);
+    font-size: 12.5px;
     overflow-wrap: anywhere;
   }
 
-  .preferenceCopy small,
-  .preferenceFeedback {
-    color: var(--component-sources-table-head-fg);
-    font-size: 12px;
+  .result {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--ep-ink-3);
+    font-size: 13px;
     font-weight: 500;
-    line-height: 1.4;
   }
 
-  .preferenceDisabled {
-    opacity: 0.65;
+  .result.ok { color: var(--ep-ok); }
+  .result.warn { color: var(--ep-warn); }
+  .result.danger { color: var(--ep-danger); }
+
+  .resultDot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
   }
 
-  .preferenceFeedback {
-    position: absolute;
-    inset: auto 16px 3px;
-    font-size: 11px;
-    text-align: right;
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    margin-top: 20px;
+    /* Room for the focus ring inside the scrolling body. */
+    padding: 2px 0;
   }
 
-  /* Reduced motion follows the app setting, then the system (motion.ts). */
-  :global(html[data-epigraph-reduced-motion="true"]) .settingsPanel,
-  :global(html[data-epigraph-reduced-motion="true"]) .settingsBackdrop,
-  :global(html[data-epigraph-reduced-motion="true"]) .preferenceSpinner {
-    animation: none;
+  .more .ep-link--danger { margin-left: auto; }
+
+  .turn {
+    display: inline-flex;
+    transition: rotate 160ms var(--ep-ease-out);
   }
 
-  @keyframes spin {
-    to { transform: rotate(360deg); }
+  .turn.open { rotate: 180deg; }
+
+  .obsolete {
+    margin: 10px 0 0;
+    color: var(--ep-warn);
+    font-size: 13px;
+    line-height: 18px;
   }
 
-  @media (max-width: 860px) {
-    .settingsBody {
-      display: block;
-      overflow-y: auto;
-    }
+  .details { margin: 8px 0 0; }
 
-    .settingsAside,
-    .settingsMain {
-      overflow: visible;
-    }
-
-    .settingsAside {
-      border-right: 0;
-    }
-
-    .removePanel {
-      margin-top: 0;
-    }
+  .detail {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: baseline;
+    padding: 6px 0;
+    font-size: 13px;
+    line-height: 18px;
   }
 
-  @media (max-width: 760px) {
-    .settingsLayer {
-      z-index: var(--component-sources-settings-mobile-backdrop-z-index);
-      place-items: end stretch;
-      padding: 0;
-    }
+  dt { color: var(--ep-ink-3); }
 
-    .settingsPanel {
-      width: 100%;
-      height: auto;
-      max-height: min(86vh, 760px);
-      border-width: 1px 0 0;
-      border-radius: var(--component-sources-settings-mobile-radius);
-      box-shadow: var(--component-sources-settings-mobile-shadow);
-      animation: sheetIn 180ms ease both;
-    }
-  }
-
-  @keyframes dialogIn {
-    from { opacity: 0; transform: translateY(10px) scale(0.985); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
-
-  @keyframes sheetIn {
-    from { opacity: 0; transform: translateY(18px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  .settingsLayer { padding: 16px; }
-  .settingsBackdrop { background: var(--ep-scrim); }
-  .settingsPanel {
-    width: min(520px, 100%);
-    height: auto;
-    max-height: 92vh;
-    border: 0;
-    border-radius: var(--ep-radius-sheet);
-    background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
-    box-shadow: var(--ep-win-shadow);
-    color: var(--ep-ink-1);
-    font-family: var(--ep-font-ui);
-  }
-  .settingsPanelSingle { width: min(520px, 100%); height: auto; max-height: 92vh; }
-  .settingsHeader { padding: 18px 20px 14px; border-bottom-color: var(--ep-line); background: transparent; }
-  .extensionIcon { width: 40px; height: 40px; border: 0; border-radius: var(--ep-radius-md); background: var(--ep-hover); }
-  .eyebrow,
-  .fieldLabel,
-  .detailTopline small,
-  .sectionTitle small { color: var(--ep-ink-3); font-family: var(--ep-font-ui); font-weight: 500; letter-spacing: 0; }
-  .identityCopy h2 { color: var(--ep-ink-1); font-size: 17px; font-weight: 600; }
-  .extensionMeta { gap: 10px; color: var(--ep-ink-3); }
-  .extensionMeta span { padding: 0; border: 0; border-radius: var(--ep-radius-sm); background: transparent; color: var(--ep-ink-3); font-weight: 400; }
-  .closeBtn { border: 0; border-radius: var(--ep-radius-md); background: transparent; color: var(--ep-ink-2); }
-  .closeBtn:hover { border-color: transparent; background: var(--ep-hover); color: var(--ep-ink-1); }
-  .closeBtn:focus-visible { outline-color: var(--ep-accent); }
-  .settingsBody { display: block; min-height: 0; overflow-y: auto; }
-  .settingsAside,
-  .settingsMain { overflow: visible; padding: 14px 20px; scrollbar-color: var(--ep-ink-3) transparent; }
-  .settingsAside { border: 0; }
-  .settingsMain { border-top: 1px solid var(--ep-line); }
-  .description { margin-bottom: 14px; color: var(--ep-ink-2); font-size: 13px; }
-  .availablePanel,
-  .detailsSection,
-  .compatibilitySection,
-  .settingsSection,
-  .removePanel { border-color: var(--ep-line); border-radius: var(--ep-radius-sm); background: transparent; }
-  .detailsSection { gap: 8px; }
-  .detailTopline,
-  .sectionTitle { color: var(--ep-ink-1); }
-  .detailsGrid { gap: 0 16px; }
-  .detailItem,
-  .detailItemWide { padding: 8px 0; border-bottom: 1px solid var(--ep-line); background: transparent; }
-  .detailItem strong { color: var(--ep-ink-1); font-weight: 500; }
-  .detailWarning { color: var(--ep-warn); }
-  .compatibilitySection { padding: 12px 0; }
-  .compatibilitySection summary { color: var(--ep-ink-1); font-weight: 600; }
-  .compatibilityMeta { gap: 10px; }
-  .compatibilityMeta span { padding: 0; border: 0; border-radius: var(--ep-radius-sm); background: transparent; color: var(--ep-ink-3); }
-  .compatibilityStages { gap: 0; }
-  .compatibilityStages div { min-height: 30px; border-bottom: 1px solid var(--ep-line); }
-  .compatibilityStages span { color: var(--ep-ink-2); }
-  .compatibilityStages strong { color: var(--ep-ok); }
-  .compatibilityProbeButton,
-  .primaryCta { border-radius: var(--ep-radius-md); background: var(--ep-accent); color: var(--ep-on-accent); font-family: var(--ep-font-ui); }
-  .compatibilityProbeButton:hover:not(:disabled),
-  .primaryCta:hover:not(:disabled) { background: var(--ep-accent-deep); color: var(--ep-on-accent); }
-  .dangerCta { border-radius: var(--ep-radius-md); color: var(--ep-danger); font-family: var(--ep-font-ui); }
-  .settingsSection { padding: 0; border: 0; }
-  .sectionTitle { justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-  .sectionTitle span { font-size: 14px; font-weight: 600; }
-  .preferenceRow { border-color: var(--ep-line); background: transparent; }
-  .preferenceRow > span { color: var(--ep-ink-1); }
-  .preferenceRow small { color: var(--ep-ink-3); }
-  .preferenceRow input,
-  .preferenceRow select { border-color: var(--ep-line); border-radius: var(--ep-radius-md); background: var(--ep-hover); color: var(--ep-ink-1); }
-  @media (max-width: 560px) {
-    .settingsLayer { place-items: end stretch; padding: 0; }
-    .settingsPanel,
-    .settingsPanelSingle { width: 100%; max-height: 92vh; border-radius: var(--ep-radius-sheet); }
-    .settingsHeader { padding: 14px 16px; }
-    .settingsAside,
-    .settingsMain { padding: 12px 16px; }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
 </style>

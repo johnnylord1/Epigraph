@@ -2247,6 +2247,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
       {preferenceAccess}
       {preferenceLoading}
       {preferenceLoadError}
+      onRetryPreferences={(extension) => void loadExtensionPreferences(extension)}
       {preferenceBusyKey}
       {preferenceErrors}
       {novelSettings}

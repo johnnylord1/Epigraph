@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, test } from "vitest";
 import { applyAppLanguage } from "../../lib/i18n/runtime";
 import type { ObservedCompatibilityReport } from "../../lib/manga/runtime";
@@ -33,7 +33,7 @@ describe("official source preferences surface", () => {
     expect(settingsPanel).toContain('preferenceAccess === "read-write"');
   });
 
-  test("shows a readable repository identity in Novel extension details", () => {
+  test("shows a readable repository identity in Novel extension details", async () => {
     const { unmount } = render(ExtensionSettingsPanel, {
       extension: {
         apkName: "https://raw.githubusercontent.com/owner/plugins/main/source.js",
@@ -45,6 +45,7 @@ describe("official source preferences surface", () => {
       onSelectPreferenceSource: () => {}, onUpdatePreference: () => {},
     });
 
+    await fireEvent.click(screen.getByRole("button", { name: "Extension details" }));
     expect(screen.getByText("owner/plugins")).toBeTruthy();
     unmount();
   });
@@ -97,7 +98,8 @@ describe("observed compatibility stages", () => {
       onUpdatePreference: () => {},
     });
 
-    const stages = [...document.querySelectorAll(".compatibilityStages > div")].map((row) => row.textContent?.replace(/\s+/g, " ").trim());
+    const stages = [...document.querySelectorAll(".compatibilityStages > .stage")]
+      .map((row) => [".stageName", ".result"].map((part) => row.querySelector(part)?.textContent?.trim()).join(" "));
     expect(stages).toEqual([
       "Runtime pronto Aprovado",
       "Busca ao vivo Inconclusivo",
@@ -128,18 +130,20 @@ describe("a work opened from the mass migration dialog", () => {
       onSelectPreferenceSource: () => {}, onUpdatePreference: () => {},
     };
     const { rerender, unmount } = render(ExtensionSettingsPanel, { ...props, suspended: false });
-    const layer = document.querySelector<HTMLElement>(".settingsLayer")!;
+    // the mass migration dialog is the one on screen, so this one gives it the place
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await rerender({ ...props, dismissible: true, suspended: false });
+    expect(screen.getByRole("dialog", { name: "Example" })).toBeTruthy();
     expect(page.inert).toBe(true);
-    expect(layer.inert).toBe(false);
 
     await rerender({ ...props, suspended: true });
     expect(page.inert).toBe(false);
-    expect(layer.inert).toBe(true);
-    expect(layer.classList.contains("is-suspended")).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
 
-    await rerender({ ...props, suspended: false });
+    await rerender({ ...props, dismissible: true, suspended: false });
     expect(page.inert).toBe(true);
-    expect(layer.classList.contains("is-suspended")).toBe(false);
+    expect(screen.getByRole("dialog", { name: "Example" })).toBeTruthy();
 
     unmount();
     expect(page.inert).toBe(false);

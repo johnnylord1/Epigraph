@@ -170,8 +170,8 @@ A layer is as wide as its content needs, never stretched to the window or to a c
 | Form dialog (M) | 520px |
 | Dialog with rows and controls (L: Tracking) | 600px; every dialog grows 10% in windows 1600px and wider. Title 20px, body 14px, padding 30/32px |
 | Command palette | 760px, 11% from the top, with a 236px preview pane; 600px without the preview when the window is under 1100px |
-| Taste insights | 680px, centered |
-| Share | 380px |
+| Taste insights | 880px, centered |
+| Share | 520px |
 | Shelves | 320px |
 | Activity | 388px, list scrolls past 580px tall |
 | Menus (context, download, folder, row ⋮, reader More) | 238px; Shelves 260px |

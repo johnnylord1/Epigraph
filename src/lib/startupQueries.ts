@@ -1,6 +1,7 @@
 const LIBRARY_WORK_FIELDS = `
   id
   title
+  author
   thumbnailUrl
   url
   realUrl

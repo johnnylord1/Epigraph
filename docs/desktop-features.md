@@ -123,10 +123,13 @@ The desktop presents five explainable recommendation sections:
 - **Fresh in your sources**
 - **Outside your usual reads**
 
-Taste Insights exposes the active tag affinities, preferred formats, average
-recommendation factor values, tracker/source evidence, and extension signals
-that can unlock additional catalog candidates. The engine keeps empty sections
-empty when external data is unavailable; it does not fabricate recommendations.
+Taste Insights is a dialog about your own reading: chapters per month, the scores
+you give, the genres and authors you return to, and a few plain sentences drawn
+from them (the genre you finish most, the hours you read, your formats, what is
+shown less). Its footer gives the average recommendation factor values and
+analyzes the library again. A part with no data behind it is left out. The engine
+keeps empty sections empty when external data is unavailable; it does not
+fabricate recommendations.
 
 Implementation: [recommendation types](../src/lib/recommendations/types.ts),
 [engine](../src/lib/recommendations/engine.ts),

@@ -9673,6 +9673,10 @@
       items={searchRecommendationItems}
       contentType={activeContentType}
       activity={tasteActivity}
+      seeds={searchRecommendationResult.seeds}
+      source={searchTasteSourceLine}
+      analyzing={searchAnalysisRequested}
+      onAnalyze={analyzeLibraryFromBrowse}
       onClose={() => isInsightsOpen = false}
     />
   {/if}

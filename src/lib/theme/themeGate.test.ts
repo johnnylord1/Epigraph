@@ -201,10 +201,10 @@ describe("final derived theme gate", () => {
 
     expect(selectorStart).toBeGreaterThan(-1);
     expect(selectorEnd).toBeGreaterThan(selectorStart);
-    expect(exactSources).toHaveLength(189);
+    expect(exactSources).toHaveLength(175);
     expect(builtinBlock).toContain("--color-on-accent-strong: #352660;");
     expect(outsideBuiltin).not.toMatch(/--color-on-accent-strong\s*:/);
-    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(189);
+    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(175);
     expect(missingFallback).toEqual([]);
     expect(unreferenced).toEqual([]);
     expect(leaked).toEqual([]);
@@ -330,13 +330,13 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 1354,
-      editable: 1207,
-      absolute: 199,
+      componentColors: 1283,
+      editable: 1146,
+      absolute: 177,
       absoluteOnly: 0,
-      mixedEditableAbsolute: 199,
+      mixedEditableAbsolute: 177,
       runtime: 8,
-      neutral: 147,
+      neutral: 137,
     });
     expect(unresolved).toEqual([]);
   });
@@ -358,7 +358,7 @@ describe("final derived theme gate", () => {
       "--component-sources-root-bg",
       "--component-reader-bg",
       "--component-migration-modal-bg",
-      "--component-updater-status-bg",
+      "--component-updater-pill-bg",
     ];
     const disconnected = representativeSurfaces.filter((name) =>
       !consumed.has(name) &&
