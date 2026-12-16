@@ -6,10 +6,12 @@ import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 import type { Chapter, Manga } from "../../lib/types";
 import { resetMangaProgressRuntimeForTests } from "../../lib/reader/mangaProgressRuntime";
 
-const { fetchPages, writes, storedPage } = vi.hoisted(() => ({
+const { fetchPages, writes, storedPage, preloadBlobUrls, warmResolvedMediaUrl } = vi.hoisted(() => ({
   fetchPages: vi.fn(),
   storedPage: vi.fn(async (_chapterId: number) => 0),
   writes: [] as Array<{ ids: number[]; lastPageRead: number; isRead: boolean }>,
+  preloadBlobUrls: vi.fn(async (_urls: string[], _priorityIndex?: number) => [] as string[]),
+  warmResolvedMediaUrl: vi.fn(async () => ""),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), convertFileSrc: (path: string) => path }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}) }));
@@ -26,9 +28,9 @@ vi.mock("../../lib/client", () => ({
   thumbUrl: (url: string) => url,
 }));
 vi.mock("../../lib/imageCache", () => ({
-  acquireResolvedMediaUrl: vi.fn(async (url: string) => ({ url, release: () => {} })),
-  preloadBlobUrls: vi.fn(async () => {}), resetImageCache: vi.fn(),
-  resolvedImage: (node: HTMLImageElement, input: any) => { node.src = typeof input === "string" ? input : input.url; return { destroy() {} }; }, warmResolvedMediaUrl: vi.fn(async () => {}),
+  acquireResolvedMediaUrl: vi.fn(async (url: string) => ({ url, resolvedUrl: url, release: () => {} })),
+  preloadBlobUrls, resetImageCache: vi.fn(),
+  resolvedImage: (node: HTMLImageElement, input: string) => { node.src = input; return { update(next: string) { node.src = next; }, destroy() {} }; }, warmResolvedMediaUrl,
 }));
 vi.mock("../../lib/reader/storedChapterPage", () => ({ storedChapterPage: storedPage }));
 vi.mock("../../lib/discord", () => ({ setReading: vi.fn(async () => {}), clearActivity: vi.fn(async () => {}) }));
@@ -44,6 +46,8 @@ describe("manga reader progress lifecycle", () => {
     localStorage.clear();
     resetMangaProgressRuntimeForTests();
     writes.length = 0;
+    preloadBlobUrls.mockClear();
+    warmResolvedMediaUrl.mockClear();
     fetchPages.mockReset();
     storedPage.mockReset();
     storedPage.mockResolvedValue(0);
@@ -59,7 +63,7 @@ describe("manga reader progress lifecycle", () => {
     store.history = [];
     store.readLog = [];
   });
-  afterEach(() => { cleanup(); store.activeChapter = null; store.activeManga = null; });
+  afterEach(async () => { cleanup(); store.activeChapter = null; store.activeManga = null; await page.viewport(1280, 800); });
 
   test.each(["single", "fade"] as const)("advances to page four without reloading and saves partial progress in %s", async (style) => {
     store.settings.pageStyle = style;
@@ -335,5 +339,219 @@ describe("manga reader progress lifecycle", () => {
     await waitFor(() => expect(store.pageUrls).toHaveLength(10));
     expect(fetchPages).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("The source did not respond.");
+  });
+
+  test("zooms a wide page to its first half and opens on the configured side", async () => {
+    await page.viewport(1280, 800);
+    const wide = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700"><rect width="1600" height="700" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [wide, wide] } });
+    store.settings.readerZoomWidePages = true;
+    store.settings.readerZoomStart = "right";
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(2));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    const window = await waitFor(() => {
+      const node = container.querySelector<HTMLElement>(".zoomed-wide-page");
+      expect(node).toBeTruthy();
+      return node!;
+    });
+    const image = window.querySelector<HTMLImageElement>("img")!;
+    await waitFor(() => expect(image.complete && image.naturalWidth > 0).toBe(true));
+    await waitFor(() => expect(window.getBoundingClientRect().width).toBeGreaterThan(viewer.clientWidth));
+    await waitFor(() => expect(viewer.scrollLeft).toBeGreaterThan(0));
+  });
+
+  test.each([
+    ["ltr", 0],
+    ["rtl", 1],
+  ] as const)("automatic wide-page zoom starts at the %s reading edge", async (direction, edge) => {
+    await page.viewport(1280, 800);
+    const wide = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700"><rect width="1600" height="700" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [wide, wide] } });
+    store.settings.readerZoomWidePages = true;
+    store.settings.readerZoomStart = "auto";
+    store.settings.readingDirection = direction;
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelector<HTMLImageElement>(".zoomed-wide-page img")?.naturalWidth).toBeGreaterThan(0));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    await waitFor(() => {
+      if (edge === 0) expect(viewer.scrollLeft).toBe(0);
+      else expect(viewer.scrollLeft).toBeGreaterThan(0);
+    });
+  });
+
+  test("leaves wide-page zoom off when unset", async () => {
+    const wide = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700"><rect width="1600" height="700" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [wide] } });
+    render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector<HTMLImageElement>(".comic-page-window img")?.naturalWidth).toBeGreaterThan(0));
+    expect(document.querySelector(".zoomed-wide-page")).toBeNull();
+  });
+
+  test("trims uniform image borders asynchronously and restores the original when switched off", async () => {
+    const scan = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="white"/><rect x="40" y="24" width="720" height="352" fill="#404040"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [scan, scan] } });
+    store.settings.readerCropBorders = true;
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(2));
+    const image = await waitFor(() => {
+      const current = container.querySelector<HTMLImageElement>(".comic-page-window img")!;
+      expect(current.src.startsWith("blob:")).toBe(true);
+      expect(current.complete && current.naturalWidth > 0).toBe(true);
+      return current;
+    });
+    expect(image.naturalWidth).toBeLessThan(800);
+    expect(image.naturalHeight).toBeLessThan(400);
+    store.settings.readerCropBorders = false;
+    await waitFor(() => expect(image.naturalWidth).toBe(800));
+  });
+
+  test("shows the next page, cropped, after a turn from a cropped page", async () => {
+    const bordered = (fill: string, width: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="400"><rect width="${width}" height="400" fill="white"/><rect x="80" y="50" width="${width - 160}" height="300" fill="${fill}"/></svg>`)}`;
+    const pages = [bordered("red", 800), bordered("blue", 1000)];
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages } });
+    store.settings.pageStyle = "single";
+    store.settings.readerCropBorders = true;
+    const { container } = render(Reader);
+    const croppedWidth = async (below: number, above: number) => waitFor(() => {
+      const image = container.querySelector<HTMLImageElement>(".comic-page-window img")!;
+      expect(image.src.startsWith("blob:")).toBe(true);
+      expect(image.naturalWidth).toBeGreaterThan(above);
+      expect(image.naturalWidth).toBeLessThan(below);
+      return image;
+    });
+    await croppedWidth(800, 600);
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    const image = await croppedWidth(1000, 810);
+    store.settings.readerCropBorders = false;
+    await waitFor(() => expect(image.src).toBe(pages[1]));
+  });
+
+  test("split and zoomed wide pages keep their shape in every fit", async () => {
+    await page.viewport(1200, 800);
+    const wide = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2100" height="1400"><rect width="2100" height="1400" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [wide, wide] } });
+    store.settings.pageStyle = "single";
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelector<HTMLImageElement>(".comic-page-window img")?.naturalWidth).toBe(2100));
+    for (const readerZoom of [1, 0.5]) {
+      store.settings.readerZoom = readerZoom;
+      for (const fitMode of ["width", "height", "screen", "original"] as const) {
+        store.settings.fitMode = fitMode;
+        for (const split of [true, false]) {
+          store.settings.readerSplitWidePages = split;
+          store.settings.readerZoomWidePages = !split;
+          await waitFor(() => {
+            const frame = container.querySelector<HTMLElement>(split ? ".split-wide-page" : ".zoomed-wide-page")!;
+            const picture = frame.querySelector("img")!.getBoundingClientRect();
+            const shown = frame.getBoundingClientRect();
+            expect(picture.width / picture.height).toBeCloseTo(1.5, 1);
+            expect(shown.width).toBeCloseTo(split ? picture.width / 2 : picture.width, 0);
+            if (fitMode === "height" || fitMode === "screen") expect(picture.height).toBeLessThanOrEqual(801);
+            if (fitMode === "width") expect(shown.width).toBeCloseTo(1200 * readerZoom * (split ? 1 : 2), 0);
+            if (fitMode === "original") expect(shown.width).toBeCloseTo(split ? 1050 : 2100, 0);
+          });
+        }
+      }
+    }
+  });
+
+  test("switches requested Single to Double only in a landscape window when enabled", async () => {
+    await page.viewport(1280, 800);
+    store.settings.pageStyle = "single";
+    store.settings.readerDoubleInWideWindows = true;
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelector(".double-wrap")).toBeTruthy());
+    expect(store.settings.pageStyle).toBe("single");
+    await page.viewport(800, 900);
+    await waitFor(() => expect(container.querySelector(".double-wrap")).toBeNull());
+    expect(store.pageNumber).toBe(1);
+  });
+
+  test("split wide pages into two Single turns without adding a progress page", async () => {
+    const wide = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700"><rect width="1600" height="700" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [wide, wide] } });
+    const chapter = { ...store.activeChapter!, id: 181, pageCount: 2 };
+    store.activeChapter = chapter;
+    store.activeChapterList = [chapter];
+    store.settings.readerSplitWidePages = true;
+    store.settings.readerSplitRightFirst = true;
+    store.settings.autoBookmark = true;
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelector<HTMLImageElement>(".split-wide-page img")?.naturalWidth).toBeGreaterThan(0));
+    const image = container.querySelector<HTMLImageElement>(".split-wide-page img")!;
+    expect(image.style.getPropertyValue("--comic-half-offset")).toBe("-50%");
+    key("ArrowRight");
+    await waitFor(() => expect(image.style.getPropertyValue("--comic-half-offset")).toBe("0"));
+    expect(store.pageNumber).toBe(1);
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    await waitFor(() => expect(writes.at(-1)?.lastPageRead).toBe(1));
+    expect(store.bookmarks.some((bookmark) => bookmark.pageNumber === 2)).toBe(true);
+  });
+
+  test("does not split wide pages when the setting is unset", async () => {
+    const wide = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700"><rect width="1600" height="700" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [wide, wide] } });
+    render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(2));
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+  });
+
+  test("shows real source-page numbers by default and hides them when disabled", async () => {
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    await waitFor(() => expect(container.querySelector(".reader-page-count")?.textContent).toContain("1 / 10"));
+    store.settings.readerShowPageNumber = false;
+    await waitFor(() => expect(container.querySelector(".reader-page-count")).toBeNull());
+    store.settings.readerShowPageNumber = undefined;
+    await waitFor(() => expect(container.querySelector(".reader-page-count")?.textContent).toContain("1 / 10"));
+  });
+
+  test("labels a double-page spread with its real source page numbers", async () => {
+    const page = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1000"><rect width="600" height="1000" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [page, page, page, page] } });
+    store.settings.pageStyle = "double";
+    store.settings.readerShowPageNumber = true;
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelector<HTMLImageElement>(".double-wrap img")?.naturalHeight).toBeGreaterThan(0));
+    await waitFor(() => expect(container.querySelector(".reader-page-count")?.textContent).toContain("1 / 4"));
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    await waitFor(() => expect(container.querySelector(".reader-page-count")?.textContent).toContain("2–3 / 4"));
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(4));
+    await waitFor(() => expect(container.querySelector(".reader-page-count")?.textContent).toContain("4 / 4"));
+  });
+
+  test.each([
+    [0, 0],
+    [4, 4],
+  ])("preloads the stored count of pages ahead (%i)", async (configured, expected) => {
+    store.settings.serverAuthEnabled = true;
+    store.settings.preloadPages = configured;
+    render(Reader);
+    await waitFor(() => expect(preloadBlobUrls).toHaveBeenCalled());
+    expect(preloadBlobUrls.mock.calls[0][0]).toHaveLength(expected);
+  });
+
+  test("stores changed style and direction per title only while remember-per-title is enabled", async () => {
+    store.settings.readerRememberPerTitle = true;
+    store.settings.pageStyle = "single";
+    store.settings.readingDirection = "ltr";
+    render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    key("d");
+    key("q");
+    expect(store.settings.readingDirection).toBe("ltr");
+    expect(store.settings.pageStyle).toBe("single");
+    expect(store.settings.comicReaderTitlePreferences["91"]).toMatchObject({ readingDirection: "rtl", pageStyle: "fade" });
+    store.settings.readerRememberPerTitle = false;
+    key("d");
+    expect(store.settings.readingDirection).toBe("rtl");
+    expect(store.settings.comicReaderTitlePreferences["91"]).toMatchObject({ readingDirection: "rtl", pageStyle: "fade" });
   });
 });

@@ -45,6 +45,9 @@
     sliderValue?: number;
     sliderMax?: number;
     sliderPct?: number;
+    showPageNumber?: boolean;
+    pageNumberLabel?: string;
+    pageCountTotal?: number;
     bookmarkPct?: number | null;
     isBookmarked?: boolean;
     uiVisible?: boolean;
@@ -117,6 +120,9 @@
     sliderValue = 1,
     sliderMax = 1,
     sliderPct = 0,
+    showPageNumber = true,
+    pageNumberLabel = "",
+    pageCountTotal,
     bookmarkPct = null,
     isBookmarked = false,
     uiVisible = true,
@@ -173,6 +179,9 @@
   let scrubHoverPage = $state<number | null>(null);
   let scrubDragging = $state(false);
   const chrome = $derived(readerChromeSettings(readerKind, store.settings.readerChrome?.[readerKind]));
+  const mangaPageNumberLabel = $derived(pageNumberLabel || String(sliderValue));
+  const mangaPageCountTotal = $derived(pageCountTotal ?? sliderMax);
+  const mangaPageCountLabel = $derived(`${mangaPageNumberLabel} / ${mangaPageCountTotal}`);
   // A chapter that is briefly missing (between chapters) keeps the sheet and its page instead of closing them.
   let lastComments: ReaderCommentsTarget | undefined;
   const commentsTarget = $derived.by(() => (comments ? (lastComments = comments) : lastComments));
@@ -720,8 +729,8 @@
       {#if chrome.progress === "side"}
         <label class="reader-side-progress">
           <input type="range" min={1} max={sliderMax} value={sliderValue} oninput={handleScrubInput}
-            aria-label={$_("ui_seekPageChapter")} aria-valuetext={`${sliderValue} / ${sliderMax}`} />
-          {#if chrome.numbers}<span>{readerKind === "manga" ? `${sliderValue} / ${sliderMax}` : progressLabel}</span>{/if}
+            aria-label={$_("ui_seekPageChapter")} aria-valuetext={readerKind === "manga" ? mangaPageCountLabel : `${sliderValue} / ${sliderMax}`} />
+          {#if chrome.numbers && showPageNumber}<span>{readerKind === "manga" ? mangaPageCountLabel : progressLabel}</span>{/if}
         </label>
       {:else}
       <div
@@ -752,14 +761,14 @@
           onfocus={() => scrubHoverPage = sliderValue}
           onblur={clearScrubHover}
           aria-label={$_("ui_seekPageChapter")}
-          aria-valuetext={`${sliderValue} / ${sliderMax}`}
+          aria-valuetext={readerKind === "manga" ? mangaPageCountLabel : `${sliderValue} / ${sliderMax}`}
         />
       </div>
 
       {/if}
-      {#if chrome.numbers && chrome.progress !== "side"}
+      {#if showPageNumber && chrome.numbers && chrome.progress !== "side"}
         {#if readerKind === "manga"}
-          <span class="reader-page-count" aria-live="off"><b>{sliderValue}</b> / {sliderMax}<span class="reader-sr-only">{progressLabel}</span></span>
+          <span class="reader-page-count" aria-live="off"><b>{mangaPageNumberLabel}</b> / {mangaPageCountTotal}<span class="reader-sr-only">{progressLabel}</span></span>
         {:else}
           <span class="reader-page-count reader-page-count--prose" aria-live="off"><b>{progressLabel}</b>{progressNote ? ` · ${progressNote}` : ""}</span>
         {/if}

@@ -29,6 +29,18 @@
   import { registerReaderCloseGuard } from "../../lib/reader/runtime";
   import type { MangaChapterProgress } from "../../lib/reader/mangaProgress";
   import { getMangaProgressForScope } from "../../lib/reader/mangaProgressRuntime";
+  import { cropComicPageBorders } from "../../lib/reader/comicCropAction";
+  import {
+    resolveComicReaderSettings,
+    setComicReaderTitlePreferences,
+  } from "../../lib/reader/comicReaderSettings";
+  import {
+    buildComicPageGroups,
+    getComicSplitHalfSide,
+    isWideComicPage,
+    resolveComicSplitTurn,
+    resolveWideComicScrollLeft,
+  } from "../../lib/reader/comicPageLayout";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { storedChapterPage } from "../../lib/reader/storedChapterPage";
   import { chapterHeading, chapterHeadingLine, chapterHeadingParts } from "../../lib/reader/readerLabels";
@@ -38,7 +50,7 @@
   import { discordCoverService, type DiscordCoverSource } from "../../lib/discord/discordCoverService";
   import { discordPublicCoverResolver } from "../../lib/discord/discordPublicCoverResolver";
   import { resolveTrackedMangaDiscordCover } from "../../lib/discord/trackerCoverResolver";
-  import type { FitMode } from "../../store/state.svelte";
+  import type { FitMode, Settings } from "../../store/state.svelte";
   import type { Manga } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
@@ -55,7 +67,6 @@
   const ZOOM_MAX         = 1.0;
   const STRIP_WINDOW_RADIUS = 1;
   const MAX_ASPECT_CACHE_ENTRIES = 500;
-  const PRELOAD_FORWARD_PAGES = 2;
   const PRELOAD_BACKWARD_PAGES = 1;
   const EMPTY_PAGES_RETRY_MS = 800;
 
@@ -137,7 +148,7 @@
       const p = loadChapterPages(chapterId)
         .then(urls => {
           if (urls.length) {
-            void preloadBlobUrls(urls.slice(0, 2), 0).catch(() => {});
+            void preloadBlobUrls(urls.slice(0, comicSettings.preloadPages), 0).catch(() => {});
             pageCache.set(chapterId, urls);
           }
           return urls;
@@ -234,6 +245,12 @@
 
   let containerEl = $state<HTMLDivElement>();
   let containerWidth = $state(0);
+  let windowWidth = $state(typeof window === "undefined" ? 0 : window.innerWidth);
+  let windowHeight = $state(typeof window === "undefined" ? 0 : window.innerHeight);
+  let currentPageAspect = $state(0.67);
+  /** The size of the wide page on screen as drawn, after its borders are cropped. */
+  let wideImageSize = $state.raw<{ pageKey: string; width: number; height: number } | null>(null);
+  let currentSplitHalfStep = $state<0 | 1>(0);
   let zoomAnchorEl:     HTMLElement | null = null;
   let zoomAnchorOffset: number             = 0;
   let zoomRestoreRafId: number | null = null;
@@ -356,9 +373,17 @@
   let sliderDragging    = $state(false);
   let sliderHover       = $state(false);
 
-  const rtl         = $derived(store.settings.readingDirection === "rtl");
-  const fit         = $derived((store.settings.fitMode ?? "width") as FitMode);
-  const style       = $derived((store.settings.pageStyle ?? "single") as PageStyle);
+  const comicSettings = $derived(resolveComicReaderSettings(
+    store.settings,
+    store.activeManga?.id,
+    { width: windowWidth, height: windowHeight },
+  ));
+  const rtl         = $derived(comicSettings.readingDirection === "rtl");
+  const fit         = $derived(comicSettings.fitMode as FitMode);
+  const style       = $derived(comicSettings.pageStyle as PageStyle);
+  const splitWideCurrentPage = $derived(style === "single" && comicSettings.splitWidePages && isWideComicPage(currentPageAspect));
+  const zoomWideCurrentPage = $derived(style !== "longstrip" && comicSettings.zoomWidePages && isWideComicPage(currentPageAspect));
+  const currentSplitHalfSide = $derived(getComicSplitHalfSide(currentSplitHalfStep, comicSettings.readingDirection, comicSettings.splitRightFirst));
   const zoom        = $derived(store.settings.readerZoom ?? 1.0);
   const autoNext    = $derived(store.settings.autoNextChapter ?? false);
   const markOnNext  = $derived(store.settings.markReadOnNext ?? true);
@@ -372,6 +397,22 @@
       ? (store.activeChapterList.find(c => c.id === visibleChapterId) ?? store.activeChapter)
       : store.activeChapter
   );
+
+  function updateComicViewPreferences(patch: Partial<Pick<Settings, "pageStyle" | "readingDirection" | "fitMode">>) {
+    const titleId = store.activeManga?.id;
+    if (comicSettings.rememberPerTitle && titleId !== undefined) {
+      updateSettings({
+        comicReaderTitlePreferences: setComicReaderTitlePreferences(
+          titleId,
+          patch,
+          store.settings.comicReaderTitlePreferences,
+        ),
+      });
+      return;
+    }
+    updateSettings(patch);
+  }
+
   const currentBookmark = $derived(displayChapter ? store.bookmarks.find(b => b.chapterId === displayChapter!.id) : undefined);
   const isBookmarked = $derived(!!currentBookmark && currentBookmark.pageNumber === store.pageNumber);
   // the chapter in view (in a strip, the one on screen) and its page on the source site, for the comments panel
@@ -586,6 +627,9 @@
       ? (pageGroups.find(g => g.includes(store.pageNumber)) ?? [store.pageNumber])
       : [store.pageNumber]
   );
+  const pageNumberLabel = $derived(style === "double" && currentGroup.length > 1
+    ? `${Math.min(...currentGroup)}–${Math.max(...currentGroup)}`
+    : String(store.pageNumber));
 
   const sliderPage = $derived.by(() => {
     if (style === "double" && pageGroups.length) {
@@ -1002,7 +1046,7 @@
     appending = true;
     fetchPages(next.id)
       .then(urls => {
-        urls.slice(0, PRELOAD_FORWARD_PAGES).forEach(preloadImage);
+        urls.slice(0, comicSettings.preloadPages).forEach(preloadImage);
         return urls;
       })
       .then(urls => {
@@ -1063,7 +1107,7 @@
     void fetchPages(next.id)
       .then((urls) => {
         if (generation !== readerSessionGeneration) return;
-        urls.slice(0, PRELOAD_FORWARD_PAGES).forEach(preloadImage);
+        urls.slice(0, comicSettings.preloadPages).forEach(preloadImage);
       })
       .catch(() => {
         if (generation === readerSessionGeneration) preloadedChapterIds.delete(next.id);
@@ -1308,22 +1352,15 @@
       Promise.all(snap.map(measureAspect)).then(aspects => {
         if (cancelled || snap !== store.pageUrls) return;
         const offset = store.settings.offsetDoubleSpreads;
-        const groups: number[][] = [[1]];
-        if (offset) groups.push([2]);
-        let i = offset ? 3 : 2;
-        while (i <= snap.length) {
-          const a = aspects[i - 1];
-          if (a > 1.2 || i === snap.length) { groups.push([i++]); }
-          else { groups.push(rtl ? [i + 1, i] : [i, i + 1]); i += 2; }
-        }
-        pageGroups = groups;
+        pageGroups = buildComicPageGroups(aspects, rtl ? "rtl" : "ltr", Boolean(offset));
       });
       return () => { cancelled = true; };
     } else { pageGroups = []; }
   });
 
   $effect(() => {
-    for (let i = 1; i <= PRELOAD_FORWARD_PAGES; i++) {
+    const ahead = comicSettings.preloadPages;
+    for (let i = 1; i <= ahead; i++) {
       const url = store.pageUrls[store.pageNumber - 1 + i];
       if (url) preloadImage(url);
     }
@@ -1336,6 +1373,57 @@
   $effect(() => {
     if (style !== "longstrip") return;
     pruneStripWindow(visibleChapterId ?? store.activeChapter?.id ?? null);
+  });
+
+  $effect(() => {
+    const pageUrl = store.pageUrls[store.pageNumber - 1];
+    const pageNumber = store.pageNumber;
+    const chapterId = store.activeChapter?.id;
+    const shouldMeasure = style === "double" || comicSettings.zoomWidePages || comicSettings.splitWidePages;
+    if (!pageUrl || !shouldMeasure) {
+      currentPageAspect = 0.67;
+      return;
+    }
+    currentPageAspect = aspectCache.get(pageUrl) ?? 0.67;
+    let cancelled = false;
+    const current = measureAspect(pageUrl).then((aspect) => {
+      if (!cancelled && store.pageUrls[pageNumber - 1] === pageUrl && store.activeChapter?.id === chapterId) {
+        currentPageAspect = aspect;
+      }
+    });
+    const previousUrl = store.pageUrls[pageNumber - 2];
+    const nextUrl = store.pageUrls[pageNumber];
+    void Promise.all([current, ...(previousUrl ? [measureAspect(previousUrl)] : []), ...(nextUrl ? [measureAspect(nextUrl)] : [])]);
+    return () => { cancelled = true; };
+  });
+
+  let splitLocationKey = "";
+  let pendingSplitHalfStep: 0 | 1 = 0;
+  $effect(() => {
+    const locationKey = `${store.activeChapter?.id ?? ""}:${store.pageNumber}`;
+    if (locationKey === splitLocationKey) return;
+    const sameChapter = splitLocationKey.startsWith(`${store.activeChapter?.id ?? ""}:`);
+    splitLocationKey = locationKey;
+    currentSplitHalfStep = sameChapter ? pendingSplitHalfStep : 0;
+    pendingSplitHalfStep = 0;
+  });
+
+  $effect(() => {
+    const scrollWide = zoomWideCurrentPage && !splitWideCurrentPage;
+    const scrollStart = comicSettings.zoomStart;
+    const direction = comicSettings.readingDirection;
+    const page = store.pageNumber;
+    void wideImageSize;
+    if (!scrollWide || !containerEl) return;
+    void tick().then(() => {
+      if (!containerEl || store.pageNumber !== page || !zoomWideCurrentPage || splitWideCurrentPage) return;
+      containerEl.scrollLeft = resolveWideComicScrollLeft(
+        scrollStart,
+        direction,
+        containerEl.scrollWidth,
+        containerEl.clientWidth,
+      );
+    });
   });
 
   $effect(() => {
@@ -1413,6 +1501,46 @@
     }
   }
 
+  function isWideComicPageAt(pageNumber: number): boolean {
+    const url = store.pageUrls[pageNumber - 1];
+    return url ? isWideComicPage(aspectCache.get(url) ?? 0.67) : false;
+  }
+
+  function setComicPagePosition(pageNumber: number, halfStep: 0 | 1 = 0) {
+    if (pageNumber === store.pageNumber) {
+      currentSplitHalfStep = halfStep;
+      pendingSplitHalfStep = 0;
+      return;
+    }
+    pendingSplitHalfStep = halfStep;
+    store.pageNumber = pageNumber;
+  }
+
+  function turnSplitComicPage(direction: "forward" | "backward"): boolean {
+    if (style !== "single" || !comicSettings.splitWidePages) return false;
+    const nextPage = store.pageNumber + (direction === "forward" ? 1 : -1);
+    const turn = resolveComicSplitTurn(
+      store.pageNumber,
+      lastPage,
+      currentSplitHalfStep,
+      direction,
+      true,
+      isWideComicPage(currentPageAspect),
+      isWideComicPageAt(nextPage),
+    );
+    if (turn.result === "half") {
+      currentSplitHalfStep = turn.halfStep;
+      return true;
+    }
+    if (turn.result === "page") {
+      setComicPagePosition(turn.pageNumber, turn.halfStep);
+      return true;
+    }
+    if (turn.result === "chapter-end") showChapterEnd();
+    else showChapterStart();
+    return true;
+  }
+
   async function animateFade(fn: () => void) {
     const generation = readerSessionGeneration;
     fadingOut = true;
@@ -1439,6 +1567,7 @@
       return;
     }
     if (style === "double" && pageGroups.length) { advanceGroup(true); return; }
+    if (turnSplitComicPage("forward")) return;
     if (!store.pageUrls.length) return;
     if (store.pageNumber < lastPage) {
       if (style === "fade") { animateFade(() => { store.pageNumber++; }); }
@@ -1463,6 +1592,7 @@
       return;
     }
     if (style === "double" && pageGroups.length) { advanceGroup(false); return; }
+    if (turnSplitComicPage("backward")) return;
     if (!store.pageUrls.length) return;
     if (store.pageNumber > 1) {
       if (style === "fade") { animateFade(() => { store.pageNumber--; }); }
@@ -1499,9 +1629,9 @@
     }
     if (style === "double" && pageGroups.length) {
       const group = pageGroups[page - 1];
-      if (group) store.pageNumber = group[0];
+      if (group) setComicPagePosition(group[0]);
     } else {
-      store.pageNumber = Math.max(1, Math.min(lastPage, page));
+      setComicPagePosition(Math.max(1, Math.min(lastPage, page)));
     }
   }
 
@@ -1538,8 +1668,8 @@
   }
 
   function cycleStyle() {
-    const idx = PAGE_STYLES.indexOf(style);
-    updateSettings({ pageStyle: PAGE_STYLES[(idx + 1) % PAGE_STYLES.length] });
+    const idx = PAGE_STYLES.indexOf(comicSettings.requestedPageStyle);
+    updateComicViewPreferences({ pageStyle: PAGE_STYLES[(idx + 1) % PAGE_STYLES.length] });
   }
 
   async function openReaderSettings() {
@@ -1609,7 +1739,7 @@
   function onKey(e: KeyboardEvent) {
     if (isReaderControlKeyboardTarget(e.target)) return;
     const kb = store.settings.keybinds ?? DEFAULT_KEYBINDS;
-    const r  = store.settings.readingDirection === "rtl";
+    const r  = rtl;
     if (e.key === "Escape") {
       e.preventDefault();
       if (zoomOpen) { zoomOpen = false; return; }
@@ -1640,7 +1770,7 @@
       if (prev) openReader(prev, list);
     }
     else if (matchesKeybind(e, kb.togglePageStyle))        { e.preventDefault(); cycleStyle(); }
-    else if (matchesKeybind(e, kb.toggleReadingDirection)) { e.preventDefault(); updateSettings({ readingDirection: r ? "ltr" : "rtl" }); }
+    else if (matchesKeybind(e, kb.toggleReadingDirection)) { e.preventDefault(); updateComicViewPreferences({ readingDirection: r ? "ltr" : "rtl" }); }
     else if (matchesKeybind(e, kb.toggleFullscreen))       { e.preventDefault(); toggleFullscreen().catch(console.error); }
     else if (matchesKeybind(e, kb.openSettings))           { e.preventDefault(); setSettingsOpen(true); }
     else if (matchesKeybind(e, kb.toggleBookmark))         { e.preventDefault(); toggleBookmark(); }
@@ -1696,7 +1826,15 @@
       readerWebViewUnlisten = unlisten;
     });
 
-    const ro = new ResizeObserver(entries => { containerWidth = entries[0].contentRect.width; });
+    const updateWindowSize = () => {
+      windowWidth = window.innerWidth;
+      windowHeight = window.innerHeight;
+    };
+    updateWindowSize();
+    window.addEventListener("resize", updateWindowSize);
+    const ro = new ResizeObserver(entries => {
+      containerWidth = entries[0].contentRect.width;
+    });
     if (containerEl) ro.observe(containerEl);
 
     return () => {
@@ -1714,6 +1852,7 @@
       window.removeEventListener("pagehide", flushProgress);
       window.removeEventListener("beforeunload", flushProgress);
       window.removeEventListener("online", flushProgress);
+      window.removeEventListener("resize", updateWindowSize);
       cleanupScroll();
       ro.disconnect();
       resetReaderSessionCaches();
@@ -1771,6 +1910,32 @@
   </div>
 {/snippet}
 
+{#snippet comicPageImage(url: string, pageNumber: number, pageKey: string, className: string, splitPage: boolean, zoomWidePage: boolean, styleAttribute = "")}
+  {@const wideSize = wideImageSize?.pageKey === pageKey ? wideImageSize : null}
+  <div
+    class="comic-page-window"
+    class:zoomed-wide-page={zoomWidePage && !splitPage}
+    class:split-wide-page={splitPage}
+    data-fit={fit}
+    style:--comic-half-ratio={(wideSize ? wideSize.width / wideSize.height : aspectCache.get(url) ?? currentPageAspect) / 2}
+    style:--comic-half-natural={wideSize ? `${wideSize.width / 2}px` : "100%"}
+  >
+    <img
+      use:resolvedImage={url}
+      use:cropComicPageBorders={{ pageKey, enabled: comicSettings.cropBorders }}
+      alt="Page {pageNumber}"
+      data-page={pageNumber}
+      class="{imgCls} {className}{splitPage || zoomWidePage ? ' wide-page-image' : ''}"
+      style={`--comic-half-offset:${splitPage && currentSplitHalfSide === "right" ? "-50%" : "0"};${styleAttribute}`}
+      onload={(event) => {
+        const { naturalWidth: width, naturalHeight: height } = event.currentTarget as HTMLImageElement;
+        if (isWideComicPage(width / height)) wideImageSize = { pageKey, width, height };
+      }}
+      decoding="async"
+    />
+  </div>
+{/snippet}
+
 <ReaderHud
   bottomBarHidden={chapterEndScreen || chapterStartScreen}
   bind:toolsOpen={toolsOpen}
@@ -1790,6 +1955,9 @@
   sliderValue={sliderPage}
   sliderMax={sliderMax}
   sliderPct={sliderPct}
+  showPageNumber={comicSettings.showPageNumber}
+  pageNumberLabel={pageNumberLabel}
+  pageCountTotal={lastPage}
   bookmarkPct={isBookmarked && currentBookmark ? (sliderMax > 1 ? ((currentBookmark.pageNumber - 1) / (sliderMax - 1)) * 100 : 0) : null}
   isBookmarked={isBookmarked}
   prevChapterLabel={adjacent.prev ? chapterBarTitle(adjacent.prev) : undefined}
@@ -1862,19 +2030,19 @@
     {:else}
       <div class="rp-panel">
         <div class="rp-modes" role="group" aria-label={$_("ui_style")}>
-          <button type="button" class="rp-mode" class:on={style === "single"} aria-pressed={style === "single"} onclick={() => updateSettings({ pageStyle: "single" })}>
+          <button type="button" class="rp-mode" class:on={style === "single"} aria-pressed={style === "single"} onclick={() => updateComicViewPreferences({ pageStyle: "single" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="12" y="2.5" width="14" height="23" rx="2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /><path d="M15.5 8h7M15.5 11.5h7M15.5 15h4.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.55" /></svg>
             <span>{$_("ui_single")}</span>
           </button>
-          <button type="button" class="rp-mode" class:on={style === "double"} aria-pressed={style === "double"} onclick={() => updateSettings({ pageStyle: "double" })}>
+          <button type="button" class="rp-mode" class:on={style === "double"} aria-pressed={style === "double"} onclick={() => updateComicViewPreferences({ pageStyle: "double" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="4.5" y="3" width="13.5" height="22" rx="1.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /><rect x="20" y="3" width="13.5" height="22" rx="1.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35" /></svg>
             <span>{$_("ui_double")}</span>
           </button>
-          <button type="button" class="rp-mode" class:on={style === "longstrip"} aria-pressed={style === "longstrip"} onclick={() => updateSettings({ pageStyle: "longstrip" })}>
+          <button type="button" class="rp-mode" class:on={style === "longstrip"} aria-pressed={style === "longstrip"} onclick={() => updateComicViewPreferences({ pageStyle: "longstrip" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="12" y="1" width="14" height="10" rx="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.3" /><rect x="12" y="13.5" width="14" height="13.5" rx="1.6" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.3" /></svg>
             <span>{$_("ui_strip")}</span>
           </button>
-          <button type="button" class="rp-mode" class:on={style === "fade"} aria-pressed={style === "fade"} onclick={() => updateSettings({ pageStyle: "fade" })}>
+          <button type="button" class="rp-mode" class:on={style === "fade"} aria-pressed={style === "fade"} onclick={() => updateComicViewPreferences({ pageStyle: "fade" })}>
             <svg viewBox="0 0 38 28" fill="none" aria-hidden="true"><rect x="16.5" y="4.5" width="13.5" height="21" rx="1.8" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.2" opacity="0.45" /><rect x="8" y="2.5" width="14" height="22" rx="1.8" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.35" /></svg>
             <span>{$_("ui_fade")}</span>
           </button>
@@ -1885,18 +2053,18 @@
             <div class="rp-row">
               <span class="rp-k">{$_("ui_direction")}</span>
               <div class="rp-seg">
-                <button type="button" class:on={!rtl} aria-pressed={!rtl} onclick={() => updateSettings({ readingDirection: "ltr" })}>{$_("settings_reader_leftToRight")}</button>
-                <button type="button" class:on={rtl} aria-pressed={rtl} onclick={() => updateSettings({ readingDirection: "rtl" })}>{$_("settings_reader_rightToLeft")}</button>
+                <button type="button" class:on={!rtl} aria-pressed={!rtl} onclick={() => updateComicViewPreferences({ readingDirection: "ltr" })}>{$_("settings_reader_leftToRight")}</button>
+                <button type="button" class:on={rtl} aria-pressed={rtl} onclick={() => updateComicViewPreferences({ readingDirection: "rtl" })}>{$_("settings_reader_rightToLeft")}</button>
               </div>
             </div>
           {/if}
           <div class="rp-row">
             <span class="rp-k">{$_("reader_panel_fit")}</span>
             <div class="rp-seg">
-              <button type="button" class:on={fit === "width"} aria-pressed={fit === "width"} onclick={() => updateSettings({ fitMode: "width" })}>{$_("ui_width")}</button>
-              <button type="button" class:on={fit === "height"} aria-pressed={fit === "height"} onclick={() => updateSettings({ fitMode: "height" })}>{$_("reader_panel_height")}</button>
-              <button type="button" class:on={fit === "screen"} aria-pressed={fit === "screen"} onclick={() => updateSettings({ fitMode: "screen" })}>{$_("reader_panel_screen")}</button>
-              <button type="button" class:on={fit === "original"} aria-pressed={fit === "original"} onclick={() => updateSettings({ fitMode: "original" })}>1:1</button>
+              <button type="button" class:on={fit === "width"} aria-pressed={fit === "width"} onclick={() => updateComicViewPreferences({ fitMode: "width" })}>{$_("ui_width")}</button>
+              <button type="button" class:on={fit === "height"} aria-pressed={fit === "height"} onclick={() => updateComicViewPreferences({ fitMode: "height" })}>{$_("reader_panel_height")}</button>
+              <button type="button" class:on={fit === "screen"} aria-pressed={fit === "screen"} onclick={() => updateComicViewPreferences({ fitMode: "screen" })}>{$_("reader_panel_screen")}</button>
+              <button type="button" class:on={fit === "original"} aria-pressed={fit === "original"} onclick={() => updateComicViewPreferences({ fitMode: "original" })}>1:1</button>
             </div>
           </div>
         </div>
@@ -1940,6 +2108,7 @@
     bind:this={containerEl}
     class="viewer"
     class:strip={style === "longstrip"}
+    class:wide-page={zoomWideCurrentPage && !splitWideCurrentPage}
     data-reader-bg={readerBackground}
     data-reader-filter={readerColorFilter}
     style={effectiveWidth != null ? `--effective-width:${effectiveWidth}px` : ""}
@@ -2061,6 +2230,7 @@
             data-chapter={chunk.chapterId}
             data-total={chunk.urls.length}
             class="{imgCls}{store.settings.pageGap ? ' strip-gap' : ''}"
+            use:cropComicPageBorders={{ pageKey: `${store.activeManga?.id ?? ""}:${chunk.chapterId}:${i + 1}:${url}`, enabled: comicSettings.cropBorders }}
             loading={i < 5 ? "eager" : "lazy"}
             decoding="async"
           />
@@ -2086,24 +2256,30 @@
       <div style="height:1px;flex-shrink:0"></div>
 
     {:else if style === "fade" && pageReady}
-      <img
-        use:resolvedImage={store.pageUrls[store.pageNumber - 1]}
-        alt="Page {store.pageNumber}"
-        class={imgCls}
-        decoding="async"
-        style="opacity: {fadingOut ? 'var(--component-reader-core-fade-hidden-opacity)' : 'var(--component-reader-core-fade-visible-opacity)'}; transition: opacity var(--component-reader-core-fade-transition);"
-      />
+      {@render comicPageImage(
+        store.pageUrls[store.pageNumber - 1],
+        store.pageNumber,
+        `${store.activeManga?.id ?? ""}:${store.activeChapter?.id ?? ""}:${store.pageNumber}:${store.pageUrls[store.pageNumber - 1]}`,
+        "",
+        false,
+        zoomWideCurrentPage,
+        `opacity:${fadingOut ? "var(--component-reader-core-fade-hidden-opacity)" : "var(--component-reader-core-fade-visible-opacity)"};transition:opacity var(--component-reader-core-fade-transition);`,
+      )}
 
     {:else if style === "double" && pageReady}
       {#if pageGroups.length}
         <div class="double-wrap">
           {#each currentGroup as pg, i}
-            <img
-              use:resolvedImage={store.pageUrls[pg - 1]}
-              alt="Page {pg}"
-              class="{imgCls} page-half {i === 0 ? 'gap-left' : 'gap-right'}"
-              decoding="async"
-            />
+            {@const pageUrl = store.pageUrls[pg - 1]}
+            {@const zoomWidePage = comicSettings.zoomWidePages && isWideComicPage(aspectCache.get(pageUrl) ?? 0.67)}
+            {@render comicPageImage(
+              pageUrl,
+              pg,
+              `${store.activeManga?.id ?? ""}:${store.activeChapter?.id ?? ""}:${pg}:${pageUrl}`,
+              `page-half ${i === 0 ? "gap-left" : "gap-right"}`,
+              false,
+              zoomWidePage,
+            )}
           {/each}
         </div>
       {:else}
@@ -2111,7 +2287,14 @@
       {/if}
 
     {:else if pageReady}
-      <img use:resolvedImage={store.pageUrls[store.pageNumber - 1]} alt="Page {store.pageNumber}" class={imgCls} decoding="async" />
+      {@render comicPageImage(
+        store.pageUrls[store.pageNumber - 1],
+        store.pageNumber,
+        `${store.activeManga?.id ?? ""}:${store.activeChapter?.id ?? ""}:${store.pageNumber}:${store.pageUrls[store.pageNumber - 1]}`,
+        "",
+        splitWideCurrentPage,
+        zoomWideCurrentPage,
+      )}
     {/if}
   </div>
 
@@ -2184,6 +2367,8 @@
 
   /* `safe` keeps a page taller than the viewer scrollable from its top instead of centering it past the top edge. */
   .viewer { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; justify-content: safe center; -webkit-overflow-scrolling: touch; position: relative; background: var(--ep-reader-bg-black); }
+  .viewer.wide-page { overflow-x: auto; scrollbar-width: none; }
+  .viewer.wide-page::-webkit-scrollbar { display: none; }
   .viewer[data-reader-bg="gray"] { background: var(--ep-reader-bg-gray); }
   .viewer[data-reader-bg="white"] { background: var(--ep-reader-bg-white); }
   .viewer[data-reader-bg="auto"] { background: var(--ep-bg-base); }
@@ -2195,6 +2380,17 @@
 
   .img { display: block; user-select: none; image-rendering: auto; }
   .img.optimize-contrast { image-rendering: -webkit-optimize-contrast; }
+  .comic-page-window { display: contents; }
+  /* Each half of a wide page takes the room the fit gives a single page: split shows one half, zoom shows both. */
+  .comic-page-window.split-wide-page,
+  .comic-page-window.zoomed-wide-page { --comic-half-width: min(100%, var(--effective-width, 100%)); display: block; flex: none; margin-inline: auto; }
+  .comic-page-window[data-fit="height"],
+  .comic-page-window[data-fit="screen"] { --comic-half-width: min(100%, var(--effective-width, 100%), var(--comic-half-natural), (100vh - var(--cm-b, 0px)) * var(--comic-half-ratio)); }
+  .comic-page-window[data-fit="original"] { --comic-half-width: min(100%, var(--comic-half-natural)); }
+  .comic-page-window.split-wide-page { width: var(--comic-half-width); overflow: hidden; }
+  .comic-page-window.zoomed-wide-page { width: calc(2 * var(--comic-half-width)); }
+  .img.wide-page-image { width: 200%; max-width: none; max-height: none; height: auto; transform: translateX(var(--comic-half-offset, 0)); }
+  .comic-page-window.zoomed-wide-page .img.wide-page-image { width: 100%; }
   .fit-width    { max-width: var(--effective-width, 100%); width: 100%; height: auto; }
   .viewer.strip .fit-width { max-width: min(var(--effective-width, 720px), 720px); }
   .fit-height   { max-height: calc(100vh - var(--cm-b, 0px)); width: auto; max-width: var(--effective-width, 100%); height: auto; }
@@ -2206,12 +2402,12 @@
   .viewer.strip .fit-screen { max-height: none; }
   .strip-gap { margin-bottom: var(--component-reader-core-strip-gap); }
 
-  .double-wrap { display: flex; align-items: flex-start; justify-content: center; max-width: calc(var(--effective-width, 100%) * 2); width: 100%; }
+  .double-wrap { display: flex; align-items: flex-start; justify-content: safe center; max-width: calc(var(--effective-width, 100%) * 2); width: 100%; }
   .page-half { flex: 1; min-width: 0; object-fit: contain; }
   /* each half hugs the spine, so a narrow page leaves its slack on the outer edge, not in the middle */
   .gap-left  { margin-right: 1px; object-position: right center; }
   .gap-right { margin-left: 1px; object-position: left center; }
-  .page-half:only-child { object-position: center; }
+  .comic-page-window:only-child > .page-half { object-position: center; }
 
   .center-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 

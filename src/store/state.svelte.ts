@@ -9,6 +9,7 @@ import type {
 } from "../lib/search/types";
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../lib/cache";
 import { isDetachedReaderWindow } from "../lib/reader/detachedChannel";
+import { normalizeComicReaderTitlePreferences, type ComicReaderTitlePreferences } from "../lib/reader/comicReaderSettings";
 import { seedSplitReaderSettings } from "../lib/reader/readerSettingsScope";
 import { createFirstRunState, FIRST_RUN_STORAGE_KEY, shouldStartFirstRun } from "../lib/firstRun";
 import { DEFAULT_KEYBINDS, type Keybinds } from "../lib/keybinds";
@@ -164,6 +165,8 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "pageStyle",
   "readingDirection",
   "fitMode",
+  "readerRememberPerTitle",
+  "comicReaderTitlePreferences",
   "launchIntoLibrary",
   "readerZoom",
   "proseReaderFontSize",
@@ -643,6 +646,7 @@ export interface Settings {
   booksCategories:         BooksCategory[];
   booksCategoryAssignments: Record<string, string[]>;
   mangaReaderPrefs:        Record<string, MangaReaderPreference>;
+  comicReaderTitlePreferences: ComicReaderTitlePreferences;
   /**
    * Content filtering — managed via the Content tab in Settings.
    * adultContentTags:      internal adult/suggestive substrings used when showNsfw is disabled.
@@ -857,6 +861,7 @@ export const DEFAULT_SETTINGS: Settings = {
   booksCategories:         [],
   booksCategoryAssignments: {},
   mangaReaderPrefs:        {},
+  comicReaderTitlePreferences: {},
   adultContentTags:      ["adult", "mature", "hentai", "suggestive", "erotic", "pornograph", "18+", "smut", "lemon", "explicit", "sexual violence"],
   nsfwFilteredTags:      [],
   nsfwAllowedSourceIds:  [],
@@ -1276,6 +1281,7 @@ const firstRunPendingAtStartup = (() => {
 function mergeSettings(saved: any): Settings {
   const savedBooksLibraryState = peekBookLibraryState();
   const savedMangaReaderPrefs = saved?.settings?.mangaReaderPrefs ?? {};
+  const savedComicReaderTitlePreferences = saved?.settings?.comicReaderTitlePreferences;
   const customLocalProfiles = normalizeCustomLocalProfiles(saved?.settings?.customLocalProfiles);
   const savedCustomThemes = normalizeSavedCustomThemes(saved?.settings?.customThemes);
   const savedDefaultProfileId = normalizeLocalProfileId(saved?.settings?.defaultLocalProfileId);
@@ -1333,6 +1339,7 @@ function mergeSettings(saved: any): Settings {
           }),
         )
       : {},
+    comicReaderTitlePreferences: normalizeComicReaderTitlePreferences(savedComicReaderTitlePreferences),
     libraryTabSort:    saved?.settings?.libraryTabSort    ?? {},
     libraryTabStatus:  saved?.settings?.libraryTabStatus  ?? {},
     profileScopedSettings,
