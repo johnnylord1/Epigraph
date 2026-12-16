@@ -46,7 +46,8 @@
     topbarActions?: Snippet;
     primaryAction?: Snippet;
     secondaryActions?: Snippet;
-    utilityActions?: Snippet;
+    /** Gets a function that closes the menu, for an item that answers before it goes. */
+    utilityActions?: Snippet<[() => void]>;
     detailsExtra?: Snippet;
     chapterControls?: Snippet;
     chapterList?: Snippet;
@@ -173,6 +174,10 @@
     return () => window.removeEventListener(SERVER_READY_EVENT, retryCover);
   });
 
+  function closeMore() {
+    moreOpen = false;
+  }
+
   function closeMoreOnOutsideClick(event: MouseEvent) {
     if (moreOpen && moreWrap && !moreWrap.contains(event.target as Node)) moreOpen = false;
   }
@@ -227,7 +232,7 @@
                 {#if moreOpen}
                   <div class="focus-more-menu" role="group" aria-label={$_("ui_more")} {@attach fitVerticalMenu}>
                     {@render topbarActions?.()}
-                    {@render utilityActions?.()}
+                    {@render utilityActions?.(closeMore)}
                   </div>
                 {/if}
               </div>
@@ -1722,6 +1727,8 @@
   .focus-secondary-actions :global(.series-action > svg) { flex: none; }
   .focus-secondary-actions :global(.series-action:hover), .focus-secondary-actions :global(.series-icon:hover) { color: var(--ep-ink-1); }
   .focus-secondary-actions :global(.series-action.active) { color: var(--ep-accent); }
+  /* These are links, so hovering only lights the ink; the shared button tint would hug the words. */
+  .focus-secondary-actions :global(.series-action:hover:not(:disabled)) { background: transparent; }
   .focus-secondary-actions :global(.series-action:focus-visible), .focus-more-trigger:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
   .focus-secondary-actions :global(.dl-wrap) { position: relative; }
   .focus-secondary-actions :global(.dl-unified-count) { margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }

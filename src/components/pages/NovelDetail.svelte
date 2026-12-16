@@ -4,7 +4,7 @@
   import { languageFlagName } from "../../lib/i18n/languageFlags";
   import { _ } from "../../lib/i18n/runtime";
   import { invoke } from "../../lib/bridge";
-  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, Play, Plus, Target, Trash, X, ShareNetwork } from "phosphor-svelte";
+  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, Play, Target, Trash, X } from "phosphor-svelte";
   import ChapterListOptions, { EMPTY_CHAPTER_FILTERS, type ChapterStatusFilters } from "../shared/ChapterListOptions.svelte";
   import {
     addToast,
@@ -59,6 +59,8 @@
   } from "../../lib/library/domainCategories";
   import { migrationPeekFor, openMigrationDialog } from "./migrationLayer.svelte";
   import ContextMenu, { type MenuEntry } from "../shared/ContextMenu.svelte";
+  import CopyLinkItem from "../shared/CopyLinkItem.svelte";
+  import DetailLibraryAction from "../shared/DetailLibraryAction.svelte";
   import NovelTrackingPanel from "../shared/NovelTrackingPanel.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import LinkWorksDialog from "../shared/LinkWorksDialog.svelte";
@@ -263,8 +265,8 @@
       chapterCount: entry.chapterCount,
     })));
 
-  async function addToLibrary() {
-    if (!activeDetail || metadataOnly) return;
+  async function addToLibrary(): Promise<boolean> {
+    if (!activeDetail || metadataOnly) return false;
     const state = await loadNovelLibraryState(scopeInput);
     libraryState = await saveNovelLibraryState(upsertNovelInLibrary(state, activeDetail.novel), scopeInput);
     bumpContentSetupVersion();
@@ -280,11 +282,7 @@
       ...activeDetail,
       inLibrary: true,
     });
-    addToast({
-      kind: "success",
-      title: translate("ui_novelAddedToLibrary"),
-      body: activeDetail.novel.title,
-    });
+    return true;
   }
 
   async function setChaptersRead(chapterIds: string[], read: boolean) {
@@ -339,21 +337,6 @@
       ...activeDetail,
       inLibrary: false,
     });
-    addToast({
-      kind: "info",
-      title: translate("ui_novelRemovedFromLibrary"),
-      body: activeDetail.novel.title,
-    });
-  }
-
-  async function shareNovelLink() {
-    if (!novelUrl) return;
-    try {
-      await navigator.clipboard.writeText(novelUrl);
-      addToast({ kind: "info", title: translate("library_share_copied"), body: activeDetail?.novel.title ?? "" });
-    } catch (error) {
-      addToast({ kind: "error", title: translate("library_share_copyFailed"), body: error instanceof Error ? error.message : String(error) });
-    }
   }
 
   function openChapter(chapterId: string, chapterPath: string, chapterTitle: string) {
@@ -877,10 +860,7 @@
 
     {#snippet secondaryActions()}
       {#if !metadataOnly}
-        <button class="series-action" class:active={activeDetail.inLibrary} type="button" onclick={activeDetail.inLibrary ? removeFromLibrary : addToLibrary} title={activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")} aria-label={activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}>
-          {#if activeDetail.inLibrary}<Check size={14} weight="bold" />{:else}<Plus size={14} weight="regular" />{/if}
-          {activeDetail.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}
-        </button>
+        <DetailLibraryAction workId={activeDetail.novel.id} inLibrary={activeDetail.inLibrary} onadd={addToLibrary} onremove={removeFromLibrary} />
         <button class="series-action" type="button" onclick={() => trackingOpen = true} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
           <Target size={14} weight="regular" />
           {$_("detail.actions.tracking")}
@@ -922,7 +902,7 @@
       {/if}
     {/snippet}
 
-    {#snippet utilityActions()}
+    {#snippet utilityActions(closeMenu)}
       {#if !metadataOnly}
       <div class="fp-wrap" bind:this={folderPickerRef}>
         <button class="series-utility" class:active={hasFolders} type="button" onclick={() => folderPickerOpen = !folderPickerOpen} title={$_("detail_actions_folders")}>
@@ -968,10 +948,7 @@
         </button>
       {/if}
       {#if novelUrl}
-        <button class="series-utility" type="button" onclick={() => void shareNovelLink()}>
-          <ShareNetwork size={14} weight="light" />
-          {$_("library_share_action")}
-        </button>
+        <CopyLinkItem url={novelUrl} onclose={closeMenu} />
       {/if}
       {#if activeDetail.inLibrary}
         <button class="series-utility series-danger" type="button" onclick={() => void removeFromLibrary()}>

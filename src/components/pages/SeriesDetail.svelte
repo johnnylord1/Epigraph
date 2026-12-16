@@ -3,7 +3,7 @@
   import { currentAppLocale, formatAppDate } from "../../lib/i18n/format";
   import { genreDisplayLabel } from "../../lib/recommendations/genreLabels";
   import { onMount, untrack } from "svelte";
-  import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak, Plus, ShareNetwork } from "phosphor-svelte";
+  import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
   import { gql } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
   import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
@@ -19,6 +19,8 @@
   import type { Manga, Chapter, Category, DownloadStatus, Tracker, TrackRecord } from "../../lib/types";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import ContextMenu from "../shared/ContextMenu.svelte";
+  import CopyLinkItem from "../shared/CopyLinkItem.svelte";
+  import DetailLibraryAction from "../shared/DetailLibraryAction.svelte";
   import { migrationPeekFor, openMigrationDialog } from "./migrationLayer.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import LinkWorksDialog from "../shared/LinkWorksDialog.svelte";
@@ -710,26 +712,25 @@
     }
   });
 
-  async function toggleLibrary() {
-    if (!manga) return;
+  async function setInLibrary(next: boolean): Promise<boolean> {
+    if (!manga || togglingLibrary) return false;
+    const work = manga;
     togglingLibrary = true;
-    const next = !manga.inLibrary;
-    await gql(UPDATE_MANGA, { id: manga.id, inLibrary: next }).catch(console.error);
-    manga = { ...manga, inLibrary: next };
-    if (mangaStore.has(manga.id)) { const e = mangaStore.get(manga.id)!; mangaStore.set(manga.id, { ...e, data: manga }); }
-    cache.clear(CACHE_KEYS.LIBRARY);
-    togglingLibrary = false;
-  }
-
-  async function shareMangaLink() {
-    const url = manga?.realUrl;
-    if (!url) return;
     try {
-      await navigator.clipboard.writeText(url);
-      addToast({ kind: "info", title: translate("library_share_copied"), body: manga?.title ?? "" });
+      await gql(UPDATE_MANGA, { id: work.id, inLibrary: next });
     } catch (error) {
-      addToast({ kind: "error", title: translate("library_share_copyFailed"), body: error instanceof Error ? error.message : String(error) });
+      addToast({ kind: "error", title: translate(next ? "library_toasts_addTitleFailed" : "library_toasts_removeTitleFailed"), body: error instanceof Error ? error.message : String(error) });
+      return false;
+    } finally {
+      togglingLibrary = false;
     }
+    const entry = mangaStore.get(work.id);
+    if (entry) mangaStore.set(work.id, { ...entry, data: { ...entry.data, inLibrary: next } });
+    cache.clear(CACHE_KEYS.LIBRARY);
+    // The page may have moved to another work meanwhile.
+    if (manga?.id !== work.id) return false;
+    manga = { ...manga, inLibrary: next };
+    return true;
   }
 
   async function reloadChapters(id: number) {
@@ -1115,10 +1116,7 @@
     {/snippet}
 
     {#snippet secondaryActions()}
-      <button class="series-action" class:active={manga?.inLibrary} onclick={toggleLibrary} disabled={togglingLibrary || loadingManga} title={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")} aria-label={manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}>
-        {#if manga?.inLibrary}<Check size={14} weight="bold" />{:else}<Plus size={14} weight="regular" />{/if}
-        {manga?.inLibrary ? $_("detail.status.inLibrary") : $_("detail.actions.addToLibrary")}
-      </button>
+      <DetailLibraryAction workId={manga?.id} inLibrary={Boolean(manga?.inLibrary)} disabled={togglingLibrary || loadingManga} onadd={() => setInLibrary(true)} onremove={() => setInLibrary(false)} />
       <button class="series-action" onclick={() => trackingOpen = true} disabled={!store.activeManga} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
         <Target size={14} weight="regular" />
         {$_("detail.actions.tracking")}
@@ -1156,7 +1154,7 @@
       {/if}
     {/snippet}
 
-    {#snippet utilityActions()}
+    {#snippet utilityActions(closeMenu)}
       <div class="fp-wrap" bind:this={folderPickerRef}>
         <button class="series-utility" class:active={hasFolders} onclick={() => folderPickerOpen = !folderPickerOpen} title={$_("detail.actions.folders")}><FolderSimplePlus size={14} weight={hasFolders ? "fill" : "light"} /> {$_("detail.actions.folder")}</button>
         {#if folderPickerOpen}
@@ -1191,13 +1189,10 @@
         </button>
       {/if}
       {#if manga?.realUrl}
-        <button class="series-utility" type="button" onclick={() => void shareMangaLink()}>
-          <ShareNetwork size={14} weight="light" />
-          {$_("library_share_action")}
-        </button>
+        <CopyLinkItem url={manga.realUrl} onclose={closeMenu} />
       {/if}
       {#if manga?.inLibrary}
-        <button class="series-utility series-danger" type="button" disabled={togglingLibrary} onclick={() => void toggleLibrary()}>
+        <button class="series-utility series-danger" type="button" disabled={togglingLibrary} onclick={() => void setInLibrary(false)}>
           <Trash size={14} weight="light" />
           {$_("ui_removeFromLibrary")}
         </button>

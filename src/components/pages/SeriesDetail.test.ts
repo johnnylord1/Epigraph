@@ -358,6 +358,57 @@ describe("SeriesDetail chapter header", () => {
     expect(container.querySelector(".focus-action-row .view-segmented")).toBeNull();
   });
 
+  test("adding a comic answers on the link itself, and Ctrl Z takes it back", async () => {
+    const browsed = { ...MANGA, inLibrary: false };
+    store.activeManga = browsed;
+    gqlMock.mockImplementation((query: string) => (query === "GET_MANGA" ? Promise.resolve({ manga: browsed }) : answer(query)));
+    render(SeriesDetail);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Add to library" }));
+    expect(await screen.findByRole("button", { name: "In library" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(gqlMock).toHaveBeenCalledWith("UPDATE_MANGA", { id: 7, inLibrary: true });
+
+    await fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(await screen.findByRole("button", { name: "Add to library" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(gqlMock).toHaveBeenLastCalledWith("UPDATE_MANGA", { id: 7, inLibrary: false });
+  });
+
+  test("a comic that could not be added stays out of the library", async () => {
+    const browsed = { ...MANGA, inLibrary: false };
+    store.activeManga = browsed;
+    gqlMock.mockImplementation((query: string) => {
+      if (query === "UPDATE_MANGA") return Promise.reject(new Error("offline"));
+      return query === "GET_MANGA" ? Promise.resolve({ manga: browsed }) : answer(query);
+    });
+    render(SeriesDetail);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(store.toasts.some((toast) => toast.title === "Could not add title")).toBe(true));
+    expect(screen.getByRole("button", { name: "Add to library" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  test("Share confirms with Copied before the menu closes", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    const linked = { ...MANGA, realUrl: "https://example.test/series" } as unknown as Manga;
+    gqlMock.mockImplementation((query: string) => (query === "GET_MANGA" ? Promise.resolve({ manga: linked }) : answer(query)));
+    try {
+      const { container } = render(SeriesDetail);
+      await screen.findByText("Arrival", { selector: ".ch-name" });
+      await fireEvent.click(screen.getByRole("button", { name: "more" }));
+      await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+      expect(writeText).toHaveBeenCalledWith("https://example.test/series");
+      await waitFor(() => expect(container.querySelector(".focus-more-menu")).toBeNull(), { timeout: 2000 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("shows downloaded and bookmarked indicators alongside the read check without replacing it", async () => {
     chapterList = [
       { ...chapter(1, "Arrival", true), isDownloaded: false },
