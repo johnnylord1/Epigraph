@@ -38,7 +38,6 @@
   --color-search-field-surface-source: var(--color-deep-neutral-surface-source);
   --color-library-accent-soft-source: var(--color-accent-soft-emphasis-source);
   --color-browse-sidebar-surface-source: var(--color-deep-panel-raised-source);
-  --color-detail-link-search-source: var(--color-deepest-panel-source);
   --color-detail-input-deep-source: var(--color-deep-input-source);
   --color-detail-progress-track-source: var(--color-neutral-track-source);
   --color-manga-status-success-source: var(--color-status-success-vivid-source);
@@ -1914,7 +1913,6 @@
   --color-settings-meter-critical-end: #ffb1b1;
   --color-detail-danger-text-soft: #ffd1d1;
   --color-detail-danger-text-strong: #ffb3b3;
-  --color-detail-link-text-emphasis: #f1edf5;
   --color-detail-icon-outline: #c8bbff;
   --color-on-accent-strong: #352660;
   --color-toast-surface-hover-source: #19181d;
@@ -2012,9 +2010,6 @@
   --color-detail-chapter-surface-source: #111114;
   --color-detail-hero-surface-source: #121115;
   --color-detail-hero-fallback-source: #111111;
-  --color-detail-link-backdrop-source: #030305;
-  --color-detail-link-modal-source: #16151c;
-  --color-detail-link-modal-deep-source: #0f0f14;
   --color-detail-lowest-surface-source: #0e0e0e;
   --color-detail-menu-surface-source: #151419;
   --color-reader-void-source: #050506;

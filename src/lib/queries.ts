@@ -68,9 +68,16 @@ export const GET_ALL_MANGA = `
       nodes {
         id
         title
+        author
         thumbnailUrl
         inLibrary
         downloadCount
+        source {
+          id
+          name
+          lang
+          displayName
+        }
       }
     }
   }

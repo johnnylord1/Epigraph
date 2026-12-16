@@ -201,10 +201,10 @@ describe("final derived theme gate", () => {
 
     expect(selectorStart).toBeGreaterThan(-1);
     expect(selectorEnd).toBeGreaterThan(selectorStart);
-    expect(exactSources).toHaveLength(173);
+    expect(exactSources).toHaveLength(170);
     expect(builtinBlock).toContain("--color-on-accent-strong: #352660;");
     expect(outsideBuiltin).not.toMatch(/--color-on-accent-strong\s*:/);
-    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(173);
+    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(170);
     expect(missingFallback).toEqual([]);
     expect(unreferenced).toEqual([]);
     expect(leaked).toEqual([]);
@@ -235,8 +235,8 @@ describe("final derived theme gate", () => {
       )
       .map(({ name, value }) => `${name}: ${value}`);
 
-    expect(exactRoles).toHaveLength(53);
-    expect(new Set(exactRoles.map(({ name }) => name)).size).toBe(53);
+    expect(exactRoles).toHaveLength(52);
+    expect(new Set(exactRoles.map(({ name }) => name)).size).toBe(52);
     expect(missingFallback).toEqual([]);
     expect(leaked).toEqual([]);
   });
@@ -330,13 +330,13 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 1197,
-      editable: 1060,
-      absolute: 166,
+      componentColors: 1156,
+      editable: 1020,
+      absolute: 161,
       absoluteOnly: 0,
-      mixedEditableAbsolute: 166,
+      mixedEditableAbsolute: 161,
       runtime: 8,
-      neutral: 137,
+      neutral: 136,
     });
     expect(unresolved).toEqual([]);
   });

@@ -61,6 +61,8 @@
   import ContextMenu, { type MenuEntry } from "../shared/ContextMenu.svelte";
   import NovelTrackingPanel from "../shared/NovelTrackingPanel.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
+  import LinkWorksDialog from "../shared/LinkWorksDialog.svelte";
+  import type { LinkCandidate } from "../../lib/library/linkCandidates";
   import SeriesDetailV3Shell from "../shared/SeriesDetailV3Shell.svelte";
   import DetailDownloadMenu from "../shared/DetailDownloadMenu.svelte";
 
@@ -80,8 +82,6 @@
   let folderNewName = $state("");
   let folderPickerRef: HTMLDivElement | undefined = $state();
   let linkPickerOpen = $state(false);
-  let linkSearch = $state("");
-  let linkSearchPrefilled = false;
   let dlOpen = $state(false);
   // Kept in the store, so leaving this page neither hides a running download nor allows starting it twice.
   const novelDownload = $derived.by(() => {
@@ -252,19 +252,16 @@
     const rating = record?.rating ? record.rating.toFixed(1) : null;
     return { record, status, rating };
   });
-  const linkPickerResults = $derived.by(() => {
-    if (!activeDetail) return [];
-    const query = linkSearch.trim().toLowerCase();
-    const others = libraryState.entries
-      .filter((entry) => entry.id !== activeDetail.novel.id)
-    const matches = query
-      ? others.filter((entry) => entry.title.toLowerCase().includes(query) || (entry.author ?? "").toLowerCase().includes(query))
-      : others;
-    const candidates = linkSearchPrefilled ? others : matches;
-    const linked = candidates.filter((entry) => linkedNovelIds.includes(entry.id));
-    const rest = candidates.filter((entry) => !linkedNovelIds.includes(entry.id)).slice(0, 40);
-    return [...linked, ...rest];
-  });
+  const linkCandidates = $derived<LinkCandidate<string>[]>(libraryState.entries
+    .filter((entry) => entry.id !== activeDetail?.novel.id)
+    .map((entry) => ({
+      id: entry.id,
+      title: entry.title,
+      author: entry.author,
+      coverUrl: entry.coverUrl,
+      source: entry.source?.sourceName ?? entry.source?.pluginName ?? null,
+      chapterCount: entry.chapterCount,
+    })));
 
   async function addToLibrary() {
     if (!activeDetail || metadataOnly) return;
@@ -475,15 +472,7 @@
 
   async function openLinkPicker() {
     libraryState = await loadNovelLibraryState(scopeInput);
-    linkSearch = activeDetail?.novel.title ?? "";
-    linkSearchPrefilled = true;
     linkPickerOpen = true;
-  }
-
-  function closeLinkPicker() {
-    linkPickerOpen = false;
-    linkSearch = "";
-    linkSearchPrefilled = false;
   }
 
   function toggleNovelLink(otherNovelId: string) {
@@ -1150,39 +1139,17 @@
 {/if}
 
 {#if linkPickerOpen && activeDetail}
-  <div class="link-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeLinkPicker(); }}>
-    <div class="link-modal" role="dialog" aria-modal="true" aria-label={$_("ui_linkNovels")}>
-      <div class="link-header">
-        <div>
-          <span class="link-title">{$_("ui_linkAsSameNovel")}</span>
-          <p class="link-subtitle">{activeDetail.novel.title}</p>
-        </div>
-        <button class="link-close" type="button" onclick={closeLinkPicker} aria-label={$_("ui_closeLinkPicker")}>
-          <X size={14} weight="light" />
-        </button>
-      </div>
-      <div class="link-search-wrap">
-        <input class="link-search" placeholder={$_("ui_searchYourNovelLibrary")} bind:value={linkSearch} oninput={() => linkSearchPrefilled = false} />
-      </div>
-      <div class="link-list">
-        {#if linkPickerResults.length === 0}
-          <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("feedback.links")} title={$_("ui_noNovelsToLink")} body={$_("feedback.addNovelBeforeLink")} />
-        {:else}
-          {#each linkPickerResults as novel (novel.id)}
-            {@const isLinked = linkedNovelIds.includes(novel.id)}
-            <button class="link-row" class:link-row-linked={isLinked} type="button" onclick={() => toggleNovelLink(novel.id)}>
-              {#if novel.coverUrl}<img class="link-thumb" src={novel.coverUrl} alt="" />{:else}<span class="link-thumb link-thumb-empty">N</span>{/if}
-              <span class="link-info">
-                <span class="link-novel-title">{novel.title}</span>
-                <span class="link-source">{novel.source?.sourceName ?? novel.source?.pluginName ?? novel.author ?? $_("detail.fallbackNovel")}</span>
-              </span>
-              <span class="link-status">{isLinked ? $_("detail.link.linked") : $_("detail.link.link")}</span>
-            </button>
-          {/each}
-        {/if}
-      </div>
-    </div>
-  </div>
+  <LinkWorksDialog
+    title={$_("ui_linkAsSameNovel")}
+    lede={$_("detail_link_novelLede")}
+    placeholder={$_("ui_searchYourNovelLibrary")}
+    work={{ title: activeDetail.novel.title, author: activeDetail.novel.author }}
+    candidates={linkCandidates}
+    linkedIds={linkedNovelIds}
+    emptyLabel={$_("detail_link_empty")}
+    ontoggle={toggleNovelLink}
+    onclose={() => { linkPickerOpen = false; }}
+  />
 {/if}
 
 <style>
@@ -1245,171 +1212,6 @@
     font-size: 9px;
     font-variant-numeric: tabular-nums;
   }
-
-  .link-backdrop {
-    position: fixed;
-    z-index: var(--component-detail-link-backdrop-z-index);
-    inset: 0;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: var(--component-detail-link-backdrop-background-2);
-    backdrop-filter: var(--component-detail-novel-link-backdrop-blur);
-  }
-
-  .link-modal {
-    width: min(580px, calc(100vw - 48px));
-    max-height: min(680px, calc(100vh - 48px));
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: var(--component-detail-link-modal-border-2);
-    border-radius: var(--component-detail-link-modal-border-radius-2);
-    background: var(--component-detail-link-modal-background-2);
-    box-shadow: var(--component-detail-link-modal-box-shadow-2);
-  }
-
-  .link-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 16px 18px;
-    border-bottom: var(--component-detail-link-header-border-bottom-2);
-  }
-
-  .link-title,
-  .link-novel-title {
-    color: var(--component-detail-link-novel-title-color);
-    font-size: 13px;
-    font-weight: 800;
-  }
-
-  .link-subtitle {
-    margin: 4px 0 0;
-    color: var(--component-detail-link-subtitle-color);
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .link-close {
-    width: 34px;
-    height: 34px;
-    border: var(--component-detail-link-close-border-2);
-    border-radius: var(--component-detail-link-close-border-radius-2);
-    color: var(--component-detail-link-close-color-3);
-    background: var(--component-detail-link-close-background-3);
-    transition: background 150ms ease, color 150ms ease, transform 150ms ease;
-  }
-
-  .link-close:hover {
-    color: var(--component-detail-link-close-color-4);
-    background: var(--component-detail-link-close-background-2);
-  }
-
-  .link-close:active {
-    transform: scale(0.96);
-  }
-
-  .link-search-wrap {
-    padding: 14px 16px;
-  }
-
-  .link-search {
-    width: 100%;
-    height: 40px;
-    padding: 0 13px;
-    border: var(--component-detail-link-search-border-2);
-    border-radius: var(--component-detail-link-search-border-radius);
-    color: var(--component-detail-link-search-color);
-    background: var(--component-detail-link-search-background-2);
-    outline: none;
-  }
-
-  .link-search:focus {
-    border-color: var(--component-detail-link-search-border-color);
-    box-shadow: var(--component-detail-link-search-box-shadow);
-  }
-
-  .link-list {
-    min-height: 0;
-    overflow: auto;
-    padding: 0 10px 12px;
-  }
-
-  .link-row {
-    width: 100%;
-    min-height: 62px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px;
-    border: 1px solid transparent;
-    border-radius: var(--component-detail-link-row-border-radius-2);
-    color: var(--component-detail-link-row-color);
-    background: transparent;
-    text-align: left;
-    transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
-  }
-
-  .link-row:hover,
-  .link-row-linked {
-    background: var(--component-detail-link-row-linked-background-2);
-  }
-
-  .link-row:hover {
-    border-color: var(--component-detail-link-row-border-color-2);
-  }
-
-  .link-row:active {
-    transform: scale(0.995);
-  }
-
-  .link-thumb {
-    width: 36px;
-    height: 50px;
-    flex: 0 0 auto;
-    border-radius: var(--component-detail-link-thumb-border-radius-2);
-    object-fit: cover;
-    background: var(--component-detail-link-thumb-background);
-  }
-
-  .link-thumb-empty {
-    display: grid;
-    place-items: center;
-    color: var(--component-detail-link-thumb-empty-color);
-    font-weight: 900;
-  }
-
-  .link-info {
-    min-width: 0;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .link-novel-title,
-  .link-source,
-  .link-status {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .link-source {
-    color: var(--component-detail-link-source-color);
-    font-size: 11px;
-  }
-
-  .link-status {
-    color: var(--component-detail-link-status-color-2);
-    font-size: 11px;
-    font-weight: 800;
-  }
-
 
   /* Work detail redesign styles */
 

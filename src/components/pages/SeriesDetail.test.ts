@@ -499,7 +499,8 @@ describe("SeriesDetail linking the same series", () => {
     expect(other.getAttribute("aria-pressed")).toBe("true");
     expect(within(screen.getByRole("region", { name: "About" })).getByText("Same series elsewhere")).toBeTruthy();
 
-    await fireEvent.click(within(dialog).getByRole("button", { name: /close/i }));
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Link as same series/i })).toBeNull());
     await fireEvent.click(screen.getByRole("button", { name: /more/i }));
     expect(screen.getByRole("button", { name: /link as same series \(1\)/i })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: /link as same series \(1\)/i }));
@@ -507,6 +508,32 @@ describe("SeriesDetail linking the same series", () => {
     const linkedDialog = await screen.findByRole("dialog", { name: /Link as same series/i });
     await fireEvent.click(within(linkedDialog).getByRole("button", { name: /Same series elsewhere/ }));
     expect(store.settings.mangaLinks).toEqual({});
+  });
+
+  test("leads with the copy that has the same title and keeps it in place once linked", async () => {
+    const copy = { id: 11, title: "offline series", thumbnailUrl: "", inLibrary: true, source: { displayName: "Comick" } } as unknown as Manga;
+    const browsed = { id: 12, title: "Offline series", thumbnailUrl: "", inLibrary: false } as unknown as Manga;
+    gqlMock.mockImplementation((query: string) => {
+      if (query === "GET_LIBRARY_CHAPTER_COUNTS") return Promise.resolve({ mangas: { nodes: [{ id: 11, chapters: { totalCount: 146 } }] } });
+      if (query !== "GET_ALL_MANGA") return answer(query);
+      return Promise.resolve({ mangas: { nodes: [MANGA, OTHER, UNRELATED, copy, browsed] } });
+    });
+    render(SeriesDetail);
+    await fireEvent.click(await screen.findByRole("button", { name: /more/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /link as same series/i }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Link as same series/i });
+    const rows = () => within(dialog).getAllByRole("button").filter((row) => row.hasAttribute("aria-pressed"));
+    await within(dialog).findByText(/Comick · 146 chapters/);
+    // Works that were only browsed are not offered.
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0].textContent).toContain("Same title");
+    expect(within(dialog).getByText("Nothing linked yet")).toBeTruthy();
+
+    await fireEvent.click(rows()[1]);
+    expect(within(dialog).getByText("1 linked")).toBeTruthy();
+    expect(rows()[0].textContent).toContain("Same title");
+    expect(rows()[1].getAttribute("aria-pressed")).toBe("true");
   });
 
   test("a library that could not be loaded offers a retry instead of an empty result", async () => {

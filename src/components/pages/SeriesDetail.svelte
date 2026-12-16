@@ -6,7 +6,7 @@
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak, Plus, ShareNetwork } from "phosphor-svelte";
   import { gql } from "../../lib/client";
   import { _ } from "../../lib/i18n/runtime";
-  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
+  import { GET_MANGA, GET_CHAPTERS, ENQUEUE_DOWNLOAD, UPDATE_MANGA, MARK_CHAPTER_READ, MARK_CHAPTERS_READ, DELETE_DOWNLOADED_CHAPTERS, ENQUEUE_CHAPTERS_DOWNLOAD, GET_ALL_MANGA, GET_LIBRARY_CHAPTER_COUNTS, GET_CATEGORIES, CREATE_CATEGORY, UPDATE_MANGA_CATEGORIES, GET_DOWNLOAD_STATUS, START_DOWNLOADER, GET_TRACKERS, GET_MANGA_TRACK_RECORDS } from "../../lib/queries";
   import { fetchSourceMangaChapters } from "../../lib/manga/runtime";
   import { cache, CACHE_KEYS, recordSourceAccess } from "../../lib/cache";
   import { getCategoryDisplayName, isCompletedCategory, normalizeCategories } from "../../lib/library/categories";
@@ -21,6 +21,8 @@
   import ContextMenu from "../shared/ContextMenu.svelte";
   import { migrationPeekFor, openMigrationDialog } from "./migrationLayer.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
+  import LinkWorksDialog from "../shared/LinkWorksDialog.svelte";
+  import type { LinkCandidate } from "../../lib/library/linkCandidates";
   import TrackingPanel from "../shared/TrackingPanel.svelte";
   import { trackerStatusLabel } from "../../lib/tracking/trackerDialog";
   import SeriesDetailV3Shell from "../shared/SeriesDetailV3Shell.svelte";
@@ -74,9 +76,8 @@
   let folderPickerRef: HTMLDivElement | undefined = $state();
   // Series link
   let linkPickerOpen:   boolean   = $state(false);
-  let linkSearch:       string    = $state("");
-  let linkSearchPrefilled = false;
   let allMangaForLink:  Manga[]   = $state([]);
+  let linkChapterCounts: Map<number, number> = $state.raw(new Map());
   let loadingLinkList:  boolean   = $state(false);
   let linkListError:    string | null = $state(null);
 
@@ -992,21 +993,21 @@
     ? `${scanlatorOptions.slice(0, 3).join(", ")} +${scanlatorOptions.length - 3}`
     : scanlatorOptions.join(", "));
 
-  const linkPickerResults = $derived.by(() => {
-    const id       = store.activeManga?.id;
-    const others   = allMangaForLink.filter(m => m.id !== id);
-    const q        = linkSearch.trim().toLowerCase();
-    const matches = q ? others.filter(m => m.title.toLowerCase().includes(q)) : others;
-    const filtered = linkSearchPrefilled ? others : matches;
-    const linked   = filtered.filter(m => linkedIds.includes(m.id));
-    const rest     = filtered.filter(m => !linkedIds.includes(m.id)).slice(0, 30);
-    return [...linked, ...rest];
-  });
+  // Works come from the library; one linked from elsewhere stays listed so it can be unlinked.
+  const linkCandidates = $derived<LinkCandidate<number>[]>(allMangaForLink
+    .filter((work) => work.id !== store.activeManga?.id && (work.inLibrary || linkedIds.includes(work.id)))
+    .map((work) => ({
+      id: work.id,
+      title: work.title,
+      author: work.author ?? null,
+      coverUrl: resolveMangaCoverUrl(work, { context: "detail", persistence: "persistent", cacheGeneration: store.libraryCoverCacheGeneration }),
+      source: work.source?.displayName ?? work.source?.name ?? null,
+      chapterCount: linkChapterCounts.get(work.id) ?? null,
+    })));
 
-  async function openLinkPicker() {
-    linkPickerOpen = true; linkSearch = store.activeManga?.title ?? ""; linkSearchPrefilled = true;
-    if (allMangaForLink.length || loadingLinkList) return;
-    loadLinkList();
+  function openLinkPicker() {
+    linkPickerOpen = true;
+    if (!allMangaForLink.length && !loadingLinkList) loadLinkList();
   }
 
   function loadLinkList() {
@@ -1017,9 +1018,11 @@
       // A failed load is not an empty library: say so and let the user retry.
       .catch((error) => { linkListError = error instanceof Error ? error.message : String(error); })
       .finally(() => { loadingLinkList = false; });
+    // The counts only add a detail to each row, so the list never waits for them or fails with them.
+    gql<{ mangas?: { nodes: Array<{ id: number; chapters?: { totalCount: number } | null }> } }>(GET_LIBRARY_CHAPTER_COUNTS)
+      .then((d) => { linkChapterCounts = new Map((d.mangas?.nodes ?? []).map((work) => [work.id, work.chapters?.totalCount ?? 0])); })
+      .catch(() => {});
   }
-
-  function closeLinkPicker() { linkPickerOpen = false; linkSearch = ""; linkSearchPrefilled = false; }
 
   // Link as same series in the Browse quick preview opens this work with its picker up.
   $effect(() => {
@@ -1027,14 +1030,14 @@
     if (id === undefined || store.seriesLinkPickerFor !== id) return;
     untrack(() => {
       store.seriesLinkPickerFor = null;
-      void openLinkPicker();
+      openLinkPicker();
     });
   });
 
-  function handleLink(other: Manga) {
+  function toggleLink(otherId: number) {
     if (!store.activeManga) return;
-    if (linkedIds.includes(other.id)) unlinkManga(store.activeManga.id, other.id);
-    else linkManga(store.activeManga.id, other.id);
+    if (linkedIds.includes(otherId)) unlinkManga(store.activeManga.id, otherId);
+    else linkManga(store.activeManga.id, otherId);
   }
 </script>
 
@@ -1379,39 +1382,20 @@
   />{/if}
 
   {#if linkPickerOpen}
-    <div class="link-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) closeLinkPicker(); }} onkeydown={(e) => e.key === "Escape" && closeLinkPicker()}>
-      <div class="link-modal" role="dialog" aria-modal="true" aria-label={$_("ui_linkAsSameSeries")}>
-        <div class="link-header">
-          <span class="link-title">{$_("ui_linkAsSameSeries")}</span>
-          <button class="link-close" type="button" onclick={closeLinkPicker} aria-label={$_("ui_closeLinkPicker")}><X size={14} weight="light" /></button>
-        </div>
-        <p class="link-hint">{$_("ui_markTwoMangaAsTheSameSeriesSo")}</p>
-        <div class="link-search-wrap">
-          <input class="link-search" placeholder={$_("ui_searchYourLibrary")} bind:value={linkSearch} oninput={() => linkSearchPrefilled = false} use:focusOnMount />
-        </div>
-        <div class="link-list">
-          {#if loadingLinkList}
-            <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("feedback.links")} title={$_("ui_loadingLibrary")} />
-          {:else if linkListError}
-            <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("feedback.links")} title={$_("library.error.title")} body={linkListError} actions={[{ label: $_("library.error.retry"), icon: "retry", onClick: loadLinkList }]} />
-          {:else if linkPickerResults.length === 0}
-            <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("feedback.links")} title={$_("ui_noMatchingSeries")} body={$_("feedback.tryAnotherLibraryTitle")} />
-          {:else}
-            {#each linkPickerResults as m (m.id)}
-              {@const isLinked = linkedIds.includes(m.id)}
-              <button class="link-row" type="button" class:link-row-linked={isLinked} aria-pressed={isLinked} onclick={() => handleLink(m)}>
-                <img src={resolveMangaCoverUrl(m, { context: "detail", persistence: "persistent", cacheGeneration: store.libraryCoverCacheGeneration })} alt={m.title} class="link-thumb" loading="lazy" decoding="async" />
-                <div class="link-info">
-                  <span class="link-manga-title">{m.title}</span>
-                  {#if m.source?.displayName}<span class="link-source">{m.source.displayName}</span>{/if}
-                </div>
-                <span class="link-status">{isLinked ? $_("detail.link.linked") : $_("detail.link.link")}</span>
-              </button>
-            {/each}
-          {/if}
-        </div>
-      </div>
-    </div>
+    <LinkWorksDialog
+      title={$_("ui_linkAsSameSeries")}
+      lede={$_("ui_markTwoMangaAsTheSameSeriesSo")}
+      placeholder={$_("ui_searchYourLibrary")}
+      work={{ title: store.activeManga.title, author: store.activeManga.author ?? null }}
+      candidates={linkCandidates}
+      {linkedIds}
+      loading={loadingLinkList}
+      error={linkListError}
+      emptyLabel={$_("detail_link_empty")}
+      ontoggle={toggleLink}
+      onretry={loadLinkList}
+      onclose={() => { linkPickerOpen = false; }}
+    />
   {/if}
 {/if}
 <style>
@@ -1515,50 +1499,7 @@
   .grid-cell-spinner { color: var(--component-detail-grid-cell-spinner-color); }
   .row-skeleton { min-height: 54px; padding: 14px 56px; border-bottom: var(--component-detail-row-skeleton-border-bottom); }
   .skeleton, .sk-line { border-radius: var(--component-detail-sk-line-border-radius); background: var(--component-detail-sk-line-background); background-size: 220% 100%; animation: shimmer 1.2s ease infinite; }
-  .link-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: var(--component-detail-link-backdrop-z-index);
-    display: grid;
-    place-items: center;
-    background: var(--component-detail-link-backdrop-background);
-    backdrop-filter: var(--component-detail-link-backdrop-blur);
-    animation: overlayFadeIn 140ms ease both;
-  }
-  .link-modal {
-    width: min(560px, calc(100vw - 32px));
-    max-height: min(720px, calc(100vh - 48px));
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: var(--component-detail-link-modal-border);
-    border-radius: var(--component-detail-link-modal-border-radius);
-    background: var(--component-detail-link-modal-background);
-    box-shadow: var(--component-detail-link-modal-box-shadow);
-    animation: modalRiseIn 160ms ease both;
-  }
-  .link-header, .link-row { display: flex; align-items: center; gap: 12px; }
-  .link-header { justify-content: space-between; padding: 15px 18px; border-bottom: var(--component-detail-link-header-border-bottom); }
-  .link-title { color: var(--component-detail-link-title-color); font-size: 13px; font-weight: 800; letter-spacing: 0.02em; }
-  .link-close { width: 32px; height: 32px; border: var(--component-detail-link-close-border); border-radius: var(--component-detail-link-close-border-radius); color: var(--component-detail-link-close-color); background: var(--component-detail-link-close-background); transition: background 140ms ease, color 140ms ease, transform 140ms ease; }
-  .link-close:hover { color: var(--component-detail-link-close-color-2); background: var(--component-detail-link-close-background-2); }
-  .link-close:active { transform: scale(0.96); }
-  .link-hint { margin: 0; padding: 12px 16px 0; color: var(--component-detail-link-hint-color); font-size: 12px; line-height: 1.5; }
-  .link-search-wrap { padding: 12px 16px; }
-  .link-search { width: 100%; height: 38px; padding: 0 12px; border: var(--component-detail-link-search-border); border-radius: var(--component-detail-link-search-border-radius); color: var(--component-detail-link-search-color); background: var(--component-detail-link-search-background); outline: none; }
-  .link-search:focus { border-color: var(--component-detail-link-search-border-color); box-shadow: var(--component-detail-link-search-box-shadow); }
-  .link-list { min-height: 0; overflow: auto; padding: 0 8px 10px; }
-  .link-row { width: 100%; min-height: 60px; padding: 8px; border: 1px solid transparent; border-radius: var(--component-detail-link-row-border-radius); color: var(--component-detail-link-row-color); background: transparent; text-align: left; transition: background 140ms ease, border-color 140ms ease, transform 140ms ease; }
-  .link-row:hover, .link-row-linked { background: var(--component-detail-link-row-linked-background); }
-  .link-row:hover { border-color: var(--component-detail-link-row-border-color); }
-  .link-row:active { transform: scale(0.995); }
-  .link-thumb { width: 34px; height: 48px; border-radius: var(--component-detail-link-thumb-border-radius); object-fit: cover; }
-  .link-info { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
-  .link-manga-title, .link-source, .link-status { overflow: hidden; color: var(--component-detail-link-status-color); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-  .link-manga-title { color: var(--component-detail-link-manga-title-color); font-size: 12px; font-weight: 700; }
   :global(.anim-spin) { animation: spin 0.85s steps(12) infinite; }
-  @keyframes overlayFadeIn { from { opacity: var(--component-detail-keyframes-overlayfadein-from-opacity); } to { opacity: var(--component-detail-to-opacity); } }
-  @keyframes modalRiseIn { from { opacity: var(--component-detail-keyframes-modalrisein-from-opacity); transform: translateY(8px) scale(0.985); } to { opacity: var(--component-detail-to-opacity); transform: translateY(0) scale(1); } }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
