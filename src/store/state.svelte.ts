@@ -711,6 +711,8 @@ export interface Settings {
   downloadsConcurrent?:    number;
   downloadWhileReading?:   "off" | "2" | "3" | "5" | "10";
   deleteChaptersAfterReading?: "never" | "immediately" | "7d" | "30d";
+  /** When deleting after reading was switched on; chapters read before it stay. */
+  deleteChaptersAfterReadingSince?: number;
   deleteChaptersWhenMarkedRead?: boolean;
   keepBookmarkedChapters?: boolean;
   autoBackupSchedule?:     "off" | "daily" | "weekly";

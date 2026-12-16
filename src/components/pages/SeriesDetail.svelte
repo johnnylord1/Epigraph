@@ -33,6 +33,7 @@
   import { requestProgressMirror } from "../../lib/syncdProgressMirror";
   import { listenSyncdComicLibraryChanged } from "../../lib/syncdDesktop";
   import { normalizeLocalProfileId } from "../../lib/localProfiles";
+  import { afterChaptersRead } from "../../lib/reader/afterChaptersRead";
 
   type MenuEntry = any;
 
@@ -747,24 +748,30 @@
   }
 
   async function markRead(chapterId: number, isRead: boolean) {
+    const mangaId = store.activeManga?.id;
     const marked = await gql(MARK_CHAPTER_READ, { id: chapterId, isRead }).then(() => true, (error) => { console.error(error); return false; });
-    if (marked) requestProgressMirror({ mangaIds: store.activeManga ? [store.activeManga.id] : [], chapterIds: [chapterId] });
+    if (!marked) return;
+    requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: [chapterId] });
     chapters = chapters.map(c => c.id === chapterId ? { ...c, isRead } : c);
-    if (store.activeManga) {
-      chapterStore.set(store.activeManga.id, { data: chapters, fetchedAt: Date.now() });
-      await checkAndMarkCompleted(store.activeManga.id, chapters);
+    if (mangaId) {
+      if (isRead) afterChaptersRead(mangaId, [chapterId]);
+      chapterStore.set(mangaId, { data: chapters, fetchedAt: Date.now() });
+      await checkAndMarkCompleted(mangaId, chapters);
     }
   }
 
   async function markBulk(ids: number[], isRead: boolean) {
     if (!ids.length) return;
+    const mangaId = store.activeManga?.id;
     const marked = await gql(MARK_CHAPTERS_READ, { ids, isRead }).then(() => true, (error) => { console.error(error); return false; });
-    if (marked) requestProgressMirror({ mangaIds: store.activeManga ? [store.activeManga.id] : [], chapterIds: ids });
+    if (!marked) return;
+    requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: ids });
     const idSet = new Set(ids);
     chapters = chapters.map(c => idSet.has(c.id) ? { ...c, isRead } : c);
-    if (store.activeManga) {
-      chapterStore.set(store.activeManga.id, { data: chapters, fetchedAt: Date.now() });
-      await checkAndMarkCompleted(store.activeManga.id, chapters);
+    if (mangaId) {
+      if (isRead) afterChaptersRead(mangaId, ids);
+      chapterStore.set(mangaId, { data: chapters, fetchedAt: Date.now() });
+      await checkAndMarkCompleted(mangaId, chapters);
     }
   }
 

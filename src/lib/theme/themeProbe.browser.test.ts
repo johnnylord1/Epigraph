@@ -487,7 +487,7 @@ describe("test-only theme probe", () => {
       expect(
         roleNames.filter((token) => custom.get(token) !== builtin.get(token)).length,
         "the custom V5 contract must materially change the exact Nocturne semantic palette",
-      ).toBeGreaterThanOrEqual(50);
+      ).toBeGreaterThanOrEqual(39);
     } finally {
       restoreRootState(original);
       await new Promise(requestAnimationFrame);

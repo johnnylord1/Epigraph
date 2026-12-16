@@ -50,6 +50,8 @@
   import { chapterHeading, chapterHeadingLine, chapterHeadingParts } from "../../lib/reader/readerLabels";
   import { setReading } from "../../lib/discord";
   import { resolvePerformanceSettings } from "../../lib/runtimeSettings";
+  import { queueReadingAheadDownloads } from "../../lib/downloads/readingDownloads";
+  import { afterChaptersRead } from "../../lib/reader/afterChaptersRead";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
   import { isDiscordPublicImageUrl } from "../../lib/discord/coverResolver";
   import { discordCoverService, type DiscordCoverSource } from "../../lib/discord/discordCoverService";
@@ -327,6 +329,8 @@
   let resumeRafId: number | null = null;
   let scrollTrackingRafId: number | null = null;
   let preloadedChapterIds = new Set<number>();
+  let requestedReadingAheadChapterIds = new Set<number>();
+  let requestedReadingAheadMangaId: number | null = null;
   let autoAppendedChapterIds = new Set<number>();
   let prependedChapterIds = new Set<number>();
   let prepending = false;
@@ -400,6 +404,26 @@
 
   const keepAwake = $derived(resolveReaderRuntimeSettings(store.settings).keepAwake);
   $effect(() => bindReaderScreenWakeLock(keepAwake));
+
+  $effect(() => {
+    const manga = store.activeManga;
+    const chapterId = store.activeChapter?.id;
+    const count = store.settings.downloadWhileReading === undefined || store.settings.downloadWhileReading === "off"
+      ? 0
+      : Number(store.settings.downloadWhileReading);
+    if (!manga?.inLibrary || chapterId === undefined || count <= 0) return;
+    if (requestedReadingAheadMangaId !== manga.id) {
+      requestedReadingAheadMangaId = manga.id;
+      requestedReadingAheadChapterIds.clear();
+    }
+    void queueReadingAheadDownloads(gql, {
+      mangaId: manga.id,
+      chapters: store.activeChapterList,
+      currentChapterId: chapterId,
+      count,
+      requestedChapterIds: requestedReadingAheadChapterIds,
+    });
+  });
 
   const openFullscreen = $derived(resolveReaderRuntimeSettings(store.settings).openFullscreen);
   $effect(() => {
@@ -1474,6 +1498,7 @@
     if (markedRead.has(id)) return;
     const chapter = store.activeChapterList.find(c => c.id === id) ?? store.activeChapter;
     if (!chapter || chapter.isRead) return;
+    const manga = store.activeManga;
     markedRead.add(id);
     const pages   = chapter?.pageCount ?? store.pageUrls.length ?? 15;
     const minutes = Math.max(1, Math.round(pages * AVG_MIN_PER_PAGE));
@@ -1489,10 +1514,13 @@
       id === (displayChapter ?? store.activeChapter)?.id ? store.pageNumber : 0,
     );
     recordChapterProgress(id, lastVisiblePage, true);
+    // Read after recording, so this chapter counts as read when the work is checked for completion.
+    const chapterList = store.activeChapterList;
     progressPersister.flush(id)
       .then(async () => {
-        if (store.activeManga) {
-          await checkAndMarkCompleted(store.activeManga.id, store.activeChapterList);
+        if (manga) {
+          afterChaptersRead(manga.id);
+          await checkAndMarkCompleted(manga.id, chapterList);
         }
       })
       .catch(e => { markedRead.delete(id); console.error(e); });

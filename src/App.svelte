@@ -172,6 +172,14 @@
   });
 
   onMount(() => {
+    // Downloads kept "7 days after reading" fall due while the app is open or closed, so look on connecting and now and then.
+    const sweepReadDownloads = () => {
+      if ((store.settings.deleteChaptersAfterReading ?? "never") === "never") return;
+      void import("./lib/reader/afterChaptersRead")
+        .then(({ sweepReadDownloadsNow }) => sweepReadDownloadsNow())
+        .catch(() => {});
+    };
+    const readDownloadSweep = setInterval(sweepReadDownloads, 6 * 60 * 60 * 1000);
     const applyServerSettingsAfterConnection = (event: Event) => {
       const serverUrl = (event as CustomEvent<{ serverUrl?: string }>).detail?.serverUrl;
       const profileId = store.runtimeResolvedLocalProfileId;
@@ -192,10 +200,14 @@
       void import("./lib/settings/suwayomiSettings")
         .then(({ applyExplicitSuwayomiSettings }) => applyExplicitSuwayomiSettings(gql, chosenSettings, isTargetCurrent))
         .catch(() => {});
+      sweepReadDownloads();
     };
 
     window.addEventListener(SERVER_READY_EVENT, applyServerSettingsAfterConnection);
-    return () => window.removeEventListener(SERVER_READY_EVENT, applyServerSettingsAfterConnection);
+    return () => {
+      clearInterval(readDownloadSweep);
+      window.removeEventListener(SERVER_READY_EVENT, applyServerSettingsAfterConnection);
+    };
   });
 
   function resolvePreviewTheme(id: string) {

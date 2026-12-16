@@ -14,7 +14,7 @@
     UNBIND_TRACK,
     FETCH_TRACK,
   } from "../../lib/queries";
-  import { setRuntimeSettingsTab, setSettingsOpen } from "../../store/state.svelte";
+  import { store, setRuntimeSettingsTab, setSettingsOpen } from "../../store/state.svelte";
   import {
     trackerFormatLabel,
     trackerStatusLabel,
@@ -24,6 +24,7 @@
   } from "../../lib/tracking/trackerDialog";
   import { trackerLogoUrl } from "../../lib/tracking/trackerLogo";
   import { cachedLibraryTitleCandidate, cachedLibraryTitleMatch } from "../../lib/recommendations/titleProviders";
+  import { setNewTrackerLinkPrivate } from "../../lib/tracking/automaticTrackerSettings";
   import type { Tracker, TrackRecord, TrackSearch } from "../../lib/types";
   import TrackerDialog from "./TrackerDialog.svelte";
 
@@ -264,6 +265,7 @@
     const result = searchResults.find((candidate) => candidate.remoteId === match.id);
     if (!result || choosing !== result.trackerId || linkingId !== null) return;
     const trackerId = result.trackerId;
+    const alreadyLinked = recordFor(trackerId) !== undefined;
     const requestId = searchRequestId;
     linkingId = result.remoteId;
     try {
@@ -271,6 +273,16 @@
         BIND_TRACK, { mangaId, trackerId, remoteId: result.remoteId }
       );
       records = [...records.filter(r => r.trackerId !== trackerId), res.bindTrack.trackRecord];
+      const privateUpdate = await setNewTrackerLinkPrivate(gql, {
+        recordId: res.bindTrack.trackRecord.id,
+        enabled: store.settings.trackPrivateByDefault,
+        supportsPrivateTracking: trackerFor(trackerId)?.supportsPrivateTracking,
+        alreadyLinked,
+      }) as { updateTrack?: { trackRecord?: Partial<TrackRecord> | null } } | null;
+      const updatedRecord = privateUpdate?.updateTrack?.trackRecord;
+      if (updatedRecord) {
+        records = records.map((record) => record.id === updatedRecord.id ? { ...record, ...updatedRecord } : record);
+      }
       delete failures[trackerId];
       delete justSynced[trackerId];
       cache.clearGroup(CACHE_GROUPS.LIBRARY);
