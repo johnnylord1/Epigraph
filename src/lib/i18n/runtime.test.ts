@@ -44,7 +44,7 @@ describe("resolveMessageLocale", () => {
   it("supports the app's direct interpolation argument shape", () => {
     applyAppLanguage("en");
     expect(translate("sources.count.extension", { count: 1 })).toBe("1 extension");
-    expect(translate("sources.actions.updateAllCount", { count: 3 })).toBe("Update all (3)");
+    expect(translate("sources.actions.showMore", { count: 3 })).toBe("Show 3 more");
   });
 
   it("only advertises languages with complete Paraglide catalogs", () => {

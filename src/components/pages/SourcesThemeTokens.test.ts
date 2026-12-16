@@ -72,9 +72,9 @@ describe("Sources theme token contract", () => {
     expect(rowRule).toContain("margin: 0 -10px;");
     expect(rowRule).toContain("border-radius: var(--ep-radius-md);");
     expect(source).toContain('<span class="extensionIconWrap">');
-    expect(source).toContain('class="extensionCardIcon extensionInitial"');
-    expect(iconRule).toContain("background: var(--ep-accent-soft);");
-    expect(initialRule).toContain("color: var(--ep-accent);");
+    expect(source).toContain('class="extensionCardIcon extensionInitial ep-mono" style:--h={fallbackCoverHue(primary.name)}');
+    expect(iconRule).toContain("border-radius: var(--ep-radius-lg);");
+    expect(initialRule).not.toContain("color:");
   });
 
   it("keeps repository setup inside the Sources empty state", () => {
@@ -95,7 +95,7 @@ describe("Sources theme token contract", () => {
 
   it("uses a readable foreground token for the active source tab", () => {
     const source = read("src/components/pages/SourcesView.svelte");
-    const activeTabRule = Array.from(source.matchAll(/\.tab\.active\s*\{([\s\S]*?)\}/g), (match) => match[1] ?? "").at(-1) ?? "";
+    const activeTabRule = Array.from(source.matchAll(/\.sourceTab\.active\s*\{([\s\S]*?)\}/g), (match) => match[1] ?? "").at(-1) ?? "";
 
     expect(activeTabRule).toContain("var(--ep-ink-1)");
     expect(activeTabRule).not.toContain("var(--component-sources-primary-ink)");
@@ -113,7 +113,7 @@ describe("Sources theme token contract", () => {
     expect(source).toContain('class="headerAction sourceActionLink"');
     expect(source).toContain('class="extensionVersion"');
     expect(source).toContain('extensionRowActions');
-    expect(source).toContain('role="switch"');
+    expect(source).toContain('className="extensionSwitch"');
     expect(actionRule).toContain("border: 0;");
     expect(actionRule).toContain("background: transparent;");
   });
@@ -124,16 +124,6 @@ describe("Sources theme token contract", () => {
 
     expect(refreshButtonRule).toContain("var(--component-sources-control-fg)");
     expect(refreshButtonRule).not.toContain("var(--component-sources-primary-ink)");
-  });
-
-  it("uses dedicated overview tokens for hover and selected states", () => {
-    const source = read("src/components/pages/SourcesView.svelte");
-    const overviewButtonRule = source.match(/\.sourcesOverview > button\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-    const activeRule = source.match(/\.sourcesOverview > button\.active\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-
-    expect(overviewButtonRule).toContain("padding-inline: var(--space-sm)");
-    expect(activeRule).toContain("var(--component-sources-overview-active-bg)");
-    expect(activeRule).toContain("var(--component-sources-overview-active-fg)");
   });
 
   it("keeps the APK install action readable with dedicated modal tokens", () => {

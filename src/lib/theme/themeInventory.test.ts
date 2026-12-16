@@ -10,11 +10,11 @@ const THEME_FILES = [
 const EXPECTED_FAMILY_COUNTS = {
   activity: 74,
   app: 17,
-  browse: 249,
+  browse: 247,
   button: 3,
   card: 3,
   chip: 2,
-  detail: 255,
+  detail: 200,
   downloads: 134,
   focus: 1,
   home: 69,
@@ -36,16 +36,15 @@ const EXPECTED_FAMILY_COUNTS = {
   settings: 112,
   sidebar: 8,
   soft: 1,
-  sources: 147,
+  sources: 106,
   splash: 21,
   syncd: 65,
-  taste: 51,
+  taste: 2,
   "theme-editor": 220,
   toast: 74,
   toolbar: 9,
   topbar: 12,
-  tracking: 117,
-  updater: 49,
+  updater: 16,
   window: 22,
 } as const;
 
@@ -211,10 +210,10 @@ describe("exhaustive component theme inventory", () => {
   const scoped = inventory.entries;
 
   test("classifies every definition without inferring dead tokens", () => {
-    expect(inventory.entries).toHaveLength(2412);
-    expect(scoped).toHaveLength(2412);
-    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(2091);
-    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(321);
+    expect(inventory.entries).toHaveLength(1989);
+    expect(scoped).toHaveLength(1989);
+    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(1671);
+    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(318);
     expect(inventory.entries.every(({ status }) => ["Active", "Legacy"].includes(status))).toBe(true);
     expect(inventory.entries.some(({ status }) => (status as string) === "Dead")).toBe(false);
   });
@@ -227,8 +226,8 @@ describe("exhaustive component theme inventory", () => {
     );
     expect(families).toEqual(EXPECTED_FAMILY_COUNTS);
     // Identical :root values live once in the fallback layer; Nocturne only defines differences.
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1777);
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(635);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1526);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(463);
     expect(scoped.filter(({ layers }) => layers.join("+") === "nocturne")).toHaveLength(0);
   });
 
@@ -239,7 +238,7 @@ describe("exhaustive component theme inventory", () => {
     const unconsumed = legacy.filter(({ consumption }) => consumption === "none");
     const dynamic = scoped.filter(({ consumption }) => consumption === "dynamic");
 
-    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(2075);
+    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(1655);
     expect(active.filter(({ consumption }) => consumption === "dynamic")).toHaveLength(1);
     expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(15);
     expect(legacyOnly).toHaveLength(0);
@@ -260,14 +259,11 @@ describe("exhaustive component theme inventory", () => {
         && token !== "--component-layout-main-sidebar-offset",
       )
       .sort();
-    expect(unconsumed).toHaveLength(321);
+    expect(unconsumed).toHaveLength(318);
     expect(nonMigratedUnconsumed).toEqual([
       "--component-settings-overlay-blur",
       "--component-topbar-idle-blur",
       "--component-topbar-idle-shadow",
-      "--component-tracking-record-tracker-icon-text-background",
-      "--component-tracking-record-tracker-icon-text-border",
-      "--component-tracking-record-tracker-icon-text-color",
     ]);
     expect(dynamic.map(({ token }) => token)).toEqual(["--component-reader-core-epub-link-fg"]);
     expect(inventory.activeDirect.dynamicReferences.get("--component-reader-core-epub-link-fg")).toEqual(

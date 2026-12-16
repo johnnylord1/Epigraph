@@ -935,7 +935,7 @@ describe("BrowseV3", () => {
     renderSourcesFromSidebar();
 
     await waitFor(() => {
-      expect(document.querySelectorAll("[data-sources-count]")).toHaveLength(4);
+      expect(Array.from(document.querySelectorAll(".sourceTabCount"), (count) => count.textContent)).toEqual(["0", "0"]);
     });
     expect(screen.queryByText("Stale cached extension")).toBeNull();
     await waitFor(() => {
@@ -965,7 +965,7 @@ describe("BrowseV3", () => {
 
     expect(screen.getByRole("tab", { name: "Installed" }).getAttribute("aria-selected")).toBe("true");
     expect(container.querySelector("[data-pending-updates]")?.textContent).toContain("MangaDex");
-    const updateAllButton = screen.getByRole("button", { name: "Update all (1)" });
+    const updateAllButton = screen.getByRole("button", { name: "Update all" });
     expect(updateAllButton.closest("[data-pending-updates]")).toBeTruthy();
     expect(updateAllButton.closest(".sourceTabRow")).toBeNull();
     expect(container.querySelector('.browseHeader > .browseHeaderSearch input[placeholder="Search comic sources"]')).toBeTruthy();
@@ -1092,7 +1092,7 @@ describe("BrowseV3", () => {
     expect(installed.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tab", { name: "Available" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Updates" })).toBeNull();
-    expect(screen.getByRole("button", { name: /Update all \(1\)/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Update all/i })).toBeTruthy();
     expect(document.querySelector("[data-pending-updates]")?.textContent).toContain("MangaDex");
   });
 
@@ -1501,7 +1501,7 @@ describe("BrowseV3", () => {
     failMangaUpdateIdsMock.add("ext.mangadex");
     renderSourcesFromSidebar();
 
-    await fireEvent.click(await screen.findByRole("button", { name: "Update all (1)" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Update all" }));
 
     await waitFor(() => {
       expect(addToastMock).toHaveBeenCalledWith(expect.objectContaining({

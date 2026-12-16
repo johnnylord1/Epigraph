@@ -292,6 +292,12 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
 .ep-dot--danger { background: var(--ep-danger); }
 .ep-dot--accent { background: var(--ep-accent); }
 
+/* sources.html .mono: a letter on its own hue, set with --h, where a source ships no icon */
+.ep-mono {
+  background: oklch(0.42 0.09 var(--h));
+  color: oklch(0.95 0.03 var(--h));
+}
+
 /* 2px hairline progress track */
 .ep-line {
   height: 2px;

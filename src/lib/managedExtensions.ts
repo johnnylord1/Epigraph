@@ -16,6 +16,8 @@ export interface ManagedExtension {
   isInstalled: boolean;
   isObsolete: boolean;
   hasUpdate: boolean;
+  /** Adult-only, as the server reports it; light novel plugins don't say. */
+  isNsfw?: boolean;
   iconUrl: string | null;
   kind: ManagedExtensionKind;
   repo?: string | null;
@@ -46,6 +48,7 @@ export function toManagedMangaRuntimeExtension(extension: ExtensionRef): Managed
     isInstalled: extension.isInstalled,
     isObsolete: extension.isObsolete,
     hasUpdate: extension.hasUpdate,
+    isNsfw: extension.isNsfw,
     iconUrl: extension.iconUrl,
     kind: "manga",
     repo: extension.storeId,

@@ -23,6 +23,7 @@ const ALLOWLIST: Record<string, AllowlistEntry> = {
   "src/components/pages/NovelDetail.svelte": { count: 5, status: "Active exception", reason: "Standalone exported HTML document palette." },
   "src/lib/reader/prosePalette.ts": { count: 27, status: "Active exception", reason: "Independent user-selectable prose palettes and swatches." },
   "src/lib/reader/novelReaderSettings.ts": { count: 1, status: "Active exception", reason: "Default of the reader's user-selectable custom tint." },
+  "src/styles/redesign.css": { count: 2, status: "Active exception", reason: "Source letter marks on each source's own hue (--h)." },
   "src/components/settings/ThemeEditor.svelte": { count: 1, status: "Active exception", reason: "Color-input normalization fallback." },
   "src/lib/i18n/languageFlags.ts": { count: 177, status: "Active exception", reason: "Simplified national flag artwork for source languages." },
   "src/lib/assets/serviceIconResolver.ts": { count: 3, status: "Active exception", reason: "Generated fallback service asset." },

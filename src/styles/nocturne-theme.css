@@ -1225,15 +1225,12 @@
   --component-sources-root-bg:
     radial-gradient(circle at 20% 0%, color-mix(in srgb, var(--accent-bright) 5.5%, transparent), transparent 30%),
     color-mix(in srgb, var(--color-surface-ink-raised-source) 70%, transparent);
-  --component-sources-header-divider: color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
   --component-sources-title-fg: color-mix(in srgb, var(--color-sources-text-bright-source) 92%, transparent);
   --component-sources-muted-fg: color-mix(in srgb, var(--text-secondary) 42%, transparent);
   --component-sources-subtle-fg: color-mix(in srgb, var(--text-secondary) 50%, transparent);
   --component-sources-body-fg: color-mix(in srgb, var(--text-secondary) 62%, transparent);
   --component-sources-strong-fg: color-mix(in srgb, var(--color-sources-text-bright-source) 94%, transparent);
   --component-sources-tab-radius: 9px;
-  --component-sources-tab-fg: color-mix(in srgb, var(--text-secondary) 58%, transparent);
-  --component-sources-tab-active-fg: var(--color-text-tab-active);
   --component-sources-primary-ink: var(--color-sources-primary-ink-source);
   --component-sources-control-radius: 10px;
   --component-sources-control-bg: color-mix(in srgb, var(--color-sources-control-surface-source) 55%, transparent);
@@ -1242,11 +1239,6 @@
   --component-sources-control-hover-bg: color-mix(in srgb, var(--accent-bright) 10%, transparent);
   --component-sources-control-hover-border: transparent;
   --component-sources-control-hover-fg: var(--accent);
-  --component-sources-overview-hover-bg: color-mix(in srgb, var(--accent-bright) 6%, transparent);
-  --component-sources-overview-hover-fg: var(--text-primary);
-  --component-sources-overview-active-bg: color-mix(in srgb, var(--accent-bright) 8%, transparent);
-  --component-sources-overview-active-fg: var(--text-primary);
-  --component-sources-overview-active-rail: var(--accent-bright);
   --component-sources-overlay-z-index: 2147483000;
   --component-sources-overlay-bg:
     radial-gradient(circle at 50% -8%, color-mix(in srgb, var(--accent-bright) 10%, transparent), transparent 34%),
@@ -1319,15 +1311,12 @@
   --component-sources-card-hover-border: transparent;
   --component-sources-card-focus-outline: color-mix(in srgb, var(--accent-bright) 50%, transparent);
   --component-sources-icon-radius: 8px;
-  --component-sources-icon-bg: color-mix(in srgb, var(--color-highlight-source) 3.5%, transparent);
-  --component-sources-icon-border: color-mix(in srgb, var(--color-highlight-source) 6%, transparent);
   --component-sources-cell-fg: color-mix(in srgb, var(--text-primary) 72%, transparent);
   --component-sources-cell-muted-fg: color-mix(in srgb, var(--text-secondary) 36%, transparent);
   --component-sources-badge-radius: 5px;
   --component-sources-badge-bg: color-mix(in srgb, var(--color-highlight-source) 2.4%, transparent);
   --component-sources-badge-border: transparent;
   --component-sources-badge-fg: color-mix(in srgb, var(--text-secondary) 62%, transparent);
-  --component-sources-installed-fg: color-mix(in srgb, var(--color-sources-installed-source) 82%, transparent);
   --component-sources-update-bg: color-mix(in srgb, var(--color-sources-warning-source) 8%, transparent);
   --component-sources-update-border: color-mix(in srgb, var(--color-sources-warning-source) 14%, transparent);
   --component-sources-update-fg: color-mix(in srgb, var(--color-sources-warning-source) 80%, transparent);
@@ -1850,7 +1839,6 @@
   --color-sources-danger-source: #ff9494;
   --color-sources-control-surface-source: #0c0c11;
   --color-sources-window-base-source: #111116;
-  --color-sources-installed-source: #d3c9f5;
   --color-sources-repo-row-source: #19181f;
   --color-sources-field-error-source: #ff7070;
   --color-sources-card-hover-source: #1a1822;
