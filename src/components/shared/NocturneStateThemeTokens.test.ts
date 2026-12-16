@@ -9,25 +9,13 @@ function readProjectFile(path: string) {
   return readFileSync(join(process.cwd(), path), "utf8");
 }
 
-function tokensDefinedIn(source: string) {
-  return new Set(
-    [...source.matchAll(/(--component-nocturne-state-[\w-]+)\s*:/g)].map((match) => match[1]),
-  );
-}
-
-function tokensConsumedIn(source: string) {
-  return new Set(
-    [...source.matchAll(/var\((--component-nocturne-state-[\w-]+)/g)].map((match) => match[1]),
-  );
-}
-
 describe("NocturneState theme tokens", () => {
   afterEach(() => cleanup());
 
   test("renders semantic layouts, tones, and actions", () => {
     const onClick = vi.fn();
 
-    render(NocturneState, {
+    const { container } = render(NocturneState, {
       props: {
         layout: "compact",
         tone: "danger",
@@ -37,14 +25,14 @@ describe("NocturneState theme tokens", () => {
         body: "The state component renders without direct visual values.",
         detail: "Detail text",
         actions: [
-          { label: "Retry", kind: "primary", icon: "retry", onClick },
+          { label: "Retry", kind: "primary", onClick },
           { label: "Delete", kind: "danger", disabled: true, onClick },
         ],
       },
     });
 
-    expect(screen.getByRole("alert")).toBeTruthy();
-    expect(screen.getByText("Audit")).toBeTruthy();
+    expect(screen.getByRole("alert", { name: "Audit" })).toBeTruthy();
+    expect(container.querySelector(".ep-dot--danger")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -56,7 +44,35 @@ describe("NocturneState theme tokens", () => {
     expect(rootRule).toContain("text-align: left");
   });
 
-  test("uses the compact message layout for setup errors and actions", () => {
+  test("shows a spinner instead of the icon while something loads, and the hint on its own line", () => {
+    const { container } = render(NocturneState, {
+      props: { busy: true, title: "Preparing", hint: "Filters may hide every source", actions: [{ label: "Retry", onClick: () => {} }] },
+    });
+
+    expect(screen.getByRole("status").getAttribute("aria-busy")).toBe("true");
+    expect(container.querySelector(".n-state__spinner")).toBeTruthy();
+    expect(container.querySelector(".n-state__icon")).toBeNull();
+    expect(container.querySelector(".n-state__hint")?.textContent).toContain("Filters may hide every source");
+  });
+
+  test("never makes trying again after an error the accent action", () => {
+    render(NocturneState, {
+      props: {
+        tone: "danger",
+        title: "Failed",
+        actions: [
+          { label: "Retry", kind: "primary", onClick: () => {} },
+          { label: "Details", kind: "secondary", onClick: () => {} },
+        ],
+      },
+    });
+
+    expect(screen.getByRole("button", { name: "Retry" }).classList.contains("ep-btn")).toBe(true);
+    expect(screen.getByRole("button", { name: "Retry" }).classList.contains("ep-btn--primary")).toBe(false);
+    expect(screen.getByRole("button", { name: "Details" }).classList.contains("ep-link")).toBe(true);
+  });
+
+  test("uses the full layout with one primary action for setup states", () => {
     render(SetupStatusCard, {
       props: {
         surface: "extensions",
@@ -74,7 +90,8 @@ describe("NocturneState theme tokens", () => {
       },
     });
 
-    expect(screen.getByRole("status").classList.contains("n-state--compact")).toBe(true);
+    expect(screen.getByRole("status").classList.contains("n-state--page")).toBe(true);
+    expect(screen.getByRole("button", { name: "Browse available extensions" }).classList.contains("ep-btn--primary")).toBe(true);
   });
 
   test("keeps full error and warning messages on the shared semantic surface", () => {
@@ -134,23 +151,5 @@ describe("NocturneState theme tokens", () => {
       });
 
     expect(directEffects).toEqual([]);
-  });
-
-  test("defines and consumes every component token", () => {
-    const component = readProjectFile("src/components/shared/NocturneState.svelte");
-    const tokens = readProjectFile("src/styles/tokens.css");
-    const nocturne = readProjectFile("src/styles/nocturne-theme.css");
-    const baseDefinitions = tokensDefinedIn(tokens);
-    const consumed = tokensConsumedIn(component);
-    const nocturneDefinitions = tokensDefinedIn(nocturne);
-
-    const unused = [...baseDefinitions].filter((token) => !consumed.has(token)).sort();
-    const undefinedBase = [...consumed].filter((token) => !baseDefinitions.has(token)).sort();
-    const missingNocturne = [...consumed].filter((token) => !nocturneDefinitions.has(token)).sort();
-
-    expect(consumed.size).toBeGreaterThan(0);
-    expect(unused, "all --component-nocturne-state-* tokens should be consumed").toEqual([]);
-    expect(undefinedBase, "all consumed tokens should be defined in tokens.css").toEqual([]);
-    expect(missingNocturne, "all consumed tokens should be implemented by Nocturne").toEqual([]);
   });
 });

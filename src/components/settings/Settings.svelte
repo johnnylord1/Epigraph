@@ -6804,7 +6804,7 @@
                 </div>
                 {#if categoryDomain === "comics"}
                   {#if catsLoading}
-                    <NocturneState layout="compact" tone="info" icon="folder" eyebrow={$_("ui_categories")} title={$_("settings_inline_loadingCategories")} />
+                    <NocturneState layout="compact" busy tone="info" eyebrow={$_("ui_categories")} title={$_("settings_inline_loadingCategories")} />
                   {:else if store.categories.filter((c) => c.id !== 0).length === 0}
                     <NocturneState layout="compact" tone="info" icon="folder" eyebrow={$_("ui_categories")} title={$_("settings_inline_noCategoriesYet")} body={$_("feedback.createCategoryAbove")} />
                   {:else}
@@ -6914,14 +6914,13 @@
                     body={presentOperationFailure(trackersError, $_)}
                     actions={[{
                       label: $_("library_error_retry"),
-                      icon: "retry",
                       onClick: () => void loadTrackers(),
                     }]}
                   />
                 </div>
               {/if}
               {#if trackersLoading}
-                <NocturneState layout="compact" tone="info" icon="retry" eyebrow={$_("feedback.trackers")} title={$_("settings_inline_loadingTrackers")} />
+                <NocturneState layout="compact" busy tone="info" eyebrow={$_("feedback.trackers")} title={$_("settings_inline_loadingTrackers")} />
               {:else}
                 <div class="settings-card__stack">
                   {#each trackers as tracker}
@@ -7782,7 +7781,7 @@
                     <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("ui_releases")} title={$_("settings_inline_couldNotFetchReleases")} body={presentOperationFailure(releasesError, $_)} />
                   </div>
                 {:else if releasesLoading}
-                  <NocturneState layout="compact" tone="info" icon="retry" eyebrow={$_("ui_releases")} title={$_("settings_inline_fetchingReleases")} />
+                  <NocturneState layout="compact" busy tone="info" eyebrow={$_("ui_releases")} title={$_("settings_inline_fetchingReleases")} />
                 {:else if releases.length === 0}
                   <NocturneState layout="compact" tone="info" icon="info" eyebrow={$_("ui_releases")} title={$_("settings_inline_noReleasesFound")} />
                 {:else}

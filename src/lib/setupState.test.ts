@@ -57,6 +57,30 @@ describe("setup state", () => {
 
     expect(presentation.title).toContain("preparing");
     expect(presentation.body).toContain("database");
-    expect(presentation.actions).toEqual([{ kind: "retry_connection", label: "Retry" }]);
+    expect(presentation.actions).toEqual([
+      { kind: "retry_connection", label: "Retry" },
+      { kind: "open_server_details", label: "setup.serverDetails" },
+    ]);
+  });
+
+  it("names the content filters as a separate hint only when they hide sources", () => {
+    const state: SetupState = {
+      kind: "no_usable_sources",
+      extensionRepoCount: 1,
+      installedExtensionCount: 2,
+      installedContentExtensionCount: 2,
+      installedHelperExtensionCount: 0,
+      totalSourceCount: 3,
+      usableSourceCount: 0,
+      hiddenSourceCount: 3,
+      errorMessage: null,
+    };
+
+    const hidden = getSetupStatePresentation(state, "search", (id) => id);
+    expect(hidden.body).toBe("setup.noSourcesBody");
+    expect(hidden.hint).toBe("setup.filterHint");
+    expect(hidden.actions.map((action) => action.kind)).toEqual(["open_extensions", "retry_connection"]);
+
+    expect(getSetupStatePresentation({ ...state, hiddenSourceCount: 0 }, "search", (id) => id).hint).toBeUndefined();
   });
 });

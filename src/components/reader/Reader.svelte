@@ -2155,18 +2155,16 @@
             {
               label: webViewWindowOpen ? $_("ui_closeWebView") : $_("ui_tryWebView"),
               kind: "primary",
-              icon: "plug",
               onClick: toggleReaderWebView,
             },
             {
               label: $_("ui_openInBrowser"),
               kind: "secondary",
-              icon: "info",
               onClick: openExternalWebView,
             },
           ] : [
-            { label: $_("reader_retryChapter"), kind: "primary", icon: "retry", onClick: () => void retryChapter() },
-            ...(canOpenWebView ? [{ label: $_("ui_tryWebView"), kind: "secondary" as const, icon: "plug" as const, onClick: toggleReaderWebView }] : []),
+            { label: $_("reader_retryChapter"), kind: "primary", onClick: () => void retryChapter() },
+            ...(canOpenWebView ? [{ label: $_("ui_tryWebView"), kind: "secondary" as const, onClick: toggleReaderWebView }] : []),
           ]}
         />
       </div>

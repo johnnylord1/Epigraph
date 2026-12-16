@@ -1161,9 +1161,8 @@
       {/each}
     </div>
   {:else if mangas.length === 0 && timelineEmptyCopy}
-    <div class="center comics-empty" data-library-empty="recent">
+    <div class="library-state" data-library-empty="recent">
       <NocturneState
-        layout="open"
         tone="info"
         icon="books"
         eyebrow=""
@@ -1172,21 +1171,19 @@
       />
     </div>
   {:else if mangas.length === 0 && filtersActive && onClearFilters}
-    <div class="center comics-empty" data-library-empty="filtered">
+    <div class="library-state" data-library-empty="filtered">
       <NocturneState
-        layout="open"
         tone="info"
         icon="search"
         eyebrow={$_("library.eyebrow")}
         title={$_("library_empty_noMatchesTitle")}
         body={$_("library_empty_comicsFiltered")}
-        actions={[{ label: $_("library_empty_clear"), kind: "primary", onClick: onClearFilters }]}
+        actions={[{ label: $_("library_empty_clear"), kind: "link", onClick: onClearFilters }]}
       />
     </div>
   {:else if mangas.length === 0}
-    <div class="center comics-empty" data-library-empty="shelf">
+    <div class="library-state" data-library-empty="shelf">
       <NocturneState
-        layout="open"
         tone="info"
         icon="books"
         eyebrow={$_("library.eyebrow")}
@@ -1280,24 +1277,8 @@
     border-radius: var(--radius-sm);
   }
 
-  .center {
-    position: relative;
-    z-index: var(--component-library-panel-z-index);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-height: 100%;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    gap: var(--sp-2);
-    text-align: center;
-    line-height: var(--leading-base);
-  }
-
-  .comics-empty {
-    font-size: var(--text-sm);
-    line-height: var(--leading-base);
+  .library-state {
+    padding-top: 24px;
   }
 
   .select-bar {

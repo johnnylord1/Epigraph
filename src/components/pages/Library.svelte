@@ -2517,15 +2517,14 @@
 <svelte:window onkeydown={handleLibraryRefreshKey} />
 
 {#if error}
-  <div class="center">
+  <div class="load-error">
     <NocturneState
-      layout="center"
       tone="danger"
       icon="plug"
       eyebrow={$_("library.error.eyebrow")}
       title={$_("library.error.title")}
       body={$_("library.error.body")}
-      actions={[{ label: $_("library.error.retry"), kind: "primary", icon: "retry", onClick: () => retryCount++ }]}
+      actions={[{ label: $_("library.error.retry"), kind: "primary", onClick: () => retryCount++ }]}
     />
   </div>
 {:else}
@@ -2896,19 +2895,8 @@
     .library-tools-row :global(.toolbar--actions-only) { flex-basis: 100%; justify-content: flex-start; }
   }
 
-  .center {
-    position: relative;
-    z-index: var(--component-library-panel-z-index);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 60%;
-    color: var(--ep-ink-2);
-    font-size: 13px;
-    gap: 8px;
-    text-align: center;
-    line-height: 1.4;
+  .load-error {
+    padding: 32px 28px;
   }
 
 </style>

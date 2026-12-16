@@ -1074,9 +1074,8 @@
 
 <div class="content" class:library-scroll-active={isScrolling} bind:this={contentEl} onscroll={handleContentScroll}>
   {#if totalCardCount === 0 && timelineEmptyCopy}
-    <div class="center books-empty" data-library-empty="recent">
+    <div class="library-state" data-library-empty="recent">
       <NocturneState
-        layout="open"
         tone="info"
         icon="books"
         eyebrow=""
@@ -1085,28 +1084,26 @@
       />
     </div>
   {:else if totalCardCount === 0 && filtersActive && onClearFilters}
-    <div class="center books-empty" data-library-empty="filtered">
+    <div class="library-state" data-library-empty="filtered">
       <NocturneState
-        layout="open"
         tone="info"
         icon="search"
         eyebrow={$_("library.eyebrow")}
         title={$_("library_empty_noMatchesTitle")}
         body={vm.emptyMessage}
-        actions={[{ label: $_("library_empty_clear"), kind: "primary", onClick: onClearFilters }]}
+        actions={[{ label: $_("library_empty_clear"), kind: "link", onClick: onClearFilters }]}
       />
     </div>
   {:else if totalCardCount === 0}
-    <div class="center books-empty" data-library-empty="shelf">
+    <div class="library-state" data-library-empty="shelf">
       <NocturneState
-        layout="open"
         tone="info"
         icon="books"
         eyebrow={$_("library.eyebrow")}
         title={$_("ui_noBooksHereYet")}
         body={vm.emptyMessage}
         actions={vm.dragDropEnabled
-          ? [{ label: $_("library.import.pick"), kind: "primary", icon: "books", disabled: importingDrop, onClick: () => void pickBooksToImport() }]
+          ? [{ label: $_("library.import.pick"), kind: "primary", disabled: importingDrop, onClick: () => void pickBooksToImport() }]
           : []}
       />
     </div>
@@ -1194,22 +1191,8 @@
   }
   .content::-webkit-scrollbar { display: none; }
 
-  .center {
-    position: relative;
-    z-index: var(--component-library-panel-z-index);
-    min-height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--sp-3);
-    text-align: center;
-    color: var(--text-muted);
-  }
-
-  .books-empty {
-    font-size: var(--text-sm);
-    line-height: var(--leading-base);
+  .library-state {
+    padding-top: 24px;
   }
 
   .book-drop-overlay {

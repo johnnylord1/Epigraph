@@ -497,6 +497,7 @@
   "setup_initializingTitle": "O Suwayomi está preparando este perfil",
   "setup_initializingBody": "O servidor local está funcionando, mas o banco de dados ainda não está pronto. Aguarde um momento e tente novamente.",
   "setup_retry": "Tentar novamente",
+  "setup_serverDetails": "Detalhes do servidor",
   "startup_initializingProfile": "Inicializando o perfil {profile}",
   "startup_attachingProfile": "Conectando ao perfil {profile}",
   "startup_couldNotStartProfile": "Não foi possível iniciar o perfil {profile}",

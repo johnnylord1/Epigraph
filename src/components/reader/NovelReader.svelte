@@ -1265,19 +1265,16 @@
               {
                 label: store.settings.flareSolverrEnabled ? $_("ui_openSettings") : $_("ui_startFlaresolverr"),
                 kind: "primary",
-                icon: "plug",
                 onClick: store.settings.flareSolverrEnabled ? () => setSettingsOpen(true) : startFlareSolverrForChapter,
               },
               {
                 label: $_("ui_retryChapter"),
                 kind: "secondary",
-                icon: "retry",
                 onClick: loadChapter,
               },
             ] : [{
               label: $_("ui_retryChapter"),
               kind: "primary",
-              icon: "retry",
               onClick: loadChapter,
             }]}
           />

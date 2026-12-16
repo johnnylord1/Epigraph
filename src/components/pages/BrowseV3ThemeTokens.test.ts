@@ -70,12 +70,10 @@ describe("BrowseV3 theme token contract", () => {
   test("keeps the setup status inside the Search empty-state slot", () => {
     const source = readRepoFile("src/components/pages/BrowseV3.svelte");
     const emptyStateStart = source.indexOf('{:else if searchEmptyStateMessage}');
-    const setupStatusStart = source.indexOf('<div class="setup-banner">');
-    const searchStyles = styleBlock(source);
+    const setupStatusStart = source.indexOf("<SetupStatusCard");
 
     expect(emptyStateStart).toBeGreaterThan(-1);
     expect(setupStatusStart).toBeGreaterThan(emptyStateStart);
-    expect(searchStyles.match(/\.setup-banner\s*\{([\s\S]*?)\}/)?.[1] ?? "").not.toMatch(/position\s*:\s*(?:fixed|absolute)/);
   });
 
   test("docks the taste profile in the shell pane beside the Search page", () => {

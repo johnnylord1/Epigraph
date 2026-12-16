@@ -21,6 +21,7 @@ export type SetupActionKind =
   | "browse_available_extensions"
   | "open_extensions"
   | "open_repo_manager"
+  | "open_server_details"
   | "retry_connection";
 
 export interface SetupState {
@@ -38,6 +39,8 @@ export interface SetupState {
 export interface SetupStatePresentation {
   title: string;
   body: string;
+  /** A likely cause, shown as its own amber line. */
+  hint?: string;
   actions: { kind: SetupActionKind; label: string }[];
 }
 
@@ -160,7 +163,10 @@ export function getSetupStatePresentation(
       return {
         title: t("setup.initializingTitle"),
         body: t("setup.initializingBody"),
-        actions: [{ kind: "retry_connection", label: t("setup.retry") }],
+        actions: [
+          { kind: "retry_connection", label: t("setup.retry") },
+          { kind: "open_server_details", label: t("setup.serverDetails") },
+        ],
       };
     case "no_extension_repos":
       return {
@@ -184,18 +190,18 @@ export function getSetupStatePresentation(
           : [{ kind: "open_extensions", label: t("setup.browseExtensions") }],
       };
       }
-    case "no_usable_sources": {
-      const filterHint = state.hiddenSourceCount && state.hiddenSourceCount > 0
-        ? ` ${t("setup.filterHint")}`
-        : "";
+    case "no_usable_sources":
       return {
         title: t(surface === "search" ? "setup.noSourcesSearchTitle" : "setup.noSourcesTitle"),
-        body: `${t("setup.noSourcesBody")}${filterHint}`,
-        actions: surface === "extensions"
-          ? [{ kind: "browse_available_extensions", label: t("setup.browseAvailableExtensions") }]
-          : [{ kind: "open_extensions", label: t("setup.openExtensions") }],
+        body: t("setup.noSourcesBody"),
+        hint: state.hiddenSourceCount ? t("setup.filterHint") : undefined,
+        actions: [
+          surface === "extensions"
+            ? { kind: "browse_available_extensions", label: t("setup.browseAvailableExtensions") }
+            : { kind: "open_extensions", label: t("setup.openExtensions") },
+          { kind: "retry_connection", label: t("setup.retry") },
+        ],
       };
-    }
     case "ready":
     default:
       return {

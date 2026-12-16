@@ -549,7 +549,7 @@
             eyebrow={$_("ui_migration")}
             title={$_("ui_migrationFailed")}
             body={sourceLoadError}
-            actions={[{ label: $_("sources.actions.refresh"), kind: "primary", icon: "retry", onClick: loadSources }]}
+            actions={[{ label: $_("sources.actions.refresh"), kind: "primary", onClick: loadSources }]}
           />
         </div>
       {:else if !waiting && sources.length === 0}

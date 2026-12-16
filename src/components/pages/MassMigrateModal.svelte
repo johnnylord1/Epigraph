@@ -999,7 +999,7 @@
           eyebrow={$_("massMigration.title")}
           title={$_("ui_massMigrationFailed")}
           body={error}
-          actions={[{ label: $_("massMigration.retry"), kind: "primary", icon: "retry", onClick: loadInitialState }]}
+          actions={[{ label: $_("massMigration.retry"), kind: "primary", onClick: loadInitialState }]}
         />
       {:else if step === "origin"}
         <p class="mgm-lede">{$_("massMigration.originLede", { name: extension.name })}</p>

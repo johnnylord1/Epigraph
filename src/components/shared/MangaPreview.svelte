@@ -302,7 +302,7 @@
           {#if folderOpen}
             <div class="folder-menu">
               {#if catsLoading}
-                <NocturneState layout="compact" tone="info" icon="folder" eyebrow={$_("detail.actions.folders")} title={$_("detail_folders_loading")} />
+                <NocturneState layout="compact" busy tone="info" eyebrow={$_("detail.actions.folders")} title={$_("detail_folders_loading")} />
               {:else if allCategories.length === 0 && !creatingFolder}
                 <NocturneState layout="compact" tone="info" icon="folder" eyebrow={$_("detail.actions.folders")} title={$_("detail_folders_emptyTitle")} body={$_("detail.folders.emptyBody")} />
               {/if}
@@ -470,9 +470,9 @@
         </div>
         <div class="link-list">
         {#if loadingLinkList}
-          <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("feedback.links")} title={$_("ui_loadingLibrary")} />
+          <NocturneState layout="compact" busy tone="info" eyebrow={$_("feedback.links")} title={$_("ui_loadingLibrary")} />
         {:else if linkListError}
-          <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("feedback.links")} title={$_("library.error.title")} body={linkListError} actions={[{ label: $_("library.error.retry"), icon: "retry", onClick: loadLinkList }]} />
+          <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("feedback.links")} title={$_("library.error.title")} body={linkListError} actions={[{ label: $_("library.error.retry"), onClick: loadLinkList }]} />
         {:else if linkPickerResults.length === 0}
           <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("feedback.links")} title={$_("ui_noMatchingManga")} body={$_("feedback.tryAnotherLibraryTitle")} />
         {:else}

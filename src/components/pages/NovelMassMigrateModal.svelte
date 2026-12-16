@@ -655,7 +655,7 @@
           eyebrow={$_("massMigration.title")}
           title={$_("ui_massMigrationFailed")}
           body={loadError ?? ""}
-          actions={[{ label: $_("massMigration.retry"), kind: "primary", icon: "retry", onClick: loadInitialState }]}
+          actions={[{ label: $_("massMigration.retry"), kind: "primary", onClick: loadInitialState }]}
         />
       {:else if bodyView === "target"}
         {#if !loading && originNovels.length === 0}

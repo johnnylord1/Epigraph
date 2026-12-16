@@ -1950,18 +1950,16 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
         <CircleNotch size={18} weight="bold" class="anim-spin" />
       </div>
     {:else if showLoadError}
-      <div class="emptyState emptyState--panel">
+      <div class="sourcesState">
         <NocturneState
-          layout="center"
           tone="warning"
-          icon="retry"
+          icon="plug"
           eyebrow="Suwayomi"
           title={$_("sources_runtime_sourcesReconnecting")}
           body={extensionLoadError ?? $_("sources_runtime_sourcesReadFailed")}
           actions={[{
             label: $_("sources.actions.refresh"),
             kind: "primary",
-            icon: "retry",
             onClick: () => {
               loading = true;
               const run = ++extensionLoadRun;
@@ -1973,22 +1971,19 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
         />
       </div>
     {:else if groups.length === 0}
-      <div class="emptyState emptyState--panel">
+      <div class="sourcesState">
         {#if !isNovelMode && setupState && setupState.kind !== "ready"}
-          <div class="setupWrap">
-            <SetupStatusCard
-              state={setupState}
-              surface="extensions"
-              actionBusy={savingRepos || refreshing}
-              onAddManually={() => openUtilityPanel("repos")}
-              onBrowseAvailableExtensions={browseAvailableExtensions}
-              onOpenRepoManager={() => openUtilityPanel("repos")}
-              onRetry={refreshSetupState}
-            />
-          </div>
+          <SetupStatusCard
+            state={setupState}
+            surface="extensions"
+            actionBusy={savingRepos || refreshing}
+            onAddManually={() => openUtilityPanel("repos")}
+            onBrowseAvailableExtensions={browseAvailableExtensions}
+            onOpenRepoManager={() => openUtilityPanel("repos")}
+            onRetry={refreshSetupState}
+          />
         {:else}
           <NocturneState
-            layout="center"
             tone="info"
             icon="search"
             eyebrow={$_("sources.eyebrow")}
@@ -2465,17 +2460,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     color: var(--component-sources-control-hover-fg);
     border-color: var(--component-sources-control-hover-border);
     background: var(--component-sources-control-hover-bg);
-  }
-
-  .setupWrap {
-    position: relative;
-    z-index: var(--component-sources-setup-z-index);
-    width: min(100%, 760px);
-    margin: 0;
-  }
-  .setupWrap :global(.n-state) {
-    width: 100%;
-    margin: 0;
   }
 
   .utilityPanel {
@@ -3153,6 +3137,10 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     background: var(--component-sources-load-more-bg);
     border: 1px solid var(--component-sources-load-more-border);
     font-weight: 900;
+  }
+
+  .sourcesState {
+    padding-top: 24px;
   }
 
   .emptyState {

@@ -764,8 +764,8 @@
       <div class="detail-layer detail-layer--state">
         <NocturneState
           layout="center"
+          busy
           tone="info"
-          icon="info"
           eyebrow={$_("shell.detailState.status")}
           title={$_("shell.detailState.openingTitle")}
           body={$_("shell.detailState.openingBody")}
@@ -783,7 +783,6 @@
           actions={[{
             label: $_("shell.detailState.retry"),
             kind: "primary",
-            icon: "retry",
             onClick: () => detailKey && void loadDetail(detailKey),
           }]}
         />
@@ -863,7 +862,6 @@
             actions={[{
               label: $_("shell.pageState.retry"),
               kind: "primary",
-              icon: "retry",
               onClick: () => void loadPage(navPage),
             }]}
           />
@@ -872,8 +870,8 @@
         <div class="page-state">
           <NocturneState
             layout="center"
+            busy
             tone="info"
-            icon="info"
             eyebrow={$_("shell.pageState.loading")}
             title={$_("shell.pageState.openingTitle")}
             body={$_("shell.pageState.openingBody")}
@@ -894,7 +892,6 @@
               actions={[{
                 label: $_("shell.pageState.retry"),
                 kind: "primary",
-                icon: "retry",
                 onClick: () => void loadPage(navPage),
               }]}
             />
@@ -917,8 +914,8 @@
           <div class="page-state">
             <NocturneState
               layout="center"
+              busy
               tone="info"
-              icon="info"
               eyebrow={$_("shell.pageState.loading")}
               title={$_("shell.pageState.openingTitle")}
               body={$_("shell.pageState.openingBody")}
@@ -958,7 +955,6 @@
           actions={[{
             label: $_("shell.pageState.retry"),
             kind: "primary",
-            icon: "retry",
             onClick: () => void ensureActivityOverlay().then((component) => { ActivityPopoverComponent = component; }),
           }]}
         />

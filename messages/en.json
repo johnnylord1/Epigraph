@@ -497,6 +497,7 @@
   "setup_initializingTitle": "Suwayomi is preparing this profile",
   "setup_initializingBody": "The local server is running, but its database is not ready yet. Wait a moment, then retry.",
   "setup_retry": "Retry",
+  "setup_serverDetails": "Server details",
   "startup_initializingProfile": "Initializing {profile} profile",
   "startup_attachingProfile": "Attaching to {profile} profile",
   "startup_couldNotStartProfile": "Could not start {profile} profile",

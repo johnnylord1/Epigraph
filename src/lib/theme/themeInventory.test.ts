@@ -27,7 +27,6 @@ const EXPECTED_FAMILY_COUNTS = {
   migration: 62,
   modal: 4,
   nav: 15,
-  "nocturne-state": 126,
   novel: 1,
   overlay: 1,
   popover: 11,
@@ -81,7 +80,6 @@ function projectFiles(path: string): string[] {
 
 function tokenFamily(token: string): string {
   const suffix = token.slice("--component-".length);
-  if (suffix.startsWith("nocturne-state-")) return "nocturne-state";
   if (suffix.startsWith("theme-editor-")) return "theme-editor";
   return suffix.split("-")[0] ?? suffix;
 }

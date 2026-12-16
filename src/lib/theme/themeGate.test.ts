@@ -235,8 +235,8 @@ describe("final derived theme gate", () => {
       )
       .map(({ name, value }) => `${name}: ${value}`);
 
-    expect(exactRoles).toHaveLength(52);
-    expect(new Set(exactRoles.map(({ name }) => name)).size).toBe(52);
+    expect(exactRoles).toHaveLength(41);
+    expect(new Set(exactRoles.map(({ name }) => name)).size).toBe(41);
     expect(missingFallback).toEqual([]);
     expect(leaked).toEqual([]);
   });
@@ -330,13 +330,13 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 1156,
-      editable: 1020,
-      absolute: 161,
+      componentColors: 1075,
+      editable: 965,
+      absolute: 156,
       absoluteOnly: 0,
-      mixedEditableAbsolute: 161,
+      mixedEditableAbsolute: 156,
       runtime: 8,
-      neutral: 136,
+      neutral: 110,
     });
     expect(unresolved).toEqual([]);
   });

@@ -497,6 +497,7 @@
   "setup_initializingTitle": "Suwayomi がこのプロファイルを準備しています",
   "setup_initializingBody": "ローカルサーバーは動作していますが、データベースの準備が完了していません。少し待ってから再試行してください。",
   "setup_retry": "再試行",
+  "setup_serverDetails": "サーバーの詳細",
   "startup_initializingProfile": "{profile} プロファイルを初期化しています",
   "startup_attachingProfile": "{profile} プロファイルに接続しています",
   "startup_couldNotStartProfile": "{profile} プロファイルを起動できませんでした",

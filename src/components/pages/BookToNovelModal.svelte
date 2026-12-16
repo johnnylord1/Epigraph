@@ -546,7 +546,7 @@
             eyebrow={$_("bookToNovel.eyebrow")}
             title={$_("ui_searchFailed")}
             body={sourceLoadError}
-            actions={[{ label: $_("sources.actions.refresh"), kind: "primary", icon: "retry", onClick: loadSources }]}
+            actions={[{ label: $_("sources.actions.refresh"), kind: "primary", onClick: loadSources }]}
           />
         </div>
       {:else if !waiting && sources.length === 0}

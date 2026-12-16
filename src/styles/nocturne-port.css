@@ -3714,11 +3714,6 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   color: var(--component-sources-metric-recommendation-ink-source);
 }
 
-/* Nocturne success state theme override for Settings */
-.epigraph-port--settings .n-state--success {
-  --state-accent: var(--accent-bright);
-}
-
 /* Premium Text Inputs for Nocturne Settings */
 .epigraph-port--settings .settings-text-input {
   width: 200px;

@@ -14,7 +14,6 @@ const MIGRATED_PREFIXES = [
   "input",
   "tab",
   "toast",
-  "nocturne-state",
   "splash",
   "soft",
   "chip",
@@ -61,7 +60,6 @@ function readDeclarations(source: string): CssDeclaration[] {
 
 function componentFamily(name: string): string {
   const suffix = name.slice("--component-".length);
-  if (suffix.startsWith("nocturne-state-")) return "nocturne-state";
   if (suffix.startsWith("theme-editor-")) return "theme-editor";
   return suffix.split("-")[0] ?? suffix;
 }
@@ -118,13 +116,7 @@ describe("derived component color contract", () => {
 
     const unused = sourceNames.filter((name) => !reachable.has(name));
     expect(sourceNames.length).toBeGreaterThan(0);
-    expect(unused).toEqual([
-      "--color-state-panel-top",
-      "--color-state-panel-bottom",
-      "--color-state-compact-top",
-      "--color-state-compact-bottom",
-      "--color-state-icon-surface",
-    ]);
+    expect(unused).toEqual([]);
   });
 
   test("keeps cards, buttons and fields borderless, overlays outlined, and reserves outline for focus", () => {

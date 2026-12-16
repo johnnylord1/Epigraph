@@ -8985,20 +8985,17 @@
             </div>
           {:else if searchEmptyStateMessage}
             {#if setupState && setupState.kind !== "ready"}
-              <div class="setup-banner">
-                <SetupStatusCard
-                  state={setupState}
-                  surface="search"
-                  onAddManually={openRepoManagerFlow}
-                  onOpenExtensions={() => selectBrowseTab("source")}
-                  onRetry={refreshSetupState}
-                />
-              </div>
+              <SetupStatusCard
+                state={setupState}
+                surface="search"
+                onAddManually={openRepoManagerFlow}
+                onOpenExtensions={() => selectBrowseTab("source")}
+                onRetry={refreshSetupState}
+              />
             {:else}
               <NocturneState
-                layout="compact"
                 tone="info"
-                icon="info"
+                icon="search"
                 eyebrow={$_("browse.search.statusEyebrow")}
                 title={$_("browse.search.recommendationsUnavailable")}
                 body={searchEmptyStateMessage}
@@ -9907,14 +9904,6 @@
   .browseHeaderSearchClear:focus-visible { color: var(--ep-ink-1); }
   @container canvas (width < 900px) {
     .browseHeaderSearch { width: min(200px, 32vw); }
-  }
-  .setup-banner {
-    width: 100%;
-    padding: var(--component-browse-setup-banner-padding);
-  }
-  .setup-banner :global(.n-state) {
-    max-width: var(--component-browse-setup-banner-n-state-max-width);
-    margin: 0;
   }
   .catalogSidebar {
     width: var(--component-browse-catalogsidebar-width);

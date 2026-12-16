@@ -220,7 +220,7 @@ describe("test-only theme probe", () => {
       const builtinShadow = computedShadow("--component-card-shadow");
       const builtinRadius = computedToken("--component-toast-radius");
 
-      expect(exactProperties).toHaveLength(222);
+      expect(exactProperties).toHaveLength(211);
       expect(applyCustomTheme(root, {
         version: 5,
         id: "custom:empty-nocturne-browser",
@@ -471,7 +471,7 @@ describe("test-only theme probe", () => {
       const roleNames = builtinExactDerivedColorNames();
       const builtin = new Map(roleNames.map((token) => [token, computedToken(token)]));
 
-      expect(roleNames).toHaveLength(52);
+      expect(roleNames).toHaveLength(41);
       applyProbeContract(true);
       await new Promise(requestAnimationFrame);
       const custom = new Map(roleNames.map((token) => [token, computedToken(token)]));

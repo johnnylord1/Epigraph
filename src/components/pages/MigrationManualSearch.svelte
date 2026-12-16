@@ -147,7 +147,7 @@
         eyebrow={$_("ui_migration")}
         title={$_("ui_searchFailed")}
         body={error}
-        actions={[{ label: $_("massMigration.retry"), kind: "primary", icon: "retry", onClick: onSearch }]}
+        actions={[{ label: $_("massMigration.retry"), kind: "primary", onClick: onSearch }]}
       />
     </div>
   {:else if searching}

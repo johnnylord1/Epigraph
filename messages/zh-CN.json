@@ -497,6 +497,7 @@
   "setup_initializingTitle": "Suwayomi 正在准备此配置文件",
   "setup_initializingBody": "本地服务器正在运行，但数据库尚未准备就绪。请稍候片刻再重试。",
   "setup_retry": "重试",
+  "setup_serverDetails": "服务器详情",
   "startup_initializingProfile": "正在初始化 {profile} 配置文件",
   "startup_attachingProfile": "正在连接 {profile} 配置文件",
   "startup_couldNotStartProfile": "无法启动 {profile} 配置文件",
