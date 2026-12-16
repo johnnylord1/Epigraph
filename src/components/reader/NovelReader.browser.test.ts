@@ -264,6 +264,80 @@ describe("novel reader progress lifecycle", () => {
     expect(disk.state.chapters.every((chapter: { unread: boolean }) => chapter.unread)).toBe(true);
   });
 
+  test("custom colors turn on explicitly while unset values keep the old theme behavior", async () => {
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    const article = container.querySelector("article")!;
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    store.settings.proseReaderTheme = "light";
+    store.settings.proseReaderTextColor = "#203040";
+    store.settings.proseReaderBackgroundColor = "#f0e0d0";
+
+    await waitFor(() => {
+      expect(getComputedStyle(article).color).toBe("rgb(25, 21, 29)");
+      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(248, 244, 236)");
+    });
+
+    store.settings.novelCustomColors = true;
+    await waitFor(() => {
+      expect(getComputedStyle(article).color).toBe("rgb(32, 48, 64)");
+      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(240, 224, 208)");
+    });
+
+    store.settings.novelCustomColors = false;
+    await waitFor(() => {
+      expect(getComputedStyle(article).color).toBe("rgb(25, 21, 29)");
+      expect(getComputedStyle(viewer).backgroundColor).toBe("rgb(248, 244, 236)");
+    });
+  });
+
+  test("applies and removes the novel color filter and custom tint", async () => {
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    // The paper changes with the text, so an inverted page stays readable.
+    const viewer = container.querySelector<HTMLElement>(".novel-viewer")!;
+    const tint = () => container.querySelector<HTMLElement>(".novel-tint");
+    expect(getComputedStyle(viewer).filter).toBe("none");
+    expect(tint()).toBeNull();
+
+    store.settings.novelColorFilter = "gray";
+    store.settings.novelCustomTint = true;
+    store.settings.novelCustomTintColor = "#E8A23C";
+    store.settings.novelCustomTintOpacity = 0.4;
+    store.settings.novelCustomTintBlend = "multiply";
+    await waitFor(() => {
+      expect(getComputedStyle(viewer).filter).toBe("grayscale(1)");
+      expect(getComputedStyle(tint()!).backgroundColor).toBe("rgb(232, 162, 60)");
+      expect(getComputedStyle(tint()!).opacity).toBe("0.4");
+      expect(getComputedStyle(tint()!).mixBlendMode).toBe("multiply");
+    });
+    // Covers the page without catching its clicks.
+    expect(getComputedStyle(tint()!).pointerEvents).toBe("none");
+    expect(tint()!.getBoundingClientRect().height).toBe(viewer.getBoundingClientRect().height);
+
+    store.settings.novelColorFilter = "off";
+    store.settings.novelCustomTint = false;
+    await waitFor(() => {
+      expect(getComputedStyle(viewer).filter).toBe("none");
+      expect(tint()).toBeNull();
+    });
+  });
+
+  test("lets source fonts through by default and can force the selected novel font", async () => {
+    readChapter.mockResolvedValue({ content: '<p style="font-family: \'Courier New\'">Source font fixture</p>' });
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Source font fixture"));
+    const article = container.querySelector<HTMLElement>("article")!;
+    const paragraph = article.querySelector<HTMLElement>("p")!;
+    store.settings.proseReaderFontFamily = "Georgia, serif";
+
+    await waitFor(() => expect(getComputedStyle(paragraph).fontFamily).toContain("Courier New"));
+    store.settings.novelSourceFonts = false;
+    await waitFor(() => expect(getComputedStyle(paragraph).fontFamily).toContain("Georgia"));
+    store.settings.novelSourceFonts = true;
+    await waitFor(() => expect(getComputedStyle(paragraph).fontFamily).toContain("Courier New"));
+  });
+
   test("does not mark the next chapter as read while its content is loading", async () => {
     const { container } = render(NovelReader);
     await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));

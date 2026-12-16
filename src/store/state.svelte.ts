@@ -717,6 +717,10 @@ export interface Settings {
   novelColorFilter?:       "off" | "gray" | "invert" | "sepia";
   novelCustomColors?:      boolean;
   novelCustomTint?:        boolean;
+  novelCustomTintColor?:   string;
+  /** Custom novel tint strength, from 0 to 1. */
+  novelCustomTintOpacity?: number;
+  novelCustomTintBlend?:   "multiply" | "screen" | "overlay" | "soft-light" | "color";
   novelParagraphSpacing?:  number;
   novelFirstLineIndent?:   number;
   novelSourceFonts?:       boolean;

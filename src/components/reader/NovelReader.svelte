@@ -12,6 +12,9 @@
   import { setRuntimeSettingsTab, setSettingsOpen as showSettings } from "../../store/state.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { registerReaderCloseGuard } from "../../lib/reader/runtime";
+  import { resolveReaderRuntimeSettings } from "../../lib/reader/readerRuntimeSettings";
+  import { bindReaderScreenWakeLock } from "../../lib/reader/readerScreenWakeLock";
+  import { resolveNovelReaderSettings } from "../../lib/reader/novelReaderSettings";
   import { ArrowLeft, ArrowRight, BookmarkSimple, BookOpen, CaretDown, CaretLeft, CaretRight, CircleNotch, SlidersHorizontal, X } from "phosphor-svelte";
   import { addToast, bumpContentSetupVersion, closeNovelReader, setActiveNovelDetail, setSettingsOpen, store, updateSettings } from "../../store/state.svelte";
   import {
@@ -53,8 +56,6 @@
   import { matchesKeybind, toggleFullscreen, DEFAULT_KEYBINDS } from "../../lib/keybinds";
   import { isReaderControlKeyboardTarget, registerReaderCommandHandler } from "../../lib/reader/commands";
   import {
-    DEFAULT_PROSE_READER_BACKGROUND_COLOR,
-    DEFAULT_PROSE_READER_TEXT_COLOR,
     resolveProseReaderPalette,
   } from "../../lib/reader/prosePalette";
 
@@ -147,6 +148,10 @@
   let uiVisible = $state(true);
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let pointerInsideHud = false;
+
+  const novelReaderSettings = $derived(resolveNovelReaderSettings(store.settings));
+  const keepAwake = $derived(resolveReaderRuntimeSettings(store.settings).keepAwake);
+  $effect(() => bindReaderScreenWakeLock(keepAwake));
 
   let readerBodyEl: HTMLElement | null = $state(null);
   let viewerEl: HTMLElement | null = $state(null);
@@ -632,13 +637,17 @@
   const proseFontFamily = $derived(store.settings.proseReaderFontFamily || "Georgia, serif");
   const proseTextAlign = $derived(store.settings.proseReaderTextAlign ?? "left");
   const prosePalette = $derived.by(() => {
-    const textColor: string = store.settings.proseReaderTextColor ?? DEFAULT_PROSE_READER_TEXT_COLOR;
-    const backgroundColor: string = store.settings.proseReaderBackgroundColor ?? DEFAULT_PROSE_READER_BACKGROUND_COLOR;
-    return resolveProseReaderPalette(
-      proseTheme,
-      textColor,
-      backgroundColor,
-    );
+    // Missing values retain the previous theme behavior for existing profiles.
+    if (novelReaderSettings.legacyCustomColorBehavior) {
+      return resolveProseReaderPalette(
+        proseTheme,
+        novelReaderSettings.customTextColor,
+        novelReaderSettings.customBackgroundColor,
+      );
+    }
+    return novelReaderSettings.customColors
+      ? resolveProseReaderPalette("nocturne", novelReaderSettings.customTextColor, novelReaderSettings.customBackgroundColor)
+      : resolveProseReaderPalette(proseTheme);
   });
   const proseLayoutKey = $derived(
     `${store.settings.proseReaderMargin}|${store.settings.novelFirstLineIndent}|${proseFontSize}|${proseLineHeight}|${proseParagraphSpacing}|${proseContentWidth}|${proseFontFamily}|${proseTextAlign}|${store.settings.proseReaderFullWidth ? 1 : 0}`,
@@ -1231,6 +1240,7 @@
     <div
       class="viewer novel-viewer"
       class:full-width-panel={store.settings.proseReaderFullWidth}
+      data-reader-filter={novelReaderSettings.colorFilter}
       style={`--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};`}
       role="presentation"
       tabindex="-1"
@@ -1296,6 +1306,7 @@
         </div>
         <article data-novel-reader-text
           class="reader-body prose chapter"
+          class:uses-source-fonts={novelReaderSettings.sourceFonts}
           class:tts-reading={ttsStateVersion >= 0 && tts.state.isPlaying && tts.state.mark === "dim"}
           data-mark={ttsStateVersion >= 0 ? tts.state.mark : undefined}
           bind:this={readerBodyEl}
@@ -1318,6 +1329,15 @@
         </div>
       {/if}
     </div>
+    {#if novelReaderSettings.customTint}
+      <div
+        class="novel-tint"
+        aria-hidden="true"
+        style:background={novelReaderSettings.customTintColor}
+        style:--tint-opacity={novelReaderSettings.customTintOpacity}
+        style:mix-blend-mode={novelReaderSettings.customTintBlend}
+      ></div>
+    {/if}
   </ReaderHud>
 {/if}
 
@@ -1335,6 +1355,19 @@
     /* One flat sheet of the theme's paper, as in reader-text.html: no card on a backdrop. */
     background: var(--component-reader-core-prose-panel-bg);
     color: var(--component-reader-core-prose-viewer-fg);
+  }
+
+  /* The paper changes with the ink: inverting only the text would leave black on dark. */
+  .novel-viewer[data-reader-filter="gray"] { filter: grayscale(1); }
+  .novel-viewer[data-reader-filter="invert"] { filter: invert(1); }
+  .novel-viewer[data-reader-filter="sepia"] { filter: sepia(0.65); }
+
+  /* Over the page and under the controls; it stays put while the chapter scrolls. */
+  .novel-tint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--tint-opacity);
   }
 
   /* The chapter's two ends, in the page's own ink: where it starts or ends, the chapter on that side, and a quiet button. */
@@ -1388,6 +1421,10 @@
     line-height: var(--prose-line-height, 1.75);
     font-size: var(--prose-font-size, 18px);
     text-align: var(--prose-align, left);
+  }
+
+  .reader-body:not(.uses-source-fonts) :global(*) {
+    font-family: var(--prose-font-family, Georgia, serif) !important;
   }
 
   .novel-viewer.full-width-panel .reader-body {

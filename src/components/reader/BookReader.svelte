@@ -74,6 +74,8 @@
   import { createDomTtsTextProvider, createTtsController } from "../../lib/reader/tts";
   import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "../../lib/reader/scrollAnchor";
   import { clampReaderPage, registerReaderCloseGuard, selectDominantReaderPage, type VisibleReaderPage } from "../../lib/reader/runtime";
+  import { resolveReaderRuntimeSettings } from "../../lib/reader/readerRuntimeSettings";
+  import { bindReaderScreenWakeLock } from "../../lib/reader/readerScreenWakeLock";
   import { setGenericReading, setTtsPresence } from "../../lib/discord";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
   import { isDiscordPublicImageUrl } from "../../lib/discord/coverResolver";
@@ -93,6 +95,9 @@
   const ZOOM_STEP = 0.1;
   const ZOOM_MIN = 0.5;
   const ZOOM_MAX = 4;
+
+  const keepAwake = $derived(resolveReaderRuntimeSettings(store.settings).keepAwake);
+  $effect(() => bindReaderScreenWakeLock(keepAwake));
   const MAX_PDF_CANVAS_PIXELS = 16_000_000;
   let epubFactoryPromise: Promise<typeof import("epubjs").default> | null = null;
   let pdfJsPromise: Promise<typeof import("pdfjs-dist")> | null = null;

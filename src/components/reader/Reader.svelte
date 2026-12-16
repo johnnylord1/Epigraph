@@ -15,6 +15,7 @@
     SlidersHorizontal,
   } from "phosphor-svelte";
   import { invoke, listen, openExternal as open } from "../../lib/bridge";
+  import { getCurrentWindow } from "../../lib/bridge/window";
   import { getServerAuthHeader, getServerUrl, gql, thumbUrl } from "../../lib/client";
   import { acquireResolvedMediaUrl, preloadBlobUrls, resetImageCache, resolvedImage, warmResolvedMediaUrl } from "../../lib/imageCache";
   import { ENQUEUE_DOWNLOAD, ENQUEUE_CHAPTERS_DOWNLOAD } from "../../lib/queries";
@@ -29,6 +30,9 @@
   import { registerReaderCloseGuard } from "../../lib/reader/runtime";
   import type { MangaChapterProgress } from "../../lib/reader/mangaProgress";
   import { getMangaProgressForScope } from "../../lib/reader/mangaProgressRuntime";
+  import { resolveReaderRuntimeSettings } from "../../lib/reader/readerRuntimeSettings";
+  import { bindReaderScreenWakeLock } from "../../lib/reader/readerScreenWakeLock";
+  import { retainReaderFullscreen } from "../../lib/reader/readerFullscreenLease";
   import { cropComicPageBorders } from "../../lib/reader/comicCropAction";
   import {
     resolveComicReaderSettings,
@@ -388,6 +392,14 @@
   const autoNext    = $derived(store.settings.autoNextChapter ?? false);
   const markOnNext  = $derived(store.settings.markReadOnNext ?? true);
   const overlayBars = $derived(store.settings.overlayBars ?? false);
+
+  const keepAwake = $derived(resolveReaderRuntimeSettings(store.settings).keepAwake);
+  $effect(() => bindReaderScreenWakeLock(keepAwake));
+
+  const openFullscreen = $derived(resolveReaderRuntimeSettings(store.settings).openFullscreen);
+  $effect(() => {
+    if (openFullscreen) return retainReaderFullscreen(getCurrentWindow());
+  });
   const lastPage    = $derived(store.pageUrls.length);
   const effectiveWidth = $derived(containerWidth > 0 ? Math.round(containerWidth * zoom) : undefined);
   const zoomPct = $derived(Math.round(zoom * 100));
