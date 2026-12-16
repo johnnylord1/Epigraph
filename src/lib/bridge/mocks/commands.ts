@@ -13,6 +13,10 @@ export async function mockInvoke<T>(cmd: string, _args?: InvokeArgs): Promise<T>
       return { main: 4577, test: 4677 } as unknown as T;
     case "get_platform_ui_scale":
       return 1 as unknown as T;
+    case "is_gpu_acceleration_setting_supported":
+      return false as unknown as T;
+    case "set_gpu_acceleration_setting":
+      return false as unknown as T;
     case "get_local_profile_session":
     case "resolve_local_profile_session":
       return {

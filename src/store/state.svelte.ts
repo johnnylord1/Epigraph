@@ -101,7 +101,7 @@ export type ProseReaderTheme =
   | "nord"
   | "warm";
 export type ProseReaderAlign = "left" | "center" | "right" | "justify";
-export type PdfFitMode = "width" | "page" | "actual";
+export type PdfFitMode = "width" | "height" | "page" | "actual";
 
 export type LibrarySortMode =
   | "az"
@@ -234,6 +234,9 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "readerBrightness",
   "uiZoom",
   "appLanguage",
+  "saveChaptersAsCbz",
+  "downloadNewChapters",
+  "autoBackupSchedule",
   "compactSidebar",
   "gpuAcceleration",
   "autoStartServer",
@@ -997,6 +1000,9 @@ function applyProfileScopedSettings(settings: Settings, profileId = resolveSetti
       ...settings,
       mangaLinks: {},
       novelLinks: {},
+      saveChaptersAsCbz: profileId === resolveSettingsProfileId(settings) ? settings.saveChaptersAsCbz : undefined,
+      downloadNewChapters: profileId === resolveSettingsProfileId(settings) ? settings.downloadNewChapters : undefined,
+      autoBackupSchedule: profileId === resolveSettingsProfileId(settings) ? settings.autoBackupSchedule : undefined,
       profileScopedSettings: scoped,
     }, profileId);
   }
@@ -1004,6 +1010,9 @@ function applyProfileScopedSettings(settings: Settings, profileId = resolveSetti
   return rememberProfileScopedSettings({
     ...settings,
     ...profileSettings,
+    saveChaptersAsCbz: profileSettings.saveChaptersAsCbz,
+    downloadNewChapters: profileSettings.downloadNewChapters,
+    autoBackupSchedule: profileSettings.autoBackupSchedule,
     mangaLinks: profileSettings.mangaLinks ?? {},
     novelLinks: profileSettings.novelLinks ?? {},
     defaultLocalProfileId: settings.defaultLocalProfileId,
@@ -1048,7 +1057,6 @@ function updateSettingsWithProfileScope(
     ?? settingsProfileId
     ?? DEFAULT_SETTINGS.defaultLocalProfileId;
   const currentProfileSettings = resolvedRuntimeProfileId
-    && resolvedRuntimeProfileId !== settingsProfileId
     ? applyProfileScopedSettings(current, resolvedRuntimeProfileId)
     : current;
   const rememberedCurrent = rememberProfileScopedSettings(currentProfileSettings, currentProfileId);
@@ -1309,7 +1317,21 @@ function mergeSettings(saved: any): Settings {
     allowedProfileIds.map((profileId) => {
       const existing = normalizedProfileSettings[profileId] ?? {};
       const isLegacyActiveProfile = profileId === coercedDefaultProfileId;
+      const legacyServerSettings = isLegacyActiveProfile && saved?.settings
+        ? {
+            ...(Object.prototype.hasOwnProperty.call(saved.settings, "saveChaptersAsCbz")
+              ? { saveChaptersAsCbz: saved.settings.saveChaptersAsCbz }
+              : {}),
+            ...(Object.prototype.hasOwnProperty.call(saved.settings, "downloadNewChapters")
+              ? { downloadNewChapters: saved.settings.downloadNewChapters }
+              : {}),
+            ...(Object.prototype.hasOwnProperty.call(saved.settings, "autoBackupSchedule")
+              ? { autoBackupSchedule: saved.settings.autoBackupSchedule }
+              : {}),
+          }
+        : {};
       return [profileId, {
+        ...legacyServerSettings,
         ...existing,
         mangaLinks: existing.mangaLinks
           ?? (isLegacyActiveProfile ? saved?.settings?.mangaLinks ?? {} : {}),
@@ -2225,7 +2247,9 @@ class Store {
   adoptPersistedReaderState() {
     const data = loadPersisted();
     if (!data) return;
-    const next = mergeSettings(data);
+    const merged = mergeSettings(data);
+    const runtimeProfileId = normalizeLocalProfileId(this.runtimeResolvedLocalProfileId);
+    const next = runtimeProfileId ? applyProfileScopedSettings(merged, runtimeProfileId) : merged;
     this.settings = {
       ...next,
       booksCategories: this.settings.booksCategories,
@@ -2645,7 +2669,7 @@ class Store {
     this.bookBookmarks = [];
     this.readLog      = [];
     this.readingStats = { ...DEFAULT_READING_STATS };
-    this.settings     = { ...this.settings, heroSlots: [null, null, null, null], mangaLinks: {}, novelLinks: {} };
+    this.updateSettings({ heroSlots: [null, null, null, null], mangaLinks: {}, novelLinks: {} });
   }
 
 
@@ -2654,7 +2678,7 @@ class Store {
     const links = { ...this.settings.mangaLinks };
     links[idA]  = [...new Set([...(links[idA] ?? []), idB])];
     links[idB]  = [...new Set([...(links[idB] ?? []), idA])];
-    this.settings = { ...this.settings, mangaLinks: links };
+    this.updateSettings({ mangaLinks: links });
   }
 
   unlinkManga(idA: number, idB: number) {
@@ -2663,7 +2687,7 @@ class Store {
     links[idB]  = (links[idB] ?? []).filter(id => id !== idA);
     if (!links[idA].length) delete links[idA];
     if (!links[idB].length) delete links[idB];
-    this.settings = { ...this.settings, mangaLinks: links };
+    this.updateSettings({ mangaLinks: links });
   }
 
   getLinkedMangaIds(mangaId: number): number[]  { return this.settings.mangaLinks[mangaId] ?? []; }
@@ -2671,7 +2695,7 @@ class Store {
   setHeroSlot(index: 1 | 2 | 3, mangaId: number | null) {
     const slots = [...(this.settings.heroSlots ?? [null, null, null, null])];
     slots[index] = mangaId;
-    this.settings = { ...this.settings, heroSlots: slots };
+    this.updateSettings({ heroSlots: slots });
   }
 
   addToast(toast: Omit<Toast, "id"> & { id?: string }) {
@@ -3011,6 +3035,7 @@ class Store {
   }
   setRuntimeSettingsTab(next: RuntimeSettingsTab | null) { this.runtimeSettingsTab = next; }
   setExtensionsPanelHint(next: "repos" | null)   { this.extensionsPanelHint = next; }
+  /** The only way to change a setting: one written around it is lost when the profile's own copy is read back. */
   updateSettings(patch: Partial<Settings>)       {
     this.settings = updateSettingsWithProfileScope(this.settings, patch, this.runtimeResolvedLocalProfileId);
   }
@@ -3039,7 +3064,7 @@ class Store {
     await this.flushPersistBooksLibraryState();
   }
   resetSettings()                                {
-    const profileId = resolveSettingsProfileId(this.settings);
+    const profileId = normalizeLocalProfileId(this.runtimeResolvedLocalProfileId) ?? resolveSettingsProfileId(this.settings);
     const reset = {
       ...cloneDefaultSettings(),
       defaultLocalProfileId: this.settings.defaultLocalProfileId,

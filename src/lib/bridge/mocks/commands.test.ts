@@ -8,6 +8,11 @@ describe("browser development command mocks", () => {
     await expect(mockInvoke("get_platform_ui_scale")).resolves.toBe(1);
   });
 
+  it("reports GPU launch settings as unsupported in the browser mock", async () => {
+    await expect(mockInvoke("is_gpu_acceleration_setting_supported")).resolves.toBe(false);
+    await expect(mockInvoke("set_gpu_acceleration_setting", { enabled: false } as any)).resolves.toBe(false);
+  });
+
   it("returns stable empty runtime values instead of null for typed bridge contracts", async () => {
     await expect(mockInvoke("syncd_revalidate_persisted_sync_sessions")).resolves.toEqual([]);
     await expect(mockInvoke("syncd_list_paired_devices_if_running")).resolves.toEqual([]);

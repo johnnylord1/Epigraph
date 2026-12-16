@@ -739,6 +739,54 @@ fn app_logs_dir() -> PathBuf {
     base.join("Epigraph").join("logs")
 }
 
+fn webview2_argument_present(arguments: &str, argument: &str) -> bool {
+    arguments.split_whitespace().any(|part| part == argument)
+}
+
+fn append_webview2_browser_argument(arguments: &str, argument: &str) -> String {
+    if webview2_argument_present(arguments, argument) {
+        return arguments.to_string();
+    }
+    if arguments.is_empty() {
+        argument.to_string()
+    } else {
+        format!("{arguments} {argument}")
+    }
+}
+
+/// `APPDATA` first: an automated or development run points it at its own folder.
+#[cfg(windows)]
+fn gpu_acceleration_config_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(dirs::config_dir)
+}
+
+fn gpu_acceleration_settings_path(config_dir: &Path) -> PathBuf {
+    config_dir
+        .join("dev.epigraph.app")
+        .join("gpu-acceleration.json")
+}
+
+fn read_gpu_acceleration_preference(path: &Path) -> bool {
+    fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<bool>(&bytes).ok())
+        .unwrap_or(true)
+}
+
+fn write_gpu_acceleration_preference(path: &Path, enabled: bool) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "GPU acceleration config path has no parent directory".to_string())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Unable to create GPU acceleration config directory: {error}"))?;
+    let contents = serde_json::to_vec(&enabled)
+        .map_err(|error| format!("Unable to encode GPU acceleration preference: {error}"))?;
+    fs::write(path, contents)
+        .map_err(|error| format!("Unable to save GPU acceleration preference: {error}"))
+}
+
 #[cfg(all(debug_assertions, windows))]
 fn has_webview2_remote_debugging_flag(arguments: &str) -> bool {
     arguments
@@ -754,18 +802,29 @@ fn ensure_dev_webview2_debug_port() {
         return;
     }
 
-    if existing.trim().is_empty() {
-        existing = CDP_FLAG.to_string();
-    } else {
-        existing.push(' ');
-        existing.push_str(CDP_FLAG);
-    }
-
+    existing = append_webview2_browser_argument(&existing, CDP_FLAG);
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", existing);
 }
 
 #[cfg(not(all(debug_assertions, windows)))]
 fn ensure_dev_webview2_debug_port() {}
+
+#[cfg(windows)]
+fn ensure_webview2_gpu_acceleration() {
+    let Some(config_dir) = gpu_acceleration_config_dir() else {
+        return;
+    };
+    let path = gpu_acceleration_settings_path(&config_dir);
+    if read_gpu_acceleration_preference(&path) {
+        return;
+    }
+    let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    let arguments = append_webview2_browser_argument(&existing, "--disable-gpu");
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", arguments);
+}
+
+#[cfg(not(windows))]
+fn ensure_webview2_gpu_acceleration() {}
 
 fn ensure_process_rustls_crypto_provider() {
     static INSTALL_ONCE: Once = Once::new();
@@ -3171,6 +3230,48 @@ server.maxSourcesInParallel = 6
             automation_local_server_root(&local, LocalServerProfile::Test),
             PathBuf::from(r"C:\Temp\EpigraphHost\LocalServerTest")
         );
+    }
+
+    #[test]
+    fn webview2_argument_builder_preserves_existing_values_and_appends_once() {
+        assert_eq!(
+            append_webview2_browser_argument(
+                "--enable-logging --test-type=webdriver",
+                "--disable-gpu"
+            ),
+            "--enable-logging --test-type=webdriver --disable-gpu"
+        );
+        assert_eq!(
+            append_webview2_browser_argument("--disable-gpu --enable-logging", "--disable-gpu"),
+            "--disable-gpu --enable-logging"
+        );
+        assert_eq!(
+            append_webview2_browser_argument("", "--disable-gpu"),
+            "--disable-gpu"
+        );
+    }
+
+    #[test]
+    fn gpu_acceleration_preference_defaults_on_and_reads_only_boolean_json() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = gpu_acceleration_settings_path(temp.path());
+        assert_eq!(
+            path,
+            temp.path()
+                .join("dev.epigraph.app")
+                .join("gpu-acceleration.json")
+        );
+        assert!(read_gpu_acceleration_preference(&path));
+
+        write_gpu_acceleration_preference(&path, false).unwrap();
+        assert!(!read_gpu_acceleration_preference(&path));
+        write_gpu_acceleration_preference(&path, true).unwrap();
+        assert!(read_gpu_acceleration_preference(&path));
+
+        fs::write(&path, b"not-json").unwrap();
+        assert!(read_gpu_acceleration_preference(&path));
+        fs::write(&path, b"\"false\"").unwrap();
+        assert!(read_gpu_acceleration_preference(&path));
     }
 
     #[cfg(all(debug_assertions, windows))]
@@ -8217,6 +8318,31 @@ fn get_launch_target(state: tauri::State<'_, LaunchTarget>) -> LaunchTargetInfo 
 }
 
 #[tauri::command]
+fn is_gpu_acceleration_setting_supported() -> bool {
+    cfg!(windows)
+}
+
+#[tauri::command]
+fn set_gpu_acceleration_setting(enabled: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        let Some(config_dir) = gpu_acceleration_config_dir() else {
+            return Err("Unable to locate the app config directory".to_string());
+        };
+        let path = gpu_acceleration_settings_path(&config_dir);
+        if read_gpu_acceleration_preference(&path) != enabled {
+            write_gpu_acceleration_preference(&path, enabled)?;
+        }
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 fn is_webdriver_automation() -> bool {
     std::env::var("TAURI_WEBVIEW_AUTOMATION")
         .map(|value| {
@@ -8424,6 +8550,7 @@ pub fn run() {
     compat::promote_legacy_environment();
     apply_automation_launch_overrides();
     ensure_process_rustls_crypto_provider();
+    ensure_webview2_gpu_acceleration();
     ensure_dev_webview2_debug_port();
     let isolated_instance = has_isolated_launch_instance();
     let mut builder = tauri::Builder::default();
@@ -8482,6 +8609,8 @@ pub fn run() {
             restore_commands::restore_operation_settle_terminal,
             session_control::session_page_attestation,
             get_launch_target,
+            is_gpu_acceleration_setting_supported,
+            set_gpu_acceleration_setting,
             get_builtin_server_ports,
             is_webdriver_automation,
             record_media_audit_event,

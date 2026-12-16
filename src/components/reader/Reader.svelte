@@ -49,6 +49,7 @@
   import { storedChapterPage } from "../../lib/reader/storedChapterPage";
   import { chapterHeading, chapterHeadingLine, chapterHeadingParts } from "../../lib/reader/readerLabels";
   import { setReading } from "../../lib/discord";
+  import { resolvePerformanceSettings } from "../../lib/runtimeSettings";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
   import { isDiscordPublicImageUrl } from "../../lib/discord/coverResolver";
   import { discordCoverService, type DiscordCoverSource } from "../../lib/discord/discordCoverService";
@@ -377,11 +378,15 @@
   let sliderDragging    = $state(false);
   let sliderHover       = $state(false);
 
-  const comicSettings = $derived(resolveComicReaderSettings(
+  const baseComicSettings = $derived(resolveComicReaderSettings(
     store.settings,
     store.activeManga?.id,
     { width: windowWidth, height: windowHeight },
   ));
+  const comicSettings = $derived({
+    ...baseComicSettings,
+    preloadPages: resolvePerformanceSettings(store.settings, baseComicSettings.preloadPages).preloadPages,
+  });
   const rtl         = $derived(comicSettings.readingDirection === "rtl");
   const fit         = $derived(comicSettings.fitMode as FitMode);
   const style       = $derived(comicSettings.pageStyle as PageStyle);

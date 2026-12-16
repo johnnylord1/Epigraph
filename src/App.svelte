@@ -7,6 +7,7 @@
     getCurrentWindow,
     getVersion,
     invoke,
+    setGpuAccelerationSetting,
     listen,
     serverFetch,
     type TauriWindow,
@@ -76,6 +77,7 @@
     hadPersistedStoreAtStartup,
   } from "./store/state.svelte";
   import { applyCustomTheme, clearCustomThemeProperties } from "./lib/theme/provider";
+  import { applyAppearanceSettings, resolvePerformanceSettings } from "./lib/runtimeSettings";
   import type { EpigraphRestorePlan, EpigraphRestorePlannerRuntime } from "./lib/backup/epigraphRestorePlanner";
   import type { BackupLaunchIntent } from "./lib/backup/backupRollout";
   import type { EpigraphNovelRuntimeState } from "./lib/novels/snapshotNormalization";
@@ -165,6 +167,37 @@
     return () => colorScheme.removeEventListener("change", updateScheme);
   });
 
+  onMount(() => {
+    void setGpuAccelerationSetting(store.settings.gpuAcceleration !== false).catch(() => {});
+  });
+
+  onMount(() => {
+    const applyServerSettingsAfterConnection = (event: Event) => {
+      const serverUrl = (event as CustomEvent<{ serverUrl?: string }>).detail?.serverUrl;
+      const profileId = store.runtimeResolvedLocalProfileId;
+      if (!serverUrl || !profileId || serverUrl !== store.runtimeServerUrl) return;
+      const profileServerUrl = store.runtimeResolvedLocalProfileMeta?.serverUrl;
+      if (profileServerUrl && normalizeServerUrlFromSession(profileServerUrl) !== normalizeServerUrlFromSession(serverUrl)) return;
+
+      const target = { serverUrl, profileId };
+      const isTargetCurrent = () => store.runtimeServerUrl === target.serverUrl
+        && store.runtimeResolvedLocalProfileId === target.profileId
+        && (!store.runtimeResolvedLocalProfileMeta?.serverUrl
+          || normalizeServerUrlFromSession(store.runtimeResolvedLocalProfileMeta.serverUrl) === normalizeServerUrlFromSession(target.serverUrl));
+      const chosenSettings = {
+        saveChaptersAsCbz: store.settings.saveChaptersAsCbz,
+        downloadNewChapters: store.settings.downloadNewChapters,
+        autoBackupSchedule: store.settings.autoBackupSchedule,
+      };
+      void import("./lib/settings/suwayomiSettings")
+        .then(({ applyExplicitSuwayomiSettings }) => applyExplicitSuwayomiSettings(gql, chosenSettings, isTargetCurrent))
+        .catch(() => {});
+    };
+
+    window.addEventListener(SERVER_READY_EVENT, applyServerSettingsAfterConnection);
+    return () => window.removeEventListener(SERVER_READY_EVENT, applyServerSettingsAfterConnection);
+  });
+
   function resolvePreviewTheme(id: string) {
     return id === "system" ? (systemLight ? "light" : "nocturne") : id;
   }
@@ -223,6 +256,10 @@
       root.setAttribute("data-theme", DEFAULT_BUILTIN_THEME_ID);
       return;
     }
+  });
+
+  $effect(() => {
+    applyAppearanceSettings(store.settings, document.documentElement);
   });
 
   // Library works are matched to AniList in the background from start, so recommendations already
@@ -468,9 +505,8 @@
   let uiMotionActive = $state(true);
   let systemReducedMotion = $state(false);
   // Settings › Appearance › Animations wins; without a choice the system setting applies.
-  const animationsEnabled = $derived(
-    typeof store.settings.uiAnimations === "boolean" ? store.settings.uiAnimations : !systemReducedMotion,
-  );
+  const effectivePerformanceSettings = $derived(resolvePerformanceSettings(store.settings));
+  const animationsEnabled = $derived(effectivePerformanceSettings.uiAnimations ?? !systemReducedMotion);
   let devSplash     = $state(false);
   let bootReadyNotified = false;
   let lastSyncdRevalidatedProfileId = $state<string | null>(null);
@@ -2253,6 +2289,7 @@
     store.runtimeProfileResolutionSource = resolved.resolutionSource;
     store.runtimeLaunchProfileOverride = resolved.launchProfileOverride;
     store.runtimeIsOverrideSession = resolved.isOverrideSession;
+    updateSettings({});
     store.runtimeServerUrl = resolved.effectiveServerUrl;
     store.runtimeServerLabel = resolved.displayLabel;
 
@@ -2813,7 +2850,7 @@
     shellReady = true;
     shellReadyAt = Date.now();
     releaseStartupSplash();
-    if (serverReady) notifyServerReady(store.runtimeServerUrl);
+    if (serverReady) notifyServerReady(store.runtimeServerUrl, true);
     applyStartupLandingPage();
     await applyPendingAuditEpigraphBackupPlan().catch((error) => {
       console.warn("Unified backup planning audit failed:", error);
@@ -3573,7 +3610,7 @@
   });
 
   $effect(() => {
-    setAnimationPreference(store.settings.uiAnimations);
+    setAnimationPreference(effectivePerformanceSettings.uiAnimations);
     document.documentElement.dataset.epigraphReducedMotion = animationsEnabled ? "false" : "true";
   });
 
@@ -3689,13 +3726,13 @@
     if (!e.ctrlKey) return;
     if (e.key === "=" || e.key === "+") {
       e.preventDefault();
-      store.settings.uiZoom = Math.min(2.0, Math.round(((store.settings.uiZoom ?? 1.0) + 0.1) * 10) / 10);
+      updateSettings({ uiZoom: Math.min(2.0, Math.round(((store.settings.uiZoom ?? 1.0) + 0.1) * 10) / 10) });
     } else if (e.key === "-") {
       e.preventDefault();
-      store.settings.uiZoom = Math.max(0.5, Math.round(((store.settings.uiZoom ?? 1.0) - 0.1) * 10) / 10);
+      updateSettings({ uiZoom: Math.max(0.5, Math.round(((store.settings.uiZoom ?? 1.0) - 0.1) * 10) / 10) });
     } else if (e.key === "0") {
       e.preventDefault();
-      store.settings.uiZoom = 1.0;
+      updateSettings({ uiZoom: 1.0 });
     }
   }
 

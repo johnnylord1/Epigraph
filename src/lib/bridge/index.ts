@@ -12,6 +12,7 @@ export {
   type TauriWebviewWindow,
 } from "./window";
 export { getVersion } from "./app";
+export { isGpuAccelerationSettingSupported, setGpuAccelerationSetting } from "./gpuAcceleration";
 export { openDialog, openDialog as open, saveDialog, saveDialog as save } from "./dialog";
 export { openExternal } from "./shell";
 export { openServerSocket, serverFetch, tauriFetch, tauriFetch as fetch } from "./http";

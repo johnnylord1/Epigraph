@@ -145,6 +145,26 @@ describe("server lifecycle notifications", () => {
     expect(dispatchEvent).toHaveBeenCalledTimes(2);
   });
 
+  it("announces a confirmed reconnect even inside the duplicate-notification window", async () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("window", { dispatchEvent });
+    vi.stubGlobal("CustomEvent", class {
+      type: string;
+      detail: unknown;
+
+      constructor(type: string, init?: { detail?: unknown }) {
+        this.type = type;
+        this.detail = init?.detail;
+      }
+    });
+    const { notifyServerReady } = await import("./serverLifecycle");
+
+    notifyServerReady("http://127.0.0.1:4567");
+    notifyServerReady("http://127.0.0.1:4567", true);
+
+    expect(dispatchEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("does not suppress ready notifications for a different server", async () => {
     const dispatchEvent = vi.fn();
     vi.stubGlobal("window", { dispatchEvent });
