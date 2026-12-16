@@ -41,6 +41,7 @@
   import { enterOnMount, glideHeight, listFlip, popIn, popOut } from "../../lib/motion/motion";
   import { floatMenu } from "./migrationMenu";
   import { fadeWhileClipped } from "./migrationFade";
+  import { portalToBody } from "../../lib/ui/portalToBody";
   import "./migrationModal.css";
 
   interface Props {
@@ -966,7 +967,8 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={overlayEl} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking} onpointerdown={handleOverlayPointerDown} onclick={handleOverlayClick}>
+<div class="mg-anchor">
+<div bind:this={overlayEl} {@attach portalToBody} class="mg-overlay" class:is-peeking={isPeeking} aria-hidden={isPeeking} inert={isPeeking} onpointerdown={handleOverlayPointerDown} onclick={handleOverlayClick}>
   <div
     bind:this={modalEl}
     class={["mg-modal mgd mgm mgm--fit-pick", picking && "is-picking"]}
@@ -1185,4 +1187,5 @@
       {/if}
     </footer>
   </div>
+</div>
 </div>

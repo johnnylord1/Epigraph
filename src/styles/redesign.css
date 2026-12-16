@@ -345,7 +345,8 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   box-shadow: var(--ep-shadow-overlay);
 }
 
-.ep-layer--dlg {
+.ep-layer--dlg,
+.mg-modal.mgd {
   position: relative;
   border-radius: var(--ep-radius-sheet);
   overflow: hidden;

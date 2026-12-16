@@ -15,6 +15,8 @@
   animation: mg-fade var(--component-migration-animation-fade) both;
 }
 .mg-overlay.is-peeking { display: none; }
+/* Holds a dialog's place in the page while its overlay lives in <body>. */
+.mg-anchor { display: contents; }
 
 .mg-modal {
   position: relative;
@@ -647,12 +649,13 @@ html[data-epigraph-reduced-motion="true"] .mg-modal *::after { transition-durati
   padding: 30px 32px 26px;
   border: 0;
   border-radius: var(--ep-radius-sheet);
-  isolation: isolate;
-  background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill);
-  box-shadow: var(--ep-win-shadow);
   color: var(--ep-ink-1);
   font-family: var(--ep-font-ui);
   font-size: 14px;
+}
+/* Wide windows: it grows a tenth, as every dialog does (ui/Dialog). */
+@media (min-width: 1600px) {
+  .mg-modal.mgd { zoom: 1.1; max-height: min(920px, calc(100vh / 1.1 - 72px)); }
 }
 .mgd-title {
   flex: none;

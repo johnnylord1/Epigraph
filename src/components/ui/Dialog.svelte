@@ -8,6 +8,7 @@
   import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { _ } from "../../lib/i18n/runtime";
   import { glideHeight } from "../../lib/motion/motion";
+  import { portalToBody } from "../../lib/ui/portalToBody";
   import { fadeWhileClipped } from "../pages/migrationFade";
 
   interface Props extends Omit<HTMLAttributes<HTMLDivElement>, "title" | "children"> {
@@ -72,13 +73,6 @@
       event.preventDefault();
       if (!busy) onconfirm();
     }
-  }
-
-  // The page canvas is its own stacking context under the sidebar and title bar,
-  // so the scrim moves to <body> to cover the whole window.
-  function portalToBody(node: HTMLElement) {
-    document.body.append(node);
-    return () => node.remove();
   }
 
   onMount(() => createDialogFocusBoundary({ dialog: dialogElement, isolationRoot: overlayElement, focusDialog: true }));

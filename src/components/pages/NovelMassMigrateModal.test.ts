@@ -209,25 +209,25 @@ describe("NovelMassMigrateModal", () => {
 
   test("lists the source's novels against the picked target and migrates the matches", async () => {
     const onCompleted = vi.fn();
-    const { container } = render(NovelMassMigrateModal, { props: { extension, onClose: vi.fn(), onCompleted } });
+    render(NovelMassMigrateModal, { props: { extension, onClose: vi.fn(), onCompleted } });
 
     await screen.findByRole("heading", { name: "Migrate 3 novels from Royal Road" });
     // The novels' own source is not a place to move them to.
     const targets = await waitFor(() => {
-      const found = [...container.querySelectorAll<HTMLButtonElement>("[data-migration-source]")];
+      const found = [...document.querySelectorAll<HTMLButtonElement>("[data-migration-source]")];
       expect(found.map((button) => button.textContent?.trim())).toEqual(["Scribble Hub"]);
       return found;
     });
     await fireEvent.click(targets[0]);
 
-    await waitFor(() => expect(container.querySelectorAll("[data-migration-candidate]")).toHaveLength(3));
+    await waitFor(() => expect(document.querySelectorAll("[data-migration-candidate]")).toHaveLength(3));
     await waitFor(() => expect(screen.getByText("3 of 3")).toBeTruthy());
     expect(previewMock).toHaveBeenCalledTimes(3);
 
-    const filters = [...container.querySelectorAll(".mgd-filter")].map((button) => button.textContent?.trim());
+    const filters = [...document.querySelectorAll(".mgd-filter")].map((button) => button.textContent?.trim());
     expect(filters).toEqual(["All3", "Matched1", "Review1", "Not found1"]);
 
-    const rows = [...container.querySelectorAll<HTMLElement>("[data-migration-candidate]")];
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-migration-candidate]")];
     expect(rows.map((row) => row.dataset.migrationCandidate)).toEqual(["ash", "ember", "heron"]);
     expect(rows[2].textContent).toContain("4 chapters · read 3");
     expect(rows[2].textContent).toContain("6 chapters · 2 more");
@@ -235,7 +235,7 @@ describe("NovelMassMigrateModal", () => {
     expect(rows[0].textContent).toContain("Not on Scribble Hub");
 
     // The match to review goes too; the novel with no match stays.
-    const migrate = container.querySelector<HTMLButtonElement>("[data-novel-mass-migrate]")!;
+    const migrate = document.querySelector<HTMLButtonElement>("[data-novel-mass-migrate]")!;
     expect(migrate.textContent).toContain("Migrate 2");
     await fireEvent.click(migrate);
 
@@ -253,10 +253,10 @@ describe("NovelMassMigrateModal", () => {
   });
 
   test("leaves a novel out once it is marked Don't migrate", async () => {
-    const { container } = render(NovelMassMigrateModal, { props: { extension, onClose: vi.fn() } });
+    render(NovelMassMigrateModal, { props: { extension, onClose: vi.fn() } });
 
     const target = await waitFor(() => {
-      const found = container.querySelector<HTMLButtonElement>("[data-migration-source]");
+      const found = document.querySelector<HTMLButtonElement>("[data-migration-source]");
       expect(found).toBeTruthy();
       return found!;
     });
@@ -266,7 +266,7 @@ describe("NovelMassMigrateModal", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Actions for Ember" }));
     await fireEvent.click(await screen.findByRole("menuitem", { name: "Don't migrate" }));
 
-    const migrate = container.querySelector<HTMLButtonElement>("[data-novel-mass-migrate]")!;
+    const migrate = document.querySelector<HTMLButtonElement>("[data-novel-mass-migrate]")!;
     await waitFor(() => expect(migrate.textContent).toContain("Migrate 1"));
     await fireEvent.click(migrate);
     await waitFor(() => expect(applyMock).toHaveBeenCalledTimes(1));
