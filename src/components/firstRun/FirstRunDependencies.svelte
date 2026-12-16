@@ -25,8 +25,10 @@
   type NovelSession = Awaited<ReturnType<typeof createProductionNovelDependencySession>>;
   type NovelPlugin = NovelDependencyPlan["plugins"][number];
 
-  let { entries, disabled = false, choices = {}, onChoices = () => {}, onCounts = () => {} }: {
+  let { entries, heading = true, disabled = false, choices = {}, onChoices = () => {}, onCounts = () => {} }: {
     entries: BackupWorkflowFile[];
+    /** Off where the dialog's own title already says it. */
+    heading?: boolean;
     disabled?: boolean;
     choices?: Record<string, MangaRestoreChoices>;
     onChoices?: (key: string, choices: MangaRestoreChoices) => void;
@@ -306,7 +308,7 @@
   {:else if total === 0}
     <p class="dep-note">{$_("restoreDeps.nothingToInstall")}</p>
   {:else}
-    <p class="dep-heading">{$_("firstRun.backup.installsTitle")}</p>
+    {#if heading}<p class="dep-heading">{$_("firstRun.backup.installsTitle")}</p>{/if}
     {@render group($_("firstRun.backup.repositories"), repositories, "repository")}
     {@render group($_("firstRun.backup.extensions"), extensions, "extension")}
     {@render group($_("firstRun.backup.plugins"), plugins, "extension")}

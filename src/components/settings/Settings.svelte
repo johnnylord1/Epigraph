@@ -6,7 +6,6 @@
   import { novelRestoreRuntimeState } from "../../lib/backup/novelsRestoreProvisioning";
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { enterOnChange, leaveView, systemPrefersReducedMotion } from "../../lib/motion/motion";
-  import "../pages/migrationModal.css";
   import { slide } from "svelte/transition";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { BookOpen, Cloud, Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette, SlidersHorizontal, Target } from "phosphor-svelte";
@@ -19,7 +18,7 @@
   import { operationFailure, presentOperationFailure, restoreNote, restorePayloadSummary, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import "../../lib/i18n/runtime";
   import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS } from "../../lib/search/settingsCatalog";
-  import { Book, Image, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, DownloadSimple, FileArrowUp, GitBranch, X, Check, Warning, GithubLogo, DeviceMobile, HardDrive, Pause, Play, ArrowSquareOut } from "phosphor-svelte";
+  import { Book, Image, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, DownloadSimple, GitBranch, X, Check, GithubLogo, DeviceMobile, HardDrive, Pause, Play, ArrowSquareOut } from "phosphor-svelte";
   import {
     getVersion,
     invoke,
@@ -128,6 +127,7 @@
   import NocturneState from "../shared/NocturneState.svelte";
   import SyncdConnectionPanel from "./SyncdConnectionPanel.svelte";
   import ThemeDeleteDialog from "./ThemeDeleteDialog.svelte";
+  import Dialog from "../ui/Dialog.svelte";
   import {
     syncdGetReplicationState,
     syncdListPairedDevicesIfRunning,
@@ -151,7 +151,7 @@
   import { readTtsPreferences } from "../../lib/reader/ttsPreferences";
   import LangFlag from "../ui/LangFlag.svelte";
   import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
-  import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, openSearchSources, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
+  import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
   import { KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind } from "../../lib/keybinds";
   import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab } from "../../store/state.svelte";
   import type { Keybinds } from "../../lib/keybinds";
@@ -172,7 +172,7 @@
     startDockerFlareSolverrAndEnable,
     startLocalFlareSolverrAndEnable,
   } from "../../lib/flaresolverr";
-  import { FIRST_RUN_REOPENED_EVENT, isFirstRunBackupRestoreComplete, type FirstRunBackupReadiness } from "../../lib/firstRun";
+  import { FIRST_RUN_REOPENED_EVENT } from "../../lib/firstRun";
   import { reopenFirstRun } from "../../lib/firstRunCleanInstall";
   import { mirrorFirstRunMarker } from "../../lib/firstRunDurable";
 
@@ -194,9 +194,7 @@
     navigationMode?: "embedded" | "external";
     backupAuditPlan?: EpigraphRestorePlan | null;
     backupRestoreLaunchIntent?: BackupLaunchIntent | null;
-    firstRunPane?: "backup" | "tracking" | null;
-    onOpenFirstRunSources?: () => void;
-    onFirstRunBackupReadyChange?: (readiness: FirstRunBackupReadiness) => void;
+    firstRunPane?: "tracking" | null;
   }
   let {
     onOpenThemeEditor,
@@ -209,8 +207,6 @@
     backupAuditPlan = null,
     backupRestoreLaunchIntent = null,
     firstRunPane = null,
-    onOpenFirstRunSources = () => {},
-    onFirstRunBackupReadyChange = () => {},
   }: Props = $props();
   let themeImportInput = $state<HTMLInputElement>();
   let savedThemeMenu = $state<{ theme: CustomTheme; x: number; y: number; trigger: HTMLButtonElement }>();
@@ -709,10 +705,7 @@
     }
   });
   $effect(() => {
-    if (firstRunPane === "backup") {
-      tab = "storage";
-      activeGroup = "system";
-    } else if (firstRunPane === "tracking") {
+    if (firstRunPane === "tracking") {
       ensurePaneHydrated("tracking");
       tab = "tracking";
       activeGroup = "content";
@@ -1160,7 +1153,7 @@
   }
   function close() { setSettingsOpen(false); }
   function onKey(e: KeyboardEvent) {
-    if (e.key !== "Escape" || e.defaultPrevented || listeningKey || themeEditor || syncDialog || themeToDelete) return;
+    if (e.key !== "Escape" || e.defaultPrevented || listeningKey || themeEditor || syncDialog || themeToDelete || (advStorageOpen && storageAdvancedSource === "backup")) return;
     if (tab === "reader" && readerPage !== "main") {
       e.preventDefault();
       openReaderPage("main");
@@ -1347,13 +1340,6 @@
     backupViewMode = "restore";
     advStorageOpen = true;
     storageAdvancedSource = "backup";
-  }
-  function openRestoreRepositories() {
-    if (firstRunPane === "backup") {
-      onOpenFirstRunSources();
-      return;
-    }
-    openSearchSources("extensions", "repos");
   }
   function closeStorageBackupPanel() {
     if (!backupRestoring && backupRestoreResults) resetBackupImportState();
@@ -1707,6 +1693,7 @@
   // One list of what to include; the Mihon .tachibk format only fits when comics are all there is.
   const backupOnlyMangaSelected = $derived(backupUnifiedIncludeManga && !backupUnifiedIncludeBooks && !backupUnifiedIncludeNovels && !backupUnifiedIncludeApp);
   const backupNothingSelected = $derived(!backupUnifiedIncludeManga && !backupUnifiedIncludeBooks && !backupUnifiedIncludeNovels && !backupUnifiedIncludeApp);
+  const backupExportDisabled = $derived(backupExporting || backupValidating || backupRestoring || backupNothingSelected);
   const backupExportMode = $derived<BackupExportMode>(backupOnlyMangaSelected && backupMangaNativeFormat ? "manga" : "unified");
   let backupUnifiedPlan = $state<EpigraphRestorePlan | null>(null);
   let backupUnifiedSelection = $state<BackupExecutionSelection>({});
@@ -1739,24 +1726,6 @@
       || backupValidating
       || backupRestoring,
   );
-  $effect(() => {
-    if (firstRunPane === "backup") {
-      const snapshot: FirstRunBackupReadiness = {
-        ready: isFirstRunBackupRestoreComplete(backupRestoreResults),
-        hasSelection: Boolean(backupSelectedFile || backupUnifiedPlan),
-        requiresSources: backupRestoreResults?.some((result) =>
-          (result.kind === "manga" || result.kind === "novels") && result.status !== "skipped") ?? true,
-        sourceTypes: (["manga", "novels"] as const).filter((kind) =>
-          backupRestoreResults?.some((result) => result.kind === kind && result.status !== "skipped")),
-        contentType: backupImportKind === "novels-lnreader"
-          || (backupRestoreResults?.some((result) => result.kind === "novels")
-            && !backupRestoreResults.some((result) => result.kind === "manga"))
-          ? "novels" : "manga",
-      };
-      const onReadinessChange = onFirstRunBackupReadyChange;
-      untrack(() => onReadinessChange(snapshot));
-    }
-  });
   const backupCanUseOtherProfileTarget = $derived.by(
     () => currentProfileSupportsOtherLocalTarget(currentRuntimeProfileId) && !backupRestoreHandoffSession
   );
@@ -1882,11 +1851,7 @@
         ? translate("settings_profile_continueIn", { profile: profileName(otherLocalProfileMeta.label) })
         : translate("settings_inline_continueInOtherProfile");
     }
-    if (backupRestoring) {
-      return backupImportKind === "manga" ? translate("settings_inline_restoringManga") : translate("settings_inline_restoring");
-    }
-    if (backupImportKind === "novels-lnreader") return translate("ui_lnreaderNovelsRestore");
-    return backupImportKind === "manga" ? translate("settings_inline_restoreMangaBackup") : translate("settings_inline_restoreSelectedPayloads");
+    return translate(backupRestoring ? "settings_inline_restoring" : "common_restore");
   }
 
   function resetLegacyBackupState() {
@@ -3941,7 +3906,6 @@
   let releasesLoaded = false; // plain var, not $state, so effect does not re-run on change
   onMount(() => {
     getVersion().then(v => appVersion = v).catch(() => appVersion = "unknown");
-    if (firstRunPane === "backup") openStorageRestore();
   });
   $effect(() => {
     if (tab !== "about") return;
@@ -7116,307 +7080,184 @@
       </div>
     </section>
   </div>
-  {#if advStorageOpen && storageAdvancedSource === "backup"}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="mg-overlay backup-modal-overlay"
-      class:backup-modal-overlay--first-run={firstRunPane === "backup"}
-      onclick={(e) => { if (firstRunPane !== "backup" && e.target === e.currentTarget && !backupRestoring) closeStorageBackupPanel(); }}
-    >
-      <div class="mg-modal backup-modal" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title" tabindex="-1" bind:this={backupSectionEl}>
-        <header class="mg-header">
-          <div class="mg-heading backup-heading">
-            {#if backupViewMode === "restore" && backupRestorePage !== "main"}
-              <button class="mg-close" type="button" disabled={backupRestoring} onclick={() => (backupRestorePage = "main")}>
-                <CaretLeft size={16} weight="bold" /><span class="mg-sr-only">{$_("ui_back")}</span>
-              </button>
-            {/if}
-            <h2 id="backup-modal-title" class="mg-title">
-              {#if backupViewMode === "create"}
-                {$_("settings_backup_createTitle")}
-              {:else if backupRestorePage === "sources"}
-                {$_("settings_backup_sourcesTitle")}
-              {:else if backupRestorePage === "confirm"}
-                {$_("settings_backup_confirmTitle")}
-              {:else}
-                {$_("settings_backup_restoreTitle")}
-              {/if}
-            </h2>
+  {#if advStorageOpen && storageAdvancedSource === "backup" && backupViewMode === "create"}
+    {#snippet partRow(label: string, hint: string, checked: boolean, toggle: () => void, sub = false)}
+      <button type="button" class={["ep-dlg-check backup-part", sub && "is-sub"]} role="checkbox" aria-checked={checked} aria-label={label}
+        disabled={backupExporting} onclick={() => { toggle(); backupSavedPath = null; }}>
+        <span class="ep-check">{#if checked}<Check weight="bold" aria-hidden="true" />{/if}</span>
+        <span class="backup-part__copy"><strong>{label}</strong><small>{hint}</small></span>
+      </button>
+    {/snippet}
+    <Dialog title={$_("settings_backup_createTitle")} lede={$_("settings_backup_createIntro")}
+      onconfirm={() => { if (!backupExportDisabled) void exportBackup(); }} onclose={closeStorageBackupPanel}>
+      <div class="backup-parts">
+        {@render partRow($_("settings_backup_includeComics"), $_("settings_backup_includeComicsHint"), backupUnifiedIncludeManga, () => (backupUnifiedIncludeManga = !backupUnifiedIncludeManga))}
+        {#if backupOnlyMangaSelected}
+          {@render partRow($_("settings_backup_mihonFormat"), $_("settings_backup_mihonFormatHint"), backupMangaNativeFormat, () => (backupMangaNativeFormat = !backupMangaNativeFormat), true)}
+        {/if}
+        {@render partRow($_("settings_backup_includeBooks"), $_("settings_backup_includeBooksHint"), backupUnifiedIncludeBooks, () => (backupUnifiedIncludeBooks = !backupUnifiedIncludeBooks))}
+        {#if backupUnifiedIncludeBooks}
+          {@render partRow($_("settings_backup_booksWithoutFiles"), $_("settings_backup_booksWithoutFilesHint"), backupBooksOnlyMetadataOnly, () => (backupBooksOnlyMetadataOnly = !backupBooksOnlyMetadataOnly), true)}
+        {/if}
+        {@render partRow($_("settings_backup_includeNovels"), $_("settings_backup_includeNovelsHint"), backupUnifiedIncludeNovels, () => (backupUnifiedIncludeNovels = !backupUnifiedIncludeNovels))}
+        {@render partRow($_("settings_backup_includeHistory"), $_("settings_backup_includeHistoryHint"), backupUnifiedIncludeApp, () => (backupUnifiedIncludeApp = !backupUnifiedIncludeApp))}
+      </div>
+      {#if backupSavedPath}
+        <p class="backup-note" role="status"><span class="ep-dot ep-dot--ok"></span>{$_("common_saved")} · {backupSavedPath}</p>
+      {:else if backupError}
+        <p class="backup-note is-warn" role="alert">{presentOperationFailure(backupError, $_)}</p>
+      {/if}
+      {#snippet footer()}
+        <button type="button" class="ep-btn ep-btn--ghost" onclick={closeStorageBackupPanel}>{$_("ui_cancel")}<kbd aria-hidden="true">Esc</kbd></button>
+        <button type="button" class="ep-btn ep-btn--primary" onclick={exportBackup} disabled={backupExportDisabled}>
+          {backupExporting ? $_("settings_inline_exporting") : $_("settings_inline_exportBackup")}<kbd aria-hidden="true">Enter</kbd>
+        </button>
+      {/snippet}
+    </Dialog>
+  {:else if advStorageOpen && storageAdvancedSource === "backup" && backupViewMode === "restore"}
+    {@const page = backupRestorePage === "main" && backupRestoreResults && !backupRestoring && !backupError ? "results" : backupRestorePage}
+    {@const installs = (backupDependencyCounts?.repositories ?? 0) + (backupDependencyCounts?.extensions ?? 0) > 0}
+    {#snippet restoreFooter()}
+      {#if page === "main" && backupRestoring && activeRestoreWorkflow}
+        <button type="button" class="ep-btn ep-btn--ghost" disabled={restoreCancellationRequested} onclick={cancelRestore}>{$_("ui_cancel")}</button>
+      {:else if page === "main"}
+        <button type="button" class="ep-btn ep-btn--ghost" onclick={closeStorageBackupPanel}>{$_("ui_cancel")}<kbd aria-hidden="true">Esc</kbd></button>
+      {:else}
+        <button type="button" class="ep-btn ep-btn--ghost" onclick={() => (backupRestorePage = "main")}>{$_("ui_back")}<kbd aria-hidden="true">Esc</kbd></button>
+      {/if}
+      <button type="button" class="ep-btn ep-btn--primary" onclick={page === "confirm" ? confirmSelectedRestore : startSelectedRestore} disabled={!backupImportKind || backupStartDisabled}>
+        {backupRestoreButtonLabel()}<kbd aria-hidden="true">Enter</kbd>
+      </button>
+    {/snippet}
+    <Dialog footer={page === "results" ? undefined : restoreFooter} size={page === "sources" ? "l" : "m"}
+      title={page === "sources" ? $_(installs ? "settings_backup_sourcesInstallTitle" : "settings_backup_sourcesTitle")
+        : page === "confirm" ? $_("settings_backup_confirmTarget", { target: backupCurrentTargetSummary })
+        : page === "results" ? $_("settings_backup_resultTitle") : $_("settings_backup_restoreTitle")}
+      lede={page === "sources" ? (installs ? $_("settings_backup_sourcesInstallNote") : undefined)
+        : page === "confirm" ? (backupDependencyPreview?.requiresConfirmation ? $_("settings_backup_confirmRepositories") : undefined)
+        : page === "results" ? undefined : $_("settings_backup_restoreIntro")}
+      onescape={() => { if (backupRestorePage === "main") return false; backupRestorePage = "main"; return true; }}
+      onconfirm={() => {
+        if (page === "results" || !backupImportKind || backupStartDisabled) return;
+        void (page === "confirm" ? confirmSelectedRestore() : startSelectedRestore());
+      }}
+      onclose={closeStorageBackupPanel}>
+      <div class="backup-restore" bind:this={backupSectionEl}>
+        <input bind:this={backupFileInput} type="file" accept=".epigraphbk,.aethonbk,.tachibk,.proto.gz,.proto,.zip,*/*" style="display:none" onchange={onBackupFileSelected} />
+        {#if backupInspectedEntry && backupRestoreTargetMode === "current-profile" && backupInspectedEntry.libraryKinds.some(kind => kind === "manga" || kind === "novels")}
+          <!-- First Run's list, kept mounted so "Restore" installs exactly what it shows. -->
+          <div class="backup-dependencies" class:is-hidden={page !== "sources"}>
+            {#key backupInspectedEntry}
+              <FirstRunDependencies bind:this={backupDependencies} entries={[backupInspectedEntry]} heading={false}
+                choices={{ [backupInspectedEntry.key]: backupReviewSelections }}
+                disabled={backupRestoring || backupValidating}
+                onChoices={(_key, choices) => backupReviewSelections = choices}
+                onCounts={(counts) => backupDependencyCounts = counts} />
+            {/key}
           </div>
-          {#if firstRunPane !== "backup"}
-            <button class="mg-close" type="button" onclick={closeStorageBackupPanel}>
-              <X size={16} weight="bold" /><span class="mg-sr-only">{$_("common_close")}</span>
+        {/if}
+        {#if page === "results"}
+          <div class="backup-parts" data-backup-results>
+            {#each backupRestoreResults ?? [] as result (result.kind)}
+              {@const status = result.outcome === "unknown" ? "unknown" : result.status}
+              <div class="backup-result">
+                <span class="backup-result__name">{backupPayloadKindLabel(result.kind)}</span>
+                <span class="backup-result__status"><span class={["ep-dot", status === "success" ? "ep-dot--ok" : status === "failed" ? "ep-dot--danger" : status !== "skipped" && "ep-dot--warn"]}></span>{backupPayloadStatusLabel(status)}</span>
+                {#if result.kind === "repositories"}
+                  <small>{result.summary}</small>
+                  <ul class="backup-skipped-repos">
+                    {#each result.warnings as url (url)}<li title={url}>{repositoryLabel(url)}</li>{/each}
+                  </ul>
+                {:else}
+                  {#each [...new Set([...(status === "failed" || status === "unknown" ? [result.outcome] : []), ...result.warnings, ...(result.detail ? [result.detail] : [])].map(note => restoreNote(note, $_)))] as note (note)}<small>{note}</small>{/each}
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {:else if page === "main"}
+          <div class="backup-file-row">
+            <span class="backup-file" class:is-empty={!backupSelectedFile} title={backupSelectedFileLabel ?? undefined}>{backupSelectedFileLabel ?? $_("settings_backup_noFile")}</span>
+            <button type="button" class="ep-btn" onclick={triggerBackupImport} disabled={backupExporting || backupValidating || backupRestoring}>
+              {backupSelectedFile ? $_("settings_backup_change") : $_("settings_storage_chooseFile")}
             </button>
-          {/if}
-        </header>
-        <div class="mg-body">
-          {#if backupViewMode === "create"}
-            <p class="mg-note">{$_("settings_backup_createIntro")}</p>
-            <div class="mg-list">
-              <div class="mg-row backup-switch-row">
-                <span class="mg-row-copy"><strong>{$_("settings_backup_includeComics")}</strong><small>{$_("settings_backup_includeComicsHint")}</small></span>
-                <button role="switch" aria-checked={backupUnifiedIncludeManga} aria-label={$_("settings_backup_includeComics")}
-                  class="mg-check" class:is-checked={backupUnifiedIncludeManga} type="button"
-                  onclick={() => { backupUnifiedIncludeManga = !backupUnifiedIncludeManga; backupSavedPath = null; }}>
-                  {#if backupUnifiedIncludeManga}<Check size={13} weight="bold" />{/if}
-                </button>
-              </div>
-              {#if backupOnlyMangaSelected}
-                <div class="mg-row backup-switch-row backup-sub-row">
-                  <span class="mg-row-copy"><strong>{$_("settings_backup_mihonFormat")}</strong><small>{$_("settings_backup_mihonFormatHint")}</small></span>
-                  <button role="switch" aria-checked={backupMangaNativeFormat} aria-label={$_("settings_backup_mihonFormat")}
-                    class="mg-check" class:is-checked={backupMangaNativeFormat} type="button"
-                    onclick={() => { backupMangaNativeFormat = !backupMangaNativeFormat; backupSavedPath = null; }}>
-                    {#if backupMangaNativeFormat}<Check size={13} weight="bold" />{/if}
-                  </button>
-                </div>
-              {/if}
-              <div class="mg-row backup-switch-row">
-                <span class="mg-row-copy"><strong>{$_("settings_backup_includeBooks")}</strong><small>{$_("settings_backup_includeBooksHint")}</small></span>
-                <button role="switch" aria-checked={backupUnifiedIncludeBooks} aria-label={$_("settings_backup_includeBooks")}
-                  class="mg-check" class:is-checked={backupUnifiedIncludeBooks} type="button"
-                  onclick={() => { backupUnifiedIncludeBooks = !backupUnifiedIncludeBooks; backupSavedPath = null; }}>
-                  {#if backupUnifiedIncludeBooks}<Check size={13} weight="bold" />{/if}
-                </button>
-              </div>
-              {#if backupUnifiedIncludeBooks}
-                <div class="mg-row backup-switch-row backup-sub-row">
-                  <span class="mg-row-copy"><strong>{$_("settings_backup_booksWithoutFiles")}</strong><small>{$_("settings_backup_booksWithoutFilesHint")}</small></span>
-                  <button role="switch" aria-checked={backupBooksOnlyMetadataOnly} aria-label={$_("settings_backup_booksWithoutFiles")}
-                    class="mg-check" class:is-checked={backupBooksOnlyMetadataOnly} type="button"
-                    onclick={() => { backupBooksOnlyMetadataOnly = !backupBooksOnlyMetadataOnly; backupSavedPath = null; }}>
-                    {#if backupBooksOnlyMetadataOnly}<Check size={13} weight="bold" />{/if}
-                  </button>
-                </div>
-              {/if}
-              <div class="mg-row backup-switch-row">
-                <span class="mg-row-copy"><strong>{$_("settings_backup_includeNovels")}</strong><small>{$_("settings_backup_includeNovelsHint")}</small></span>
-                <button role="switch" aria-checked={backupUnifiedIncludeNovels} aria-label={$_("settings_backup_includeNovels")}
-                  class="mg-check" class:is-checked={backupUnifiedIncludeNovels} type="button"
-                  onclick={() => { backupUnifiedIncludeNovels = !backupUnifiedIncludeNovels; backupSavedPath = null; }}>
-                  {#if backupUnifiedIncludeNovels}<Check size={13} weight="bold" />{/if}
-                </button>
-              </div>
-              <div class="mg-row backup-switch-row">
-                <span class="mg-row-copy"><strong>{$_("settings_backup_includeHistory")}</strong><small>{$_("settings_backup_includeHistoryHint")}</small></span>
-                <button role="switch" aria-checked={backupUnifiedIncludeApp} aria-label={$_("settings_backup_includeHistory")}
-                  class="mg-check" class:is-checked={backupUnifiedIncludeApp} type="button"
-                  onclick={() => { backupUnifiedIncludeApp = !backupUnifiedIncludeApp; backupSavedPath = null; }}>
-                  {#if backupUnifiedIncludeApp}<Check size={13} weight="bold" />{/if}
-                </button>
-              </div>
-            </div>
-            {#if backupSavedPath}
-              <p class="mg-note backup-saved-path">{backupSavedPath}</p>
-            {:else if backupError}
-              <div class="mg-note is-warn backup-error" role="alert">
-                <strong>{$_("settings_inline_backupActionFailed")}</strong>
-                <span>{presentOperationFailure(backupError, $_)}</span>
-              </div>
+            {#if !backupValidating && backupDependencyPreview?.titleCount != null}
+              <small>{backupDependencyPreview.titleCount} {$_("ui_titles")}{#if backupDependencyPreview.chapterCount}{" · "}{backupDependencyPreview.chapterCount} {$_("ui_chapters")}{/if}</small>
             {/if}
-          {:else if backupViewMode === "restore"}
-            <div class="backup-restore">
-              <input bind:this={backupFileInput} type="file" accept=".epigraphbk,.aethonbk,.tachibk,.proto.gz,.proto,.zip,*/*" style="display:none" onchange={onBackupFileSelected} />
-              {#if backupInspectedEntry && backupRestoreTargetMode === "current-profile" && backupInspectedEntry.libraryKinds.some(kind => kind === "manga" || kind === "novels")}
-                <!-- First Run's list, kept mounted so "Restore" installs exactly what it shows. -->
-                <div class="backup-page backup-dependencies" class:is-hidden={backupRestorePage !== "sources"}>
-                  {#key backupInspectedEntry}
-                    <FirstRunDependencies bind:this={backupDependencies} entries={[backupInspectedEntry]}
-                      choices={{ [backupInspectedEntry.key]: backupReviewSelections }}
-                      disabled={backupRestoring || backupValidating}
-                      onChoices={(_key, choices) => backupReviewSelections = choices}
-                      onCounts={(counts) => backupDependencyCounts = counts} />
-                  {/key}
-                </div>
-              {/if}
-              {#if backupRestorePage === "sources"}
-                <!-- The dependency list above is this page. -->
-              {:else if backupRestorePage === "confirm"}
-                <div class="backup-page backup-confirm">
-                  <p>{$_("settings_backup_confirmTarget", { target: backupCurrentTargetSummary })}</p>
-                  {#if backupDependencyPreview?.requiresConfirmation}
-                    <p class="mg-note">{$_("settings_backup_confirmRepositories")}</p>
-                  {/if}
-                </div>
-              {:else if backupRestoreResults && !backupRestoring && !backupError}
-                <div class="backup-page">
-                  <section data-backup-results>
-                    <div class="mg-list">
-                      {#each backupRestoreResults as result}
-                        <div class="mg-row backup-result-row">
-                          <span class="mg-row-copy">
-                            <strong>{backupPayloadKindLabel(result.kind)} - {backupPayloadStatusLabel(result.outcome === "unknown" ? "unknown" : result.status)}</strong>
-                            {#if result.kind === "repositories"}
-                              <small>{result.summary}</small>
-                              <ul class="backup-names backup-skipped-repos">
-                                {#each result.warnings as url}
-                                  <li title={url}><span>{repositoryLabel(url)}</span></li>
-                                {/each}
-                              </ul>
-                            {:else}
-                              <small>{restoreNote(result.outcome, $_)}{#each [...new Set(result.warnings.map(warning => restoreNote(warning, $_)))] as note}<br />{note}{/each}{#if result.detail}<br />{restoreNote(result.detail, $_)}{/if}</small>
-                            {/if}
-                          </span>
-                        </div>
-                      {/each}
-                    </div>
-                  </section>
-                </div>
-              {:else}
-                <div class="backup-page">
-                  {#if backupSelectedFile}
-                    <div class="mg-row backup-file-row">
-                      <span class="mg-row-copy">
-                        <strong>{backupSelectedFileLabel ?? $_("settings_inline_noBackupSelectedYet")}</strong>
-                        <small>{#if backupDependencyPreview?.titleCount != null}{backupDependencyPreview.titleCount} {$_("ui_titles")}{#if backupDependencyPreview.chapterCount != null}{" · "}{backupDependencyPreview.chapterCount} {$_("ui_chapters")}{/if}{:else if backupValidating}{$_("settings_inline_inspecting")}{:else if backupImportKind === "epigraph"}.epigraphbk{/if}</small>
-                      </span>
-                      <button class="mg-btn" type="button" onclick={triggerBackupImport} disabled={backupExporting || backupValidating || backupRestoring}>
-                        {$_("settings_backup_change")}
-                      </button>
-                    </div>
-                  {:else}
-                    <button class="backup-pick" type="button" onclick={triggerBackupImport} disabled={backupExporting || backupValidating || backupRestoring}>
-                      <FileArrowUp size={28} weight="duotone" />
-                      <strong>{backupValidating ? $_("settings_inline_inspecting") : $_("settings_backup_pickTitle")}</strong>
-                      <small>.tachibk · .epigraphbk · LNReader .zip</small>
-                    </button>
-                  {/if}
-                  {#if backupRestoreHandoffSession}
-                    <p class="mg-note">{$_("settings_inline_restoreHandoffActive")}</p>
-                  {:else if backupRestoreSourceProfileId}
-                    <p class="mg-note">{$_("settings_inline_originSession", { session: getLocalProfileMeta(backupRestoreSourceProfileId)?.label ?? backupRestoreSourceProfileId.toUpperCase() })}</p>
-                  {/if}
-                  {#if backupImportKind === "epigraph" && backupUnifiedPlan}
-                    <div class="backup-page" data-backup-review>
-                      {#if backupUnifiedPlan.executionBlockedReason}
-                        <p class="mg-note is-warn" role="alert"><Warning size={14} weight="bold" /> {$_("settings_inline_restoreBlocked")}</p>
-                      {/if}
-                      <div class="mg-list">
-                        {#each backupPayloadsInCreateOrder(backupUnifiedPlan.payloads) as payload}
-                          <div class="mg-row backup-switch-row">
-                            <span class="mg-row-copy">
-                              <strong>{backupPayloadKindLabel(payload.kind)}</strong>
-                              <small>{backupPayloadCount(payload) ?? (payload.kind === "app" ? $_("settings_backup_includeHistoryHint") : restorePayloadSummary(payload, $_))}</small>
-                            </span>
-                            {#if isPayloadExecutable(payload)}
-                              <button role="switch" aria-checked={Boolean(backupUnifiedSelection[payload.kind])} aria-label={backupPayloadKindLabel(payload.kind)}
-                                class="mg-check" class:is-checked={Boolean(backupUnifiedSelection[payload.kind])} type="button"
-                                disabled={!payload.canExecuteRestore || !payload.canRestoreNow || backupRestoring}
-                                onclick={() => { backupUnifiedSelection = { ...backupUnifiedSelection, [payload.kind]: !Boolean(backupUnifiedSelection[payload.kind]) }; }}>
-                                {#if backupUnifiedSelection[payload.kind]}<Check size={13} weight="bold" />{/if}
-                              </button>
-                            {/if}
-                          </div>
-                        {/each}
-                      </div>
-                    </div>
-                  {:else if backupImportKind === "manga"}
-                    {#if backupRestoreTargetMode === "other-local-profile" && otherLocalProfileMeta}
-                      <p class="mg-note">{$_("outcomes.restoreHandoff", { profile: profileName(otherLocalProfileMeta.label) })}</p>
-                    {/if}
-                  {/if}
-                  {#if backupShowsSourcesRow}
-                    <div class="mg-list">
-                      <button class="mg-row backup-nav-row" type="button" onclick={() => (backupRestorePage = "sources")} disabled={backupRestoring}>
-                        <span class="mg-row-copy">
-                          <strong>{$_("settings_backup_sourcesTitle")}</strong>
-                          <small>{backupSourcesStatus}</small>
-                        </span>
-                        <CaretRight size={14} weight="bold" />
-                      </button>
-                    </div>
-                  {/if}
-                  {#if backupImportKind && backupCanUseOtherProfileTarget}
-                    <p class="mg-note backup-target-label">{$_("settings_inline_restoreTarget")}</p>
-                    <div class="mg-segmented" role="group" aria-label={$_("settings_inline_restoreTarget")}>
-                      <button type="button" aria-pressed={backupRestoreTargetMode === "other-local-profile"}
-                        onclick={() => {
-                          backupRestoreTargetMode = "other-local-profile";
-                          backupRestoreCurrentProfileConfirmed = false;
-                        }}>
-                        {otherLocalProfileMeta ? $_("settings_inline_restoreIntoProfile", { profile: profileName(otherLocalProfileMeta.label) }) : $_("settings_inline_otherLocalProfile")}
-                      </button>
-                      <button type="button" aria-pressed={backupRestoreTargetMode === "current-profile"}
-                        onclick={() => (backupRestoreTargetMode = "current-profile")}>
-                        {$_("settings_inline_currentProfile")}
-                      </button>
-                    </div>
-                  {/if}
-                  {#if backupImportKind && backupResolvedExecutionBlockedReason}
-                    <p class="mg-note is-warn" role="alert"><Warning size={14} weight="bold" /> {$_("settings_inline_restoreTargetNeedsAttention")}</p>
-                  {/if}
-                  {#if backupValidating || backupRestoring}
-                    <div class="backup-progress" role="status" aria-live="polite">
-                      <div class="backup-progress__line">
-                        <span
-                          class:is-determinate={Boolean(backupRestoring && backupRestoreStatus?.totalManga)}
-                          style={backupRestoring && backupRestoreStatus?.totalManga
-                            ? `width:${Math.min(100, Math.round((backupRestoreStatus.mangaProgress / backupRestoreStatus.totalManga) * 100))}%`
-                            : undefined}
-                        ></span>
-                      </div>
-                      <p>
-                        {backupValidating ? $_("settings_inline_inspecting") : $_("settings_inline_restoring")}
-                        {#if backupRestoring && backupRestoreStatus?.totalManga}
-                          · {backupRestoreStatus.mangaProgress}/{backupRestoreStatus.totalManga}
-                        {/if}
-                      </p>
-                      {#if backupRestoring && activeRestoreWorkflow}
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" disabled={restoreCancellationRequested} onclick={cancelRestore}>{$_("ui_cancel")}</button>
-                      {/if}
-                    </div>
-                  {/if}
-                  {#if backupError}
-                    <div class="mg-note is-warn backup-error" role="alert">
-                      <strong>{$_("settings_inline_backupActionFailed")}</strong>
-                      <span>{presentOperationFailure(backupError, $_)}</span>
-                    </div>
-                  {/if}
-                </div>
-              {/if}
+          </div>
+          {#if backupValidating || backupRestoring}
+            <div class="backup-progress" role="status" aria-live="polite">
+              <div class="ep-line">
+                {#if backupRestoring && backupRestoreStatus?.totalManga}
+                  <span class="ep-line__fill" style:width={`${Math.min(100, Math.round((backupRestoreStatus.mangaProgress / backupRestoreStatus.totalManga) * 100))}%`}></span>
+                {:else}
+                  <span class="ep-line__fill is-waiting"></span>
+                {/if}
+              </div>
+              <p>
+                {backupValidating ? $_("settings_inline_inspecting") : $_("settings_inline_restoring")}
+                {#if backupRestoring && backupRestoreStatus?.totalManga}· {backupRestoreStatus.mangaProgress}/{backupRestoreStatus.totalManga}{/if}
+              </p>
             </div>
           {/if}
-        </div>
-        {#if backupViewMode === "create"}
-          <footer class="mg-footer">
-            <span class="mg-spacer"></span>
-            <button class="mg-btn mg-btn--primary" type="button" onclick={exportBackup} disabled={backupExporting || backupValidating || backupRestoring || backupNothingSelected}>
-              {backupExporting ? $_("settings_inline_exporting") : $_("settings_inline_exportBackup")}
+          {#if backupRestoreHandoffSession}
+            <p class="backup-note">{$_("settings_inline_restoreHandoffActive")}</p>
+          {:else if backupRestoreSourceProfileId}
+            <p class="backup-note">{$_("settings_inline_originSession", { session: getLocalProfileMeta(backupRestoreSourceProfileId)?.label ?? backupRestoreSourceProfileId.toUpperCase() })}</p>
+          {/if}
+          {#if backupImportKind === "epigraph" && backupUnifiedPlan}
+            <h3 class="backup-label">{$_("settings_backup_restoreParts")}</h3>
+            <div data-backup-review>
+              {#each backupPayloadsInCreateOrder(backupUnifiedPlan.payloads) as payload (payload.kind)}
+                {@const on = Boolean(backupUnifiedSelection[payload.kind])}
+                {@const about = backupPayloadCount(payload) ?? (payload.kind === "app" ? $_("settings_backup_includeHistoryHint") : restorePayloadSummary(payload, $_))}
+                {#if isPayloadExecutable(payload)}
+                  <button type="button" class="ep-dlg-check backup-part" role="checkbox" aria-checked={on} aria-label={backupPayloadKindLabel(payload.kind)}
+                    disabled={!payload.canExecuteRestore || !payload.canRestoreNow || backupRestoring}
+                    onclick={() => { backupUnifiedSelection = { ...backupUnifiedSelection, [payload.kind]: !on }; }}>
+                    <span class="ep-check">{#if on}<Check weight="bold" aria-hidden="true" />{/if}</span>
+                    <span class="backup-part__copy"><strong>{backupPayloadKindLabel(payload.kind)}</strong><small>{about}</small></span>
+                  </button>
+                {:else}
+                  <div class="ep-dlg-check backup-part is-off">
+                    <span class="backup-part__copy"><strong>{backupPayloadKindLabel(payload.kind)}</strong><small>{about}</small></span>
+                  </div>
+                {/if}
+              {/each}
+            </div>
+          {:else if backupImportKind === "manga" && backupRestoreTargetMode === "other-local-profile" && otherLocalProfileMeta}
+            <p class="backup-note">{$_("outcomes.restoreHandoff", { profile: profileName(otherLocalProfileMeta.label) })}</p>
+          {/if}
+          {#if backupShowsSourcesRow}
+            <button class="ep-dlg-check backup-nav-row" type="button" onclick={() => (backupRestorePage = "sources")} disabled={backupRestoring}>
+              {$_("settings_backup_sourcesTitle")}
+              <span class="ep-dlg-check__n">{backupSourcesStatus}</span>
+              <CaretRight size={14} weight="bold" aria-hidden="true" />
             </button>
-          </footer>
-        {:else if backupViewMode === "restore" && !(firstRunPane === "backup" && backupRestoreResults && !backupRestoring && !backupError && backupRestorePage === "main")}
-          <footer class="mg-footer">
-            {#if backupRestorePage === "confirm"}
-              <button class="mg-btn" type="button" onclick={() => (backupRestorePage = "main")}>
-                {$_("ui_back")}
-              </button>
-              <span class="mg-spacer"></span>
-              <button class="mg-btn mg-btn--primary" type="button" onclick={confirmSelectedRestore} disabled={backupStartDisabled}>
-                {backupRestoreButtonLabel()}
-              </button>
-            {:else if backupRestorePage === "sources"}
-              <span class="mg-spacer"></span>
-              <button class="mg-btn mg-btn--primary" type="button" onclick={() => (backupRestorePage = "main")}>
-                {$_("settings_backup_done")}
-              </button>
-            {:else if backupRestoreResults && !backupRestoring && !backupError}
-              <span class="mg-spacer"></span>
-              <button class="mg-btn mg-btn--primary" type="button" onclick={closeStorageBackupPanel}>
-                {$_("settings_backup_done")}
-              </button>
-            {:else}
-              {#if backupImportKind}
-                <span class="mg-spacer"></span>
-                <button class="mg-btn mg-btn--primary" type="button" onclick={startSelectedRestore} disabled={backupStartDisabled}>
-                  {backupRestoreButtonLabel()}
+          {/if}
+          {#if backupImportKind && backupCanUseOtherProfileTarget}
+            <h3 class="backup-label" id="backup-target-label">{$_("settings_inline_restoreTarget")}</h3>
+            <div role="radiogroup" aria-labelledby="backup-target-label">
+              {#each [["current-profile", $_("settings_inline_currentProfile")], ["other-local-profile", otherLocalProfileMeta ? profileName(otherLocalProfileMeta.label) : $_("settings_inline_otherLocalProfile")]] as [mode, label] (mode)}
+                <button type="button" class="ep-dlg-check" role="radio" aria-checked={backupRestoreTargetMode === mode} disabled={backupRestoring}
+                  onclick={() => {
+                    backupRestoreTargetMode = mode as typeof backupRestoreTargetMode;
+                    if (mode === "other-local-profile") backupRestoreCurrentProfileConfirmed = false;
+                  }}>
+                  <span class="ep-check">{#if backupRestoreTargetMode === mode}<Check weight="bold" aria-hidden="true" />{/if}</span>
+                  {label}
                 </button>
-              {/if}
-            {/if}
-          </footer>
+              {/each}
+            </div>
+          {/if}
+          {#if backupImportKind && backupResolvedExecutionBlockedReason}
+            <p class="backup-note is-warn" role="alert">{$_(backupUnifiedPlan?.executionBlockedReason ? "settings_inline_restoreBlocked" : "settings_inline_restoreTargetNeedsAttention")}</p>
+          {/if}
+          {#if backupError}
+            <p class="backup-note is-warn backup-error" role="alert">{presentOperationFailure(backupError, $_)}</p>
+          {/if}
         {/if}
       </div>
-    </div>
+    </Dialog>
   {/if}
 </main>
 
@@ -7710,59 +7551,35 @@
   .sec-pill-on { color: var(--accent-fg); background: var(--accent-muted); }
   @keyframes fadeIn  { from { opacity: 0 }           to { opacity: 1 } }
   @keyframes scaleIn { from { transform: scale(0.97); opacity: 0 } to { transform: scale(1); opacity: 1 } }
-  .backup-modal-overlay { z-index: var(--component-settings-storage-overlay-z-index); }
-  .backup-modal { width: min(640px, calc(100vw - 48px)); max-height: min(86vh, 820px); }
-  .backup-modal-overlay--first-run {
-    position: absolute;
-    inset: 0;
-    z-index: auto;
-    align-items: stretch;
-    background: transparent;
-    backdrop-filter: none;
-    animation: none;
-  }
-  .backup-modal-overlay--first-run .backup-modal {
-    width: 100%;
-    max-height: none;
-    border: 0;
-    border-radius: inherit;
-    background: transparent;
-    box-shadow: none;
-    animation: none;
-  }
-  .backup-switch-row { cursor: default; }
-  .backup-sub-row { padding-left: 28px; }
-  .backup-target-label { margin: 4px 0 -4px; }
-  .backup-saved-path { color: var(--accent-fg); overflow-wrap: anywhere; }
-  .backup-progress { display: grid; gap: 7px; margin-top: 12px; }
-  .backup-progress p { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
-  .backup-progress__line { height: 3px; overflow: hidden; border-radius: var(--radius-full); background: var(--bg-overlay); }
-  .backup-progress__line span { display: block; width: 38%; height: 100%; border-radius: inherit; background: var(--accent-fg); animation: backupProgress 1.2s ease-in-out infinite; }
-  .backup-progress__line span.is-determinate { animation: none; transition: width var(--t-base); }
-  .backup-restore { display: grid; gap: 14px; }
-  .backup-file-row .mg-row-copy small,
-  .backup-result-row .mg-row-copy small { white-space: normal; overflow-wrap: anywhere; }
-  .backup-file-row, .backup-result-row { cursor: default; }
-  .backup-names { margin: 8px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 12px; }
-  .backup-names li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); }
-  .backup-names li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .backup-skipped-repos { margin-top: 6px; }
-  .backup-error { display: grid; gap: 4px; }
-  .backup-error strong { color: var(--text-primary); font-size: var(--text-sm); }
-  .backup-error span { color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .backup-parts { margin-top: 16px; }
+  .backup-part { align-items: flex-start; padding: 8px 0; }
+  .backup-part.is-sub { width: calc(100% - 28px); margin-left: 28px; }
+  .backup-part.is-off { color: var(--ep-ink-3); }
+  .backup-part > .ep-check { margin-top: 2px; }
+  .backup-part__copy { display: grid; min-width: 0; }
+  .backup-part__copy strong { font-weight: 500; }
+  .backup-part__copy small { color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
+  .backup-label { margin: 24px 0 6px; color: var(--ep-ink-3); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .backup-note { margin: 16px 0 0; color: var(--ep-ink-3); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+  .backup-note.is-warn { color: var(--ep-warn); }
+  .backup-note .ep-dot { margin-right: 8px; }
+  .backup-file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; margin-top: 20px; }
+  .backup-file-row small { grid-column: 1 / -1; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
+  .backup-file-row .ep-btn { height: 36px; border-radius: var(--ep-radius-md); font-size: 14px; }
+  .backup-file { overflow: hidden; height: 36px; padding: 0 12px; border-radius: var(--ep-radius-md); background: var(--ep-hover); color: var(--ep-ink-1); font-size: 14px; line-height: 36px; text-overflow: ellipsis; white-space: nowrap; }
+  .backup-file.is-empty { color: var(--ep-ink-3); }
+  .backup-progress { margin-top: 16px; }
+  .backup-progress p { margin: 8px 0 0; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
+  .backup-progress .is-waiting { width: 38%; animation: backupProgress 1.2s ease-in-out infinite; }
   @keyframes backupProgress { from { transform: translateX(-110%); } to { transform: translateX(290%); } }
-  .backup-page { display: grid; gap: 14px; }
-  .backup-dependencies { --fr-surface: color-mix(in srgb, var(--text-primary) 4%, transparent); --fr-surface-strong: color-mix(in srgb, var(--text-primary) 7%, transparent); }
   .backup-dependencies.is-hidden { display: none; }
-  .backup-heading { display: flex; align-items: center; gap: 8px; }
-  .backup-pick { display: grid; justify-items: center; gap: 6px; width: 100%; padding: 36px 16px; border: 1px dashed var(--border-base); border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; }
-  .backup-pick:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text-primary); }
-  .backup-pick strong { color: var(--text-primary); font-size: var(--text-sm); }
-  .backup-pick small { color: var(--text-muted); font-size: var(--text-xs); }
-  .backup-nav-row { width: 100%; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-  .backup-nav-row:disabled { cursor: default; opacity: .6; }
-  .backup-confirm p { margin: 0; color: var(--text-primary); }
-  .backup-file-row .mg-row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .backup-nav-row { margin-top: 10px; font-weight: 500; }
+  .backup-nav-row :global(svg) { flex: none; color: var(--ep-ink-3); }
+  .backup-result { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; }
+  .backup-result__name { font-size: 14px; font-weight: 500; line-height: 20px; }
+  .backup-result__status { display: inline-flex; align-items: center; gap: 8px; color: var(--ep-ink-2); font-size: 13px; line-height: 20px; }
+  .backup-result small, .backup-skipped-repos { grid-column: 1 / -1; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+  .backup-skipped-repos { margin: 4px 0 0; padding: 0; list-style: none; }
   /* Approved boxless Settings shell: the shared Sidebar can take over navigation by passing navigationMode="external". */
   .settings-page:not(.settings-page--first-run) {
     display: grid;

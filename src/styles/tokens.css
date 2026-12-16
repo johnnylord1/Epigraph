@@ -1014,7 +1014,6 @@
   --component-settings-select-button-radius: 14px;
   --component-settings-select-menu-z-index: 1200;
   --component-settings-mini-action-radius: 10px;
-  --component-settings-storage-overlay-z-index: 1100;
   --component-settings-meter-track-bg: var(--color-surface-secondary);
   --component-settings-meter-track-shadow: none;
   --component-settings-meter-fill-bg: var(--color-accent);

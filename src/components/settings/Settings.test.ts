@@ -623,9 +623,9 @@ describe("Settings", () => {
     renderSettings();
     await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
     await fireEvent.click(screen.getByRole("button", { name: "Back up" }));
-    await fireEvent.click(screen.getByRole("switch", { name: "Comics" }));
-    await fireEvent.click(screen.getByRole("switch", { name: "Novels" }));
-    await fireEvent.click(screen.getByRole("switch", { name: "History and statistics" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Comics" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Novels" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "History and statistics" }));
     await fireEvent.click(screen.getByRole("button", { name: "Export backup" }));
 
     await waitFor(() => {
@@ -795,10 +795,13 @@ describe("Settings", () => {
     expect(screen.queryByText("Usage guardrails")).toBeNull();
 
     expect(screen.queryByRole("dialog", { name: "Create backup" })).toBeNull();
+    const settingsOpen = store.settingsOpen = true;
     await fireEvent.click(screen.getByRole("button", { name: "Back up" }));
     expect(screen.getByRole("dialog", { name: "Create backup" })).toBeTruthy();
-    await fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((button) => button.textContent?.trim() === "Close")!);
+    await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Create backup" })).toBeNull();
+    // Escape closed the dialog, not the Settings page under it.
+    expect(store.settingsOpen).toBe(settingsOpen);
   });
 
   test("refuses a downloads folder inside the current one before the server switches to it", async () => {
@@ -903,7 +906,7 @@ describe("Settings", () => {
 
     await waitFor(() => expect(document.querySelector("[data-backup-review]")).toBeTruthy());
     expect(screen.getByText("24 titles")).toBeTruthy();
-    expect(screen.getByRole("switch", { name: translate("settings_backup_includeComics") }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("checkbox", { name: translate("settings_backup_includeComics") }).getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByText("Info")).toBeNull();
   });
 
@@ -924,7 +927,7 @@ describe("Settings", () => {
     const { container } = renderSettings();
 
     await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
-    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
     expect(input).toBeTruthy();
 
     const backup = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "lnreader_backup.zip", {
@@ -933,27 +936,27 @@ describe("Settings", () => {
     await fireEvent.change(input!, { target: { files: [backup] } });
 
     await waitFor(() => {
-      const fileRow = container.querySelector(".backup-file-row");
+      const fileRow = document.querySelector(".backup-file-row");
       expect(fileRow?.textContent).toContain("9 titles");
       expect(fileRow?.textContent).toContain("6936 chapters");
     });
     await fireEvent.click(await screen.findByRole("button", { name: /Sources and extensions/ }));
     // The same dependency list First Run shows for this file.
     expect(await screen.findByRole("region", { name: translate("firstRun.backup.installsTitle") })).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Back/ }));
 
-    const mainButton = screen.getByRole("button", { name: "LNReader novels restore" });
+    const mainButton = within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ });
     expect(mainButton.hasAttribute("disabled")).toBe(false);
     await fireEvent.click(mainButton);
     await waitFor(() => expect(screen.getByText("Repositories from the backup will also be added.")).toBeTruthy());
 
     const { promise: restorePromise, reject: rejectRestore } = Promise.withResolvers<never>();
     restoreProductionNovelsMock.mockImplementationOnce(() => restorePromise);
-    const confirmButton = screen.getByRole("button", { name: "LNReader novels restore" });
+    const confirmButton = within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ });
     await fireEvent.click(confirmButton);
     await waitFor(() => expect(productionWorkflowMock).toHaveBeenCalled());
-    await waitFor(() => expect(container.querySelector(".backup-progress")?.textContent).toMatch(/Restoring/i));
-    const mainRestoreButton = container.querySelector<HTMLButtonElement>(".mg-footer .mg-btn--primary")!;
+    await waitFor(() => expect(document.querySelector(".backup-progress")?.textContent).toMatch(/Restoring/i));
+    const mainRestoreButton = document.querySelector<HTMLButtonElement>(".ep-dlg__foot .ep-btn--primary")!;
     expect(mainRestoreButton.textContent).toMatch(/Restoring/i);
     expect(mainRestoreButton.hasAttribute("disabled")).toBe(true);
     await waitFor(() => expect(restoreProductionNovelsMock).toHaveBeenCalled());
@@ -961,8 +964,8 @@ describe("Settings", () => {
     expect(productionWorkflowMock.mock.results.at(-1)?.value.snapshot().cancelled).toBe(true);
     rejectRestore(new Error("Repository is temporarily unavailable. Please retry."));
     await waitFor(() => expect(screen.getByText(translate("firstRun.backup.restoreError"))).toBeTruthy());
-    expect(container.querySelector(".backup-progress")).toBeNull();
-    expect(screen.getByRole("button", { name: "LNReader novels restore" }).hasAttribute("disabled")).toBe(false);
+    expect(document.querySelector(".backup-progress")).toBeNull();
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ }).hasAttribute("disabled")).toBe(false);
     // About ten role queries over the whole Settings page take 3-4 s alone and more under full-suite load.
   }, 30_000);
 
@@ -989,7 +992,7 @@ describe("Settings", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
     const backup = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "lnreader_backup.zip", { type: "application/zip" });
-    await fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [backup] } });
+    await fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [backup] } });
     return screen.findByRole("button", { name: /Sources and extensions/ });
   }
 
@@ -1004,18 +1007,20 @@ describe("Settings", () => {
     restoreProductionNovelsMock.mockResolvedValue({ summary: {} });
     for (const run of [1, 2]) {
       if (run === 2) {
-        await fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        await fireEvent.keyDown(window, { key: "Escape" });
+        expect(document.querySelector("[data-backup-results]")).toBeNull();
         await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
         const backup = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "lnreader_backup.zip", { type: "application/zip" });
         await fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [backup] } });
         row = await screen.findByRole("button", { name: /Sources and extensions/ });
       }
       await waitFor(() => expect(row.textContent).toContain(translate("settings_backup_sourcesReady")));
-      await fireEvent.click(screen.getByRole("button", { name: "LNReader novels restore" }));
+      await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ }));
       await waitFor(() => expect(screen.getByText("Repositories from the backup will also be added.")).toBeTruthy());
-      await fireEvent.click(screen.getByRole("button", { name: "LNReader novels restore" }));
+      await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ }));
       await waitFor(() => expect(restoreProductionNovelsMock).toHaveBeenCalledTimes(run));
-      await waitFor(() => expect(document.querySelector("[data-backup-results]")).toBeTruthy());    }
+      await waitFor(() => expect(document.querySelector("[data-backup-results]")).toBeTruthy());
+    }
   }, 30_000);
 
   test("asks for a review when an LNReader backup still has plugins to install", async () => {
@@ -1032,7 +1037,7 @@ describe("Settings", () => {
     store.runtimeSettingsTab = "storage"; store.runtimeResolvedLocalProfileId = "test";
     const { container } = renderSettings();
     await fireEvent.click(screen.getByRole("button", { name: "Choose file" }));
-    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
     await fireEvent.change(input, { target: { files: [new File(["fixture"], "backup.tachibk")] } });
     await fireEvent.click(await screen.findByRole("button", { name: /Sources and extensions/ }));
     expect(await screen.findByRole("region", { name: translate("firstRun.backup.installsTitle") })).toBeTruthy();
