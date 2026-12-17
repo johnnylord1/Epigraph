@@ -139,7 +139,7 @@ export function createCatalogProvider(catalogOrLoader: SearchCatalog | (() => Se
           title: entry.title,
           description: entry.description,
           group: "collections",
-          groupLabel: translate("ui_collections"),
+          groupLabel: translate("shell_shelves"),
           action: { kind: "collection" as const, collectionId: entry.id, librarySection: entry.librarySection },
         })));
       }

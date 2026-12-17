@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { innerWidth } from "svelte/reactivity/window";
   import { onMount, tick } from "svelte";
   import { ArrowClockwise, ArrowLeft, ArrowRight, Book, BookOpen, ClockCounterClockwise, Cloud, Compass, DownloadSimple, FolderSimple, Gear, HardDrive, Image, Info, Keyboard, Lock, MagnifyingGlass, Palette, Play, ShieldCheck, SidebarSimple, SlidersHorizontal, Target, UploadSimple, Wrench, X } from "phosphor-svelte";
   import { _ , translate } from "../../lib/i18n/runtime";
@@ -91,6 +92,8 @@
     error: string | null;
   };
 
+  // The sidebar collapses on its own below 1180px unless the user chose otherwise (Layout.svelte).
+  const sidebarCollapsed = $derived(Boolean(store.settings.compactSidebar) || (innerWidth.current ?? 1280) < 1180);
   let activeResultId = $state<string | null>(null);
   let keyboardNavigationStarted = $state(false);
   let localResults = $state<SearchResult[]>([]);
@@ -1665,7 +1668,7 @@
             onclick={() => { dismissSearchPalette(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true })); }}
           >
             <span class="search-palette__result-icon" aria-hidden="true"><SidebarSimple size={17} /></span>
-            <span class="search-palette__result-copy"><strong>{$_("shell_toggleSidebar")}</strong></span>
+            <span class="search-palette__result-copy"><strong>{$_(sidebarCollapsed ? "shell_expandSidebar" : "shell_collapseSidebar")}</strong></span>
             <span class="search-palette__result-hint"><kbd>Ctrl B</kbd></span>
           </button>
         </section>

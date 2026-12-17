@@ -5,6 +5,8 @@
   import { ArrowClockwise, ArrowLineUp, Book, BookOpen, CircleNotch, DotsThreeVertical, FolderOpen, FunnelSimple, MagnifyingGlass, Pause, Play, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { gql } from "../../lib/client";
+  import { trackFinishedAt } from "../../lib/downloads/finishedAt";
+  import { formatRelativeTime } from "../../lib/i18n/format";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import AppTopbar from "../layout/AppTopbar.svelte";
   import ActivityButton from "../layout/ActivityButton.svelte";
@@ -35,6 +37,8 @@
   }
 
   let status: DownloadStatus | null = $state(null);
+  // downloads.html `.done em`: when each finished chapter landed ("2 min ago"), kept locally.
+  let finishedAt = $state.raw(new Map<number, number>());
   let failedCovers = $state(new Set<string>());
   let searchQuery = $state("");
   let downloadFilter = $state<DownloadFilter>("all");
@@ -151,6 +155,7 @@
     syncPausedItems(Array.from(nextPaused.values()));
 
     status = next;
+    finishedAt = trackFinishedAt(next.queue);
     updateObservedSpeed(next);
   }
 
@@ -930,6 +935,7 @@
               {@const coverKey = `${group.id}:${coverUrl}`}
               {#each group.items as item (item.chapter.id)}
                 {@const chapterParts = splitChapterLabel(item.chapter.name)}
+                {@const doneAt = finishedAt.get(item.chapter.id)}
                 <div class="downloads-finished-row" data-download-finished-row data-download-work-id={group.id} data-download-chapter-id={item.chapter.id}>
                   {#if coverUrl && !failedCovers.has(coverKey)}
                     <img class="downloads-work__cover downloads-finished-row__cover" src={coverUrl} alt="" loading="lazy" onerror={() => rememberCoverFailure(coverKey)} />
@@ -937,9 +943,12 @@
                     <span class="downloads-work__cover downloads-finished-row__cover" aria-hidden="true"></span>
                   {/if}
                   <span class="downloads-finished-row__title" title={`${item.chapter.name} · ${group.title}`}>{chapterParts.num ? $_("downloads.chapterShort", { number: chapterParts.num }) : item.chapter.name} <span>·</span> <span>{group.title}</span></span>
-                  <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.remove")} title={$_("downloads.actions.remove")} onclick={() => dequeue(item.chapter.id)} disabled={dequeueing.has(item.chapter.id)}>
-                    <X size={14} />
-                  </button>
+                  <span class="downloads-finished-row__end">
+                    {#if doneAt}<em class="downloads-finished-row__time">{formatRelativeTime(doneAt)}</em>{/if}
+                    <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.remove")} title={$_("downloads.actions.remove")} onclick={() => dequeue(item.chapter.id)} disabled={dequeueing.has(item.chapter.id)}>
+                      <X size={14} />
+                    </button>
+                  </span>
                 </div>
               {/each}
             {/each}
@@ -1312,9 +1321,35 @@
     color: var(--ep-ink-3);
   }
 
+  /* the time and the remove button share the row's end: hover swaps one for the other */
+  .downloads-finished-row__end {
+    display: grid;
+    flex: none;
+    align-items: center;
+    justify-items: end;
+    margin-left: auto;
+  }
+
+  .downloads-finished-row__end > * {
+    grid-area: 1 / 1;
+  }
+
+  .downloads-finished-row__time {
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    font-style: normal;
+    white-space: nowrap;
+    transition: opacity var(--motion-duration-normal);
+  }
+
+  .downloads-finished-row:hover .downloads-finished-row__time,
+  .downloads-finished-row:focus-within .downloads-finished-row__time {
+    opacity: 0;
+  }
+
   .downloads-finished-row .downloads-icon-action {
     flex: none;
-    margin: 0 -5px 0 auto;
+    margin: 0 -5px 0 0;
     opacity: 0;
     transition: opacity var(--motion-duration-normal);
   }

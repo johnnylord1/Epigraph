@@ -1,4 +1,4 @@
-import { mockChapter, MOCK_PAGE_COUNT, MOCK_CATEGORIES, MOCK_DOWNLOAD_QUEUE, MOCK_MANGAS, MOCK_SOURCES } from "./fixtures";
+import { mockChapter, mockSourceIcon, MOCK_PAGE_COUNT, MOCK_CATEGORIES, MOCK_DOWNLOAD_QUEUE, MOCK_MANGAS, MOCK_SOURCES } from "./fixtures";
 
 const warnedOps = new Set<string>();
 
@@ -12,7 +12,7 @@ const MOCK_EXTENSIONS = [
     isInstalled: true,
     isObsolete: false,
     hasUpdate: true,
-    iconUrl: "",
+    iconUrl: mockSourceIcon("M", "#e8742f"),
     repo: "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
     apkName: "tachiyomi-en.mangadex-v1.4.2.apk",
   },
@@ -25,7 +25,7 @@ const MOCK_EXTENSIONS = [
     isInstalled: true,
     isObsolete: false,
     hasUpdate: false,
-    iconUrl: "",
+    iconUrl: mockSourceIcon("A", "#5a3fa8"),
     repo: "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
     apkName: "tachiyomi-en.asurascans-v1.3.8.apk",
   },
@@ -38,7 +38,7 @@ const MOCK_EXTENSIONS = [
     isInstalled: false,
     isObsolete: false,
     hasUpdate: false,
-    iconUrl: "",
+    iconUrl: mockSourceIcon("C", "#2c8a8a"),
     repo: "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
     apkName: "tachiyomi-en.comick-v1.2.1.apk",
   },
@@ -51,11 +51,71 @@ const MOCK_EXTENSIONS = [
     isInstalled: false,
     isObsolete: false,
     hasUpdate: false,
-    iconUrl: "",
+    iconUrl: mockSourceIcon("W", "#1fae58"),
     repo: "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
     apkName: "tachiyomi-en.webtoon-v1.1.0.apk",
   },
+  ...MOCK_SOURCES.slice(2).map((source) => ({
+    pkgName: source.pkgName,
+    name: source.name,
+    lang: source.lang,
+    versionName: "1.4.0",
+    versionCode: 10400,
+    isInstalled: true,
+    isObsolete: false,
+    hasUpdate: false,
+    iconUrl: source.iconUrl,
+    repo: "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
+    apkName: `${source.pkgName}-v1.4.0.apk`,
+  })),
 ];
+
+const ANILIST_STATUSES = [
+  { value: 1, name: "Reading" },
+  { value: 2, name: "Completed" },
+  { value: 3, name: "On hold" },
+  { value: 4, name: "Dropped" },
+  { value: 5, name: "Plan to read" },
+  { value: 6, name: "Rereading" },
+];
+const ANILIST_SCORES = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+
+// AniList records for the library, so Taste has scores, finished months and drops to show.
+// Remote ids are not numbers on purpose: the browser mock never asks AniList for profiles.
+const MOCK_TRACK_RECORDS = MOCK_MANGAS.map((manga, index) => {
+  const total = manga.chapters?.totalCount ?? 0;
+  const read = Math.max(0, total - (manga.unreadCount ?? 0));
+  const dropped = index === 8 || index === 19;
+  const finished = !dropped && (manga.unreadCount ?? 0) === 0;
+  const status = dropped ? 4 : finished ? 2 : index % 7 === 3 ? 3 : 1;
+  const score = index % 6 === 5 ? 0 : [9, 8, 7, 10, 8, 6, 9, 7, 5, 8, 9, 7, 6, 8, 10, 7, 8, 4, 9, 6, 8, 7, 9, 3][index % 24];
+  const day = 86_400_000;
+  const finishedAt = Date.now() - ((index * 11) % 170 + 3) * day;
+  return {
+    id: 900 + index,
+    trackerId: 1,
+    remoteId: `mock-anilist-${manga.id}`,
+    title: manga.title,
+    status,
+    score,
+    displayScore: score > 0 ? String(score) : "",
+    lastChapterRead: dropped ? Math.max(1, Math.floor(read / 3)) : read,
+    totalChapters: total,
+    remoteUrl: `https://anilist.co/manga/mock-${manga.id}`,
+    startDate: String(finishedAt - 40 * day),
+    finishDate: finished ? String(finishedAt) : "0",
+    private: false,
+    manga: {
+      id: manga.id,
+      title: manga.title,
+      thumbnailUrl: manga.thumbnailUrl,
+      inLibrary: true,
+      genre: manga.genre,
+      status: manga.status,
+      source: manga.source,
+    },
+  };
+});
 
 const graphqlScalar = { kind: "SCALAR", name: "String", ofType: null };
 
@@ -116,25 +176,33 @@ const RUNTIME_CONTRACT_INTROSPECTION = {
   },
 };
 
-function mockSource(sourceId: unknown) {
-  const mockIndex = sourceId === "2" || sourceId === "mock-source-2" ? 1 : 0;
-  const source = MOCK_SOURCES[mockIndex];
+function mockSourceIndex(sourceId: unknown) {
+  const raw = String(sourceId ?? "1").replace("mock-source-", "");
+  const index = Number(raw) - 1;
+  return Number.isInteger(index) && index >= 0 && index < MOCK_SOURCES.length ? index : 0;
+}
+
+function mockSourceNode(index: number) {
+  const { pkgName, ...source } = MOCK_SOURCES[index];
   return {
     ...source,
-    id: String(mockIndex + 1),
+    id: String(index + 1),
     isConfigurable: true,
-    extension: { pkgName: "eu.kanade.tachiyomi.extension.en.mangadex" },
+    extension: { pkgName },
   };
+}
+
+function mockSource(sourceId: unknown) {
+  return mockSourceNode(mockSourceIndex(sourceId));
 }
 
 function mockDiscoverManga(sourceId: unknown, page: unknown, query?: unknown) {
   const normalizedQuery = typeof query === "string" ? query.trim().toLocaleLowerCase() : "";
-  const sid = String(sourceId ?? "1");
-  const sourcePool = sid === "2" || sid === "mock-source-2"
-    ? MOCK_MANGAS.filter((_, idx) => idx % 2 === 1)
-    : sid === "1" || sid === "mock-source-1"
-      ? MOCK_MANGAS.filter((_, idx) => idx % 2 === 0)
-      : MOCK_MANGAS;
+  // Each source carries its own slice of the catalog, so Discover rows differ.
+  const sourceIndex = mockSourceIndex(sourceId);
+  const sourcePool = sourceIndex < 2
+    ? MOCK_MANGAS.filter((_, idx) => idx % 2 === sourceIndex)
+    : MOCK_MANGAS.slice(sourceIndex * 3).concat(MOCK_MANGAS.slice(0, sourceIndex * 3));
   const matchingMangas = sourcePool.filter((manga) =>
     !normalizedQuery || manga.title.toLocaleLowerCase().includes(normalizedQuery)
   );
@@ -151,6 +219,9 @@ function mockDiscoverManga(sourceId: unknown, page: unknown, query?: unknown) {
         thumbnailUrl: manga.thumbnailUrl,
         inLibrary: false,
         status: manga.status,
+        author: manga.author,
+        genre: manga.genre,
+        chapters: manga.chapters,
         source: mockSource(sourceId),
       })),
       hasNextPage: start + pageSize < matchingMangas.length,
@@ -214,11 +285,9 @@ export async function mockGraphql<T>(
   if (query.includes("manga(") && !query.includes("mangas(")) {
     const mangaId = typeof variables?.id === "number" ? variables.id : Number(variables?.id ?? 101);
     const matched = MOCK_MANGAS.find((m) => m.id === mangaId) ?? MOCK_MANGAS[0];
+    const record = MOCK_TRACK_RECORDS.find((entry) => entry.manga.id === matched.id);
     result.manga = opName === "GetMangaTrackRecords"
-      ? { trackRecords: { nodes: [{
-        id: 1, trackerId: 1, status: 1, lastChapterRead: Math.max(0, (matched.chapters?.totalCount ?? 0) - (matched.unreadCount ?? 0)),
-        displayScore: "84",
-      }] } }
+      ? { trackRecords: { nodes: record ? [{ ...record, manga: undefined }] : [] } }
       : matched;
   }
 
@@ -255,19 +324,14 @@ export async function mockGraphql<T>(
 
   if (opName.includes("Sources") || query.includes("sources(") || query.includes("sources {")) {
     result.sources = {
-      nodes: MOCK_SOURCES.map((source, index) => ({
-        ...source,
-        id: String(index + 1),
-        isConfigurable: true,
-        extension: { pkgName: "eu.kanade.tachiyomi.extension.en.mangadex" },
-      })),
+      nodes: MOCK_SOURCES.map((_, index) => mockSourceNode(index)),
     };
   }
 
   if (opName.includes("Trackers") || query.includes("trackers(") || query.includes("trackers {")) {
     result.trackers = {
       nodes: [
-        { id: 1, name: "AniList", icon: "", isLoggedIn: true, isTokenExpired: false, authUrl: "https://anilist.co/api/v2/oauth/authorize", supportsPrivateTracking: true, supportsTrackDeletion: true, scores: [], statuses: [{ value: 1, name: "Reading" }] },
+        { id: 1, name: "AniList", icon: "", isLoggedIn: true, isTokenExpired: false, authUrl: "https://anilist.co/api/v2/oauth/authorize", supportsPrivateTracking: true, supportsTrackDeletion: true, scores: ANILIST_SCORES, statuses: ANILIST_STATUSES, trackRecords: { nodes: MOCK_TRACK_RECORDS } },
         { id: 2, name: "MyAnimeList", icon: "", isLoggedIn: false, isTokenExpired: false, authUrl: "https://myanimelist.net/v1/oauth2/authorize", supportsPrivateTracking: false, supportsTrackDeletion: true, scores: [], statuses: [] },
         { id: 3, name: "Kitsu", icon: "", isLoggedIn: false, isTokenExpired: false, authUrl: "", supportsPrivateTracking: true, supportsTrackDeletion: true, scores: [], statuses: [] },
         { id: 4, name: "MangaUpdates", icon: "", isLoggedIn: false, isTokenExpired: false, authUrl: "", supportsPrivateTracking: false, supportsTrackDeletion: false, scores: [], statuses: [] },
@@ -284,6 +348,7 @@ export async function mockGraphql<T>(
   if (opName.includes("Settings") || query.includes("settings {") || query.includes("downloadsPath")) {
     result.settings = {
       downloadsPath: "C:/EpigraphMock/Downloads",
+      localSourcePath: "C:/EpigraphMock/Books",
       maxSourcesInParallel: 6,
       extensionRepos: ["https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json"],
     };

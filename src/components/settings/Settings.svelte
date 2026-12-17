@@ -6061,7 +6061,7 @@
           </div>
           {/if}
         </section>
-        {#snippet catRow(domain: "comics" | "books", id: string | number, name: string, index: number, count: number | null, isDefault: boolean, skipped: boolean)}
+        {#snippet catRow(domain: "comics" | "books", id: string | number, name: string, index: number, count: number | null, isDefault: boolean, skipped: boolean, hidden = false)}
           <div
             class="settings-row settings-mini-row settings-cat-inline-row"
             class:is-drop-before={catDrag?.domain === domain && catDrag.over === index && catDrag.from > index}
@@ -6085,6 +6085,7 @@
               {#if count !== null}<span class="settings-cat-inline-row__count">{count}</span>{/if}
               {#if isDefault}<span class="settings-cat-inline-row__meta is-accent">{$_("ui_default")}</span>{/if}
               {#if skipped}<span class="settings-cat-inline-row__meta">{$_("settings_category_skippedByUpdates")}</span>{/if}
+              {#if hidden}<span class="settings-cat-inline-row__meta">{$_("settings_category_hiddenFromSaved")}</span>{/if}
             </div>
             <div class="settings-cat-inline-row__acts">
               <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => { openCategoryManager(domain); startEdit(id, name); }}>{$_("ui_rename")}</button>
@@ -6106,7 +6107,7 @@
               </div>
               <div class="settings-card__stack">
                 {#each store.categories.filter((c) => c.id !== 0).sort((a, b) => a.order - b.order) as cat, i (cat.id)}
-                  {@render catRow("comics", cat.id, cat.name, i, cat.mangas?.nodes?.length ?? 0, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, cat.includeInUpdate === "EXCLUDE")}
+                  {@render catRow("comics", cat.id, cat.name, i, cat.mangas?.nodes?.length ?? 0, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, cat.includeInUpdate === "EXCLUDE", (store.settings.hiddenCategoryIds ?? []).includes(cat.id))}
                 {/each}
                 <div class="settings-row settings-mini-row">
                   <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("comics")}>
@@ -6122,7 +6123,7 @@
               </div>
               <div class="settings-card__stack">
                 {#each sortedBooksCategories as bcat, i (bcat.id)}
-                  {@render catRow("books", bcat.id, bcat.name, i, null, false, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE")}
+                  {@render catRow("books", bcat.id, bcat.name, i, booksCategoryCounts[bcat.id] ?? 0, false, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE")}
                 {/each}
                 <div class="settings-row settings-mini-row">
                   <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("books")}>
@@ -8323,6 +8324,7 @@
   }
   .settings-page:not(.settings-page--first-run) .settings-row + .settings-row { border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) [data-settings-pane="appearance"] .settings-row + .settings-row { border-top: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row + .settings-cat-inline-row { border-top: 0; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__label { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__hint { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
   .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }

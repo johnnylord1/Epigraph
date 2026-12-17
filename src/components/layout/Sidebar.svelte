@@ -17,6 +17,7 @@
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
+  import { countBooksForCategory, sortBooksCategories } from "../../lib/library/domainCategories";
   import {
     closeLibraryRecent,
     libraryRecent,
@@ -40,6 +41,7 @@
     setNavPage,
     setSearchTabHint,
     setSettingsOpen,
+    updateSettings,
   } from "../../store/state.svelte";
   import type { NavPage } from "../../store/state.svelte";
   import Cover from "../ui/Cover.svelte";
@@ -110,6 +112,28 @@
   const categories = $derived(
     normalizeCategories(store.categories).filter((cat) => cat.id !== 0 && !store.settings.hiddenCategoryIds?.includes(cat.id)),
   );
+
+  // Shelves follow the library's section: Books lists the book shelves, Comics the comic categories.
+  const shelves = $derived.by(() => {
+    if (store.librarySection === "books") {
+      const assignments = store.settings.booksCategoryAssignments ?? {};
+      const activeId = store.settings.booksLibraryUi?.activeCategoryId ?? null;
+      return sortBooksCategories(store.settings.booksCategories ?? []).map((cat) => ({
+        key: `book:${cat.id}`,
+        name: cat.name,
+        count: countBooksForCategory(cat.id, assignments),
+        active: activeId === cat.id,
+        open: () => openBookShelf(cat.id),
+      }));
+    }
+    return categories.map((cat) => ({
+      key: `comic:${cat.id}`,
+      name: cat.name,
+      count: cat.mangas?.nodes?.length ?? 0,
+      active: store.libraryFilter === String(cat.id),
+      open: () => openShelf(cat.id),
+    }));
+  });
 
   interface RecentSidebarItem {
     key: string;
@@ -211,6 +235,15 @@
       const manga = store.libraryMangaSnapshot.find((m) => m.id === item.mangaId);
       openMangaDetail(manga ?? ({ id: item.mangaId, title: item.title, thumbnailUrl: item.coverUrl } as any));
     }
+  }
+
+  function openBookShelf(categoryId: string) {
+    closeLibraryRecent();
+    const activeId = store.settings.booksLibraryUi?.activeCategoryId ?? null;
+    updateSettings({
+      booksLibraryUi: { ...store.settings.booksLibraryUi, activeCategoryId: activeId === categoryId ? null : categoryId },
+    });
+    if (store.navPage !== "library") setNavPage("library");
   }
 
   function openShelf(categoryId: number) {
@@ -399,7 +432,7 @@
       </button>
     </div>
 
-    {#if categories.length > 0}
+    {#if shelves.length > 0}
       {#if !rail}
         <div class="ep-side__sec ep-side__sec--head">
           <span>{$_("shell_shelves")}</span>
@@ -412,25 +445,24 @@
         </div>
       {/if}
       <div class="ep-side__nav ep-side__shelf">
-        {#each categories.slice(0, 5) as cat, index (cat.id)}
-          {@const active = store.libraryFilter === String(cat.id)}
+        {#each shelves.slice(0, 5) as shelf, index (shelf.key)}
           <button
             type="button"
             class="ep-side__item ep-side__item--sm"
-            class:is-active={active}
-            aria-label={rail ? cat.name : undefined}
-            onclick={() => openShelf(cat.id)}
+            class:is-active={shelf.active}
+            aria-label={rail ? shelf.name : undefined}
+            onclick={shelf.open}
           >
             <span class={`ep-shelf-dot ${shelfSwatchClass(index)}`} aria-hidden="true"></span>
             {#if !rail}
-              <span class="ep-side__label ep-trunc">{cat.name}</span>
-              {#if cat.mangas?.nodes?.length}
-                <span class="ep-side__count">{cat.mangas.nodes.length}</span>
+              <span class="ep-side__label ep-trunc">{shelf.name}</span>
+              {#if shelf.count}
+                <span class="ep-side__count">{shelf.count}</span>
               {/if}
             {:else}
               <span class="ep-side__fly" role="tooltip">
-                {cat.name}
-                {#if cat.mangas?.nodes?.length}<em>{cat.mangas.nodes.length}</em>{/if}
+                {shelf.name}
+                {#if shelf.count}<em>{shelf.count}</em>{/if}
               </span>
             {/if}
           </button>

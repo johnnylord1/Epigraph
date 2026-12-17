@@ -197,7 +197,9 @@
   // The user's own comics categories, as the Library sidebar names them; the sample shows until there are any.
   const SHELF_TONES = ["accent", "ok", "warn"];
   const sidebarShelves = $derived.by(() => {
-    const own = store.categories.filter((category) => category.id !== 0).sort((a, b) => a.order - b.order);
+    // The sidebar leaves out categories hidden from Saved (Sidebar.svelte), so the preview does too.
+    const hidden = store.settings.hiddenCategoryIds ?? [];
+    const own = store.categories.filter((category) => category.id !== 0 && !hidden.includes(category.id)).sort((a, b) => a.order - b.order);
     const shelves = own.length
       ? own.slice(0, 8).map((category) => ({ id: String(category.id), name: category.name, count: category.mangas?.nodes?.length ?? 0 }))
       : [
