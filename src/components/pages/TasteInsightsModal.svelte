@@ -9,6 +9,8 @@
     TasteProfileSeedItem,
   } from "../../lib/recommendations/types";
   import { store } from "../../store/state.svelte";
+  import { dropPoint, finishedPerMonth, lastReadByWork } from "../../lib/recommendations/readingInsights";
+  import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import Dialog from "../ui/Dialog.svelte";
 
   interface Props {
@@ -117,13 +119,23 @@
     return counts.map((count, index) => ({ score: index + 1, count, height: (count / most) * 80 }));
   });
 
+  const lastReads = $derived(lastReadByWork(reads));
   const startedWorks = $derived(works.flatMap((manga) => {
     const total = manga.chapters?.totalCount ?? manga.chapterCount ?? 0;
     const unread = manga.unreadCount ?? total;
     if (total <= 0 || unread >= total) return [];
     const status = manga.status?.trim().toLowerCase().replace(/[\s-]+/g, "_") ?? "";
-    return [{ finished: unread === 0 && FINISHED_STATUSES.has(status), genres: manga.genre ?? [] }];
+    return [{
+      id: manga.id,
+      total,
+      unread,
+      finished: unread === 0 && FINISHED_STATUSES.has(status),
+      genres: manga.genre ?? [],
+      lastReadAt: Math.max(lastReads.get(manga.id) ?? 0, mangaLibraryTimes(manga).lastReadAt),
+    }];
   }));
+  /** Works finished in each month of the chart, counted in the month of their last read. */
+  const monthFinished = $derived(finishedPerMonth(startedWorks, months.map((month) => month.start)));
   const finishedShare = $derived(startedWorks.length
     ? startedWorks.filter((work) => work.finished).length / startedWorks.length
     : null);
@@ -206,6 +218,13 @@
         share: percentFormat.format(finishing[0].share),
         genre: genreDisplayLabel(finishing[0].genre, currentAppLocale()),
       }));
+    }
+
+    const drop = dropPoint(startedWorks, now.getTime());
+    if (drop) {
+      list.push(sentence("drop", "taste.insights.signalDrop", {
+        genre: genreDisplayLabel(drop.genre, currentAppLocale()),
+      }, { chapter: numberFormat.format(drop.chapter) }));
     }
 
     const quarters = [0, 0, 0, 0];
@@ -316,7 +335,7 @@
                 style:--at="{((isLate ? months.length - hovered - 0.5 : hovered + 0.5) / months.length) * 100}%"
                 style:bottom="clamp(0px, {(month.chapters / monthScale) * 100}% - 38px, 100% - 50px)"
               >
-                <b>{month.name} · {chaptersLabel(month.chapters)}</b>{worksLabel(month.works)}
+                <b>{month.name} · {chaptersLabel(month.chapters)}</b>{monthFinished[hovered] ? $_("taste.insights.worksFinished", { values: { works: worksLabel(month.works), count: numberFormat.format(monthFinished[hovered]) } }) : worksLabel(month.works)}
               </div>
             {/if}
           </div>

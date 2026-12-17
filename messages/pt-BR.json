@@ -4931,5 +4931,7 @@
   "firstRun_discover_removeNamed": "Tirar {name} da sua estante",
   "firstRun_discover_removeError": "Não foi possível tirar o título da sua estante.",
   "settings_storagePane_atOnce": "Downloads ao mesmo tempo",
-  "settings_storagePane_atOnceHint": "Quantos sites baixam em paralelo."
+  "settings_storagePane_atOnceHint": "Quantos sites baixam em paralelo.",
+  "taste_insights_signalDrop": "Você larga séries de {genre} por volta do capítulo {chapter}.",
+  "taste_insights_worksFinished": "{works}, {count} terminadas"
 }

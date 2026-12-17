@@ -4931,5 +4931,7 @@
   "firstRun_discover_removeNamed": "从书架移除{name}",
   "firstRun_discover_removeError": "无法从书架移除该作品。",
   "settings_storagePane_atOnce": "同时下载",
-  "settings_storagePane_atOnceHint": "并行下载的网站数量。"
+  "settings_storagePane_atOnceHint": "并行下载的网站数量。",
+  "taste_insights_signalDrop": "你通常在第{chapter}章左右放弃{genre}系列。",
+  "taste_insights_worksFinished": "{works}，读完{count}部"
 }

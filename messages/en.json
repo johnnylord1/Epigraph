@@ -4931,5 +4931,7 @@
   "firstRun_discover_removeNamed": "Take {name} off your shelf",
   "firstRun_discover_removeError": "The title could not be taken off your shelf.",
   "settings_storagePane_atOnce": "Downloads at once",
-  "settings_storagePane_atOnceHint": "How many sites download side by side."
+  "settings_storagePane_atOnceHint": "How many sites download side by side.",
+  "taste_insights_signalDrop": "You drop {genre} series around chapter {chapter}.",
+  "taste_insights_worksFinished": "{works}, {count} finished"
 }

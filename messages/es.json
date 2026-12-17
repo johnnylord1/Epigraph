@@ -4931,5 +4931,7 @@
   "firstRun_discover_removeNamed": "Quitar {name} de tu estantería",
   "firstRun_discover_removeError": "No se pudo quitar el título de tu estantería.",
   "settings_storagePane_atOnce": "Descargas a la vez",
-  "settings_storagePane_atOnceHint": "Cuántos sitios descargan en paralelo."
+  "settings_storagePane_atOnceHint": "Cuántos sitios descargan en paralelo.",
+  "taste_insights_signalDrop": "Dejas las series de {genre} hacia el capítulo {chapter}.",
+  "taste_insights_worksFinished": "{works}, {count} terminadas"
 }
