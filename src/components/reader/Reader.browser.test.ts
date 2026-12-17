@@ -41,6 +41,11 @@ function key(key: string) {
   window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 }
 
+function clickViewer(viewer: HTMLElement, fx: number, fy = 0.5) {
+  const box = viewer.getBoundingClientRect();
+  return fireEvent.click(viewer, { clientX: box.left + box.width * fx, clientY: box.top + box.height * fy });
+}
+
 describe("manga reader progress lifecycle", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -597,5 +602,121 @@ describe("manga reader progress lifecycle", () => {
     key("d");
     expect(store.settings.readingDirection).toBe("rtl");
     expect(store.settings.comicReaderTitlePreferences["91"]).toMatchObject({ readingDirection: "rtl", pageStyle: "fade" });
+  });
+
+  test("clicks on the page sides turn pages, follow the chosen layout and can be inverted", async () => {
+    store.settings.fitMode = "screen";
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    await clickViewer(viewer, 0.9);
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    await clickViewer(viewer, 0.1);
+    await waitFor(() => expect(store.pageNumber).toBe(1));
+    store.settings.readerClickZones = "edges";
+    await clickViewer(viewer, 0.1);
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    store.settings.readerClickZones = "sides";
+    store.settings.readerInvertClicks = "horizontal";
+    await clickViewer(viewer, 0.1);
+    await waitFor(() => expect(store.pageNumber).toBe(3));
+    store.settings.readerClickZones = "off";
+    await clickViewer(viewer, 0.9);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(store.pageNumber).toBe(3);
+  });
+
+  test("a click shows the rest of a tall page before turning it, unless told not to", async () => {
+    const tall = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="3000"><rect width="400" height="3000" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [tall, tall, tall] } });
+    store.settings.fitMode = "original";
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(3));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    await waitFor(() => expect(viewer.scrollHeight).toBeGreaterThan(viewer.clientHeight + 100));
+    await clickViewer(viewer, 0.9);
+    await waitFor(() => expect(viewer.scrollTop).toBeGreaterThan(0));
+    expect(store.pageNumber).toBe(1);
+    store.settings.readerPanBeforeTurn = false;
+    await clickViewer(viewer, 0.9);
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+  });
+
+  test("the next chapter passes over the same chapter from another group and, when asked, read ones", async () => {
+    const chapter = (id: number, number: number, scanlator: string, isRead = false) =>
+      ({ id, mangaId: 91, name: `Chapter ${number}`, chapterNumber: number, scanlator, pageCount: 10, lastPageRead: 0, isRead }) as Chapter;
+    store.activeChapter = chapter(81, 1, "Alpha");
+    store.activeChapterList = [store.activeChapter, chapter(82, 2, "Beta"), chapter(83, 2, "Alpha"), chapter(84, 3, "Alpha", true), chapter(85, 4, "Alpha")];
+    render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    key("]");
+    await waitFor(() => expect(store.activeChapter?.id).toBe(83));
+    await waitFor(() => expect(fetchPages).toHaveBeenCalledTimes(2));
+    store.settings.readerSkipRead = true;
+    key("]");
+    await waitFor(() => expect(store.activeChapter?.id).toBe(85));
+  });
+
+  test("swap pages flips the order of a double-page spread", async () => {
+    const page = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1000"><rect width="600" height="1000" fill="white"/></svg>')}`;
+    fetchPages.mockResolvedValue({ fetchChapterPages: { pages: [page, page, page, page] } });
+    store.settings.pageStyle = "double";
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelector<HTMLImageElement>(".double-wrap img")?.naturalHeight).toBeGreaterThan(0));
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    const order = () => [...container.querySelectorAll<HTMLImageElement>(".double-wrap img")].map((image) => image.dataset.page);
+    await waitFor(() => expect(order()).toEqual(["2", "3"]));
+    store.settings.readerSwapPages = true;
+    await waitFor(() => expect(order()).toEqual(["3", "2"]));
+  });
+
+  test("double-clicking the middle of a page magnifies it and a page turn puts it back", async () => {
+    store.settings.fitMode = "screen";
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    const image = await waitFor(() => {
+      const img = viewer.querySelector<HTMLImageElement>("img")!;
+      expect(img.complete && img.naturalHeight > 0).toBe(true);
+      return img;
+    });
+    const before = image.getBoundingClientRect().height;
+    const box = viewer.getBoundingClientRect();
+    const middle = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    await fireEvent.dblClick(image, middle);
+    await waitFor(() => expect(viewer.classList.contains("magnified")).toBe(true));
+    expect(image.getBoundingClientRect().height).toBeGreaterThan(before * 1.8);
+    key("ArrowRight");
+    await waitFor(() => expect(store.pageNumber).toBe(2));
+    await waitFor(() => expect(viewer.classList.contains("magnified")).toBe(false));
+    store.settings.readerDoubleClickZoom = false;
+    await fireEvent.dblClick(viewer, middle);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(viewer.classList.contains("magnified")).toBe(false);
+  });
+
+  test("right-clicking a page offers to save or copy it, unless the page menu is off", async () => {
+    const { container } = render(Reader);
+    await waitFor(() => expect(store.pageUrls).toHaveLength(10));
+    const image = await waitFor(() => {
+      const img = container.querySelector<HTMLImageElement>(".viewer img")!;
+      expect(img.src).not.toBe("");
+      return img;
+    });
+    await fireEvent.contextMenu(image, { clientX: 300, clientY: 300 });
+    const menu = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[role="menu"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(within(menu).getByText("Save page")).toBeTruthy();
+    expect(within(menu).getByText("Copy page")).toBeTruthy();
+    await fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+    store.settings.readerPageMenu = false;
+    await fireEvent.contextMenu(image, { clientX: 300, clientY: 300 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { normalizeClickInvert, normalizeClickLayout, type ComicClickInvert, type ComicClickLayout } from "./clickZones";
 import type { FitMode, PageStyle, ReadingDirection, Settings } from "../../store/state.svelte";
 
 export type ComicReaderTitlePreference = Partial<Pick<Settings, "pageStyle" | "readingDirection" | "fitMode">> & {
@@ -18,6 +19,16 @@ export type ComicReaderSettings = Pick<Settings,
   | "readerRememberPerTitle"
   | "readerShowPageNumber"
   | "readerCropBorders"
+  | "readerAnimateTurns"
+  | "readerClickZones"
+  | "readerInvertClicks"
+  | "readerStripClick"
+  | "readerPanBeforeTurn"
+  | "readerDoubleClickZoom"
+  | "readerSwapPages"
+  | "readerSkipRead"
+  | "readerSkipDuplicates"
+  | "readerPageMenu"
   | "preloadPages"
   | "comicReaderTitlePreferences"
 >;
@@ -37,6 +48,16 @@ export type ResolvedComicReaderSettings = {
   ownTitleView: boolean;
   showPageNumber: boolean;
   cropBorders: boolean;
+  animateTurns: boolean;
+  clickZones: ComicClickLayout;
+  invertClicks: ComicClickInvert;
+  stripClick: ComicClickLayout;
+  panBeforeTurn: boolean;
+  doubleClickZoom: boolean;
+  swapPages: boolean;
+  skipRead: boolean;
+  skipDuplicates: boolean;
+  pageMenu: boolean;
   preloadPages: number;
 };
 
@@ -170,6 +191,16 @@ export function resolveComicReaderSettings(
     ownTitleView,
     showPageNumber: settings.readerShowPageNumber ?? true,
     cropBorders: settings.readerCropBorders ?? false,
+    animateTurns: settings.readerAnimateTurns ?? false,
+    clickZones: normalizeClickLayout(settings.readerClickZones, "sides"),
+    invertClicks: normalizeClickInvert(settings.readerInvertClicks),
+    stripClick: normalizeClickLayout(settings.readerStripClick, "off"),
+    panBeforeTurn: settings.readerPanBeforeTurn ?? true,
+    doubleClickZoom: settings.readerDoubleClickZoom ?? true,
+    swapPages: settings.readerSwapPages ?? false,
+    skipRead: settings.readerSkipRead ?? false,
+    skipDuplicates: settings.readerSkipDuplicates ?? true,
+    pageMenu: settings.readerPageMenu ?? true,
     preloadPages: Math.max(0, Math.min(10, Math.trunc(settings.preloadPages ?? 3))),
   };
 }

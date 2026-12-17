@@ -273,6 +273,12 @@ the user one operational workspace:
   progress, bookmarks, and reader preferences. The Options panel also splits
   wide pages and crops borders; style, direction and fit can be kept for one
   title or applied to all of them (**This title / All titles**).
+- Comic pages turn by clicking zones (Left and right, Edges, L shape, or Off,
+  with inversion); a click first pans a page bigger than the window, double-click
+  magnifies around the pointer, turns can slide in, Double can swap the two
+  pages, and long strip can scroll by click. Next and previous chapter can skip
+  read chapters and duplicate releases from other groups. Right-clicking a page
+  saves it to a file or copies it to the clipboard.
 - Downloaded comic chapters have a native offline fallback that reads local CBZ
   assets, preserves source-page order, and keeps offline progress separate from
   display segmentation.

@@ -695,6 +695,16 @@ export interface Settings {
   readerShowPageNumber?:   boolean;
   readerCropBorders?:      boolean;
   readerAnimateTurns?:     boolean;
+  readerClickZones?:       "sides" | "edges" | "lshape" | "off";
+  readerInvertClicks?:     "off" | "horizontal" | "vertical" | "both";
+  /** Strip clicks scroll a screen; "off" leaves clicks to the bars. */
+  readerStripClick?:       "sides" | "edges" | "lshape" | "off";
+  readerPanBeforeTurn?:    boolean;
+  readerDoubleClickZoom?:  boolean;
+  readerSwapPages?:        boolean;
+  readerSkipRead?:         boolean;
+  readerSkipDuplicates?:   boolean;
+  readerPageMenu?:         boolean;
   readerChapterEndPage?:   boolean;
   readerKeepAwake?:        boolean;
   readerOpenFullscreen?:   boolean;

@@ -4,6 +4,7 @@
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { popIn } from "../../lib/motion/motion";
   import { resolveBookReaderSettings } from "../../lib/reader/bookReaderSettings";
+  import type { ComicClickInvert, ComicClickLayout } from "../../lib/reader/clickZones";
   import { resolveComicReaderSettings } from "../../lib/reader/comicReaderSettings";
   import { DEFAULT_NOVEL_CUSTOMIZATION, type NovelLook } from "../../lib/reader/novelCustomization";
   import { resolveNovelReaderSettings } from "../../lib/reader/novelReaderSettings";
@@ -51,6 +52,18 @@
       || novel.customTextColor !== DEFAULT_PROSE_READER_TEXT_COLOR
       || novel.customBackgroundColor !== DEFAULT_PROSE_READER_BACKGROUND_COLOR),
   );
+  const clickLayouts = $derived<Option[]>([
+    ["sides", $_("settings_readerPane_clickSides")],
+    ["edges", $_("settings_readerPane_clickEdges")],
+    ["lshape", $_("settings_readerPane_clickLShape")],
+    ["off", $_("common_off")],
+  ]);
+  const clickInverts = $derived<Option[]>([
+    ["off", $_("common_off")],
+    ["horizontal", $_("settings_readerPane_invertHorizontal")],
+    ["vertical", $_("settings_readerPane_invertVertical")],
+    ["both", $_("settings_readerPane_invertBoth")],
+  ]);
   const percent = (value: number) => `${Math.round(value * 100)}%`;
   const canTranslate = "Translator" in globalThis;
 
@@ -230,11 +243,14 @@
   {@render pick(`width-${kind}`, $_("ui_width"), widths, look.proseReaderFullWidth ? "full" : look.proseReaderContentWidth, (value: number | "full") => edit(kind, value === "full" ? { proseReaderFullWidth: true } : { proseReaderFullWidth: false, proseReaderContentWidth: value }), "", sub)}
 {/snippet}
 
-{#snippet whileReading(hint: string)}
+{#snippet whileReading(hint: string, pageMenu = false)}
   <section class="grp">
     <h3>{$_("settings_readerPane_whileReading")}</h3>
     {@render toggle($_("settings_readerPane_keepAwake"), settings.readerKeepAwake ?? true, (readerKeepAwake) => updateSettings({ readerKeepAwake }))}
     {@render toggle($_("settings_readerPane_fullScreen"), settings.readerOpenFullscreen ?? false, (readerOpenFullscreen) => updateSettings({ readerOpenFullscreen }))}
+    {#if pageMenu}
+      {@render toggle($_("settings_readerPane_pageMenu"), comic.pageMenu, (readerPageMenu) => updateSettings({ readerPageMenu }), $_("settings_readerPane_pageMenuHint"))}
+    {/if}
     {@render link("controls", $_("settings_readerPane_controls"), hint)}
   </section>
 {/snippet}
@@ -285,6 +301,11 @@
     </section>
     <section class="grp">
       <h3>{$_("settings_readerPane_turning")}</h3>
+      {@render pick("click-zones", $_("settings_readerPane_clickZones"), clickLayouts, comic.clickZones, (readerClickZones: ComicClickLayout) => updateSettings({ readerClickZones }), $_("settings_readerPane_clickZonesHint"))}
+      {@render pick("invert-clicks", $_("settings_readerPane_invertClicks"), clickInverts, comic.invertClicks, (readerInvertClicks: ComicClickInvert) => updateSettings({ readerInvertClicks }))}
+      {@render toggle($_("reader_panel_animateTurns"), comic.animateTurns, (readerAnimateTurns) => updateSettings({ readerAnimateTurns }))}
+      {@render toggle($_("settings_readerPane_panBeforeTurn"), comic.panBeforeTurn, (readerPanBeforeTurn) => updateSettings({ readerPanBeforeTurn }), $_("settings_readerPane_panBeforeTurnHint"))}
+      {@render toggle($_("settings_readerPane_doubleClickZoom"), comic.doubleClickZoom, (readerDoubleClickZoom) => updateSettings({ readerDoubleClickZoom }), $_("settings_readerPane_doubleClickZoomHint"))}
       {@render toggle($_("settings_inline_overlayBars"), settings.overlayBars ?? false, (overlayBars) => updateSettings({ overlayBars }), $_("settings_readerPane_overlayHint"))}
       {@render pick("preload", $_("settings_inline_pagesToPreload"), stopsWith([0, 1, 2, 3, 5, 8, 10], comic.preloadPages).map((value) => [value, String(value)] as const), comic.preloadPages, (preloadPages: number) => updateSettings({ preloadPages }))}
     </section>
@@ -292,6 +313,8 @@
       <h3>{$_("settings_readerPane_chapters")}</h3>
       {@render toggle($_("ui_autoNextChapter"), settings.autoNextChapter ?? false, (autoNextChapter) => updateSettings({ autoNextChapter }))}
       {@render toggle($_("settings_readerPane_endPage"), settings.readerChapterEndPage ?? true, (readerChapterEndPage) => updateSettings({ readerChapterEndPage }), $_("settings_readerPane_endPageHint"))}
+      {@render toggle($_("settings_readerPane_skipRead"), comic.skipRead, (readerSkipRead) => updateSettings({ readerSkipRead }))}
+      {@render toggle($_("settings_readerPane_skipDuplicates"), comic.skipDuplicates, (readerSkipDuplicates) => updateSettings({ readerSkipDuplicates }), $_("settings_readerPane_skipDuplicatesHint"))}
       {@render toggle($_("settings_readerPane_markRead"), settings.autoMarkRead ?? true, (autoMarkRead) => updateSettings({ autoMarkRead }))}
       {#if settings.autoMarkRead ?? true}
         {@render toggle($_("settings_inline_markReadOnNext"), settings.markReadOnNext ?? true, (markReadOnNext) => updateSettings({ markReadOnNext }), "", true)}
@@ -301,8 +324,9 @@
     <section class="grp">
       <h3>{$_("ui_strip")} <span class="meta">{$_("settings_readerPane_stripOnly")}</span></h3>
       {@render toggle($_("settings_inline_pageGap"), settings.pageGap ?? true, (pageGap) => updateSettings({ pageGap }))}
+      {@render pick("strip-click", $_("settings_readerPane_stripClick"), clickLayouts, comic.stripClick, (readerStripClick: ComicClickLayout) => updateSettings({ readerStripClick }), $_("settings_readerPane_stripClickHint"))}
     </section>
-    {@render whileReading($_("settings_readerPane_controlsHint"))}
+    {@render whileReading($_("settings_readerPane_controlsHint"), true)}
   {:else if reader === "novels"}
     {@const look = panelLook("novel", settings)}
     {@const margin = look.proseReaderMargin ?? 70}

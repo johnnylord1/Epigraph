@@ -18,6 +18,26 @@ const resolve = (patch: Record<string, unknown> = {}, titleId?: string | number,
   } as any, titleId, windowSize);
 
 describe("comic reader setting resolution", () => {
+  it("reads click, turn and chapter options with the phone's defaults", () => {
+    expect(resolve()).toMatchObject({
+      animateTurns: false,
+      clickZones: "sides",
+      invertClicks: "off",
+      stripClick: "off",
+      panBeforeTurn: true,
+      doubleClickZoom: true,
+      swapPages: false,
+      skipRead: false,
+      skipDuplicates: true,
+      pageMenu: true,
+    });
+    expect(resolve({ readerClickZones: "lshape", readerInvertClicks: "both", readerStripClick: "bogus" })).toMatchObject({
+      clickZones: "lshape",
+      invertClicks: "both",
+      stripClick: "off",
+    });
+  });
+
   it("keeps the current centered opening when zoom start is unset, and resolves explicit positions", () => {
     expect(resolve().zoomStart).toBe("center");
     for (const value of ["auto", "left", "center", "right"] as const) {

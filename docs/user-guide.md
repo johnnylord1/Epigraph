@@ -126,6 +126,9 @@ Abra **Settings > Reader & Library > Reader**.
 2. Escolha **LTR** ou **RTL** conforme a direção da obra.
 3. Defina page gap, overlay bars, auto next chapter, mark read e auto-bookmark.
 4. Ajuste fit mode e zoom padrão.
+5. Em **Turning pages**, escolha as **Click zones** (Left and right, Edges, L shape ou Off), **Invert click zones**, **Animate page turns**, **Pan before turning** e **Double-click to zoom**. Em **Strip**, **Click to scroll** faz um clique rolar uma tela.
+6. Em **Chapters**, **Skip read chapters** e **Skip duplicate chapters** fazem o próximo capítulo pular os já lidos e as versões repetidas de outros grupos.
+7. Em **While reading**, **Page menu on right-click** liga o menu com **Save page** e **Copy page** ao clicar com o botão direito numa página.
 
 ### Resultado esperado
 

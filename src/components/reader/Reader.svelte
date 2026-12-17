@@ -12,7 +12,7 @@
     Square, Rows, Download, ArrowsLeftRight,
     CircleNotch, MagnifyingGlassMinus, MagnifyingGlassPlus,
     Bookmark, MonitorPlay, GlobeHemisphereWest, ArrowSquareOut, CaretDown, CaretUp,
-    SlidersHorizontal,
+    SlidersHorizontal, Copy, DownloadSimple,
   } from "phosphor-svelte";
   import { invoke, listen, openExternal as open } from "../../lib/bridge";
   import { getCurrentWindow } from "../../lib/bridge/window";
@@ -34,6 +34,10 @@
   import { bindReaderScreenWakeLock } from "../../lib/reader/readerScreenWakeLock";
   import { retainReaderFullscreen } from "../../lib/reader/readerFullscreenLease";
   import { cropComicPageBorders } from "../../lib/reader/comicCropAction";
+  import { adjacentReaderChapter } from "../../lib/reader/chapterSkip";
+  import { resolveClickZone } from "../../lib/reader/clickZones";
+  import { resolveComicPan } from "../../lib/reader/comicPan";
+  import { copyComicPage, saveComicPage } from "../../lib/reader/comicPageExport";
   import {
     resolveComicReaderSettings,
     setComicReaderTitlePreferences,
@@ -60,11 +64,12 @@
   import { discordPublicCoverResolver } from "../../lib/discord/discordPublicCoverResolver";
   import { resolveTrackedMangaDiscordCover } from "../../lib/discord/trackerCoverResolver";
   import type { FitMode, Settings } from "../../store/state.svelte";
-  import type { Manga } from "../../lib/types";
+  import type { Chapter, Manga } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
   import ReaderDebugTiles from "./ReaderDebugTiles.svelte";
   import Switch from "../ui/Switch.svelte";
+  import ContextMenu, { type MenuEntry } from "../shared/ContextMenu.svelte";
   import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
 
   /** Page URLs the main window already fetched for the chapter it handed to this detached window. */
@@ -498,13 +503,26 @@
     (style === "longstrip" ? stripResumeReady : store.pageNumber === resumePage)
   );
 
+  /** The chapter before or after one, passing over read chapters and other groups' copies when set. */
+  function neighbourOf(chapterId: number | null | undefined, step: 1 | -1): Chapter | null {
+    const list = store.activeChapterList;
+    const index = chapterId === null || chapterId === undefined ? -1 : list.findIndex((chapter) => chapter.id === chapterId);
+    return adjacentReaderChapter(
+      list,
+      index,
+      step,
+      { skipRead: comicSettings.skipRead, skipDuplicates: comicSettings.skipDuplicates },
+      (chapter) => ({ number: chapter.chapterNumber, read: chapter.isRead, group: chapter.scanlator }),
+    );
+  }
+
   const adjacent = $derived.by(() => {
     const ref = displayChapter ?? store.activeChapter;
     if (!ref || !store.activeChapterList.length) return { prev: null, next: null, remaining: [] };
     const idx = store.activeChapterList.findIndex(c => c.id === ref.id);
     return {
-      prev:      idx > 0                                   ? store.activeChapterList[idx - 1] : null,
-      next:      idx < store.activeChapterList.length - 1 ? store.activeChapterList[idx + 1] : null,
+      prev:      neighbourOf(ref.id, -1),
+      next:      neighbourOf(ref.id, 1),
       remaining: store.activeChapterList.slice(idx + 1),
     };
   });
@@ -668,12 +686,9 @@
   // Long strip: the chapters just before the first chunk and just after the last one, for the seams at its two ends.
   const stripEdges = $derived.by(() => {
     if (style !== "longstrip" || !stripToRender.length) return { before: null, after: null };
-    const list = store.activeChapterList;
-    const firstIndex = list.findIndex((chapter) => chapter.id === stripToRender[0].chapterId);
-    const lastIndex = list.findIndex((chapter) => chapter.id === stripToRender[stripToRender.length - 1].chapterId);
     return {
-      before: firstIndex > 0 ? list[firstIndex - 1] : null,
-      after: lastIndex >= 0 && lastIndex < list.length - 1 ? list[lastIndex + 1] : null,
+      before: neighbourOf(stripToRender[0].chapterId, -1),
+      after: neighbourOf(stripToRender[stripToRender.length - 1].chapterId, 1),
     };
   });
 
@@ -1025,15 +1040,17 @@
 
   function pruneStripWindow(anchorChapterId: number | null) {
     if (style !== "longstrip" || !anchorChapterId || stripChapters.length <= (STRIP_WINDOW_RADIUS * 2 + 1)) return;
-    const list = store.activeChapterList;
-    const anchorIndex = list.findIndex((chapter) => chapter.id === anchorChapterId);
-    if (anchorIndex < 0) return;
+    if (!store.activeChapterList.some((chapter) => chapter.id === anchorChapterId)) return;
 
-    const keepIds = new Set(
-      list
-        .slice(Math.max(0, anchorIndex - STRIP_WINDOW_RADIUS), anchorIndex + STRIP_WINDOW_RADIUS + 1)
-        .map((chapter) => chapter.id),
-    );
+    // The anchor and the chapters that read next to it, skipped chapters left out.
+    const keepIds = new Set<number>([anchorChapterId]);
+    for (const step of [-1, 1] as const) {
+      let from: number | null = anchorChapterId;
+      for (let reach = 0; reach < STRIP_WINDOW_RADIUS && from !== null; reach += 1) {
+        from = neighbourOf(from, step)?.id ?? null;
+        if (from !== null) keepIds.add(from);
+      }
+    }
 
     const removed = stripChapters.filter((chunk) => !keepIds.has(chunk.chapterId));
     if (!removed.length) return;
@@ -1065,7 +1082,42 @@
     resetImageCache();
   }
 
-  $effect(() => { if (style !== "longstrip" && containerEl) containerEl.scrollTop = 0; });
+  // A turned page starts at its top; the wide-page effect sets the side it opens on.
+  const pageLocationKey = $derived(`${style}:${store.activeChapter?.id ?? ""}:${store.pageNumber}:${currentSplitHalfStep}`);
+  $effect(() => {
+    void pageLocationKey;
+    if (style !== "longstrip" && containerEl) containerEl.scrollTop = 0;
+  });
+
+  // Page turns slide in from the side the reader is heading to, when "Animate page turns" is on.
+  let pendingTurn: { direction: 1 | -1; at: number } | null = null;
+  $effect(() => {
+    void pageLocationKey;
+    const turn = pendingTurn;
+    pendingTurn = null;
+    if (!turn || performance.now() - turn.at > 600 || !containerEl) return;
+    if (!comicSettings.animateTurns || (style !== "single" && style !== "double")) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const fromRight = (turn.direction === 1) !== pagesRtl;
+    const viewer = containerEl;
+    void tick().then(() => {
+      for (const image of viewer.querySelectorAll<HTMLElement>(".img")) {
+        image.animate([{ transform: `translateX(${fromRight ? 40 : -40}px)` }, { transform: "translateX(0)" }], { duration: 180, easing: "ease-out", composite: "add" });
+        image.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+      }
+    });
+  });
+
+  // Double-click zoom: a passing close look, dropped when the page, chapter, mode or zoom changes.
+  let magnified = $state(false);
+  let magnifySize = $state(0);
+  $effect(() => {
+    // the strip counts pages while it scrolls, so only its mode and zoom drop the close look
+    void (style === "longstrip" ? style : pageLocationKey);
+    void zoom;
+    void fit;
+    untrack(() => { magnified = false; });
+  });
 
   $effect(() => {
     const chId = visibleChapterId;
@@ -1088,10 +1140,7 @@
   function appendNextChapter() {
     if (appending || !stripChapters.length) return;
     const lastChunk = stripChapters[stripChapters.length - 1];
-    const list      = store.activeChapterList;
-    const lastIdx   = list.findIndex(c => c.id === lastChunk.chapterId);
-    if (lastIdx < 0 || lastIdx >= list.length - 1) return;
-    const next = list[lastIdx + 1];
+    const next = neighbourOf(lastChunk.chapterId, 1);
     if (
       !next
       || stripChapters.some(c => c.chapterId === next.id)
@@ -1124,9 +1173,7 @@
     const first = stripChapters[0];
     // one chapter at a time: the one above loads only once the reader is in the first chapter
     if ((visibleChapterId ?? first.chapterId) !== first.chapterId) return;
-    const list = store.activeChapterList;
-    const firstIndex = list.findIndex((chapter) => chapter.id === first.chapterId);
-    const prev = firstIndex > 0 ? list[firstIndex - 1] : null;
+    const prev = neighbourOf(first.chapterId, -1);
     if (!prev || stripChapters.some((chunk) => chunk.chapterId === prev.id)) return;
     const generation = readerSessionGeneration;
     prepending = true;
@@ -1153,9 +1200,7 @@
   function preloadNextChapter() {
     if (!stripChapters.length) return;
     const lastChunk = stripChapters[stripChapters.length - 1];
-    const list = store.activeChapterList;
-    const lastIndex = list.findIndex((chapter) => chapter.id === lastChunk.chapterId);
-    const next = lastIndex >= 0 ? list[lastIndex + 1] : null;
+    const next = neighbourOf(lastChunk.chapterId, 1);
     if (!next || preloadedChapterIds.has(next.id)) return;
     const generation = readerSessionGeneration;
     preloadedChapterIds.add(next.id);
@@ -1618,6 +1663,7 @@
 
   function goForward() {
     if (loading) return;
+    pendingTurn = { direction: 1, at: performance.now() };
     hasNavigated = true;
     stepAway();
     if (chapterEndScreen) {
@@ -1643,6 +1689,7 @@
 
   function goBack() {
     if (loading) return;
+    pendingTurn = { direction: -1, at: performance.now() };
     hasNavigated = true;
     stepAway();
     if (chapterEndScreen) {
@@ -1824,17 +1871,13 @@
     else if (matchesKeybind(e, kb.lastPage))               { e.preventDefault(); jumpToPage(style === "double" ? pageGroups.length : lastPage); }
     else if (matchesKeybind(e, kb.chapterRight)) {
       e.preventDefault();
-      const list = store.activeChapterList;
-      const idx  = list.findIndex(c => c.id === store.activeChapter?.id);
-      const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
-      if (next) { maybeMarkCurrentRead(); openReader(next, list); }
+      const next = neighbourOf(store.activeChapter?.id, 1);
+      if (next) { maybeMarkCurrentRead(); openReader(next, store.activeChapterList); }
     }
     else if (matchesKeybind(e, kb.chapterLeft)) {
       e.preventDefault();
-      const list = store.activeChapterList;
-      const idx  = list.findIndex(c => c.id === store.activeChapter?.id);
-      const prev = idx > 0 ? list[idx - 1] : null;
-      if (prev) openReader(prev, list);
+      const prev = neighbourOf(store.activeChapter?.id, -1);
+      if (prev) openReader(prev, store.activeChapterList);
     }
     else if (matchesKeybind(e, kb.togglePageStyle))        { e.preventDefault(); cycleStyle(); }
     else if (matchesKeybind(e, kb.toggleReadingDirection)) { e.preventDefault(); updateComicViewPreferences({ readingDirection: r ? "ltr" : "rtl" }); }
@@ -1843,20 +1886,137 @@
     else if (matchesKeybind(e, kb.toggleBookmark))         { e.preventDefault(); toggleBookmark(); }
   }
 
-  function handleTap(e: MouseEvent) {
-    if (style === "longstrip") return;
+  function clickZoneAt(e: MouseEvent) {
     // measured on the page area, which gives way to docked comments
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = box.width > 0 ? (e.clientX - box.left) / box.width : 0.5;
-    if (!rtl) {
-      if (x > 0.6) { e.stopPropagation(); goForward(); }
-      else if (x < 0.4) { e.stopPropagation(); goBack(); }
-    }
-    else {
-      if (x < 0.4) { e.stopPropagation(); goForward(); }
-      else if (x > 0.6) { e.stopPropagation(); goBack(); }
-    }
+    if (box.width <= 0 || box.height <= 0) return null;
+    const layout = style === "longstrip" ? comicSettings.stripClick : comicSettings.clickZones;
+    return resolveClickZone(layout, comicSettings.invertClicks, (e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
   }
+
+  function smoothScroll(): ScrollBehavior {
+    return matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  }
+
+  /** On a page bigger than the window, a click shows the rest of it before turning. */
+  function panComicPage(forward: boolean): boolean {
+    const el = containerEl;
+    if (!el) return false;
+    const target = resolveComicPan({
+      left: el.scrollLeft,
+      top: el.scrollTop,
+      maxLeft: el.scrollWidth - el.clientWidth,
+      maxTop: el.scrollHeight - el.clientHeight,
+      width: el.clientWidth,
+      height: el.clientHeight,
+    }, forward, pagesRtl);
+    if (!target) return false;
+    hasNavigated = true;
+    stepAway();
+    el.scrollTo({ left: target.left, top: target.top, behavior: smoothScroll() });
+    return true;
+  }
+
+  function handleTap(e: MouseEvent) {
+    if (pageMenu) return;
+    const zone = clickZoneAt(e);
+    if (!zone) return;
+    e.stopPropagation();
+    if (style === "longstrip") {
+      if (!containerEl || loading) return;
+      hasNavigated = true;
+      stepAway();
+      const down = zone === "next" || zone === "right";
+      containerEl.scrollBy({ top: (down ? 1 : -1) * containerEl.clientHeight * 0.85, behavior: smoothScroll() });
+      return;
+    }
+    // next and prev follow the reading order; the sides follow how the pages lie
+    const forward = zone === "next" || (zone === "right" && !pagesRtl) || (zone === "left" && pagesRtl);
+    if (comicSettings.panBeforeTurn && !chapterEndScreen && !chapterStartScreen && panComicPage(forward)) return;
+    if (forward) goForward();
+    else goBack();
+  }
+
+  /** Doubles the pages around the clicked point, keeping that point under the mouse. */
+  function handleDoubleClick(e: MouseEvent) {
+    if (!comicSettings.doubleClickZoom || loading || chapterEndScreen || chapterStartScreen || !containerEl) return;
+    if (clickZoneAt(e) || zoomWideCurrentPage || splitWideCurrentPage) return;
+    const viewer = containerEl;
+    const images = [...viewer.querySelectorAll<HTMLImageElement>(".img")];
+    const anchor = (e.target as Element | null)?.closest<HTMLImageElement>(".img")
+      ?? images.find((image) => {
+        const rect = image.getBoundingClientRect();
+        return e.clientY >= rect.top && e.clientY <= rect.bottom;
+      });
+    if (!anchor) return;
+    e.stopPropagation();
+    window.getSelection()?.removeAllRanges();
+    const before = anchor.getBoundingClientRect();
+    if (before.width <= 0 || before.height <= 0) return;
+    const fx = Math.min(1, Math.max(0, (e.clientX - before.left) / before.width));
+    const fy = Math.min(1, Math.max(0, (e.clientY - before.top) / before.height));
+    if (magnified) magnified = false;
+    else {
+      // the strip grows by width; paged spreads by height, so both pages of a spread stay level
+      magnifySize = style === "longstrip"
+        ? before.width * 2
+        : Math.max(...images.map((image) => image.getBoundingClientRect().height)) * 2;
+      magnified = true;
+    }
+    flushSync();
+    const after = anchor.getBoundingClientRect();
+    viewer.scrollLeft += after.left + fx * after.width - e.clientX;
+    viewer.scrollTop += after.top + fy * after.height - e.clientY;
+  }
+
+  // Right-click on a page: save or copy the picture under the mouse.
+  let pageMenu = $state<{ x: number; y: number; source: string; page: number; chapter: string } | null>(null);
+
+  function handleContextMenu(e: MouseEvent) {
+    if (!comicSettings.pageMenu) return;
+    const image = (e.target as Element | null)?.closest<HTMLImageElement>("img.img");
+    const source = image?.currentSrc || image?.src;
+    if (!image || !source) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const chapterId = Number(image.dataset.chapter ?? store.activeChapter?.id);
+    const chapter = store.activeChapterList.find((entry) => entry.id === chapterId) ?? store.activeChapter;
+    pageMenu = {
+      x: e.clientX,
+      y: e.clientY,
+      source,
+      page: Number(image.dataset.localPage ?? image.dataset.page ?? store.pageNumber),
+      chapter: chapter ? chapterTitle(chapter) : "",
+    };
+  }
+
+  const pageMenuItems = $derived.by<MenuEntry[]>(() => {
+    const menu = pageMenu;
+    if (!menu) return [];
+    const title = store.activeManga?.title ?? "";
+    return [
+      {
+        label: $_("reader_pageMenu_save"),
+        icon: DownloadSimple,
+        onClick: () => {
+          saveComicPage(menu.source, title, menu.chapter, menu.page).catch((error) => {
+            console.error(error);
+            addToast({ kind: "error", title: translate("reader_pageMenu_saveFailed") });
+          });
+        },
+      },
+      {
+        label: $_("reader_pageMenu_copy"),
+        icon: Copy,
+        onClick: () => {
+          copyComicPage(menu.source).catch((error) => {
+            console.error(error);
+            addToast({ kind: "error", title: translate("reader_pageMenu_copyFailed") });
+          });
+        },
+      },
+    ];
+  });
 
   async function runDl(fn: () => Promise<unknown>) {
     dlBusy = true;
@@ -2145,6 +2305,10 @@
               <span class="rp-k">{$_("ui_spreadOffset")}</span>
               <Switch checked={Boolean(store.settings.offsetDoubleSpreads)} label={$_("ui_toggleOffsetSpreads")} onchange={(v) => updateSettings({ offsetDoubleSpreads: v })} />
             </div>
+            <div class="rp-row" title={$_("reader_panel_swapPagesHint")}>
+              <span class="rp-k">{$_("reader_panel_swapPages")}</span>
+              <Switch checked={comicSettings.swapPages} label={$_("reader_panel_swapPages")} onchange={(readerSwapPages) => updateSettings({ readerSwapPages })} />
+            </div>
           {/if}
           {#if style === "single"}
             <div class="rp-row" title={$_("settings_readerPane_splitWideHint")}>
@@ -2189,12 +2353,15 @@
     class="viewer"
     class:strip={style === "longstrip"}
     class:wide-page={zoomWideCurrentPage && !splitWideCurrentPage}
+    class:magnified
     data-reader-bg={readerBackground}
     data-reader-filter={readerColorFilter}
-    style={effectiveWidth != null ? `--effective-width:${effectiveWidth}px` : ""}
+    style={`${effectiveWidth != null ? `--effective-width:${effectiveWidth}px;` : ""}${magnified ? `--magnify-size:${magnifySize}px;` : ""}`}
     role="presentation"
     tabindex="-1"
     onclick={handleTap}
+    ondblclick={handleDoubleClick}
+    oncontextmenu={handleContextMenu}
     onpointerdown={noteScrollIntent}
     onwheel={(e) => { if (e.ctrlKey) e.preventDefault(); }}
     onkeydown={(e) => {
@@ -2347,7 +2514,7 @@
     {:else if style === "double" && pageReady}
       {#if pageGroups.length}
         <div class="double-wrap">
-          {#each currentGroup as pg, i}
+          {#each comicSettings.swapPages ? [...currentGroup].reverse() : currentGroup as pg, i}
             {@const pageUrl = store.pageUrls[pg - 1]}
             {@const zoomWidePage = comicSettings.zoomWidePages && isWideComicPage(aspectCache.get(pageUrl) ?? 0.67)}
             {@render comicPageImage(
@@ -2378,6 +2545,10 @@
 
   {#if store.settings.readerDebug}
     <ReaderDebugTiles container={containerEl} />
+  {/if}
+
+  {#if pageMenu}
+    <ContextMenu x={pageMenu.x} y={pageMenu.y} items={pageMenuItems} onClose={() => (pageMenu = null)} />
   {/if}
 
   {#if dlOpen && store.activeChapter}
@@ -2458,6 +2629,12 @@
   .viewer[data-reader-filter="invert"] .img { filter: invert(1); }
   .viewer[data-reader-filter="sepia"] .img { filter: sepia(0.65); }
   .viewer.strip { justify-content: flex-start; padding: 0; }
+  /* Double-click zoom: the pages grow past the window and scroll both ways. */
+  .viewer.magnified { overflow: auto; align-items: safe center; scrollbar-width: none; }
+  .viewer.magnified::-webkit-scrollbar { display: none; }
+  .viewer.magnified .double-wrap { width: max-content; max-width: none; }
+  .viewer.magnified:not(.strip) .img { height: var(--magnify-size); width: auto; max-width: none; max-height: none; flex: none; }
+  .viewer.strip.magnified .img { width: var(--magnify-size); max-width: none; height: auto; max-height: none; flex: none; }
   .viewer:focus { outline: none; }
 
   .img { display: block; user-select: none; image-rendering: auto; }
