@@ -4912,5 +4912,17 @@
   "sidebar_lockRecentsOrder": "锁定最近项目顺序",
   "sidebar_manageShelves": "管理书架",
   "sidebar_newShelf": "新建书架",
-  "sidebar_lockShelfOrder": "锁定书架顺序"
+  "sidebar_lockShelfOrder": "锁定书架顺序",
+  "settings_readerPane_textCleanup": "文本清理",
+  "settings_readerPane_splitParagraphs": "拆分长段落",
+  "settings_readerPane_splitParagraphsHint": "在句末断开",
+  "settings_readerPane_splitAfter": "超过",
+  "settings_readerPane_splitWords": "{count} 词",
+  "settings_readerPane_plainLetters": "还原花体字",
+  "settings_readerPane_plainLettersHint": "把花体文字还原为普通字母（𝒇𝓻𝓮𝓮 → free）",
+  "settings_readerPane_blockImages": "屏蔽图片和媒体",
+  "settings_readerPane_markReadAt": "标为已读的位置",
+  "settings_readerPane_markReadAtHint": "读到章节的多少算作已读",
+  "settings_readerPane_markShortRead": "将短章节标为已读",
+  "settings_readerPane_markShortReadHint": "整章能在一屏内显示时"
 }

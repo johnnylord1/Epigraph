@@ -901,6 +901,8 @@ export function updateNovelReadingProgress(
     chapterProgress: number;
     completed?: boolean;
     updatedAt?: number;
+    /** Fraction of the chapter that counts as read (Settings › Reader › Mark read at); 0.95 when unset. */
+    markReadAt?: number;
   },
 ): PersistedNovelLibraryState {
   const chapters = getNovelLibraryChapters(state, input.novelId);
@@ -912,7 +914,7 @@ export function updateNovelReadingProgress(
     ? parseNovelScrollLocator(currentProgress.locator, input.chapterId) ?? 0
     : 0;
   const requestedFraction = Math.max(0, Math.min(1, input.chapterProgress));
-  const reachesEnd = input.completed === true || requestedFraction >= 0.95;
+  const reachesEnd = input.completed === true || requestedFraction >= (input.markReadAt ?? 0.95);
   const chapterProgress = reachesEnd ? 1 : Math.max(previousFraction, requestedFraction);
   const progressPercent = (chapterIndex + chapterProgress) / chapters.length;
   const updatedAt = input.updatedAt ?? Date.now();

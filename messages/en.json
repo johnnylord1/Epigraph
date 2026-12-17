@@ -4912,5 +4912,17 @@
   "sidebar_lockRecentsOrder": "Lock recents order",
   "sidebar_manageShelves": "Manage shelves",
   "sidebar_newShelf": "New shelf",
-  "sidebar_lockShelfOrder": "Lock shelf order"
+  "sidebar_lockShelfOrder": "Lock shelf order",
+  "settings_readerPane_textCleanup": "Text cleanup",
+  "settings_readerPane_splitParagraphs": "Split long paragraphs",
+  "settings_readerPane_splitParagraphsHint": "Break them at the end of a sentence",
+  "settings_readerPane_splitAfter": "After",
+  "settings_readerPane_splitWords": "{count} words",
+  "settings_readerPane_plainLetters": "Plain letters",
+  "settings_readerPane_plainLettersHint": "Turn stylized text back into plain letters (𝒇𝓻𝓮𝓮 → free)",
+  "settings_readerPane_blockImages": "Block images and media",
+  "settings_readerPane_markReadAt": "Mark read at",
+  "settings_readerPane_markReadAtHint": "How far down the chapter counts as read",
+  "settings_readerPane_markShortRead": "Mark short chapters read",
+  "settings_readerPane_markShortReadHint": "When the whole chapter fits on screen"
 }

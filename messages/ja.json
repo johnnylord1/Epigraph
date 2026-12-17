@@ -4912,5 +4912,17 @@
   "sidebar_lockRecentsOrder": "最近の項目の順序を固定",
   "sidebar_manageShelves": "本棚を管理",
   "sidebar_newShelf": "本棚を追加",
-  "sidebar_lockShelfOrder": "本棚の順序を固定"
+  "sidebar_lockShelfOrder": "本棚の順序を固定",
+  "settings_readerPane_textCleanup": "テキストの整理",
+  "settings_readerPane_splitParagraphs": "長い段落を分割",
+  "settings_readerPane_splitParagraphsHint": "文の終わりで区切ります",
+  "settings_readerPane_splitAfter": "分割の目安",
+  "settings_readerPane_splitWords": "{count}語",
+  "settings_readerPane_plainLetters": "装飾文字を通常の文字に",
+  "settings_readerPane_plainLettersHint": "装飾された文字を通常の文字に戻します（𝒇𝓻𝓮𝓮 → free）",
+  "settings_readerPane_blockImages": "画像とメディアをブロック",
+  "settings_readerPane_markReadAt": "既読にする位置",
+  "settings_readerPane_markReadAtHint": "章のどこまで読んだら既読にするか",
+  "settings_readerPane_markShortRead": "短い章を既読にする",
+  "settings_readerPane_markShortReadHint": "章全体が画面に収まるとき"
 }

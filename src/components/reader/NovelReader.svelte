@@ -15,6 +15,8 @@
   import { resolveReaderRuntimeSettings } from "../../lib/reader/readerRuntimeSettings";
   import { bindReaderScreenWakeLock } from "../../lib/reader/readerScreenWakeLock";
   import { resolveNovelReaderSettings } from "../../lib/reader/novelReaderSettings";
+  import { cleanNovelHtml } from "../../lib/reader/novelTextCleanup";
+  import { adjacentReaderChapter } from "../../lib/reader/chapterSkip";
   import { ArrowLeft, ArrowRight, BookmarkSimple, BookOpen, CaretDown, CaretLeft, CaretRight, CircleNotch, SlidersHorizontal, X } from "phosphor-svelte";
   import { addToast, bumpContentSetupVersion, closeNovelReader, setActiveNovelDetail, setSettingsOpen, store, updateSettings } from "../../store/state.svelte";
   import {
@@ -134,8 +136,13 @@
   }
   const customNovelCss = $derived(scopedNovelCss(store.settings.novelCustomization?.snippets ?? [], "[data-novel-reader-text]", store.settings.novelCustomization?.primaryCode?.css));
 
+  const textCleanup = $derived({
+    splitWords: store.settings.novelSplitParagraphs ? store.settings.novelSplitAfter ?? 200 : 0,
+    plainLetters: store.settings.novelPlainLetters ?? true,
+    blockImages: store.settings.novelBlockImages ?? false,
+  });
   $effect(() => {
-    const original = chapterHtml;
+    const original = cleanNovelHtml(chapterHtml, textCleanup);
     const customization = $state.snapshot(store.settings.novelCustomization);
     const controller = new AbortController();
     customizedChapterHtml = original;
@@ -269,14 +276,18 @@
     if (!activeReader || !currentNovel) return -1;
     return currentNovel.chapters.findIndex((entry) => entry.id === activeReader.chapterId);
   });
-  const previousChapter = $derived(
-    currentNovel && currentChapterIndex > 0 ? currentNovel.chapters[currentChapterIndex - 1] : null,
-  );
-  const nextChapter = $derived(
-    currentNovel && currentChapterIndex >= 0 && currentChapterIndex < currentNovel.chapters.length - 1
-      ? currentNovel.chapters[currentChapterIndex + 1]
-      : null,
-  );
+  const chapterSkips = $derived({
+    skipRead: store.settings.novelSkipRead ?? false,
+    skipDuplicates: store.settings.novelSkipDuplicates ?? true,
+  });
+  const neighbourChapter = (step: 1 | -1) => currentNovel
+    ? adjacentReaderChapter(currentNovel.chapters, currentChapterIndex, step, chapterSkips,
+      (chapter) => ({ number: chapter.chapterNumber, read: !chapter.unread }))
+    : null;
+  const previousChapter = $derived(neighbourChapter(-1));
+  const nextChapter = $derived(neighbourChapter(1));
+  /** Settings › Reader › Mark read at, as a fraction of the chapter. */
+  const markReadAt = $derived((store.settings.novelMarkReadAt ?? 95) / 100);
   const currentStats = $derived.by(() => activeReader ? getNovelReadStats(libraryState, activeReader.novelId) : null);
   const currentBookmarks = $derived.by(() => activeReader ? getNovelBookmarkEntries(libraryState, activeReader.novelId) : []);
   const currentChapterBookmarked = $derived.by(() => currentBookmarks.some((entry) => entry.chapterId === activeReader?.chapterId));
@@ -389,6 +400,7 @@
       chapterProgress: normalized,
       completed,
       updatedAt: Date.now(),
+      markReadAt,
     };
     libraryState = updateNovelReadingProgress(libraryState, change);
     if (isDetachedReaderWindow()) queueDetachedChange({ kind: "progress", ...change });
@@ -921,6 +933,8 @@
     viewerEl.scrollTop = start + length * (atEnd ? 1 : fraction && fraction > 0 ? fraction : 0);
     restoredChapterKey = key;
     liveChapterFraction = currentChapterScrollProgress();
+    // A chapter that fits on screen has nowhere to scroll, so opening it is reading it.
+    if (length <= 0 && (store.settings.novelMarkShortRead ?? true) && liveChapterFraction >= 1) recordNovelProgress(1, true);
     requestAnimationFrame(() => { restoringScrollPosition = false; });
   }
 
@@ -954,7 +968,7 @@
     if (readerQuiescing || !activeReader || !target || loading) return false;
     openAtEndChapterId = atEnd ? target.id : null;
     const fraction = currentChapterScrollProgress();
-    if (target.id === nextChapter?.id && fraction >= 0.95) recordNovelProgress(1, true);
+    if (target.id === nextChapter?.id && fraction >= markReadAt) recordNovelProgress(1, true);
     if (isDetachedReaderWindow()) {
       const flushed = await settleReaderOperation(flushNovelProgress(), 1500);
       if (flushed.status === "rejected") reportProgressSaveError(flushed.error);

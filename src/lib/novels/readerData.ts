@@ -15,7 +15,7 @@ import type { NovelRepositoryScopeInput } from "./repositoryState";
 import { readInstalledNovelChapter } from "./sources";
 
 export type NovelReaderChange =
-  | { kind: "progress"; novelId: string; chapterId: string; chapterTitle: string; chapterProgress: number; completed: boolean; updatedAt: number }
+  | { kind: "progress"; novelId: string; chapterId: string; chapterTitle: string; chapterProgress: number; completed: boolean; updatedAt: number; markReadAt?: number }
   | { kind: "bookmark"; novelId: string; chapterId: string; chapterTitle: string; bookmarked: boolean };
 
 /** Keeps the latest progress and bookmark intent for each chapter without losing completion. */
@@ -152,9 +152,11 @@ export function readNovelReaderChanges(value: unknown): NovelReaderChange[] {
     if (record.kind !== "progress" || !Number.isFinite(chapterProgress) || !Number.isFinite(updatedAt)) {
       throw new Error("NOVEL_READER_CHANGES_INVALID");
     }
+    const markReadAt = Number(record.markReadAt);
     return {
       kind: "progress", novelId, chapterId, chapterTitle,
       chapterProgress: Math.max(0, Math.min(1, chapterProgress)), completed: record.completed === true, updatedAt,
+      ...(record.markReadAt !== undefined && Number.isFinite(markReadAt) ? { markReadAt: Math.max(0.5, Math.min(1, markReadAt)) } : {}),
     };
   });
 }

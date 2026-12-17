@@ -279,6 +279,12 @@ the user one operational workspace:
   pages, and long strip can scroll by click. Next and previous chapter can skip
   read chapters and duplicate releases from other groups. Right-clicking a page
   saves it to a file or copies it to the clipboard.
+- Novel chapters can be cleaned as they open: long text-only paragraphs split at
+  sentence ends past 100–500 words, stylized letters (math alphabets, fullwidth,
+  circled) turn back into plain ones without touching other scripts, and images
+  and media can be blocked. The share of a chapter that counts as read (80–100%)
+  is a setting, a chapter that fits on screen counts as read when it opens, and
+  next and previous chapter can skip read chapters and duplicate releases.
 - Downloaded comic chapters have a native offline fallback that reads local CBZ
   assets, preserves source-page order, and keeps offline progress separate from
   display segmentation.

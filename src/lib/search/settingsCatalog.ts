@@ -10,7 +10,7 @@ export const SETTINGS_SEARCH_KEYWORDS: Record<SearchSettingsEntry["tab"], string
   general: ["interface scale", "profile", "server", "autostart", "idle", "discord", "language", "startup", "zoom"],
   appearance: ["theme", "oled", "amoled", "accent", "visual", "surface", "custom themes", "editor"],
   keybinds: ["keyboard", "shortcuts", "bindings", "keys", "reset"],
-  reader: ["reading", "direction", "fit", "zoom", "page style", "bookmarks", "epub", "pdf", "manga", "novel", "click zones", "skip chapters", "swap pages", "save page"],
+  reader: ["reading", "direction", "fit", "zoom", "page style", "bookmarks", "epub", "pdf", "manga", "novel", "click zones", "skip chapters", "swap pages", "save page", "split paragraphs", "plain letters", "block images", "mark read"],
   "reader-books": ["epub", "pdf", "books", "reflow"],
   "reader-novels": ["novels", "typography", "translation"],
   "reader-presets": ["styles", "presets"],

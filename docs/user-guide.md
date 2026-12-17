@@ -129,6 +129,8 @@ Abra **Settings > Reader & Library > Reader**.
 5. Em **Turning pages**, escolha as **Click zones** (Left and right, Edges, L shape ou Off), **Invert click zones**, **Animate page turns**, **Pan before turning** e **Double-click to zoom**. Em **Strip**, **Click to scroll** faz um clique rolar uma tela.
 6. Em **Chapters**, **Skip read chapters** e **Skip duplicate chapters** fazem o próximo capítulo pular os já lidos e as versões repetidas de outros grupos.
 7. Em **While reading**, **Page menu on right-click** liga o menu com **Save page** e **Copy page** ao clicar com o botão direito numa página.
+8. Na aba **Novels**, **Text cleanup** reúne **Split long paragraphs** (com o número de palavras em **After**), **Plain letters**, que troca letras estilizadas como 𝒇𝓻𝓮𝓮 por letras comuns, e **Block images and media**.
+9. Ainda em **Novels**, **Chapters** tem **Mark read at** (quanto do capítulo conta como lido), **Mark short chapters read** e as mesmas opções de pular capítulos lidos e repetidos.
 
 ### Resultado esperado
 

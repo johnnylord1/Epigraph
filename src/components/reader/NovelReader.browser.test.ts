@@ -388,6 +388,51 @@ describe("novel reader progress lifecycle", () => {
     expect(store.activeNovelReader?.chapterId).toBe("chapter-0");
   });
 
+  test("marks a chapter that fits on screen read when it opens, unless that is turned off", async () => {
+    readChapter.mockResolvedValue({ content: "<p>Short chapter</p>" });
+    const first = render(NovelReader);
+    await waitFor(() => expect(disk.state.chapters[0].unread).toBe(false));
+    first.unmount();
+    resetNovelLibraryStateCacheForTests();
+    disk.state.chapters[0].unread = true;
+    disk.state.progress = [];
+    disk.state.history = [];
+    store.settings = { ...store.settings, novelMarkShortRead: false };
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Short chapter"));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(disk.state.chapters[0].unread).toBe(true);
+  });
+
+  test("cleans the chapter text as set: long paragraphs, stylized letters, images", async () => {
+    const long = Array.from({ length: 30 }, (_, index) => `Sentence number ${index} has a few more words in it.`).join(" ");
+    readChapter.mockResolvedValue({ content: `<p>${long}</p><p>𝓕𝓪𝓷𝓬𝔂 ｔｅｘｔ</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="art">` });
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Fancy text"));
+    const article = () => container.querySelector<HTMLElement>("article")!;
+    expect(article().querySelectorAll("p")).toHaveLength(2);
+    expect(article().querySelector("img")).not.toBeNull();
+    store.settings = { ...store.settings, novelSplitParagraphs: true, novelSplitAfter: 100, novelBlockImages: true, novelPlainLetters: false };
+    await waitFor(() => expect(article().querySelectorAll("p").length).toBeGreaterThan(2));
+    expect(article().querySelector("img")).toBeNull();
+    expect(article().textContent).toContain("𝓕𝓪𝓷𝓬𝔂");
+  });
+
+  test("next chapter passes over read chapters and other copies of the same chapter when set", async () => {
+    disk.state.chapters = [1, 2, 2, 3].map((chapterNumber, order) => ({
+      id: `chapter-${order}`, novelId: "novel", path: `/chapter-${order}`, title: `Chapter ${chapterNumber}`,
+      chapterNumber, order, releaseTime: null, unread: order !== 3,
+    }));
+    disk.state.chapters.push({ id: "chapter-4", novelId: "novel", path: "/chapter-4", title: "Chapter 4", chapterNumber: 4, order: 4, releaseTime: null, unread: true });
+    disk.state.entries[0].chapterCount = 5;
+    store.activeNovelReader = { novelId: "novel", chapterId: "chapter-1", chapterPath: "/chapter-1", chapterTitle: "Chapter 2", sourceId: "fixture" };
+    store.settings = { ...store.settings, novelSkipRead: true };
+    const { container } = render(NovelReader);
+    await waitFor(() => expect(container.querySelector("article")?.textContent).toContain("Reading paragraph"));
+    await fireEvent.click(screen.getByRole("button", { name: "Next chapter" }));
+    await waitFor(() => expect(store.activeNovelReader?.chapterId).toBe("chapter-4"));
+  });
+
   test("restores a chapter position from the latest history when aggregate progress has no locator", async () => {
     disk.state.progress = [{
       novelId: "novel",

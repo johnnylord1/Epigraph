@@ -8,6 +8,7 @@
   import { resolveComicReaderSettings } from "../../lib/reader/comicReaderSettings";
   import { DEFAULT_NOVEL_CUSTOMIZATION, type NovelLook } from "../../lib/reader/novelCustomization";
   import { resolveNovelReaderSettings } from "../../lib/reader/novelReaderSettings";
+  import { NOVEL_SPLIT_WORDS } from "../../lib/reader/novelTextCleanup";
   import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import {
     DEFAULT_PROSE_READER_BACKGROUND_COLOR,
@@ -332,6 +333,8 @@
     {@const margin = look.proseReaderMargin ?? 70}
     {@const indent = look.novelFirstLineIndent ?? 0}
     {@const loadAt = settings.novelLoadNextAt ?? 95}
+    {@const splitAfter = settings.novelSplitAfter ?? 200}
+    {@const markReadAt = settings.novelMarkReadAt ?? 95}
     {@const speed = settings.novelAutoScrollSpeed ?? 2}
     {@const speeds = [$_("reader_panel_speed0"), $_("reader_panel_speed1"), $_("reader_panel_speed2"), $_("reader_panel_speed3"), $_("reader_panel_speed4")]}
     <section class="grp" data-reader-settings="novel" data-preview-anchor="reader-appearance">
@@ -364,15 +367,28 @@
       {@render slider($_("settings_readerPane_sideMargins"), [0, 16, 32, 48, 70, 96], margin, `${margin} px`, (value) => edit("novel", { proseReaderMargin: value }))}
     </section>
     <section class="grp">
+      <h3>{$_("settings_readerPane_textCleanup")}</h3>
+      {@render toggle($_("settings_readerPane_splitParagraphs"), settings.novelSplitParagraphs ?? false, (novelSplitParagraphs) => updateSettings({ novelSplitParagraphs }), $_("settings_readerPane_splitParagraphsHint"))}
+      {#if settings.novelSplitParagraphs}
+        {@render slider($_("settings_readerPane_splitAfter"), NOVEL_SPLIT_WORDS, splitAfter, $_("settings_readerPane_splitWords", { count: splitAfter }), (value) => updateSettings({ novelSplitAfter: value as Settings["novelSplitAfter"] }), "", true)}
+      {/if}
+      {@render toggle($_("settings_readerPane_plainLetters"), settings.novelPlainLetters ?? true, (novelPlainLetters) => updateSettings({ novelPlainLetters }), $_("settings_readerPane_plainLettersHint"))}
+      {@render toggle($_("settings_readerPane_blockImages"), settings.novelBlockImages ?? false, (novelBlockImages) => updateSettings({ novelBlockImages }))}
+    </section>
+    <section class="grp">
       <h3>{$_("settings_readerPane_scrolling")}</h3>
       {@render slider($_("reader_panel_autoScroll"), [0, 1, 2, 3, 4], speed, speeds[speed] ?? "", (value) => updateSettings({ novelAutoScrollSpeed: value }), $_("reader_panel_autoScrollHint"))}
     </section>
     <section class="grp">
       <h3>{$_("settings_readerPane_chapters")}</h3>
       {@render toggle($_("ui_autoNextChapter"), settings.novelAutoNextChapter ?? true, (novelAutoNextChapter) => updateSettings({ novelAutoNextChapter }))}
-      {#if settings.novelAutoNextChapter}
+      {#if settings.novelAutoNextChapter ?? true}
         {@render slider($_("reader_panel_loadNextAt"), [80, 90, 95, 100], loadAt, `${loadAt}%`, (value) => updateSettings({ novelLoadNextAt: value as Settings["novelLoadNextAt"] }), "", true)}
       {/if}
+      {@render slider($_("settings_readerPane_markReadAt"), [80, 90, 95, 100], markReadAt, `${markReadAt}%`, (value) => updateSettings({ novelMarkReadAt: value as Settings["novelMarkReadAt"] }), $_("settings_readerPane_markReadAtHint"))}
+      {@render toggle($_("settings_readerPane_markShortRead"), settings.novelMarkShortRead ?? true, (novelMarkShortRead) => updateSettings({ novelMarkShortRead }), $_("settings_readerPane_markShortReadHint"))}
+      {@render toggle($_("settings_readerPane_skipRead"), settings.novelSkipRead ?? false, (novelSkipRead) => updateSettings({ novelSkipRead }))}
+      {@render toggle($_("settings_readerPane_skipDuplicates"), settings.novelSkipDuplicates ?? true, (novelSkipDuplicates) => updateSettings({ novelSkipDuplicates }), $_("settings_readerPane_skipDuplicatesHint"))}
     </section>
     {@render whileReading($_("settings_readerPane_controlsHintText"))}
     {@render readAloud(true)}

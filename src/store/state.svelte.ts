@@ -753,6 +753,18 @@ export interface Settings {
   novelTranslateInto?:     string;
   /** Percent of a chapter read before the next one is fetched. */
   novelLoadNextAt?:        80 | 90 | 95 | 100;
+  /** Text cleanup: split text-only paragraphs longer than novelSplitAfter words at sentence ends. */
+  novelSplitParagraphs?:   boolean;
+  novelSplitAfter?:        100 | 200 | 300 | 500;
+  /** Turn stylized letters (𝒇𝓻𝓮𝓮, ｆｕｌｌｗｉｄｔｈ, ①) back into plain ones. */
+  novelPlainLetters?:      boolean;
+  novelBlockImages?:       boolean;
+  /** Percent of a chapter scrolled before it counts as read. */
+  novelMarkReadAt?:        80 | 90 | 95 | 100;
+  /** A chapter that fits on screen counts as read once opened. */
+  novelMarkShortRead?:     boolean;
+  novelSkipRead?:          boolean;
+  novelSkipDuplicates?:    boolean;
 }
 
 

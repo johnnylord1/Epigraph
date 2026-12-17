@@ -611,6 +611,11 @@ describe("novel library state storage", () => {
       updatedAt: 30,
     });
     expect(nextChapter.progress[0]?.progressPercent).toBe(0.7);
+
+    const strict = updateNovelReadingProgress(state, { novelId, chapterId: "chapter:1", chapterTitle: "Chapter 1", chapterProgress: 0.95, markReadAt: 1, updatedAt: 40 });
+    expect(strict.chapters[0]?.unread).not.toBe(false);
+    const early = updateNovelReadingProgress(state, { novelId, chapterId: "chapter:1", chapterTitle: "Chapter 1", chapterProgress: 0.82, markReadAt: 0.8, updatedAt: 50 });
+    expect(early.chapters[0]?.unread).toBe(false);
   });
 
   it("marks chapters read or unread by hand without touching reading progress", () => {

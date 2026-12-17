@@ -4912,5 +4912,17 @@
   "sidebar_lockRecentsOrder": "Fijar orden de recientes",
   "sidebar_manageShelves": "Gestionar estantes",
   "sidebar_newShelf": "Nueva estante",
-  "sidebar_lockShelfOrder": "Fijar orden de estantes"
+  "sidebar_lockShelfOrder": "Fijar orden de estantes",
+  "settings_readerPane_textCleanup": "Limpieza del texto",
+  "settings_readerPane_splitParagraphs": "Dividir párrafos largos",
+  "settings_readerPane_splitParagraphsHint": "Los corta al final de una frase",
+  "settings_readerPane_splitAfter": "Después de",
+  "settings_readerPane_splitWords": "{count} palabras",
+  "settings_readerPane_plainLetters": "Letras normales",
+  "settings_readerPane_plainLettersHint": "Convierte el texto estilizado en letras normales (𝒇𝓻𝓮𝓮 → free)",
+  "settings_readerPane_blockImages": "Bloquear imágenes y multimedia",
+  "settings_readerPane_markReadAt": "Marcar como leído en",
+  "settings_readerPane_markReadAtHint": "Cuánto del capítulo cuenta como leído",
+  "settings_readerPane_markShortRead": "Marcar capítulos cortos como leídos",
+  "settings_readerPane_markShortReadHint": "Cuando el capítulo entero cabe en la pantalla"
 }
