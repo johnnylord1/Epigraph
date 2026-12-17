@@ -74,7 +74,7 @@ const CELL_HEIGHT = SHARE_CARD.coverHeight + SHARE_CARD.titleGap + SHARE_CARD.ti
 const COVER_LOAD_CONCURRENCY = 6;
 const COVER_LOAD_TIMEOUT_MS = 4000;
 const SHARE_FONT = "Epigraph Share Outfit";
-const FONT_STACK = `"${SHARE_FONT}", Outfit, Manrope, system-ui, sans-serif`;
+const FONT_STACK = `"${SHARE_FONT}", Outfit, Inter, system-ui, sans-serif`;
 
 function withCoverTimeout(
   load: (signal: AbortSignal) => Promise<ImageBitmap | null>,
@@ -163,7 +163,7 @@ function loadBrandAssets() {
       await Promise.all(faces.map((face) => face.load()));
       for (const face of faces) document.fonts.add(face);
     } catch {
-      // The font stack falls back to Outfit or Manrope from the app styles.
+      // The font stack falls back to Outfit or Inter from the app styles.
     }
     try {
       return await loadBitmap(markUrl);

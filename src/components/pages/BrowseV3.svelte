@@ -4,7 +4,7 @@
   import type { Attachment } from "svelte/attachments";
   import { SvelteMap } from "svelte/reactivity";
   import { afterPaint, enterView, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
-  import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, MagnifyingGlass, Plus, Sparkle, Star, Target, X } from "phosphor-svelte";
+  import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, MagnifyingGlass, Plus, Sparkle, Star, Target, WarningCircle, X } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { resumeLibraryAniListLookup } from "../../lib/recommendations/anilistLibraryLookup";
   import { libraryLookupsWaitForSync, requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
@@ -8832,9 +8832,9 @@
 {/snippet}
 
 <!-- Empty and error states read as Search's (states.html .st): icon, title, one line, no frame. -->
-{#snippet discoverState(icon: string, title: string, body: string)}
+{#snippet discoverState(icon: "error" | "search_off", title: string, body: string)}
   <div class="kwState dstate" role="status">
-    <span class="material-symbols-outlined" aria-hidden="true">{icon}</span>
+    <span class="kwState__ic" aria-hidden="true">{#if icon === "error"}<WarningCircle size={22} />{:else}<MagnifyingGlass size={22} />{/if}</span>
     <h3>{title}</h3>
     <p>{body}</p>
   </div>
@@ -9024,10 +9024,10 @@
                   {#if form !== "grid" && (section.items.length > 0 || canLoadSearchSectionMore(section.key))}
                     <div class="searchRailControls" aria-label={$_("recommendations.rail.controls", { values: { title: sectionTitle } })}>
                       <button type="button" aria-label={$_("recommendations.rail.previous", { values: { title: sectionTitle } })} onclick={() => scrollSearchSection(section.key, -1)}>
-                        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                        <CaretLeft size={15} aria-hidden="true" />
                       </button>
                       <button type="button" aria-label={$_("recommendations.rail.next", { values: { title: sectionTitle } })} onclick={() => section.items.length > 0 ? advanceSearchSection(section.key) : loadMoreSearchRecommendations(section.key)}>
-                        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                        <CaretRight size={15} aria-hidden="true" />
                       </button>
                     </div>
                   {/if}
@@ -9188,7 +9188,7 @@
           || (activeContentType === "manga" && kw_visibleMangaSourceCount === 0)
         )}
           <div class="kwState" role="status">
-            <span class="material-symbols-outlined" aria-hidden="true">search</span>
+            <span class="kwState__ic" aria-hidden="true"><MagnifyingGlass size={22} /></span>
             {#if activeContentType === "manga" && installedMangaSources.length && !allSources.length}
               <h3>{$_("browse_empty_languageFilter")}</h3>
               <p>{$_("browse_empty_languageFilterHint")}</p>
@@ -9215,7 +9215,7 @@
 
           {#if kw_scopeDone && kw_scopeCount === 0}
             <div class="kwState" role="status">
-              <span class="material-symbols-outlined" aria-hidden="true">search_off</span>
+              <span class="kwState__ic" aria-hidden="true"><MagnifyingGlass size={22} /></span>
               <h3>{$_("browse.source.noResultsFor", { query: kw_submitted })}</h3>
               <p>{$_("browse.search.noKeywordResultsBody")}</p>
             </div>
@@ -9247,7 +9247,7 @@
                     {/if}
                   </div>
                   {#if error}
-                    <p class="kwError"><span class="material-symbols-outlined" aria-hidden="true">error</span>{$_("ui_couldNotLoadThisNovelSource")}</p>
+                    <p class="kwError"><WarningCircle size={16} aria-hidden="true" />{$_("ui_couldNotLoadThisNovelSource")}</p>
                     <p class="kwErrorBody">{error}</p>
                   {:else}
                     <div
@@ -9309,7 +9309,7 @@
                     {/if}
                   </div>
                   {#if error}
-                    <p class="kwError"><span class="material-symbols-outlined" aria-hidden="true">error</span>{$_("ui_couldNotLoadThisMangaSource")}</p>
+                    <p class="kwError"><WarningCircle size={16} aria-hidden="true" />{$_("ui_couldNotLoadThisMangaSource")}</p>
                     <p class="kwErrorBody">{error}</p>
                   {:else}
                     <div
@@ -9712,8 +9712,8 @@
     animation: fadeIn 0.14s ease both;
     padding-top: var(--component-browse-root-padding-top);
   }
+  /* On the page, Layout keeps the legacy topbar hidden (ShellTitleBar owns the window chrome). */
   .root :global(.browse-topbar) {
-    display: grid;
     grid-template-columns: var(--component-browse-root-browse-topbar-grid-template-columns);
     align-items: center;
     gap: var(--component-browse-root-browse-topbar-gap);
@@ -9727,6 +9727,7 @@
   }
   .root.root--embedded { padding-top: 0; }
   .root.root--embedded :global(.browse-topbar) {
+    display: grid;
     position: relative;
     inset: auto;
     width: 100%;
@@ -10105,9 +10106,6 @@
   .searchRailControls button:active {
     transform: translateY(0);
   }
-  .searchRailControls .material-symbols-outlined {
-    font-size: var(--component-browse-searchrailcontrols-material-symbols-outlined-font-size);
-  }
   .searchRecommendationRow {
     display: flex;
     gap: 20px;
@@ -10431,9 +10429,6 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .browseResetButton .material-symbols-outlined {
-    font-size: var(--component-browse-browseresetbutton-material-symbols-outlined-font-size);
-  }
   .browseField {
     position: relative;
     display: flex;
@@ -10472,10 +10467,6 @@
     cursor: pointer;
     transition: var(--component-browse-browseselectrow-transition);
   }
-  .browseSelectRow .material-symbols-outlined {
-    font-size: var(--component-browse-browseselectrow-material-symbols-outlined-font-size);
-    color: var(--component-browse-browseselectrow-material-symbols-outlined-color);
-  }
   .browseSelectRow:hover {
     border-color: var(--component-browse-browseselectrow-border-color);
     background: var(--component-browse-browseselectrow-background-2);
@@ -10489,12 +10480,6 @@
   .browseSelectRow.is-paused:hover {
     border-color: var(--component-browse-browseselectrow-is-paused-border-color);
     background: var(--component-browse-browseselectrow-is-paused-background);
-  }
-  .browseSelectRow.is-paused .material-symbols-outlined {
-    opacity: var(--component-browse-browseselectrow-is-paused-material-symbols-outlined-opacity);
-  }
-  .browseSelectRow.is-open .material-symbols-outlined {
-    transform: rotate(180deg);
   }
   .browseField:has(.browseSelectRow.is-open) .browseSelectRow {
     border-color: var(--component-browse-browsefield-browseselectrow-is-open-border-color);
@@ -10965,7 +10950,6 @@
     font: 400 12px/16px var(--ep-font-ui);
   }
   .searchRecommendationHeader p { line-height: 16px; }
-  .searchRailControls .material-symbols-outlined { font-size: 15px; }
   /* Tracker score as a band across the cover foot (browse.html and browse-search.html .cover .band). */
   :is(.searchRecommendationRow .searchRecommendationCard, .kwCard) .source-metric-banner {
     top: auto;
@@ -11844,18 +11828,17 @@
   /* Empty and error states: icon, title, one line; left-aligned, no frame (states.html .st). */
   .kwState { max-width: 380px; margin-top: 30px; }
   .kwPanel > .kwState:first-child { margin-top: 8px; }
-  .kwState .material-symbols-outlined {
+  .kwState__ic {
     display: block;
     width: 22px;
     height: 22px;
     color: var(--ep-ink-3);
-    font-size: 22px;
-    line-height: 22px;
+    line-height: 0;
   }
   .kwState h3 { margin: 14px 0 0; color: var(--ep-ink-1); font: 600 14px/20px var(--ep-font-ui); }
   .kwState p { max-width: 34ch; margin: 6px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; }
   .kwError { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ep-ink-1); font-size: 13px; line-height: 18px; }
-  .kwError .material-symbols-outlined { color: var(--ep-danger); font-size: 16px; }
+  .kwError :global(svg) { flex: none; color: var(--ep-danger); }
   .kwErrorBody { max-width: 60ch; margin: 4px 0 0 24px; color: var(--ep-ink-2); font-size: 12px; line-height: 16px; }
 
 </style>

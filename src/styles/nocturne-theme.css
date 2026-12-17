@@ -6,9 +6,9 @@
 
 [data-theme="nocturne"] {
   /* Nocturne implementation of the shared semantic visual roles. */
-  --font-ui: "Manrope", "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Manrope", "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "DM Mono", "Fira Mono", ui-monospace, monospace;
+  --font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   --color-popover-surface:
     linear-gradient(
       180deg,
@@ -208,7 +208,7 @@
   --component-topbar-bg: color-mix(in srgb, var(--color-shell-topbar-surface-source) 82%, transparent);
   --component-app-bg: var(--gradient-app-background), var(--color-background);
   --component-app-fg: var(--text-primary);
-  --component-app-font: "Manrope", var(--font-sans);
+  --component-app-font: var(--font-sans);
   --component-app-loading-fg: var(--text-tertiary);
   --component-app-fullscreen-exit-z-index: 2147483500;
   --component-app-fullscreen-exit-min-height: 34px;
@@ -508,7 +508,7 @@
   --component-settings-button-border: transparent;
   --component-settings-button-border-hover: transparent;
   --component-settings-button-shadow-hover: none;
-  --component-settings-brand-title-font-family: "EB Garamond", "Libre Baskerville", Georgia, serif;
+  --component-settings-brand-title-font-family: "Newsreader", "Literata", Georgia, serif;
   --component-settings-brand-title-font-size: calc(16px * var(--hud-scale));
   --component-settings-brand-title-font-weight: 600;
   --component-settings-brand-title-line-height: 1.25;
@@ -952,7 +952,6 @@
   --component-browse-searchrailcontrols-color-2:  color-mix(in srgb, var(--color-browse-text-bright-source) 94%, transparent);
   --component-browse-searchrailcontrols-background:  color-mix(in srgb, var(--accent-bright) 8%, transparent);
   --component-browse-searchrailcontrols-transform:  translateY(-1px);
-  --component-browse-searchrailcontrols-material-symbols-outlined-font-size:  20px;
   --component-browse-searchrecommendationrow-scroll-padding-inline:  0;
   --component-browse-searchrecommendationrow-scrollbar-color:  color-mix(in srgb, var(--accent-bright) 24%, transparent) transparent;
   --component-browse-searchrecommendationrow-height:  7px;
@@ -1022,7 +1021,6 @@
   --component-browse-browseresetbutton-gap:  4px;
   --component-browse-browseresetbutton-color:  color-mix(in srgb, var(--accent-bright) 68%, transparent);
   --component-browse-browseresetbutton-font-size:  12px;
-  --component-browse-browseresetbutton-material-symbols-outlined-font-size:  15px;
   --component-browse-browsefield-gap:  7px;
   --component-browse-browsefield-margin-bottom:  13px;
   --component-browse-browsefieldlabel-color:  color-mix(in srgb, var(--text-primary) 78%, transparent);
@@ -1038,14 +1036,11 @@
   --component-browse-browseselectrow-color:  color-mix(in srgb, var(--text-primary) 72%, transparent);
   --component-browse-browseselectrow-font-size:  12px;
   --component-browse-browseselectrow-transition:  background 160ms ease, border-color 160ms ease, color 160ms ease;
-  --component-browse-browseselectrow-material-symbols-outlined-font-size:  18px;
-  --component-browse-browseselectrow-material-symbols-outlined-color:  color-mix(in srgb, var(--text-primary) 40%, transparent);
   --component-browse-browseselectrow-border-color:  color-mix(in srgb, var(--accent-bright) 16%, transparent);
   --component-browse-browseselectrow-background-2:  color-mix(in srgb, var(--accent-bright) 5.5%, transparent);
   --component-browse-browseselectrow-is-paused-color:  color-mix(in srgb, var(--text-primary) 34%, transparent);
   --component-browse-browseselectrow-is-paused-border-color:  color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
   --component-browse-browseselectrow-is-paused-background:  color-mix(in srgb, var(--color-deepest-panel-source) 32%, transparent);
-  --component-browse-browseselectrow-is-paused-material-symbols-outlined-opacity:  0.22;
   --component-browse-browsefield-browseselectrow-is-open-border-color:  color-mix(in srgb, var(--accent-bright) 24%, transparent);
   --component-browse-browsefield-browseselectrow-is-open-border-bottom-color:  color-mix(in srgb, var(--accent-bright) 10%, transparent);
   --component-browse-browsefield-browseselectrow-is-open-border-radius:  11px 11px 8px 8px;

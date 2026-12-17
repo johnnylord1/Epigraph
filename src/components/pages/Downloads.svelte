@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { leaveView } from "../../lib/motion/motion";
   import { openExternal as openPath } from "../../lib/bridge";
-  import { ArrowClockwise, ArrowLineUp, CircleNotch, Pause, Play, X } from "phosphor-svelte";
+  import { ArrowClockwise, ArrowLineUp, Book, BookOpen, CircleNotch, DotsThreeVertical, FolderOpen, FunnelSimple, MagnifyingGlass, Pause, Play, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { gql } from "../../lib/client";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
@@ -674,7 +674,7 @@
   <AppTopbar className="downloads-topbar">
     {#snippet center()}
       <div class="n-search" data-component="search-bar">
-        <span class="n-search__icon material-symbols-outlined" aria-hidden="true">search</span>
+        <span class="n-search__icon" aria-hidden="true"><MagnifyingGlass size={16} /></span>
         <input
           class="n-search__input"
           type="text"
@@ -707,7 +707,7 @@
           aria-expanded={filterPanelOpen}
           onclick={toggleFilterPanel}
         >
-          <span class="material-symbols-outlined" aria-hidden="true">filter_list</span>
+          <FunnelSimple size={18} aria-hidden="true" />
         </button>
         {#if filterPanelOpen}
           <div class="downloads-menu-panel downloads-filter-panel n-popover-surface n-popover-menu" role="menu">
@@ -745,7 +745,7 @@
           aria-expanded={morePanelOpen}
           onclick={toggleMorePanel}
         >
-          <span class="material-symbols-outlined" aria-hidden="true">more_vert</span>
+          <DotsThreeVertical size={18} weight="bold" aria-hidden="true" />
         </button>
         {#if morePanelOpen}
           <div class="downloads-menu-panel downloads-more-panel n-popover-surface n-popover-menu" role="menu">
@@ -778,7 +778,7 @@
               onclick={openDownloadsFolder}
             >
               <span>{openingFolder ? $_("downloads.actions.opening") : $_("downloads.actions.openFolder")}</span>
-              <small class="material-symbols-outlined" aria-hidden="true">folder_open</small>
+              <FolderOpen size={15} aria-hidden="true" />
             </button>
           </div>
         {/if}
@@ -830,7 +830,7 @@
                 {#if coverUrl && !failedCovers.has(coverKey)}
                   <img class="downloads-work__cover" src={coverUrl} alt="" loading="lazy" onerror={() => rememberCoverFailure(coverKey)} />
                 {:else}
-                  <span class="downloads-work__cover downloads-work__cover--placeholder" aria-hidden="true"><span class="material-symbols-outlined">book_2</span></span>
+                  <span class="downloads-work__cover downloads-work__cover--placeholder" aria-hidden="true"><Book size={20} /></span>
                 {/if}
                 <div class="downloads-work__body">
                   <header class="downloads-work__header"><h3 title={novel.title}>{novel.title}</h3></header>
@@ -852,7 +852,7 @@
                 {#if coverUrl && !failedCovers.has(coverKey)}
                   <img class="downloads-work__cover" src={coverUrl} alt="" loading="lazy" onerror={() => rememberCoverFailure(coverKey)} />
                 {:else}
-                  <span class="downloads-work__cover downloads-work__cover--placeholder" aria-hidden="true"><span class="material-symbols-outlined">menu_book</span></span>
+                  <span class="downloads-work__cover downloads-work__cover--placeholder" aria-hidden="true"><BookOpen size={20} /></span>
                 {/if}
                 <div class="downloads-work__body">
                 <header class="downloads-work__header">

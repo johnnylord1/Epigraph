@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Globe } from "phosphor-svelte";
   import { FLAG_ART, languageFlag, languageFlagName } from "../../lib/i18n/languageFlags";
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
 
@@ -19,7 +20,7 @@
 
 <!-- browse-search.html and sources.html: a 12px round flag beside a source's name; many languages show a globe. -->
 {#if flag === "multi"}
-  <span class="ep-flag ep-flag--multi material-symbols-outlined" role="img" aria-label={name} title={name}>language</span>
+  <span class="ep-flag ep-flag--multi" role="img" aria-label={name} title={name}><Globe size={12} aria-hidden="true" /></span>
 {:else if flag}
   <span class="ep-flag" role="img" aria-label={name} title={name}>
     <!-- FLAG_ART is the app's own artwork, keyed only by languageFlag(); no source text reaches this markup. -->
@@ -47,7 +48,6 @@
     border-radius: 0;
     overflow: visible;
     color: var(--ep-ink-3);
-    font-size: 12px;
-    line-height: 12px;
+    line-height: 0;
   }
 </style>

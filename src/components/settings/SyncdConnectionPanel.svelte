@@ -1521,7 +1521,7 @@
           <p class="pair__lede">{$_("syncd_pair_chooseComputer")}</p>
           <div class="pair__near">
             {#each candidates as candidate (candidate.instanceName + "|" + candidate.discoveryOrigin)}
-              <button type="button" class="syncd-peer" onclick={() => choosePeer(candidate)}>
+              <button type="button" class="syncd-peer" data-testid="syncd-nearby-peer" data-origin={candidate.discoveryOrigin} onclick={() => choosePeer(candidate)}>
                 <HardDrive size={18} aria-hidden="true" />
                 <span><b>{candidate.deviceName || candidate.instanceName}</b><small>{originHost(candidate.effectiveOrigin)}</small></span>
                 <CaretRight size={14} aria-hidden="true" />
@@ -2346,7 +2346,7 @@
   .syncd-modal--device { width: 880px; }
   @media (min-width: 1600px) { .syncd-modal--window { zoom: 1.1; max-height: calc((100vh - 64px) / 1.1); } }
 
-  .pair { min-height: 0; overflow-y: auto; padding: 30px 32px 26px; text-align: center; }
+  .pair { min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 30px 32px 26px; text-align: center; }
   .pair__step { animation: syncd-fade .22s var(--ep-ease-out) both; }
   .pair h2, .device h2 { margin: 0; color: var(--ep-ink-1); font-size: 20px; font-weight: 600; letter-spacing: -.018em; line-height: 26px; overflow-wrap: anywhere; }
   .pair__lede { max-width: 38ch; margin: 6px auto 0; color: var(--ep-ink-2); font-size: 14px; line-height: 21px; text-wrap: pretty; }

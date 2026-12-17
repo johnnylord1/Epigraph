@@ -131,11 +131,14 @@
   import ThemeDeleteDialog from "./ThemeDeleteDialog.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import {
+    syncdForgetPersistedSession,
     syncdGetReplicationState,
+    syncdGetSessionCatalog,
     syncdListPairedDevicesIfRunning,
     syncdPauseReplication,
     syncdResumeReplication,
     syncdRevokePairedDevice,
+    type PersistedSyncSessionView,
     type SyncdPairedDeviceView,
     type SyncdReplicationSnapshot,
   } from "../../lib/syncdDesktop";
@@ -217,6 +220,8 @@
   let themeToDelete = $state<{ id: string; name: string }>();
   let syncDialog = $state<"pairing" | "details" | null>(null);
   let syncDevices = $state<SyncdPairedDeviceView[]>([]);
+  /** Cores this desktop joined (it is the client there), listed with the devices that joined it. */
+  let syncJoined = $state.raw<PersistedSyncSessionView[]>([]);
   let syncDevice = $state<SyncdPairedDeviceView>();
   let syncReplication = $state.raw<SyncdReplicationSnapshot | null>(null);
   let syncDeviceMenu = $state<{ device: SyncdPairedDeviceView; x: number; y: number }>();
@@ -227,13 +232,46 @@
   const syncPreviewDevice = $derived(syncDevices.find((device) => !syncdDeviceStatus(device).inactive));
 
   async function loadSyncDevices(profile: string) {
-    const [devices, replication] = await Promise.all([
+    const [devices, replication, catalog] = await Promise.all([
       syncdListPairedDevicesIfRunning().catch(() => null),
       syncdGetReplicationState(profile).catch(() => null),
+      syncdGetSessionCatalog(profile).catch(() => null),
     ]);
     if (profile !== currentRuntimeProfileId) return;
     if (devices) syncDevices = devices.filter((device) => device.profileId === profile);
     syncReplication = replication;
+    syncJoined = catalog?.sessions ?? [];
+  }
+
+  function syncJoinedName(session: PersistedSyncSessionView) {
+    if (session.remoteDeviceName) return session.remoteDeviceName;
+    try {
+      return new URL(session.canonicalOrigin).host;
+    } catch {
+      return session.canonicalOrigin;
+    }
+  }
+
+  /** A joined Core's row status. A desktop has no V4 client for another Core yet, so it reports degraded. */
+  function syncJoinedStatus(session: PersistedSyncSessionView) {
+    const replicating = syncReplication?.activeSessionKey === session.sessionKey;
+    const status = replicating ? syncReplication?.replicationStatus : session.replicationStatus;
+    if (syncPaused) return { tone: "off", row: translate("syncd_pane_paused"), hint: "" };
+    if (status === "live") return { tone: "ok", row: translate("syncd_pane_syncedNow"), hint: "" };
+    if (status === "degraded" || status === "offline" || status === "needs_reauth") {
+      return { tone: "warn", row: translate("syncd_pane_joinedNoSync"), hint: translate("syncd_pane_joinedNoSyncHint") };
+    }
+    return { tone: "ok", row: translate("syncd_pane_paired"), hint: "" };
+  }
+
+  async function forgetJoinedSession(session: PersistedSyncSessionView) {
+    syncForgetAskId = null;
+    try {
+      await syncdForgetPersistedSession(session.localProfileId, session.sessionKey);
+      syncJoined = syncJoined.filter((candidate) => candidate.sessionKey !== session.sessionKey);
+    } catch {
+      addToast({ kind: "error", title: translate("ui_syncActionFailed") });
+    }
   }
 
   /** The title bar's "All details": the first device in use, or the pane when nothing is paired. */
@@ -4208,7 +4246,7 @@
         onfocusin={handleSettingsSearchFocusIn}
         onfocusout={handleSettingsSearchFocusOut}
       >
-        <span class="n-search__icon material-symbols-outlined" aria-hidden="true">search</span>
+        <span class="n-search__icon" aria-hidden="true"><MagnifyingGlass size={16} /></span>
         <input
           class="n-search__input"
           role="combobox"
@@ -6479,6 +6517,30 @@
                           <button class="settings-sync-dev__link" type="button" onclick={(event) => openSyncDialog("details", event.currentTarget, device)}>{$_("syncd_pane_details")}</button>
                         {/if}
                         <button class="ep-ib ep-ib--sm settings-sync-dev__more" type="button" aria-haspopup="menu" aria-expanded={syncDeviceMenu?.device.deviceId === device.deviceId} aria-label={$_("syncd_pane_more", { name: device.deviceName })} onclick={(event) => openSyncDeviceMenu(event, device)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
+                        {/if}
+                      </div>
+                    </div>
+                  {/each}
+                  {#each syncJoined as session (session.sessionKey)}
+                    {@const status = syncJoinedStatus(session)}
+                    {@const askId = `session:${session.sessionKey}`}
+                    <div class="settings-sync-dev" class:is-paused={syncPaused} data-testid="settings-sync-joined">
+                      <HardDrive size={18} aria-hidden="true" />
+                      <div class="settings-sync-dev__body">
+                        {#if syncForgetAskId === askId}
+                        <p class="settings-sync-dev__name" role="status">{$_("syncd_pane_forgetConfirm", { name: syncJoinedName(session) })}</p>
+                        {:else}
+                        <p class="settings-sync-dev__name">{syncJoinedName(session)}</p>
+                        <p class="settings-sync-dev__meta">{$_("syncd_pane_joined")}</p>
+                        {/if}
+                      </div>
+                      <div class="settings-sync-dev__acts">
+                        {#if syncForgetAskId === askId}
+                        <button class="settings-sync-dev__link settings-sync-dev__link--danger" type="button" onclick={() => void forgetJoinedSession(session)}>{$_("syncd_action_forget")}</button>
+                        <button class="settings-sync-dev__link" type="button" onclick={() => (syncForgetAskId = null)}>{$_("ui_cancel")}</button>
+                        {:else}
+                        <span class="settings-sync-dev__st" title={status.hint || undefined}><span class={["ep-dot", status.tone !== "off" && `ep-dot--${status.tone}`]} aria-hidden="true"></span>{status.row}</span>
+                        <button class="settings-sync-dev__link" type="button" onclick={() => (syncForgetAskId = askId)}>{$_("syncd_action_forget")}</button>
                         {/if}
                       </div>
                     </div>

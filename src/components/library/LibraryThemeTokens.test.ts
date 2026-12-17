@@ -67,8 +67,8 @@ describe("Library theme token contract", () => {
   it("uses the same search glyph contract as the other app topbars", () => {
     const source = read("src/components/library/LibraryToolbar.svelte");
 
-    expect(source).toContain('<span class="n-search__icon material-symbols-outlined" aria-hidden="true">search</span>');
-    expect(source).not.toContain("MagnifyingGlass");
+    expect(source).toContain('<span class="n-search__icon" aria-hidden="true"><MagnifyingGlass size={16} /></span>');
+    expect(source).not.toContain("material-symbols-outlined");
   });
 
   it("keeps active Library components free of direct color functions and Nocturne internals", () => {

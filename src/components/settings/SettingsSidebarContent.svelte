@@ -171,7 +171,7 @@
   }
   .settings-navigator__search input::placeholder { color: var(--ep-ink-3); }
   .settings-navigator__search input::-webkit-search-cancel-button { cursor: pointer; }
-  .settings-navigator__sections { flex: 1; min-height: 0; overflow: auto; padding: 0 0 12px; }
+  .settings-navigator__sections { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; padding: 0 0 12px; }
   .settings-navigator__item + .settings-navigator__item { margin-top: 1px; }
   .settings-navigator__group { padding-top: 16px; }
   .settings-navigator__group h3 {

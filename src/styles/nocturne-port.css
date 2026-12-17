@@ -2887,7 +2887,7 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   background: color-mix(in srgb, var(--component-settings-density-readout-source) 78%, transparent);
   border: 1px solid color-mix(in srgb, var(--border-strong) 22%, transparent);
   color: color-mix(in srgb, var(--text-primary) 82%, transparent);
-  font-family: "Manrope", var(--font-sans);
+  font-family: var(--font-sans);
   font-size: calc(10px * var(--hud-scale));
   font-weight: 800;
   letter-spacing: 0.08em;

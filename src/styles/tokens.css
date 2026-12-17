@@ -336,9 +336,9 @@
   --dot-inactive: var(--text-faint);
 
   /* Typography */
-  --font-ui:      "Manrope", "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans:    "Manrope", "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono:    "DM Mono", "Fira Mono", ui-monospace, monospace;
+  --font-ui:      "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans:    "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono:    "Cascadia Mono", Consolas, ui-monospace, monospace;
   --font-family-ui: var(--font-ui);
   --font-family-sans: var(--font-sans);
   --font-family-reader: "Literata", "EB Garamond", Georgia, serif;
@@ -974,7 +974,7 @@
   --component-settings-button-border: transparent;
   --component-settings-button-border-hover: transparent;
   --component-settings-button-shadow-hover: none;
-  --component-settings-brand-title-font-family: "EB Garamond", "Libre Baskerville", Georgia, serif;
+  --component-settings-brand-title-font-family: "Newsreader", "Literata", Georgia, serif;
   --component-settings-brand-title-font-size: calc(16px * var(--hud-scale));
   --component-settings-brand-title-font-weight: 600;
   --component-settings-brand-title-line-height: 1.25;
@@ -1557,7 +1557,6 @@
   --component-browse-searchrailcontrols-color-2:  color-mix(in srgb, var(--color-browse-text-bright-source) 94%, transparent);
   --component-browse-searchrailcontrols-background:  color-mix(in srgb, var(--accent-bright) 8%, transparent);
   --component-browse-searchrailcontrols-transform:  translateY(-1px);
-  --component-browse-searchrailcontrols-material-symbols-outlined-font-size:  20px;
   --component-browse-searchrecommendationrow-scroll-padding-inline:  0;
   --component-browse-searchrecommendationrow-scrollbar-color:  color-mix(in srgb, var(--accent-bright) 24%, transparent) transparent;
   --component-browse-searchrecommendationrow-height:  7px;
@@ -1627,7 +1626,6 @@
   --component-browse-browseresetbutton-gap:  4px;
   --component-browse-browseresetbutton-color:  color-mix(in srgb, var(--accent-bright) 68%, transparent);
   --component-browse-browseresetbutton-font-size:  12px;
-  --component-browse-browseresetbutton-material-symbols-outlined-font-size:  15px;
   --component-browse-browsefield-gap:  7px;
   --component-browse-browsefield-margin-bottom:  13px;
   --component-browse-browsefieldlabel-color:  color-mix(in srgb, var(--text-primary) 78%, transparent);
@@ -1643,14 +1641,11 @@
   --component-browse-browseselectrow-color:  color-mix(in srgb, var(--text-primary) 72%, transparent);
   --component-browse-browseselectrow-font-size:  12px;
   --component-browse-browseselectrow-transition:  background 160ms ease, border-color 160ms ease, color 160ms ease;
-  --component-browse-browseselectrow-material-symbols-outlined-font-size:  18px;
-  --component-browse-browseselectrow-material-symbols-outlined-color:  color-mix(in srgb, var(--text-primary) 40%, transparent);
   --component-browse-browseselectrow-border-color:  color-mix(in srgb, var(--accent-bright) 16%, transparent);
   --component-browse-browseselectrow-background-2:  color-mix(in srgb, var(--accent-bright) 5.5%, transparent);
   --component-browse-browseselectrow-is-paused-color:  color-mix(in srgb, var(--text-primary) 34%, transparent);
   --component-browse-browseselectrow-is-paused-border-color:  color-mix(in srgb, var(--color-highlight-source) 4.5%, transparent);
   --component-browse-browseselectrow-is-paused-background:  color-mix(in srgb, var(--color-deepest-panel-source) 32%, transparent);
-  --component-browse-browseselectrow-is-paused-material-symbols-outlined-opacity:  0.22;
   --component-browse-browsefield-browseselectrow-is-open-border-color:  color-mix(in srgb, var(--accent-bright) 24%, transparent);
   --component-browse-browsefield-browseselectrow-is-open-border-bottom-color:  color-mix(in srgb, var(--accent-bright) 10%, transparent);
   --component-browse-browsefield-browseselectrow-is-open-border-radius:  11px 11px 8px 8px;
@@ -2195,10 +2190,10 @@
   --component-detail-dl-next-btn-border-radius: 10px;
   --component-detail-dl-next-btn-color: color-mix(in srgb, var(--text-secondary) 72%, transparent);
   --component-detail-dl-next-btn-color-2: var(--color-text-emphasis);
-  --component-detail-dl-next-btn-font: 700 11px/1 "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-dl-next-btn-font: 700 11px/1 "Inter", system-ui, sans-serif;
   --component-detail-dl-next-btn-opacity: 0.4;
   --component-detail-dl-next-sub-color: color-mix(in srgb, var(--text-secondary) 44%, transparent);
-  --component-detail-dl-next-sub-font: 800 9px/1 "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-dl-next-sub-font: 800 9px/1 "Inter", system-ui, sans-serif;
   --component-detail-dl-pop-head-border-bottom: 0;
   --component-detail-dl-pop-head-strong-color: var(--ep-ink-3, var(--color-text-emphasis));
   --component-detail-dl-pop-head-strong-font: 500 11px/14px var(--ep-font-ui, "Inter", system-ui, sans-serif);
@@ -2282,12 +2277,12 @@
   --component-detail-series-v3-root-dl-dropdown-border-radius: 14px;
   --component-detail-series-v3-root-dl-dropdown-box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-highlight-source) 2.5%, transparent), 0 16px 40px color-mix(in srgb, var(--color-shadow-source) 42%, transparent);
   --component-detail-series-v3-root-dl-dropdown-z-index: 120;
-  --component-detail-series-v3-root-font-family: "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-series-v3-root-font-family: "Inter", system-ui, sans-serif;
   --component-detail-series-v3-root-fp-cancel-background: color-mix(in srgb, var(--color-highlight-source) 2.5%, transparent);
   --component-detail-series-v3-root-fp-cancel-background-2: color-mix(in srgb, var(--color-accent-interactive) 12%, transparent);
   --component-detail-series-v3-root-fp-cancel-border: 1px solid color-mix(in srgb, var(--color-toast-border-source) 48%, transparent);
   --component-detail-series-v3-root-fp-cancel-border-radius: 8px;
-  --component-detail-series-v3-root-fp-cancel-font: 800 10px/1 "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-series-v3-root-fp-cancel-font: 800 10px/1 "Inter", system-ui, sans-serif;
   --component-detail-series-v3-root-fp-confirm-opacity: 0.45;
   --component-detail-series-v3-root-fp-div-background: color-mix(in srgb, var(--text-secondary) 8%, transparent);
   --component-detail-series-v3-root-fp-input-background: color-mix(in srgb, var(--color-detail-input-deep-source) 62%, transparent);
@@ -2295,10 +2290,10 @@
   --component-detail-series-v3-root-fp-input-border-color: color-mix(in srgb, var(--color-accent-interactive) 45%, transparent);
   --component-detail-series-v3-root-fp-input-border-radius: 8px;
   --component-detail-series-v3-root-fp-input-box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent-interactive) 8%, transparent);
-  --component-detail-series-v3-root-fp-input-font: 700 11px/1 "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-series-v3-root-fp-input-font: 700 11px/1 "Inter", system-ui, sans-serif;
   --component-detail-series-v3-root-fp-new-background: color-mix(in srgb, var(--color-accent-interactive) 12%, transparent);
   --component-detail-series-v3-root-fp-new-border-radius: 8px;
-  --component-detail-series-v3-root-fp-new-font: 800 11px/1 "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-series-v3-root-fp-new-font: 800 11px/1 "Inter", system-ui, sans-serif;
   --component-detail-series-v3-root-grid-cell-background: color-mix(in srgb, var(--bg-surface) 34%, transparent);
   --component-detail-series-v3-root-grid-cell-background-2: color-mix(in srgb, var(--accent-bright) 5.5%, transparent);
   --component-detail-series-v3-root-grid-cell-border: 1px solid color-mix(in srgb, var(--text-secondary) 6%, transparent);
@@ -2309,7 +2304,7 @@
   --component-detail-series-v3-root-n-topbar-right-series-icon-border-radius: calc(10px * var(--hud-scale, 1));
   --component-detail-series-v3-root-page-btn-background: color-mix(in srgb, var(--accent-bright) 5%, transparent);
   --component-detail-series-v3-root-page-btn-border-radius: 8px;
-  --component-detail-series-v3-root-page-btn-font: 700 11px/1 "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-series-v3-root-page-btn-font: 700 11px/1 "Inter", system-ui, sans-serif;
   --component-detail-series-v3-root-page-btn-opacity: 1;
   --component-detail-series-v3-root-series-primary-background: var(--component-detail-primary);
   --component-detail-series-v3-root-series-primary-background-2: var(--component-detail-primary);
@@ -2320,8 +2315,8 @@
   --component-detail-series-v3-root-sort-divider-background: color-mix(in srgb, var(--text-secondary) 8%, transparent);
   --component-detail-series-v3-root-sort-option-active-background: color-mix(in srgb, var(--color-accent-interactive) 12%, transparent);
   --component-detail-series-v3-root-sort-option-border-radius: 8px;
-  --component-detail-series-v3-root-sort-option-font: 700 11px/1 "Manrope", "Inter", system-ui, sans-serif;
-  --component-detail-series-v3-root-sort-section-label-font: 800 9px/1 "Manrope", "Inter", system-ui, sans-serif;
+  --component-detail-series-v3-root-sort-option-font: 700 11px/1 "Inter", system-ui, sans-serif;
+  --component-detail-series-v3-root-sort-section-label-font: 800 9px/1 "Inter", system-ui, sans-serif;
   --component-detail-series-v3-root-static-control-background: color-mix(in srgb, var(--color-detail-lowest-surface-source) 50%, transparent);
   --component-detail-series-v3-root-status-pill-background: color-mix(in srgb, var(--color-highlight-source) 3.5%, transparent);
   --component-detail-series-v3-root-status-pill-border-radius: 999px;
@@ -2466,7 +2461,7 @@
   --ep-font-display: "Newsreader", "Literata", Georgia, serif;
   --ep-font-kagikakko: "Noto Serif JP", "Yu Mincho", serif;
   --ep-font-greeting: "Shippori Mincho", "Yu Mincho", "Newsreader", Georgia, serif;
-  --ep-font-mono: "Cascadia Mono", Consolas, "DM Mono", monospace;
+  --ep-font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   --ep-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ep-radius-sm: 6px;
   --ep-radius-control-thumb: 4px;

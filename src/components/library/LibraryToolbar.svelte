@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
-  import { ArrowsClockwise, CaretDown, Check, DownloadSimple, FunnelSimple, GridFour, Warning, X } from "phosphor-svelte";
+  import { ArrowsClockwise, CaretDown, MagnifyingGlass, Check, DownloadSimple, FunnelSimple, GridFour, Warning, X } from "phosphor-svelte";
   import type { BooksTypeOptionVM, LibraryDisplaySettings, LibraryToolbarVM } from "../../lib/library/contracts";
   import { LOCAL_COMIC_SOURCE_ID, type ComicSourceOption } from "../../lib/library/comicFilters";
   import { _ } from "../../lib/i18n/runtime";
@@ -192,7 +192,7 @@
 <div class="toolbar" class:toolbar--actions-only={!showSearch && showActions}>
   {#if showSearch}
     <div class="n-search library-search" data-component="search-bar">
-      <span class="n-search__icon material-symbols-outlined" aria-hidden="true">search</span>
+      <span class="n-search__icon" aria-hidden="true"><MagnifyingGlass size={16} /></span>
       <input
         class="n-search__input"
         role="combobox"

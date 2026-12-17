@@ -1107,8 +1107,8 @@
   }
 
   /* ShellTitleBar owns the persistent window chrome (brand, nav buttons, Sync, Activity, caption).
-     Hide legacy page-level .n-topbar left/right controls always, and reveal only the centered search
-     field when Command Palette / global search is engaged. */
+     Legacy page-level .n-topbar stays hidden, also while the Command Palette is open: the palette
+     carries its own field, as in the palette mockup. */
   .main :global(.window-controls-inline),
   .main :global(.n-topbar .activity-btn),
   .main :global(.n-topbar__left),
@@ -1116,7 +1116,7 @@
     display: none;
   }
 
-  :global(body:not(.epigraph-search-engaged)) .main :global(.n-topbar) {
+  .main :global(.n-topbar) {
     display: none;
   }
 

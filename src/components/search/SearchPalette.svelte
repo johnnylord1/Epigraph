@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ArrowLeft, ArrowRight, Play, X } from "phosphor-svelte";
+  import { ArrowClockwise, ArrowLeft, ArrowRight, Book, BookOpen, ClockCounterClockwise, Cloud, Compass, DownloadSimple, FolderSimple, Gear, HardDrive, Image, Info, Keyboard, Lock, MagnifyingGlass, Palette, Play, ShieldCheck, SidebarSimple, SlidersHorizontal, Target, UploadSimple, Wrench, X } from "phosphor-svelte";
   import { _ , translate } from "../../lib/i18n/runtime";
   import { formatWorkStatus } from "../../lib/i18n/format";
   import { getManagedSourceRuntime, type SourceRef } from "../../lib/manga/runtime";
@@ -63,20 +63,24 @@
     { id: "settings", key: "shell.navigation.settings" },
     { id: "actions", key: "sources.table.actions" },
   ];
-  const SETTINGS_ICONS: Record<string, string> = {
-    general: "settings",
-    appearance: "palette",
-    keybinds: "keyboard",
-    reader: "menu_book",
-    library: "image",
-    folders: "folder",
-    content: "language",
-    tracking: "checklist",
-    storage: "hard_drive",
-    performance: "tune",
-    security: "lock",
-    about: "info",
-    devtools: "build",
+  // The same glyphs the Settings navigator shows for each tab.
+  type Glyph = typeof Gear;
+  const SETTINGS_ICONS: Record<string, Glyph> = {
+    general: Gear,
+    appearance: Palette,
+    keybinds: Keyboard,
+    reader: BookOpen,
+    library: Image,
+    folders: FolderSimple,
+    categories: FolderSimple,
+    content: ShieldCheck,
+    tracking: Target,
+    sync: Cloud,
+    storage: HardDrive,
+    performance: SlidersHorizontal,
+    security: Lock,
+    about: Info,
+    devtools: Wrench,
   };
   type BrowseSourceGroup = {
     id: string;
@@ -679,12 +683,12 @@
     return "";
   }
 
-  function resultIcon(result: SearchResult): string {
-    if (result.action.kind === "setting") return SETTINGS_ICONS[result.action.tab] ?? "tune";
-    if (result.type === "download") return "download";
-    if (["book", "novel-library", "novel-source"].includes(result.type)) return "book_2";
-    if (["comic", "browse-item"].includes(result.type)) return "menu_book";
-    return "arrow_forward";
+  function resultIcon(result: SearchResult): Glyph {
+    if (result.action.kind === "setting") return SETTINGS_ICONS[result.action.tab] ?? SlidersHorizontal;
+    if (result.type === "download") return DownloadSimple;
+    if (["book", "novel-library", "novel-source"].includes(result.type)) return Book;
+    if (["comic", "browse-item"].includes(result.type)) return BookOpen;
+    return ArrowRight;
   }
 
   /** Where a saved comic stands: its shelf and the last chapter opened ("Reading · Chapter 88"). */
@@ -1373,6 +1377,11 @@
   });
 </script>
 
+{#snippet glyph(result: SearchResult, size: number)}
+  {@const Icon = resultIcon(result)}
+  <Icon {size} />
+{/snippet}
+
 <div
   class="search-palette__live-status"
   role="status"
@@ -1420,7 +1429,7 @@
         </div>
       {:else}
         <div class="search-palette__input-shell">
-          <span class="search-palette__input-icon material-symbols-outlined" aria-hidden="true">search</span>
+          <span class="search-palette__input-icon" aria-hidden="true"><MagnifyingGlass size={18} /></span>
           <input
             class="search-palette__input"
             type="text"
@@ -1551,7 +1560,7 @@
                             onerror={() => handleResultImageError(result)}
                           />
                         {:else}
-                          <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">{resultIcon(result)}</span>
+                          <span class="search-palette__result-icon" aria-hidden="true">{@render glyph(result, 17)}</span>
                         {/if}
                       </span>
                       <span class="search-palette__result-copy">
@@ -1588,7 +1597,7 @@
                   {#if imageUrl && !failedImages.has(item.id)}
                     <img src={imageUrl} alt="" loading="lazy" decoding="async" onerror={() => handleResultImageError(item)} />
                   {:else}
-                    <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">menu_book</span>
+                    <span class="search-palette__result-icon" aria-hidden="true"><BookOpen size={17} /></span>
                   {/if}
                 </span>
                 <span class="search-palette__result-copy">
@@ -1624,7 +1633,7 @@
                 aria-label={$_("commandPalette_searchFor", { query: entry.query })}
                 onclick={() => runRecentSearch(entry)}
               >
-                <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">history</span>
+                <span class="search-palette__result-icon" aria-hidden="true"><ClockCounterClockwise size={17} /></span>
                 <span class="search-palette__result-copy"><strong>{entry.query}</strong></span>
                 <small>{scopeLabel(SEARCH_SCOPES.find((scope) => scope.id === entry.context) ?? SEARCH_SCOPES[0])}</small>
               </button>
@@ -1638,7 +1647,7 @@
             type="button"
             onclick={() => { dismissSearchPalette(); window.dispatchEvent(new CustomEvent("epigraph:refresh-library")); }}
           >
-            <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">refresh</span>
+            <span class="search-palette__result-icon" aria-hidden="true"><ArrowClockwise size={17} /></span>
             <span class="search-palette__result-copy"><strong>{$_("library_toolbar_refresh")}</strong></span>
             <span class="search-palette__result-hint"><kbd>Ctrl R</kbd></span>
           </button>
@@ -1647,7 +1656,7 @@
             type="button"
             onclick={() => { dismissSearchPalette(); setRuntimeSettingsTab("storage"); setNavPage("settings"); }}
           >
-            <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">upload_file</span>
+            <span class="search-palette__result-icon" aria-hidden="true"><UploadSimple size={17} /></span>
             <span class="search-palette__result-copy"><strong>{$_("commandPalette_importLibraryBackup")}</strong></span>
           </button>
           <button
@@ -1655,7 +1664,7 @@
             type="button"
             onclick={() => { dismissSearchPalette(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true })); }}
           >
-            <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">dock_to_left</span>
+            <span class="search-palette__result-icon" aria-hidden="true"><SidebarSimple size={17} /></span>
             <span class="search-palette__result-copy"><strong>{$_("shell_toggleSidebar")}</strong></span>
             <span class="search-palette__result-hint"><kbd>Ctrl B</kbd></span>
           </button>
@@ -1701,7 +1710,7 @@
                         onerror={() => handleResultImageError(result)}
                       />
                     {:else}
-                      <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">{resultIcon(result)}</span>
+                      <span class="search-palette__result-icon" aria-hidden="true">{@render glyph(result, 17)}</span>
                     {/if}
                   </span>
                   <span class="search-palette__result-copy">
@@ -1747,7 +1756,7 @@
               onclick={() => selectResult(browseSearchAction)}
             >
               <span class="search-palette__result-media">
-                <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">explore</span>
+                <span class="search-palette__result-icon" aria-hidden="true"><Compass size={17} /></span>
               </span>
               <span class="search-palette__result-copy">
                 <strong>{browseSourceCount > 1
@@ -1771,7 +1780,7 @@
           {#if imageUrl && !failedImages.has(selectedResult.id)}
             <img class="search-palette__preview-cover" src={imageUrl} alt="" onerror={() => handleResultImageError(selectedResult)} />
           {:else}
-            <span class="search-palette__preview-icon material-symbols-outlined" aria-hidden="true">{resultIcon(selectedResult)}</span>
+            <span class="search-palette__preview-icon" aria-hidden="true">{@render glyph(selectedResult, 24)}</span>
           {/if}
           <h2>{selectedResult.title}</h2>
           <p class="search-palette__preview-meta" class:is-work={isWorkResult(selectedResult)}>{author || selectedResult.description || selectedResult.breadcrumb || selectedResult.groupLabel}</p>
