@@ -332,6 +332,19 @@
     });
   }
 
+  // Like the comics default, the default books category opens once per Library visit.
+  // Book shelves load from disk after mount, so this waits until the default exists.
+  let booksDefaultApplied = false;
+  $effect(() => {
+    const defaultId = store.settings.defaultBooksCategoryId ?? null;
+    if (booksDefaultApplied || !defaultId) return;
+    if (!store.settings.booksCategories.some((category) => category.id === defaultId)) return;
+    booksDefaultApplied = true;
+    untrack(() => {
+      if (bookActiveCategoryId === null) updateBooksLibraryUi({ activeCategoryId: defaultId });
+    });
+  });
+
   function setTabSort(mode: LibrarySortMode, dir?: LibrarySortDir) {
     const prev = store.settings.libraryTabSort[store.libraryFilter];
     updateSettings({
@@ -1024,6 +1037,8 @@
       categories: store.settings.booksCategories,
       categoryAssignments: store.settings.booksCategoryAssignments,
       activeCategoryId: bookActiveCategoryId,
+      defaultCategoryId: store.settings.defaultBooksCategoryId ?? null,
+      hiddenCategoryIds: store.settings.hiddenBooksCategoryIds ?? [],
       typeFilter: bookTypeFilter,
       search: booksSearch,
       sortMode: bookSortMode,

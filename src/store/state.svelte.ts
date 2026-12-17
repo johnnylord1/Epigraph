@@ -263,6 +263,8 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "renderLimit",
   "hiddenCategoryIds",
   "defaultLibraryCategoryId",
+  "hiddenBooksCategoryIds",
+  "defaultBooksCategoryId",
   "mangaReaderPrefs",
   "adultContentTags",
   "nsfwFilteredTags",
@@ -646,6 +648,10 @@ export interface Settings {
   hiddenCategoryIds:       number[];
   /** Category ID that opens by default when the Library tab is first visited. null = no default (shows Saved). */
   defaultLibraryCategoryId: number | null;
+  /** Books categories hidden from the Saved shelves, like hiddenCategoryIds for comics. */
+  hiddenBooksCategoryIds:  string[];
+  /** Books category that opens by default on the Books page. null = All. */
+  defaultBooksCategoryId:  string | null;
   booksCategories:         BooksCategory[];
   booksCategoryAssignments: Record<string, string[]>;
   mangaReaderPrefs:        Record<string, MangaReaderPreference>;
@@ -887,6 +893,8 @@ export const DEFAULT_SETTINGS: Settings = {
   customThemes:           [],
   hiddenCategoryIds:      [],
   defaultLibraryCategoryId: null,
+  hiddenBooksCategoryIds:  [],
+  defaultBooksCategoryId:  null,
   booksCategories:         [],
   booksCategoryAssignments: {},
   mangaReaderPrefs:        {},
@@ -1378,6 +1386,7 @@ function mergeSettings(saved: any): Settings {
     novelLinks:   saved?.settings?.novelLinks ?? {},
     customThemes: savedCustomThemes,
     hiddenCategoryIds: saved?.settings?.hiddenCategoryIds ?? [],
+    hiddenBooksCategoryIds: saved?.settings?.hiddenBooksCategoryIds ?? [],
     booksCategories: savedBooksLibraryState.booksCategories,
     booksCategoryAssignments: savedBooksLibraryState.booksCategoryAssignments,
     mangaReaderPrefs: typeof savedMangaReaderPrefs === "object" && savedMangaReaderPrefs
@@ -3285,6 +3294,12 @@ class Store {
     this.updateSettings({ hiddenCategoryIds: next });
   }
 
+  toggleHiddenBooksCategory(id: string) {
+    const ids = this.settings.hiddenBooksCategoryIds ?? [];
+    const next = ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id];
+    this.updateSettings({ hiddenBooksCategoryIds: next });
+  }
+
   clearDiscoverCache() {
     this.discoverCache      = new Map();
     this.discoverLibraryIds = new Set();
@@ -3526,6 +3541,7 @@ export function removeBookmark(chapterId: number)                            { s
 export function clearBookmarks()                                             { store.clearBookmarks(); }
 export function getBookmark(chapterId: number)                               { return store.getBookmark(chapterId); }
 export function toggleHiddenCategory(id: number)                           { store.toggleHiddenCategory(id); }
+export function toggleHiddenBooksCategory(id: string)                      { store.toggleHiddenBooksCategory(id); }
 export function saveCustomTheme(theme: CustomTheme, activate = false)      { return store.saveCustomTheme(theme, activate); }
 export function deleteCustomTheme(id: string)                              { store.deleteCustomTheme(id); }
 export function openSearchKeyword()                                      { store.openSearchKeyword(); }

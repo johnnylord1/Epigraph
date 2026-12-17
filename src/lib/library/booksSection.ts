@@ -40,6 +40,8 @@ export interface BuildBooksSectionInput {
   categories: BooksCategory[];
   categoryAssignments: Record<string, string[]>;
   activeCategoryId: string | null;
+  defaultCategoryId?: string | null;
+  hiddenCategoryIds?: readonly string[];
   typeFilter: BooksLibraryTypeFilter;
   search: string;
   sortMode: BooksLibrarySortMode;
@@ -270,6 +272,8 @@ export function buildBooksSectionState(input: BuildBooksSectionInput): BooksSect
       input.categoryAssignments,
       input.activeCategoryId,
       input.books.length,
+      input.defaultCategoryId ?? null,
+      input.hiddenCategoryIds ?? [],
     ),
     typeOptions: buildTypeOptions(input.typeFilter, typeCounts),
     activeCategoryId: input.activeCategoryId,

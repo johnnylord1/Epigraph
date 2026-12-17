@@ -88,6 +88,8 @@ function buildMockReadingSeed() {
       nsfwAllowedSourceIds: ["1", "3"],
       defaultLibraryCategoryId: 1,
       hiddenCategoryIds: [6],
+      defaultBooksCategoryId: "books-reading",
+      hiddenBooksCategoryIds: ["books-finished"],
       serverLocalSourcePath: "C:/EpigraphMock/Books",
       autoLibraryUpdatesEnabled: true,
       libraryUpdateIntervalHours: 12,

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildBooksCategoryCollections,
+  buildVisibleBooksCategories,
   getBooksUpdateExcludedBookIds,
   toggleBooksCategoryUpdateRule,
 } from "./domainCategories";
@@ -44,5 +46,25 @@ describe("books category update rules", () => {
     );
 
     expect(excluded.size).toBe(0);
+  });
+});
+
+describe("books default and hidden categories", () => {
+  const shelves: BooksCategory[] = [
+    { id: "reading", name: "Reading", order: 1 },
+    { id: "next", name: "Next up", order: 2 },
+    { id: "done", name: "Finished", order: 3 },
+  ];
+
+  it("leaves hidden categories out and leads with the default, like comics", () => {
+    expect(buildVisibleBooksCategories(shelves, "next", ["done"]).map((entry) => entry.id)).toEqual(["next", "reading"]);
+    expect(buildVisibleBooksCategories(shelves).map((entry) => entry.id)).toEqual(["reading", "next", "done"]);
+  });
+
+  it("marks only the default category as default in the collections", () => {
+    const collections = buildBooksCategoryCollections(shelves, { "book-1": ["next"] }, "next", 3, "next", ["done"]);
+    expect(collections.slice(1).map((entry) => entry.id)).toEqual(["next", "reading"]);
+    expect(collections.filter((entry) => entry.isDefault).map((entry) => entry.id)).toEqual(["next"]);
+    expect(collections.find((entry) => entry.id === "next")?.count).toBe(1);
   });
 });

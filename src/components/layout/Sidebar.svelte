@@ -17,7 +17,7 @@
   } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { normalizeCategories } from "../../lib/library/categories";
-  import { countBooksForCategory, sortBooksCategories } from "../../lib/library/domainCategories";
+  import { buildVisibleBooksCategories, countBooksForCategory } from "../../lib/library/domainCategories";
   import {
     closeLibraryRecent,
     libraryRecent,
@@ -118,7 +118,8 @@
     if (store.librarySection === "books") {
       const assignments = store.settings.booksCategoryAssignments ?? {};
       const activeId = store.settings.booksLibraryUi?.activeCategoryId ?? null;
-      return sortBooksCategories(store.settings.booksCategories ?? []).map((cat) => ({
+      // Like the comic shelves: categories hidden from Saved stay out of the sidebar.
+      return buildVisibleBooksCategories(store.settings.booksCategories ?? [], null, store.settings.hiddenBooksCategoryIds ?? []).map((cat) => ({
         key: `book:${cat.id}`,
         name: cat.name,
         count: countBooksForCategory(cat.id, assignments),

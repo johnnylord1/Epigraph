@@ -156,7 +156,7 @@
   import { readTtsPreferences } from "../../lib/reader/ttsPreferences";
   import LangFlag from "../ui/LangFlag.svelte";
   import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
-  import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
+  import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, toggleHiddenBooksCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
   import { KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind } from "../../lib/keybinds";
   import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab } from "../../store/state.svelte";
   import type { Keybinds } from "../../lib/keybinds";
@@ -2978,6 +2978,11 @@
   let editingId: string | number | null = $state(null);
   let editingName     = $state("");
   const sortedBooksCategories = $derived(sortBooksCategories(store.settings.booksCategories));
+  // The manager lists the default books category first, like the comics one.
+  const booksManagerCategories = $derived.by(() => {
+    const defaultId = store.settings.defaultBooksCategoryId ?? null;
+    return [...sortedBooksCategories].sort((a, b) => (a.id === defaultId ? -1 : b.id === defaultId ? 1 : 0));
+  });
   const updateComicCategories = $derived(store.categories.filter((category) => category.id !== 0));
   let pendingComicUpdates = $state<Set<number>>(new Set());
   const comicsPreviewCategories = $derived(store.categories.filter((cat) => cat.id !== 0).slice(0, 5));
@@ -3157,6 +3162,8 @@
               ? null
               : store.settings.booksLibraryUi.activeCategoryId,
         },
+        defaultBooksCategoryId: store.settings.defaultBooksCategoryId === id ? null : store.settings.defaultBooksCategoryId ?? null,
+        hiddenBooksCategoryIds: (store.settings.hiddenBooksCategoryIds ?? []).filter((hiddenId) => hiddenId !== id),
       });
       return;
     }
@@ -3220,6 +3227,15 @@
     }
   }
 
+  // Books shelves hold books and novels, so their summary counts titles rather than comics.
+  function booksCategorySummary(count: number, isDefault: boolean, hidden: boolean, skipped: boolean): string {
+    return [
+      count === 1 ? translate("library_count_titleOne") : translate("library_count_titles", { count }),
+      isDefault ? translate("ui_default") : "",
+      hidden ? translate("settings_category_hiddenFromSaved") : "",
+      skipped ? translate("settings_category_skippedByUpdates") : "",
+    ].filter(Boolean).join(" / ");
+  }
   function categorySummaryKey(count: number, isDefault: boolean, hidden: boolean, skipped: boolean): string {
     const state = [isDefault ? "default" : "", hidden ? "hidden" : "", skipped ? "skipped" : ""]
       .filter(Boolean)
@@ -6123,7 +6139,7 @@
               </div>
               <div class="settings-card__stack">
                 {#each sortedBooksCategories as bcat, i (bcat.id)}
-                  {@render catRow("books", bcat.id, bcat.name, i, booksCategoryCounts[bcat.id] ?? 0, false, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE")}
+                  {@render catRow("books", bcat.id, bcat.name, i, booksCategoryCounts[bcat.id] ?? 0, (store.settings.defaultBooksCategoryId ?? null) === bcat.id, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE", (store.settings.hiddenBooksCategoryIds ?? []).includes(bcat.id))}
                 {/each}
                 <div class="settings-row settings-mini-row">
                   <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("books")}>
@@ -6197,7 +6213,7 @@
                             {@const hiddenFromSaved = (store.settings.hiddenCategoryIds ?? []).includes(cat.id)}
                             <div class="settings-mini-row__body">
                               <p class="settings-mini-row__label">{cat.name}</p>
-                              <p class="settings-mini-row__hint">{$_(categorySummaryKey(mangaCount, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, hiddenFromSaved, cat.includeInUpdate === "EXCLUDE"), { count: mangaCount })}</p>
+                              <p class="settings-mini-row__hint" title={$_(categorySummaryKey(mangaCount, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, hiddenFromSaved, cat.includeInUpdate === "EXCLUDE"), { count: mangaCount })}>{$_(categorySummaryKey(mangaCount, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, hiddenFromSaved, cat.includeInUpdate === "EXCLUDE"), { count: mangaCount })}</p>
                             </div>
                             <div class="settings-section-actions settings-inline-actions settings-inline-actions--dense">
                               <button
@@ -6225,7 +6241,7 @@
                   <NocturneState layout="compact" tone="info" icon="folder" eyebrow={$_("settings_inline_booksCategories")} title={$_("settings_inline_noCategoriesYet")} body={$_("settings_inline_createCategoryAboveBooks")} />
                 {:else}
                   <div class="settings-card__stack" style="margin-top:16px">
-                    {#each sortedBooksCategories as cat, i}
+                    {#each booksManagerCategories as cat, i}
                       <div class="settings-row settings-mini-row settings-mini-row--stretch settings-mini-row--category">
                         {#if editingId === cat.id}
                           <div class="settings-input-line settings-input-line__grow">
@@ -6235,7 +6251,7 @@
                         {:else}
                           <div class="settings-mini-row__body">
                             <p class="settings-mini-row__label">{cat.name}</p>
-                            <p class="settings-mini-row__hint">{(booksCategoryCounts[cat.id] ?? 0) === 1 ? translate("library_count_titleOne") : translate("library_count_titles", { count: booksCategoryCounts[cat.id] ?? 0 })}{normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE" ? ` ${translate("ui_skippedByUpdates").trim()}` : ""}</p>
+                            <p class="settings-mini-row__hint" title={booksCategorySummary(booksCategoryCounts[cat.id] ?? 0, (store.settings.defaultBooksCategoryId ?? null) === cat.id, (store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id), normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE")}>{booksCategorySummary(booksCategoryCounts[cat.id] ?? 0, (store.settings.defaultBooksCategoryId ?? null) === cat.id, (store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id), normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE")}</p>
                           </div>
                           <div class="settings-section-actions settings-inline-actions settings-inline-actions--dense">
                             <button
@@ -6247,8 +6263,10 @@
                             >
                               {normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE" ? $_("settings_inline_skipUpdates") : $_("settings_inline_update")}
                             </button>
+                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" class:folder-default-active={(store.settings.defaultBooksCategoryId ?? null) === cat.id} type="button" onclick={() => updateSettings({ defaultBooksCategoryId: (store.settings.defaultBooksCategoryId ?? null) === cat.id ? null : cat.id })} title={(store.settings.defaultBooksCategoryId ?? null) === cat.id ? $_("settings_inline_removeDefaultCategory") : $_("settings_inline_setDefaultCategory")}><Star size={13} weight={(store.settings.defaultBooksCategoryId ?? null) === cat.id ? "fill" : "light"} /></button>
+                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" class:folder-hidden={(store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id)} type="button" onclick={() => toggleHiddenBooksCategory(cat.id)} title={(store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id) ? $_("settings_inline_showInSavedTab") : $_("settings_inline_hideFromSavedTab")}>{#if (store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id)}<EyeSlash size={13} weight="light" />{:else}<Eye size={13} weight="light" />{/if}</button>
                             <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => moveCategory(cat.id, -1)} disabled={i === 0} title={$_("settings_inline_moveUp")}>{$_("settings_inline_up")}</button>
-                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => moveCategory(cat.id, 1)} disabled={i === sortedBooksCategories.length - 1} title={$_("settings_inline_moveDown")}>{$_("settings_inline_down")}</button>
+                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => moveCategory(cat.id, 1)} disabled={i === booksManagerCategories.length - 1} title={$_("settings_inline_moveDown")}>{$_("settings_inline_down")}</button>
                             <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => startEdit(cat.id, cat.name)} title={$_("settings_inline_rename")}><Pencil size={12} weight="light" /></button>
                             <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger settings-folder-action folder-delete" type="button" onclick={() => deleteFolder(cat.id)} title={$_("common_delete")}><Trash size={12} weight="light" /></button>
                           </div>
@@ -8015,9 +8033,13 @@
   .settings-page:not(.settings-page--first-run) .settings-link-accent { color: var(--ep-accent) !important; }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__lead {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    gap: 2px 8px;
+    min-width: 0;
   }
+  /* A row with several tags wraps whole tags, never the words inside one. */
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__lead > span { white-space: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__name { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__count { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__meta { color: var(--ep-ink-3); font-size: 12px; }
@@ -8327,6 +8349,10 @@
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row + .settings-cat-inline-row { border-top: 0; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__label { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__hint { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  /* Category manager rows keep their summary on one line next to the actions; the full text is in the tooltip. */
+  .settings-page:not(.settings-page--first-run) .settings-mini-row--category .settings-mini-row__body { flex: 1 1 auto; min-width: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-mini-row--category .settings-mini-row__hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-mini-row--category .settings-inline-actions { flex: 0 0 auto; flex-wrap: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-meta-card { display: grid; gap: var(--sp-1); }
   .settings-page:not(.settings-page--first-run) .tracker-status-pill,
