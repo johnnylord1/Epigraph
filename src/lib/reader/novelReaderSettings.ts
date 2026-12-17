@@ -43,23 +43,43 @@ function safeTintColor(value: string | undefined): string {
     : DEFAULT_NOVEL_TINT_COLOR;
 }
 
-export function resolveNovelReaderSettings(settings: NovelReaderSettingsSource): ResolvedNovelReaderSettings {
-  const opacity = settings.novelCustomTintOpacity;
-  const blend = settings.novelCustomTintBlend;
-  const colorFilter = settings.novelColorFilter;
+export type ReaderLook = Pick<ResolvedNovelReaderSettings,
+  "colorFilter" | "customTint" | "customTintColor" | "customTintOpacity" | "customTintBlend">;
+
+function resolveLook(
+  colorFilter: Settings["novelColorFilter"],
+  tint: boolean | undefined,
+  color: string | undefined,
+  opacity: number | undefined,
+  blend: NovelTintBlend | undefined,
+): ReaderLook {
   return {
     colorFilter: colorFilter === "gray" || colorFilter === "invert" || colorFilter === "sepia" ? colorFilter : "off",
+    customTint: tint ?? false,
+    customTintColor: safeTintColor(color),
+    customTintOpacity: typeof opacity === "number" && Number.isFinite(opacity)
+      ? Math.max(0, Math.min(1, opacity))
+      : DEFAULT_NOVEL_TINT_OPACITY,
+    customTintBlend: blend && NOVEL_TINT_BLENDS.has(blend) ? blend : DEFAULT_NOVEL_TINT_BLEND,
+  };
+}
+
+/** The book reader's color filter and tint, kept apart from the novel reader's. */
+export function resolveBookReaderLook(settings: Partial<Pick<Settings,
+  "bookColorFilter" | "bookCustomTint" | "bookCustomTintColor" | "bookCustomTintOpacity" | "bookCustomTintBlend">>): ReaderLook {
+  return resolveLook(settings.bookColorFilter, settings.bookCustomTint, settings.bookCustomTintColor,
+    settings.bookCustomTintOpacity, settings.bookCustomTintBlend);
+}
+
+export function resolveNovelReaderSettings(settings: NovelReaderSettingsSource): ResolvedNovelReaderSettings {
+  return {
+    ...resolveLook(settings.novelColorFilter, settings.novelCustomTint, settings.novelCustomTintColor,
+      settings.novelCustomTintOpacity, settings.novelCustomTintBlend),
     // Existing chapters use stored custom colors when present; disabling this opts back into the selected theme.
     customColors: settings.novelCustomColors ?? true,
     legacyCustomColorBehavior: settings.novelCustomColors === undefined,
     customTextColor: settings.proseReaderTextColor ?? DEFAULT_PROSE_READER_TEXT_COLOR,
     customBackgroundColor: settings.proseReaderBackgroundColor ?? DEFAULT_PROSE_READER_BACKGROUND_COLOR,
-    customTint: settings.novelCustomTint ?? false,
-    customTintColor: safeTintColor(settings.novelCustomTintColor),
-    customTintOpacity: typeof opacity === "number" && Number.isFinite(opacity)
-      ? Math.max(0, Math.min(1, opacity))
-      : DEFAULT_NOVEL_TINT_OPACITY,
-    customTintBlend: blend && NOVEL_TINT_BLENDS.has(blend) ? blend : DEFAULT_NOVEL_TINT_BLEND,
     // Source styles currently survive as normal inherited/inline chapter CSS when no setting was saved.
     sourceFonts: settings.novelSourceFonts ?? true,
   };

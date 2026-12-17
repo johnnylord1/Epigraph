@@ -87,6 +87,7 @@
     type PdfFlowMode,
     resolvePdfSpreadStartPage,
   } from "../../lib/reader/bookReaderSettings";
+  import { resolveBookReaderLook } from "../../lib/reader/novelReaderSettings";
   import { setGenericReading, setTtsPresence } from "../../lib/discord";
   import { canResolveDiscordCover, canRunDiscordCoverImprovement } from "../../lib/discord/coverImprovementGate";
   import { isDiscordPublicImageUrl } from "../../lib/discord/coverResolver";
@@ -106,6 +107,7 @@
   const ZOOM_MAX = 4;
 
   const bookReaderSettings = $derived(resolveBookReaderSettings(store.settings));
+  const bookLook = $derived(resolveBookReaderLook(store.settings));
   const bookTextSettings = $derived(bookReaderSettings.text);
   const pdfFlowMode = $derived(bookReaderSettings.pdfFlowMode);
   const pdfTwoPages = $derived(bookReaderSettings.pdfTwoPages);
@@ -1176,7 +1178,8 @@
     currentHref = start.href ?? null;
     currentSectionLabel = resolveBookSectionLabel(epubSections, currentHref);
 
-    const percentage = location?.atStart ? 0 :
+    // The last page counts as the end of the book, so it is marked read even when that page starts before 98%.
+    const percentage = location?.atStart ? 0 : location?.atEnd ? 1 :
       typeof location?.percentage === "number"
         ? location.percentage
         : currentBookRef?.locations && currentLocation && currentBookRef.locations.length()
@@ -1235,7 +1238,8 @@
       });
       if (currentLocation && typeof book.locations?.percentageFromCfi === "function") {
         const shownPercent = pageNumber;
-        progressPercent = currentRendition?.currentLocation?.()?.atStart ? 0
+        const shown = currentRendition?.currentLocation?.();
+        progressPercent = shown?.atStart ? 0 : shown?.atEnd ? 1
           : Math.max(0, Math.min(1, book.locations.percentageFromCfi(currentLocation) || 0));
         pageNumber = Math.max(1, Math.min(100, Math.round(progressPercent * 100)));
         // The exact percentage only replaces the estimate saved on open when the shown number changes.
@@ -2609,6 +2613,7 @@
   <div
     class="viewer book-viewer"
     data-mark={ttsStateVersion >= 0 ? tts.state.mark : undefined}
+    data-reader-filter={bookLook.colorFilter}
     class:pdf={activeBook?.subtype === "pdf"}
     class:pdf-dark={pdfDarkMode}
     class:pdf-reflow={pdfReflowMode}
@@ -2713,6 +2718,15 @@
       </div>
     {/if}
   </div>
+  {#if bookLook.customTint}
+    <div
+      class="book-tint"
+      aria-hidden="true"
+      style:background={bookLook.customTintColor}
+      style:--tint-opacity={bookLook.customTintOpacity}
+      style:mix-blend-mode={bookLook.customTintBlend}
+    ></div>
+  {/if}
 </ReaderHud>
 
 <style>
@@ -2739,6 +2753,12 @@
     background: var(--component-reader-core-prose-panel-bg);
     color: var(--component-reader-core-book-viewer-fg);
   }
+
+  /* The page changes with the ink, as in the novel reader; the tint stays put over it. */
+  .book-viewer[data-reader-filter="gray"] { filter: grayscale(1); }
+  .book-viewer[data-reader-filter="invert"] { filter: invert(1); }
+  .book-viewer[data-reader-filter="sepia"] { filter: sepia(0.65); }
+  .book-tint { position: absolute; inset: 0; pointer-events: none; opacity: var(--tint-opacity); }
 
   .book-viewer.pdf {
     overflow: auto;

@@ -7,7 +7,8 @@
   import type { ComicClickInvert, ComicClickLayout } from "../../lib/reader/clickZones";
   import { resolveComicReaderSettings } from "../../lib/reader/comicReaderSettings";
   import { DEFAULT_NOVEL_CUSTOMIZATION, type NovelLook } from "../../lib/reader/novelCustomization";
-  import { resolveNovelReaderSettings } from "../../lib/reader/novelReaderSettings";
+  import { resolveBookReaderLook, resolveNovelReaderSettings } from "../../lib/reader/novelReaderSettings";
+  import { readerChromeSettings } from "../../lib/reader/readerChrome";
   import { NOVEL_SPLIT_WORDS } from "../../lib/reader/novelTextCleanup";
   import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import {
@@ -43,6 +44,7 @@
   const comic = $derived(resolveComicReaderSettings(settings));
   const novel = $derived(resolveNovelReaderSettings(settings));
   const book = $derived(resolveBookReaderSettings(settings));
+  const bookLook = $derived(resolveBookReaderLook(settings));
   const customization = $derived(settings.novelCustomization ?? DEFAULT_NOVEL_CUSTOMIZATION);
   const rulesOn = $derived(customization.rules.filter((rule) => rule.enabled).length);
   const snippetsOn = $derived(customization.snippets.filter((snippet) => snippet.enabled).length);
@@ -436,6 +438,14 @@
     <section class="grp">
       <h3>{$_("settings_readerPane_both")}</h3>
       {@render brightness("book")}
+      {@render choices($_("settings_readerPane_filter"), [["off", $_("common_off")], ["gray", $_("reader_panel_gray")], ["invert", $_("reader_panel_invert")], ["sepia", $_("ui_sepia")]], bookLook.colorFilter, (bookColorFilter: NonNullable<Settings["bookColorFilter"]>) => updateSettings({ bookColorFilter }))}
+      {@render toggle($_("settings_readerPane_tint"), bookLook.customTint, (bookCustomTint) => updateSettings({ bookCustomTint }))}
+      {#if bookLook.customTint}
+        {@render color($_("settings_readerPane_tintColor"), bookLook.customTintColor, (bookCustomTintColor) => updateSettings({ bookCustomTintColor }))}
+        {@render slider($_("settings_readerPane_tintStrength"), [0.1, 0.2, 0.4, 0.6, 0.8], bookLook.customTintOpacity, percent(bookLook.customTintOpacity), (bookCustomTintOpacity) => updateSettings({ bookCustomTintOpacity }), "", true)}
+        {@render pick("book-blend", $_("settings_readerPane_blend"), [["multiply", $_("settings_readerPane_blendMultiply")], ["screen", $_("settings_readerPane_blendScreen")], ["overlay", $_("settings_readerPane_blendOverlay")], ["soft-light", $_("settings_readerPane_blendSoftLight")], ["color", $_("settings_readerPane_blendColor")]], bookLook.customTintBlend, (bookCustomTintBlend: NonNullable<Settings["bookCustomTintBlend"]>) => updateSettings({ bookCustomTintBlend }), "", true)}
+      {/if}
+      {@render toggle($_("reader_panel_pageNumber"), settings.readerChrome?.book?.numbers ?? true, (numbers) => updateSettings({ readerChrome: { ...settings.readerChrome, book: readerChromeSettings("book", { ...settings.readerChrome?.book, numbers }) } }))}
       {@render toggle($_("reader_panel_animateTurns"), settings.bookAnimateTurns ?? false, (bookAnimateTurns) => updateSettings({ bookAnimateTurns }))}
     </section>
     {@render whileReading($_("settings_readerPane_controlsHintText"))}

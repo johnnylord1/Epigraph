@@ -77,6 +77,13 @@ describe("BookReader PDF initialization", () => {
     expect(source).toContain("resolveBookReaderSettings(store.settings)");
     expect(source).toContain("class:full-width-panel={bookTextSettings.fullWidth}");
   });
+
+  it("applies the book's own color filter and tint and counts the last EPUB page as the end", () => {
+    expect(source).toContain("data-reader-filter={bookLook.colorFilter}");
+    expect(source).toMatch(/\{#if bookLook.customTint\}\s*<div\s+class="book-tint"/);
+    expect(source).toContain("location?.atStart ? 0 : location?.atEnd ? 1 :");
+    expect(source).toContain("shown?.atStart ? 0 : shown?.atEnd ? 1");
+  });
 });
 
 describe("BookReader EPUB resume", () => {

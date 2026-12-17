@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveNovelReaderSettings } from "./novelReaderSettings";
+import { resolveBookReaderLook, resolveNovelReaderSettings } from "./novelReaderSettings";
 
 describe("novel reader settings", () => {
   it("keeps today's rendering for unset fields and exposes stable defaults", () => {
@@ -39,5 +39,17 @@ describe("novel reader settings", () => {
 
     expect(resolveNovelReaderSettings({ novelCustomTintOpacity: -1, novelCustomTintColor: "url(javascript:alert(1))", novelCustomTintBlend: "invalid" as never }))
       .toMatchObject({ customTintOpacity: 0, customTintColor: "#E8A23C", customTintBlend: "multiply" });
+  });
+
+  it("keeps the book look apart from the novel look", () => {
+    const settings = { novelColorFilter: "gray", novelCustomTint: true, bookColorFilter: "sepia", bookCustomTintOpacity: 2 } as const;
+    expect(resolveBookReaderLook(settings)).toEqual({
+      colorFilter: "sepia",
+      customTint: false,
+      customTintColor: "#E8A23C",
+      customTintOpacity: 1,
+      customTintBlend: "multiply",
+    });
+    expect(resolveNovelReaderSettings(settings)).toMatchObject({ colorFilter: "gray", customTint: true });
   });
 });

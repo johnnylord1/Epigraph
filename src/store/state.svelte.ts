@@ -745,6 +745,12 @@ export interface Settings {
   bookAutoScrollSpeed?:    number;
   bookTwoPages?:           boolean;
   bookAnimateTurns?:       boolean;
+  /** Books keep their own color filter and tint, apart from novels. */
+  bookColorFilter?:        "off" | "gray" | "invert" | "sepia";
+  bookCustomTint?:         boolean;
+  bookCustomTintColor?:    string;
+  bookCustomTintOpacity?:  number;
+  bookCustomTintBlend?:    "multiply" | "screen" | "overlay" | "soft-light" | "color";
   /** Novel auto-scroll speed level, 0 (slowest) to 4 (fastest). */
   novelAutoScrollSpeed?:   number;
   novelAutoNextChapter?:   boolean;

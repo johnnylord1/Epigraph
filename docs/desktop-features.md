@@ -285,6 +285,10 @@ the user one operational workspace:
   and media can be blocked. The share of a chapter that counts as read (80–100%)
   is a setting, a chapter that fits on screen counts as read when it opens, and
   next and previous chapter can skip read chapters and duplicate releases.
+- Books have their own color filter (gray, invert, sepia) and tint, apart from
+  novels, and the page number in the corner can be turned off. Reaching an
+  EPUB's last page marks the book finished even when that page starts before
+  98%.
 - Downloaded comic chapters have a native offline fallback that reads local CBZ
   assets, preserves source-page order, and keeps offline progress separate from
   display segmentation.

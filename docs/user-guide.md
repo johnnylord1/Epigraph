@@ -131,6 +131,7 @@ Abra **Settings > Reader & Library > Reader**.
 7. Em **While reading**, **Page menu on right-click** liga o menu com **Save page** e **Copy page** ao clicar com o botão direito numa página.
 8. Na aba **Novels**, **Text cleanup** reúne **Split long paragraphs** (com o número de palavras em **After**), **Plain letters**, que troca letras estilizadas como 𝒇𝓻𝓮𝓮 por letras comuns, e **Block images and media**.
 9. Ainda em **Novels**, **Chapters** tem **Mark read at** (quanto do capítulo conta como lido), **Mark short chapters read** e as mesmas opções de pular capítulos lidos e repetidos.
+10. Na aba **Books**, **EPUB and PDF** tem **Color filter**, **Custom tint** (cor, força e mistura) e **Page number**, separados dos de novels. Chegar à última página de um EPUB marca o livro como lido.
 
 ### Resultado esperado
 

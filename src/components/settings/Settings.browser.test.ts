@@ -1,6 +1,6 @@
 /// <reference types="@vitest/browser/matchers" />
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getLocalProfileMeta } from "../../lib/localProfiles";
@@ -575,6 +575,23 @@ describe("Settings (browser)", () => {
     expect(ranking.top).toBeGreaterThan(backups.bottom);
     expect(ranking.width).toBeCloseTo(summary.width, 0);
     expect(screen.queryByTestId("settings-preview-stage")).toBeNull();
+  });
+
+  test("gives books their own color filter, tint and page number", async () => {
+    renderSettings("reader", 1600);
+    await fireEvent.click(screen.getByRole("tab", { name: "Books" }));
+    const filter = screen.getByRole("group", { name: "Color filter" });
+    await fireEvent.click(within(filter).getByRole("button", { name: "Sepia" }));
+    expect(store.settings.bookColorFilter).toBe("sepia");
+    expect(store.settings.novelColorFilter ?? "off").toBe("off");
+    await fireEvent.click(screen.getByRole("switch", { name: "Custom tint" }));
+    expect(store.settings.bookCustomTint).toBe(true);
+    expect(store.settings.novelCustomTint ?? false).toBe(false);
+    expect(await screen.findByRole("group", { name: "Color filter" })).toBeTruthy();
+    const pageNumber = screen.getByRole("switch", { name: "Page number" });
+    expect(pageNumber.getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(pageNumber);
+    expect(store.settings.readerChrome?.book?.numbers).toBe(false);
   });
 
   test("shows the chapter code editor before adding a snippet", async () => {
