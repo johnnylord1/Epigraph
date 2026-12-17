@@ -4,6 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.10.5] - 2026-12-06
+
+### Changes
+- PIN pairing now proves the shared key against the desktop's TLS certificate fingerprint before
+  the phone accepts the bootstrap bundle. Current clients show the same six-digit per-claim code on
+  the phone and desktop before approval.
+- PIN pairing reports when the desktop needs an update; QR pairing remains available with older
+  desktops.
+
+### Fixes
+- Moved custom brightness and edge-brightness controls into Display settings and aligned Reader
+  Settings and in-reader panels across Comics, Novels, and Books.
+
+## [1.10.4] - 2026-12-04
+
+### Changes
+- Added customizable edge-brightness gesture settings (active edge side, strip width, active height, vertical position, and brightness travel sensitivity) across Comics, Novel, EPUB, and PDF readers, with a live interactive miniature preview, vertical progress-bar overlap indicator, and a 1:1 in-reader zone overlay.
+- Compacted slider and toggle switch proportions across Reader Settings and in-reader sheets for consistent visual balance, and simplified `Books & novels` / `Livros e novels` labels to `Books` / `Livros`.
+
+### Fixes
+- Removed duplicate `Use custom brightness` titles in Global Reader Settings, hiding the `Brightness` slider when custom brightness is disabled and aligning numeric value displays across `SeekBarPreference` rows.
+- Fixed a Material `Slider` crash in the Book Reader Settings sheet when opening with saved EPUB content widths not aligned to the slider step increment.
+- Added a subtle hairline divider under the opaque Book Reader top HUD bar so chapter titles stay cleanly separated from the toolbar without triggering WebView reflow.
+
+## [1.10.3] - 2026-12-03
+
+### Fixes
+- Respected the user's configured default category in Comics and Books & Novels libraries and Sync V4 (excluding reserved `Default` and `Completed` folders on novel/book sync and routing uncategorized or stale items to the configured default category).
+- Shared prose reader settings (typography, theme, filters, brightness, controls, TTS, fullscreen, and orientation) bidirectionally across Novels and Books — including edits made from Reader Settings screens — while keeping Comics reader settings isolated and persisting Comics reading mode and orientation across works.
+
 ## [1.10.2] - 2026-12-01
 
 ### Fixes

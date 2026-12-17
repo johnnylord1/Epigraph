@@ -103,7 +103,6 @@ vi.mock("../../lib/syncdDesktop", () => ({
 
 import SyncdConnectionPanel from "./SyncdConnectionPanel.svelte";
 import { addToast, store } from "../../store/state.svelte";
-import { pairingVerificationCode } from "../../lib/syncPairingVerification";
 import { refreshFirstRunSyncLibrary } from "../../lib/setup/firstRunSyncReadiness";
 import {
   listenSyncdDesktopState,
@@ -159,7 +158,7 @@ describe("SyncdConnectionPanel", () => {
     }]);
     vi.mocked(syncdResolvePairingPin).mockRejectedValueOnce(new Error("SYNC_PIN_INVALID")).mockResolvedValueOnce("bundle");
     const state = { localProfileId: "main", remoteProfileId: "studio", remoteOrigin: origin, sessionId: "other",
-      attemptedOrigin: origin, tlsCertSha256: "test", localDeviceName: "Home", fallbackOrigins: [], status: "claimed" as const };
+      attemptedOrigin: origin, tlsCertSha256: "test", verificationCode: "418207", localDeviceName: "Home", fallbackOrigins: [], status: "claimed" as const };
     vi.mocked(syncdConnectWithBootstrap).mockResolvedValueOnce(state);
     render(SyncdConnectionPanel, { props: { profileId: "main", scopeLabel: "Main", autoStartHost: true } });
     await fireEvent.click(await screen.findByRole("button", { name: "Join it" }));
@@ -175,7 +174,7 @@ describe("SyncdConnectionPanel", () => {
     await fireEvent.input(field, { target: { value: "123 789" } });
     await fireEvent.click(submit);
     expect(await screen.findByText("Waiting for approval…")).toBeTruthy();
-    expect(screen.getByText(pairingVerificationCode("test"))).toBeTruthy();
+    expect(screen.getByText("418 207")).toBeTruthy();
     expect(syncdResolvePairingPin).toHaveBeenLastCalledWith({ origin, tlsCertSha256: "test", fallbackOrigins: [], pin: "123789" });
     expect(syncdConnectWithBootstrap).toHaveBeenCalledWith({ localProfileId: "main", bootstrapBundle: "bundle", manualOrigin: origin });
     await act(() => pairingStatusListener?.({ ...state, status: "rejected" }));
@@ -230,20 +229,23 @@ describe("SyncdConnectionPanel", () => {
         ...hostState,
         status: "claimed",
         claimedDeviceId: "desktop-2",
+        claimedDeviceName: "DESK-2",
         claimedPlatform: "desktop",
+        verificationCode: "418207",
       });
     });
 
-    expect(within(dialog).getAllByText("A desktop wants to connect").length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText("DESK-2 wants to pair").length).toBeGreaterThan(0);
+    expect(within(dialog).getByTestId("syncd-host-verification").textContent).toContain("418 207");
     expect(within(dialog).getByText("Approve only if the other computer shows the same code.")).toBeTruthy();
     expect(within(dialog).getByTestId("syncd-host-status-live").getAttribute("data-status")).toBe("claimed");
-    expect(within(dialog).getByTestId("syncd-host-approve")).toBeTruthy();
-    expect(within(dialog).getByTestId("syncd-host-reject")).toBeTruthy();
+    expect(within(dialog).getByTestId("syncd-host-approve").textContent).toContain("Pair");
+    expect(within(dialog).getByTestId("syncd-host-reject").textContent).toContain("Deny");
   });
 
   test.each([
-    ["android", "A phone wants to connect", "Approve only if the phone shows the same code."],
-    [null, "A device wants to connect", "Approve only if the other device shows the same code."],
+    ["android", "Google sdk_gphone64_x86_64 wants to pair", "Approve only if the phone shows the same code."],
+    [null, "Google sdk_gphone64_x86_64 wants to pair", "Approve only if the other device shows the same code."],
   ])("names a %s claimant without calling it a desktop", async (claimedPlatform, title, hint) => {
     render(SyncdConnectionPanel, {
       props: { profileId: "main", scopeLabel: "Main profile" },
@@ -264,8 +266,28 @@ describe("SyncdConnectionPanel", () => {
 
     expect(within(dialog).getAllByText(title).length).toBeGreaterThan(0);
     expect(within(dialog).getByText(hint)).toBeTruthy();
-    expect(within(dialog).queryByText("A desktop wants to connect")).toBeNull();
     expect(within(dialog).queryByText("Approve only if the other computer shows the same code.")).toBeNull();
+  });
+
+  test("keeps Pair disabled until the claim's code arrives", async () => {
+    render(SyncdConnectionPanel, {
+      props: { profileId: "main", scopeLabel: "Main profile" },
+    });
+
+    const dialog = await screen.findByRole("dialog", { name: "Device pairing" });
+    await fireEvent.click(within(dialog).getByTestId("syncd-host-start"));
+    await waitFor(() => expect(pairingStatusListener).not.toBeNull());
+    await act(async () => {
+      pairingStatusListener?.({ ...hostState, status: "claimed", claimedDeviceId: "desktop-2" });
+    });
+    expect(within(dialog).getByTestId("syncd-host-approve").hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByTestId("syncd-host-reject").hasAttribute("disabled")).toBe(false);
+
+    await act(async () => {
+      pairingStatusListener?.({ ...hostState, status: "claimed", claimedDeviceId: "desktop-2", verificationCode: "093514" });
+    });
+    expect(within(dialog).getByTestId("syncd-host-verification").textContent).toContain("093 514");
+    expect(within(dialog).getByTestId("syncd-host-approve").hasAttribute("disabled")).toBe(false);
   });
 
   test("refetches the active host after a pairing decision", async () => {
@@ -281,6 +303,7 @@ describe("SyncdConnectionPanel", () => {
         ...hostState,
         status: "claimed",
         claimedDeviceId: "desktop-2",
+        verificationCode: "418207",
       });
     });
 
@@ -532,11 +555,12 @@ describe("SyncdConnectionPanel", () => {
         ...hostState,
         status: "claimed",
         claimedDeviceId: "desktop-2",
+        verificationCode: "418207",
       });
     });
 
     await fireEvent.click(within(dialog).getByTestId("syncd-host-approve"));
-    expect(within(dialog).getByTestId("syncd-host-approve").textContent).toContain("Approving");
+    expect(within(dialog).getByTestId("syncd-host-approve").textContent).toContain("Pairing…");
     await fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
 
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -639,12 +663,14 @@ describe("SyncdConnectionPanel", () => {
         ...hostState,
         status: "claimed",
         claimedDeviceId: "desktop-2",
+        verificationCode: "418207",
       });
     });
     vi.mocked(syncdGetActiveHostPairing).mockResolvedValue({
       ...hostState,
       status: "claimed",
       claimedDeviceId: "desktop-2",
+      verificationCode: "418207",
     });
 
     vi.useFakeTimers();
@@ -697,7 +723,7 @@ describe("SyncdConnectionPanel", () => {
       status: "claimed" as const,
     };
     const claim = {
-      ...hostState, status: "claimed" as const, claimedDeviceId: "android-2", claimedDeviceName: "Pixel 8", claimedPlatform: "android",
+      ...hostState, status: "claimed" as const, verificationCode: "093514", claimedDeviceId: "android-2", claimedDeviceName: "Pixel 8", claimedPlatform: "android",
     };
     const olderPixel = {
       deviceId: "android-1", deviceName: "Pixel 8", platform: "android" as const, profileId: "main",
@@ -741,7 +767,7 @@ describe("SyncdConnectionPanel", () => {
       await act(() => pairingStatusListener?.(claim));
 
       expect(within(dialog).getByText("Pixel 8 wants to pair")).toBeTruthy();
-      expect(within(dialog).getByTestId("syncd-host-verification").textContent).toBe(pairingVerificationCode("sha256-test"));
+      expect(within(dialog).getByTestId("syncd-host-verification").textContent).toBe("093 514");
       expect(within(dialog).getByTestId("syncd-requested-scopes").textContent).toContain("Books");
       expect(document.activeElement).not.toBe(within(dialog).getByTestId("syncd-host-approve"));
       expect(syncdHostDecidePairing).not.toHaveBeenCalled();

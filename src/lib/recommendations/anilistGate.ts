@@ -229,8 +229,31 @@ export const gatedAniListFetch: typeof fetch = (input, init) =>
 type CachedData = { at: number; data: unknown };
 
 const memoryCache = new Map<string, CachedData>();
+const MAX_MEMORY_CACHE_ENTRIES = 96;
 const inFlightRequests = new Map<string, { promise: Promise<unknown>; waiters: number; controller: AbortController }>();
 let persistedCache: Map<string, CachedData> | null = null;
+
+function getMemoryCacheEntry(key: string, now: number): CachedData | undefined {
+  for (const [cachedKey, entry] of memoryCache) {
+    if (now - entry.at >= MEMORY_CACHE_MS) memoryCache.delete(cachedKey);
+  }
+  const entry = memoryCache.get(key);
+  if (!entry) return undefined;
+  memoryCache.delete(key);
+  memoryCache.set(key, entry);
+  return entry;
+}
+
+function setMemoryCacheEntry(key: string, entry: CachedData) {
+  for (const [cachedKey, cachedEntry] of memoryCache) {
+    if (Date.now() - cachedEntry.at >= MEMORY_CACHE_MS) memoryCache.delete(cachedKey);
+  }
+  memoryCache.delete(key);
+  memoryCache.set(key, entry);
+  while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    memoryCache.delete(memoryCache.keys().next().value!);
+  }
+}
 
 function loadPersistedCache(): Map<string, CachedData> {
   if (persistedCache) return persistedCache;
@@ -277,12 +300,12 @@ export async function requestAniList<T>(
 ): Promise<T> {
   const key = JSON.stringify(body);
   const time = Date.now();
-  const cached = memoryCache.get(key);
+  const cached = getMemoryCacheEntry(key, time);
   if (cached && time - cached.at < MEMORY_CACHE_MS) return cached.data as T;
   if (options.persistMs) {
     const stored = loadPersistedCache().get(key);
     if (stored && time - stored.at < options.persistMs) {
-      memoryCache.set(key, stored);
+      setMemoryCacheEntry(key, stored);
       return stored.data as T;
     }
   }
@@ -301,7 +324,7 @@ export async function requestAniList<T>(
       const payload = await response.json() as { data?: unknown; errors?: unknown };
       if (!payload?.data) throw new Error("AniList returned no data");
       const entry = { at: Date.now(), data: payload.data };
-      memoryCache.set(key, entry);
+      setMemoryCacheEntry(key, entry);
       if (options.persistMs) persist(key, entry);
       return payload.data;
     }).finally(() => {

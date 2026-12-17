@@ -1,12 +1,11 @@
 /**
- * Four digits both desktops show while a pairing waits for approval. They are derived from the
- * host certificate, so a different code means the request did not reach the expected computer.
+ * Six-digit code both screens show while a pairing waits for approval, grouped as "418 207". Core
+ * derives it per claim from both sides' secrets and the certificate the claimant pinned, so a
+ * request from another device, or one passing through a different computer, shows another code.
+ * See docs/sync/pairing-protocol.md.
  */
-export function pairingVerificationCode(tlsCertSha256: string): string {
-  let hash = 0x811c9dc5;
-  for (const char of tlsCertSha256.trim().toLowerCase().replace(/[^0-9a-f]/g, "")) {
-    hash ^= char.charCodeAt(0);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return String(hash % 10_000).padStart(4, "0");
+export function formatVerificationCode(code: string | null | undefined): string {
+  const digits = (code ?? "").replace(/\D/g, "");
+  if (digits.length !== 6) return "";
+  return `${digits.slice(0, 3)} ${digits.slice(3)}`;
 }

@@ -15,7 +15,7 @@
   import { enableBuiltinCloudflareSolver } from "./lib/flaresolverr";
   import { notifyInBackground, syncCloseToBackground } from "./lib/backgroundNotifications";
   import { mainWindowTitle } from "./lib/appTitle";
-  import { getServerAuthHeader, gql } from "./lib/startupClient";
+  import { getServerAuthHeader, gql, LIBRARY_GQL_TIMEOUT_MS } from "./lib/startupClient";
   import { getServerTargetInfo } from "./lib/serverTarget";
   import {
     SNAPSHOT_BOOT_FALLBACK_MS,
@@ -109,7 +109,13 @@
   import type { ActiveDownload } from "./store/state.svelte";
   import { traceMediaAudit } from "./lib/mediaAudit";
   import { getImageCacheStats, trimImageCacheIfLoaded } from "./lib/imageCacheMetrics";
-  import type { EpigraphUpdateStatus } from "./lib/epigraphUpdater";
+  import {
+    UPDATE_FOCUS_COOLDOWN_MS,
+    UPDATE_POLL_INTERVAL_MS,
+    canRunFocusUpdateCheck,
+    shouldNotifyUpdateVersion,
+    type EpigraphUpdateStatus,
+  } from "./lib/epigraphUpdater";
   import { _, applyAppLanguage, translate } from "./lib/i18n/runtime";
   import { operationFailure, presentOperationFailure, restorePlanSummary, type OperationFailure } from "./lib/i18n/operationPresentation";
   import { BUILTIN_THEMES, DEFAULT_BUILTIN_THEME_ID, normalizeThemeSelection } from "./lib/theme/contract";
@@ -122,6 +128,7 @@
   import { resumeFirstRunBackgroundSync } from "./lib/setup/firstRunBackgroundSync.svelte";
   import { createLibraryArrivalTracker, libraryLookupGate, libraryLookupsWaitForSync, setLibraryWorksArriving } from "./lib/recommendations/libraryLookupGate.svelte";
   import { patchLibraryWorks } from "./lib/library/landedWorks";
+  import { downloadStatusPollIntervalMs } from "./lib/manga/downloadQueue";
 
   const onShareImportCompleted = createShareImportCompletion({
     addToast,
@@ -953,19 +960,19 @@
       let [mangas, categories, trackingSummary] = await Promise.all([
         cache.get(
           CACHE_KEYS.LIBRARY,
-          () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY).then((d) => d.mangas.nodes),
+          () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => d.mangas.nodes),
           DEFAULT_TTL_MS,
           CACHE_GROUPS.LIBRARY,
         ),
         cache.get(
           CACHE_KEYS.CATEGORIES,
-          () => gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY).then((d) => normalizeCategories(d.categories.nodes)),
+          () => gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => normalizeCategories(d.categories.nodes)),
           DEFAULT_TTL_MS,
           CACHE_GROUPS.LIBRARY,
         ),
         cache.get(
           CACHE_KEYS.LIBRARY_TRACKING_SUMMARY,
-          () => gql(GET_LIBRARY_TRACKING_SUMMARY).then((data: any) => data.trackers.nodes as TrackerCompletionTracker[]),
+          () => gql(GET_LIBRARY_TRACKING_SUMMARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((data: any) => data.trackers.nodes as TrackerCompletionTracker[]),
           DEFAULT_TTL_MS,
           CACHE_GROUPS.LIBRARY,
         ),
@@ -973,7 +980,7 @@
 
       if (mangas.length === 0) {
         cache.clear(CACHE_KEYS.LIBRARY);
-        const liveMangas = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, 12000)
+        const liveMangas = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
           .then((d) => d.mangas.nodes)
           .catch(() => mangas);
         if (liveMangas.length > 0) {
@@ -1009,9 +1016,9 @@
       );
     })()
       .catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        if (error instanceof Error && /abort/i.test(error.message)) return;
-        console.error("Library preload failed:", error);
+        const isAbort = (error instanceof DOMException && error.name === "AbortError")
+          || (error instanceof Error && /abort/i.test(error.message));
+        if (!isAbort) console.error("Library preload failed:", error);
         setLibraryBootstrap("error", scopeKey);
       })
       .finally(() => {
@@ -1023,15 +1030,32 @@
 
   let syncedComicHydrationRunning = false;
   let syncedComicHydrationPending = false;
-  async function hydrateSyncedComicsFromLocalSources() {
+  let syncedComicHydrationChunkTimer: ReturnType<typeof setTimeout> | null = null;
+  const SYNCED_COMIC_HYDRATION_MAX_WORKS_PER_PASS = 12;
+  const SYNCED_COMIC_HYDRATION_CHUNK_PAUSE_MS = 2_500;
+  function shouldPauseSyncedComicHydration() {
+    return Boolean(store.activeChapter) || store.openDetachedReaderCount > 0 || pageHidden;
+  }
+
+  function clearSyncedComicHydrationChunkTimer() {
+    if (syncedComicHydrationChunkTimer !== null) {
+      clearTimeout(syncedComicHydrationChunkTimer);
+      syncedComicHydrationChunkTimer = null;
+    }
+  }
+
+  async function hydrateSyncedComicsFromLocalSources(priorityId?: number) {
     const profileId = store.runtimeResolvedLocalProfileId;
     const serverUrl = store.runtimeServerUrl;
     if (!profileId || !serverUrl) return;
+    if (shouldPauseSyncedComicHydration()) return;
+    clearSyncedComicHydrationChunkTimer();
     const scope = { profileId, serverUrl };
     const scopeKey = `${profileId}::${serverUrl}`;
-    const isCurrent = () => store.runtimeResolvedLocalProfileId === profileId
+    const isScopeCurrent = () => store.runtimeResolvedLocalProfileId === profileId
       && store.runtimeServerUrl === serverUrl
       && store.libraryBootstrapScopeKey === scopeKey;
+    const isCurrent = () => isScopeCurrent() && !shouldPauseSyncedComicHydration();
     if (!isCurrent()) return;
     if (syncedComicHydrationRunning) {
       syncedComicHydrationPending = true;
@@ -1044,9 +1068,13 @@
     });
     if (!needsHydration) return;
     syncedComicHydrationRunning = true;
+    const hydratedPatches = new Map<number, (typeof store.libraryMangaSnapshot)[number]>();
+    let loadLibrarySnapshotFn: ((scope: { profileId: string; serverUrl: string }) => ReturnType<typeof import("./lib/library/snapshot").loadLibrarySnapshot>) | null = null;
+    let saveLibrarySnapshotFn: typeof import("./lib/library/snapshot").saveLibrarySnapshot | null = null;
+    let remainingAfterPass = 0;
     try {
       const [
-        { hydrateSyncedWorks },
+        { hydrateSyncedWorks, prioritizeSyncedWorkHydration },
         { getManagedSourceRuntime },
         { fetchSourceMangaDetails, fetchSourceMangaChapters },
         { loadLibrarySnapshot, saveLibrarySnapshot },
@@ -1056,38 +1084,71 @@
         import("./lib/manga/runtime/sourceOperations"),
         import("./lib/library/snapshot"),
       ]);
+      if (priorityId) prioritizeSyncedWorkHydration(priorityId);
+      loadLibrarySnapshotFn = loadLibrarySnapshot;
+      saveLibrarySnapshotFn = saveLibrarySnapshot;
       if (!isCurrent()) return;
       const runtime = await getManagedSourceRuntime();
       const sources = await runtime.listSources();
       if (!isCurrent()) return;
       const sourceIds = new Set(sources.map((source) => source.id));
-      const { hydrated } = await hydrateSyncedWorks([...store.libraryMangaSnapshot], sourceIds, {
+      const { hydrated, remaining } = await hydrateSyncedWorks([...store.libraryMangaSnapshot], sourceIds, {
         scopeKey,
         isCurrent,
+        priorityIds: store.activeManga?.id ? [store.activeManga.id] : undefined,
+        maxWorksPerPass: SYNCED_COMIC_HYDRATION_MAX_WORKS_PER_PASS,
         fetchManga: async (id, sourceId) => (await fetchSourceMangaDetails({ id, sourceId })).fetchManga.manga,
         fetchChapters: async (id, sourceId) => { await fetchSourceMangaChapters({ mangaId: id, sourceId }); },
         onManga: (details) => {
-          const next = store.libraryMangaSnapshot.map((manga) => manga.id === details.id
-            ? { ...manga, ...details, source: details.source ?? manga.source, inLibrary: manga.inLibrary }
-            : manga);
-          setLibraryMangaSnapshot(next);
-          cache.set(CACHE_KEYS.LIBRARY, next, CACHE_GROUPS.LIBRARY);
-          const saved = loadLibrarySnapshot(scope);
-          if (saved) saveLibrarySnapshot(scope, { ...saved, mangas: next, updatedAt: undefined });
+          hydratedPatches.set(details.id, details);
         },
       });
+      remainingAfterPass = remaining;
+      if (hydratedPatches.size > 0 && isScopeCurrent()) {
+        const next = store.libraryMangaSnapshot.map((manga) => {
+          const details = hydratedPatches.get(manga.id);
+          return details
+            ? { ...manga, ...details, source: details.source ?? manga.source, inLibrary: manga.inLibrary }
+            : manga;
+        });
+        hydratedPatches.clear();
+        setLibraryMangaSnapshot(next);
+        cache.set(CACHE_KEYS.LIBRARY, next, CACHE_GROUPS.LIBRARY);
+        const saved = loadLibrarySnapshot(scope);
+        if (saved) saveLibrarySnapshot(scope, { ...saved, mangas: next, updatedAt: undefined });
+      }
       // Chapter hydration is performed through Suwayomi's local mutation; refresh its counts only
-      // when at least one work hydrated, avoiding a reload loop on already-hydrated snapshots.
+      // when at least one work hydrated and no reader took focus, avoiding a reload loop.
       if (hydrated > 0 && isCurrent()) {
         await preloadLibrarySnapshot(true);
       }
     } catch (error) {
       console.warn("Synced comics could not be hydrated from installed sources:", error);
     } finally {
+      if (hydratedPatches.size > 0 && isScopeCurrent() && loadLibrarySnapshotFn && saveLibrarySnapshotFn) {
+        const next = store.libraryMangaSnapshot.map((manga) => {
+          const details = hydratedPatches.get(manga.id);
+          return details
+            ? { ...manga, ...details, source: details.source ?? manga.source, inLibrary: manga.inLibrary }
+            : manga;
+        });
+        setLibraryMangaSnapshot(next);
+        cache.set(CACHE_KEYS.LIBRARY, next, CACHE_GROUPS.LIBRARY);
+        const saved = loadLibrarySnapshotFn(scope);
+        if (saved) saveLibrarySnapshotFn(scope, { ...saved, mangas: next, updatedAt: undefined });
+      }
       syncedComicHydrationRunning = false;
-      if (syncedComicHydrationPending) {
+      if (shouldPauseSyncedComicHydration()) {
+        syncedComicHydrationPending = false;
+        clearSyncedComicHydrationChunkTimer();
+      } else if (syncedComicHydrationPending) {
         syncedComicHydrationPending = false;
         queueMicrotask(() => void hydrateSyncedComicsFromLocalSources());
+      } else if (remainingAfterPass > 0 && isCurrent()) {
+        syncedComicHydrationChunkTimer = setTimeout(() => {
+          syncedComicHydrationChunkTimer = null;
+          void hydrateSyncedComicsFromLocalSources();
+        }, SYNCED_COMIC_HYDRATION_CHUNK_PAUSE_MS);
       }
     }
   }
@@ -1095,8 +1156,19 @@
   $effect(() => {
     store.libraryMangaSnapshot;
     store.contentSetupVersion;
-    if (store.libraryBootstrapStatus === "ready" && store.libraryMangaSnapshot.length > 0) {
-      void hydrateSyncedComicsFromLocalSources();
+    store.activeChapter;
+    store.openDetachedReaderCount;
+    const activeMangaId = store.activeManga?.id;
+    pageHidden;
+    if (shouldPauseSyncedComicHydration()) {
+      clearSyncedComicHydrationChunkTimer();
+      return;
+    }
+    if (
+      store.libraryBootstrapStatus === "ready"
+      && store.libraryMangaSnapshot.length > 0
+    ) {
+      void hydrateSyncedComicsFromLocalSources(activeMangaId);
     }
   });
 
@@ -1718,7 +1790,7 @@
       : store.libraryMangaSnapshot[0];
     if (snapshotMatch) return snapshotMatch;
 
-    const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY).catch(() => null);
+    const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).catch(() => null);
     const mangas = data?.mangas.nodes ?? [];
     if (mangas.length) store.setLibraryMangaSnapshot(mangas);
     return mangaId
@@ -2126,18 +2198,22 @@
     if (!shellReady) return;
     const poll = () => gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS)
       .then(d => applyQueue(d.downloadStatus.queue)).catch(console.error);
-    const activeDownloadCount = store.activeDownloads.length;
-    const intervalMs =
-      store.navPage === "downloads" ? 2000 :
-      pageHidden ? 30000 :
-      activeDownloadCount > 0 ? 12000 :
-      0;
+    // Only poll when downloads are actually queued/running (not paused or errored entries).
+    const activeDownloadCount = store.activeDownloads.filter(
+      (item) => item.state === "QUEUED" || item.state === "DOWNLOADING" || !item.state,
+    ).length;
+    const readingActive = store.openDetachedReaderCount > 0 || Boolean(store.activeChapter);
+    const intervalMs = downloadStatusPollIntervalMs({
+      onDownloadsPage: store.navPage === "downloads",
+      pageHidden: pageHidden || readingActive,
+      activeDownloadCount,
+    });
     if (intervalMs <= 0) return;
     poll();
     pollInterval = setInterval(() => {
       const shouldPollAggressively = store.navPage === "downloads";
       const eventAgeMs = Date.now() - lastDownloadEventAt;
-      if (!shouldPollAggressively && eventAgeMs < 5000 && store.activeDownloads.length > 0) {
+      if (!shouldPollAggressively && eventAgeMs < 5000 && activeDownloadCount > 0) {
         return;
       }
       void poll();
@@ -2148,11 +2224,20 @@
     };
   });
 
+  let silentUpdateCheckInFlight = false;
+  let lastSilentUpdateCheckAt = 0;
+  let lastNotifiedUpdateVersion: string | null = null;
+
   async function checkForUpdateSilently() {
+    if (silentUpdateCheckInFlight) return;
+    silentUpdateCheckInFlight = true;
+    lastSilentUpdateCheckAt = Date.now();
     try {
       const status = await invoke<EpigraphUpdateStatus>("check_epigraph_update");
-      if (status.update_available && status.version) {
+      window.dispatchEvent(new CustomEvent<EpigraphUpdateStatus>("epigraph-update-status", { detail: status }));
+      if (status.update_available && status.version && shouldNotifyUpdateVersion(status.version, lastNotifiedUpdateVersion)) {
         const version = status.version;
+        lastNotifiedUpdateVersion = version;
         addToast({
           kind: "info",
           title: $_("feedback.updateAvailableVersion", { version }),
@@ -2163,7 +2248,10 @@
           ],
         });
       }
-    } catch {}
+    } catch {
+    } finally {
+      silentUpdateCheckInFlight = false;
+    }
   }
 
   function openAboutSettings() {
@@ -3108,6 +3196,7 @@
     libraryUpdateInterval = setInterval(() => {
       void runAutomaticLibraryUpdate("interval");
       void maybeStandbyAfterIdle("periodic-idle-check");
+      trimRuntimeMemory({ minIntervalMs: 60_000 });
     }, 60_000);
 
     let cancelled = false;
@@ -3492,8 +3581,8 @@
     cache.clear(CACHE_KEYS.CATEGORIES);
     await preloadLibrarySnapshot(true);
     const libraryReloaded = store.libraryBootstrapStatus === "ready";
-    await announceLibraryRead(profileId, { libraryReloaded });
     if (!libraryReloaded) throw new Error(translate("library.syncReadAfterChangesFailed"));
+    await announceLibraryRead(profileId, { libraryReloaded: true });
   }
 
   async function readLandedLibraryWorks(ids: number[]) {
@@ -3503,7 +3592,7 @@
     const libraryRead = store.libraryBootstrapStatus === "ready";
     // A few works are no library: with nothing to add them to, the full read is what is missing.
     if (!libraryRead && store.libraryMangaSnapshot.length === 0) throw new Error(translate("library.syncReadNotReady"));
-    const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY_WORKS, { ids });
+    const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY_WORKS, { ids }, undefined, LIBRARY_GQL_TIMEOUT_MS);
     const works = patchLibraryWorks(store.libraryMangaSnapshot, ids, data.mangas.nodes);
     setLibraryMangaSnapshot(works);
     // A list saved from the last session must not answer the full read still to come.
@@ -3525,8 +3614,9 @@
     let stop: (() => void) | undefined;
     void import("./lib/comicSync/syncLandingWatch")
       .then(({ startSyncLandingWatch, isWindowOutOfSight }) => startSyncLandingWatch({
-        // Not `pageHidden`: a window left open beside another app, with the phone in hand, still shows the library.
-        isPaused: () => isWindowOutOfSight(win),
+        // Pause while minimized/hidden, or while the user is actively reading in a detached reader
+        // window with the main window unfocused, so background library reloads do not contend with reading.
+        isPaused: async () => (store.openDetachedReaderCount > 0 && pageHidden) || await isWindowOutOfSight(win),
         profileId: () => normalizeLocalProfileIdFromSession(store.runtimeResolvedLocalProfileId),
         readWorks: readLandedLibraryWorks,
         readLibrary: reloadLibraryAfterSyncLanded,
@@ -3536,6 +3626,29 @@
         },
         arriving: createLibraryArrivalTracker(),
         onArriving: setLibraryWorksArriving,
+        // Wake on demand from syncd replication/comic events or when returning focus to the main
+        // window; while completely idle, drop from 5s polling to the 60s safety fallback.
+        subscribeWake: async (wake) => {
+          const { listenSyncdComicLibraryChanged, listenSyncdReplicationState } = await import("./lib/syncdDesktop");
+          const [unlistenComic, unlistenRepl] = await Promise.all([
+            listenSyncdComicLibraryChanged((payload) => {
+              if (payload.replicated) wake();
+            }),
+            listenSyncdReplicationState(() => wake()),
+          ]);
+          const onFocus = () => wake();
+          const onVisibility = () => {
+            if (!document.hidden) wake();
+          };
+          window.addEventListener("focus", onFocus);
+          document.addEventListener("visibilitychange", onVisibility);
+          return () => {
+            unlistenComic();
+            unlistenRepl();
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisibility);
+          };
+        },
       }))
       .then((started) => {
         if (disposed) started();
@@ -3579,8 +3692,25 @@
 
   $effect(() => {
     if (!shellReady) return;
-    const timer = setTimeout(checkForUpdateSilently, 5_000);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      if (lastSilentUpdateCheckAt === 0) void checkForUpdateSilently();
+    }, 5_000);
+    const pollInterval = setInterval(() => {
+      if (!document.hidden) void checkForUpdateSilently();
+    }, UPDATE_POLL_INTERVAL_MS);
+    const onFocusOrVisible = () => {
+      if (canRunFocusUpdateCheck(lastSilentUpdateCheckAt, Date.now(), silentUpdateCheckInFlight, document.hidden, UPDATE_FOCUS_COOLDOWN_MS)) {
+        void checkForUpdateSilently();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(pollInterval);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
   });
 
   $effect(() => {

@@ -131,6 +131,7 @@ describe("requestAniList", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     resetAniListGateForTests();
   });
@@ -172,5 +173,29 @@ describe("requestAniList", () => {
     await expect(leaving).rejects.toMatchObject({ name: "AbortError" });
     answer(new Response(JSON.stringify({ data: { ok: 1 } }), { status: 200 }));
     expect(await staying).toEqual({ ok: 1 });
+  });
+
+  it("expires memory answers after the cache lifetime", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { calls: fetchMock.mock.calls.length } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const body = { query: "query Expiry { ok }" };
+    await requestAniList(body);
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    await requestAniList(body);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("evicts the least recently used memory answer after the cache limit", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { ok: true } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const requests = Array.from({ length: 97 }, (_, id) => requestAniList({ query: "query Bounded { ok }", variables: { id } }));
+    await vi.runAllTimersAsync();
+    await Promise.all(requests);
+    expect(fetchMock).toHaveBeenCalledTimes(97);
+
+    await requestAniList({ query: "query Bounded { ok }", variables: { id: 0 } });
+    expect(fetchMock).toHaveBeenCalledTimes(98);
   });
 });

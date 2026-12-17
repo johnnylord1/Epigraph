@@ -16,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.stringResource
 import epigraph.novel.plugin.NovelPluginManager
@@ -129,24 +128,12 @@ internal fun inventoryDetail(names: List<String>): String =
 
 private const val PREVIEW_NAMES = 5
 
+/** Names the desktop being paired. The per-claim code appears later, while the desktop approves. */
 @Composable
-internal fun VerificationCodeHeader(code: String, desktopName: String?) {
-    Column(modifier = Modifier.padding(bottom = 12.dp)) {
-        desktopName?.let { name ->
-            Text(
-                stringResource(MR.strings.epigraph_core_selection_desktop, name),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        Text(
-            stringResource(MR.strings.epigraph_core_verification_code, code),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            stringResource(MR.strings.epigraph_core_verification_code_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+internal fun DesktopNameHeader(desktopName: String) {
+    Text(
+        stringResource(MR.strings.epigraph_core_selection_desktop, desktopName),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(bottom = 12.dp),
+    )
 }

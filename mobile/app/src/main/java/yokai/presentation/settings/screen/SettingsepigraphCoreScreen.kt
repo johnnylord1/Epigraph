@@ -25,6 +25,7 @@ import epigraph.sync.core.pairing.PairingPin
 import epigraph.sync.core.pairing.PairingScanActivity
 import epigraph.sync.core.pairing.PairingStage
 import epigraph.sync.core.pairing.PairingSyncSelection
+import epigraph.sync.core.pairing.formatVerificationCode
 import epigraph.sync.core.policy.SyncDomain
 import epigraph.sync.core.policy.DependencyInventoryMode
 import epigraph.sync.core.work.CoreOutboxRetryReason
@@ -425,11 +426,7 @@ object SettingsEpigraphCoreScreen : ComposableSettings() {
                                             onClick = { selectedHost = host },
                                         )
                                         Text(
-                                            stringResource(
-                                                MR.strings.epigraph_core_pin_host,
-                                                host.instanceName,
-                                                host.verificationCode,
-                                            ),
+                                            host.instanceName,
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
                                     }
@@ -1040,7 +1037,7 @@ object SettingsEpigraphCoreScreen : ComposableSettings() {
         is CorePairingUiState.Pairing -> when (state.stage) {
             PairingStage.VALIDATING -> stringResource(MR.strings.epigraph_core_pairing_validating)
             PairingStage.CLAIMING -> stringResource(MR.strings.epigraph_core_pairing_claiming)
-            PairingStage.WAITING_FOR_DESKTOP -> state.verificationCode?.let { code ->
+            PairingStage.WAITING_FOR_DESKTOP -> formatVerificationCode(state.verificationCode)?.let { code ->
                 stringResource(MR.strings.epigraph_core_pairing_waiting_code, code)
             } ?: stringResource(MR.strings.epigraph_core_pairing_waiting)
             PairingStage.EXCHANGING_TOKEN -> stringResource(MR.strings.epigraph_core_pairing_exchanging)
@@ -1063,6 +1060,7 @@ object SettingsEpigraphCoreScreen : ComposableSettings() {
         PairingErrorCode.EXPIRED,
         PairingErrorCode.SESSION_NOT_FOUND,
         -> stringResource(MR.strings.epigraph_core_error_expired)
+        PairingErrorCode.VERIFICATION_MISMATCH -> stringResource(MR.strings.epigraph_core_error_expired)
         PairingErrorCode.REJECTED,
         PairingErrorCode.ALREADY_CLAIMED,
         PairingErrorCode.APPROVED_FOR_OTHER_DEVICE,
@@ -1080,5 +1078,6 @@ object SettingsEpigraphCoreScreen : ComposableSettings() {
         PairingErrorCode.PIN_LOCKED -> stringResource(MR.strings.epigraph_core_error_pin_locked)
         PairingErrorCode.PIN_INVALID -> stringResource(MR.strings.epigraph_core_error_pin_invalid)
         PairingErrorCode.HOST_NOT_FOUND -> stringResource(MR.strings.epigraph_core_error_host_not_found)
+        PairingErrorCode.HOST_UPGRADE_REQUIRED -> stringResource(MR.strings.epigraph_core_error_host_upgrade)
     }
 }

@@ -3,6 +3,8 @@ package epigraph.sync.v4
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -76,6 +78,23 @@ class V4ComicDomainBridgeTest {
             assertEquals(1, payload["status"]?.toString()?.toLong())
             assertEquals("https://core.test/cover.jpg", payload["thumbnailUrl"]?.toString()?.trim('"'))
             assertEquals("false", payload["initialized"]?.toString())
+        }
+    }
+
+    @Test
+    fun `new remote favorite comic uses configured default category`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            db.categoriesQueries.insert("Lendo", 0, 0, "")
+            val categoryId = db.categoriesQueries.selectLastInsertedRowId().executeAsOne()
+            val bridge = V4ComicDomainBridge(handler(db, driver)) { categoryId.toInt() }
+            bridge.applyRemoteRecords("core", "main", listOf(
+                V4WireRecord(1, "comics", "comic.work", "123:/manga/new", false, V4Hlc(1, 0, "desktop"), "desktop",
+                    buildJsonObject { put("sourceId", 123); put("url", "https://example.org/manga/new"); put("title", "New"); put("favorite", true) }, 1),
+            ))
+
+            val comic = db.mangasQueries.findFavorites().executeAsOne()
+            assertEquals(listOf(categoryId), db.categoriesQueries.findAllByMangaId(comic._id).executeAsList().map { it._id })
         }
     }
 

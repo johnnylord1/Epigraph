@@ -3,7 +3,7 @@
   import { ArrowsClockwise, Check, Warning, X } from "phosphor-svelte";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { formatRelativeTime } from "../../lib/i18n/format";
-  import { gql } from "../../lib/client";
+  import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import {
     GET_CATEGORIES_SUMMARY,
     GET_DOWNLOAD_STATUS,
@@ -108,24 +108,90 @@
   let loadHomeMetaRequest: Promise<void> | null = null;
   let appliedLibrary: { mangas: unknown; snapshot: unknown; trackingSummary: unknown } | null = null;
   let setupStateController: AbortController | null = null;
-  let scheduledHomeMetaLoad: number | null = null;
   let componentActive = true;
+  let pendingLibraryReload = false;
+  let pendingHomeMetaReload = false;
+  let pendingSetupStateReload = false;
+  let scheduledHomeMetaLoad: number | null = null;
 
+  function isHomeForeground(): boolean {
+    if (store.navPage !== "home") return false;
+    if (typeof document !== "undefined" && document.hidden) return false;
+    // When the user is reading in a detached reader window, yield background Home refetches until focus returns.
+    if (store.openDetachedReaderCount > 0 && typeof document !== "undefined" && !document.hasFocus()) return false;
+    return true;
+  }
+
+  function requestHomeLibraryReload() {
+    if (isHomeForeground()) {
+      pendingLibraryReload = false;
+      void loadLibrary();
+    } else {
+      pendingLibraryReload = true;
+    }
+  }
+
+  function requestHomeMetaReload() {
+    if (isHomeForeground()) {
+      pendingHomeMetaReload = false;
+      void loadHomeMeta();
+    } else {
+      pendingHomeMetaReload = true;
+    }
+  }
+
+  function loadSyncedComicHistory() {
+    if (store.runtimeServerUrl) {
+      void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
+    }
+  }
+
+  function flushPendingHomeReloads() {
+    if (!isHomeForeground()) return;
+    if (pendingLibraryReload) {
+      pendingLibraryReload = false;
+      void loadLibrary();
+      loadSyncedComicHistory();
+    }
+    if (pendingHomeMetaReload) {
+      pendingHomeMetaReload = false;
+      scheduleHomeMetaLoad();
+    }
+    if (pendingSetupStateReload) {
+      pendingSetupStateReload = false;
+      void refreshSetupState();
+    }
+  }
   const libraryManga = $derived(store.libraryMangaSnapshot);
   const libraryBooks = $derived(store.books);
   const bookProgressById = $derived(new Map(store.bookProgress.map((p) => [p.bookId, p] as const)));
 
   onMount(() => {
     const handleServerReady = () => {
-      void loadLibrary();
-      scheduleHomeMetaLoad();
-      void refreshSetupState();
+      if (isHomeForeground()) {
+        pendingLibraryReload = false;
+        pendingHomeMetaReload = false;
+        pendingSetupStateReload = false;
+        void loadLibrary();
+        loadSyncedComicHistory();
+        scheduleHomeMetaLoad();
+        void refreshSetupState();
+      } else {
+        pendingLibraryReload = true;
+        pendingHomeMetaReload = true;
+        pendingSetupStateReload = true;
+      }
+    };
+    const handleResumeForeground = () => {
+      flushPendingHomeReloads();
     };
     window.addEventListener(SERVER_READY_EVENT, handleServerReady);
-    const unsubLibrary = cache.subscribe(CACHE_KEYS.LIBRARY, () => void loadLibrary());
-    const unsubTracking = cache.subscribe(CACHE_KEYS.LIBRARY_TRACKING_SUMMARY, () => void loadLibrary());
-    const unsubSources = cache.subscribe(CACHE_KEYS.SOURCES, () => void loadHomeMeta());
-    const unsubTrackers = cache.subscribe(CACHE_KEYS.TRACKERS, () => void loadHomeMeta());
+    window.addEventListener("focus", handleResumeForeground, { passive: true });
+    document.addEventListener("visibilitychange", handleResumeForeground);
+    const unsubLibrary = cache.subscribe(CACHE_KEYS.LIBRARY, () => requestHomeLibraryReload());
+    const unsubTracking = cache.subscribe(CACHE_KEYS.LIBRARY_TRACKING_SUMMARY, () => requestHomeLibraryReload());
+    const unsubSources = cache.subscribe(CACHE_KEYS.SOURCES, () => requestHomeMetaReload());
+    const unsubTrackers = cache.subscribe(CACHE_KEYS.TRACKERS, () => requestHomeMetaReload());
     const onTrackingChanged = () => { trackingProviderVersion += 1; };
     for (const eventName of TRACKING_PROVIDER_STATE_EVENTS) {
       window.addEventListener(eventName, onTrackingChanged);
@@ -135,6 +201,8 @@
       setupStateController?.abort();
       cancelScheduledHomeMetaLoad();
       window.removeEventListener(SERVER_READY_EVENT, handleServerReady);
+      window.removeEventListener("focus", handleResumeForeground);
+      document.removeEventListener("visibilitychange", handleResumeForeground);
       unsubLibrary();
       unsubTracking();
       unsubSources();
@@ -148,10 +216,23 @@
   $effect(() => {
     if (store.navPage !== "home") return;
     store.contentSetupVersion;
-    void loadLibrary();
-    if (store.runtimeServerUrl) void fetchSyncedComicHistory().then(mergeSyncedHistory).catch(() => {});
-    scheduleHomeMetaLoad();
-    void refreshSetupState();
+    store.runtimeServerUrl;
+    untrack(() => {
+      if (!isHomeForeground()) {
+        pendingLibraryReload = true;
+        pendingHomeMetaReload = true;
+        pendingSetupStateReload = true;
+        return;
+      }
+      pendingLibraryReload = false;
+      pendingHomeMetaReload = false;
+      pendingSetupStateReload = false;
+      void loadLibrary();
+      // Continue reading also covers chapters read on paired devices.
+      loadSyncedComicHistory();
+      scheduleHomeMetaLoad();
+      void refreshSetupState();
+    });
   });
 
   $effect(() => {
@@ -253,19 +334,19 @@
     if (loadLibraryRequest) return loadLibraryRequest;
     const libraryP = cache.get(
       CACHE_KEYS.LIBRARY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY).then((d) => d.mangas.nodes),
+      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => d.mangas.nodes),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );
     const categoriesP = cache.get(
       CACHE_KEYS.CATEGORIES,
-      () => gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY).then((d) => normalizeCategories(d.categories.nodes)),
+      () => gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => normalizeCategories(d.categories.nodes)),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     ).catch(() => store.categories);
     const trackingSummaryP = cache.get(
       CACHE_KEYS.LIBRARY_TRACKING_SUMMARY,
-      () => gql<{ trackers: { nodes: TrackerCompletionTracker[] } }>(GET_LIBRARY_TRACKING_SUMMARY).then((d) => d.trackers.nodes),
+      () => gql<{ trackers: { nodes: TrackerCompletionTracker[] } }>(GET_LIBRARY_TRACKING_SUMMARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((d) => d.trackers.nodes),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     ).catch(() => []);

@@ -2,24 +2,6 @@ package epigraph.sync.core.pairing
 
 import java.security.MessageDigest
 
-/**
- * Four digits both devices show while a pairing waits for approval. They are derived from the
- * host certificate, so a different code means the request did not reach the expected computer.
- *
- * Byte-for-byte port of the desktop `pairingVerificationCode` (FNV-1a over the lowercase hex
- * fingerprint, `% 10000`).
- */
-fun pairingVerificationCode(tlsCertSha256: String): String {
-    var hash = FNV_OFFSET_BASIS
-    tlsCertSha256.trim().lowercase()
-        .filter { it in '0'..'9' || it in 'a'..'f' }
-        .forEach { char ->
-            hash = hash xor char.code
-            hash *= FNV_PRIME
-        }
-    return (hash.toUInt() % 10_000u).toString().padStart(4, '0')
-}
-
 /** Six-digit desktop pairing PIN (`syncd/pairing_pin.rs`). */
 object PairingPin {
     const val LENGTH = 6
@@ -41,6 +23,3 @@ object PairingPin {
         return (value % 1_000_000).toString().padStart(LENGTH, '0')
     }
 }
-
-private const val FNV_OFFSET_BASIS = -2128831035 // 0x811c9dc5 as a signed Int
-private const val FNV_PRIME = 0x01000193

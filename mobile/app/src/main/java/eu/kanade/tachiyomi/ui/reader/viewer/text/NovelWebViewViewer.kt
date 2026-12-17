@@ -1113,7 +1113,7 @@ class NovelWebViewViewer(val activity: ReaderActivity) :
                 "" to fontFamily
             }
         } else {
-            "" to fontFamily
+            "" to if (fontFamily == "default") "inherit" else fontFamily
         }
 
         // Only include font-family if not using original fonts. When source CSS has priority

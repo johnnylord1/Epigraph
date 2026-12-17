@@ -83,6 +83,94 @@ pub struct LocalProgressMirrorRequest {
     pub catalog: bool,
 }
 
+#[derive(Default)]
+struct PendingProgressMirror {
+    manga_ids: std::collections::BTreeSet<i64>,
+    chapter_ids: std::collections::BTreeSet<i64>,
+    catalog: bool,
+    running: bool,
+}
+
+fn progress_mirror_queues(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, PendingProgressMirror>> {
+    static QUEUES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, PendingProgressMirror>>,
+    > = std::sync::OnceLock::new();
+    QUEUES.get_or_init(Default::default)
+}
+
+fn enqueue_progress_mirror(
+    profile: &str,
+    manga_ids: Vec<i64>,
+    chapter_ids: Vec<i64>,
+    catalog: bool,
+) -> bool {
+    let mut queues = progress_mirror_queues()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = queues.entry(profile.to_owned()).or_default();
+    for id in manga_ids {
+        if entry.manga_ids.len() >= MAX_PROGRESS_MIRROR_IDS {
+            break;
+        }
+        entry.manga_ids.insert(id);
+    }
+    for id in chapter_ids {
+        if entry.chapter_ids.len() >= MAX_PROGRESS_MIRROR_IDS {
+            break;
+        }
+        entry.chapter_ids.insert(id);
+    }
+    entry.catalog |= catalog;
+    if entry.running {
+        false
+    } else {
+        entry.running = true;
+        true
+    }
+}
+
+fn take_next_progress_mirror(profile: &str) -> Option<(Vec<i64>, Vec<i64>, bool)> {
+    let mut queues = progress_mirror_queues()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = queues.get_mut(profile)?;
+    if !entry.catalog && entry.manga_ids.is_empty() && entry.chapter_ids.is_empty() {
+        entry.running = false;
+        queues.remove(profile);
+        return None;
+    }
+    let manga_ids = std::mem::take(&mut entry.manga_ids).into_iter().collect();
+    let chapter_ids = std::mem::take(&mut entry.chapter_ids).into_iter().collect();
+    let catalog = std::mem::take(&mut entry.catalog);
+    Some((manga_ids, chapter_ids, catalog))
+}
+
+fn release_progress_mirror_worker(profile: &str) {
+    let mut queues = progress_mirror_queues()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(entry) = queues.get_mut(profile) {
+        entry.running = false;
+        if !entry.catalog && entry.manga_ids.is_empty() && entry.chapter_ids.is_empty() {
+            queues.remove(profile);
+        }
+    }
+}
+
+struct ProgressMirrorWorkerGuard {
+    profile: String,
+    disarmed: bool,
+}
+
+impl Drop for ProgressMirrorWorkerGuard {
+    fn drop(&mut self) {
+        if !self.disarmed {
+            release_progress_mirror_worker(&self.profile);
+        }
+    }
+}
+
 /// Lets the desktop shell ask for an immediate Suwayomi progress mirror tick after it changed
 /// chapter read, page or bookmark state, so paired devices do not wait for the periodic tick.
 pub async fn post_local_progress_mirror(
@@ -105,21 +193,44 @@ pub async fn post_local_progress_mirror(
     }
     if let Some(Extension(v4_runtime)) = v4_runtime {
         if request.catalog || !request.chapter_ids.is_empty() || !request.manga_ids.is_empty() {
-            tokio::spawn(async move {
-                let profile = request.profile_id.as_deref().unwrap_or("main");
-                if let Err(error) = crate::syncd::v4::suwayomi::capture_local_edits(
-                    &state,
-                    &v4_runtime,
-                    profile,
-                    request.manga_ids,
-                    request.chapter_ids,
-                    request.catalog,
-                )
-                .await
-                {
-                    tracing::debug!(error = %error, "V4 desktop comic edit capture deferred");
-                }
-            });
+            let profile = request
+                .profile_id
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or("main")
+                .to_owned();
+            // Coalesce rapid page turns per profile so a slow Suwayomi never accumulates
+            // overlapping capture tasks against the 6-connection H2 pool.
+            if enqueue_progress_mirror(
+                &profile,
+                request.manga_ids,
+                request.chapter_ids,
+                request.catalog,
+            ) {
+                tokio::spawn(async move {
+                    let mut guard = ProgressMirrorWorkerGuard {
+                        profile: profile.clone(),
+                        disarmed: false,
+                    };
+                    while let Some((manga_ids, chapter_ids, catalog)) =
+                        take_next_progress_mirror(&profile)
+                    {
+                        if let Err(error) = crate::syncd::v4::suwayomi::capture_local_edits(
+                            &state,
+                            &v4_runtime,
+                            &profile,
+                            manga_ids,
+                            chapter_ids,
+                            catalog,
+                        )
+                        .await
+                        {
+                            tracing::debug!(error = %error, "V4 desktop comic edit capture deferred");
+                        }
+                    }
+                    guard.disarmed = true;
+                });
+            }
         }
     }
     Ok(StatusCode::ACCEPTED)
@@ -886,5 +997,36 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(status, StatusCode::ACCEPTED);
+    }
+
+    #[test]
+    fn progress_mirror_queue_coalesces_and_releases_on_abnormal_drop() {
+        let profile = "test-coalesce-guard-profile";
+        assert!(enqueue_progress_mirror(profile, vec![1], vec![10], false));
+        // Second enqueue while running coalesces instead of spawning another worker.
+        assert!(!enqueue_progress_mirror(profile, vec![1, 2], vec![11], true));
+
+        let (mangas, chapters, catalog) =
+            take_next_progress_mirror(profile).expect("coalesced batch");
+        assert_eq!(mangas, vec![1, 2]);
+        assert_eq!(chapters, vec![10, 11]);
+        assert!(catalog);
+
+        // Enqueue again while worker is still active, then simulate an abnormal drop (panic/cancel).
+        assert!(!enqueue_progress_mirror(profile, vec![3], vec![], false));
+        {
+            let _guard = ProgressMirrorWorkerGuard {
+                profile: profile.to_string(),
+                disarmed: false,
+            };
+        }
+        // Next enqueue must be allowed to spawn a fresh worker and retain the queued manga id.
+        assert!(enqueue_progress_mirror(profile, vec![4], vec![], false));
+        let (mangas, chapters, catalog) =
+            take_next_progress_mirror(profile).expect("recovered batch");
+        assert_eq!(mangas, vec![3, 4]);
+        assert!(chapters.is_empty());
+        assert!(!catalog);
+        assert!(take_next_progress_mirror(profile).is_none());
     }
 }

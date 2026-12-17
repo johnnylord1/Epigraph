@@ -25,6 +25,65 @@ import java.io.File
 
 class V4BookDomainBridgeTest {
     @Test
+    fun `new remote book uses configured default category unless assignment is tombstoned`(@TempDir root: File) = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            Database.Schema.create(driver)
+            val db = Database(driver, Chapters.Adapter(memoColumnAdapter), Mangas.Adapter(memoColumnAdapter))
+            db.categoriesQueries.insert("Lendo", 0, 0, "")
+            val categoryId = db.categoriesQueries.selectLastInsertedRowId().executeAsOne()
+            db.aethon_syncQueries.upsertCategoryScope(categoryId, "BOOK")
+            val bridge = V4BookDomainBridge(AndroidDatabaseHandler(db, driver), root) { categoryId.toInt() }
+            val hash = "b".repeat(64)
+            bridge.applyRemoteRecords("core", "main", listOf(
+                V4WireRecord(1, "books", "book.category", "lendo", false, V4Hlc(1, 0, "desktop"), "desktop",
+                    buildJsonObject { put("name", "Lendo"); put("order", 0) }, 1),
+                V4WireRecord(2, "books", "book.work", hash, false, V4Hlc(2, 0, "desktop"), "desktop",
+                    buildJsonObject { put("fileSha256", hash); put("subtype", "epub"); put("title", "First") }, 2),
+                V4WireRecord(3, "books", "book.category_assignment", "$hash|lendo", true, V4Hlc(3, 0, "desktop"), "desktop",
+                    buildJsonObject { put("categoryKey", "lendo") }, 3),
+            ))
+
+            val first = db.local_booksQueries.findBySha256(hash).executeAsOne()
+            assertTrue(db.local_booksQueries.findCategoryIds(first.book_id).executeAsList().isEmpty())
+
+            val secondHash = "f".repeat(64)
+            bridge.applyRemoteRecords("core", "main", listOf(
+                V4WireRecord(4, "books", "book.work", secondHash, false, V4Hlc(4, 0, "desktop"), "desktop",
+                    buildJsonObject { put("fileSha256", secondHash); put("subtype", "epub"); put("title", "Second") }, 4),
+            ))
+            val second = db.local_booksQueries.findBySha256(secondHash).executeAsOne()
+            assertEquals(listOf(categoryId), db.local_booksQueries.findCategoryIds(second.book_id).executeAsList())
+        }
+    }
+
+    @Test
+    fun `reserved book categories are ignored on export and apply`(@TempDir root: File) = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            Database.Schema.create(driver)
+            val db = Database(driver, Chapters.Adapter(memoColumnAdapter), Mangas.Adapter(memoColumnAdapter))
+            listOf("Default", "Completed").forEach { name ->
+                db.categoriesQueries.insert(name, 0, 0, "")
+                db.aethon_syncQueries.upsertCategoryScope(db.categoriesQueries.selectLastInsertedRowId().executeAsOne(), "BOOK")
+            }
+            val bridge = V4BookDomainBridge(AndroidDatabaseHandler(db, driver), root)
+            val reserved = listOf(
+                V4WireRecord(1, "books", "book.category", "default", false, V4Hlc(1, 0, "desktop"), "desktop",
+                    buildJsonObject { put("name", "Default"); put("order", 0) }, 1),
+                V4WireRecord(2, "books", "book.category", "completed", false, V4Hlc(2, 0, "desktop"), "desktop",
+                    buildJsonObject { put("name", "Completed"); put("order", 0) }, 2),
+            )
+
+            assertTrue(bridge.exportLocalSnapshot("core", "main", V4HlcClock("phone")).none { it.entityType == "book.category" })
+            JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { destDriver ->
+                Database.Schema.create(destDriver)
+                val dest = Database(destDriver, Chapters.Adapter(memoColumnAdapter), Mangas.Adapter(memoColumnAdapter))
+                V4BookDomainBridge(AndroidDatabaseHandler(dest, destDriver), root).applyRemoteRecords("core", "main", reserved)
+                assertTrue(dest.categoriesQueries.findAllBooks().executeAsList().isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun `two exports with different clocks give equal digests`(@TempDir root: File) = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             val db = Database(
@@ -58,17 +117,17 @@ class V4BookDomainBridgeTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             Database.Schema.create(driver)
             val db = Database(driver, Chapters.Adapter(memoColumnAdapter), Mangas.Adapter(memoColumnAdapter))
-            db.categoriesQueries.insert("Completed", 0, 0, "")
+            db.categoriesQueries.insert("Reference", 0, 0, "")
             val comicId = db.categoriesQueries.selectLastInsertedRowId().executeAsOne()
             val handler = AndroidDatabaseHandler(db, driver)
             val bookBridge = V4BookDomainBridge(handler, root)
             val novelBridge = V4NovelDomainBridge(handler) { emptyMap() }
-            val bookCategory = V4WireRecord(1, "books", "book.category", "completed", false, V4Hlc(1, 0, "desktop"), "desktop", buildJsonObject {
-                put("name", "Completed")
+            val bookCategory = V4WireRecord(1, "books", "book.category", "reference", false, V4Hlc(1, 0, "desktop"), "desktop", buildJsonObject {
+                put("name", "Reference")
                 put("order", 0)
             }, 1)
-            val novelCategory = V4WireRecord(2, "novels", "novel.category", "completed", false, V4Hlc(2, 0, "desktop"), "desktop", buildJsonObject {
-                put("name", "Completed")
+            val novelCategory = V4WireRecord(2, "novels", "novel.category", "reference", false, V4Hlc(2, 0, "desktop"), "desktop", buildJsonObject {
+                put("name", "Reference")
                 put("order", 0)
             }, 2)
 
@@ -77,9 +136,9 @@ class V4BookDomainBridgeTest {
 
             val comics = db.categoriesQueries.findAllComics().executeAsList()
             val booksAndNovels = db.categoriesQueries.findAllBooks().executeAsList()
-            assertEquals(listOf("Completed"), comics.map { it.name })
-            assertEquals(1, booksAndNovels.count { it.name == "Completed" })
-            assertNotEquals(comicId, booksAndNovels.single { it.name == "Completed" }._id)
+            assertEquals(listOf("Reference"), comics.map { it.name })
+            assertEquals(1, booksAndNovels.count { it.name == "Reference" })
+            assertNotEquals(comicId, booksAndNovels.single { it.name == "Reference" }._id)
         }
     }
 

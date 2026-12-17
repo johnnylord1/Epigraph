@@ -261,6 +261,14 @@ fn build_router(
             post(bootstrap::post_pairing_pin_resolve),
         )
         .route(
+            "/v1/pairing/pin/start",
+            post(bootstrap::post_pairing_pin_start),
+        )
+        .route(
+            "/v1/pairing/pin/confirm",
+            post(bootstrap::post_pairing_pin_confirm),
+        )
+        .route(
             "/v1/bootstrap/session/:session_id/live",
             get(pairing::get_pairing_status_live),
         )
@@ -545,9 +553,7 @@ mod tests {
     fn does_not_seed_an_extension_store_without_explicit_operator_configuration() {
         assert!(desired_extension_stores_from_env(None).is_empty());
     }
-    use crate::syncd::db::{
-        connect, ensure_test_token, upsert_server_identity,
-    };
+    use crate::syncd::db::{connect, ensure_test_token, upsert_server_identity};
     use crate::syncd::middleware::{CLIENT_PROTOCOL_HEADER, CLIENT_VERSION_HEADER};
     use crate::syncd::test_dir::tempdir;
     use axum::body::Body;
@@ -655,12 +661,59 @@ mod tests {
         (status, payload)
     }
 
-    #[tokio::test]
-    async fn pairing_pin_resolves_the_open_bootstrap_session_only() {
-        let (_temp, state) = build_state_for_http().await;
-        let app = build_test_router(state.clone());
+    /// Runs one SRP exchange as a client pinned to `pinned_fingerprint` would. Returns the confirm
+    /// status and body, plus whether the host proof verified.
+    async fn pin_exchange(
+        app: &axum::Router,
+        pin: &str,
+        pinned_fingerprint: &str,
+    ) -> (StatusCode, Value, bool) {
+        let client = crate::syncd::pairing_crypto::PinPakeClient::new();
+        let (status, started) = request_json(
+            app,
+            Method::POST,
+            "/v1/pairing/pin/start",
+            None,
+            Some(serde_json::json!({
+                "clientPublic": client.a_pub_hex(),
+                "clientVersion": "0.1.0",
+                "clientProtocolVersion": 1
+            })),
+        )
+        .await;
+        if status != StatusCode::OK {
+            return (status, started, false);
+        }
+        let salt =
+            crate::syncd::pairing_crypto::from_hex(started["salt"].as_str().unwrap()).unwrap();
+        let host_public = crate::syncd::pairing_crypto::parse_pin_pake_public(
+            started["hostPublic"].as_str().unwrap(),
+        )
+        .unwrap();
+        let keys = client
+            .finish(pin, pinned_fingerprint, &salt, &host_public)
+            .unwrap();
+        let (status, confirmed) = request_json(
+            app,
+            Method::POST,
+            "/v1/pairing/pin/confirm",
+            None,
+            Some(serde_json::json!({
+                "pakeId": started["pakeId"],
+                "clientProof": crate::syncd::pairing_crypto::to_hex(&keys.client_proof()),
+            })),
+        )
+        .await;
+        let host_proof_ok = confirmed["hostProof"]
+            .as_str()
+            .and_then(crate::syncd::pairing_crypto::from_hex)
+            .is_some_and(|proof| keys.verify_host_proof(&proof));
+        (status, confirmed, host_proof_ok)
+    }
+
+    async fn open_bootstrap_pin(app: &axum::Router) -> (Value, String) {
         let (status, created) = request_json(
-            &app,
+            app,
             Method::POST,
             "/v1/bootstrap/session",
             None,
@@ -669,46 +722,97 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         let code = created["pairingCode"].as_str().unwrap();
+        assert!(
+            code.len() == 12
+                && code
+                    .chars()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase()),
+            "pairing code stays 12 uppercase hex digits: {code}"
+        );
         let pin = crate::syncd::pairing_pin::pairing_pin(code);
+        (created, pin)
+    }
 
-        let (status, resolved) = request_json(
-            &app,
-            Method::POST,
-            "/v1/pairing/pin/resolve",
-            None,
-            Some(serde_json::json!({ "pin": format!("{} {}", &pin[..3], &pin[3..]) })),
-        )
-        .await;
+    #[tokio::test]
+    async fn pairing_pin_key_exchange_hands_out_the_open_session_only() {
+        let (_temp, state) = build_state_for_http().await;
+        let app = build_test_router(state.clone());
+        let (created, pin) = open_bootstrap_pin(&app).await;
+
+        let (status, confirmed, host_proof_ok) = pin_exchange(&app, &pin, "FINGERPRINT").await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(resolved["pairingSessionId"], created["pairingSessionId"]);
-        assert_eq!(resolved["tlsCertSha256"], "fingerprint");
-
-        let wrong = if pin == "000000" { "000001" } else { "000000" };
-        let (status, body) = request_json(
-            &app,
-            Method::POST,
-            "/v1/pairing/pin/resolve",
-            None,
-            Some(serde_json::json!({ "pin": wrong })),
-        )
-        .await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(body["error"]["code"], "PAIRING_PIN_NOT_FOUND");
-
-        let (status, _) = request_json(
-            &app,
-            Method::POST,
-            "/v1/pairing/pin/resolve",
-            None,
-            Some(serde_json::json!({ "pin": "12ab56" })),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(host_proof_ok, "the host proves it knows the PIN");
+        let bundle = &confirmed["bootstrap"];
+        assert_eq!(bundle["pairingSessionId"], created["pairingSessionId"]);
+        assert_eq!(bundle["pairingCode"], created["pairingCode"]);
+        assert_eq!(bundle["tlsCertSha256"], "fingerprint");
 
         crate::syncd::db::expire_open_bootstrap_sessions(&state.pool)
             .await
             .unwrap();
+        let (status, body, _) = pin_exchange(&app, &pin, "fingerprint").await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "an expired session no longer resolves"
+        );
+        assert_eq!(body["error"]["code"], "PAIRING_PIN_NO_SESSION");
+    }
+
+    #[tokio::test]
+    async fn pairing_pin_rejects_a_wrong_pin_and_a_relayed_exchange_without_a_bundle() {
+        let (_temp, state) = build_state_for_http().await;
+        let app = build_test_router(state.clone());
+        let (_created, pin) = open_bootstrap_pin(&app).await;
+
+        let wrong = if pin == "000000" { "000001" } else { "000000" };
+        let (status, body, _) = pin_exchange(&app, wrong, "fingerprint").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "PAIRING_PIN_NOT_FOUND");
+        assert!(body.get("bootstrap").is_none());
+
+        // Right PIN, but the client pinned another certificate: a relay in the middle. The proofs
+        // are bound to the certificate, so neither side accepts.
+        let (status, body, host_proof_ok) = pin_exchange(&app, &pin, &"ab".repeat(32)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(!host_proof_ok);
+        assert!(body.get("bootstrap").is_none());
+
+        // An attempt id is single use.
+        let (status, body) = request_json(
+            &app,
+            Method::POST,
+            "/v1/pairing/pin/confirm",
+            None,
+            Some(serde_json::json!({ "pakeId": "00".repeat(16), "clientProof": "00".repeat(32) })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "PAIRING_PIN_ATTEMPT_NOT_FOUND");
+
+        // Malformed public values never reach the session.
         let (status, _) = request_json(
+            &app,
+            Method::POST,
+            "/v1/pairing/pin/start",
+            None,
+            Some(serde_json::json!({
+                "clientPublic": "00",
+                "clientVersion": "0.1.0",
+                "clientProtocolVersion": 1
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn pairing_pin_resolve_asks_old_clients_to_update() {
+        let (_temp, state) = build_state_for_http().await;
+        let app = build_test_router(state.clone());
+        let (_created, pin) = open_bootstrap_pin(&app).await;
+
+        let (status, body) = request_json(
             &app,
             Method::POST,
             "/v1/pairing/pin/resolve",
@@ -716,11 +820,9 @@ mod tests {
             Some(serde_json::json!({ "pin": pin })),
         )
         .await;
-        assert_eq!(
-            status,
-            StatusCode::NOT_FOUND,
-            "an expired session no longer resolves"
-        );
+        assert_eq!(status, StatusCode::UPGRADE_REQUIRED);
+        assert_eq!(body["error"]["code"], "CLIENT_VERSION_TOO_OLD");
+        assert!(body.get("pairingCode").is_none());
     }
 
     #[tokio::test]

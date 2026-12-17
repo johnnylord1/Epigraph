@@ -72,6 +72,7 @@
   import ReaderHud from "./ReaderHud.svelte";
   import type { ReaderChapterItem } from "./ReaderChapterSheet.svelte";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
+  import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import { createDomTtsTextProvider, createTtsController } from "../../lib/reader/tts";
   import { captureScrollAnchor, restoreScrollAnchor, type ScrollAnchor } from "../../lib/reader/scrollAnchor";
   import { clampReaderPage, registerReaderCloseGuard, selectDominantReaderPage, type VisibleReaderPage } from "../../lib/reader/runtime";
@@ -1819,6 +1820,13 @@
   }
 
   async function flushAndCloseBookReader() {
+    if (inDetachedWindow) {
+      const flushed = await settleReaderOperation(flushBookLibraryPersistence(), 1500);
+      if (flushed.status === "rejected") reportProgressSaveError(flushed.error);
+      else if (flushed.status === "timeout") reportProgressSaveError(new Error("Book progress relay timed out."));
+      closeBookReader();
+      return;
+    }
     await flushBookLibraryPersistence();
     closeBookReader();
   }
@@ -1899,6 +1907,12 @@
   });
 
   function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (toolsOpen) { toolsOpen = false; return; }
+      requestClose("keyboard");
+      return;
+    }
     if (isReaderControlKeyboardTarget(event.target)) return;
     if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
@@ -1907,7 +1921,7 @@
     }
     const keybinds = store.settings.keybinds ?? DEFAULT_KEYBINDS;
     showUi();
-    if (event.key === "Escape" || event.key === "Backspace") {
+    if (event.key === "Backspace") {
       event.preventDefault();
       requestClose("keyboard");
       return;
@@ -2717,7 +2731,7 @@
 
   .book-viewer {
     flex: 1;
-    overflow: auto;
+    overflow: hidden;
     display: flex;
     align-items: stretch;
     justify-content: center;
@@ -2727,6 +2741,7 @@
   }
 
   .book-viewer.pdf {
+    overflow: auto;
     align-items: flex-start;
     padding: var(--sp-5) 0;
   }

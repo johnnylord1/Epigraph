@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { NovelRuntimeSession } from "./runtimeSession";
 
 function deferred() {
@@ -6,6 +6,57 @@ function deferred() {
   const promise = new Promise<void>((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+afterEach(() => vi.useRealTimers());
+
+it("stops an unowned host after its idle timeout and restarts on the next invoke", async () => {
+  vi.useFakeTimers();
+  let starts = 0;
+  let stops = 0;
+  const session = new NovelRuntimeSession({
+    invoke: async <T, R>(_action: unknown, payload: T) => { starts += 1; return payload as unknown as R; },
+    stop: async () => { stops += 1; },
+  }, { idleTimeoutMs: 100 });
+
+  await session.invoke("source.search", "first");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(stops).toBe(1);
+  await session.invoke("source.search", "second");
+  expect(starts).toBe(2);
+});
+
+it("cancels pending idle shutdown when a new invoke or owner arrives", async () => {
+  vi.useFakeTimers();
+  let stops = 0;
+  const session = new NovelRuntimeSession({
+    invoke: async <T, R>(_action: unknown, payload: T) => payload as unknown as R,
+    stop: async () => { stops += 1; },
+  }, { idleTimeoutMs: 100 });
+  await session.invoke("source.search", "first");
+  await vi.advanceTimersByTimeAsync(50);
+  await session.invoke("source.search", "second");
+  await vi.advanceTimersByTimeAsync(50);
+  expect(stops).toBe(0);
+  const release = session.acquire();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(stops).toBe(0);
+  await release();
+  expect(stops).toBe(1);
+});
+
+it("does not auto-stop while an owner is mounted", async () => {
+  vi.useFakeTimers();
+  let stops = 0;
+  const session = new NovelRuntimeSession({
+    invoke: async <T, R>(_action: unknown, payload: T) => payload as unknown as R,
+    stop: async () => { stops += 1; },
+  }, { idleTimeoutMs: 50 });
+  const release = session.acquire();
+  await session.invoke("source.search", "owned");
+  await vi.advanceTimersByTimeAsync(500);
+  expect(stops).toBe(0);
+  await release();
+});
 
 it("does not shut down another mounted consumer's runtime", async () => {
   let stops = 0;

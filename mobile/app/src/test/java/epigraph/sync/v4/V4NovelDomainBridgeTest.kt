@@ -59,6 +59,45 @@ class V4NovelDomainBridgeTest {
     }
 
     @Test
+    fun `new favorite novel uses configured books category unless assignment is tombstoned`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            db.categoriesQueries.insert("Lendo", 0, 0, "")
+            val categoryId = db.categoriesQueries.selectLastInsertedRowId().executeAsOne()
+            db.aethon_syncQueries.upsertCategoryScope(categoryId, "NOVEL")
+            val bridge = V4NovelDomainBridge(
+                AndroidDatabaseHandler(db, driver),
+                defaultCategoryIdProvider = { categoryId.toInt() },
+                pluginLanguages = { emptyMap() },
+            )
+            val workKey = "novel-plugin:/novel/new"
+            val records = listOf(
+                V4WireRecord(1, "novels", "novel.category", "lendo", false, V4Hlc(1, 0, "desktop"), "desktop",
+                    buildJsonObject { put("name", "Lendo"); put("order", 0) }, 1),
+                V4WireRecord(2, "novels", "novel.work", workKey, false, V4Hlc(2, 0, "desktop"), "desktop",
+                    buildJsonObject { put("pluginId", "novel-plugin"); put("url", "/novel/new"); put("title", "New"); put("favorite", true) }, 2),
+                V4WireRecord(3, "novels", "novel.category_assignment", "$workKey|lendo", true, V4Hlc(3, 0, "desktop"), "desktop",
+                    buildJsonObject { put("workKey", workKey); put("categoryKey", "lendo") }, 3),
+            )
+
+            bridge.applyRemoteRecords("core", "main", records)
+
+            assertTrue(db.categoriesQueries.findAllByMangaId(
+                db.mangasQueries.findFavorites().executeAsOne()._id,
+            ).executeAsList().isEmpty())
+
+            val second = "novel-plugin:/novel/second"
+            bridge.applyRemoteRecords("core", "main", listOf(
+                records[1].copy(serverSeq = 4, entityKey = second, hlc = V4Hlc(4, 0, "desktop"), payload = buildJsonObject {
+                    put("pluginId", "novel-plugin"); put("url", "/novel/second"); put("title", "Second"); put("favorite", true)
+                }),
+            ))
+            val secondNovel = db.mangasQueries.findFavorites().executeAsList().single { it.title == "Second" }
+            assertEquals(listOf(categoryId), db.categoriesQueries.findAllByMangaId(secondNovel._id).executeAsList().map { it._id })
+        }
+    }
+
+    @Test
     fun `local metadata hydration keeps the synced novel metadata in V4 drafts`() = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             val db = database(driver)
@@ -103,6 +142,42 @@ class V4NovelDomainBridgeTest {
             assertEquals("Synced description", payload["description"]?.toString()?.trim('"'))
             assertEquals("Synced genre", payload["genre"]?.toString()?.trim('"'))
             assertEquals("https://core.test/cover.jpg", payload["coverUrl"]?.toString()?.trim('"'))
+        }
+    }
+
+    @Test
+    fun `reserved novel folders are ignored on export and apply`() = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            val db = database(driver)
+            val reservedCategoryIds = listOf("Default", "Completed").map { name ->
+                db.categoriesQueries.insert(name, 0, 0, "")
+                val id = db.categoriesQueries.selectLastInsertedRowId().executeAsOne()
+                db.aethon_syncQueries.upsertCategoryScope(id, "NOVEL")
+                id
+            }
+            val plugin = "novel-plugin"
+            db.mangasQueries.insert(
+                NovelSource.sourceIdFor(plugin, "en"), "/novel/reserved-folder", null, null, null, null,
+                "Reserved folders", 0, null, true, null, true, 0, false, 0, 1L, null, 0, 0, 0, 0,
+                JsonObject(emptyMap()),
+            )
+            val workId = db.mangasQueries.selectLastInsertedRowId().executeAsOne()
+            reservedCategoryIds.forEach { db.aethon_syncQueries.insertMangaCategoryAssignment(workId, it) }
+            val bridge = V4NovelDomainBridge(AndroidDatabaseHandler(db, driver), pluginLanguages = { mapOf(plugin to "en") })
+            val reserved = listOf(
+                V4WireRecord(1, "novels", "novel.category", "default", false, V4Hlc(1, 0, "desktop"), "desktop",
+                    buildJsonObject { put("name", "Default"); put("order", 0) }, 1),
+                V4WireRecord(2, "novels", "novel.category", "completed", false, V4Hlc(2, 0, "desktop"), "desktop",
+                    buildJsonObject { put("name", "Completed"); put("order", 0) }, 2),
+            )
+
+            assertTrue(bridge.exportLocalSnapshot("core", "main", V4HlcClock("phone")).none { it.entityType == "novel.category" })
+            JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { destDriver ->
+                val dest = database(destDriver)
+                V4NovelDomainBridge(AndroidDatabaseHandler(dest, destDriver), pluginLanguages = { emptyMap() })
+                    .applyRemoteRecords("core", "main", reserved)
+                assertTrue(dest.categoriesQueries.findAllBooks().executeAsList().isEmpty())
+            }
         }
     }
 

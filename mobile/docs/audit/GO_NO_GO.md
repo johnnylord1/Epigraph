@@ -25,7 +25,8 @@ gate, remote novel image broker, backup secret policy and size limits, EPUB TOC 
 labels and the novels-without-chapters warning. Still open before calling the app synchronized:
 
 1. Real pairing against a running syncd (port 4777): open pairing on the desktop, pair by PIN or
-   QR on the phone and confirm the 4-digit code on both sides.
+   QR on the phone and confirm the same six-digit per-claim code on both current-version screens
+   before approval. Also verify the PIN flow's update-required and lockout messages.
 2. Edit on each side (favorite, category rename/reorder, chapter read state, reader progress) and
    confirm both converge; Settings must not show "synced" while the outbox has pending commands.
 3. Offline/reconnect: make edits in airplane mode, reconnect, and confirm the outbox drains.
@@ -39,8 +40,12 @@ labels and the novels-without-chapters warning. Still open before calling the ap
 API 24 install/onboarding/library/CBZ/EPUB/PDF reader smoke passed on 2026-09-28 (no fatal errors).
 
 Status 2026-10-06 (devDebug from CI against the desktop in dev mode, see `TASKS.md` §12): items 1–5
-passed; revocation needed a fix (the revoked token's 401 was swallowed by the endpoint probe and
-the phone kept retrying). Item 6 was not executed. Item 7 is out of scope for dev builds.
+passed under the pairing flow in use at that time; this result does not verify the current PIN PAKE
+or per-claim code. Revocation needed a fix (the revoked token's 401 was swallowed by the endpoint
+probe and the phone kept retrying). Item 6 was not executed. Item 7 is out of scope for dev builds.
+
+For the current pairing endpoints, errors, compatibility behavior and shared crypto vectors, see
+the [pairing protocol](../../../docs/sync/pairing-protocol.md).
 
 ## Explicit non-claims
 

@@ -4,6 +4,21 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import androidx.core.view.isVisible
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import com.google.android.material.button.MaterialButton
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.orientationType
@@ -15,6 +30,7 @@ import eu.kanade.tachiyomi.util.lang.addBetaTag
 import eu.kanade.tachiyomi.util.lang.withSubtitle
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.widget.BaseReaderSettingsView
+import yokai.presentation.theme.YokaiTheme
 import yokai.util.lang.getString
 import kotlin.math.roundToInt
 
@@ -22,6 +38,8 @@ class ReaderGeneralView @JvmOverloads constructor(context: Context, attrs: Attri
     BaseReaderSettingsView<ReaderGeneralLayoutBinding>(context, attrs) {
 
     lateinit var sheet: TabbedReaderSettingsSheet
+    private var brightnessValue by mutableFloatStateOf(0f)
+    private var brightnessEnabled by mutableStateOf(false)
     override fun inflateBinding() = ReaderGeneralLayoutBinding.bind(this)
     override fun initGeneralPreferences() {
         binding.viewerSeries.onItemSelectedListener = { position ->
@@ -36,7 +54,7 @@ class ReaderGeneralView @JvmOverloads constructor(context: Context, attrs: Attri
             }
         }
         binding.viewerSeries.setSelection(
-            (context as? ReaderActivity)?.viewModel?.state?.value?.manga?.readingModeType?.let {
+            (context as? ReaderActivity)?.viewModel?.getMangaReadingMode()?.let {
                 ReadingModeType.fromPreference(it).prefValue
             } ?: 0,
         )
@@ -45,9 +63,9 @@ class ReaderGeneralView @JvmOverloads constructor(context: Context, attrs: Attri
             (context as ReaderActivity).viewModel.setMangaOrientationType(rotationType.flagValue)
         }
         binding.rotationMode.setSelection(
-            (context as ReaderActivity).viewModel.manga?.orientationType?.let {
+            (context as ReaderActivity).viewModel.getMangaOrientationType().let {
                 OrientationType.fromPreference(it).prefValue
-            } ?: 0,
+            },
         )
 
         binding.backgroundColor.setEntries(
@@ -68,6 +86,54 @@ class ReaderGeneralView @JvmOverloads constructor(context: Context, attrs: Attri
         binding.cutoutShort.text = binding.cutoutShort.text.toString().addBetaTag(context)
         binding.keepscreen.bindToPreference(preferences.keepScreenOn())
         binding.alwaysShowChapterTransition.bindToPreference(preferences.alwaysShowChapterTransition())
+
+        val customBrightness = preferences.customBrightness()
+        val customBrightnessValue = preferences.customBrightnessValue()
+        brightnessEnabled = customBrightness.get()
+        brightnessValue = customBrightnessValue.get().toFloat()
+        binding.customBrightness.bindBrightnessSlider(binding.brightnessSliderCompose, brightnessEnabled) { checked ->
+            brightnessEnabled = checked
+            customBrightness.set(checked)
+        }
+        binding.brightnessSliderCompose.setContent {
+            YokaiTheme {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_brightness_day_24dp),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    CompactReaderSlider(
+                        value = brightnessValue,
+                        onValueChange = {
+                            brightnessValue = it
+                            customBrightnessValue.set(it.roundToInt())
+                        },
+                        valueRange = -75f..100f,
+                        enabled = brightnessEnabled,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    )
+                    Text(
+                        text = brightnessValue.roundToInt().toString(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(36.dp),
+                    )
+                }
+            }
+        }
+
+        binding.edgeBrightnessSettings.bind(readerPreferences) {
+            epigraph.reader.EdgeBrightnessPreviewInteraction.progressDockedOnSelectedEdge(
+                preferences.readerVerticalSeekbarModes().get().isNotEmpty(),
+                preferences.readerVerticalSeekbarDockLeft().get(),
+                readerPreferences.edgeBrightnessSide.get(),
+            )
+        }
+        binding.edgeBrightnessSettings.onConfigChanged = (context as ReaderActivity)::refreshEdgeBrightnessOverlay
 
         initVerticalSeekbarPreferences()
 

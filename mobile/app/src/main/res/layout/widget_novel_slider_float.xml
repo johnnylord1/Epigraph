@@ -29,7 +29,8 @@
             android:layout_weight="1"
             android:stepSize="1"
             android:valueFrom="10"
-            android:valueTo="30" />
+            android:valueTo="30"
+            app:tickVisible="false" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/value"

@@ -9,9 +9,9 @@ import {
 } from "./bookReaderSettings";
 
 describe("book reader settings", () => {
-  it("preserves book-owned typography and legacy PDF defaults when fields are unset", () => {
+  it("shares the Novels text settings and keeps legacy PDF defaults when fields are unset", () => {
     expect(resolveBookReaderSettings({})).toEqual({
-      ownTextSettings: true,
+      ownTextSettings: false,
       text: {
         fontSize: 18,
         fontFamily: "Georgia, serif",

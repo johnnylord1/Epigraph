@@ -47,6 +47,7 @@
     resolveWideComicScrollLeft,
   } from "../../lib/reader/comicPageLayout";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
+  import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import { storedChapterPage } from "../../lib/reader/storedChapterPage";
   import { chapterHeading, chapterHeadingLine, chapterHeadingParts } from "../../lib/reader/readerLabels";
   import { setReading } from "../../lib/discord";
@@ -1231,6 +1232,13 @@
   }
 
   async function exitReader() {
+    if (isDetachedReaderWindow()) {
+      await settleReaderOperation(closeReaderWebView(), 250);
+      const flushed = await settleReaderOperation(flushReaderProgress(), 1500);
+      if (flushed.status !== "fulfilled") console.warn("Detached manga progress could not be fully flushed before close.", flushed);
+      closeReader();
+      return;
+    }
     await closeReaderWebView();
     try { await flushReaderProgress(); }
     catch (saveError) { reportProgressSaveError(saveError); return; }
@@ -1795,15 +1803,16 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (isReaderControlKeyboardTarget(e.target)) return;
-    const kb = store.settings.keybinds ?? DEFAULT_KEYBINDS;
-    const r  = rtl;
     if (e.key === "Escape") {
       e.preventDefault();
+      if (toolsOpen) { toolsOpen = false; return; }
       if (zoomOpen) { zoomOpen = false; return; }
       if (dlOpen)   { dlOpen   = false; return; }
       exitReader(); return;
     }
+    if (isReaderControlKeyboardTarget(e.target)) return;
+    const kb = store.settings.keybinds ?? DEFAULT_KEYBINDS;
+    const r  = rtl;
     if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); adjustZoom(ZOOM_STEP * 2); return; }
     if (e.ctrlKey && e.key === "-")                    { e.preventDefault(); adjustZoom(-ZOOM_STEP * 2); return; }
     if (e.ctrlKey && e.key === "0")                    { e.preventDefault(); resetZoom(); return; }

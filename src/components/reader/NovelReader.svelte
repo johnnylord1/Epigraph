@@ -34,9 +34,10 @@
     toggleNovelChapterBookmark,
     updateNovelReadingProgress,
   } from "../../lib/novels/libraryState";
-  import { loadNovelChapterContent, relayNovelReaderChanges, type NovelReaderChange } from "../../lib/novels/readerData";
+  import { chunkNovelReaderChanges, coalesceNovelReaderChanges, loadNovelChapterContent, relayNovelReaderChanges, type NovelReaderChange } from "../../lib/novels/readerData";
   import { isDetachedReaderWindow } from "../../lib/reader/detachedChannel";
   import { openChapterPage } from "../../lib/reader/chapterPage";
+  import { settleReaderOperation } from "../../lib/reader/closeOperation";
   import NocturneState from "../shared/NocturneState.svelte";
   import ReaderHud from "./ReaderHud.svelte";
   import { customizeNovelHtml, scopedNovelCss } from "../../lib/reader/novelCustomization";
@@ -231,7 +232,6 @@
   let discordPublicCoverUrl: string | null = null;
   let chapterLoadGeneration = 0;
   let scopeLoadGeneration = 0;
-  const inDetachedWindow = isDetachedReaderWindow();
   /** Changes a detached window has not handed to the main window yet. */
   let unsentChanges: NovelReaderChange[] = [];
   let detaching = false;
@@ -321,6 +321,10 @@
     return { start, length: Math.max(0, viewerEl.scrollHeight - viewerEl.clientHeight - start - end) };
   }
 
+  function queueDetachedChange(change: NovelReaderChange) {
+    unsentChanges = coalesceNovelReaderChanges([...unsentChanges, change]);
+  }
+
   function currentChapterScrollProgress(): number {
     if (!viewerEl) return 0;
     const { start, length } = chapterScrollRange();
@@ -338,12 +342,25 @@
     if (version === persistedProgressVersion) return progressSaveChain;
     const snapshot = libraryState;
     const requestScope = { ...scopeInput };
-    const changes = inDetachedWindow ? unsentChanges.splice(0) : [];
-    const operation = progressSaveChain.then(async () => {
+    const changes = isDetachedReaderWindow() ? coalesceNovelReaderChanges(unsentChanges.splice(0)) : [];
+    const operation = progressSaveChain.catch(() => {}).then(async () => {
       let saved: typeof libraryState;
-      if (inDetachedWindow) {
-        try { saved = await relayNovelReaderChanges(changes, snapshot, requestScope); }
-        catch (relayError) { unsentChanges = [...changes, ...unsentChanges]; throw relayError; }
+      if (isDetachedReaderWindow()) {
+        const chunks = chunkNovelReaderChanges(changes);
+        if (chunks.length === 0) {
+          saved = await relayNovelReaderChanges([], snapshot, requestScope);
+        } else {
+          saved = snapshot;
+          for (let index = 0; index < chunks.length; index += 1) {
+            try {
+              saved = await relayNovelReaderChanges(chunks[index]!, snapshot, requestScope);
+            } catch (relayError) {
+              const remaining = chunks.slice(index).flat();
+              unsentChanges = coalesceNovelReaderChanges([...remaining, ...unsentChanges]);
+              throw relayError;
+            }
+          }
+        }
       } else {
         saved = await saveNovelLibraryState(snapshot, requestScope);
       }
@@ -374,7 +391,7 @@
       updatedAt: Date.now(),
     };
     libraryState = updateNovelReadingProgress(libraryState, change);
-    if (inDetachedWindow) unsentChanges.push({ kind: "progress", ...change });
+    if (isDetachedReaderWindow()) queueDetachedChange({ kind: "progress", ...change });
     progressVersion += 1;
     syncActiveDetail(libraryState);
     bumpContentSetupVersion();
@@ -418,6 +435,18 @@
     }
     if (viewerEl.scrollTop + viewerEl.clientHeight >= viewerEl.scrollHeight - 1) advanceAtEnd();
   }
+
+  /** At either edge nothing is left to scroll, so the wheel itself carries the reader into the neighbouring chapter. */
+  function handleNovelWheel(event: WheelEvent) {
+    if (!store.settings.novelAutoNextChapter || loading || error || restoringScrollPosition || !activeReader || !viewerEl) return;
+    const range = viewerEl.scrollHeight - viewerEl.clientHeight;
+    if (range <= 96) return;
+    if (event.deltaY > 0 && viewerEl.scrollTop >= range - 1) advanceAtEnd();
+    else if (event.deltaY < 0 && viewerEl.scrollTop <= 1 && previousChapter && !advancing && !tts.state.isPlaying && !tts.state.isPaused) {
+      advancing = true;
+      void openChapter(previousChapter, true).finally(() => { advancing = false; });
+    }
+  }
   $effect(() => {
     const unsubscribe = tts.subscribe(() => {
       ttsStateVersion += 1;
@@ -437,7 +466,7 @@
 
   $effect(() => {
     // Rich presence belongs to the main window; a second window would fight it for the same activity.
-    if (inDetachedWindow) return;
+    if (isDetachedReaderWindow()) return;
     hardcoverStateVersion;
     const novelId = currentNovel?.id ?? null;
     const title = currentNovel?.title;
@@ -471,7 +500,7 @@
   });
 
   $effect(() => {
-    if (inDetachedWindow) return;
+    if (isDetachedReaderWindow()) return;
     ttsStateVersion;
     const playing = tts.state.isPlaying;
     const title = currentNovel?.title;
@@ -716,6 +745,12 @@
   }
 
   function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (toolsOpen) { toolsOpen = false; return; }
+      requestClose();
+      return;
+    }
     if (isReaderControlKeyboardTarget(event.target)) return;
     if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
@@ -723,7 +758,7 @@
       return;
     }
     const keybinds = store.settings.keybinds ?? DEFAULT_KEYBINDS;
-    if (event.key === "Escape" || matchesKeybind(event, keybinds.exitReader)) {
+    if (matchesKeybind(event, keybinds.exitReader)) {
       event.preventDefault();
       requestClose();
       return;
@@ -814,7 +849,8 @@
     restoredChapterKey = null;
     liveChapterFraction = null;
     if (loadedChapterKey && loadedChapterKey !== nextChapterKey) {
-      await flushNovelProgress().catch(console.error);
+      if (isDetachedReaderWindow()) void flushNovelProgress().catch(reportProgressSaveError);
+      else await flushNovelProgress().catch(console.error);
     }
     if (readerQuiescing) return;
     loadedChapterKey = nextChapterKey;
@@ -898,8 +934,8 @@
       locator: activeReader.chapterId,
     };
     libraryState = toggleNovelChapterBookmark(libraryState, bookmark);
-    if (inDetachedWindow) {
-      unsentChanges.push({ kind: "bookmark", ...bookmark, bookmarked: isNovelChapterBookmarked(libraryState, bookmark) });
+    if (isDetachedReaderWindow()) {
+      queueDetachedChange({ kind: "bookmark", ...bookmark, bookmarked: isNovelChapterBookmarked(libraryState, bookmark) });
     }
     progressVersion += 1;
     try { await flushNovelProgress(); }
@@ -914,14 +950,20 @@
     });
   }
 
-  async function openChapter(target: NonNullable<typeof currentNovel>["chapters"][number] | null, atEnd = false, speak = false) {
-    if (readerQuiescing || !activeReader || !target || loading) return;
+  async function openChapter(target: NonNullable<typeof currentNovel>["chapters"][number] | null, atEnd = false, speak = false): Promise<boolean> {
+    if (readerQuiescing || !activeReader || !target || loading) return false;
     openAtEndChapterId = atEnd ? target.id : null;
     const fraction = currentChapterScrollProgress();
     if (target.id === nextChapter?.id && fraction >= 0.95) recordNovelProgress(1, true);
-    try { await flushNovelProgress(); }
-    catch (saveError) { reportProgressSaveError(saveError); return; }
-    if (readerQuiescing || !activeReader) return;
+    if (isDetachedReaderWindow()) {
+      const flushed = await settleReaderOperation(flushNovelProgress(), 1500);
+      if (flushed.status === "rejected") reportProgressSaveError(flushed.error);
+      else if (flushed.status === "timeout") reportProgressSaveError(new Error("Novel progress relay timed out."));
+    } else {
+      try { await flushNovelProgress(); }
+      catch (saveError) { reportProgressSaveError(saveError); return false; }
+    }
+    if (readerQuiescing || !activeReader) return false;
     tts.stop();
     restoredChapterKey = null;
     speakChapter = speak ? target.id : null;
@@ -931,6 +973,7 @@
       chapterPath: target.path,
       chapterTitle: target.title,
     });
+    return true;
   }
 
   function openRelativeChapter(direction: "prev" | "next") {
@@ -960,7 +1003,11 @@
     restoreCloseExpired = false;
     closeOperation = (async (): Promise<RestorePreparationResult> => {
       try {
-        await flushNovelProgress();
+        if (isDetachedReaderWindow()) {
+          const flushed = await settleReaderOperation(flushNovelProgress(), 1500);
+          if (flushed.status === "rejected") reportProgressSaveError(flushed.error);
+          else if (flushed.status === "timeout") reportProgressSaveError(new Error("Novel progress relay timed out."));
+        } else await flushNovelProgress();
         if (restoreQuiescing) {
           await Promise.all([...chapterLoads, ...scopeLoads]);
           // A load can migrate legacy storage after an earlier progress write.
@@ -1132,7 +1179,7 @@
     inspectorActionPlaying={inspectorTab === "voice" && ttsStateVersion >= 0 && tts.state.isPlaying}
     inspectorActionLabel={inspectorTab === "text" ? $_("ui_reset") : inspectorTab === "voice" && ttsStateVersion >= 0 && tts.state.isPlaying ? $_("reader_panel_playing") : ""}
     oninspectoraction={inspectorTab === "text" ? () => updateSettings(nightLook) : undefined}
-    onallsettings={inDetachedWindow ? undefined : () => openPanelSettings()}
+    onallsettings={isDetachedReaderWindow() ? undefined : () => openPanelSettings()}
     inspectorTabs={[{ id: "text", label: $_("ui_text") }, { id: "reading", label: $_("ui_reading") }, { id: "voice", label: $_("ui_voice") }]}
     readerKind="novel"
     scrollContainer={viewerEl}
@@ -1161,8 +1208,8 @@
     onHudMouseEnter={keepHudVisible}
     onHudMouseLeave={releaseHudVisibility}
     onclose={requestClose}
-    ondetach={inDetachedWindow ? undefined : detachReader}
-    onopenpage={inDetachedWindow ? undefined : openChapterPageFromMore}
+    ondetach={isDetachedReaderWindow() ? undefined : detachReader}
+    onopenpage={isDetachedReaderWindow() ? undefined : openChapterPageFromMore}
     comments={commentsTarget}
     onprevchapter={() => openRelativeChapter("prev")}
     onnextchapter={() => openRelativeChapter("next")}
@@ -1207,7 +1254,7 @@
           <div class="rp-rows">
             <div class="rp-row" title={$_("reader_panel_autoNextHint")}>
               <span class="rp-k">{$_("ui_autoNextChapter")}</span>
-              <Switch label={$_("ui_autoNextChapter")} checked={store.settings.novelAutoNextChapter ?? false} onchange={novelAutoNextChapter => updateSettings({ novelAutoNextChapter })} />
+              <Switch label={$_("ui_autoNextChapter")} checked={store.settings.novelAutoNextChapter ?? true} onchange={novelAutoNextChapter => updateSettings({ novelAutoNextChapter })} />
             </div>
             {#if store.settings.novelAutoNextChapter}
               <div class="rp-row" title={$_("reader_panel_loadNextAtHint")}>
@@ -1223,7 +1270,7 @@
           </div>
         </div>
       {:else}
-        <ProsePanel kind="novel" tab="text" change={updateSettings} openSettings={inDetachedWindow ? undefined : openPanelSettings} />
+        <ProsePanel kind="novel" tab="text" change={updateSettings} openSettings={isDetachedReaderWindow() ? undefined : openPanelSettings} />
       {/if}
     {/snippet}
     {#snippet bottomAction()}
@@ -1239,6 +1286,7 @@
       tabindex="-1"
       bind:this={viewerEl}
       onscroll={handleNovelScroll}
+      onwheel={handleNovelWheel}
     >
       {#if loading}
         <div class="center-overlay">

@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.ui.reader.settings
 
 import android.animation.ValueAnimator
 import android.view.View
-import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -69,7 +68,7 @@ class TabbedReaderSettingsSheet(
     )
 
     override fun getTabTitles(): List<StringResource> = listOf(
-        MR.strings.general,
+        MR.strings.display,
         // Same tab name as the novel and book readers; Paged/Long strip is a section inside it.
         MR.strings.navigation,
         MR.strings.custom_filter,
@@ -79,7 +78,6 @@ class TabbedReaderSettingsSheet(
         generalView.activity = readerActivity
         pagedView.activity = readerActivity
         filterView.activity = readerActivity
-        filterView.window = window
         generalView.sheet = this
 
         ReaderColorFilterBinding.bind(filterView).swipeDown.setOnClickListener {
@@ -105,7 +103,6 @@ class TabbedReaderSettingsSheet(
             dismiss()
         }
 
-        val attrs = window?.attributes
         val filterTabIndex = getTabViews().indexOf(filterView)
         binding.pager.adapter?.notifyDataSetChanged()
         binding.tabs.addOnTabSelectedListener(
@@ -127,11 +124,9 @@ class TabbedReaderSettingsSheet(
                     if (tab?.position == 2) {
                         sheetBehavior.skipCollapsed = false
                         sheetBehavior.peekHeight = 110.dpToPx
-                        filterView.setWindowBrightness()
                     } else {
                         sheetBehavior.expand()
                         sheetBehavior.skipCollapsed = true
-                        window?.attributes = window?.attributes?.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
                     }
                 }
 

@@ -54,7 +54,8 @@ long-press routing used by Comics.
 - Central book-reader router with a single Readium EPUB engine and a single Pdfium PDF engine, both with ephemeral password/locator handling.
 - Novel HTML allowlist and restricted WebView boundary.
 - Syncd v1 wire DTOs and capability gate, kept separate from the Android outbox/domain protocol v2.
-- Real pairing state machine for desktop QR/codes, approval observation and final token exchange.
+- Real pairing state machine for QR/bootstrap and PIN PAKE, with certificate-fingerprint-bound
+  host proof, per-claim commit-reveal verification, approval observation and final token exchange.
 - Concrete HTTP/WebSocket pairing transport pinned to the exact leaf-certificate DER hash, retaining Android's hostname and certificate-validity checks.
 - Android Keystore AES-GCM credential vault with authenticated versioned storage and atomic replacement for token rotation.
 - HTTPS Core client for capabilities, snapshots, changes and flat mutations, with bearer tokens supplied per call and redirects disabled.

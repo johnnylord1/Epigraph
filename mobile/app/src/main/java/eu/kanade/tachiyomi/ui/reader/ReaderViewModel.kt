@@ -1345,14 +1345,10 @@ class ReaderViewModel(
         }
         // NOVEL <--
 
-        val readerType = manga.defaultReaderType()
         if (firstOpen) {
-            val cantSwitchToLTR =
-                (
-                    readerType == ReadingModeType.LEFT_TO_RIGHT.flagValue &&
-                        default != ReadingModeType.RIGHT_TO_LEFT.flagValue
-                    )
-            manga.readingModeType = if (cantSwitchToLTR) 0 else readerType
+            // A configured app default is authoritative for new comics; keeping per-manga mode at 0
+            // lets later comic reading-mode changes carry across all comics instead of freezing the old value.
+            manga.readingModeType = if (default > 0) 0 else manga.defaultReaderType()
             viewModelScope.launchIO { updateManga.await(MangaUpdate(manga.id!!, viewerFlags = manga.viewer_flags)) }
         }
         return if (manga.readingModeType == 0) default else manga.readingModeType
@@ -1365,7 +1361,12 @@ class ReaderViewModel(
         val manga = manga ?: return
 
         viewModelScope.launchIO {
-            manga.readingModeType = readingModeType
+            if (!manga.isNovel() && readingModeType > 0) {
+                preferences.defaultReadingMode().set(readingModeType)
+                manga.readingModeType = 0
+            } else {
+                manga.readingModeType = readingModeType
+            }
             updateManga.await(MangaUpdate(manga.id!!, viewerFlags = manga.viewer_flags))
             val currChapters = state.value.viewerChapters
             if (currChapters != null) {
@@ -1408,7 +1409,16 @@ class ReaderViewModel(
      */
     fun setMangaOrientationType(rotationType: Int) {
         val manga = manga ?: return
-        this.manga?.orientationType = rotationType
+        if (rotationType > 0) {
+            if (manga.isNovel()) {
+                readerPreferences.novelDefaultOrientationType.set(rotationType)
+            } else {
+                preferences.defaultOrientationType().set(rotationType)
+            }
+            this.manga?.orientationType = 0
+        } else {
+            this.manga?.orientationType = rotationType
+        }
 
         Logger.i { "Manga orientation is ${manga.orientationType}" }
 

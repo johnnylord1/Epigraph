@@ -8,6 +8,55 @@ All notable user-facing changes to Epigraph are documented here.
 
 - The Desktop reader can show the source site's comments for the comic or novel chapter in view, in a panel docked to the right, left, or bottom of the page. It opens from the bottom bar, beside the page count, which also shows the chapter's comment count for MangaDex, WEBTOON, Asura, and Weeb Central.
 
+## [1.0.7] - 2026-12-06
+
+### Changed
+
+- Hardened pairing with certificate-bound PIN PAKE and a six-digit per-claim approval code shown on current-version phone and desktop clients. Existing paired sessions keep working; outdated clients receive update-required responses when they use the new claim or PIN routes.
+
+### Fixed
+
+- Eliminated continuous high Suwayomi JVM CPU usage, HikariCP pool exhaustion, lingering loopback `FinWait2` sockets, and unbounded `suwayomi-spawn-*.log` growth while reading in docked or detached reader windows:
+  - Aligned bundled Suwayomi JVM flags with official Suwayomi-Server G1GC tuning (`-Xms64m -Xmx1536m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=300000`, removing `-XX:TieredStopAtLevel=1`, `-XX:+UseStringDeduplication`, `-XX:ReservedCodeCacheSize=64m`, and 30s periodic GC) and avoided duplicate `JAVA_TOOL_OPTIONS`.
+  - Rotated `suwayomi-spawn-out.log` and `suwayomi-spawn-err.log` (4 MiB + 1 backup) and automatically reclaimed oversized legacy logs on startup.
+  - Raised heavy library GraphQL and Suwayomi proxy read timeouts to 60s, capped concurrent library cover fetches, deduplicated in-flight health probes, coalesced local progress mirror calls, and added exponential backoff to V4 baseline, catalog, projection, and extension capture retries.
+  - Silenced TTL/LRU/abort cache evictions, moved comic extension idle capture fallback from 15s to 10m, moved synced comic hydration to an on-demand priority queue (12 works/pass) paused during reading, switched `syncLandingWatch` to event-driven wakeups with a 60s idle fallback, stopped page-turn progress saves from triggering Home setup/extension reloads, and restricted background download polling to active `QUEUED`/`DOWNLOADING` items.
+
+## [1.0.6] - 2026-12-05
+
+### Changed
+
+- Reduced Desktop memory usage during active use and while idle/minimized with zero visual or UX changes:
+  - Tuned the bundled Suwayomi JVM (`-Xms64m`, G1 periodic concurrent GC, tighter heap free ratios, string deduplication, `-XX:TieredStopAtLevel=1`, and bounded code cache) to lower active working set and release memory back to the OS when idle.
+  - Lowered Windows WebView2 memory target (`ICoreWebView2_19::SetMemoryUsageTargetLevel`) when minimized or hidden to tray and restored normal mode when shown.
+  - Automatically shut down the idle hidden novel runtime host after 60 seconds and stopped unnecessary background download status polling when no downloads are active.
+  - Bounded long-lived frontend caches (book object/data URLs, session cache, AniList lookup cache, reconciliation caches, and inactive image cache budget) and tuned Syncd's SQLite connection pool (`idle_timeout` + `PRAGMA shrink_memory` on WAL checkpoints).
+
+## [1.0.5] - 2026-12-03
+
+### Fixed
+
+- Preserved synced novel and chapter identities across plugin catalog refreshes, repaired orphaned canonical chapter references on load, and deterministically reconciled `booksCategoryAssignments` so synced novel categories and reading history are not lost.
+- Kept Books library user folders mutually exclusive with standard filters (`Saved`, `Downloaded`, `Completed`) so two tabs are never highlighted at the same time.
+- Prevented detached (popup) reader windows from hanging on close or chapter switch by coalescing/chunking novel progress batches, bounding close flushes to 2 seconds, skipping duplicate main-window close guards in detached windows, and allowing `Escape` to close popovers and readers even when HUD controls have focus.
+- Enabled continuous chapter scrolling in the Novel reader and continuous scrolled reading by default in the Book reader (EPUB/PDF).
+- Shared prose reader settings (typography, theme, colors, alignment, width, brightness) bidirectionally across Novels and Books while keeping Comics reader settings isolated, with immediate persistence and profile-scoped adoption in detached reader windows.
+
+## [1.0.4] - 2026-12-02
+
+### Fixed
+
+- Prevented Desktop novel catalog refreshes and stale frontend saves from overwriting freshly synced novel chapter read state, progress, and history (`__diskRevision` / `expected_revision` guard and fresh-state merge before save).
+- Fixed multi-chapter Sync V4 novel batches so resume progress follows the latest read chapter from `novel.history` instead of letting an earlier chapter in the same batch overwrite it.
+- Added a one-time automatic Sync V4 snapshot repair on reconnect so existing Desktop profiles recover previously clobbered novel read/progress state without regressing newer local edits.
+
+## [1.0.3] - 2026-12-01
+
+### Fixed
+
+- Settings → About now detects, displays, and installs Desktop updates under the `desktop-v*` / `stable` split release format (including falling back directly to the signed updater endpoint if GitHub release history is unavailable), and filters out unrelated mobile tags from Desktop release history.
+- An already-open Desktop window now detects newly published updates automatically when regaining focus (5-minute cooldown) and on a 3-hour background check, updating an open About pane in real time without duplicating update toasts.
+
 ## [1.0.2] - 2026-12-01
 
 ### Fixed

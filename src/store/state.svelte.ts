@@ -10,7 +10,7 @@ import type {
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../lib/cache";
 import { isDetachedReaderWindow } from "../lib/reader/detachedChannel";
 import { normalizeComicReaderTitlePreferences, type ComicReaderTitlePreferences } from "../lib/reader/comicReaderSettings";
-import { seedSplitReaderSettings } from "../lib/reader/readerSettingsScope";
+import { PROSE_READER_SETTING_KEYS, seedSplitReaderSettings, syncSharedProseReaderSettings } from "../lib/reader/readerSettingsScope";
 import { createFirstRunState, FIRST_RUN_STORAGE_KEY, shouldStartFirstRun } from "../lib/firstRun";
 import { DEFAULT_KEYBINDS, type Keybinds } from "../lib/keybinds";
 import type {
@@ -187,6 +187,7 @@ const PROFILE_SCOPED_SETTING_KEYS = [
   "novelTranslateFrom",
   "novelTranslateInto",
   "bookReaderFlow",
+  "bookOwnTextSettings",
   "bookProseReaderMargin",
   "bookFirstLineIndent",
   "bookAutoScrollSpeed",
@@ -700,11 +701,6 @@ export interface Settings {
   readerDebug?:            boolean;
   trackAutoUpdate?:        boolean;
   trackPrivateByDefault?:  boolean;
-  syncScopeLibrary?:       boolean;
-  syncScopeCategories?:    boolean;
-  syncScopeTrackers?:      boolean;
-  syncScopeExtensions?:    boolean;
-  syncScopeSettings?:      boolean;
   saveChaptersAsCbz?:      boolean;
   downloadWhileReading?:   "off" | "2" | "3" | "5" | "10";
   deleteChaptersAfterReading?: "never" | "immediately" | "7d" | "30d";
@@ -765,7 +761,7 @@ export const DEFAULT_SETTINGS: Settings = {
   proseReaderBackgroundColor: DEFAULT_PROSE_READER_BACKGROUND_COLOR,
   proseReaderTheme:       "nocturne",
   proseReaderTextAlign:   "left",
-  bookReaderFlow:         "paginated",
+  bookReaderFlow:         "scrolled",
   proseReaderFullWidth:   false,
   bookReaderZoom:         1.0,
   bookProseReaderFontSize: 18,
@@ -791,6 +787,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preloadPages:           3,
   autoMarkRead:           true,
   autoNextChapter:        true,
+  novelAutoNextChapter:   true,
   libraryCropCovers:      true,
   libraryPageSize:        48,
   showNsfw:               false,
@@ -955,7 +952,7 @@ function normalizeProfileScopedSettings(value: unknown): Record<LocalProfileId, 
       const profileId = normalizeLocalProfileId(rawProfileId);
       if (!profileId || !rawSettings || typeof rawSettings !== "object") return null;
       const scoped: ProfileScopedSettings = {};
-      const record = seedSplitReaderSettings(rawSettings as Record<string, unknown>);
+      const record = syncSharedProseReaderSettings(seedSplitReaderSettings(rawSettings as Record<string, unknown>));
       for (const key of PROFILE_SCOPED_SETTING_KEYS) {
         if (key in record) {
           (scoped as Record<string, unknown>)[key] = cloneSettingValue(record[key]);
@@ -1048,6 +1045,13 @@ function updateSettingsWithProfileScope(
   patch: Partial<Settings>,
   runtimeProfileId: LocalProfileId | null = null,
 ): Settings {
+  const ownText = patch.bookOwnTextSettings ?? current.bookOwnTextSettings ?? false;
+  // Going back to the shared text settings drops the books' own values.
+  if (current.bookOwnTextSettings && !ownText) {
+    const shared = Object.values(PROSE_READER_SETTING_KEYS.novel).map((key) => [key, current[key]]);
+    patch = { ...Object.fromEntries(shared), ...patch };
+  }
+  patch = syncSharedProseReaderSettings(patch, ownText);
   const settingsProfileId = resolveSettingsProfileId(current);
   const resolvedRuntimeProfileId = normalizeLocalProfileId(runtimeProfileId);
   const currentProfileId = resolvedRuntimeProfileId
@@ -1913,6 +1917,8 @@ class Store {
   readerSessionId:   number           = $state(0);
   /** Counts detached reader windows that closed, so an open series page reads the progress they saved. */
   detachedReaderClosures: number      = $state(0);
+  /** Number of detached reader windows currently open, so background watches can yield while reading. */
+  openDetachedReaderCount: number     = $state(0);
 
   genreFilter:       string           = $state("");
   searchPrefill:     string           = $state("");
@@ -2244,8 +2250,14 @@ class Store {
     this.readerSessionId   += 1;
   }
 
+  /** A detached reader window opened; background library polling yields while it is active. */
+  noteDetachedReaderOpened() {
+    this.openDetachedReaderCount += 1;
+  }
+
   /** A detached reader window closed; Home refreshes as it does when the docked reader closes. */
   noteDetachedReaderClosed() {
+    this.openDetachedReaderCount = Math.max(0, this.openDetachedReaderCount - 1);
     this.readerSessionId   += 1;
     this.detachedReaderClosures += 1;
   }
@@ -2255,8 +2267,10 @@ class Store {
     const data = loadPersisted();
     if (!data) return;
     const merged = mergeSettings(data);
-    const runtimeProfileId = normalizeLocalProfileId(this.runtimeResolvedLocalProfileId);
-    const next = runtimeProfileId ? applyProfileScopedSettings(merged, runtimeProfileId) : merged;
+    const next = applyProfileScopedSettings(
+      merged,
+      this.runtimeResolvedLocalProfileId ?? resolveSettingsProfileId(merged),
+    );
     this.settings = {
       ...next,
       booksCategories: this.settings.booksCategories,
@@ -2337,7 +2351,6 @@ class Store {
         longestStreakDays,
         lastStreakDate,
       };
-      bumpContentSetupVersion();
     }
 
   /**
@@ -2519,11 +2532,9 @@ class Store {
         const progress = [...this.bookProgress];
         progress[idx] = mergeBookProgress(progress[idx], next);
         this.bookProgress = progress;
-        bumpContentSetupVersion();
         return;
       }
       this.bookProgress = [...this.bookProgress, normalizeBookProgress(next)];
-      bumpContentSetupVersion();
     }
 
   /** An explicit jump (e.g. picking a chapter) replaces the position instead of merging by precision. */
@@ -2533,7 +2544,6 @@ class Store {
     this.bookProgress = idx >= 0
       ? this.bookProgress.map((progress, index) => index === idx ? normalized : progress)
       : [...this.bookProgress, normalized];
-    bumpContentSetupVersion();
   }
 
   getBookProgress(bookId: string): BookProgress | undefined {
@@ -3045,6 +3055,7 @@ class Store {
   /** The only way to change a setting: one written around it is lost when the profile's own copy is read back. */
   updateSettings(patch: Partial<Settings>)       {
     this.settings = updateSettingsWithProfileScope(this.settings, patch, this.runtimeResolvedLocalProfileId);
+    persist({ settings: sanitizeSettingsForPersistence(this.settings) }, { immediate: true });
   }
   async persistMigrationIdentitySettings(input: {
     profileId: string;

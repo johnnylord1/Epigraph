@@ -161,6 +161,11 @@
         <item name="widgetLayout">@layout/preference_widget_material_switch</item>
     </style>
 
+    <style name="Widget.Tachiyomi.MaterialSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:minHeight">48dp</item>
+        <item name="thumbIconSize">12dp</item>
+    </style>
+
     <style name="Widget.Tachiyomi.CardView.Elevated" parent="Widget.Material3.CardView.Elevated">
         <item name="shapeAppearance">?attr/shapeAppearanceCornerSmall</item>
     </style>
@@ -353,6 +358,14 @@
     </style>
 
     <style name="Widget.Tachiyomi.Slider" parent="Widget.Material3.Slider">
+        <item name="android:minHeight">48dp</item>
+        <item name="trackHeight">4dp</item>
+        <item name="thumbWidth">16dp</item>
+        <item name="thumbHeight">16dp</item>
+        <item name="thumbTrackGapSize">0dp</item>
+        <item name="trackStopIndicatorSize">0dp</item>
+        <item name="tickVisible">false</item>
+        <item name="haloRadius">16dp</item>
         <item name="trackColorInactive">@color/slider_inactive_track_color</item>
         <item name="trackColorActive">@color/slider_active_track_color</item>
         <item name="thumbColor">@color/slider_active_track_color</item>

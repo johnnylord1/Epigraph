@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +88,7 @@ import epigraph.sync.core.pairing.CorePairingUiState
 import epigraph.sync.core.pairing.PairingStage
 import epigraph.sync.core.pairing.EpigraphCorePairingController
 import epigraph.sync.core.pairing.PairingSyncSelection
+import epigraph.sync.core.pairing.formatVerificationCode
 import epigraph.sync.core.policy.SyncDomain
 import epigraph.sync.core.work.CoreSyncStatus
 import epigraph.sync.core.work.coreSyncPhaseText
@@ -1224,7 +1226,7 @@ private fun SyncSelectionPage(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        selecting?.let { VerificationCodeHeader(it.verificationCode, it.desktopName) }
+        selecting?.desktopName?.let { DesktopNameHeader(it) }
         Text(
             stringResource(MR.strings.epigraph_core_sync_selection_summary),
             style = MaterialTheme.typography.bodyMedium,
@@ -1341,9 +1343,7 @@ private fun SyncProgressPage(
             null -> stringResource(MR.strings.epigraph_core_setup_syncing)
             PairingStage.VALIDATING -> stringResource(MR.strings.epigraph_core_pairing_validating)
             PairingStage.CLAIMING -> stringResource(MR.strings.epigraph_core_pairing_claiming)
-            PairingStage.WAITING_FOR_DESKTOP -> pairing?.verificationCode?.let { code ->
-                stringResource(MR.strings.epigraph_core_pairing_waiting_code, code)
-            } ?: stringResource(MR.strings.epigraph_core_pairing_waiting)
+            PairingStage.WAITING_FOR_DESKTOP -> stringResource(MR.strings.epigraph_core_pairing_waiting)
             PairingStage.EXCHANGING_TOKEN -> stringResource(MR.strings.epigraph_core_pairing_exchanging)
             PairingStage.SAVING_CREDENTIAL -> stringResource(MR.strings.epigraph_core_pairing_saving)
         }
@@ -1352,6 +1352,25 @@ private fun SyncProgressPage(
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
+        // The desktop shows the same per-claim code next to Deny / Pair.
+        val code = formatVerificationCode(pairing?.verificationCode)
+            ?.takeIf { pairing?.stage == PairingStage.WAITING_FOR_DESKTOP }
+        if (code != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                code,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(MR.strings.epigraph_core_verification_code_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         val detail = when (val current = status) {
             is CoreSyncStatus.Syncing -> current.progress
                 ?.let { stringResource(coreSyncPhaseText(it), it.remaining) }

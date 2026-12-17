@@ -345,7 +345,7 @@
     </section>
     <section class="grp">
       <h3>{$_("settings_readerPane_chapters")}</h3>
-      {@render toggle($_("ui_autoNextChapter"), settings.novelAutoNextChapter ?? false, (novelAutoNextChapter) => updateSettings({ novelAutoNextChapter }))}
+      {@render toggle($_("ui_autoNextChapter"), settings.novelAutoNextChapter ?? true, (novelAutoNextChapter) => updateSettings({ novelAutoNextChapter }))}
       {#if settings.novelAutoNextChapter}
         {@render slider($_("reader_panel_loadNextAt"), [80, 90, 95, 100], loadAt, `${loadAt}%`, (value) => updateSettings({ novelLoadNextAt: value as Settings["novelLoadNextAt"] }), "", true)}
       {/if}

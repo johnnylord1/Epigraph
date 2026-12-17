@@ -46,7 +46,7 @@
     type SyncdRuntimeIdentity,
     type SyncdSyncProgress,
   } from "../../lib/syncdDesktop";
-  import { pairingVerificationCode } from "../../lib/syncPairingVerification";
+  import { formatVerificationCode } from "../../lib/syncPairingVerification";
   import { loadNotFoundWorks, type NotFoundWorkView } from "../../lib/syncdNotFoundWorks";
   import { formatAppDate, formatRelativeTime } from "../../lib/i18n/format";
   import { syncdDeviceStatus, syncdPlatformLabel } from "../../lib/syncdDeviceStatus";
@@ -294,11 +294,7 @@
     if (["desktop", "windows", "macos", "linux"].includes(platform)) return "desktop" as const;
     return "device" as const;
   });
-  const approvalTitle = $derived(
-    remoteDeviceKind === "phone" ? $_("syncd_modal_phoneWantsConnect")
-      : remoteDeviceKind === "desktop" ? $_("syncd_modal_desktopWantsConnect")
-        : $_("syncd_modal_deviceWantsConnect"),
-  );
+  const approvalTitle = $derived($_("syncd_modal_wantsToPair", { name: remoteDeviceName }));
   const approvalVerificationHint = $derived(
     remoteDeviceKind === "phone" ? $_("syncd_modal_verificationHintPhone")
       : remoteDeviceKind === "desktop" ? $_("syncd_modal_verificationHint")
@@ -310,7 +306,7 @@
   let hostRenewing = false;
   const hostSecondsLeft = $derived(host ? Math.max(0, Math.ceil((host.expiresAtMs - hostNowMs) / 1000)) : 0);
   const hostPinDisplay = $derived(host?.pairingPin ? `${host.pairingPin.slice(0, 3)} ${host.pairingPin.slice(3)}` : null);
-  const hostVerificationCode = $derived(host ? pairingVerificationCode(host.tlsCertSha256) : "");
+  const hostVerificationCode = $derived(formatVerificationCode(host?.verificationCode));
 
   $effect(() => {
     if (pairingStage !== "waiting" || joining || !host) return;
@@ -346,6 +342,8 @@
   /* Only the request sent from this dialog moves it; the backend may still report an older one. */
   let joinSessionId = $state<string | null>(null);
   const joinAttempt = $derived(joinSessionId && connect?.sessionId === joinSessionId ? connect : null);
+  /* Empty when the other computer predates per-claim codes; it then asks for approval without one. */
+  const joinVerificationCode = $derived(formatVerificationCode(joinAttempt?.verificationCode));
   /* The host session the user answered here, and the one whose request already ended here. */
   let decidedSessionId = $state<string | null>(null);
   let spentSessionId: string | null = null;
@@ -501,6 +499,7 @@
       const code = String(error);
       pinError = /SYNC_PIN_(INVALID|NOT_FOUND)/.test(code) ? "firstRun_sync_errorPin"
         : code.includes("SYNC_PIN_LOCKED") ? "firstRun_sync_errorLocked"
+        : code.includes("SYNC_PIN_HOST_OUTDATED") ? "firstRun_sync_errorHostOutdated"
         : code.includes("SYNC_PIN_TLS_MISMATCH") ? "firstRun_sync_errorIdentity"
         : code.includes("SYNC_PIN_UNREACHABLE") ? "firstRun_sync_errorUnreachable"
         : "firstRun_sync_errorFailed";
@@ -1551,8 +1550,10 @@
           {:else}<p class="pair__note">{$_("syncd_pair_pinChanges")}</p>{/if}
         {:else if pairStage === "confirm" && joinAttempt}
           <h2 id="syncd-modal-title">{$_("syncd_pair_waitingName", { name: peerName })}</h2>
-          <p class="pair__lede">{$_("syncd_pair_approveOn", { name: peerName })}</p>
-          <strong class="pair__code pair__code--big" aria-label={$_("syncd_modal_verificationLabel")}>{pairingVerificationCode(joinAttempt.tlsCertSha256)}</strong>
+          {#if joinVerificationCode}
+            <p class="pair__lede">{$_("syncd_pair_approveOn", { name: peerName })}</p>
+            <strong class="pair__code pair__code--big" aria-label={$_("syncd_modal_verificationLabel")}>{joinVerificationCode}</strong>
+          {/if}
           <p class="pair__note">{originHost(joinAttempt.remoteOrigin)}</p>
         {:else}
           <h2 id="syncd-modal-title">{$_("syncd_joinFailed", { name: peerName })}</h2>
@@ -1577,8 +1578,8 @@
         <button type="button" class="pair__btn" onclick={closeModal}>{$_("ui_cancel")} <kbd>Esc</kbd></button>
       {:else if pairStage === "approval"}
         {#if host?.status === "claimed"}
-          <button type="button" class="pair__btn" data-testid="syncd-host-reject" onclick={() => decideHostPairing("reject")} disabled={hostDecisionBusy !== null}>{hostDecisionBusy === "reject" ? $_("syncd_action_rejecting") : $_("syncd_pair_deny")}</button>
-          <button type="button" class="pair__btn pair__btn--accent" data-testid="syncd-host-approve" onclick={() => decideHostPairing("approve")} disabled={hostDecisionBusy !== null}>{hostDecisionBusy === "approve" ? $_("syncd_action_approving") : $_("syncd_pair_pair")}</button>
+          <button type="button" class="pair__btn" data-testid="syncd-host-reject" onclick={() => decideHostPairing("reject")} disabled={hostDecisionBusy !== null}>{hostDecisionBusy === "reject" ? $_("syncd_action_denying") : $_("syncd_pair_deny")}</button>
+          <button type="button" class="pair__btn pair__btn--accent" data-testid="syncd-host-approve" onclick={() => decideHostPairing("approve")} disabled={hostDecisionBusy !== null || !hostVerificationCode}>{hostDecisionBusy === "approve" ? $_("syncd_action_pairing") : $_("syncd_pair_pair")}</button>
         {/if}
       {:else if pairStage === "nearby"}
         <button type="button" class="pair__link" data-testid="syncd-connect-load-qr" onclick={openQrImagePicker} disabled={qrDecodeBusy}>{qrDecodeBusy ? $_("ui_readingQr") : $_("ui_loadQrImage")}</button>
@@ -1825,8 +1826,8 @@
             {#if presentation === "modal"}<button class="syncd-btn" type="button" onclick={closeModal}>{$_("ui_cancel")}</button>{/if}
             {#if pairingMode === "create"}<button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-host-start" onclick={startHostPairing} disabled={!hasProfile() || loadingHost}>{#if loadingHost}<CircleNotch size={16} class="syncd-spinner" />{:else}<QrCode size={16} />{/if}{loadingHost ? $_("syncd_action_preparing") : $_("syncd_action_createPairingQr")}</button>{:else}<button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-connect-submit" onclick={connectToRemote} disabled={!hasProfile() || connectBusy || !bootstrapBundleInput.trim()}>{#if connectBusy}<CircleNotch size={16} class="syncd-spinner" />{:else}<Plugs size={16} />{/if}{connectBusy ? $_("settings_inline_connecting") : $_("ui_connectToHost")}</button>{/if}
           {:else if pairingStage === "approval"}
-            <button class="syncd-btn syncd-btn--danger" type="button" data-testid="syncd-host-reject" onclick={() => decideHostPairing("reject")} disabled={hostDecisionBusy !== null}>{hostDecisionBusy === "reject" ? $_("syncd_action_rejecting") : $_("syncd_action_reject")}</button>
-            <button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-host-approve" onclick={() => decideHostPairing("approve")} disabled={hostDecisionBusy !== null}>{hostDecisionBusy === "approve" ? $_("syncd_action_approving") : $_("syncd_action_approve")}</button>
+            <button class="syncd-btn syncd-btn--danger" type="button" data-testid="syncd-host-reject" onclick={() => decideHostPairing("reject")} disabled={hostDecisionBusy !== null}>{hostDecisionBusy === "reject" ? $_("syncd_action_denying") : $_("syncd_action_deny")}</button>
+            <button class="syncd-btn syncd-btn--primary" type="button" data-testid="syncd-host-approve" onclick={() => decideHostPairing("approve")} disabled={hostDecisionBusy !== null || !hostVerificationCode}>{hostDecisionBusy === "approve" ? $_("syncd_action_pairing") : $_("syncd_action_pair")}</button>
           {:else if pairingStage === "connected"}
             <button class="syncd-btn" type="button" data-testid="syncd-replication-toggle" onclick={replicationSnapshot?.paused ? resumeReplication : pauseReplication} disabled={!replicationSnapshot?.activeSessionKey || replicationActionBusy !== null}>{replicationSnapshot?.paused ? $_("ui_resumeReplication") : $_("ui_pauseReplication")}</button>
             <button class="syncd-btn" type="button" data-testid="syncd-replication-reconnect" onclick={reconnectReplication} disabled={!replicationSnapshot?.activeSessionKey || replicationActionBusy !== null}>{replicationActionBusy === "reconnect" ? $_("syncd_action_reconnecting") : $_("ui_reconnectNow")}</button>

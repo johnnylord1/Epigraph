@@ -46,6 +46,7 @@ import eu.kanade.tachiyomi.util.manga.MangaCoverMetadata
 import eu.kanade.tachiyomi.util.mapStatus
 import epigraph.content.activeBlockedTags
 import epigraph.content.isBlockedGenreString
+import epigraph.library.effectiveCategoryId
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchNonCancellableIO
 import eu.kanade.tachiyomi.util.system.withIOContext
@@ -864,6 +865,7 @@ class LibraryPresenter(
         preferences.collapsedDynamicCategories().changes(),
 
         preferences.libraryDisplayMode().changes(),
+        preferences.defaultCategory().changes(),
     ) {
         val tabbed = (it[14] as Int) == LibraryItem.DISPLAY_MODE_TABBED
         @Suppress("UNCHECKED_CAST")
@@ -885,6 +887,7 @@ class LibraryPresenter(
             sortAscending = it[11] as Boolean,
             collapsedCategories = collapsedCategories,
             collapsedDynamicCategories = collapsedDynamicCategories,
+            defaultCategoryId = it[15] as Int,
         )
     }
 
@@ -949,6 +952,7 @@ class LibraryPresenter(
                     showAllCategories,
                     prefs.collapsedCategories,
                     defaultCategory,
+                    prefs.defaultCategoryId,
                 )
             } else {
                 getDynamicLibraryItems(
@@ -986,6 +990,7 @@ class LibraryPresenter(
         showAll: Boolean,
         collapsedCategories: Set<String>,
         defaultCategory: Category,
+        configuredDefaultCategoryId: Int,
     ): Triple<LibraryMap, List<Category>, List<LibraryItem>> {
         val categories = dbCategories.mapNotNull { if (it.id == null) null else it }.toMutableList()
         val hiddenItems = mutableListOf<LibraryItem>()
@@ -1004,6 +1009,10 @@ class LibraryPresenter(
                 id to LibraryHeaderItem({ this@LibraryPresenter.categories.getOrDefault(id) }, id)
             } + (0 to LibraryHeaderItem({ this@LibraryPresenter.categories.getOrDefault(0) }, 0))
         ).toMap()
+        val knownCategoryIds = categories.mapNotNull { it.id }.filter { it > 0 }.toSet()
+        val fallbackCategoryId = configuredDefaultCategoryId
+            .takeIf { it > 0 && it in knownCategoryIds }
+            ?: 0
 
         // Tabbed mode renders one category per tab — collapsed-from-continuous shouldn't carry over,
         // otherwise those categories drop out of presenter.categories' visible set and never get a tab.
@@ -1023,9 +1032,11 @@ class LibraryPresenter(
             val rt = libraryManga
                 .asSequence()
                 .mapNotNull {
-                    val headerItem = headerItems[it.category] ?: return@mapNotNull null
+                    val categoryId = effectiveCategoryId(it.category, knownCategoryIds, fallbackCategoryId)
+                    val headerItem = headerItems[categoryId] ?: return@mapNotNull null
                     LibraryMangaItem(it, headerItem, viewContext)
                 }
+                .distinctBy { it.manga.manga.id to it.sectionHeader.catId }
                 .groupBy { it.sectionHeader.catId }
 
             // Only show default category when needed
@@ -1794,6 +1805,7 @@ class LibraryPresenter(
 
         val collapsedCategories: Set<String>,
         val collapsedDynamicCategories: Set<String>,
+        val defaultCategoryId: Int,
     )
 
     data class LibraryData(

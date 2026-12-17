@@ -5,7 +5,6 @@
   import { syncdDeviceStatus } from "../../lib/syncdDeviceStatus";
   import type { SyncdPairedDeviceView, SyncdSyncProgress } from "../../lib/syncdDesktop";
   import type { NotFoundWorkView } from "../../lib/syncdNotFoundWorks";
-  import { store } from "../../store/state.svelte";
 
   /* What one paired device is exchanging right now: the total, one row per kind of data and the
      works this computer has no source for. Shared by the title bar's Sync details and Settings. */
@@ -17,7 +16,7 @@
     onFind?: (work: NotFoundWorkView) => void;
   } = $props();
 
-  type RowState = "ok" | "busy" | "wait" | "off";
+  type RowState = "ok" | "busy" | "wait";
 
   const inactive = $derived(syncdDeviceStatus(device).inactive);
   const apply = $derived(progress?.pendingProjections ?? 0);
@@ -54,9 +53,8 @@
   );
   const fill = $derived(busy ? Math.max(0.04, done / peak) : inactive || paused || !progress || progress.pendingUploads == null ? 0 : 1);
 
-  function row(label: string, enabled: boolean, left: number | null, busyDetail: string, { warning = "", ring = 0 } = {}) {
+  function row(label: string, left: number | null, busyDetail: string, { warning = "", ring = 0 } = {}) {
     const waiting = left === null || left > 0;
-    if (!enabled && !left) return { label, state: "off" as RowState, detail: $_("syncd_live_off"), value: $_("common_off"), warning: "", ring: 0 };
     if (inactive) return { label, state: "wait" as RowState, detail: $_("syncd_live_resumes"), value: $_("syncd_live_waiting"), warning: "", ring: 0 };
     if (!progress) return { label, state: "wait" as RowState, detail: $_("syncd_live_unavailable"), value: "", warning: "", ring: 0 };
     if (!waiting) return { label, state: "ok" as RowState, detail: $_("syncd_live_upToDate"), value: "", warning, ring: 0 };
@@ -76,18 +74,17 @@
     fetching > 0 ? $_("syncd_live_toFetch", { count: fetching }) : "",
   ].filter(Boolean).join(" · "));
 
-  /* Categories, extensions and settings have no count of their own in the Core's report. They
+  /* Categories and extensions have no count of their own in the Core's report. They
      travel with the library changes, so they wait while those are pending. */
   const catalogLeft = $derived((progress?.pendingCatalogProjections ?? apply) > 0 ? null : 0);
   const rows = $derived([
-    row($_("syncd_cat_categories"), store.settings.syncScopeCategories ?? true, catalogLeft, $_("syncd_live_withLibrary")),
-    row($_("syncd_cat_library"), store.settings.syncScopeLibrary ?? true, libraryLeft, libraryDetail, {
+    row($_("syncd_cat_categories"), catalogLeft, $_("syncd_live_withLibrary")),
+    row($_("syncd_cat_library"), libraryLeft, libraryDetail, {
       warning: waitingChanges > 0 ? $_("syncd_live_waitingSource", { count: waitingChanges }) : "",
       ring: libraryShare,
     }),
-    row($_("syncd_cat_trackers"), store.settings.syncScopeTrackers ?? true, logins, $_("syncd_live_accounts")),
-    row($_("syncd_cat_extensions"), store.settings.syncScopeExtensions ?? true, catalogLeft, $_("syncd_live_withLibrary")),
-    row($_("syncd_cat_settings"), store.settings.syncScopeSettings ?? false, 0, ""),
+    row($_("syncd_cat_trackers"), logins, $_("syncd_live_accounts")),
+    row($_("syncd_cat_extensions"), catalogLeft, $_("syncd_live_withLibrary")),
   ]);
 </script>
 
@@ -101,7 +98,7 @@
     {#each rows as item (item.label)}
       <li data-state={item.state}>
         <span class="sync-live__mark" aria-hidden="true">
-          {#if item.state === "ok"}<Check size={15} />{:else if item.state === "busy"}<i class="sync-live__ring" style:--sync-ring={`${Math.round(item.ring * 100)}%`}></i>{:else if item.state === "off"}<i class="sync-live__dash"></i>{:else}<i class="sync-live__wait"></i>{/if}
+          {#if item.state === "ok"}<Check size={15} />{:else if item.state === "busy"}<i class="sync-live__ring" style:--sync-ring={`${Math.round(item.ring * 100)}%`}></i>{:else}<i class="sync-live__wait"></i>{/if}
         </span>
         <span class="sync-live__text">
           <span class="sync-live__name">{item.label}</span>
@@ -146,12 +143,9 @@
   .sync-live__detail em { color: var(--ep-warn); font-style: normal; }
   .sync-live__value { color: var(--ep-ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
   li[data-state="wait"] .sync-live__name { color: var(--ep-ink-2); }
-  li[data-state="wait"] .sync-live__value,
-  li[data-state="off"] .sync-live__value { color: var(--ep-ink-3); }
-  li[data-state="off"] .sync-live__name { color: var(--ep-ink-3); font-weight: 400; }
+  li[data-state="wait"] .sync-live__value { color: var(--ep-ink-3); }
   li[data-state="work"] .sync-live__mark { color: var(--ep-ink-3); }
   .sync-live__wait { width: 6px; height: 6px; border-radius: 50%; background: var(--ep-ink-3); opacity: .6; }
-  .sync-live__dash { width: 9px; height: 1.5px; background: var(--ep-ink-3); opacity: .7; }
   .sync-live__ring { width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(var(--ep-accent) var(--sync-ring), var(--ep-track) 0); mask: radial-gradient(circle, transparent 4.8px, black 5.3px); }
   .sync-live__label { margin: 24px 0 4px; color: var(--ep-ink-3); font-size: 13px; font-weight: 500; line-height: 18px; }
   .sync-live__label + .sync-live__rows { margin-top: 0; }

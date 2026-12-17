@@ -32,14 +32,16 @@ sealed interface CorePairingUiState {
         val serverId: String,
         val profileId: String,
         val expiresAtMs: Long,
-        /** Must match the four digits the desktop shows; derived from the pinned certificate. */
-        val verificationCode: String,
         val desktopName: String? = null,
     ) : CorePairingUiState
 
     data class Pairing(
         val stage: PairingStage,
         val expiresAtMs: Long? = null,
+        /**
+         * Six-digit code of this claim while the desktop decides; the desktop shows the same one
+         * next to Pair. Null before the claim and for a desktop that predates per-claim codes.
+         */
         val verificationCode: String? = null,
     ) : CorePairingUiState
 
@@ -105,7 +107,6 @@ class EpigraphCorePairingController(
     private val mutableSelection = MutableStateFlow<DeviceSyncSelectionV1?>(null)
     val selection: StateFlow<DeviceSyncSelectionV1?> = mutableSelection.asStateFlow()
     private var pendingBootstrapBundle: String? = null
-    private var activeVerificationCode: String? = null
     private val mutableDiscovery = MutableStateFlow<CoreHostDiscoveryState>(CoreHostDiscoveryState.Idle)
     val discovery: StateFlow<CoreHostDiscoveryState> = mutableDiscovery.asStateFlow()
     val syncPaused: StateFlow<Boolean> = syncPause.paused
@@ -122,7 +123,6 @@ class EpigraphCorePairingController(
         }
         if (selecting != null) {
             pendingBootstrapBundle = null
-            activeVerificationCode = null
             mutableState.value = CorePairingUiState.Loading
         }
         // The selection is read first: the endpoint probe in readPersistedState can wait out a
@@ -197,10 +197,7 @@ class EpigraphCorePairingController(
             mutableState.value = CorePairingUiState.PairingFailed(PairingErrorCode.HOST_NOT_FOUND)
             return
         }
-        mutableState.value = CorePairingUiState.Pairing(
-            PairingStage.VALIDATING,
-            verificationCode = host.verificationCode,
-        )
+        mutableState.value = CorePairingUiState.Pairing(PairingStage.VALIDATING)
         val bundle = try {
             withContext(ioDispatcher) { resolver.resolve(host, pin) }
         } catch (failure: PairingTransportException) {
@@ -225,7 +222,6 @@ class EpigraphCorePairingController(
         lifetimeScope.launch {
             operation.withLock {
                 pendingBootstrapBundle = null
-                activeVerificationCode = null
                 mutableState.value = readPersistedState()
             }
         }
@@ -272,7 +268,6 @@ class EpigraphCorePairingController(
             withContext(ioDispatcher) { activation.inspectBootstrap(rawBootstrapBundle) }
         } catch (failure: PairingBundleValidationException) {
             pendingBootstrapBundle = null
-            activeVerificationCode = null
             mutableState.value = CorePairingUiState.PairingFailed(
                 PairingErrorCode.INVALID_BUNDLE,
                 failure.failure,
@@ -280,13 +275,10 @@ class EpigraphCorePairingController(
             return@withLock
         }
         pendingBootstrapBundle = rawBootstrapBundle
-        val verificationCode = pairingVerificationCode(bundle.tlsCertSha256)
-        activeVerificationCode = verificationCode
         mutableState.value = CorePairingUiState.Selecting(
             serverId = bundle.serverId,
             profileId = bundle.profileId,
             expiresAtMs = bundle.expiresAtMs,
-            verificationCode = verificationCode,
             desktopName = bundle.deviceName,
         )
     }
@@ -295,12 +287,7 @@ class EpigraphCorePairingController(
         rawBootstrapBundle: String,
         selection: PairingSyncSelection = PairingSyncSelection.defaults(),
     ) = operation.withLock {
-        activeVerificationCode = try {
-            pairingVerificationCode(activation.inspectBootstrap(rawBootstrapBundle).tlsCertSha256)
-        } catch (_: PairingBundleValidationException) {
-            null
-        }
-        mutableState.value = CorePairingUiState.Pairing(PairingStage.VALIDATING, verificationCode = activeVerificationCode)
+        mutableState.value = CorePairingUiState.Pairing(PairingStage.VALIDATING)
         try {
             val result = withContext(ioDispatcher) {
                 activation.pairAndPersist(
@@ -425,7 +412,8 @@ class EpigraphCorePairingController(
     private fun PairingState.toUiState(): CorePairingUiState = when (this) {
         PairingState.ValidatingBundle -> pairingStage(PairingStage.VALIDATING)
         is PairingState.Claiming -> pairingStage(PairingStage.CLAIMING)
-        is PairingState.AwaitingDesktopApproval -> pairingStage(PairingStage.WAITING_FOR_DESKTOP, expiresAtMs)
+        is PairingState.AwaitingDesktopApproval ->
+            CorePairingUiState.Pairing(PairingStage.WAITING_FOR_DESKTOP, expiresAtMs, verificationCode)
         is PairingState.ApprovalObserved,
         is PairingState.ExchangingToken,
         -> pairingStage(PairingStage.EXCHANGING_TOKEN)
@@ -436,6 +424,5 @@ class EpigraphCorePairingController(
         PairingState.Cancelled -> CorePairingUiState.Unpaired
     }
 
-    private fun pairingStage(stage: PairingStage, expiresAtMs: Long? = null) =
-        CorePairingUiState.Pairing(stage, expiresAtMs, activeVerificationCode)
+    private fun pairingStage(stage: PairingStage) = CorePairingUiState.Pairing(stage)
 }

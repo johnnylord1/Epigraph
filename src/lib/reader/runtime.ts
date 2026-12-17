@@ -1,4 +1,6 @@
 import { isTauri } from "../bridge";
+import { isDetachedReaderWindow } from "./detachedChannel";
+
 export interface VisibleReaderPage {
   pageNumber: number;
   visibleRatio: number;
@@ -40,7 +42,8 @@ export async function attachReaderCloseGuard(
 }
 
 export function registerReaderCloseGuard(flush: () => Promise<void>, onError: (error: unknown) => void): () => void {
-  if (typeof window === "undefined" || !(isTauri())) return () => {};
+  // Detached reader windows have their own bounded close handler in DetachedReaderApp.
+  if (typeof window === "undefined" || !isTauri() || isDetachedReaderWindow()) return () => {};
   let disposed = false;
   let cleanup: (() => void) | undefined;
   void import("../bridge")

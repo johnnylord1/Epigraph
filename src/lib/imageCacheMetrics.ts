@@ -1,5 +1,5 @@
-export const IMAGE_CACHE_MAX_ENTRIES = 240;
-export const IMAGE_CACHE_MAX_BYTES = 192 * 1024 * 1024;
+export const IMAGE_CACHE_MAX_ENTRIES = 160;
+export const IMAGE_CACHE_MAX_BYTES = 96 * 1024 * 1024;
 
 export type ImageCacheStats = {
   entryCount: number;

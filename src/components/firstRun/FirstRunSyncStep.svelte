@@ -22,7 +22,7 @@
     type SyncdReplicationSnapshot,
     type SyncdSyncProgress,
   } from "../../lib/syncdDesktop";
-  import { pairingVerificationCode } from "../../lib/syncPairingVerification";
+  import { formatVerificationCode } from "../../lib/syncPairingVerification";
   import FirstRunTitle from "./FirstRunTitle.svelte";
 
   interface Props {
@@ -87,7 +87,8 @@
     ? JSON.stringify([profileId, snapshot?.comicsScopeCheckpoint ?? null, snapshot?.booksScopeCheckpoint ?? null, snapshot?.novelsScopeCheckpoint ?? null])
     : null);
   const pin = $derived(digits.join(""));
-  const verification = $derived(connectState ? pairingVerificationCode(connectState.tlsCertSha256) : "");
+  /* Empty when the other computer predates per-claim codes; it then asks for approval without one. */
+  const verification = $derived(formatVerificationCode(connectState?.verificationCode));
   /* Live replication has replayed every scope, so one that never got a checkpoint had nothing to
      bring. A computer that hosted the pairing reads its library back instead and has no checkpoints. */
   type ScopeState = "ready" | "empty" | "syncing" | "importing" | "background" | "connecting";
@@ -437,6 +438,7 @@
     const code = String(cause instanceof Error ? cause.message : cause ?? "");
     if (code.includes("SYNC_PIN_NOT_FOUND") || code.includes("SYNC_PIN_INVALID")) return $_("firstRun.sync.errorPin");
     if (code.includes("SYNC_PIN_LOCKED")) return $_("firstRun.sync.errorLocked");
+    if (code.includes("SYNC_PIN_HOST_OUTDATED")) return $_("firstRun.sync.errorHostOutdated", { name: targetName });
     if (code.includes("SYNC_PIN_TLS_MISMATCH")) return $_("firstRun.sync.errorIdentity", { name: targetName });
     if (code.includes("SYNC_PIN_UNREACHABLE")) return $_("firstRun.sync.errorUnreachable", { name: targetName });
     return $_("firstRun.sync.errorFailed");
@@ -638,9 +640,11 @@
       {:else if stage === "approval"}
         <strong class="stage-title">{$_("firstRun.sync.approvalTitle", { name: targetName })}</strong>
         <p class="help">{$_("firstRun.sync.approvalHelp")}</p>
-        <div class="verification" aria-label={$_("firstRun.sync.verificationNamed", { code: verification })}>
-          {#each verification.split("") as digit, index (index)}<span aria-hidden="true" in:motionFly={{ y: 12, delay: index * 70, duration: 500, easing: spring }}>{digit}</span>{/each}
-        </div>
+        {#if verification}
+          <div class="verification" aria-label={$_("firstRun.sync.verificationNamed", { code: verification })}>
+            {#each verification.replace(" ", "").split("") as digit, index (index)}<span aria-hidden="true" class:group-start={index === 3} in:motionFly={{ y: 12, delay: index * 70, duration: 500, easing: spring }}>{digit}</span>{/each}
+          </div>
+        {/if}
         <div class="state-card"><span class="fr-dots"><i></i><i></i><i></i></span><span>{$_("firstRun.sync.waiting")}</span><span class="fr-spacer"></span><button class="fr-link fr-link--quiet" type="button" onclick={cancelApproval}>{$_("firstRun.sync.cancel")}</button></div>
 
       {:else if stage === "rejected"}
@@ -858,6 +862,7 @@
   .slots.is-invalid input { box-shadow: inset 0 -2px 0 var(--ep-danger); }
   .stage-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
   .verification { display: flex; gap: .12em; margin: 22px 0 8px; color: var(--ep-ink-1); font-size: 64px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+  .verification span.group-start { margin-left: .22em; }
   .state-card { display: flex; align-items: center; gap: 12px; margin-top: 18px; color: var(--ep-ink-3); font-size: 13px; line-height: 18px; }
   .background-card { flex-wrap: wrap; align-items: flex-start; }
   .background-copy { flex: 1 1 260px; display: grid; gap: 4px; line-height: 1.5; }

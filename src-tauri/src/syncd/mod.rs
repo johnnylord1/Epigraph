@@ -14,6 +14,7 @@ pub mod models;
 pub mod myanimelist_oauth;
 pub mod network;
 pub mod novel_plugin_settings;
+pub mod pairing_crypto;
 pub mod pairing_pin;
 pub mod routes;
 pub mod runtime_manifest;

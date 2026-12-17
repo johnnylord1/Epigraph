@@ -25,8 +25,15 @@ class IntListMatPreference @JvmOverloads constructor(
     var entries: List<String> = emptyList()
     var customSelectedValue: Int? = null
 
+    private fun persistedValue(): Int {
+        val prefKey = key ?: return defValue
+        return preferenceDataStore?.getInt(prefKey, defValue)
+            ?: sharedPreferences?.getInt(prefKey, defValue)
+            ?: defValue
+    }
+
     override var customSummaryProvider: SummaryProvider<MatPreference>? = SummaryProvider<MatPreference> {
-        val index = entryValues.indexOf(sharedPreferences?.getInt(key, defValue) ?: defValue)
+        val index = entryValues.indexOf(customSelectedValue ?: persistedValue())
         if (entries.isEmpty() || index == -1) {
             ""
         } else {
@@ -41,11 +48,15 @@ class IntListMatPreference @JvmOverloads constructor(
 
     override fun dialog(): MaterialAlertDialogBuilder {
         return super.dialog().apply {
-            val default = entryValues.indexOf(customSelectedValue ?: sharedPreferences?.getInt(key, defValue))
+            val default = entryValues.indexOf(customSelectedValue ?: persistedValue())
             setSingleChoiceItems(entries.toTypedArray(), default) { dialog, pos ->
                 val value = entryValues[pos]
                 if (key != null) {
-                    sharedPreferences?.edit { putInt(key, value) }
+                    if (preferenceDataStore != null) {
+                        preferenceDataStore?.putInt(key, value)
+                    } else {
+                        sharedPreferences?.edit { putInt(key, value) }
+                    }
                 }
                 callChangeListener(value)
                 notifyChanged()

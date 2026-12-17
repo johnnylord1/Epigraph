@@ -59,9 +59,9 @@ export type ResolvedBookReaderSettings = {
   pdfFitMode: PdfFitMode;
 };
 
-/** Resolves old profiles to today's book-owned text and PDF layout behavior. */
+/** Books read with the Novels text settings unless they keep their own. */
 export function resolveBookReaderSettings(settings: BookReaderSettingsSource): ResolvedBookReaderSettings {
-  const ownTextSettings = settings.bookOwnTextSettings ?? true;
+  const ownTextSettings = settings.bookOwnTextSettings ?? false;
   const pdfFlowMode = settings.pdfFlowMode;
   const bookFlow = settings.bookReaderFlow;
   return {

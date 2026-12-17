@@ -171,6 +171,12 @@ class PreferencesHelper(val context: Context, val preferenceStore: PreferenceSto
      * app settings must never be affected by the reader reset action.
      */
     fun resetReaderSettingsToDefaults() {
+        preferenceStore.getBoolean("pref_reader_brightness_edge_swipe", true).set(true)
+        preferenceStore.getInt("pref_reader_brightness_edge_width_percent", 100).set(100)
+        preferenceStore.getInt("pref_reader_brightness_edge_height_percent", 88).set(88)
+        preferenceStore.getInt("pref_reader_brightness_edge_vertical_position", 1).set(1)
+        preferenceStore.getInt("pref_reader_brightness_edge_range_percent", 80).set(80)
+        preferenceStore.getInt("pref_reader_brightness_edge_side", 0).set(0)
         pageTransitions().set(true)
         showPageNumber().set(true)
         fullscreen().set(true)

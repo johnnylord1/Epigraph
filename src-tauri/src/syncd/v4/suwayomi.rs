@@ -719,17 +719,24 @@ pub(super) async fn retry_deferred_catalog_captures(
                 .comic_baseline
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .defer_catalog(&profile, Instant::now() + BASELINE_RETRY);
+                .defer_catalog_with_backoff(&profile, Instant::now());
         }
     }
     Ok(())
 }
 
-/// How long a profile waits before the baseline runs again after a deferral.
+/// Initial wait before the baseline or deferred catalog capture retries after an error.
 const BASELINE_RETRY: Duration = Duration::from_secs(10);
+/// Upper bound on exponential backoff when Suwayomi is unreachable or overloaded.
+const BASELINE_MAX_RETRY: Duration = Duration::from_secs(300);
 /// Chapter reads cover this many library works per request instead of one request per work.
 const BASELINE_WORKS_PER_CHAPTER_REQUEST: usize = 100;
-const COMIC_EXTENSION_CAPTURE_INTERVAL: Duration = Duration::from_secs(15);
+/// Idle reconciliation fallback for direct Suwayomi extension edits; startup runs immediately and
+/// extension/repository/preference commands wake capture on demand.
+const COMIC_EXTENSION_CAPTURE_INTERVAL: Duration = Duration::from_secs(600);
+/// Initial retry delay when a comic extension inventory capture fails (backs off exponentially up
+/// to `COMIC_EXTENSION_CAPTURE_INTERVAL`).
+const COMIC_EXTENSION_CAPTURE_RETRY_BASE: Duration = Duration::from_secs(30);
 
 const COMIC_EXTENSION_STORES_QUERY: &str = r#"
   query EpigraphV4ComicExtensionStores {
@@ -775,22 +782,59 @@ const COMIC_EXTENSION_UPDATE_SOURCE_PREFERENCE: &str = r#"
 const COMIC_EXTENSION_LIST_QUERY: &str = r#"
   query EpigraphV4ComicExtensionList { extensions { nodes { pkgName isInstalled } } }
 "#;
-fn comic_extension_capture_times() -> &'static Mutex<HashMap<String, Instant>> {
-    static TIMES: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
-    TIMES.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Debug, Default)]
+struct ComicExtensionCaptureSchedule {
+    next_due: HashMap<String, Instant>,
+    failure_streak: HashMap<String, u32>,
+}
+
+impl ComicExtensionCaptureSchedule {
+    fn is_due(&self, profile: &str, now: Instant) -> bool {
+        self.next_due.get(profile).is_none_or(|at| now >= *at)
+    }
+
+    fn record_success(&mut self, profile: &str, now: Instant) {
+        self.failure_streak.remove(profile);
+        self.next_due
+            .insert(profile.to_owned(), now + COMIC_EXTENSION_CAPTURE_INTERVAL);
+    }
+
+    fn record_failure(&mut self, profile: &str, now: Instant) {
+        let streak = self
+            .failure_streak
+            .entry(profile.to_owned())
+            .and_modify(|count| *count = count.saturating_add(1))
+            .or_insert(1);
+        let delay = exponential_backoff(
+            COMIC_EXTENSION_CAPTURE_RETRY_BASE,
+            COMIC_EXTENSION_CAPTURE_INTERVAL,
+            *streak,
+        );
+        self.next_due.insert(profile.to_owned(), now + delay);
+    }
+
+    fn wake(&mut self, profile: &str) {
+        self.next_due.remove(profile);
+        self.failure_streak.remove(profile);
+    }
+}
+
+fn comic_extension_capture_schedule() -> &'static Mutex<ComicExtensionCaptureSchedule> {
+    static SCHEDULE: OnceLock<Mutex<ComicExtensionCaptureSchedule>> = OnceLock::new();
+    SCHEDULE.get_or_init(|| Mutex::new(ComicExtensionCaptureSchedule::default()))
 }
 
 pub(super) fn wake_comic_extension_capture(profile: &str) {
-    comic_extension_capture_times()
+    comic_extension_capture_schedule()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .remove(profile);
+        .wake(profile);
     wake_projection();
 }
 
 /// Captures repositories, installed packages and source preferences. GraphQL is read at startup,
-/// on relevant typed commands, and at most once per profile per 15 seconds for direct Suwayomi
-/// edits; the 2-second projection tick itself does no extension inventory work.
+/// on relevant typed commands/proxied mutations, and at most once per profile per 10 minutes as an
+/// idle fallback for direct Suwayomi edits; failures back off exponentially up to 10 minutes.
 async fn capture_comic_extensions(
     state: &SharedAppState,
     runtime: &V4Runtime,
@@ -809,22 +853,28 @@ async fn capture_comic_extensions(
     .await?;
     for profile in profiles {
         let now = Instant::now();
-        let due = comic_extension_capture_times()
+        let due = comic_extension_capture_schedule()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&profile)
-            .is_none_or(|last| now.duration_since(*last) >= COMIC_EXTENSION_CAPTURE_INTERVAL);
+            .is_due(&profile, now);
         if !due {
             continue;
         }
-        if let Err(error) = capture_comic_extensions_for_profile(state, runtime, &profile).await {
-            tracing::debug!(%profile, error = %error, "V4 desktop comic extension capture deferred");
+        match capture_comic_extensions_for_profile(state, runtime, &profile).await {
+            Ok(()) => {
+                comic_extension_capture_schedule()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .record_success(&profile, Instant::now());
+            }
+            Err(error) => {
+                tracing::debug!(%profile, error = %error, "V4 desktop comic extension capture deferred");
+                comic_extension_capture_schedule()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .record_failure(&profile, Instant::now());
+            }
         }
-        // Failed attempts are throttled too, so an offline runtime is not queried every 2 seconds.
-        comic_extension_capture_times()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(profile, Instant::now());
     }
     Ok(())
 }
@@ -1054,6 +1104,11 @@ async fn capture_comic_extensions_for_profile(
     Ok(())
 }
 
+fn comic_extension_projection_failure_streaks() -> &'static Mutex<HashMap<String, u32>> {
+    static STREAKS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
+    STREAKS.get_or_init(Default::default)
+}
+
 pub(super) async fn drain_comic_extension_projection_once(
     state: &SharedAppState,
 ) -> anyhow::Result<()> {
@@ -1069,17 +1124,39 @@ pub(super) async fn drain_comic_extension_projection_once(
         let result = project_comic_extension_changes(state, &profile, applied, target).await;
         match result {
             Ok(true) => {
+                comic_extension_projection_failure_streaks()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&profile);
                 sqlx::query("UPDATE v4_comic_extensions_projection SET applied_seq = ? WHERE profile_id = ?")
                     .bind(target).bind(&profile).execute(&state.pool).await?;
             }
             Ok(false) => {
+                comic_extension_projection_failure_streaks()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&profile);
                 sqlx::query("UPDATE v4_comic_extensions_projection SET next_attempt_ms = ? WHERE profile_id = ? AND target_seq = ?")
                     .bind(crate::syncd::db::now_ms() + 30_000).bind(&profile).bind(target).execute(&state.pool).await?;
             }
             Err(error) => {
+                let streak = {
+                    let mut streaks = comic_extension_projection_failure_streaks()
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let count = streaks.entry(profile.clone()).or_insert(0);
+                    *count = count.saturating_add(1);
+                    *count
+                };
+                let delay_ms = exponential_backoff(
+                    Duration::from_secs(5),
+                    BASELINE_MAX_RETRY,
+                    streak,
+                )
+                .as_millis() as i64;
                 sqlx::query("UPDATE v4_comic_extensions_projection SET next_attempt_ms = ? WHERE profile_id = ? AND target_seq = ?")
-                    .bind(crate::syncd::db::now_ms() + 5_000).bind(&profile).bind(target).execute(&state.pool).await?;
-                tracing::debug!(%profile, error = %error, "V4 comic extension projection deferred");
+                    .bind(crate::syncd::db::now_ms() + delay_ms).bind(&profile).bind(target).execute(&state.pool).await?;
+                tracing::debug!(%profile, streak, delay_ms, error = %error, "V4 comic extension projection deferred");
             }
         }
     }
@@ -1382,13 +1459,20 @@ async fn apply_comic_preferences(
     Ok(changed)
 }
 
+fn exponential_backoff(base: Duration, max: Duration, failures: u32) -> Duration {
+    let shift = failures.saturating_sub(1).min(10);
+    base.saturating_mul(1u32 << shift).min(max)
+}
+
 /// Per-profile state of the desktop comic library baseline, kept in memory.
 #[derive(Debug, Default)]
 pub(super) struct ComicBaselineProgress {
     done: BTreeSet<String>,
     retry_after: BTreeMap<String, Instant>,
+    failure_streak: BTreeMap<String, u32>,
     /// Profiles whose desktop category capture is owed: when it was first owed and when to retry.
     catalog_retry_after: BTreeMap<String, (Instant, Instant)>,
+    catalog_failure_streak: BTreeMap<String, u32>,
 }
 
 impl ComicBaselineProgress {
@@ -1397,13 +1481,19 @@ impl ComicBaselineProgress {
     }
 
     fn defer(&mut self, profile: &str, now: Instant) {
-        self.retry_after
-            .insert(profile.to_owned(), now + BASELINE_RETRY);
+        let streak = self
+            .failure_streak
+            .entry(profile.to_owned())
+            .and_modify(|count| *count = count.saturating_add(1))
+            .or_insert(1);
+        let delay = exponential_backoff(BASELINE_RETRY, BASELINE_MAX_RETRY, *streak);
+        self.retry_after.insert(profile.to_owned(), now + delay);
     }
 
     fn mark_done(&mut self, profile: &str) {
         self.done.insert(profile.to_owned());
         self.retry_after.remove(profile);
+        self.failure_streak.remove(profile);
     }
 
     /// Keeps the earliest pending retry so repeated skips never push an owed capture back.
@@ -1415,9 +1505,20 @@ impl ComicBaselineProgress {
             .or_insert((owed_since, at));
     }
 
+    fn defer_catalog_with_backoff(&mut self, profile: &str, now: Instant) {
+        let streak = self
+            .catalog_failure_streak
+            .entry(profile.to_owned())
+            .and_modify(|count| *count = count.saturating_add(1))
+            .or_insert(1);
+        let delay = exponential_backoff(BASELINE_RETRY, BASELINE_MAX_RETRY, *streak);
+        self.defer_catalog(profile, now + delay);
+    }
+
     /// Settles the debt only when the successful capture began after it was owed: a capture that
     /// was skipped while an earlier one was still writing stays owed.
     fn catalog_done(&mut self, profile: &str, capture_started: Instant) {
+        self.catalog_failure_streak.remove(profile);
         if self
             .catalog_retry_after
             .get(profile)
@@ -1860,6 +1961,11 @@ fn plan_comic_library_baseline(
     out
 }
 
+fn projection_failure_streaks() -> &'static std::sync::Mutex<HashMap<String, u32>> {
+    static STREAKS: OnceLock<std::sync::Mutex<HashMap<String, u32>>> = OnceLock::new();
+    STREAKS.get_or_init(Default::default)
+}
+
 pub(super) async fn drain_projection_once(state: &SharedAppState) -> anyhow::Result<()> {
     let now = crate::syncd::db::now_ms();
     let ready: Vec<(String, i64, i64)> = sqlx::query_as(
@@ -1883,9 +1989,12 @@ pub(super) async fn drain_projection_once(state: &SharedAppState) -> anyhow::Res
             project_comic_changes(state, &session, applied, &changes).await
         }
         .await;
-        let retry = crate::syncd::db::now_ms() + 5_000;
         match result {
             Ok(()) => {
+                projection_failure_streaks()
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&profile);
                 sqlx::query("UPDATE v4_comics_projection SET applied_seq = ? WHERE profile_id = ?")
                     .bind(target)
                     .bind(&profile)
@@ -1893,6 +2002,21 @@ pub(super) async fn drain_projection_once(state: &SharedAppState) -> anyhow::Res
                     .await?;
             }
             Err(error) => {
+                let streak = {
+                    let mut streaks = projection_failure_streaks()
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let count = streaks.entry(profile.clone()).or_insert(0);
+                    *count = count.saturating_add(1);
+                    *count
+                };
+                let delay_ms = exponential_backoff(
+                    Duration::from_secs(5),
+                    BASELINE_MAX_RETRY,
+                    streak,
+                )
+                .as_millis() as i64;
+                let retry = crate::syncd::db::now_ms().saturating_add(delay_ms);
                 // A newer upload can wake work immediately. Avoid delaying its retry
                 // with the result of a previous projection.
                 sqlx::query(
@@ -1904,7 +2028,7 @@ pub(super) async fn drain_projection_once(state: &SharedAppState) -> anyhow::Res
                 .bind(target)
                 .execute(&state.pool)
                 .await?;
-                tracing::debug!(%profile, error = %error, "V4 comics projection deferred");
+                tracing::debug!(%profile, streak, delay_ms, error = %error, "V4 comics projection deferred");
             }
         }
     }
@@ -2860,6 +2984,33 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn baseline_and_catalog_retries_back_off_exponentially_up_to_cap() {
+        let mut progress = ComicBaselineProgress::default();
+        let t0 = Instant::now();
+        progress.defer("main", t0);
+        assert!(!progress.is_ready("main", t0 + Duration::from_secs(9)));
+        assert!(progress.is_ready("main", t0 + Duration::from_secs(10)));
+
+        progress.defer("main", t0);
+        assert!(!progress.is_ready("main", t0 + Duration::from_secs(19)));
+        assert!(progress.is_ready("main", t0 + Duration::from_secs(20)));
+
+        for _ in 0..10 {
+            progress.defer("main", t0);
+        }
+        assert!(!progress.is_ready("main", t0 + Duration::from_secs(299)));
+        assert!(progress.is_ready("main", t0 + Duration::from_secs(300)));
+
+        progress.defer_catalog_with_backoff("main", t0);
+        assert!(progress.due_catalogs(t0 + Duration::from_secs(9)).is_empty());
+        assert_eq!(progress.due_catalogs(t0 + Duration::from_secs(10)), vec!["main"]);
+
+        progress.defer_catalog_with_backoff("main", t0);
+        assert!(progress.due_catalogs(t0 + Duration::from_secs(19)).is_empty());
+        assert_eq!(progress.due_catalogs(t0 + Duration::from_secs(20)), vec!["main"]);
+    }
+
+    #[test]
     fn a_landed_projection_tells_the_desktop_window_what_changed() {
         let profile = "landing-wiring-profile";
         let before = landed_works::view(None);
@@ -3543,5 +3694,38 @@ mod baseline_plan_tests {
         assert_eq!(scoped.len(), 4);
         assert!(scoped.iter().any(|r| r.entity_type == "comic.category"));
         assert!(!scoped.iter().any(|r| r.entity_key.contains(&work_b)));
+    }
+
+    #[test]
+    fn comic_extension_capture_schedule_waits_for_idle_fallback_and_backs_off_on_errors() {
+        let mut schedule = ComicExtensionCaptureSchedule::default();
+        let start = Instant::now();
+
+        assert!(schedule.is_due("default", start));
+
+        schedule.record_success("default", start);
+        assert!(!schedule.is_due("default", start + Duration::from_secs(15)));
+        assert!(!schedule.is_due("default", start + Duration::from_secs(599)));
+        assert!(schedule.is_due("default", start + COMIC_EXTENSION_CAPTURE_INTERVAL));
+
+        schedule.wake("default");
+        assert!(schedule.is_due("default", start));
+
+        schedule.record_failure("default", start);
+        assert!(!schedule.is_due("default", start + Duration::from_secs(29)));
+        assert!(schedule.is_due("default", start + Duration::from_secs(30)));
+
+        schedule.record_failure("default", start);
+        assert!(!schedule.is_due("default", start + Duration::from_secs(59)));
+        assert!(schedule.is_due("default", start + Duration::from_secs(60)));
+
+        for _ in 0..8 {
+            schedule.record_failure("default", start);
+        }
+        assert!(!schedule.is_due("default", start + Duration::from_secs(599)));
+        assert!(schedule.is_due("default", start + COMIC_EXTENSION_CAPTURE_INTERVAL));
+
+        schedule.wake("default");
+        assert!(schedule.is_due("default", start));
     }
 }

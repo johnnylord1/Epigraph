@@ -138,6 +138,55 @@ export function createNovelLibraryId(sourceId: string, novelPath: string): strin
   return `novel:${sourceId}:${encodeURIComponent(novelPath)}`;
 }
 
+const TRANSIENT_NOVEL_QUERY_PARAMS = new Set([
+  "style", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid", "ref",
+]);
+
+/** Mirrors the portable URL rules used by Sync V4 when matching local plugin paths. */
+export function normalizeNovelPath(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    try {
+      parsed = new URL(trimmed.startsWith("/") ? trimmed : `/${trimmed}`, "https://epigraph.invalid");
+    } catch {
+      return trimmed.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/$/, "") || "/";
+    }
+  }
+
+  const path = parsed.pathname.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/$/, "") || "/";
+  const params = [...parsed.searchParams.entries()]
+    .filter(([key]) => !TRANSIENT_NOVEL_QUERY_PARAMS.has(key.toLowerCase()) && !key.toLowerCase().startsWith("utm_"))
+    .sort(([leftKey, leftValue], [rightKey, rightValue]) => leftKey.localeCompare(rightKey) || leftValue.localeCompare(rightValue));
+  if (params.length === 0) return path;
+  const query = new URLSearchParams();
+  for (const [key, paramValue] of params) query.append(key, paramValue);
+  return `${path}?${query.toString()}`;
+}
+
+export function novelWorkIdentity(pluginId: string | null | undefined, path: string | null | undefined): string | null {
+  const source = normalizeText(pluginId);
+  const normalizedPath = normalizeNovelPath(path ?? "");
+  return source && normalizedPath ? `${source}:${normalizedPath}` : null;
+}
+
+export function findNovelEntryByIdentity<T extends Pick<PersistedNovelLibraryEntry, "id" | "path" | "source">>(
+  entries: readonly T[],
+  candidate: { id?: string | null; pluginId?: string | null; path: string },
+): T | undefined {
+  const exact = candidate.id ? entries.find((entry) => entry.id === candidate.id) : undefined;
+  if (exact) return exact;
+  const candidateIdentity = novelWorkIdentity(candidate.pluginId, candidate.path);
+  if (!candidateIdentity) return undefined;
+  return entries.find((entry) =>
+    novelWorkIdentity(entry.source?.pluginId ?? entry.source?.sourceId, entry.path) === candidateIdentity,
+  );
+}
+
 /** The title a backup gets when its source name is missing: the last path segment, title-cased. */
 export function novelTitleFromPath(path: string): string | null {
   const slug = path.split(/[?#]/, 1)[0]?.split("/").filter(Boolean).pop() ?? "";

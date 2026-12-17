@@ -15,6 +15,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -55,6 +57,77 @@ class PairingEngineTest {
             ),
             states.map { it::class },
         )
+    }
+
+    @Test
+    fun `commits, reveals after the host nonce and shows the code both screens derive`() = runTest {
+        val transport = FakeTransport(
+            claims = listOf(awaiting(), pending(), approved()),
+            events = flowOf(
+                event(PairingStatusEventType.STATUS_CHANGED, PairingSessionStatus.APPROVED),
+                event(PairingStatusEventType.FINAL_TOKEN_READY, PairingSessionStatus.APPROVED),
+            ),
+        )
+        val states = mutableListOf<PairingState>()
+
+        val result = engine(transport).pair(bundle(), device, states::add)
+
+        assertInstanceOf(PairingResult.Success::class.java, result)
+        assertEquals(3, transport.claimsSeen.size)
+        val (commit, reveal, final) = transport.claimsSeen
+        val commitment = commit.verificationCommitment!!
+        assertNull(commit.verificationNonce)
+        assertEquals(commitment, reveal.verificationCommitment)
+        val nonce = PairingCrypto.fromHexExact(reveal.verificationNonce!!, 32)!!
+        assertEquals(PairingCrypto.toHex(PairingCrypto.claimCommitment(nonce)), commitment)
+        assertEquals(reveal, final)
+
+        val expected = PairingCrypto.claimVerificationCode(
+            fingerprint = FINGERPRINT.uppercase(),
+            sessionId = SESSION_ID,
+            deviceId = device.id,
+            commitment = PairingCrypto.fromHex(commitment)!!,
+            hostNonce = PairingCrypto.fromHex(HOST_NONCE)!!,
+            clientNonce = nonce,
+        )
+        val waiting = states.filterIsInstance<PairingState.AwaitingDesktopApproval>().single()
+        assertEquals(expected, waiting.verificationCode)
+        assertTrue(Regex("[0-9]{6}").matches(waiting.verificationCode!!))
+    }
+
+    @Test
+    fun `a desktop without per-claim codes still pairs over QR without a code`() = runTest {
+        val transport = FakeTransport(
+            claims = listOf(pending(), approved()),
+            events = flowOf(
+                event(PairingStatusEventType.STATUS_CHANGED, PairingSessionStatus.APPROVED),
+                event(PairingStatusEventType.FINAL_TOKEN_READY, PairingSessionStatus.APPROVED),
+            ),
+        )
+        val states = mutableListOf<PairingState>()
+
+        assertInstanceOf(PairingResult.Success::class.java, engine(transport).pair(bundle(), device, states::add))
+
+        assertNull(states.filterIsInstance<PairingState.AwaitingDesktopApproval>().single().verificationCode)
+        assertNotNull(transport.claimsSeen.first().verificationCommitment)
+    }
+
+    @Test
+    fun `malformed verification answers never reach approval`() = runTest {
+        listOf(
+            listOf(awaiting(hostNonce = null)),
+            listOf(awaiting(hostNonce = "44".repeat(31))),
+            listOf(awaiting(hostNonce = "zz".repeat(32))),
+            listOf(awaiting(), awaiting()),
+            listOf(awaiting().copy(token = approved().token)),
+            listOf(awaiting().copy(claimedDeviceId = "someone-else")),
+        ).forEach { claims ->
+            val transport = FakeTransport(claims = claims)
+            val states = mutableListOf<PairingState>()
+            assertFailure(PairingErrorCode.INVALID_RESPONSE, engine(transport).pair(bundle(), device, states::add))
+            assertTrue(states.none { it is PairingState.AwaitingDesktopApproval })
+            assertTrue(transport.subscriptionsSeen.isEmpty())
+        }
     }
 
     @Test
@@ -223,6 +296,15 @@ class PairingEngineTest {
         clock = clock,
     )
 
+    private fun awaiting(hostNonce: String? = HOST_NONCE) = PairingClaimResponse(
+        status = PairingClaimStatus.AWAITING_VERIFICATION,
+        sessionId = SESSION_ID,
+        profileId = "main",
+        claimedDeviceId = device.id,
+        expiresAtMs = now + 60_000,
+        hostNonce = hostNonce,
+    )
+
     private fun pending() = PairingClaimResponse(
         status = PairingClaimStatus.PENDING_APPROVAL,
         sessionId = SESSION_ID,
@@ -301,6 +383,7 @@ class PairingEngineTest {
 
     private companion object {
         const val SESSION_ID = "bootstrap-019f57b6-1c7b-7862-bc7b-15d17593f9d3"
+        val HOST_NONCE = "44".repeat(32)
         const val FINGERPRINT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
 }

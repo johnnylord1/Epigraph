@@ -760,7 +760,9 @@ pub(crate) fn proxy_client() -> &'static reqwest::Client {
             .no_proxy()
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(3))
-            .read_timeout(Duration::from_secs(30))
+            // Keep above Suwayomi's 45s HikariCP connection timeout so slow H2 queries fail cleanly
+            // instead of being cut mid-flight into FIN_WAIT_2 while H2 keeps holding the DB slot.
+            .read_timeout(Duration::from_secs(60))
             .pool_idle_timeout(Duration::from_secs(30))
             .tcp_nodelay(true)
             .build()

@@ -12,11 +12,13 @@ use std::net::SocketAddr;
 use crate::syncd::db::{self, PairingClaimError, PairingClaimOutcome};
 use crate::syncd::middleware::validate_client_version_fields;
 use crate::syncd::models::{
-    AppError, ErrorDetail, PairedDeviceRevokeRequest, PairedDeviceScopesUpdateRequest, PairingClaimRequest,
-    PairingClaimResponse, PairingClaimStatus, PairingHostDecision, PairingHostDecisionRequest,
-    PairingHostDecisionResponse, PairingSessionStatus, PairingStatusEvent, PairingStatusEventType,
-    PairingStatusSubscribeQuery, PairingTokenResponse, SharedAppState, SyncdPairedDeviceView,
+    AppError, ErrorDetail, PairedDeviceRevokeRequest, PairedDeviceScopesUpdateRequest,
+    PairingClaimRequest, PairingClaimResponse, PairingClaimStatus, PairingHostDecision,
+    PairingHostDecisionRequest, PairingHostDecisionResponse, PairingSessionStatus,
+    PairingStatusEvent, PairingStatusEventType, PairingStatusSubscribeQuery, PairingTokenResponse,
+    SharedAppState, SyncdPairedDeviceView,
 };
+use crate::syncd::pairing_crypto;
 
 pub async fn post_pairing_claim(
     State(state): State<SharedAppState>,
@@ -28,6 +30,7 @@ pub async fn post_pairing_claim(
         request.client_protocol_version,
         &state,
     )?;
+    let (commitment, client_nonce) = parse_claim_verification(&request)?;
 
     // Pairing claims update the same SQLite database used by the mirror and projection workers.
     // Serialize the write transaction so a WAL read transaction cannot be upgraded concurrently
@@ -42,11 +45,37 @@ pub async fn post_pairing_claim(
         &request.device_name,
         request.platform,
         request.requested_scopes.as_deref(),
+        db::PairingClaimVerification {
+            commitment: &commitment,
+            client_nonce: client_nonce.as_ref(),
+        },
     )
     .await
     .map_err(map_pairing_claim_error)?;
 
     Ok(Json(match outcome {
+        PairingClaimOutcome::AwaitingVerification {
+            session,
+            host_nonce,
+        } => {
+            let requested_scopes = match request.requested_scopes.as_deref() {
+                Some(scopes) => db::canonicalize_pairing_scopes(&session.profile_id, scopes, true)
+                    .map_err(AppError::BadRequest)?,
+                None => db::allowed_pairing_scopes(&session.profile_id),
+            };
+            PairingClaimResponse {
+                status: PairingClaimStatus::AwaitingVerification,
+                session_id: session.session_id,
+                profile_id: session.profile_id,
+                // The commitment is bound to this device; the session itself is claimed only when
+                // the nonce is revealed.
+                claimed_device_id: Some(request.device_id.clone()),
+                expires_at_ms: session.expires_at_ms,
+                requested_scopes,
+                token: None,
+                host_nonce: Some(host_nonce),
+            }
+        }
         PairingClaimOutcome::PendingApproval {
             session,
             just_claimed,
@@ -63,6 +92,7 @@ pub async fn post_pairing_claim(
                 expires_at_ms: session.expires_at_ms,
                 requested_scopes,
                 token: None,
+                host_nonce: None,
             }
         }
         PairingClaimOutcome::Approved { session, token } => {
@@ -82,6 +112,7 @@ pub async fn post_pairing_claim(
                     inactivity_expires_at_ms: token.inactivity_expires_at_ms,
                     granted_via: token.granted_via,
                 }),
+                host_nonce: None,
             }
         }
         PairingClaimOutcome::Rejected(session) => {
@@ -94,6 +125,7 @@ pub async fn post_pairing_claim(
                 expires_at_ms: session.expires_at_ms,
                 requested_scopes,
                 token: None,
+                host_nonce: None,
             }
         }
     }))
@@ -101,13 +133,34 @@ pub async fn post_pairing_claim(
 
 pub async fn get_pairing_status_live(
     State(state): State<SharedAppState>,
+    ConnectInfo(remote_addr): ConnectInfo<SocketAddr>,
     Path(session_id): Path<String>,
     Query(query): Query<PairingStatusSubscribeQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, AppError> {
     validate_pairing_status_subscription(&query)?;
     let session = load_pairing_status_session(&state, &session_id, &query.pairing_code).await?;
-    Ok(ws.on_upgrade(move |socket| handle_pairing_status_socket(socket, state, session)))
+    // Only the host's own screen shows the code; a device computes its code itself, and any other
+    // subscriber that knows the pairing code has no business reading it.
+    let audience = PairingStatusAudience {
+        host_screen: remote_addr.ip().is_loopback(),
+    };
+    Ok(ws.on_upgrade(move |socket| handle_pairing_status_socket(socket, state, session, audience)))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PairingStatusAudience {
+    host_screen: bool,
+}
+
+impl PairingStatusAudience {
+    fn redact(self, event: &PairingStatusEvent) -> PairingStatusEvent {
+        let mut event = event.clone();
+        if !self.host_screen {
+            event.verification_code = None;
+        }
+        event
+    }
 }
 
 pub async fn post_pairing_host_decision(
@@ -119,6 +172,14 @@ pub async fn post_pairing_host_decision(
     require_loopback_control(remote_addr, "Pairing host decision")?;
 
     let _writer_guard = state.mutation_gate.lock().await;
+    if request.decision == PairingHostDecision::Approve {
+        require_matching_verification_code(
+            &state,
+            &session_id,
+            request.verification_code.as_deref(),
+        )
+        .await?;
+    }
     let session = match request.decision {
         PairingHostDecision::Approve => db::approve_pairing_session(&state.pool, &session_id)
             .await
@@ -220,6 +281,47 @@ pub async fn post_paired_device_revoke(
     }
     super::status::forget_device_upload_reports(&request.device_id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Approval names the code the person compared, so it cannot land on a claim that replaced the one
+/// on screen, nor on a claim that never revealed its nonce.
+async fn require_matching_verification_code(
+    state: &SharedAppState,
+    session_id: &str,
+    shown_code: Option<&str>,
+) -> Result<(), AppError> {
+    let expected = db::load_pairing_verification_code(&state.pool, session_id)
+        .await
+        .map_err(|error| {
+            AppError::Internal(format!("Failed to load pairing verification: {error}"))
+        })?;
+    let matches = match (expected, shown_code) {
+        (Some(expected), Some(shown)) => {
+            pairing_crypto::constant_time_eq(expected.as_bytes(), shown.trim().as_bytes())
+        }
+        _ => false,
+    };
+    if matches {
+        Ok(())
+    } else {
+        Err(AppError::Conflict(conflict_detail(
+            "PAIRING_VERIFICATION_MISMATCH",
+            "The verification code does not match the device waiting for approval.",
+        )))
+    }
+}
+
+fn conflict_detail(code: &str, message: &str) -> ErrorDetail {
+    ErrorDetail {
+        code: code.to_string(),
+        message: message.to_string(),
+        retryable: Some(false),
+        min_client_version: None,
+        current_server_version: None,
+        min_replayable_server_version: None,
+        required_action: None,
+        details: None,
+    }
 }
 
 fn require_loopback_control(remote_addr: SocketAddr, action: &str) -> Result<(), AppError> {
@@ -330,6 +432,7 @@ fn pairing_status_event(
         claimed_device_name: session.claimed_device_name.clone(),
         claimed_platform: session.claimed_platform.clone(),
         requested_scopes,
+        verification_code: session.verification_code.clone(),
     }
 }
 
@@ -388,10 +491,11 @@ async fn handle_pairing_status_socket(
     mut socket: WebSocket,
     state: SharedAppState,
     session: db::PairingSessionRow,
+    audience: PairingStatusAudience,
 ) {
     let mut receiver = state.pairing_status_sender.subscribe();
     for event in initial_subscription_events(&session) {
-        if send_pairing_status_event(&mut socket, &event)
+        if send_pairing_status_event(&mut socket, &audience.redact(&event))
             .await
             .is_err()
         {
@@ -403,7 +507,7 @@ async fn handle_pairing_status_socket(
     let snapshot_events = terminal_snapshot_events(&session);
     if !snapshot_events.is_empty() {
         for event in snapshot_events {
-            if send_pairing_status_event(&mut socket, &event)
+            if send_pairing_status_event(&mut socket, &audience.redact(&event))
                 .await
                 .is_err()
             {
@@ -426,7 +530,7 @@ async fn handle_pairing_status_socket(
                     Ok(Some(expired_session)) if pairing_session_status(&expired_session) == PairingSessionStatus::Expired => {
                         publish_pairing_transition(&state, &expired_session, true);
                         for event in transition_events_for_session(&expired_session, true) {
-                            if send_pairing_status_event(&mut socket, &event).await.is_err() {
+                            if send_pairing_status_event(&mut socket, &audience.redact(&event)).await.is_err() {
                                 return;
                             }
                         }
@@ -449,7 +553,7 @@ async fn handle_pairing_status_socket(
                     if event.session_id != session.session_id {
                         continue;
                     }
-                    if send_pairing_status_event(&mut socket, &event).await.is_err() {
+                    if send_pairing_status_event(&mut socket, &audience.redact(&event)).await.is_err() {
                         return;
                     }
                     if event.event_type.closes_socket() {
@@ -526,6 +630,30 @@ fn validate_pairing_claim_request(request: &PairingClaimRequest) -> Result<(), A
     Ok(())
 }
 
+/// A claim must carry a commitment; clients older than per-claim verification send none and are
+/// told to update instead of pairing without a code. Tokens they already hold keep working.
+fn parse_claim_verification(
+    request: &PairingClaimRequest,
+) -> Result<([u8; 32], Option<[u8; 32]>), AppError> {
+    let Some(commitment) = request.verification_commitment.as_deref() else {
+        return Err(AppError::upgrade_required(
+            "CLIENT_VERSION_TOO_OLD",
+            "Update Epigraph on this device to pair with this computer.",
+            None,
+        ));
+    };
+    let commitment = pairing_crypto::from_hex_array::<32>(commitment).ok_or_else(|| {
+        AppError::BadRequest("Pairing verificationCommitment must be 64 hex digits.".to_string())
+    })?;
+    let nonce = match request.verification_nonce.as_deref() {
+        None => None,
+        Some(raw) => Some(pairing_crypto::from_hex_array::<32>(raw).ok_or_else(|| {
+            AppError::BadRequest("Pairing verificationNonce must be 64 hex digits.".to_string())
+        })?),
+    };
+    Ok((commitment, nonce))
+}
+
 fn validate_pairing_status_subscription(
     query: &PairingStatusSubscribeQuery,
 ) -> Result<(), AppError> {
@@ -593,6 +721,10 @@ fn map_pairing_claim_error(error: PairingClaimError) -> AppError {
             required_action: None,
             details: None,
         }),
+        PairingClaimError::VerificationMismatch => AppError::Conflict(conflict_detail(
+            "PAIRING_VERIFICATION_MISMATCH",
+            "The claim does not match the verification it started with.",
+        )),
         PairingClaimError::InvalidStatus(status) => AppError::Conflict(ErrorDetail {
             code: "PAIRING_SESSION_INVALID_STATUS".to_string(),
             message: format!("Pairing session is in unsupported status '{status}'."),
@@ -610,7 +742,61 @@ fn map_pairing_claim_error(error: PairingClaimError) -> AppError {
 }
 
 #[cfg(test)]
+pub(crate) mod claim_test_support {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use axum::response::Response;
+    use http_body_util::BodyExt;
+    use serde_json::Value;
+    use sha2::{Digest, Sha256};
+    use tower::ServiceExt;
+
+    use crate::syncd::pairing_crypto::ClaimVerificationSecret;
+
+    /// Deterministic per device, so repeated claims from one device reuse its commitment the way
+    /// a real client does within one pairing flow.
+    pub(crate) fn device_secret(device_id: &str) -> ClaimVerificationSecret {
+        ClaimVerificationSecret::from_nonce(Sha256::digest(device_id.as_bytes()).into())
+    }
+
+    pub(crate) fn claim_post(payload: &Value) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri("/v1/pairing/claim")
+            .header("content-type", "application/json")
+            .body(Body::from(payload.to_string()))
+            .unwrap()
+    }
+
+    /// Runs both claim phases (commitment, then nonce) the way current clients do. Returns the
+    /// first response when it did not ask for the nonce, otherwise the second.
+    pub(crate) async fn send_claim(app: axum::Router, mut payload: Value) -> Response {
+        let secret = device_secret(payload["deviceId"].as_str().unwrap_or_default());
+        payload["verificationCommitment"] = secret.commitment_hex().into();
+        let first = app.clone().oneshot(claim_post(&payload)).await.unwrap();
+        if first.status() != StatusCode::OK {
+            return first;
+        }
+        let bytes = first.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        if body["status"] != "awaiting_verification" {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "application/json")
+                .body(Body::from(bytes))
+                .unwrap();
+        }
+        assert!(body["hostNonce"]
+            .as_str()
+            .is_some_and(|nonce| nonce.len() == 64));
+        payload["verificationNonce"] = secret.nonce_hex().into();
+        app.oneshot(claim_post(&payload)).await.unwrap()
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    use super::claim_test_support::{claim_post, device_secret, send_claim};
     use super::*;
     use crate::syncd::app::build_test_router;
     use crate::syncd::config::{SyncdAdvertisedEndpointResolver, SyncdConfig};
@@ -625,6 +811,7 @@ mod tests {
     };
     use crate::syncd::middleware::{CLIENT_PROTOCOL_HEADER, CLIENT_VERSION_HEADER};
     use crate::syncd::models::AppState;
+    use crate::syncd::test_dir::tempdir;
     use axum::body::Body;
     use axum::extract::ConnectInfo;
     use axum::http::{Request, StatusCode};
@@ -632,7 +819,6 @@ mod tests {
     use serde_json::{json, Value};
     use sha2::{Digest, Sha256};
     use std::sync::Arc;
-    use crate::syncd::test_dir::tempdir;
     use tokio::sync::{broadcast, Mutex, RwLock};
     use tower::ServiceExt;
 
@@ -691,7 +877,7 @@ mod tests {
         pairing_code: &str,
         device_id: &str,
         device_name: &str,
-    ) -> Request<Body> {
+    ) -> Value {
         claim_request_with_scopes(session_id, pairing_code, device_id, device_name, None)
     }
 
@@ -701,7 +887,7 @@ mod tests {
         device_id: &str,
         device_name: &str,
         requested_scopes: Option<&[&str]>,
-    ) -> Request<Body> {
+    ) -> Value {
         let mut payload = json!({
             "sessionId": session_id,
             "pairingCode": pairing_code,
@@ -714,12 +900,7 @@ mod tests {
         if let Some(requested_scopes) = requested_scopes {
             payload["requestedScopes"] = json!(requested_scopes);
         }
-        Request::builder()
-            .method("POST")
-            .uri("/v1/pairing/claim")
-            .header("content-type", "application/json")
-            .body(Body::from(payload.to_string()))
-            .unwrap()
+        payload
     }
 
     fn loopback_request(method: &str, uri: &str, payload: Option<Value>) -> Request<Body> {
@@ -740,6 +921,7 @@ mod tests {
     fn host_decision_request(
         session_id: &str,
         decision: PairingHostDecision,
+        verification_code: Option<&str>,
         remote_addr: SocketAddr,
     ) -> Request<Body> {
         let mut request = Request::builder()
@@ -749,6 +931,7 @@ mod tests {
             .body(Body::from(
                 json!({
                     "decision": decision,
+                    "verificationCode": verification_code,
                 })
                 .to_string(),
             ))
@@ -848,16 +1031,11 @@ mod tests {
         .unwrap();
 
         let app = build_test_router(state.clone());
-        let response = app
-            .clone()
-            .oneshot(claim_request(
-                "session-main",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let response = send_claim(
+            app.clone(),
+            claim_request("session-main", "123456", "android-main", "Pixel"),
+        )
+        .await;
 
         assert_eq!(response.status(), StatusCode::OK);
         let payload = json_body(response).await;
@@ -867,15 +1045,11 @@ mod tests {
             .await
             .unwrap();
 
-        let approved = app
-            .oneshot(claim_request(
-                "session-main",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let approved = send_claim(
+            app,
+            claim_request("session-main", "123456", "android-main", "Pixel"),
+        )
+        .await;
         assert_eq!(approved.status(), StatusCode::OK);
         let payload = json_body(approved).await;
         assert_eq!(payload["status"], "approved");
@@ -898,32 +1072,22 @@ mod tests {
         .unwrap();
         let app = build_test_router(state.clone());
 
-        let claim_pending = app
-            .clone()
-            .oneshot(claim_request(
-                "session-main",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let claim_pending = send_claim(
+            app.clone(),
+            claim_request("session-main", "123456", "android-main", "Pixel"),
+        )
+        .await;
         assert_eq!(claim_pending.status(), StatusCode::OK);
 
         approve_pairing_session(&state.pool, "session-main")
             .await
             .unwrap();
 
-        let claim_approved = app
-            .clone()
-            .oneshot(claim_request(
-                "session-main",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let claim_approved = send_claim(
+            app.clone(),
+            claim_request("session-main", "123456", "android-main", "Pixel"),
+        )
+        .await;
         assert_eq!(claim_approved.status(), StatusCode::OK);
         let approved_payload = json_body(claim_approved).await;
         let access_token = approved_payload["token"]["accessToken"]
@@ -958,17 +1122,17 @@ mod tests {
         let app = build_test_router(state.clone());
         let requested = ["comics:profile:main", "books:global"];
 
-        let pending = app
-            .clone()
-            .oneshot(claim_request_with_scopes(
+        let pending = send_claim(
+            app.clone(),
+            claim_request_with_scopes(
                 "session-scoped",
                 "123456",
                 "android-scoped",
                 "Scoped Pixel",
                 Some(&requested),
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(pending.status(), StatusCode::OK);
         let pending_payload = json_body(pending).await;
         assert_eq!(
@@ -984,17 +1148,17 @@ mod tests {
         approve_pairing_session(&state.pool, "session-scoped")
             .await
             .unwrap();
-        let approved = app
-            .clone()
-            .oneshot(claim_request_with_scopes(
+        let approved = send_claim(
+            app.clone(),
+            claim_request_with_scopes(
                 "session-scoped",
                 "123456",
                 "android-scoped",
                 "Scoped Pixel",
                 Some(&requested),
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(approved.status(), StatusCode::OK);
         let approved_payload = json_body(approved).await;
         assert_eq!(
@@ -1035,42 +1199,43 @@ mod tests {
         .unwrap();
         let app = build_test_router(state.clone());
 
-        let invalid = app
-            .clone()
-            .oneshot(claim_request_with_scopes(
+        let invalid = send_claim(
+            app.clone(),
+            claim_request_with_scopes(
                 "session-invalid-scopes",
                 "123456",
                 "android-scoped",
                 "Scoped Pixel",
                 Some(&["novels:profile:other"]),
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
 
-        let initial = app
-            .clone()
-            .oneshot(claim_request_with_scopes(
+        let initial = send_claim(
+            app.clone(),
+            claim_request_with_scopes(
                 "session-invalid-scopes",
                 "123456",
                 "android-scoped",
                 "Scoped Pixel",
                 Some(&["books:global"]),
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(initial.status(), StatusCode::OK);
 
-        let changed = app
-            .oneshot(claim_request_with_scopes(
+        let changed = send_claim(
+            app,
+            claim_request_with_scopes(
                 "session-invalid-scopes",
                 "123456",
                 "android-scoped",
                 "Scoped Pixel",
                 Some(&["comics:profile:main"]),
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(changed.status(), StatusCode::CONFLICT);
         let payload = json_body(changed).await;
         assert_eq!(
@@ -1094,32 +1259,32 @@ mod tests {
         .unwrap();
         let app = build_test_router(state.clone());
         let requested = ["books:global", "comics:profile:main"];
-        let pending = app
-            .clone()
-            .oneshot(claim_request_with_scopes(
+        let pending = send_claim(
+            app.clone(),
+            claim_request_with_scopes(
                 "session-catalog",
                 "123456",
                 "android-catalog",
                 "Catalog Pixel",
                 Some(&requested),
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(pending.status(), StatusCode::OK);
         approve_pairing_session(&state.pool, "session-catalog")
             .await
             .unwrap();
-        let approved = app
-            .clone()
-            .oneshot(claim_request_with_scopes(
+        let approved = send_claim(
+            app.clone(),
+            claim_request_with_scopes(
                 "session-catalog",
                 "123456",
                 "android-catalog",
                 "Catalog Pixel",
                 Some(&requested),
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         let approved_payload = json_body(approved).await;
         let access_token = approved_payload["token"]["accessToken"]
             .as_str()
@@ -1196,12 +1361,15 @@ mod tests {
                 Some(&requested),
             )
         };
-        app.clone().oneshot(claim()).await.unwrap();
+        send_claim(app.clone(), claim()).await;
         approve_pairing_session(&state.pool, "session-revoke")
             .await
             .unwrap();
-        let approved = json_body(app.clone().oneshot(claim()).await.unwrap()).await;
-        let access_token = approved["token"]["accessToken"].as_str().unwrap().to_string();
+        let approved = json_body(send_claim(app.clone(), claim()).await).await;
+        let access_token = approved["token"]["accessToken"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let changes = "/v4/snapshot?scopeId=comics%3Aprofile%3Amain";
         let before = app
             .clone()
@@ -1238,7 +1406,10 @@ mod tests {
             .unwrap()
             .iter()
             .all(|entry| entry["deviceId"] != "android-revoked"));
-        assert_eq!(app.oneshot(revoke()).await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.oneshot(revoke()).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]
@@ -1256,30 +1427,21 @@ mod tests {
         .unwrap();
 
         let app = build_test_router(state.clone());
-        let _ = app
-            .clone()
-            .oneshot(claim_request(
-                "session-rejected",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let _ = send_claim(
+            app.clone(),
+            claim_request("session-rejected", "123456", "android-main", "Pixel"),
+        )
+        .await;
 
         reject_pairing_session(&state.pool, "session-rejected")
             .await
             .unwrap();
 
-        let rejected = app
-            .oneshot(claim_request(
-                "session-rejected",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let rejected = send_claim(
+            app,
+            claim_request("session-rejected", "123456", "android-main", "Pixel"),
+        )
+        .await;
         assert_eq!(rejected.status(), StatusCode::OK);
         let payload = json_body(rejected).await;
         assert_eq!(payload["status"], "rejected");
@@ -1300,15 +1462,11 @@ mod tests {
         .unwrap();
 
         let app = build_test_router(state);
-        let response = app
-            .oneshot(claim_request(
-                "session-expired",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let response = send_claim(
+            app,
+            claim_request("session-expired", "123456", "android-main", "Pixel"),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::GONE);
     }
 
@@ -1327,29 +1485,19 @@ mod tests {
         )
         .await
         .unwrap();
-        let _ = app
-            .clone()
-            .oneshot(claim_request(
-                "session-main",
-                "111111",
-                "android-shared",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let _ = send_claim(
+            app.clone(),
+            claim_request("session-main", "111111", "android-shared", "Pixel"),
+        )
+        .await;
         approve_pairing_session(&state.pool, "session-main")
             .await
             .unwrap();
-        let first_claim = app
-            .clone()
-            .oneshot(claim_request(
-                "session-main",
-                "111111",
-                "android-shared",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let first_claim = send_claim(
+            app.clone(),
+            claim_request("session-main", "111111", "android-shared", "Pixel"),
+        )
+        .await;
         let first_payload = json_body(first_claim).await;
         assert_eq!(first_payload["token"]["grantedVia"], "qr");
 
@@ -1363,29 +1511,19 @@ mod tests {
         )
         .await
         .unwrap();
-        let _ = app
-            .clone()
-            .oneshot(claim_request(
-                "session-test",
-                "222222",
-                "android-shared",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let _ = send_claim(
+            app.clone(),
+            claim_request("session-test", "222222", "android-shared", "Pixel"),
+        )
+        .await;
         approve_pairing_session(&state.pool, "session-test")
             .await
             .unwrap();
-        let second_claim = app
-            .clone()
-            .oneshot(claim_request(
-                "session-test",
-                "222222",
-                "android-shared",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let second_claim = send_claim(
+            app.clone(),
+            claim_request("session-test", "222222", "android-shared", "Pixel"),
+        )
+        .await;
         assert_eq!(second_claim.status(), StatusCode::OK);
         let second_payload = json_body(second_claim).await;
         assert_eq!(second_payload["status"], "approved");
@@ -1476,15 +1614,11 @@ mod tests {
         let mut receiver = state.pairing_status_sender.subscribe();
         let app = build_test_router(state);
 
-        let response = app
-            .oneshot(claim_request(
-                "session-live-claimed",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let response = send_claim(
+            app,
+            claim_request("session-live-claimed", "123456", "android-main", "Pixel"),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
 
         let event = tokio::time::timeout(std::time::Duration::from_secs(1), receiver.recv())
@@ -1513,16 +1647,11 @@ mod tests {
         let mut receiver = state.pairing_status_sender.subscribe();
         let app = build_test_router(state.clone());
 
-        let pending = app
-            .clone()
-            .oneshot(claim_request(
-                "session-live-approved",
-                "123456",
-                "android-main",
-                "Pixel",
-            ))
-            .await
-            .unwrap();
+        let pending = send_claim(
+            app.clone(),
+            claim_request("session-live-approved", "123456", "android-main", "Pixel"),
+        )
+        .await;
         assert_eq!(pending.status(), StatusCode::OK);
 
         let claimed = tokio::time::timeout(std::time::Duration::from_secs(1), receiver.recv())
@@ -1659,6 +1788,7 @@ mod tests {
             .oneshot(host_decision_request(
                 "session-host-forbidden",
                 PairingHostDecision::Approve,
+                None,
                 "192.168.1.20:9000".parse().unwrap(),
             ))
             .await
@@ -1683,23 +1813,28 @@ mod tests {
         let mut receiver = state.pairing_status_sender.subscribe();
         let app = build_test_router(state.clone());
 
-        let claim_response = app
-            .clone()
-            .oneshot(claim_request(
+        let claim_response = send_claim(
+            app.clone(),
+            claim_request(
                 "session-host-approved",
                 "123456",
                 "desktop-joiner",
                 "Joiner",
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(claim_response.status(), StatusCode::OK);
-        let _claimed = receiver.recv().await.unwrap();
+        let claimed = receiver.recv().await.unwrap();
+        let code = claimed
+            .verification_code
+            .clone()
+            .expect("claim carries its code");
 
         let response = app
             .oneshot(host_decision_request(
                 "session-host-approved",
                 PairingHostDecision::Approve,
+                Some(&code),
                 "127.0.0.1:4777".parse().unwrap(),
             ))
             .await
@@ -1737,16 +1872,16 @@ mod tests {
         let mut receiver = state.pairing_status_sender.subscribe();
         let app = build_test_router(state.clone());
 
-        let claim_response = app
-            .clone()
-            .oneshot(claim_request(
+        let claim_response = send_claim(
+            app.clone(),
+            claim_request(
                 "session-host-rejected",
                 "123456",
                 "desktop-joiner",
                 "Joiner",
-            ))
-            .await
-            .unwrap();
+            ),
+        )
+        .await;
         assert_eq!(claim_response.status(), StatusCode::OK);
         let _claimed = receiver.recv().await.unwrap();
 
@@ -1754,6 +1889,7 @@ mod tests {
             .oneshot(host_decision_request(
                 "session-host-rejected",
                 PairingHostDecision::Reject,
+                None,
                 "[::1]:4777".parse().unwrap(),
             ))
             .await
@@ -1767,5 +1903,285 @@ mod tests {
         let second = receiver.recv().await.unwrap();
         assert_eq!(first.event_type, PairingStatusEventType::StatusChanged);
         assert_eq!(second.event_type, PairingStatusEventType::Rejected);
+    }
+
+    async fn open_session(state: &SharedAppState, session_id: &str) {
+        create_pairing_session(
+            &state.pool,
+            session_id,
+            "main",
+            "123456",
+            "fingerprint",
+            db::now_ms() + 60_000,
+        )
+        .await
+        .unwrap();
+    }
+
+    fn phase(
+        session_id: &str,
+        device_id: &str,
+        secret: &crate::syncd::pairing_crypto::ClaimVerificationSecret,
+        reveal: Option<&str>,
+    ) -> Request<Body> {
+        let mut payload = claim_request(session_id, "123456", device_id, "Pixel");
+        payload["verificationCommitment"] = secret.commitment_hex().into();
+        if let Some(nonce) = reveal {
+            payload["verificationNonce"] = nonce.into();
+        }
+        claim_post(&payload)
+    }
+
+    #[tokio::test]
+    async fn claim_without_commitment_asks_the_client_to_update() {
+        let (_temp, state) = build_state().await;
+        open_session(&state, "session-old-client").await;
+        let app = build_test_router(state.clone());
+
+        let response = app
+            .oneshot(claim_post(&claim_request(
+                "session-old-client",
+                "123456",
+                "android-old",
+                "Old Pixel",
+            )))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::UPGRADE_REQUIRED);
+        let payload = json_body(response).await;
+        assert_eq!(payload["error"]["code"], "CLIENT_VERSION_TOO_OLD");
+        let session = db::load_pairing_session(&state.pool, "session-old-client")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.status, "pending");
+    }
+
+    #[tokio::test]
+    async fn commit_then_reveal_yields_the_code_both_sides_derive() {
+        let (_temp, state) = build_state().await;
+        open_session(&state, "session-code").await;
+        let app = build_test_router(state.clone());
+        let secret = device_secret("android-code");
+
+        let committed = json_body(
+            app.clone()
+                .oneshot(phase("session-code", "android-code", &secret, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(committed["status"], "awaiting_verification");
+        assert_eq!(committed["claimedDeviceId"], "android-code");
+        assert!(committed.get("token").is_none() || committed["token"].is_null());
+        let host_nonce = committed["hostNonce"].as_str().unwrap().to_string();
+        // The commitment alone claims nothing and shows nothing on the host.
+        let untouched = db::load_pairing_session(&state.pool, "session-code")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(untouched.status, "pending");
+        assert_eq!(untouched.verification_code, None);
+
+        // Repeating the commitment is idempotent: same host nonce.
+        let again = json_body(
+            app.clone()
+                .oneshot(phase("session-code", "android-code", &secret, None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(again["hostNonce"], host_nonce);
+
+        let revealed = app
+            .clone()
+            .oneshot(phase(
+                "session-code",
+                "android-code",
+                &secret,
+                Some(&secret.nonce_hex()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(revealed.status(), StatusCode::OK);
+        assert_eq!(json_body(revealed).await["status"], "pending_approval");
+
+        let client_code = crate::syncd::pairing_crypto::claim_verification_code(
+            "fingerprint",
+            "session-code",
+            "android-code",
+            &secret.commitment,
+            &crate::syncd::pairing_crypto::from_hex(&host_nonce).unwrap(),
+            &secret.nonce,
+        );
+        let host_code = db::load_pairing_verification_code(&state.pool, "session-code")
+            .await
+            .unwrap();
+        assert_eq!(host_code.as_deref(), Some(client_code.as_str()));
+        assert_eq!(client_code.len(), 6);
+    }
+
+    #[tokio::test]
+    async fn reveal_must_open_the_commitment() {
+        let (_temp, state) = build_state().await;
+        open_session(&state, "session-wrong-nonce").await;
+        let app = build_test_router(state.clone());
+        let secret = device_secret("android-a");
+        app.clone()
+            .oneshot(phase("session-wrong-nonce", "android-a", &secret, None))
+            .await
+            .unwrap();
+
+        let response = app
+            .oneshot(phase(
+                "session-wrong-nonce",
+                "android-a",
+                &secret,
+                Some(&"00".repeat(32)),
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            json_body(response).await["error"]["code"],
+            "PAIRING_VERIFICATION_MISMATCH"
+        );
+        let session = db::load_pairing_session(&state.pool, "session-wrong-nonce")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.status, "pending");
+    }
+
+    #[tokio::test]
+    async fn a_revealed_claim_cannot_be_restarted_or_taken_over() {
+        let (_temp, state) = build_state().await;
+        open_session(&state, "session-locked-code").await;
+        let app = build_test_router(state.clone());
+        assert_eq!(
+            send_claim(
+                app.clone(),
+                claim_request("session-locked-code", "123456", "android-a", "Pixel")
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let code = db::load_pairing_verification_code(&state.pool, "session-locked-code")
+            .await
+            .unwrap();
+
+        // Same device, new commitment: the host already shows the first code.
+        let fresh = device_secret("android-a-again");
+        let restarted = app
+            .clone()
+            .oneshot(phase("session-locked-code", "android-a", &fresh, None))
+            .await
+            .unwrap();
+        assert_eq!(restarted.status(), StatusCode::CONFLICT);
+
+        // Another device cannot replace the claim either.
+        let other = app
+            .clone()
+            .oneshot(phase(
+                "session-locked-code",
+                "android-b",
+                &device_secret("android-b"),
+                None,
+            ))
+            .await
+            .unwrap();
+        assert!(!other.status().is_success());
+
+        // The original device keeps its code and status.
+        let repeated = send_claim(
+            app,
+            claim_request("session-locked-code", "123456", "android-a", "Pixel"),
+        )
+        .await;
+        assert_eq!(json_body(repeated).await["status"], "pending_approval");
+        assert_eq!(
+            db::load_pairing_verification_code(&state.pool, "session-locked-code")
+                .await
+                .unwrap(),
+            code
+        );
+    }
+
+    #[tokio::test]
+    async fn approval_requires_the_code_of_the_claim() {
+        let (_temp, state) = build_state().await;
+        open_session(&state, "session-approve-code").await;
+        let app = build_test_router(state.clone());
+        send_claim(
+            app.clone(),
+            claim_request("session-approve-code", "123456", "android-a", "Pixel"),
+        )
+        .await;
+        let code = db::load_pairing_verification_code(&state.pool, "session-approve-code")
+            .await
+            .unwrap()
+            .unwrap();
+        let wrong = if code == "000000" { "000001" } else { "000000" };
+        let loopback: SocketAddr = "127.0.0.1:4777".parse().unwrap();
+
+        for attempt in [None, Some(wrong)] {
+            let response = app
+                .clone()
+                .oneshot(host_decision_request(
+                    "session-approve-code",
+                    PairingHostDecision::Approve,
+                    attempt,
+                    loopback,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            assert_eq!(
+                json_body(response).await["error"]["code"],
+                "PAIRING_VERIFICATION_MISMATCH"
+            );
+        }
+        let still_claimed = db::load_pairing_session(&state.pool, "session-approve-code")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(still_claimed.status, "claimed");
+
+        let approved = app
+            .oneshot(host_decision_request(
+                "session-approve-code",
+                PairingHostDecision::Approve,
+                Some(&code),
+                loopback,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(approved.status(), StatusCode::OK);
+        assert_eq!(json_body(approved).await["status"], "approved");
+    }
+
+    #[tokio::test]
+    async fn only_the_host_screen_receives_the_code() {
+        let (_temp, state) = build_state().await;
+        open_session(&state, "session-redact").await;
+        let app = build_test_router(state.clone());
+        let mut receiver = state.pairing_status_sender.subscribe();
+        send_claim(
+            app,
+            claim_request("session-redact", "123456", "android-a", "Pixel"),
+        )
+        .await;
+        let event = receiver.recv().await.unwrap();
+        assert!(event.verification_code.is_some());
+
+        let host = PairingStatusAudience { host_screen: true }.redact(&event);
+        let remote = PairingStatusAudience { host_screen: false }.redact(&event);
+        assert_eq!(host.verification_code, event.verification_code);
+        assert_eq!(remote.verification_code, None);
+        let remote_json = serde_json::to_value(&remote).unwrap();
+        assert!(remote_json.get("verificationCode").is_none());
     }
 }

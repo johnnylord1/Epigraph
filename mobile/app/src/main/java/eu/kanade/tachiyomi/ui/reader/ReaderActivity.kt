@@ -84,6 +84,8 @@ import com.google.android.material.transition.platform.MaterialContainerTransfor
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.BuildConfig
 import epigraph.reader.EdgeBrightnessGesture
+import epigraph.reader.EdgeBrightnessZoneOverlay
+import epigraph.reader.edgeBrightnessRectIn
 import epigraph.reader.ReaderFooterLabel
 import epigraph.reader.settings.ReaderDomain
 import epigraph.reader.settings.ReaderSettingsCapabilities
@@ -1050,7 +1052,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     }
 
     /**
-     * Left-edge vertical drag adjusts brightness (Moon+ Reader style). Novels write their own
+     * Selected-edge vertical drag adjusts brightness (Moon+ Reader style). Novels write their own
      * brightness prefs; manga uses the shared reader ones. The prefs observers re-apply the
      * committed value, [applyReaderBrightness] previews it while the finger moves.
      */
@@ -1077,7 +1079,48 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                     preferences.customBrightness().set(true)
                 }
             },
+            config = readerPreferences::edgeBrightnessConfig,
+            excludedBounds = {
+                val left = preferences.readerVerticalSeekbarDockLeft().get()
+                if (readerNavVertical && left == (readerPreferences.edgeBrightnessSide.get() == 0)) {
+                    binding.readerNav.pageSeekbar.edgeBrightnessRectIn(window.decorView)
+                } else null
+            },
         )
+    }
+
+    private var edgeBrightnessOverlay: EdgeBrightnessZoneOverlay? = null
+    private var edgeBrightnessDisplayTabSelected = false
+
+    internal fun onEdgeBrightnessSettingsPageChanged(isDisplayPage: Boolean) {
+        edgeBrightnessDisplayTabSelected = isDisplayPage
+        refreshEdgeBrightnessOverlay()
+    }
+
+    internal fun refreshEdgeBrightnessOverlay() {
+        val enabled = readerSettingsPanel != null && edgeBrightnessDisplayTabSelected && readerPreferences.edgeBrightnessSwipe.get()
+        val decor = window.decorView as? ViewGroup ?: return
+        if (!enabled) {
+            edgeBrightnessOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            edgeBrightnessOverlay = null
+            return
+        }
+        val overlay = edgeBrightnessOverlay ?: EdgeBrightnessZoneOverlay(this).also {
+            edgeBrightnessOverlay = it
+            decor.addView(it, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val panel = readerSettingsPanel ?: return
+        val panelTopOnScreen = IntArray(2).also(panel::getLocationOnScreen)[1]
+        val decorTopOnScreen = IntArray(2).also(decor::getLocationOnScreen)[1]
+        if (panel.height == 0 || panelTopOnScreen <= decorTopOnScreen) {
+            panel.post { refreshEdgeBrightnessOverlay() }
+            return
+        }
+        val left = preferences.readerVerticalSeekbarDockLeft().get()
+        val sameEdge = readerNavVertical && left == (readerPreferences.edgeBrightnessSide.get() == 0)
+        val excluded = if (sameEdge) binding.readerNav.pageSeekbar.edgeBrightnessRectIn(decor) else null
+        overlay.update(readerPreferences.edgeBrightnessConfig(), (panelTopOnScreen - decorTopOnScreen).toFloat(), excluded)
+        overlay.bringToFront()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -1215,11 +1258,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             }
         }
 
-        // The filter view normally points at the dialog window. In embedded mode the reader
-        // activity is the real host, so brightness previews must target this window instead.
-        views.filterIsInstance<eu.kanade.tachiyomi.ui.reader.settings.ReaderFilterView>()
-            .forEach { it.window = window }
-
         val panel = ReaderSettingsPanel(
             context = this,
             activity = this,
@@ -1230,6 +1268,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 openGlobalReaderSettings()
             },
             onResetDefaults = ::confirmResetReaderSettings,
+            onPageChanged = { position ->
+                val page = views.getOrNull(position)
+                onEdgeBrightnessSettingsPageChanged(
+                    page is eu.kanade.tachiyomi.ui.reader.settings.ReaderGeneralView ||
+                        page is eu.kanade.tachiyomi.ui.reader.settings.NovelAppearanceView,
+                )
+            },
         )
         readerSettingsHost = host
         readerSettingsPanel = panel
@@ -1274,7 +1319,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         behavior.isHideable = false
         behavior.isDraggable = true
         readerSettingsCallback = object : BottomSheetBehavior.BottomSheetCallback() {
-            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
+            override fun onSlide(bottomSheet: View, slideOffset: Float) = refreshEdgeBrightnessOverlay()
 
             override fun onStateChanged(bottomSheet: View, newState: Int) {
                 if (newState == BottomSheetBehavior.STATE_COLLAPSED ||
@@ -1329,6 +1374,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         readerSettingsCallback = null
 
         root.removeView(panel)
+        edgeBrightnessDisplayTabSelected = false
+        refreshEdgeBrightnessOverlay()
         root.backgroundTintList = ColorStateList.valueOf(currentReaderThemeColors().surface)
         root.binding.chapterRecycler.apply {
             isVisible = true
@@ -1471,7 +1518,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 } else {
                     readingMode.popupMenu(
                         items = ReadingModeType.entries.map { it.flagValue to it.stringRes },
-                        selectedItemId = viewModel.manga?.readingModeType,
+                        selectedItemId = viewModel.getMangaReadingMode(),
                     ) {
                         viewModel.setMangaReadingMode(itemId)
                     }
@@ -1598,7 +1645,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             val isLandscapeFully = currentOrientation == Configuration.ORIENTATION_LANDSCAPE && readerPreferences.landscapeCutoutBehavior().get() == LandscapeCutoutBehaviour.DEFAULT
             val cutOutInsets = if (isLandscapeFully) insets.displayCutout else null
             val vis = insets.isVisible(statusBars())
-            val fullscreen = preferences.fullscreen().get() && !isSplitScreen
+            val fullscreen = readerFullscreenPreference().get() && !isSplitScreen
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 if (!firstPass && lastVis != vis && fullscreen) {
                     onVisibilityChange(vis)
@@ -1653,7 +1700,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             @Suppress("DEPRECATION")
             binding.readerLayout.setOnSystemUiVisibilityChangeListener {
-                if (preferences.fullscreen().get()) {
+                if (readerFullscreenPreference().get()) {
                     onVisibilityChange((it and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0)
                 }
             }
@@ -1819,7 +1866,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior?.collapse()
             }
         } else {
-            if (preferences.fullscreen().get()) {
+            if (readerFullscreenPreference().get()) {
                 wic.hide(systemBars())
                 wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             }
@@ -3419,6 +3466,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
     }
 
+    private fun readerFullscreenPreference() =
+        if (readerDomain == ReaderDomain.NOVEL) readerPreferences.novelFullscreen else preferences.fullscreen()
+
+    private fun readerKeepScreenOnPreference() =
+        if (readerDomain == ReaderDomain.NOVEL) readerPreferences.novelKeepScreenOn else preferences.keepScreenOn()
+
     private inner class ReaderConfig {
 
         var showNewChapter = false
@@ -3487,9 +3540,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
 
             basePreferences.displayProfile().changesIn(scope) { setDisplayProfile(it) }
 
-            preferences.fullscreen().changesIn(scope) { setFullscreen(it) }
+            preferences.fullscreen().changesIn(scope) {
+                if (readerDomain != ReaderDomain.NOVEL) setFullscreen(it)
+            }
+            readerPreferences.novelFullscreen.changesIn(scope) {
+                if (readerDomain == ReaderDomain.NOVEL) setFullscreen(it)
+            }
 
-            preferences.keepScreenOn().changesIn(scope) { setKeepScreenOn(it) }
+            preferences.keepScreenOn().changesIn(scope) {
+                if (readerDomain != ReaderDomain.NOVEL) setKeepScreenOn(it)
+            }
+            readerPreferences.novelKeepScreenOn.changesIn(scope) {
+                if (readerDomain == ReaderDomain.NOVEL) setKeepScreenOn(it)
+            }
 
             preferences.customBrightness().changesIn(scope) { setCustomBrightness(it) }
 
@@ -3642,6 +3705,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
 
         fun applyActiveFilterSnapshot() {
             val novel = viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer
+            setFullscreen(if (novel) readerPreferences.novelFullscreen.get() else preferences.fullscreen().get())
+            setKeepScreenOn(if (novel) readerPreferences.novelKeepScreenOn.get() else preferences.keepScreenOn().get())
             val enabled = if (novel) readerPreferences.novelColorFilter.get() else preferences.colorFilter().get()
             if (enabled) {
                 val value = if (novel) readerPreferences.novelColorFilterValue.get() else preferences.colorFilterValue().get()

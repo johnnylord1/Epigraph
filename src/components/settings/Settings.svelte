@@ -162,7 +162,9 @@
   import {
     desktopReleaseNotes,
     releaseHeadline,
+    formatEpigraphDisplayVersion,
     isAuthorizedEpigraphUpdate,
+    normalizeEpigraphVersion,
     sortEpigraphReleaseHistory,
     type EpigraphReleaseInfo,
     type EpigraphUpdateStatus,
@@ -3917,7 +3919,10 @@
     getVersion().then(v => appVersion = v).catch(() => appVersion = "unknown");
   });
   $effect(() => {
-    if (tab !== "about") return;
+    if (tab !== "about") {
+      releasesLoaded = false;
+      return;
+    }
     getVersion().then(v => appVersion = v).catch(() => appVersion = "unknown");
     if (!releasesLoaded) { releasesLoaded = true; loadReleases(); }
   });
@@ -3986,12 +3991,28 @@
       releasesLoading = false;
     }
   }
-  function stripV(v: string) { return v.replace(/^v/, ""); }
-  function isCurrentVersion(tag: string) { return stripV(tag) === appVersion; }
+  function stripV(v: string) { return v.replace(/^(?:desktop-)?v/, ""); }
+  function isCurrentVersion(tag: string) {
+    const normalizedTag = normalizeEpigraphVersion(tag);
+    const normalizedApp = normalizeEpigraphVersion(appVersion);
+    if (normalizedTag && normalizedApp) return normalizedTag === normalizedApp;
+    return stripV(tag) === appVersion;
+  }
   let onLatestVersion = $derived(updateCheck !== null && !updateCheck.update_available);
-  let availableUpdateRelease = $derived(
-    releases.find((release) => isAuthorizedEpigraphUpdate(release, updateCheck)) ?? null
-  );
+  let availableUpdateRelease = $derived.by(() => {
+    const matched = releases.find((release) => isAuthorizedEpigraphUpdate(release, updateCheck));
+    if (matched) return matched;
+    if (!updateCheck?.update_available || !updateCheck.version) return null;
+    const normalizedVersion = normalizeEpigraphVersion(updateCheck.version);
+    if (!normalizedVersion) return null;
+    return {
+      tag_name: `desktop-v${normalizedVersion}`,
+      name: `v${normalizedVersion}`,
+      body: updateCheck.body ?? "",
+      published_at: updateCheck.published_at ?? "",
+      html_url: `${EPIGRAPH_GITHUB_URL}/releases/tag/desktop-v${normalizedVersion}`,
+    };
+  });
   function fmtDate(iso: string): string {
     const date = new Date(iso);
     if (!iso || Number.isNaN(date.getTime())) return "";
@@ -4014,13 +4035,23 @@
       unlistenProgress?.();
     };
   });
+  $effect(() => {
+    const onUpdateStatus = (event: Event) => {
+      const detail = (event as CustomEvent<EpigraphUpdateStatus>).detail;
+      if (!detail) return;
+      updateCheck = detail;
+      updateCheckError = null;
+    };
+    window.addEventListener("epigraph-update-status", onUpdateStatus);
+    return () => window.removeEventListener("epigraph-update-status", onUpdateStatus);
+  });
   async function installUpdate(release: ReleaseInfo) {
     if (updatePhase === "downloading") return;
     if (IS_WINDOWS && !isAuthorizedEpigraphUpdate(release, updateCheck)) {
       await openUrl(release.html_url);
       return;
     }
-    targetTag   = release.tag_name;
+    targetTag   = formatEpigraphDisplayVersion(release.tag_name);
     updatePhase = "downloading";
     updateError = null;
     dlBytes     = 0;
@@ -6421,31 +6452,6 @@
                     <Plus size={16} aria-hidden="true" />
                     <span>{$_("syncd_modal_pairDesktop")}</span>
                   </button>
-                </div>
-              </div>
-              <div class="settings-card">
-                <p class="settings-card__title">{$_("syncd_pane_whatSyncs")}</p>
-                <div class="settings-card__stack">
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_library")}</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeLibrary ?? true} aria-label={$_("syncd_cat_library")} class="settings-toggle" class:is-on={store.settings.syncScopeLibrary ?? true} type="button" onclick={() => updateSettings({ syncScopeLibrary: !(store.settings.syncScopeLibrary ?? true) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_categories")}</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeCategories ?? true} aria-label={$_("syncd_cat_categories")} class="settings-toggle" class:is-on={store.settings.syncScopeCategories ?? true} type="button" onclick={() => updateSettings({ syncScopeCategories: !(store.settings.syncScopeCategories ?? true) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_trackers")}</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeTrackers ?? true} aria-label={$_("syncd_cat_trackers")} class="settings-toggle" class:is-on={store.settings.syncScopeTrackers ?? true} type="button" onclick={() => updateSettings({ syncScopeTrackers: !(store.settings.syncScopeTrackers ?? true) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_extensions")}</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeExtensions ?? true} aria-label={$_("syncd_cat_extensions")} class="settings-toggle" class:is-on={store.settings.syncScopeExtensions ?? true} type="button" onclick={() => updateSettings({ syncScopeExtensions: !(store.settings.syncScopeExtensions ?? true) })}></button>
-                  </div>
-                  <div class="settings-row settings-mini-row">
-                    <div class="settings-mini-row__body"><p class="settings-mini-row__label">{$_("syncd_cat_settings")}</p></div>
-                    <button role="switch" aria-checked={store.settings.syncScopeSettings ?? false} aria-label={$_("syncd_cat_settings")} class="settings-toggle" class:is-on={store.settings.syncScopeSettings ?? false} type="button" onclick={() => updateSettings({ syncScopeSettings: !(store.settings.syncScopeSettings ?? false) })}></button>
-                  </div>
                 </div>
               </div>
               <div class="settings-card">

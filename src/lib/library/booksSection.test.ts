@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyAppLanguage } from "../i18n/runtime";
-import { buildBooksSectionState } from "./booksSection";
+import {
+  buildBooksSectionState,
+  isBooksStandardCollectionActive,
+  selectBooksCategoryCollection,
+  selectBooksStandardCollection,
+} from "./booksSection";
 import type { BookEntry, BookProgress } from "../books/types";
 import type { BooksCategory } from "../../store/state.svelte";
 
@@ -52,6 +57,20 @@ function booksCategory(overrides: Partial<BooksCategory> = {}): BooksCategory {
 describe("buildBooksSectionState", () => {
   beforeEach(() => {
     applyAppLanguage("en");
+  });
+
+  it("keeps folder and standard Books collections mutually exclusive", () => {
+    const folder = selectBooksCategoryCollection("books-category:reading");
+    expect(folder).toEqual({ activeCategoryId: "books-category:reading", activeStandardFilter: "saved" });
+    expect(isBooksStandardCollectionActive(folder.activeStandardFilter, folder.activeCategoryId, "saved")).toBe(false);
+    expect(isBooksStandardCollectionActive(folder.activeStandardFilter, folder.activeCategoryId, "downloaded")).toBe(false);
+    expect(isBooksStandardCollectionActive(folder.activeStandardFilter, folder.activeCategoryId, "finished")).toBe(false);
+
+    for (const filter of ["saved", "downloaded", "finished"] as const) {
+      const system = selectBooksStandardCollection(filter);
+      expect(system.activeCategoryId).toBeNull();
+      expect(isBooksStandardCollectionActive(system.activeStandardFilter, system.activeCategoryId, filter)).toBe(true);
+    }
   });
 
   it("derives Books category rows, type counts, and stable book ids from explicit cover input", () => {

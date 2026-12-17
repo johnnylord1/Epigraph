@@ -2,11 +2,14 @@
   import { notifyInBackground } from "../../lib/backgroundNotifications";
   import { translate } from "../../lib/i18n/runtime";
   import { onDestroy, onMount, untrack } from "svelte";
-  import { gql } from "../../lib/client";
+  import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS } from "../../lib/cache";
   import {
     buildBooksSectionState,
     createBooksLibraryActions,
+    isBooksStandardCollectionActive,
+    selectBooksCategoryCollection,
+    selectBooksStandardCollection,
     type BooksLibrarySortMode,
     normalizeBooksCategorySelection,
   } from "../../lib/library/booksSection";
@@ -223,8 +226,14 @@
   let recoveredEmptyStartupCategory = false;
   const categoryMemberRefreshAttempts = new Set<number>();
   let lastLoadedScopeKey: string | null = null;
-  const libraryLoadRetryLimit = 30;
-  const categoryLoadRetryLimit = 12;
+  const libraryLoadRetryLimit = 8;
+  const categoryLoadRetryLimit = 5;
+
+  function isLibraryBackgroundBlocked(): boolean {
+    if (typeof document !== "undefined" && document.hidden) return true;
+    if (store.openDetachedReaderCount > 0 && typeof document !== "undefined" && !document.hasFocus()) return true;
+    return false;
+  }
   // Replaced as a whole, never mutated: a deep proxy made every read of the chapter list slow.
   let novelsLibraryState = $state.raw(peekNovelLibraryState({
     profileId: store.runtimeResolvedLocalProfileId,
@@ -264,6 +273,7 @@
   let coverWarmTimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
     if (coverWarmTimer || allManga.length === 0) return;
+    if (store.activeChapter || store.openDetachedReaderCount > 0) return;
     const scope = {
       profileId: store.runtimeResolvedLocalProfileId,
       serverUrl: store.runtimeServerUrl,
@@ -271,6 +281,10 @@
     };
     const mangas = [...allManga];
     coverWarmTimer = setTimeout(() => {
+      if (store.activeChapter || store.openDetachedReaderCount > 0) {
+        coverWarmTimer = null;
+        return;
+      }
       void warmAllLibraryCovers(scope, mangas).catch((warmError) => {
         console.warn("Could not warm library covers:", warmError);
       });
@@ -405,7 +419,7 @@
           profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
         });
         return ensureCompletedCategory(
-          (await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY)).categories.nodes,
+          (await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_SUMMARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)).categories.nodes,
         );
       },
       DEFAULT_TTL_MS,
@@ -501,7 +515,7 @@
       profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
         });
         return loadCategoriesWithMembers(
-          async () => (await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_WITH_MANGA_IDS)).categories.nodes,
+          async () => (await gql<{ categories: { nodes: Category[] } }>(GET_CATEGORIES_WITH_MANGA_IDS, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)).categories.nodes,
           ensureCompletedCategory,
         );
       },
@@ -566,10 +580,13 @@
 
   function scheduleCategoryLoadRetry() {
     if (categoryLoadRetryTimer || categoryLoadRetryCount >= categoryLoadRetryLimit) return;
+    if (store.navPage !== "library" || (typeof document !== "undefined" && document.hidden)) return;
     categoryLoadRetryCount += 1;
+    const delayMs = Math.min(60_000, 2000 * (2 ** (categoryLoadRetryCount - 1)));
     categoryLoadRetryTimer = setTimeout(() => {
       categoryLoadRetryTimer = null;
       if (!store.runtimeResolvedLocalProfileId || !store.runtimeServerUrl) return;
+      if (store.navPage !== "library" || (typeof document !== "undefined" && document.hidden)) return;
       void reloadCategories(true).then((categories) => {
         if (categories.length > 0) {
           clearCategoryLoadRetry();
@@ -577,20 +594,20 @@
         }
         scheduleCategoryLoadRetry();
       });
-    }, Math.min(5000, 500 * categoryLoadRetryCount));
+    }, delayMs);
   }
 
   async function loadLibrary() {
     const nodes = await cache.get(
       CACHE_KEYS.LIBRARY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, 8000).then((data) => data.mangas.nodes),
+      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((data) => data.mangas.nodes),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );
     if (nodes.length > 0) return nodes;
 
     cache.clear(CACHE_KEYS.LIBRARY);
-    const live = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, 12000)
+    const live = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS)
       .then((data) => data.mangas.nodes)
       .catch(() => nodes);
     if (live.length > 0) cache.set(CACHE_KEYS.LIBRARY, live, CACHE_GROUPS.LIBRARY);
@@ -600,7 +617,7 @@
   function loadLibraryChapterCounts() {
     return cache.get(
       LIBRARY_CHAPTER_COUNTS_CACHE_KEY,
-      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY_CHAPTER_COUNTS, undefined, undefined, 12000).then((data) => data.mangas.nodes),
+      () => gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY_CHAPTER_COUNTS, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((data) => data.mangas.nodes),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );
@@ -634,13 +651,15 @@
       GET_LIBRARY,
       undefined,
       undefined,
-      12000,
+      LIBRARY_GQL_TIMEOUT_MS,
     );
     const normalized = normalizeLoadedLibrary(data.mangas.nodes);
     setLibraryMangaSnapshot(normalized);
     cache.set(CACHE_KEYS.LIBRARY, normalized, CACHE_GROUPS.LIBRARY);
     persistCurrentLibrarySnapshot(store.categories);
-    void refreshLibraryChapterCounts();
+    if (data.mangas.nodes.some((manga: any) => typeof manga.chapters?.totalCount !== "number")) {
+      void refreshLibraryChapterCounts();
+    }
     return normalized;
     })();
     try {
@@ -653,7 +672,7 @@
   function loadLibraryTrackingSummary() {
     return cache.get(
       CACHE_KEYS.LIBRARY_TRACKING_SUMMARY,
-      () => gql(GET_LIBRARY_TRACKING_SUMMARY, undefined, undefined, 8000).then((data: any) => data.trackers.nodes),
+      () => gql(GET_LIBRARY_TRACKING_SUMMARY, undefined, undefined, LIBRARY_GQL_TIMEOUT_MS).then((data: any) => data.trackers.nodes),
       DEFAULT_TTL_MS,
       CACHE_GROUPS.LIBRARY,
     );
@@ -710,7 +729,9 @@
       persistCurrentLibrarySnapshot(normalizeCategories(categories), {
         allowEmptyCategories: !categoriesLoadFailed,
       });
-      void refreshLibraryChapterCounts();
+      if (nodes.some((manga: any) => typeof manga.chapters?.totalCount !== "number" && typeof manga.chapterCount !== "number")) {
+        void refreshLibraryChapterCounts();
+      }
       void hydrateCategoryMembers(false).catch(console.error);
       error = null;
       if (nodes.length > 0 || categories.length > 0 || hasWarmLibrarySnapshot()) {
@@ -719,14 +740,21 @@
           libraryLoadRetryTimer = null;
         }
         libraryLoadRetryCount = 0;
-      } else if (libraryLoadRetryCount < libraryLoadRetryLimit && !libraryLoadRetryTimer) {
+      } else if (
+        libraryLoadRetryCount < libraryLoadRetryLimit
+        && !libraryLoadRetryTimer
+        && store.navPage === "library"
+        && !isLibraryBackgroundBlocked()
+      ) {
         libraryLoadRetryCount += 1;
+        const delayMs = Math.min(30_000, 1000 * (2 ** Math.min(libraryLoadRetryCount - 1, 5)));
         libraryLoadRetryTimer = setTimeout(() => {
           libraryLoadRetryTimer = null;
           if (!store.runtimeResolvedLocalProfileId || !store.runtimeServerUrl) return;
+          if (store.navPage !== "library" || isLibraryBackgroundBlocked()) return;
           cache.clearGroup(CACHE_GROUPS.LIBRARY);
           void loadData();
-        }, 700 * libraryLoadRetryCount);
+        }, delayMs);
       }
 
     } catch (loadError: any) {
@@ -741,15 +769,19 @@
       if (
         store.runtimeResolvedLocalProfileId
         && store.runtimeServerUrl
-      && libraryLoadRetryCount < libraryLoadRetryLimit
-      && !libraryLoadRetryTimer
+        && libraryLoadRetryCount < libraryLoadRetryLimit
+        && !libraryLoadRetryTimer
+        && store.navPage === "library"
+        && !isLibraryBackgroundBlocked()
       ) {
         libraryLoadRetryCount += 1;
+        const delayMs = Math.min(30_000, 1000 * (2 ** Math.min(libraryLoadRetryCount - 1, 5)));
         libraryLoadRetryTimer = setTimeout(() => {
           libraryLoadRetryTimer = null;
+          if (store.navPage !== "library" || isLibraryBackgroundBlocked()) return;
           cache.clearGroup(CACHE_GROUPS.LIBRARY);
           void loadData();
-        }, 700 * libraryLoadRetryCount);
+        }, delayMs);
       }
     } finally {
       loading = false;
@@ -1377,7 +1409,7 @@
   ]);
 
   function isActiveBooksStandardFilter(filter: typeof activeBooksStandardFilter): boolean {
-    return activeBooksStandardFilter === filter;
+    return isBooksStandardCollectionActive(activeBooksStandardFilter, bookActiveCategoryId, filter);
   }
   const activeBookTypeOptions = $derived(
     visualLibrarySection === "books" ? localizeBookTypeOptions(booksSectionState?.vm?.typeOptions ?? []) : [],
@@ -1683,7 +1715,7 @@
     downloadedOnly = false;
     activeBooksStandardFilter = "saved";
     if (store.searchContext === "library") setSearchQuery("");
-    updateBooksLibraryUi({ search: "", typeFilter: "all", statusFilter: "all" });
+    updateBooksLibraryUi({ activeCategoryId: null, search: "", typeFilter: "all", statusFilter: "all" });
   }
 
   function clearComicsFilters() {
@@ -1856,7 +1888,8 @@
   function handleCollectionSelect(id: string) {
     closeLibraryRecent();
     if (visualLibrarySection === "books") {
-      activeBooksStandardFilter = "saved";
+      const selection = selectBooksCategoryCollection(normalizeBooksCategorySelection(id));
+      activeBooksStandardFilter = selection.activeStandardFilter;
       booksActions.selectCollection(id);
     } else {
       comicsActions.selectCollection(id);
@@ -1877,9 +1910,10 @@
           ? "finished"
           : "saved";
 
-    activeBooksStandardFilter = nextFilter;
+    const selection = selectBooksStandardCollection(nextFilter);
+    activeBooksStandardFilter = selection.activeStandardFilter;
     updateBooksLibraryUi({
-      activeCategoryId: null,
+      activeCategoryId: selection.activeCategoryId,
       typeFilter: "all",
       statusFilter: "all",
     });
@@ -2461,6 +2495,30 @@
     // to categories are left here. A change that was only received has not landed yet.
     let comicLibraryRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let comicLibraryNeedsRead = false;
+    let pendingComicLibraryRefresh = false;
+    const runComicLibraryRefresh = () => {
+      if (isLibraryBackgroundBlocked()) {
+        pendingComicLibraryRefresh = true;
+        return;
+      }
+      pendingComicLibraryRefresh = false;
+      // Reading the library is expensive: after a reload only the category members are left.
+      if (!comicLibraryNeedsRead) {
+        void hydrateCategoryMembers(true).catch(console.error);
+        return;
+      }
+      comicLibraryNeedsRead = false;
+      cache.clearGroup(CACHE_GROUPS.LIBRARY);
+      cache.clear(CACHE_KEYS.CATEGORIES);
+      cache.clear(CATEGORY_MEMBERS_CACHE_KEY);
+      void loadData();
+    };
+    const handleLibraryResumeForeground = () => {
+      if (!pendingComicLibraryRefresh || isLibraryBackgroundBlocked()) return;
+      runComicLibraryRefresh();
+    };
+    window.addEventListener("focus", handleLibraryResumeForeground, { passive: true });
+    document.addEventListener("visibilitychange", handleLibraryResumeForeground);
     const comicLibraryUnlisten = listenSyncdComicLibraryChanged(({ localProfileId, replicated, libraryReloaded, landedWorks }) => {
       if (localProfileId !== normalizeLocalProfileId(store.runtimeResolvedLocalProfileId)) return;
       if (replicated || landedWorks) return;
@@ -2468,16 +2526,7 @@
       comicLibraryNeedsRead ||= !libraryReloaded;
       comicLibraryRefreshTimer = setTimeout(() => {
         comicLibraryRefreshTimer = null;
-        // Reading the library is expensive: after a reload only the category members are left.
-        if (!comicLibraryNeedsRead) {
-          void hydrateCategoryMembers(true).catch(console.error);
-          return;
-        }
-        comicLibraryNeedsRead = false;
-        cache.clearGroup(CACHE_GROUPS.LIBRARY);
-        cache.clear(CACHE_KEYS.CATEGORIES);
-        cache.clear(CATEGORY_MEMBERS_CACHE_KEY);
-        void loadData();
+        runComicLibraryRefresh();
       }, 3000);
     }).catch((listenError) => {
       console.warn("Failed to listen for synced comic library changes:", listenError);
@@ -2495,6 +2544,8 @@
 
     return () => {
       globalThis.removeEventListener?.("epigraph-hardcover-state-changed", handleHardcoverStateChanged);
+      window.removeEventListener("focus", handleLibraryResumeForeground);
+      document.removeEventListener("visibilitychange", handleLibraryResumeForeground);
       if (comicLibraryRefreshTimer) clearTimeout(comicLibraryRefreshTimer);
       void comicLibraryUnlisten.then((unlisten) => unlisten?.());
       if (libraryLoadRetryTimer) {

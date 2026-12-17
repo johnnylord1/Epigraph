@@ -39,7 +39,6 @@ vi.mock("../../lib/setup/firstRunBackgroundSync.svelte", () => ({
 vi.mock("../settings/SyncdConnectionPanel.svelte", () => import("../../test/fixtures/FirstRunSurface.svelte"));
 
 import FirstRunSyncStep from "./FirstRunSyncStep.svelte";
-import { pairingVerificationCode } from "../../lib/syncPairingVerification";
 
 const office = {
   instanceName: "epigraph-syncd-01a15e04._epigraph-sync._tcp.local.",
@@ -67,6 +66,7 @@ function connectState(status: string) {
     fallbackOrigins: [],
     localDeviceName: "NEW-PC",
     remoteDeviceName: "OFFICE-PC",
+    verificationCode: "418207",
   };
 }
 
@@ -121,7 +121,7 @@ describe("FirstRunSyncStep", () => {
       manualOrigin: office.effectiveOrigin,
     });
     expect(await screen.findByText("Approve on OFFICE-PC")).toBeTruthy();
-    expect(screen.getByLabelText(`Verification code ${pairingVerificationCode(office.tlsCertSha256)}`)).toBeTruthy();
+    expect(screen.getByLabelText("Verification code 418 207")).toBeTruthy();
     expect(continueReady()).toBe(false);
 
     sync.pairingListener?.(connectState("approved"));

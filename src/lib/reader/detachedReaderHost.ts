@@ -44,6 +44,7 @@ export interface DetachedReaderContext extends DetachedReaderConnection {
 export interface DetachedReaderMainBridge {
   connection(): DetachedReaderConnection;
   applyStore(method: string, args: unknown[]): unknown;
+  readerOpened?(label: string): void;
   readerClosed(label: string): void;
 }
 
@@ -213,6 +214,7 @@ export function createDetachedReaderHost(deps: DetachedReaderHostDeps) {
       sessions.set(label, {
         label, key, lastSeq: 0, target, connection: deps.bridge.connection(), chain: Promise.resolve(), leases: new Map(),
       });
+      deps.bridge.readerOpened?.(label);
     },
     forget(label: string) {
       const session = sessions.get(label);
@@ -287,6 +289,9 @@ async function createStoreBridge(): Promise<DetachedReaderMainBridge> {
       runtimeResolvedLocalProfileMeta: state.store.runtimeResolvedLocalProfileMeta,
     }),
     applyStore: (method, args) => methods[method]?.(...args),
+    readerOpened: () => {
+      state.store.noteDetachedReaderOpened();
+    },
     readerClosed: (label) => {
       state.store.noteDetachedReaderClosed();
       // A window closes without waiting for Suwayomi, so this window's queue for the same connection takes over the
@@ -465,7 +470,7 @@ export async function openDetachedReader(target: DetachedReaderTarget, title: st
       void windowHandle.once("tauri://error", (event) => reject(new Error(String(event.payload))));
     });
   } catch (error) {
-    host.sessions.delete(label);
+    host.forget(label);
     throw error;
   }
   let destroyed = false;

@@ -405,6 +405,8 @@ impl PairingPlatform {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PairingClaimStatus {
+    /// First phase of a claim: the device committed to its nonce and must now reveal it.
+    AwaitingVerification,
     PendingApproval,
     Approved,
     Rejected,
@@ -460,6 +462,10 @@ pub struct PairingStatusEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub claimed_platform: Option<String>,
     pub requested_scopes: Vec<String>,
+    /// Six-digit code of the revealed claim. Sent only to loopback subscribers (the host's own
+    /// screen); the device computes it itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -479,6 +485,9 @@ pub enum PairingHostDecision {
 #[serde(rename_all = "camelCase")]
 pub struct PairingHostDecisionRequest {
     pub decision: PairingHostDecision,
+    /// The code the host showed when the person approved; approval requires it to match the claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -525,6 +534,13 @@ pub struct PairingClaimRequest {
     pub client_protocol_version: u32,
     #[serde(default)]
     pub requested_scopes: Option<Vec<String>>,
+    /// SHA-256 commitment to the device nonce (64 hex digits). Required: a claim without it comes
+    /// from a client that predates per-claim verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification_commitment: Option<String>,
+    /// The device nonce (64 hex digits), revealed in the second phase after the host nonce is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification_nonce: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -549,6 +565,9 @@ pub struct PairingClaimResponse {
     pub requested_scopes: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<PairingTokenResponse>,
+    /// Host nonce (64 hex digits), returned with `awaiting_verification`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_nonce: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -589,6 +608,42 @@ pub struct BootstrapSessionCreateRequest {
 #[serde(rename_all = "camelCase")]
 pub struct PairingPinResolveRequest {
     pub pin: String,
+}
+
+/// First message of a PIN pairing run (SRP-6a, see `pairing_crypto`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingPinStartRequest {
+    /// Client public value A, 512 hex digits.
+    pub client_public: String,
+    pub client_version: String,
+    pub client_protocol_version: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingPinStartResponse {
+    pub pake_id: String,
+    /// 32 hex digits.
+    pub salt: String,
+    /// Host public value B, 512 hex digits.
+    pub host_public: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingPinConfirmRequest {
+    pub pake_id: String,
+    /// Client key confirmation M1, 64 hex digits.
+    pub client_proof: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingPinConfirmResponse {
+    /// Host key confirmation M2, 64 hex digits. The client checks it before trusting `bootstrap`.
+    pub host_proof: String,
+    pub bootstrap: BootstrapPayloadResponse,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

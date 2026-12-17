@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import { fingerprintText } from "../backup/mihonBackup";
 import { fetchSourceMangaSearchWithFallback } from "../manga/sourceSearch";
+import { BoundedLruMap } from "./boundedLru";
 
 export const DEFAULT_INFERENCE_CONFIG: ClusterInferenceConfig = {
   maxSampledMangaPerCluster: 5,
@@ -51,8 +52,8 @@ type CandidateEvidence = {
   slugSimilarity: number;
 };
 
-const searchCache = new Map<string, SearchCacheValue>();
-const clusterCache = new Map<string, ReconciliationClusterResult>();
+const searchCache = new BoundedLruMap<string, SearchCacheValue>(128);
+const clusterCache = new BoundedLruMap<string, ReconciliationClusterResult>(128);
 
 function normalizeName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();

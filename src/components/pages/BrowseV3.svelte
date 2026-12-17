@@ -5,7 +5,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { afterPaint, enterView, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
   import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, MagnifyingGlass, Plus, Sparkle, Star, Target, X } from "phosphor-svelte";
-  import { gql } from "../../lib/client";
+  import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { resumeLibraryAniListLookup } from "../../lib/recommendations/anilistLibraryLookup";
   import { libraryLookupsWaitForSync, requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
   import { hasTasteSignal, preferenceWeight } from "../../lib/recommendations/tasteProfile";
@@ -20,11 +20,11 @@
   import { isRecommendationMetadataTag, recommendationTagTokens } from "../../lib/recommendations/metadata";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
-  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY_SEARCH_SNAPSHOT, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
+  import { GET_SOURCES, GET_TRACKERS, SEARCH_TRACKER, GET_LIBRARY, GET_ALL_TRACKER_RECORDS, GET_CHAPTERS, UPDATE_MANGA } from "../../lib/queries";
   import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
   import { fetchSourceFilters, searchSourceManga, type SourceFilter, type SourceFilterChange } from "../../lib/manga/runtime";
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
-  import { cache, CACHE_KEYS, getPageSet } from "../../lib/cache";
+  import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS, getPageSet } from "../../lib/cache";
   import { loadLibrarySnapshot } from "../../lib/library/snapshot";
   import { filterBrowseLanguages, dedupeSources, dedupeMangaById, dedupeMangaByTitle, normalizeTitle, shouldHideNsfw, shouldHideSource } from "../../lib/util";
   import { store, updateSettings, setSearchPrefill, disengageSearch, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, openReader, setNavPage, setSettingsOpen, setRuntimeSettingsTab, showProgressToast, finishProgressToast, clearProgressToast } from "../../store/state.svelte";
@@ -1585,9 +1585,19 @@
     }
 
     try {
-      const data = await gql<{ mangas?: { nodes?: Manga[] } }>(GET_LIBRARY_SEARCH_SNAPSHOT);
+      const nodes = await cache.get(
+        CACHE_KEYS.LIBRARY,
+        () => gql<{ mangas?: { nodes?: Manga[] } }>(
+          GET_LIBRARY,
+          undefined,
+          undefined,
+          LIBRARY_GQL_TIMEOUT_MS,
+        ).then((data) => data.mangas?.nodes ?? []),
+        DEFAULT_TTL_MS,
+        CACHE_GROUPS.LIBRARY,
+      );
       const previousChapterCountById = new Map(snapshot.map((manga) => [manga.id, manga.chapterCount]));
-      searchLibraryManga = (data.mangas?.nodes ?? []).map((manga) => ({
+      searchLibraryManga = nodes.map((manga) => ({
         ...manga,
         chapterCount: manga.chapters?.totalCount ?? manga.chapterCount ?? previousChapterCountById.get(manga.id) ?? 0,
       }));

@@ -14,12 +14,41 @@ export interface EpigraphReleaseInfo {
   html_url: string;
 }
 
-const STABLE_SEMVER = /^v?(\d+)\.(\d+)\.(\d+)$/i;
+const STABLE_SEMVER = /^(?:desktop-v|v)?(\d+)\.(\d+)\.(\d+)$/i;
+
+export const UPDATE_POLL_INTERVAL_MS = 3 * 60 * 60 * 1000;
+export const UPDATE_FOCUS_COOLDOWN_MS = 5 * 60 * 1000;
+
+export function shouldNotifyUpdateVersion(
+  nextVersion: string | null | undefined,
+  lastNotifiedVersion: string | null,
+): boolean {
+  const normalizedNext = normalizeEpigraphVersion(nextVersion);
+  if (!normalizedNext) return false;
+  if (!lastNotifiedVersion) return true;
+  return compareEpigraphVersions(normalizedNext, lastNotifiedVersion) > 0;
+}
+
+export function canRunFocusUpdateCheck(
+  lastCheckedAt: number,
+  now: number,
+  inFlight: boolean,
+  hidden: boolean,
+  cooldownMs: number = UPDATE_FOCUS_COOLDOWN_MS,
+): boolean {
+  if (inFlight || hidden) return false;
+  return now - lastCheckedAt >= cooldownMs;
+}
 
 export function normalizeEpigraphVersion(value: string | null | undefined): string | null {
   const match = value?.trim().match(STABLE_SEMVER);
   if (!match) return null;
   return `${Number(match[1])}.${Number(match[2])}.${Number(match[3])}`;
+}
+
+export function formatEpigraphDisplayVersion(tagOrVersion: string | null | undefined): string {
+  const normalized = normalizeEpigraphVersion(tagOrVersion);
+  return normalized ? `v${normalized}` : (tagOrVersion?.trim() ?? "");
 }
 
 export function compareEpigraphVersions(left: string, right: string): number {

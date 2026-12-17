@@ -14,6 +14,7 @@ import type {
   SourceInventoryEntry,
 } from "./types";
 import { fetchSourceMangaSearchWithFallback } from "../manga/sourceSearch";
+import { BoundedLruMap } from "./boundedLru";
 
 type SearchResult = {
   manga: Manga;
@@ -30,8 +31,8 @@ type CandidateAccumulator = {
   supportingTitles: string[];
 };
 
-const searchCache = new Map<string, SearchResult[]>();
-const clusterCache = new Map<string, ReconciliationClusterResult>();
+const searchCache = new BoundedLruMap<string, SearchResult[]>(128);
+const clusterCache = new BoundedLruMap<string, ReconciliationClusterResult>(128);
 
 function metadataRichnessScore(manga: ParsedBackupManga): number {
   const titleTokens = tokenize(manga.title).length;

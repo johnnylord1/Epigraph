@@ -2054,6 +2054,12 @@ async fn cache_library_cover(
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
 
+    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let _permit = DOWNLOADS.acquire().await.map_err(|err| err.to_string())?;
+    if let Some(path) = find_cached_library_cover_path(&key) {
+        return Ok(Some(path.to_string_lossy().into_owned()));
+    }
+
     let mut request = library_cover_http_client()?.get(parsed_url);
     if let Some(header) = auth_header
         .as_deref()
@@ -2175,7 +2181,10 @@ fn library_cover_http_client() -> Result<&'static reqwest::Client, String> {
         return Ok(client);
     }
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(20))
+        .pool_idle_timeout(Duration::from_secs(30))
         .build()
         .map_err(|err| err.to_string())?;
     Ok(CLIENT.get_or_init(|| client))
@@ -2655,13 +2664,22 @@ mod tests {
     }
 
     #[test]
-    fn stable_release_policy_excludes_drafts_prereleases_and_malformed_tags() {
-        assert!(is_public_stable_release("v1.2.3", false, false));
-        assert!(is_public_stable_release("1.2.3", false, false));
-        assert!(!is_public_stable_release("v1.2.3", true, false));
-        assert!(!is_public_stable_release("v1.2.3", false, true));
-        assert!(!is_public_stable_release("v1.2.3-beta.1", false, false));
-        assert!(!is_public_stable_release("latest", false, false));
+    fn desktop_release_policy_supports_split_and_legacy_tags() {
+        assert!(is_desktop_release("v1.2.3", false, false));
+        assert!(is_desktop_release("1.2.3", false, false));
+        assert!(is_desktop_release("desktop-v1.0.2", false, true));
+        assert!(!is_desktop_release("desktop-v1.0.2", true, true));
+        assert!(!is_desktop_release("v1.2.3", true, false));
+        assert!(!is_desktop_release("v1.2.3", false, true));
+        assert!(!is_desktop_release("v1.2.3-beta.1", false, false));
+        assert!(!is_desktop_release("desktop-v1.0.2-rc.1", false, true));
+        assert!(!is_desktop_release("mobile-v1.0.2", false, true));
+        assert!(!is_desktop_release("stable", false, false));
+        assert!(!is_desktop_release("latest", false, false));
+        assert_eq!(
+            parse_desktop_release_semver("desktop-v1.0.2").map(|v| v.to_string()),
+            Some("1.0.2".to_string())
+        );
     }
 
     #[test]
@@ -2953,6 +2971,44 @@ server.maxSourcesInParallel = 6
                 .position(|arg| arg == LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG)
                 < args.iter().position(|arg| arg == "-jar")
         );
+    }
+
+    #[test]
+    fn local_server_java_args_include_idle_heap_tuning() {
+        let args = local_server_java_args(Path::new("server.jar"));
+        let expected = [
+            "-Xms64m",
+            "-Xmx1024m",
+            "-XX:+UseG1GC",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=30",
+            "-XX:G1PeriodicGCInterval=300000",
+        ];
+        for flag in expected {
+            assert!(args.iter().any(|arg| arg == flag), "missing {flag}");
+            assert!(
+                LOCAL_SERVER_JAVA_TOOL_OPTIONS
+                    .split_whitespace()
+                    .any(|arg| arg == flag),
+                "env opts missing {flag}"
+            );
+        }
+        for forbidden in [
+            "-XX:TieredStopAtLevel=1",
+            "-XX:+UseStringDeduplication",
+            "-XX:ReservedCodeCacheSize=64m",
+        ] {
+            assert!(
+                !args.iter().any(|arg| arg == forbidden),
+                "forbidden arg present: {forbidden}"
+            );
+            assert!(
+                !LOCAL_SERVER_JAVA_TOOL_OPTIONS
+                    .split_whitespace()
+                    .any(|arg| arg == forbidden),
+                "forbidden env opt present: {forbidden}"
+            );
+        }
     }
 
     #[test]
@@ -4631,18 +4687,73 @@ fn probe_local_server(server_url: &str, timeout: Duration) -> bool {
 }
 
 const LOCAL_SERVER_HEALTH_PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
+/// Interactive health probes give a busy H2/JVM slightly more headroom than boot polling so a
+/// transient GC pause does not drop the socket into FIN_WAIT_2 and trigger wake/retry storms.
+const ACTIVE_SERVER_HEALTH_PROBE_TIMEOUT: Duration = Duration::from_millis(5000);
+
+fn inflight_health_probes(
+) -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, tokio::sync::watch::Receiver<Option<bool>>>,
+> {
+    static PROBES: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<String, tokio::sync::watch::Receiver<Option<bool>>>,
+        >,
+    > = std::sync::OnceLock::new();
+    PROBES.get_or_init(Default::default)
+}
 
 // Synchronous commands run on the main thread, and a refused loopback connect takes ~2s on
 // Windows; queued probes while Suwayomi is down would stall every other IPC call, including
-// opening downloaded chapters offline.
+// opening downloaded chapters offline. Concurrent probes for the same URL share one TCP check.
 #[tauri::command]
 async fn probe_server_health(server_url: String) -> bool {
-    tauri::async_runtime::spawn_blocking(move || {
-        probe_local_server(&server_url, LOCAL_SERVER_HEALTH_PROBE_TIMEOUT)
-            && relocated_managed_server_is_owned(&server_url)
-    })
-    .await
-    .unwrap_or(false)
+    let key = server_url.trim().trim_end_matches('/').to_string();
+    let existing = {
+        let mut map = inflight_health_probes()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(rx) = map.get(&key) {
+            Ok(rx.clone())
+        } else {
+            let (tx, rx) = tokio::sync::watch::channel(None);
+            map.insert(key.clone(), rx);
+            Err(tx)
+        }
+    };
+    match existing {
+        Ok(mut rx) => loop {
+            if let Some(result) = *rx.borrow() {
+                return result;
+            }
+            if rx.changed().await.is_err() {
+                return false;
+            }
+        },
+        Err(tx) => {
+            struct ProbeGuard {
+                key: String,
+            }
+            impl Drop for ProbeGuard {
+                fn drop(&mut self) {
+                    inflight_health_probes()
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .remove(&self.key);
+                }
+            }
+            let _guard = ProbeGuard { key: key.clone() };
+            let url = server_url.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                probe_local_server(&url, ACTIVE_SERVER_HEALTH_PROBE_TIMEOUT)
+                    && relocated_managed_server_is_owned(&url)
+            })
+            .await
+            .unwrap_or(false);
+            let _ = tx.send(Some(result));
+            result
+        }
+    }
 }
 
 /// A launch with a relocated profile root (automation, disposable profiles) shares the managed
@@ -5686,11 +5797,25 @@ fn read_novel_library_state(
 
     crate::v4_desktop_sync::with_library_state_lock(profile_id.as_deref(), "novels", || {
         let contents = library_sqlite::load(&path)?;
-        crate::v4_desktop_sync::note_library_loaded(profile_id.as_deref(), "novels");
+        let revision = crate::v4_desktop_sync::note_library_loaded(profile_id.as_deref(), "novels");
         crate::v4_desktop_sync::note_novels_loaded_by_frontend(
             profile_id.as_deref(),
             contents.as_deref().unwrap_or(r#"{"entries":[]}"#),
         );
+        let contents = match contents {
+            Some(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
+                Ok(mut value) => {
+                    if let Some(obj) = value.as_object_mut() {
+                        obj.insert("__diskRevision".into(), serde_json::json!(revision));
+                        Some(serde_json::to_string(&value).unwrap_or(raw))
+                    } else {
+                        Some(raw)
+                    }
+                }
+                Err(_) => Some(raw),
+            },
+            None => None,
+        };
         Ok(contents)
     })
 }
@@ -5818,6 +5943,7 @@ fn write_novel_library_state(
     profile_id: Option<String>,
     server_url: Option<String>,
     publish_to_v4: Option<bool>,
+    expected_revision: Option<u64>,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
     let launch_target = app.state::<LaunchTarget>().0.clone();
@@ -5826,6 +5952,20 @@ fn write_novel_library_state(
         profile_id.as_deref(),
         server_url.as_deref(),
     )?;
+    let contents = match serde_json::from_str::<serde_json::Value>(&contents) {
+        Ok(mut value) => {
+            if let Some(obj) = value.as_object_mut() {
+                if obj.remove("__diskRevision").is_some() {
+                    serde_json::to_string(&value).unwrap_or(contents)
+                } else {
+                    contents
+                }
+            } else {
+                contents
+            }
+        }
+        Err(_) => contents,
+    };
     let contents = syncd_replication::heal_novel_state_contents(&contents).unwrap_or(contents);
     let location = library_sqlite::database_path(&path)
         .to_string_lossy()
@@ -5838,7 +5978,11 @@ fn write_novel_library_state(
     let location =
         crate::v4_desktop_sync::with_library_state_lock(profile_id.as_deref(), "novels", || {
             let previous_contents = library_sqlite::load(&path)?;
-            if crate::v4_desktop_sync::frontend_write_is_stale(profile_id.as_deref(), "novels") {
+            if crate::v4_desktop_sync::frontend_write_is_stale_for_revision(
+                profile_id.as_deref(),
+                "novels",
+                expected_revision,
+            ) {
                 return Ok(location.clone());
             }
             let contents = crate::v4_desktop_sync::reconcile_frontend_novel_write(
@@ -6233,23 +6377,28 @@ server.maxSourcesInParallel = 2
 server.extensionRepos = []
 "#;
 
-const LOCAL_SERVER_JAVA_XMS: &str = "96m";
-const LOCAL_SERVER_JAVA_XMX: &str = "512m";
+const LOCAL_SERVER_JAVA_XMS: &str = "64m";
+const LOCAL_SERVER_JAVA_XMX: &str = "1024m";
 const LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG: &str = "-noverify";
 const LOCAL_SERVER_JAVA_TOOL_OPTIONS: &str =
-    "-Djava.awt.headless=true -Xms96m -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=120000";
+    "-Djava.awt.headless=true -Xms64m -Xmx1024m -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=300000";
 
 fn local_server_java_args(jar: &Path) -> Vec<String> {
-    vec![
+    let mut args = vec![
         "-Djava.awt.headless=true".to_string(),
         format!("-Xms{LOCAL_SERVER_JAVA_XMS}"),
         format!("-Xmx{LOCAL_SERVER_JAVA_XMX}"),
         "-XX:+UseG1GC".to_string(),
-        "-XX:G1PeriodicGCInterval=120000".to_string(),
-        LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG.to_string(),
-        "-jar".to_string(),
-        jar.to_string_lossy().into_owned(),
-    ]
+        "-XX:MinHeapFreeRatio=10".to_string(),
+        "-XX:MaxHeapFreeRatio=30".to_string(),
+        "-XX:G1PeriodicGCInterval=300000".to_string(),
+    ];
+    #[cfg(target_os = "linux")]
+    args.push("-XX:TrimNativeHeapInterval=60000".to_string());
+    args.push(LOCAL_SERVER_JAVA_EXTENSION_COMPAT_FLAG.to_string());
+    args.push("-jar".to_string());
+    args.push(jar.to_string_lossy().into_owned());
+    args
 }
 
 fn seed_server_conf(
@@ -7317,12 +7466,16 @@ fn spawn_server_unlocked(
         &format!("[spawn_server] working_dir = {:?}", working_dir),
     );
 
-    let cmd = app
+    let mut cmd = app
         .shell()
         .command(&invocation.bin)
-        .env("JAVA_TOOL_OPTIONS", LOCAL_SERVER_JAVA_TOOL_OPTIONS)
         .args(&invocation.args)
         .current_dir(&working_dir);
+    // Avoid duplicating JVM flags when `local_server_java_args` already passed them directly;
+    // keep `JAVA_TOOL_OPTIONS` only for wrapper binaries/scripts that don't receive `-Xmx`.
+    if !invocation.args.iter().any(|arg| arg.starts_with("-Xmx")) {
+        cmd = cmd.env("JAVA_TOOL_OPTIONS", LOCAL_SERVER_JAVA_TOOL_OPTIONS);
+    }
 
     do_log(&mut log, "[spawn_server] calling cmd.spawn()...");
 
@@ -7890,9 +8043,7 @@ async fn list_releases() -> Result<Vec<ReleaseInfo>, String> {
 
     Ok(releases
         .into_iter()
-        .filter(|release| {
-            is_public_stable_release(&release.tag_name, release.draft, release.prerelease)
-        })
+        .filter(|release| is_desktop_release(&release.tag_name, release.draft, release.prerelease))
         .map(|r| ReleaseInfo {
             tag_name: r.tag_name.clone(),
             name: r.name.unwrap_or_else(|| r.tag_name.clone()),
@@ -7903,12 +8054,26 @@ async fn list_releases() -> Result<Vec<ReleaseInfo>, String> {
         .collect())
 }
 
-fn is_public_stable_release(tag_name: &str, draft: bool, prerelease: bool) -> bool {
-    !draft
-        && !prerelease
-        && semver::Version::parse(tag_name.trim().trim_start_matches('v'))
-            .map(|version| version.pre.is_empty() && version.build.is_empty())
-            .unwrap_or(false)
+fn parse_desktop_release_semver(tag_name: &str) -> Option<semver::Version> {
+    let trimmed = tag_name.trim();
+    let raw = trimmed
+        .strip_prefix("desktop-v")
+        .or_else(|| trimmed.strip_prefix('v'))
+        .unwrap_or(trimmed);
+    semver::Version::parse(raw)
+        .ok()
+        .filter(|version| version.pre.is_empty() && version.build.is_empty())
+}
+
+fn is_desktop_release(tag_name: &str, draft: bool, prerelease: bool) -> bool {
+    if draft {
+        return false;
+    }
+    let trimmed = tag_name.trim();
+    if trimmed.starts_with("desktop-v") {
+        return parse_desktop_release_semver(trimmed).is_some();
+    }
+    !prerelease && parse_desktop_release_semver(trimmed).is_some()
 }
 
 /// Check only the configured signed updater endpoint. GitHub release history is
@@ -7976,9 +8141,9 @@ async fn download_and_install_update(
         let Some(update) = update else {
             return Err("No update available from the updater endpoint.".into());
         };
-        let expected = semver::Version::parse(expected_version.trim().trim_start_matches('v'))
-            .map_err(|_| "The requested update version is invalid.".to_string())?;
-        if update.version.trim().trim_start_matches('v') != expected.to_string() {
+        let expected = parse_desktop_release_semver(&expected_version)
+            .ok_or_else(|| "The requested update version is invalid.".to_string())?;
+        if parse_desktop_release_semver(&update.version) != Some(expected) {
             return Err(
                 "The signed updater endpoint no longer offers the selected version.".into(),
             );
@@ -8911,6 +9076,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(_)) {
+                    if let Some(main_window) = window.app_handle().get_webview_window(MAIN_WINDOW_LABEL) {
+                        desktop_background::sync_main_webview_memory_level(&main_window);
+                    }
+                }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     if !desktop_background::hide_on_close(window) {

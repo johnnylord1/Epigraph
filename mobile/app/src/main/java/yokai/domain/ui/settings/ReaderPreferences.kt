@@ -7,7 +7,15 @@ import eu.kanade.tachiyomi.core.preference.getEnum
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys
 import eu.kanade.tachiyomi.ui.reader.settings.OrientationType
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
+import epigraph.books.reader.mirroredTo
+import epigraph.reader.EdgeBrightnessConfig
 import yokai.i18n.MR
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 private val DEFAULT_NOVEL_REGEX_RULES: String by lazy {
     val rules = listOf(
@@ -87,17 +95,33 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     fun debugMode() = preferenceStore.getBoolean("pref_enable_reader_debug_mode", false)
 
     // region Novel
-    val novelFontSize: Preference<Int> = preferenceStore.getInt("pref_novel_font_size", 16)
-    val novelFontFamily: Preference<String> = preferenceStore.getString("pref_novel_font_family", "sans-serif")
-    val novelTheme: Preference<String> = preferenceStore.getString("pref_novel_theme", "app")
-    val novelLineHeight: Preference<Float> = preferenceStore.getFloat("pref_novel_line_height", 1.6f)
-    val novelTextAlign: Preference<String> = preferenceStore.getString("pref_novel_text_align", "left")
+    val novelFontSize: Preference<Int> = preferenceStore.getInt("pref_novel_font_size", 16).mirroredTo(
+        preferenceStore.getFloat("aethon_epub_font_scale", 1.0f),
+    ) { (it / 16f).coerceIn(0.5f, 2.5f) }
+    val novelFontFamily: Preference<String> = preferenceStore.getString("pref_novel_font_family", "sans-serif").mirroredTo(
+        preferenceStore.getString("aethon_epub_font_family", "sans-serif"),
+    ) { family -> when (family.lowercase()) {
+        "serif", "georgia, serif", "times new roman, serif" -> "serif"
+        "monospace" -> "monospace"
+        else -> "sans-serif"
+    } }
+    val novelTheme: Preference<String> = preferenceStore.getString("pref_novel_theme", "app").mirroredTo(
+        preferenceStore.getString("aethon_epub_theme", "system"),
+    ) { theme -> when (theme) { "app", "custom" -> "system"; "black" -> "oled"; else -> theme } }
+    val novelLineHeight: Preference<Float> = preferenceStore.getFloat("pref_novel_line_height", 1.6f).mirroredTo(
+        preferenceStore.getFloat("aethon_epub_line_height", 1.6f),
+    ) { it }
+    val novelTextAlign: Preference<String> = preferenceStore.getString("pref_novel_text_align", "left").mirroredTo(
+        preferenceStore.getString("aethon_epub_text_align", "left"),
+    ) { if (it == "justify") "justified" else it }
     // Auto-scroll speed: 1..50 (Phase B #4). Stored as a small int that's multiplied by
     // a per-frame px/sec factor inside the WebView's rAF loop. Default 15 keeps the prior
     // "comfortable but a bit fast" feel after the cap was raised 5×; the previous clamp
     // forced anything above 10 down anyway.
     val novelAutoScrollSpeed: Preference<Int> = preferenceStore.getInt("pref_novel_auto_scroll_speed", 15)
-    val novelVolumeKeysScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_volume_keys_scroll", false)
+    val novelVolumeKeysScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_volume_keys_scroll", false).mirroredTo(
+        preferenceStore.getBoolean("aethon_book_reader_volume_keys", false),
+    ) { it }
     val novelTapToScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_tap_to_scroll", false)
     // Double-tap and long-press actions, both routed through NovelTapAction.dispatch.
     // Defaults: double-tap toggles the menu (matches single-tap MENU region) so users get
@@ -106,11 +130,11 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     val novelDoubleTapAction: Preference<Int> = preferenceStore.getInt(
         "pref_novel_double_tap_action",
         epigraph.novel.reader.NovelTapAction.TOGGLE_MENU.ordinal,
-    )
+    ).mirroredTo(preferenceStore.getInt("epigraph_book_double_tap_action", epigraph.novel.reader.NovelTapAction.TOGGLE_MENU.ordinal)) { it }
     val novelLongTapAction: Preference<Int> = preferenceStore.getInt(
         "pref_novel_long_tap_action",
         epigraph.novel.reader.NovelTapAction.NONE.ordinal,
-    )
+    ).mirroredTo(preferenceStore.getInt("epigraph_book_long_tap_action", epigraph.novel.reader.NovelTapAction.NONE.ordinal)) { it }
     val novelTextSelectable: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_text_selectable", true)
 
     // Block media elements (images, videos) in WebView and TextView readers
@@ -134,7 +158,9 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     // Toggled by the chapters-sheet "crop borders" button while a novel viewer is active.
     // When true, the four margin prefs above are read as 0 by the viewers without being mutated;
     // toggling back off restores the saved values.
-    val novelMarginsCropped: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_margins_cropped", false)
+    val novelMarginsCropped: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_margins_cropped", false).mirroredTo(
+        preferenceStore.getBoolean("epigraph_book_margins_cropped", false),
+    ) { it }
 
     // novelRenderingMode preference removed in viewer consolidation: novels render via WebView
     // only. The legacy `pref_novel_rendering_mode` key may still exist in users' prefs storage
@@ -158,17 +184,68 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     // Moon+ Reader style gesture: a vertical drag on the left edge adjusts brightness.
     // Shared by the manga, novel, EPUB and PDF readers.
     val edgeBrightnessSwipe: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_brightness_edge_swipe", true)
+    val edgeBrightnessWidthPercent: Preference<Int> = boundedInt("pref_reader_brightness_edge_width_percent", 100, 50..250)
+    val edgeBrightnessHeightPercent: Preference<Int> = boundedInt("pref_reader_brightness_edge_height_percent", 88, 30..100)
+    val edgeBrightnessVerticalPosition: Preference<Int> = boundedInt("pref_reader_brightness_edge_vertical_position", 1, 0..2)
+    val edgeBrightnessRangePercent: Preference<Int> = boundedInt("pref_reader_brightness_edge_range_percent", 80, 25..150)
+    val edgeBrightnessSide: Preference<Int> = boundedInt("pref_reader_brightness_edge_side", 0, 0..1)
+
+    fun edgeBrightnessConfig() = EdgeBrightnessConfig(
+        widthPercent = edgeBrightnessWidthPercent.get(),
+        heightPercent = edgeBrightnessHeightPercent.get(),
+        verticalPosition = edgeBrightnessVerticalPosition.get(),
+        rangePercent = edgeBrightnessRangePercent.get(),
+        side = edgeBrightnessSide.get(),
+    )
+
+    fun resetEdgeBrightnessSettingsToDefaults() {
+        edgeBrightnessSwipe.set(true)
+        edgeBrightnessWidthPercent.set(100)
+        edgeBrightnessHeightPercent.set(88)
+        edgeBrightnessVerticalPosition.set(1)
+        edgeBrightnessRangePercent.set(80)
+        edgeBrightnessSide.set(0)
+    }
 
     // Custom brightness for novel reader
-    val novelCustomBrightness: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_custom_brightness", false)
+    val novelCustomBrightness: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_custom_brightness", false).mirroredTo(
+        preferenceStore.getBoolean("aethon_book_brightness_enabled", false),
+    ) { it }
+
+    private fun boundedInt(key: String, default: Int, range: IntRange): Preference<Int> {
+        val raw = preferenceStore.getInt(key, default)
+        return object : Preference<Int> {
+            override fun key() = raw.key()
+            override fun get() = raw.get().coerceIn(range)
+            override fun set(value: Int) = raw.set(value.coerceIn(range))
+            override fun isSet() = raw.isSet()
+            override fun delete() = raw.delete()
+            override fun defaultValue() = default
+            override fun changes(): Flow<Int> = raw.changes().map { it.coerceIn(range) }
+            override fun stateIn(scope: CoroutineScope): StateFlow<Int> =
+                changes().stateIn(scope, SharingStarted.Eagerly, get())
+        }
+    }
 
     // Brightness value for novel reader (-75 to 100, 0 = system)
-    val novelCustomBrightnessValue: Preference<Int> = preferenceStore.getInt("pref_novel_custom_brightness_value", 0)
-    val novelColorFilter: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_color_filter", false)
-    val novelColorFilterValue: Preference<Int> = preferenceStore.getInt("pref_novel_color_filter_value", 0)
-    val novelColorFilterMode: Preference<Int> = preferenceStore.getInt("pref_novel_color_filter_mode", 0)
-    val novelGrayscale: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_grayscale", false)
-    val novelInvertedColors: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_inverted_colors", false)
+    val novelCustomBrightnessValue: Preference<Int> = preferenceStore.getInt("pref_novel_custom_brightness_value", 0).mirroredTo(
+        preferenceStore.getInt("aethon_book_brightness_value", 0),
+    ) { it }
+    val novelColorFilter: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_color_filter", false).mirroredTo(
+        preferenceStore.getBoolean("aethon_book_filter_enabled", false),
+    ) { it }
+    val novelColorFilterValue: Preference<Int> = preferenceStore.getInt("pref_novel_color_filter_value", 0).mirroredTo(
+        preferenceStore.getInt("aethon_book_filter_value", 0),
+    ) { it }
+    val novelColorFilterMode: Preference<Int> = preferenceStore.getInt("pref_novel_color_filter_mode", 0).mirroredTo(
+        preferenceStore.getInt("aethon_book_filter_mode", 0),
+    ) { it }
+    val novelGrayscale: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_grayscale", false).mirroredTo(
+        preferenceStore.getBoolean("aethon_book_filter_grayscale", false),
+    ) { it }
+    val novelInvertedColors: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_inverted_colors", false).mirroredTo(
+        preferenceStore.getBoolean("aethon_book_filter_inverted", false),
+    ) { it }
 
     // Auto-load next chapter at percentage (legacy 0 may exist; treated as default)
     val novelAutoLoadNextChapterAt: Preference<Int> = preferenceStore.getInt("pref_novel_auto_load_next_at", 95)
@@ -247,13 +324,24 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     val novelUseOriginalFonts: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_use_original_fonts", false)
 
     // Keep screen on while reading
-    val novelKeepScreenOn: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_keep_screen_on", false)
+    val novelKeepScreenOn: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_keep_screen_on", false).mirroredTo(
+        preferenceStore.getBoolean("aethon_book_reader_keep_screen_on", false),
+    ) { it }
+
+    /** Fullscreen for prose readers, kept separate from the comic fullscreen preference. */
+    val novelFullscreen: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_fullscreen", true).mirroredTo(
+        preferenceStore.getBoolean("aethon_book_reader_fullscreen", true),
+    ) { it }
 
     // Paragraph spacing (additional space between paragraphs in em units)
-    val novelParagraphSpacing: Preference<Float> = preferenceStore.getFloat("pref_novel_paragraph_spacing", 0.5f)
+    val novelParagraphSpacing: Preference<Float> = preferenceStore.getFloat("pref_novel_paragraph_spacing", 0.5f).mirroredTo(
+        preferenceStore.getFloat("aethon_epub_paragraph_spacing", 0.5f),
+    ) { it }
 
     // Swipe navigation - swipe left/right to change chapters
-    val novelSwipeNavigation: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_swipe_navigation", false)
+    val novelSwipeNavigation: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_swipe_navigation", false).mirroredTo(
+        preferenceStore.getBoolean("epigraph_book_swipe_chapter_navigation", false),
+    ) { it }
 
     // Chapter title display format: 0 = name only, 1 = number only, 2 = both (name + number)
     val novelChapterTitleDisplay: Preference<Int> = preferenceStore.getInt("pref_novel_chapter_title_display", 2)
@@ -263,9 +351,15 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     val novelShowRawHtml: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_show_raw_html", false)
 
     // TTS (Text-to-Speech) preferences
-    val novelTtsSpeed: Preference<Float> = preferenceStore.getFloat("pref_novel_tts_speed", 1.0f)
-    val novelTtsPitch: Preference<Float> = preferenceStore.getFloat("pref_novel_tts_pitch", 1.0f)
-    val novelTtsVoice: Preference<String> = preferenceStore.getString("pref_novel_tts_voice", "")
+    val novelTtsSpeed: Preference<Float> = preferenceStore.getFloat("pref_novel_tts_speed", 1.0f).mirroredTo(
+        preferenceStore.getFloat("aethon_book_tts_rate", 1.0f),
+    ) { it }
+    val novelTtsPitch: Preference<Float> = preferenceStore.getFloat("pref_novel_tts_pitch", 1.0f).mirroredTo(
+        preferenceStore.getFloat("aethon_book_tts_pitch", 1.0f),
+    ) { it }
+    val novelTtsVoice: Preference<String> = preferenceStore.getString("pref_novel_tts_voice", "").mirroredTo(
+        preferenceStore.getString("aethon_book_tts_voice", ""),
+    ) { it }
     // Empty string ⇒ system default engine. Otherwise the engine package name (e.g.
     // "com.google.android.tts"); fed into `TextToSpeech(context, listener, engineName)`.
     val novelTtsEngine: Preference<String> = preferenceStore.getString("pref_novel_tts_engine", "")
@@ -290,7 +384,10 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
     val novelDefaultOrientationType: Preference<Int> = preferenceStore.getInt(
         "pref_novel_default_orientation_type_key",
         OrientationType.FREE.flagValue,
-    )
+    ).mirroredTo(preferenceStore.getInt("aethon_book_reader_orientation", android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)) { flagValue ->
+        OrientationType.entries.firstOrNull { it.flagValue == flagValue }?.flag
+            ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 
     /**
      * Restores novel reader controls and appearance without touching reading progress or TTS
@@ -298,6 +395,7 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
      * are added to the same PreferenceStore.
      */
     fun resetNovelReaderSettingsToDefaults() {
+        resetEdgeBrightnessSettingsToDefaults()
         novelFontSize.set(16)
         novelFontFamily.set("sans-serif")
         novelTheme.set("app")
@@ -352,6 +450,7 @@ class ReaderPreferences(private val preferenceStore: PreferenceStore) {
         novelAutoSplitWordCount.set(50)
         novelUseOriginalFonts.set(false)
         novelKeepScreenOn.set(false)
+        novelFullscreen.set(true)
         novelParagraphSpacing.set(0.5f)
         novelSwipeNavigation.set(false)
         novelChapterTitleDisplay.set(2)
