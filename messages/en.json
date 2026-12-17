@@ -3369,6 +3369,8 @@
   "settings_category_skippedByUpdates": "Skipped by updates",
   "settings_category_hiddenFromSaved": "Hidden from Saved",
   "settings_category_namePlaceholder": "New category name…",
+  "settings_category_deleteConfirm": "Delete “{name}”? Its titles stay.",
+  "settings_category_includeUpdates": "Include in updates",
   "settings_category_summary_one_none": "1 comic",
   "settings_category_summary_many_none": "{count} comics",
   "settings_category_summary_one_default": "1 comic / default",

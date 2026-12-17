@@ -8,8 +8,8 @@
   import { enterOnChange, leaveView, systemPrefersReducedMotion } from "../../lib/motion/motion";
   import { slide } from "svelte/transition";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
-  import { BookOpen, Cloud, Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette, SlidersHorizontal, Target } from "phosphor-svelte";
-  import ContextMenu from "../shared/ContextMenu.svelte";
+  import { ArrowsClockwise, BookOpen, Cloud, Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette, SlidersHorizontal, Target } from "phosphor-svelte";
+  import ContextMenu, { type MenuEntry } from "../shared/ContextMenu.svelte";
   import { migrateThemeDocument, resolveThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
   import type { CustomTheme } from "../../lib/theme/contract";
   import { requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
@@ -766,7 +766,6 @@
   let previewThemeId = $state<string | null>(null);
   let settingsSearchAnnouncement = $state("");
   let activeSettingsSearchHit: HTMLElement | null = null;
-  let categoriesDetailsPane = $state<"comics" | "books" | null>(null);
   let contentSourceRulesMode = $state<"allowed" | "blocked">("blocked");
   let pinEditing = $state(false);
   let authDraftOpen = $state(false);
@@ -987,7 +986,7 @@
     settingsSearchQuery = "";
     settingsSearchAnnouncement = translate("settings.search.resetAnnouncement");
     clearSettingsSearchHighlight();
-    categoriesDetailsPane = null;
+    catMenu = undefined; catDeleteAsk = null;
     contentSourceRulesMode = "blocked";
     sourceSearch = "";
     pinEditing = false;
@@ -2978,11 +2977,6 @@
   let editingId: string | number | null = $state(null);
   let editingName     = $state("");
   const sortedBooksCategories = $derived(sortBooksCategories(store.settings.booksCategories));
-  // The manager lists the default books category first, like the comics one.
-  const booksManagerCategories = $derived.by(() => {
-    const defaultId = store.settings.defaultBooksCategoryId ?? null;
-    return [...sortedBooksCategories].sort((a, b) => (a.id === defaultId ? -1 : b.id === defaultId ? 1 : 0));
-  });
   const updateComicCategories = $derived(store.categories.filter((category) => category.id !== 0));
   let pendingComicUpdates = $state<Set<number>>(new Set());
   const comicsPreviewCategories = $derived(store.categories.filter((cat) => cat.id !== 0).slice(0, 5));
@@ -3034,12 +3028,6 @@
       ],
     };
   });
-  const booksUpdateExcludedCount = $derived(
-    getBooksUpdateExcludedBookIds(
-      store.settings.booksCategories,
-      store.settings.booksCategoryAssignments,
-    ).size,
-  );
   async function loadCategories(includeMembers = false) {
     catsLoading = true; catsError = null;
     try {
@@ -3113,13 +3101,6 @@
           ? { ...entry, ...res.updateCategory.category }
           : entry
       )));
-      addToast({
-        kind: "success",
-        title: nextIncludeInUpdate === "EXCLUDE" ? translate("ui_folderExcludedFromUpdates") : translate("ui_folderIncludedInUpdates"),
-        body: nextIncludeInUpdate === "EXCLUDE"
-          ? translate("settings_categories_comicsSkipped", { name: category.name })
-          : translate("settings_categories_comicsChecked", { name: category.name }),
-      });
     } catch (e: any) {
       setCategories(store.categories.map((entry) => (
         entry.id === category.id ? { ...entry, includeInUpdate: category.includeInUpdate } : entry
@@ -3131,16 +3112,7 @@
   }
   function toggleBooksFolderUpdates(category: BooksCategory) {
     const nextCategories = toggleBooksCategoryUpdateRule(store.settings.booksCategories, category.id);
-    const nextCategory = nextCategories.find((entry) => entry.id === category.id);
-    const excluded = normalizeBooksCategoryUpdateRule(nextCategory?.includeInUpdate) === "EXCLUDE";
     updateSettings({ booksCategories: nextCategories });
-    addToast({
-      kind: "success",
-      title: excluded ? translate("ui_booksFolderExcludedFromUpdates") : translate("ui_booksFolderIncludedInUpdates"),
-      body: excluded
-        ? translate("settings_categories_booksSkipped", { name: category.name })
-        : translate("settings_categories_booksChecked", { name: category.name }),
-    });
   }
   async function deleteFolder(id: string | number) {
     if (categoryDomain === "books") {
@@ -3227,21 +3199,6 @@
     }
   }
 
-  // Books shelves hold books and novels, so their summary counts titles rather than comics.
-  function booksCategorySummary(count: number, isDefault: boolean, hidden: boolean, skipped: boolean): string {
-    return [
-      count === 1 ? translate("library_count_titleOne") : translate("library_count_titles", { count }),
-      isDefault ? translate("ui_default") : "",
-      hidden ? translate("settings_category_hiddenFromSaved") : "",
-      skipped ? translate("settings_category_skippedByUpdates") : "",
-    ].filter(Boolean).join(" / ");
-  }
-  function categorySummaryKey(count: number, isDefault: boolean, hidden: boolean, skipped: boolean): string {
-    const state = [isDefault ? "default" : "", hidden ? "hidden" : "", skipped ? "skipped" : ""]
-      .filter(Boolean)
-      .join("_") || "none";
-    return `settings_category_summary_${count === 1 ? "one" : "many"}_${state}`;
-  }
   $effect(() => {
     if (tab === "categories" && categoryDomain === "comics" && !store.categories.length && !catsLoading) loadCategories();
   });
@@ -3250,14 +3207,61 @@
     editingName = "";
     newFolderName = "";
   }
-  function openCategoryManager(domain: "comics" | "books") {
-    categoryDomain = domain;
-    categoriesDetailsPane = domain;
-    resetCategoryEditor();
+  let catMenu = $state<{ domain: "comics" | "books"; id: string | number; name: string; x: number; y: number }>();
+  let catDeleteAsk = $state<{ domain: "comics" | "books"; id: string | number } | null>(null);
+  let catNewName = $state<Record<"comics" | "books", string>>({ comics: "", books: "" });
+  function openCatMenu(event: MouseEvent, domain: "comics" | "books", id: string | number, name: string) {
+    const { right, bottom } = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    catMenu = { domain, id, name, x: right - 238, y: bottom + 6 };
   }
-  function closeCategoryManager() {
-    categoriesDetailsPane = null;
-    resetCategoryEditor();
+  function startCategoryRename(domain: "comics" | "books", id: string | number, name: string) {
+    catDeleteAsk = null;
+    categoryDomain = domain;
+    startEdit(id, name);
+  }
+  async function addCategory(domain: "comics" | "books") {
+    const name = catNewName[domain].trim();
+    if (!name) return;
+    categoryDomain = domain;
+    newFolderName = name;
+    await createFolder();
+    if (!newFolderName) catNewName[domain] = "";
+  }
+  async function confirmCategoryDelete() {
+    const ask = catDeleteAsk;
+    catDeleteAsk = null;
+    if (!ask) return;
+    categoryDomain = ask.domain;
+    await deleteFolder(ask.id);
+  }
+  function categoryMenuItems(menu: NonNullable<typeof catMenu>): MenuEntry[] {
+    const close = (run: () => void) => () => { catMenu = undefined; run(); };
+    if (menu.domain === "comics") {
+      const cat = store.categories.find((c) => c.id === menu.id);
+      const isDefault = (store.settings.defaultLibraryCategoryId ?? null) === menu.id;
+      const hidden = (store.settings.hiddenCategoryIds ?? []).includes(menu.id as number);
+      const skipped = cat?.includeInUpdate === "EXCLUDE";
+      return [
+        { label: $_("ui_rename"), icon: Pencil, onClick: close(() => startCategoryRename("comics", menu.id, menu.name)) },
+        { label: isDefault ? $_("settings_inline_removeDefaultCategory") : $_("settings_inline_setDefaultCategory"), icon: Star, onClick: close(() => updateSettings({ defaultLibraryCategoryId: isDefault ? null : (menu.id as number) })) },
+        { label: hidden ? $_("settings_inline_showInSavedTab") : $_("settings_inline_hideFromSavedTab"), icon: hidden ? Eye : EyeSlash, onClick: close(() => toggleHiddenCategory(menu.id as number)) },
+        ...(cat ? [{ label: skipped ? $_("settings_category_includeUpdates") : $_("settings_inline_skipUpdates"), icon: ArrowsClockwise, onClick: close(() => void toggleComicFolderUpdates(cat)) }] : []),
+        { separator: true },
+        { label: $_("common_delete"), icon: Trash, danger: true, onClick: close(() => (catDeleteAsk = { domain: "comics", id: menu.id })) },
+      ];
+    }
+    const cat = (store.settings.booksCategories ?? []).find((c) => c.id === menu.id);
+    const isDefault = (store.settings.defaultBooksCategoryId ?? null) === menu.id;
+    const hidden = (store.settings.hiddenBooksCategoryIds ?? []).includes(String(menu.id));
+    const skipped = normalizeBooksCategoryUpdateRule(cat?.includeInUpdate) === "EXCLUDE";
+    return [
+      { label: $_("ui_rename"), icon: Pencil, onClick: close(() => startCategoryRename("books", menu.id, menu.name)) },
+      { label: isDefault ? $_("settings_inline_removeDefaultCategory") : $_("settings_inline_setDefaultCategory"), icon: Star, onClick: close(() => updateSettings({ defaultBooksCategoryId: isDefault ? null : String(menu.id) })) },
+      { label: hidden ? $_("settings_inline_showInSavedTab") : $_("settings_inline_hideFromSavedTab"), icon: hidden ? Eye : EyeSlash, onClick: close(() => toggleHiddenBooksCategory(String(menu.id))) },
+      ...(cat ? [{ label: skipped ? $_("settings_category_includeUpdates") : $_("settings_inline_skipUpdates"), icon: ArrowsClockwise, onClick: close(() => toggleBooksFolderUpdates(cat)) }] : []),
+      { separator: true },
+      { label: $_("common_delete"), icon: Trash, danger: true, onClick: close(() => (catDeleteAsk = { domain: "books", id: menu.id })) },
+    ];
   }
   let selectOpen: string | null = $state(null);
   function toggleSelect(id: string) { selectOpen = selectOpen === id ? null : id; }
@@ -6084,7 +6088,7 @@
             class:is-drop-after={catDrag?.domain === domain && catDrag.over === index && catDrag.from < index}
             class:is-dragging={catDrag?.domain === domain && catDrag.from === index}
             role="listitem"
-            draggable="true"
+            draggable={!(editingId === id && categoryDomain === domain)}
             ondragstart={(event) => { catDrag = { domain, id, from: index, over: index }; event.dataTransfer?.setData("text/plain", String(id)); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}
             ondragover={(event) => { if (catDrag?.domain !== domain) return; event.preventDefault(); catDrag.over = index; }}
             ondrop={(event) => { event.preventDefault(); const drag = catDrag; catDrag = null; if (drag && drag.domain === domain) void moveCategoryTo(domain, drag.id, index); }}
@@ -6096,18 +6100,50 @@
               aria-label={$_("settings_category_moveLabel", { name })}
               onkeydown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); void moveCategoryTo(domain, id, index + (event.key === "ArrowUp" ? -1 : 1)); } }}
             ><DotsSixVertical size={15} weight="bold" aria-hidden="true" /></button>
-            <div class="settings-cat-inline-row__lead">
-              <span class="settings-cat-inline-row__name">{name}</span>
-              {#if count !== null}<span class="settings-cat-inline-row__count">{count}</span>{/if}
-              {#if isDefault}<span class="settings-cat-inline-row__meta is-accent">{$_("ui_default")}</span>{/if}
-              {#if skipped}<span class="settings-cat-inline-row__meta">{$_("settings_category_skippedByUpdates")}</span>{/if}
-              {#if hidden}<span class="settings-cat-inline-row__meta">{$_("settings_category_hiddenFromSaved")}</span>{/if}
-            </div>
-            <div class="settings-cat-inline-row__acts">
-              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => { openCategoryManager(domain); startEdit(id, name); }}>{$_("ui_rename")}</button>
-              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" aria-label={$_("library_hero_moreFor", { title: name })} onclick={() => openCategoryManager(domain)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
-            </div>
+            {#if catDeleteAsk?.domain === domain && catDeleteAsk.id === id}
+              <p class="settings-cat-inline-row__ask" role="status">{$_("settings_category_deleteConfirm", { name })}</p>
+              <div class="settings-cat-inline-row__acts">
+                <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => (catDeleteAsk = null)}>{$_("ui_cancel")}</button>
+                <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={() => void confirmCategoryDelete()}>{$_("common_delete")}</button>
+              </div>
+            {:else}
+              <div class="settings-cat-inline-row__lead">
+                {#if editingId === id && categoryDomain === domain}
+                  <input
+                    class="settings-cat-inline-row__input"
+                    aria-label={$_("ui_rename")}
+                    bind:value={editingName}
+                    onkeydown={(event) => { if (event.key === "Enter") void commitEdit(); if (event.key === "Escape") { event.stopPropagation(); editingId = null; } }}
+                    onblur={() => void commitEdit()}
+                    use:focusInput
+                  />
+                {:else}
+                  <span class="settings-cat-inline-row__name">{name}</span>
+                {/if}
+                {#if count !== null}<span class="settings-cat-inline-row__count">{count}</span>{/if}
+                {#if isDefault}<span class="settings-cat-inline-row__meta is-accent">{$_("ui_default")}</span>{/if}
+                {#if skipped}<span class="settings-cat-inline-row__meta">{$_("settings_category_skippedByUpdates")}</span>{/if}
+                {#if hidden}<span class="settings-cat-inline-row__meta">{$_("settings_category_hiddenFromSaved")}</span>{/if}
+              </div>
+              <div class="settings-cat-inline-row__acts">
+                {#if !(editingId === id && categoryDomain === domain)}
+                  <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => startCategoryRename(domain, id, name)}>{$_("ui_rename")}</button>
+                  <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" aria-label={$_("library_hero_moreFor", { title: name })} aria-haspopup="menu" onclick={(event) => openCatMenu(event, domain, id, name)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
+                {/if}
+              </div>
+            {/if}
           </div>
+        {/snippet}
+        {#snippet catAddRow(domain: "comics" | "books")}
+          <label class="settings-row settings-mini-row settings-cat-inline-row settings-cat-inline-row--add">
+            <span class="settings-cat-handle" aria-hidden="true"><Plus size={14} /></span>
+            <input
+              class="settings-cat-inline-row__input"
+              placeholder={$_("settings_category_namePlaceholder")}
+              bind:value={catNewName[domain]}
+              onkeydown={(event) => { if (event.key === "Enter") void addCategory(domain); if (event.key === "Escape") catNewName[domain] = ""; }}
+            />
+          </label>
         {/snippet}
         <section
           class="settings-pane"
@@ -6122,14 +6158,15 @@
                 <p class="settings-card__title">{$_("settings_inline_comicsCategories")} <span class="settings-card__meta">{store.categories.filter((c) => c.id !== 0).length}</span></p>
               </div>
               <div class="settings-card__stack">
+                {#if catsError}
+                  <p class="settings-card__intro" role="alert">{presentOperationFailure(catsError, $_)}</p>
+                {:else if catsLoading && !store.categories.some((c) => c.id !== 0)}
+                  <p class="settings-card__intro" role="status">{$_("settings_inline_loadingCategories")}</p>
+                {/if}
                 {#each store.categories.filter((c) => c.id !== 0).sort((a, b) => a.order - b.order) as cat, i (cat.id)}
-                  {@render catRow("comics", cat.id, cat.name, i, cat.mangas?.nodes?.length ?? 0, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, cat.includeInUpdate === "EXCLUDE", (store.settings.hiddenCategoryIds ?? []).includes(cat.id))}
+                  {@render catRow("comics", cat.id, cat.name, i, cat.mangas?.nodes?.filter((manga) => manga.inLibrary).length ?? 0, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, cat.includeInUpdate === "EXCLUDE", (store.settings.hiddenCategoryIds ?? []).includes(cat.id))}
                 {/each}
-                <div class="settings-row settings-mini-row">
-                  <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("comics")}>
-                    <Plus size={13} aria-hidden="true" /> {$_("settings_category_namePlaceholder")}
-                  </button>
-                </div>
+                {@render catAddRow("comics")}
               </div>
             </div>
 
@@ -6141,142 +6178,8 @@
                 {#each sortedBooksCategories as bcat, i (bcat.id)}
                   {@render catRow("books", bcat.id, bcat.name, i, booksCategoryCounts[bcat.id] ?? 0, (store.settings.defaultBooksCategoryId ?? null) === bcat.id, normalizeBooksCategoryUpdateRule(bcat.includeInUpdate) === "EXCLUDE", (store.settings.hiddenBooksCategoryIds ?? []).includes(bcat.id))}
                 {/each}
-                <div class="settings-row settings-mini-row">
-                  <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("books")}>
-                    <Plus size={13} aria-hidden="true" /> {$_("settings_category_namePlaceholder")}
-                  </button>
-                </div>
+                {@render catAddRow("books")}
               </div>
-              {#if categoriesDetailsPane}
-                <div class="settings-card__surface" style="margin-top:16px">
-                <div class="settings-card__head">
-                  <p class="settings-card__title">{categoriesDetailsPane === "comics" ? $_("settings_categories_manageComics") : $_("settings_categories_manageBooks")}</p>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={closeCategoryManager}>{$_("common_close")}</button>
-                </div>
-                <div class="n-inline-segmented">
-                  {#each [
-                    { id: "comics", label: $_("common_comics") },
-                    { id: "books", label: $_("common_books") },
-                  ] as option}
-                    <button
-                      class="n-inline-segment"
-                      class:is-selected={categoryDomain === option.id}
-                      type="button"
-                      onclick={() => openCategoryManager(option.id as "comics" | "books")}
-                    >
-                      {option.label}
-                    </button>
-                  {/each}
-                </div>
-                <p class="settings-card__intro">
-                  {categoryDomain === "comics"
-                    ? $_("settings_categories_comicsIntro")
-                    : booksUpdateExcludedCount > 0
-                      ? $_("settings_categories_booksIntroSkipped", { count: booksUpdateExcludedCount })
-                      : $_("settings_categories_booksIntro")}
-                </p>
-                {#if categoryDomain === "comics" && catsError}
-                  <div class="settings-state">
-                    <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("ui_categories")} title={$_("settings_inline_couldNotLoadComicFolders")} body={presentOperationFailure(catsError, $_)} />
-                  </div>
-                {/if}
-                <div class="settings-card__footer settings-card__footer--editor">
-                  <div class="settings-input-line settings-input-line__grow">
-                    <input class="settings-text-input settings-input-line__grow" placeholder={$_("settings_inline_newCategoryName")} bind:value={newFolderName} onkeydown={(e) => e.key === "Enter" && createFolder()} />
-                  </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={createFolder} disabled={!newFolderName.trim()}><Plus size={13} weight="bold" /> {$_("common_create")}</button>
-                </div>
-                {#if categoryDomain === "comics"}
-                  {#if catsLoading}
-                    <NocturneState layout="compact" busy tone="info" eyebrow={$_("ui_categories")} title={$_("settings_inline_loadingCategories")} />
-                  {:else if store.categories.filter((c) => c.id !== 0).length === 0}
-                    <NocturneState layout="compact" tone="info" icon="folder" eyebrow={$_("ui_categories")} title={$_("settings_inline_noCategoriesYet")} body={$_("feedback.createCategoryAbove")} />
-                  {:else}
-                    {@const displayCats = store.categories
-                      .filter((c) => c.id !== 0)
-                      .sort((a, b) => {
-                        const defaultId = store.settings.defaultLibraryCategoryId ?? null;
-                        if (a.id === defaultId) return -1;
-                        if (b.id === defaultId) return 1;
-                        return a.order - b.order;
-                      })}
-                    <div class="settings-card__stack" style="margin-top:16px">
-                      {#each displayCats as cat, i}
-                        <div class="settings-row settings-mini-row settings-mini-row--stretch settings-mini-row--category">
-                          {#if editingId === cat.id}
-                            <div class="settings-input-line settings-input-line__grow">
-                              <input class="settings-text-input settings-input-line__grow" bind:value={editingName} onkeydown={(e) => { if (e.key === "Enter") commitEdit(); if (e.key === "Escape") editingId = null; }} onblur={commitEdit} use:focusInput />
-                            </div>
-                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={commitEdit} title={$_("common_save")}>{$_("common_save")}</button>
-                          {:else}
-                            {@const mangaCount = cat.mangas?.nodes.filter((manga) => manga.inLibrary).length ?? 0}
-                            {@const hiddenFromSaved = (store.settings.hiddenCategoryIds ?? []).includes(cat.id)}
-                            <div class="settings-mini-row__body">
-                              <p class="settings-mini-row__label">{cat.name}</p>
-                              <p class="settings-mini-row__hint" title={$_(categorySummaryKey(mangaCount, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, hiddenFromSaved, cat.includeInUpdate === "EXCLUDE"), { count: mangaCount })}>{$_(categorySummaryKey(mangaCount, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, hiddenFromSaved, cat.includeInUpdate === "EXCLUDE"), { count: mangaCount })}</p>
-                            </div>
-                            <div class="settings-section-actions settings-inline-actions settings-inline-actions--dense">
-                              <button
-                                class="n-btn n-btn--sm n-btn-ghost settings-folder-action"
-                                class:folder-update-excluded={cat.includeInUpdate === "EXCLUDE"}
-                                type="button"
-                                onclick={() => toggleComicFolderUpdates(cat)}
-                                title={cat.includeInUpdate === "EXCLUDE" ? $_("settings_inline_includeFolderLibraryUpdates") : $_("settings_inline_excludeFolderLibraryUpdates")}
-                              >
-                                {cat.includeInUpdate === "EXCLUDE" ? $_("settings_inline_skipUpdates") : $_("settings_inline_update")}
-                              </button>
-                              <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" class:folder-default-active={(store.settings.defaultLibraryCategoryId ?? null) === cat.id} type="button" onclick={() => updateSettings({ defaultLibraryCategoryId: (store.settings.defaultLibraryCategoryId ?? null) === cat.id ? null : cat.id })} title={(store.settings.defaultLibraryCategoryId ?? null) === cat.id ? $_("settings_inline_removeDefaultCategory") : $_("settings_inline_setDefaultCategory")}><Star size={13} weight={(store.settings.defaultLibraryCategoryId ?? null) === cat.id ? "fill" : "light"} /></button>
-                              <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" class:folder-hidden={(store.settings.hiddenCategoryIds ?? []).includes(cat.id)} type="button" onclick={() => toggleHiddenCategory(cat.id)} title={(store.settings.hiddenCategoryIds ?? []).includes(cat.id) ? $_("settings_inline_showInSavedTab") : $_("settings_inline_hideFromSavedTab")}>{#if (store.settings.hiddenCategoryIds ?? []).includes(cat.id)}<EyeSlash size={13} weight="light" />{:else}<Eye size={13} weight="light" />{/if}</button>
-                              <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => moveCategory(cat.id, -1)} disabled={i === 0} title={$_("settings_inline_moveUp")}>{$_("settings_inline_up")}</button>
-                              <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => moveCategory(cat.id, 1)} disabled={i === displayCats.length - 1} title={$_("settings_inline_moveDown")}>{$_("settings_inline_down")}</button>
-                              <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => startEdit(cat.id, cat.name)} title={$_("settings_inline_rename")}><Pencil size={12} weight="light" /></button>
-                              <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger settings-folder-action folder-delete" type="button" onclick={() => deleteFolder(cat.id)} title={$_("common_delete")}><Trash size={12} weight="light" /></button>
-                            </div>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                {:else if sortedBooksCategories.length === 0}
-                  <NocturneState layout="compact" tone="info" icon="folder" eyebrow={$_("settings_inline_booksCategories")} title={$_("settings_inline_noCategoriesYet")} body={$_("settings_inline_createCategoryAboveBooks")} />
-                {:else}
-                  <div class="settings-card__stack" style="margin-top:16px">
-                    {#each booksManagerCategories as cat, i}
-                      <div class="settings-row settings-mini-row settings-mini-row--stretch settings-mini-row--category">
-                        {#if editingId === cat.id}
-                          <div class="settings-input-line settings-input-line__grow">
-                            <input class="settings-text-input settings-input-line__grow" bind:value={editingName} onkeydown={(e) => { if (e.key === "Enter") commitEdit(); if (e.key === "Escape") editingId = null; }} onblur={commitEdit} use:focusInput />
-                          </div>
-                          <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={commitEdit} title={$_("common_save")}>{$_("common_save")}</button>
-                        {:else}
-                          <div class="settings-mini-row__body">
-                            <p class="settings-mini-row__label">{cat.name}</p>
-                            <p class="settings-mini-row__hint" title={booksCategorySummary(booksCategoryCounts[cat.id] ?? 0, (store.settings.defaultBooksCategoryId ?? null) === cat.id, (store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id), normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE")}>{booksCategorySummary(booksCategoryCounts[cat.id] ?? 0, (store.settings.defaultBooksCategoryId ?? null) === cat.id, (store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id), normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE")}</p>
-                          </div>
-                          <div class="settings-section-actions settings-inline-actions settings-inline-actions--dense">
-                            <button
-                              class="n-btn n-btn--sm n-btn-ghost settings-folder-action"
-                              class:folder-update-excluded={normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE"}
-                              type="button"
-                              onclick={() => toggleBooksFolderUpdates(cat)}
-                              title={normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE" ? $_("settings_inline_includeFolderBooksUpdates") : $_("settings_inline_excludeFolderBooksUpdates")}
-                            >
-                              {normalizeBooksCategoryUpdateRule(cat.includeInUpdate) === "EXCLUDE" ? $_("settings_inline_skipUpdates") : $_("settings_inline_update")}
-                            </button>
-                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" class:folder-default-active={(store.settings.defaultBooksCategoryId ?? null) === cat.id} type="button" onclick={() => updateSettings({ defaultBooksCategoryId: (store.settings.defaultBooksCategoryId ?? null) === cat.id ? null : cat.id })} title={(store.settings.defaultBooksCategoryId ?? null) === cat.id ? $_("settings_inline_removeDefaultCategory") : $_("settings_inline_setDefaultCategory")}><Star size={13} weight={(store.settings.defaultBooksCategoryId ?? null) === cat.id ? "fill" : "light"} /></button>
-                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" class:folder-hidden={(store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id)} type="button" onclick={() => toggleHiddenBooksCategory(cat.id)} title={(store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id) ? $_("settings_inline_showInSavedTab") : $_("settings_inline_hideFromSavedTab")}>{#if (store.settings.hiddenBooksCategoryIds ?? []).includes(cat.id)}<EyeSlash size={13} weight="light" />{:else}<Eye size={13} weight="light" />{/if}</button>
-                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => moveCategory(cat.id, -1)} disabled={i === 0} title={$_("settings_inline_moveUp")}>{$_("settings_inline_up")}</button>
-                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => moveCategory(cat.id, 1)} disabled={i === booksManagerCategories.length - 1} title={$_("settings_inline_moveDown")}>{$_("settings_inline_down")}</button>
-                            <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={() => startEdit(cat.id, cat.name)} title={$_("settings_inline_rename")}><Pencil size={12} weight="light" /></button>
-                            <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger settings-folder-action folder-delete" type="button" onclick={() => deleteFolder(cat.id)} title={$_("common_delete")}><Trash size={12} weight="light" /></button>
-                          </div>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-                </div>
-              {/if}
             </div>
           </div>
         </section>
@@ -7409,6 +7312,10 @@
     ]}
   />
 {/if}
+{#if catMenu}
+  {@const menu = catMenu}
+  <ContextMenu x={menu.x} y={menu.y} onClose={() => (catMenu = undefined)} items={categoryMenuItems(menu)} />
+{/if}
 {#if themeToDelete}
   <ThemeDeleteDialog name={themeToDelete.name} onClose={() => (themeToDelete = undefined)} onConfirm={confirmThemeDelete} />
 {/if}
@@ -7547,25 +7454,12 @@
   .scale-val-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
   .scale-val-input:focus { border-color: var(--border-strong); }
   .scale-pct { font-family: var(--font-ui); font-size: var(--text-xs); color: var(--text-faint); margin-left: calc(var(--sp-1) * -1); }
-  .settings-mini-action,
-  .settings-folder-action {
+  .settings-mini-action {
     min-height: 28px;
     padding: 0 10px;
     border-radius: var(--component-settings-mini-action-radius);
     font-size: 11px;
     line-height: 1;
-  }
-  .settings-inline-actions--dense {
-    gap: 6px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .settings-card__footer--editor {
-    align-items: center;
-  }
-  .settings-folder-action {
-    min-width: 28px;
-    padding: 0 8px;
   }
   .settings-state {
     margin-top: 12px;
@@ -7643,13 +7537,6 @@
   .path-input-error {
     border-color: var(--component-settings-border-focus) !important;
     box-shadow: var(--component-focus-ring);
-  }
-  .folder-delete:hover:not(:disabled) { color: var(--color-error) !important; }
-  .folder-hidden { opacity: 0.35; }
-  .folder-default-active { color: var(--accent-fg) !important; }
-  .folder-update-excluded {
-    color: var(--color-warning) !important;
-    border-color: var(--color-warning-bg) !important;
   }
   .settings-release { display: block; }
   .settings-release__head {
@@ -8054,19 +7941,15 @@
   .settings-page:not(.settings-page--first-run) .settings-cat-handle:focus-visible { color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__acts { margin-left: auto; display: flex; align-items: center; gap: 6px; }
   .settings-page:not(.settings-page--first-run) .settings-cat-inline-row:not(:hover):not(:focus-within) .settings-cat-inline-row__acts .quiet-row-action.n-btn.n-btn--sm { visibility: hidden; }
-  .settings-page:not(.settings-page--first-run) .settings-inline-add-trigger {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ep-ink-3);
-    font: inherit;
-    font-size: 13px;
-    cursor: default;
-  }
-  .settings-page:not(.settings-page--first-run) .settings-inline-add-trigger:hover { color: var(--ep-ink-1); }
+  /* rename and new category type in the row itself, underlined in the accent while focused */
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__input { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0; border: 0; outline: 0; background: none; color: var(--ep-ink-1); font: inherit; font-size: 13px; font-weight: 500; margin: 0; box-shadow: inset 0 -1.5px 0 var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__lead .settings-cat-inline-row__input { flex: 0 1 240px; width: 240px; margin: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__input::placeholder { color: var(--ep-ink-3); }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add.settings-cat-inline-row { margin-top: 4px; box-shadow: inset 0 -1px 0 var(--ep-line); cursor: text; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add.settings-cat-inline-row:focus-within { box-shadow: inset 0 -1.5px 0 var(--ep-accent); }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add .settings-cat-handle { cursor: text; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row--add .settings-cat-inline-row__input { height: 100%; box-shadow: none; }
+  .settings-page:not(.settings-page--first-run) .settings-cat-inline-row__ask { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ep-ink-2); font-size: 12.5px; }
   .settings-page:not(.settings-page--first-run) .sr-only {
     position: absolute;
     width: 1px;
@@ -8350,9 +8233,6 @@
   .settings-page:not(.settings-page--first-run) .settings-mini-row__label { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__hint { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
   /* Category manager rows keep their summary on one line next to the actions; the full text is in the tooltip. */
-  .settings-page:not(.settings-page--first-run) .settings-mini-row--category .settings-mini-row__body { flex: 1 1 auto; min-width: 0; }
-  .settings-page:not(.settings-page--first-run) .settings-mini-row--category .settings-mini-row__hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .settings-page:not(.settings-page--first-run) .settings-mini-row--category .settings-inline-actions { flex: 0 0 auto; flex-wrap: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-meta-card { display: grid; gap: var(--sp-1); }
   .settings-page:not(.settings-page--first-run) .tracker-status-pill,

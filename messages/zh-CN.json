@@ -3369,6 +3369,8 @@
   "settings_category_skippedByUpdates": "更新时跳过",
   "settings_category_hiddenFromSaved": "在已保存中隐藏",
   "settings_category_namePlaceholder": "新分类名称…",
+  "settings_category_deleteConfirm": "删除“{name}”?作品会保留。",
+  "settings_category_includeUpdates": "包含在更新中",
   "settings_category_summary_one_none": "1 部漫画",
   "settings_category_summary_many_none": "{count} 部漫画",
   "settings_category_summary_one_default": "1 部漫画 / 默认",

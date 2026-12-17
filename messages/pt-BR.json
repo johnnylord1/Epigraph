@@ -3369,6 +3369,8 @@
   "settings_category_skippedByUpdates": "Ignorada nas atualizações",
   "settings_category_hiddenFromSaved": "Oculta de Salvos",
   "settings_category_namePlaceholder": "Nome da nova categoria…",
+  "settings_category_deleteConfirm": "Excluir “{name}”? Os títulos ficam.",
+  "settings_category_includeUpdates": "Incluir nas atualizações",
   "settings_category_summary_one_none": "1 quadrinho",
   "settings_category_summary_many_none": "{count} quadrinhos",
   "settings_category_summary_one_default": "1 quadrinho / padrão",

@@ -3369,6 +3369,8 @@
   "settings_category_skippedByUpdates": "Omitida en las actualizaciones",
   "settings_category_hiddenFromSaved": "Oculta de Guardados",
   "settings_category_namePlaceholder": "Nombre de la categoría nueva…",
+  "settings_category_deleteConfirm": "¿Eliminar «{name}»? Los títulos se quedan.",
+  "settings_category_includeUpdates": "Incluir en actualizaciones",
   "settings_category_summary_one_none": "1 cómic",
   "settings_category_summary_many_none": "{count} cómics",
   "settings_category_summary_one_default": "1 cómic / predeterminado",

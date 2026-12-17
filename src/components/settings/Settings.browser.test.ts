@@ -710,12 +710,11 @@ describe("Settings (browser)", () => {
       mangas: { nodes: [{ id: 10, inLibrary: true }, { id: 11, inLibrary: false }, { id: 12, inLibrary: false }] },
     }] as unknown as typeof store.categories;
     renderSettings("folders");
-    document.querySelector<HTMLElement>('[data-settings-pane="categories"] .settings-inline-add-trigger')!.click();
 
     await waitFor(() => {
-      const row = [...document.querySelectorAll<HTMLElement>(".settings-mini-row--category")]
-        .find((entry) => entry.querySelector(".settings-mini-row__label")?.textContent === "Lendo");
-      expect(row?.querySelector(".settings-mini-row__hint")?.textContent).toBe("1 comic");
+      const row = [...document.querySelectorAll<HTMLElement>('[data-settings-pane="categories"] .settings-cat-inline-row')]
+        .find((entry) => entry.querySelector(".settings-cat-inline-row__name")?.textContent === "Lendo");
+      expect(row?.querySelector(".settings-cat-inline-row__count")?.textContent).toBe("1");
     });
   });
 });

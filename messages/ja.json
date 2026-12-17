@@ -3369,6 +3369,8 @@
   "settings_category_skippedByUpdates": "更新の対象外",
   "settings_category_hiddenFromSaved": "保存済みから非表示",
   "settings_category_namePlaceholder": "新しいカテゴリ名…",
+  "settings_category_deleteConfirm": "「{name}」を削除しますか?作品は残ります。",
+  "settings_category_includeUpdates": "更新に含める",
   "settings_category_summary_one_none": "コミック1作品",
   "settings_category_summary_many_none": "コミック{count}作品",
   "settings_category_summary_one_default": "コミック1作品 / 既定",
