@@ -4927,5 +4927,7 @@
   "settings_readerPane_markShortReadHint": "整章能在一屏内显示时",
   "library_filter_hasNew": "有新章节",
   "library_removal_novelsOne": "阅读位置和书签也会一并删除。",
-  "library_removal_novelsMany": "阅读位置和书签也会一并删除。"
+  "library_removal_novelsMany": "阅读位置和书签也会一并删除。",
+  "firstRun_discover_removeNamed": "从书架移除{name}",
+  "firstRun_discover_removeError": "无法从书架移除该作品。"
 }

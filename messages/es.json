@@ -4927,5 +4927,7 @@
   "settings_readerPane_markShortReadHint": "Cuando el capítulo entero cabe en la pantalla",
   "library_filter_hasNew": "Con capítulos nuevos",
   "library_removal_novelsOne": "También se borran tu posición y tus marcadores en ella.",
-  "library_removal_novelsMany": "También se borran tu posición y tus marcadores en ellas."
+  "library_removal_novelsMany": "También se borran tu posición y tus marcadores en ellas.",
+  "firstRun_discover_removeNamed": "Quitar {name} de tu estantería",
+  "firstRun_discover_removeError": "No se pudo quitar el título de tu estantería."
 }

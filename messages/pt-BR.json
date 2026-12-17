@@ -4927,5 +4927,7 @@
   "settings_readerPane_markShortReadHint": "Quando o capítulo inteiro cabe na tela",
   "library_filter_hasNew": "Com capítulos novos",
   "library_removal_novelsOne": "Sua posição e os marcadores nela também são apagados.",
-  "library_removal_novelsMany": "Sua posição e os marcadores nelas também são apagados."
+  "library_removal_novelsMany": "Sua posição e os marcadores nelas também são apagados.",
+  "firstRun_discover_removeNamed": "Tirar {name} da sua estante",
+  "firstRun_discover_removeError": "Não foi possível tirar o título da sua estante."
 }

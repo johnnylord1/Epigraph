@@ -1,4 +1,5 @@
 import { gql } from "../client";
+import { cache, CACHE_GROUPS } from "../cache";
 import { GET_SOURCES, UPDATE_MANGA } from "../queries";
 import { searchSourceManga } from "../manga/runtime";
 import {
@@ -10,11 +11,13 @@ import {
 } from "../novels/sources";
 import {
   loadNovelLibraryState,
+  removeNovelFromLibraryState,
   saveNovelLibraryState,
   upsertNovelInLibrary,
 } from "../novels/libraryState";
 import {
   bumpContentSetupVersion,
+  setLibraryMangaSnapshot,
   setSearchNovelLibrarySnapshot,
   store,
 } from "../../store/state.svelte";
@@ -26,7 +29,7 @@ import { extensionLanguageMatchesLocale, isMultiLanguageExtension } from "./firs
 type DiscoveryScope = { profileId: string | null; serverUrl: string | null };
 
 export type FirstRunDiscoveryKind = "manga" | "novel";
-export type FirstRunDiscoveryStatus = "idle" | "adding" | "added";
+export type FirstRunDiscoveryStatus = "idle" | "adding" | "removing" | "added";
 
 export interface FirstRunDiscoverySource {
   id: string;
@@ -53,6 +56,8 @@ export interface FirstRunWorkCard {
   coverUrl: string | null;
   inLibrary: boolean;
   status: FirstRunDiscoveryStatus;
+  /** Added during this step, so a second click may take it back off the shelf. Titles that were in the library before are never removed here. */
+  pickedHere: boolean;
 }
 
 export interface FirstRunDiscoveryDependencies {
@@ -62,6 +67,8 @@ export interface FirstRunDiscoveryDependencies {
   findNovels(source: FirstRunDiscoverySource, query: string | null): Promise<FirstRunDiscoveryResult[]>;
   addManga(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
   addNovel(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
+  removeManga?(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
+  removeNovel?(source: FirstRunDiscoverySource, result: FirstRunDiscoveryResult): Promise<void>;
   dispose?(): Promise<void>;
 }
 
@@ -75,6 +82,8 @@ export interface FirstRunDiscoveryWorkflow {
   loadPopular(): Promise<void>;
   search(query: string): Promise<void>;
   addToLibrary(id: string): Promise<boolean>;
+  /** Takes back a title added during this step; resolves false when it was not picked here. */
+  removeFromLibrary(id: string): Promise<boolean>;
   subscribe(listener: () => void): () => void;
   dispose(): Promise<void>;
 }
@@ -154,6 +163,7 @@ export function createFirstRunDiscoveryWorkflow(
   let writeQueue = Promise.resolve();
   const pendingAdds = new Map<string, Promise<boolean>>();
   const payloads = new Map<string, WorkPayload>();
+  const pickedHere = new Set<string>();
   const listeners = new Set<() => void>();
 
   const notify = () => listeners.forEach((listener) => listener());
@@ -211,6 +221,7 @@ export function createFirstRunDiscoveryWorkflow(
             coverUrl: result.coverUrl,
             inLibrary: result.inLibrary,
             status: result.inLibrary ? "added" : "idle",
+            pickedHere: result.inLibrary && pickedHere.has(identity),
           });
           if (nextItems.length >= MAX_RESULTS) break;
         }
@@ -265,7 +276,8 @@ export function createFirstRunDiscoveryWorkflow(
         try {
           if (payload.kind === "manga") await dependencies.addManga(payload.source, payload.result);
           else await dependencies.addNovel(payload.source, payload.result);
-          replaceItem(id, { status: "added", inLibrary: true });
+          pickedHere.add(id);
+          replaceItem(id, { status: "added", inLibrary: true, pickedHere: true });
           return true;
         } catch (cause) {
           error = errorMessage(cause);
@@ -279,6 +291,33 @@ export function createFirstRunDiscoveryWorkflow(
       pendingAdds.set(id, operation);
       writeQueue = operation.then(() => {}, () => {});
       replaceItem(id, { status: "adding" });
+      return operation;
+    },
+    removeFromLibrary(id) {
+      if (disposed || loading || pendingAdds.has(id)) return Promise.resolve(false);
+      const payload = payloads.get(id);
+      const item = items.find((entry) => entry.id === id);
+      const remove = payload?.kind === "manga" ? dependencies.removeManga : dependencies.removeNovel;
+      if (!payload || !item || !item.inLibrary || !pickedHere.has(id) || !remove) return Promise.resolve(false);
+      error = null;
+      const operation = writeQueue.then(async () => {
+        try {
+          await remove(payload.source, payload.result);
+          pickedHere.delete(id);
+          replaceItem(id, { status: "idle", inLibrary: false, pickedHere: false });
+          return true;
+        } catch (cause) {
+          error = errorMessage(cause);
+          replaceItem(id, { status: "added", inLibrary: true });
+          throw cause;
+        } finally {
+          pendingAdds.delete(id);
+          notify();
+        }
+      });
+      pendingAdds.set(id, operation);
+      writeQueue = operation.then(() => {}, () => {});
+      replaceItem(id, { status: "removing" });
       return operation;
     },
     subscribe(listener) {
@@ -395,6 +434,26 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
       const state = await loadNovelLibraryState(original);
       checkedScope(source);
       const saved = await saveNovelLibraryState(upsertNovelInLibrary(state, detail), original);
+      checkedScope(source);
+      setSearchNovelLibrarySnapshot(saved.entries, saved.chapters);
+      bumpContentSetupVersion();
+    },
+    async removeManga(source, result) {
+      checkedScope(source);
+      const id = Number(result.id);
+      if (!Number.isFinite(id)) throw new Error("Invalid manga identifier.");
+      await gql(UPDATE_MANGA, { id, inLibrary: false });
+      checkedScope(source);
+      setLibraryMangaSnapshot(store.libraryMangaSnapshot.filter((entry) => entry.id !== id));
+      cache.clearGroup(CACHE_GROUPS.LIBRARY);
+    },
+    async removeNovel(source, result) {
+      const original = checkedScope(source);
+      const state = await loadNovelLibraryState(original);
+      const entry = state.entries.find((candidate) => candidate.source.sourceId === source.id && candidate.path === result.path);
+      if (!entry) return;
+      checkedScope(source);
+      const saved = await saveNovelLibraryState(removeNovelFromLibraryState(state, entry.id), original);
       checkedScope(source);
       setSearchNovelLibrarySnapshot(saved.entries, saved.chapters);
       bumpContentSetupVersion();

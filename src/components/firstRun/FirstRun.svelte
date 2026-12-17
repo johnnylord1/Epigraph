@@ -707,6 +707,7 @@
         <FirstRunDiscoverStep
           onBack={goBack}
           onCoverAdded={(src) => { selectedCovers = [src, ...selectedCovers.filter((cover) => cover !== src)].slice(0, 3); }}
+          onCoverRemoved={(src) => { selectedCovers = selectedCovers.filter((cover) => cover !== src); }}
           onContinue={() => setFirstRunStep("complete")}
         />
         {/key}

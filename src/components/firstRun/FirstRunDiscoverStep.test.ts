@@ -108,3 +108,34 @@ it("switches between comic and book recommendations without reloading their sour
   expect(findManga).toHaveBeenCalledOnce();
   expect(findNovels).toHaveBeenCalledOnce();
 });
+
+it("takes a title picked here back off the shelf on a second click, never one that was already in the library", async () => {
+  const removeManga = vi.fn(async (_source: unknown, _result: { id: string | number }) => {});
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "source", name: "MangaDex" }],
+    loadNovelSources: async () => [],
+    findManga: async () => [
+      { id: 1, title: "Picked now", coverUrl: null, inLibrary: false },
+      { id: 2, title: "Already kept", coverUrl: null, inLibrary: true },
+    ],
+    findNovels: async () => [],
+    addManga: async () => {},
+    addNovel: async () => {},
+    removeManga,
+  });
+  const onLibraryChange = vi.fn();
+  const { container } = render(FirstRunDiscoverStep, { props: { workflow, onLibraryChange } });
+
+  expect((await screen.findByRole("button", { name: "Already kept is in the library" })).hasAttribute("disabled")).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "Add Picked now" }));
+  const takeBack = await screen.findByRole("button", { name: "Take Picked now off your shelf" });
+  expect(takeBack.getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector(".counter-number")?.textContent).toBe("2");
+
+  await fireEvent.click(takeBack);
+  await waitFor(() => expect(removeManga).toHaveBeenCalledOnce());
+  expect(removeManga.mock.calls[0][1]).toMatchObject({ id: 1 });
+  expect(await screen.findByRole("button", { name: "Add Picked now" })).toBeTruthy();
+  expect(container.querySelector(".counter-number")?.textContent).toBe("1");
+  expect(onLibraryChange).toHaveBeenLastCalledWith(true);
+});

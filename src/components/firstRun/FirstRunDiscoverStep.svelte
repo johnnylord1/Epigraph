@@ -27,6 +27,7 @@
     workflow?: FirstRunDiscoveryWorkflow;
     onLibraryChange?: (hasLibrary: boolean) => void;
     onCoverAdded?: (src: string) => void;
+    onCoverRemoved?: (src: string) => void;
     onBack?: () => void;
     onContinue?: () => void;
   }
@@ -35,6 +36,7 @@
     workflow = createProductionFirstRunDiscoveryWorkflow(),
     onLibraryChange = () => {},
     onCoverAdded = () => {},
+    onCoverRemoved = () => {},
     onBack = () => {},
     onContinue = () => {},
   }: Props = $props();
@@ -129,13 +131,30 @@
       const confirmed = await workflow.addToLibrary(item.id);
       if (!mounted || !confirmed) return;
       onLibraryChange(true);
-      if (item.coverUrl) {
-        const cover = item.kind === "manga" ? resolveMangaCoverUrl(item.coverUrl, { context: "discover" }) : item.coverUrl;
-        if (cover) onCoverAdded(cover);
-      }
+      const cover = coverSource(item);
+      if (cover) onCoverAdded(cover);
       celebrateAdd(button);
     } catch (cause) {
       if (mounted) error = { cause, fallback: "firstRun.discover.addError" };
+    }
+  }
+
+  function coverSource(item: FirstRunWorkCard): string | null {
+    if (!item.coverUrl) return null;
+    return item.kind === "manga" ? resolveMangaCoverUrl(item.coverUrl, { context: "discover" }) : item.coverUrl;
+  }
+
+  /* A second click on a title picked here takes it back off the shelf, as in the mockup. */
+  async function remove(item: FirstRunWorkCard) {
+    if (!item.pickedHere || item.status === "removing") return;
+    try {
+      const removed = await workflow.removeFromLibrary(item.id);
+      if (!mounted || !removed) return;
+      onLibraryChange(workflow.items.some((entry) => entry.inLibrary));
+      const cover = coverSource(item);
+      if (cover) onCoverRemoved(cover);
+    } catch (cause) {
+      if (mounted) error = { cause, fallback: "firstRun.discover.removeError" };
     }
   }
 
@@ -212,13 +231,14 @@
             <button
               class="add"
               class:is-on={item.inLibrary}
-              class:is-busy={item.status === "adding"}
+              class:is-busy={item.status === "adding" || item.status === "removing"}
               type="button"
-              disabled={loading || saving || item.inLibrary || item.status === "adding"}
-              aria-label={item.inLibrary ? $_("firstRun.discover.inLibraryNamed", { name: item.title }) : $_("firstRun.discover.addNamed", { name: item.title })}
-              onclick={(event) => add(item, event.currentTarget)}
+              disabled={loading || saving || (item.inLibrary && !item.pickedHere) || item.status === "adding" || item.status === "removing"}
+              aria-pressed={item.pickedHere ? true : undefined}
+              aria-label={item.pickedHere ? $_("firstRun.discover.removeNamed", { name: item.title }) : item.inLibrary ? $_("firstRun.discover.inLibraryNamed", { name: item.title }) : $_("firstRun.discover.addNamed", { name: item.title })}
+              onclick={(event) => item.pickedHere ? remove(item) : add(item, event.currentTarget)}
             >
-              <span class="add-mark">{#if item.status === "adding"}<span class="fr-spinner"></span>{:else}<Check size={14} weight="bold" />{/if}</span>
+              <span class="add-mark">{#if item.status === "adding" || item.status === "removing"}<span class="fr-spinner"></span>{:else}<Check size={14} weight="bold" />{/if}</span>
             </button>
           </div>
           <div class="work-copy">
