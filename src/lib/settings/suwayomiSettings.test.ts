@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   applyExplicitSuwayomiSettings,
+  readDownloadsAtOnce,
+  writeDownloadsAtOnce,
   readSuwayomiSettings,
   writeSuwayomiSetting,
   type SuwayomiSettingsExecutor,
@@ -105,5 +107,22 @@ describe("Suwayomi-owned app settings", () => {
     expect(result.saveChaptersAsCbz.status).toBe("target-changed");
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0][0]).toContain("query");
+  });
+});
+
+describe("Downloads at once", () => {
+  it("reads the server's parallel sources and hides on a server without the field", async () => {
+    await expect(readDownloadsAtOnce(async () => ({ settings: { maxSourcesInParallel: 6 } }))).resolves.toEqual({ status: "available", value: 6 });
+    await expect(readDownloadsAtOnce(async () => ({ settings: {} }))).resolves.toEqual({ status: "unavailable" });
+    await expect(readDownloadsAtOnce(async () => { throw new Error("offline"); })).resolves.toEqual({ status: "failed" });
+  });
+
+  it("writes within the server's 1 to 20 range", async () => {
+    const execute = vi.fn(async (_query: string, _variables?: Record<string, unknown>) => ({}));
+    await expect(writeDownloadsAtOnce(execute, 3)).resolves.toBe(3);
+    await expect(writeDownloadsAtOnce(execute, 40)).resolves.toBe(20);
+    await expect(writeDownloadsAtOnce(execute, 0)).resolves.toBe(1);
+    expect(execute.mock.calls.map((call) => call[1])).toEqual([{ value: 3 }, { value: 20 }, { value: 1 }]);
+    expect(execute.mock.calls[0][0]).toContain("maxSourcesInParallel: $value");
   });
 });

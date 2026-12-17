@@ -136,3 +136,28 @@ export async function applyExplicitSuwayomiSettings(
     autoBackupSchedule: results[2],
   };
 }
+
+/* How many sites download (and update) side by side. Suwayomi keeps it in its own config and
+   allows 1 to 20; each site still takes its chapters one at a time. The app keeps no copy: the row
+   reads and writes the connected server directly. */
+export const DOWNLOADS_AT_ONCE_MIN = 1;
+export const DOWNLOADS_AT_ONCE_MAX = 20;
+
+export async function readDownloadsAtOnce(execute: SuwayomiSettingsExecutor): Promise<SuwayomiSettingRead<number>> {
+  try {
+    const data = await execute("query ReadSuwayomiParallel { settings { maxSourcesInParallel } }");
+    const value = (data as { settings?: { maxSourcesInParallel?: unknown } } | null)?.settings?.maxSourcesInParallel;
+    return typeof value === "number" && Number.isInteger(value) ? { status: "available", value } : { status: "unavailable" };
+  } catch {
+    return { status: "failed" };
+  }
+}
+
+export async function writeDownloadsAtOnce(execute: SuwayomiSettingsExecutor, value: number): Promise<number> {
+  const next = Math.min(DOWNLOADS_AT_ONCE_MAX, Math.max(DOWNLOADS_AT_ONCE_MIN, Math.round(value)));
+  await execute(
+    "mutation SetSuwayomiParallel($value: Int!) { setSettings(input: { settings: { maxSourcesInParallel: $value } }) { settings { maxSourcesInParallel } } }",
+    { value: next },
+  );
+  return next;
+}

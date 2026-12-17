@@ -284,6 +284,7 @@ export async function mockGraphql<T>(
   if (opName.includes("Settings") || query.includes("settings {") || query.includes("downloadsPath")) {
     result.settings = {
       downloadsPath: "C:/EpigraphMock/Downloads",
+      maxSourcesInParallel: 6,
       extensionRepos: ["https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json"],
     };
   }

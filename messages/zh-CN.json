@@ -4929,5 +4929,7 @@
   "library_removal_novelsOne": "阅读位置和书签也会一并删除。",
   "library_removal_novelsMany": "阅读位置和书签也会一并删除。",
   "firstRun_discover_removeNamed": "从书架移除{name}",
-  "firstRun_discover_removeError": "无法从书架移除该作品。"
+  "firstRun_discover_removeError": "无法从书架移除该作品。",
+  "settings_storagePane_atOnce": "同时下载",
+  "settings_storagePane_atOnceHint": "并行下载的网站数量。"
 }

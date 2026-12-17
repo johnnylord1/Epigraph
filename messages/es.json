@@ -4929,5 +4929,7 @@
   "library_removal_novelsOne": "También se borran tu posición y tus marcadores en ella.",
   "library_removal_novelsMany": "También se borran tu posición y tus marcadores en ellas.",
   "firstRun_discover_removeNamed": "Quitar {name} de tu estantería",
-  "firstRun_discover_removeError": "No se pudo quitar el título de tu estantería."
+  "firstRun_discover_removeError": "No se pudo quitar el título de tu estantería.",
+  "settings_storagePane_atOnce": "Descargas a la vez",
+  "settings_storagePane_atOnceHint": "Cuántos sitios descargan en paralelo."
 }

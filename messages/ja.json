@@ -4929,5 +4929,7 @@
   "library_removal_novelsOne": "読書位置としおりも削除されます。",
   "library_removal_novelsMany": "読書位置としおりも削除されます。",
   "firstRun_discover_removeNamed": "{name}を本棚から外す",
-  "firstRun_discover_removeError": "本棚から外せませんでした。"
+  "firstRun_discover_removeError": "本棚から外せませんでした。",
+  "settings_storagePane_atOnce": "同時ダウンロード数",
+  "settings_storagePane_atOnceHint": "並行してダウンロードするサイトの数。"
 }

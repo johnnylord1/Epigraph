@@ -39,7 +39,9 @@
   } from "../../lib/syncdTrackerCredentials";
   import { gql, gqlUpload, getServerAuthHeader, getServerUrl, serverFileUrl } from "../../lib/client";
   import {
+    readDownloadsAtOnce,
     readSuwayomiSettings,
+    writeDownloadsAtOnce,
     writeSuwayomiSetting,
     type SuwayomiSettingKey,
     type SuwayomiSettingsSnapshot,
@@ -1428,6 +1430,17 @@
     return $_("settings_storagePane_everyDays", { days });
   }
 
+  /* Read from and written to the server only; an older server without the field hides the row. */
+  let downloadsAtOnce = $state<number | null>(null);
+  const downloadsAtOnceOptions = $derived(
+    [...new Set([1, 2, 3, 4, 6, 8, 12, 20, ...(downloadsAtOnce === null ? [] : [downloadsAtOnce])])].sort((a, b) => a - b),
+  );
+  function saveDownloadsAtOnce(value: number) {
+    const previous = downloadsAtOnce;
+    downloadsAtOnce = value;
+    void writeDownloadsAtOnce(gql, value).then((saved) => { downloadsAtOnce = saved; }, () => { downloadsAtOnce = previous; });
+  }
+
   function saveServerSetting<K extends SuwayomiSettingKey>(key: K, value: SuwayomiSettingValues[K]) {
     updateSettings({ [key]: value } as Partial<Settings>);
     void writeSuwayomiSetting(gql, key, value).catch(() => {});
@@ -1454,6 +1467,7 @@
 
   async function fetchStorage() {
     void readSuwayomiSettings(gql).then((values) => { serverSettings = values; });
+    void readDownloadsAtOnce(gql).then((read) => { downloadsAtOnce = read.status === "available" ? read.value : null; });
     storageAttempted = true;
     storageLoading = true; storageError = null;
     try {
@@ -5830,6 +5844,27 @@
                   </div>
                   <button role="switch" aria-checked={saveAsCbz} aria-label={$_("settings_storagePane_cbz")} class="settings-toggle" class:is-on={saveAsCbz} type="button" onclick={() => saveServerSetting("saveChaptersAsCbz", !saveAsCbz)}></button>
                 </div>
+                {#if downloadsAtOnce !== null}
+                  <div class="settings-row settings-mini-row">
+                    <div class="settings-mini-row__body">
+                      <p class="settings-mini-row__label">{$_("settings_storagePane_atOnce")}</p>
+                      <p class="settings-mini-row__hint">{$_("settings_storagePane_atOnceHint")}</p>
+                    </div>
+                    <div class="select-wrap" id="storage-dl-at-once">
+                      <button class="select-btn" type="button" aria-label={$_("settings_storagePane_atOnce")} onclick={() => toggleSelect("storage-dl-at-once")}>
+                        <span>{downloadsAtOnce}</span>
+                        <svg class="select-caret" class:open={selectOpen === "storage-dl-at-once"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                      </button>
+                      {#if selectOpen === "storage-dl-at-once"}
+                        <div class="select-menu">
+                          {#each downloadsAtOnceOptions as option (option)}
+                            <button class="select-option" class:active={downloadsAtOnce === option} type="button" onclick={() => { saveDownloadsAtOnce(option); selectOpen = null; }}>{option}</button>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_storagePane_newChapters")}</p>

@@ -4929,5 +4929,7 @@
   "library_removal_novelsOne": "Sua posição e os marcadores nela também são apagados.",
   "library_removal_novelsMany": "Sua posição e os marcadores nelas também são apagados.",
   "firstRun_discover_removeNamed": "Tirar {name} da sua estante",
-  "firstRun_discover_removeError": "Não foi possível tirar o título da sua estante."
+  "firstRun_discover_removeError": "Não foi possível tirar o título da sua estante.",
+  "settings_storagePane_atOnce": "Downloads ao mesmo tempo",
+  "settings_storagePane_atOnceHint": "Quantos sites baixam em paralelo."
 }

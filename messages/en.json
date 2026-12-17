@@ -4929,5 +4929,7 @@
   "library_removal_novelsOne": "Your place and bookmarks in it are deleted too.",
   "library_removal_novelsMany": "Your place and bookmarks in them are deleted too.",
   "firstRun_discover_removeNamed": "Take {name} off your shelf",
-  "firstRun_discover_removeError": "The title could not be taken off your shelf."
+  "firstRun_discover_removeError": "The title could not be taken off your shelf.",
+  "settings_storagePane_atOnce": "Downloads at once",
+  "settings_storagePane_atOnceHint": "How many sites download side by side."
 }
