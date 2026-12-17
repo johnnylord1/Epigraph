@@ -56,7 +56,7 @@ Clique em **Library**. A tela separa comics de books/novels locais.
 
 1. Selecione a seção **Comics** ou **Books**.
 2. Digite no campo de pesquisa para reduzir os itens visíveis.
-3. Abra filtros/ordenação para escolher categorias, gêneros, estado e ordem.
+3. Abra filtros/ordenação para escolher categorias, gêneros, estado e ordem. Em **Comics**, o filtro também escolhe a fonte e mostra só obras **Com capítulos novos** desde a última leitura.
 4. Ative o modo de seleção para aplicar ações em massa aos itens escolhidos.
 5. Abra um card para acessar os detalhes quando o item estiver disponível.
 

@@ -235,6 +235,44 @@ describe("LibraryToolbar", () => {
     expect(onFilterReset).toHaveBeenCalledTimes(1);
   });
 
+  test("lists comic sources above the status and filters by new chapters", async () => {
+    const onSourceChange = vi.fn();
+    const onNewChaptersOnlyChange = vi.fn();
+    render(LibraryToolbar, {
+      props: {
+        toolbar: {
+          searchValue: "",
+          searchPlaceholder: "Search comics",
+          sortMode: "az",
+          sortDir: "asc",
+          sortOptions: [],
+          filterValue: "ALL",
+          filterOptions: [{ id: "ALL", label: "All", count: 5 }, { id: "ONGOING", label: "Ongoing", count: 2 }],
+        },
+        displaySettings: { viewMode: "grid", preferredColumns: "auto", showProgress: true, showOutline: true },
+        sortDefaultMode: "az",
+        sortDefaultDir: "asc",
+        filterDefaultValue: "ALL",
+        sourceOptions: [{ id: "7", name: "MangaDex", count: 3 }, { id: "0", name: "Local", count: 2 }],
+        sourceValue: "7",
+        onSourceChange,
+        onDownloadedOnlyChange: vi.fn(),
+        onNewChaptersOnlyChange,
+      },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(screen.getByText("Source")).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /All sources/ }).textContent).toContain("5");
+    expect(screen.getByRole("menuitem", { name: /MangaDex/ }).classList.contains("is-active")).toBe(true);
+    expect(screen.getByText("Status")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("menuitem", { name: /Local/ }));
+    expect(onSourceChange).toHaveBeenCalledWith("0");
+    await fireEvent.click(screen.getByRole("menuitem", { name: /All sources/ }));
+    expect(onSourceChange).toHaveBeenCalledWith(null);
+    await fireEvent.click(screen.getByRole("switch", { name: "Has new chapters" }));
+    expect(onNewChaptersOnlyChange).toHaveBeenCalledWith(true);
+  });
+
   test("shows the four empty-library entry points and adds a popular work", async () => {
     const actions = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
     const workflow = createFirstRunDiscoveryWorkflow({

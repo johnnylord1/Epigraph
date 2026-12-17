@@ -24,6 +24,8 @@
     getNovelResumeChapter,
     loadNovelLibraryState,
     peekNovelLibraryState,
+    removeNovelFromLibraryState,
+    saveNovelLibraryState,
   } from "../../lib/novels/libraryState";
   import {
     groupRefreshedNovelChaptersForNotifications,
@@ -141,6 +143,7 @@
   import BooksLibraryBody from "../library/BooksLibraryBody.svelte";
   import ComicsLibraryBody from "../library/ComicsLibraryBody.svelte";
   import LibraryToolbar from "../library/LibraryToolbar.svelte";
+  import { comicHasNewChapters, comicSourceId, comicSourceOptions } from "../../lib/library/comicFilters";
   import LibraryShell from "../library/LibraryShell.svelte";
   import { fadeOutView } from "../../lib/motion/motion";
   import LibraryRefreshModal from "../library/LibraryRefreshModal.svelte";
@@ -193,6 +196,8 @@
   let activeLibraryGenre: string | null = $state(null);
   let activeBooksStandardFilter: "saved" | "downloaded" | "finished" = $state("saved");
   let downloadedOnly = $state(false);
+  let comicSourceFilter = $state<string | null>(null);
+  let newChaptersOnly = $state(false);
   let settledLibrarySection: LibrarySectionKind = $state(store.librarySection);
   let genreScrollEl: HTMLDivElement | null = $state(null);
   let booksLibraryBody: ReturnType<typeof BooksLibraryBody> | undefined = $state();
@@ -1176,8 +1181,13 @@
   const activeSortDefaultDir = $derived(visualLibrarySection === "books" ? "desc" as const : "asc" as const);
   const activeFilterDefaultValue = $derived(visualLibrarySection === "books" ? "all" : "ALL");
   const activeSortLabel = $derived($_("library.sort.by"));
+  // The source list counts the works the status and search leave, so its numbers match the wall it opens.
+  const comicSourceChoices = $derived(comicSourceOptions(comicsSectionState?.filteredManga ?? [], $_("library_card_local")));
+  const activeComicSource = $derived(
+    comicSourceFilter && comicSourceChoices.some((option) => option.id === comicSourceFilter) ? comicSourceFilter : null,
+  );
   const activeFilterLabel = $derived(visualLibrarySection === "books" ? $_("library.filter.format") : $_("library.filter.status"));
-  const comicsViewKey = $derived(`${store.libraryFilter}|${comicsSearch}|${tabSortMode}|${tabSortDir}|${tabStatus}|downloaded:${downloadedOnly}|genre:${activeLibraryGenre ?? "all"}|recent:${libraryRecent.id ?? "none"}`);
+  const comicsViewKey = $derived(`${store.libraryFilter}|${comicsSearch}|${tabSortMode}|${tabSortDir}|${tabStatus}|downloaded:${downloadedOnly}|source:${activeComicSource ?? "all"}|new:${newChaptersOnly}|genre:${activeLibraryGenre ?? "all"}|recent:${libraryRecent.id ?? "none"}`);
   const booksViewKey = $derived(`${bookActiveCategoryId ?? "all"}|${bookTypeFilter}|${booksSearch}|${bookSortMode}|${bookSortDir}|${bookStatusFilter}|downloaded:${downloadedOnly}|genre:${activeLibraryGenre ?? "all"}`);
   const displaySettings = $derived({
     viewMode: store.settings.libraryViewMode,
@@ -1255,9 +1265,17 @@
     observer?.observe(el);
     return () => observer?.disconnect();
   });
+  // Reads on this computer count before Suwayomi hears of them.
+  const localLastReadByManga = $derived.by(() => {
+    const byManga = new Map<number, number>();
+    for (const entry of store.history) byManga.set(entry.mangaId, Math.max(byManga.get(entry.mangaId) ?? 0, entry.readAt));
+    return byManga;
+  });
   const genreFilteredComicsManga = $derived.by(() => {
     let mangas = comicsSectionState?.filteredManga ?? [];
+    if (activeComicSource) mangas = mangas.filter((manga) => comicSourceId(manga) === activeComicSource);
     if (activeLibraryGenre) mangas = mangas.filter((manga) => genreListMatches(manga.genre, activeLibraryGenre));
+    if (newChaptersOnly) mangas = mangas.filter((manga) => comicHasNewChapters(manga, localLastReadByManga.get(manga.id)));
     return downloadedOnly ? mangas.filter((manga) => (manga.downloadCount ?? 0) > 0) : mangas;
   });
   function isFinishedBook(bookId: string): boolean {
@@ -1707,7 +1725,7 @@
     Boolean(booksSearch.trim()) || bookTypeFilter !== "all" || bookStatusFilter !== "all" || downloadedOnly || Boolean(activeLibraryGenre) || activeBooksStandardFilter !== "saved",
   );
   const comicsFiltersActive = $derived(
-    Boolean(comicsSearch.trim()) || tabStatus !== "ALL" || downloadedOnly || Boolean(activeLibraryGenre),
+    Boolean(comicsSearch.trim()) || tabStatus !== "ALL" || downloadedOnly || Boolean(activeComicSource) || newChaptersOnly || Boolean(activeLibraryGenre),
   );
 
   function clearBooksFilters() {
@@ -1721,9 +1739,18 @@
   function clearComicsFilters() {
     activeLibraryGenre = null;
     downloadedOnly = false;
+    comicSourceFilter = null;
+    newChaptersOnly = false;
     if (store.searchContext === "library") setSearchQuery("");
     comicsSearch = "";
     setTabStatus("ALL");
+  }
+
+  async function removeNovelsFromLibrary(novelIds: string[]) {
+    const scope = { profileId: store.runtimeResolvedLocalProfileId, serverUrl: store.runtimeServerUrl };
+    let state = await loadNovelLibraryState(scope);
+    for (const novelId of novelIds) state = removeNovelFromLibraryState(state, novelId);
+    novelsLibraryState = await saveNovelLibraryState(state, scope);
   }
 
   function openNovelCard(novelId: string) {
@@ -2655,6 +2682,11 @@
             filterShownCount={visualLibrarySection === "books" ? genreFilteredBooksTotal : genreFilteredComicsManga.length}
             {downloadedOnly}
             onDownloadedOnlyChange={(value) => { downloadedOnly = value; }}
+            sourceOptions={visualLibrarySection === "comics" ? comicSourceChoices : []}
+            sourceValue={activeComicSource}
+            onSourceChange={(value) => { comicSourceFilter = value; }}
+            {newChaptersOnly}
+            onNewChaptersOnlyChange={visualLibrarySection === "comics" ? (value) => { newChaptersOnly = value; } : undefined}
             onFilterReset={visualLibrarySection === "books" ? (booksFiltersActive ? clearBooksFilters : undefined) : comicsFiltersActive ? clearComicsFilters : undefined}
             filterActive={visualLibrarySection === "books" ? booksFiltersActive : comicsFiltersActive || store.libraryFilter !== "library"}
             onSearchChange={handleSearchChange}
@@ -2705,6 +2737,7 @@
         novelEntries={genreFilteredNovelEntries}
         novelCardContext={novelsShelf.cardContext}
         onOpenNovel={openNovelCard}
+        onRemoveNovels={removeNovelsFromLibrary}
         filtersActive={booksFiltersActive}
         onClearFilters={clearBooksFilters}
       />

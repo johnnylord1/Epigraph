@@ -4924,5 +4924,8 @@
   "settings_readerPane_markReadAt": "既読にする位置",
   "settings_readerPane_markReadAtHint": "章のどこまで読んだら既読にするか",
   "settings_readerPane_markShortRead": "短い章を既読にする",
-  "settings_readerPane_markShortReadHint": "章全体が画面に収まるとき"
+  "settings_readerPane_markShortReadHint": "章全体が画面に収まるとき",
+  "library_filter_hasNew": "新しい章あり",
+  "library_removal_novelsOne": "読書位置としおりも削除されます。",
+  "library_removal_novelsMany": "読書位置としおりも削除されます。"
 }

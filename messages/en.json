@@ -4924,5 +4924,8 @@
   "settings_readerPane_markReadAt": "Mark read at",
   "settings_readerPane_markReadAtHint": "How far down the chapter counts as read",
   "settings_readerPane_markShortRead": "Mark short chapters read",
-  "settings_readerPane_markShortReadHint": "When the whole chapter fits on screen"
+  "settings_readerPane_markShortReadHint": "When the whole chapter fits on screen",
+  "library_filter_hasNew": "Has new chapters",
+  "library_removal_novelsOne": "Your place and bookmarks in it are deleted too.",
+  "library_removal_novelsMany": "Your place and bookmarks in them are deleted too."
 }

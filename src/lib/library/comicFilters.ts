@@ -1,0 +1,42 @@
+import type { Manga } from "../types";
+import { mangaLibraryTimes } from "./sortTimes";
+
+/** Suwayomi's local source; its works are files on this computer. */
+export const LOCAL_COMIC_SOURCE_ID = "0";
+
+export interface ComicSourceOption {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export function comicSourceId(manga: Pick<Manga, "sourceId" | "source">): string {
+  return String(manga.sourceId ?? manga.source?.id ?? "");
+}
+
+/** The sources the works come from, the largest first; works with no known source are left out. */
+export function comicSourceOptions(mangas: readonly Pick<Manga, "sourceId" | "source">[], localName: string): ComicSourceOption[] {
+  const byId = new Map<string, ComicSourceOption>();
+  for (const manga of mangas) {
+    const id = comicSourceId(manga);
+    if (!id) continue;
+    const entry = byId.get(id);
+    if (entry) entry.count += 1;
+    else byId.set(id, { id, name: id === LOCAL_COMIC_SOURCE_ID ? localName : manga.source?.displayName || manga.source?.name || id, count: 1 });
+  }
+  return [...byId.values()].sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
+}
+
+/**
+ * New chapters arrived after the reader last opened the work: it has unread chapters and the newest one was fetched
+ * after the last read, here or on any device Suwayomi knows of. A work never opened has nothing "new" yet.
+ */
+export function comicHasNewChapters(
+  manga: Pick<Manga, "unreadCount" | "inLibraryAt" | "chaptersLastFetchedAt" | "latestFetchedChapter" | "latestUploadedChapter" | "lastReadChapter">,
+  localLastReadAt = 0,
+): boolean {
+  if ((manga.unreadCount ?? 0) <= 0) return false;
+  const times = mangaLibraryTimes(manga);
+  const lastReadAt = Math.max(times.lastReadAt, localLastReadAt);
+  return lastReadAt > 0 && times.latestFetchedAt > lastReadAt;
+}

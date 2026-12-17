@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { BooksSectionVM } from "../../lib/library/contracts";
 import type { BookEntry } from "../../lib/books/types";
@@ -417,6 +417,87 @@ describe("BooksLibraryBody", () => {
     }));
     expect(importMocks.importLocalBookFile.mock.calls[0]?.[0]).toBe("C:/books/picked.epub");
     await vi.waitFor(() => expect(store.books.some((book) => book.id === "book-picked")).toBe(true));
+  });
+
+  test("removes a selected novel from the library after asking", async () => {
+    const { default: BooksLibraryBody } = await import("./BooksLibraryBody.svelte");
+    const onRemoveNovels = vi.fn(async () => {});
+
+    const novel: PersistedNovelLibraryEntry = {
+      id: "novel-1",
+      title: "Source Novel",
+      author: "Author",
+      description: null,
+      coverUrl: "https://example.test/cover.jpg",
+      path: "/novel/1",
+      status: "Ongoing",
+      tags: [],
+      chapterCount: 4,
+      addedAt: 1,
+      updatedAt: 2,
+      source: {
+        repositoryUrl: "https://example.test/plugins.json",
+        repositoryName: "Test",
+        pluginId: null,
+        pluginName: null,
+        pluginVersion: "1.0.0",
+        sourceId: null,
+        sourceName: null,
+        lang: null,
+      },
+    };
+
+    const vm: BooksSectionVM = {
+      kind: "books",
+      sectionTabs: [],
+      collections: [],
+      toolbar: {
+        searchValue: "",
+        searchPlaceholder: "Search books",
+        sortMode: "recentlyAdded",
+        sortDir: "desc",
+        sortOptions: [],
+        filterValue: "ALL",
+        filterOptions: [],
+      },
+      loading: false,
+      error: null,
+      emptyMessage: "Empty",
+      cards: [],
+      typeOptions: [],
+      activeCategoryId: null,
+      activeType: "all",
+      activeStatus: "all",
+      dragDropEnabled: false,
+      importing: false,
+      dropActive: false,
+    };
+
+    render(BooksLibraryBody, {
+      props: {
+        vm,
+        books: [],
+        totalBooks: 0,
+        novelEntries: [novel],
+        viewKey: "novels",
+        viewMode: "grid",
+        preferredColumns: "auto",
+        showProgress: true,
+        showOutline: true,
+        onRemoveNovels,
+      },
+    });
+
+    const cardBtn = await screen.findByRole("button", { name: /Source Novel/i });
+    await fireEvent.pointerDown(cardBtn, { button: 0 });
+    await screen.findByText("1 selected");
+    await fireEvent.pointerUp(cardBtn, { button: 0 });
+    await fireEvent.click(cardBtn);
+    await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Your place and bookmarks in it are deleted too.");
+    await fireEvent.click(within(dialog).getByRole("button", { name: /^Remove/ }));
+    await waitFor(() => expect(onRemoveNovels).toHaveBeenCalledWith(["novel-1"]));
   });
 
   test("supports multi-selection and sharing local books without external links", async () => {

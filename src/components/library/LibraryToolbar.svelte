@@ -3,6 +3,7 @@
   import { fitVerticalMenu } from "../../lib/ui/fitVerticalMenu";
   import { ArrowsClockwise, CaretDown, Check, DownloadSimple, FunnelSimple, GridFour, Warning, X } from "phosphor-svelte";
   import type { BooksTypeOptionVM, LibraryDisplaySettings, LibraryToolbarVM } from "../../lib/library/contracts";
+  import { LOCAL_COMIC_SOURCE_ID, type ComicSourceOption } from "../../lib/library/comicFilters";
   import { _ } from "../../lib/i18n/runtime";
   import { naturalSortDir, sortOrderLabelKeys } from "../../lib/library/sortOrder";
   import SegmentTrack from "../ui/SegmentTrack.svelte";
@@ -26,6 +27,12 @@
     filterShownCount?: number;
     downloadedOnly?: boolean;
     onDownloadedOnlyChange?: (value: boolean) => void;
+    /** Comics: the sources the works come from; the list shows when there is more than one. */
+    sourceOptions?: ComicSourceOption[];
+    sourceValue?: string | null;
+    onSourceChange?: (value: string | null) => void;
+    newChaptersOnly?: boolean;
+    onNewChaptersOnlyChange?: (value: boolean) => void;
     onFilterReset?: () => void;
     onSearchChange?: (value: string) => void;
     onSortModeChange?: (mode: string) => void;
@@ -62,6 +69,11 @@
     filterShownCount,
     downloadedOnly = false,
     onDownloadedOnlyChange,
+    sourceOptions = [],
+    sourceValue = null,
+    onSourceChange = () => {},
+    newChaptersOnly = false,
+    onNewChaptersOnlyChange,
     onFilterReset,
     onSearchChange = () => {},
     onSortModeChange = () => {},
@@ -145,11 +157,33 @@
       document.body.classList.remove("epigraph-library-search-engaged");
     };
   });
+  const showSources = $derived(!bookTypeOptions.length && sourceOptions.length > 1);
+  const sourceTotal = $derived(sourceOptions.reduce((total, option) => total + option.count, 0));
+  // A source keeps its hue however the list is sorted or filtered: the hue follows the id, not the row.
+  // Ids are hashed in id order and a taken hue moves to the next free one, so up to seven sources never share.
+  const SOURCE_HUES = [293, 200, 75, 250, 25, 160, 0] as const;
+  const sourceHues = $derived.by(() => {
+    const hues = new Map<string, number>();
+    const taken = new Set<number>();
+    for (const id of sourceOptions.map((option) => option.id).sort()) {
+      let hash = 0;
+      for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+      let slot = hash % SOURCE_HUES.length;
+      for (let tries = 0; tries < SOURCE_HUES.length && taken.has(slot); tries += 1) slot = (slot + 1) % SOURCE_HUES.length;
+      taken.add(slot);
+      hues.set(id, SOURCE_HUES[slot]);
+    }
+    return hues;
+  });
+  // Comics list every publication status; the empty ones only lengthen the menu, so they show only when picked.
+  const comicStatusOptions = $derived(
+    toolbar.filterOptions.filter((option) => option.count !== 0 || option.id === filterDefaultValue || option.id === toolbar.filterValue),
+  );
 </script>
 
-{#snippet filterRow(label: string, count: number | undefined, active: boolean, mark: string, pick: () => void)}
+{#snippet filterRow(label: string, count: number | undefined, active: boolean, mark: string, pick: () => void, hue?: number)}
   <button type="button" class="ep-pop-row ep-pop-row--filter" class:is-active={active} role="menuitem" onclick={pick}>
-    <span class={`ep-pop-mark ep-pop-mark--${mark}`} aria-hidden="true"></span>
+    <span class={`ep-pop-mark ep-pop-mark--${mark}`} style:color={hue === undefined ? undefined : `var(--ep-accent-swatch-${hue})`} aria-hidden="true"></span>
     <span class="ep-pop-label">{label}</span>
     {#if count !== undefined}<span class="ep-pop-count">{count}</span>{/if}
   </button>
@@ -254,7 +288,7 @@
         {#if filterPanelOpen}
           <div class="dropdown-panel filter-panel ep-layer" role="menu" {@attach fitVerticalMenu}>
             <div class="ep-pop-title ep-pop-head">
-              <span>{filterLabel}</span>
+              <span>{showSources ? $_("ui_source") : filterLabel}</span>
               {#if filterShownCount !== undefined}<em>{$_("library.filter.shown", { count: filterShownCount })}</em>{/if}
               {#if onFilterReset}<button type="button" class="ep-pop-reset" onclick={onFilterReset}>{$_("ui_reset")}</button>{/if}
             </div>
@@ -273,8 +307,17 @@
                 onchange={onFilterChange}
               />
             {:else}
+              {#if showSources}
+                <div class="ep-pop-list">
+                  {@render filterRow($_("ui_allSources"), sourceTotal, sourceValue === null, "all", () => onSourceChange(null))}
+                  {#each sourceOptions as option (option.id)}
+                    {@render filterRow(option.name, option.count, sourceValue === option.id, option.id === LOCAL_COMIC_SOURCE_ID ? "all" : "source", () => onSourceChange(option.id), option.id === LOCAL_COMIC_SOURCE_ID ? undefined : sourceHues.get(option.id))}
+                  {/each}
+                </div>
+                <p class="ep-pop-title ep-pop-title--status">{$_("library.filter.status")}</p>
+              {/if}
               <div class="ep-pop-list">
-                {#each toolbar.filterOptions as option (option.id)}
+                {#each comicStatusOptions as option (option.id)}
                   {@render filterRow(option.label, option.count, toolbar.filterValue === option.id, option.id === filterDefaultValue ? "all" : option.id, () => onFilterChange(option.id))}
                 {/each}
               </div>
@@ -284,6 +327,12 @@
               <div class="ep-pop-toggle">
                 <span>{$_("chapter_list_downloaded_only")}</span>
                 <Switch checked={downloadedOnly} label={$_("chapter_list_downloaded_only")} onchange={onDownloadedOnlyChange} />
+              </div>
+            {/if}
+            {#if onNewChaptersOnlyChange && !bookTypeOptions.length}
+              <div class="ep-pop-toggle">
+                <span>{$_("library_filter_hasNew")}</span>
+                <Switch checked={newChaptersOnly} label={$_("library_filter_hasNew")} onchange={onNewChaptersOnlyChange} />
               </div>
             {/if}
           </div>

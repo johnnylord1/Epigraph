@@ -8,8 +8,8 @@
 
   type Props = {
     works: ReadonlyArray<{ title: string; coverSrc?: string | null }>;
-    /** Comics stay readable from their source; a book's file and place go with it. */
-    kind?: "comics" | "books";
+    /** Comics stay readable from their source; a book's file and place go with it; a novel's place goes with it. */
+    kind?: "comics" | "books" | "novels";
     /** Downloaded chapters the works hold together. With none, the dialog doesn't offer to delete them. */
     downloadedChapters?: number;
     onConfirm: (options: { deleteDownloads: boolean }) => void;
@@ -34,7 +34,9 @@
   const kept = $derived(
     kind === "books"
       ? $_(one ? "library_removal_booksOne" : "library_removal_booksMany")
-      : $_(one ? "library_removal_keptOne" : "library_removal_keptMany"),
+      : kind === "novels"
+        ? $_(one ? "library_removal_novelsOne" : "library_removal_novelsMany")
+        : $_(one ? "library_removal_keptOne" : "library_removal_keptMany"),
   );
 
   // The first work stands in front, the next two lean out behind it.

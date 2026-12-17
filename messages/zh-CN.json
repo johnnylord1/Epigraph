@@ -4924,5 +4924,8 @@
   "settings_readerPane_markReadAt": "标为已读的位置",
   "settings_readerPane_markReadAtHint": "读到章节的多少算作已读",
   "settings_readerPane_markShortRead": "将短章节标为已读",
-  "settings_readerPane_markShortReadHint": "整章能在一屏内显示时"
+  "settings_readerPane_markShortReadHint": "整章能在一屏内显示时",
+  "library_filter_hasNew": "有新章节",
+  "library_removal_novelsOne": "阅读位置和书签也会一并删除。",
+  "library_removal_novelsMany": "阅读位置和书签也会一并删除。"
 }

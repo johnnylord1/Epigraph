@@ -57,6 +57,8 @@
     novelEntries?: PersistedNovelLibraryEntry[];
     novelCardContext?: NovelShelfCardContext;
     onOpenNovel?: (novelId: string) => void;
+    /** Takes novels out of the library with their place, bookmarks and chapter list. */
+    onRemoveNovels?: (novelIds: string[]) => Promise<void>;
     /** True when search, status, genre or shelf filters hide titles that exist. */
     filtersActive?: boolean;
     onClearFilters?: () => void;
@@ -82,6 +84,7 @@
       hardcoverRecordByNovelId: new Map(),
     },
     onOpenNovel = () => {},
+    onRemoveNovels = async () => {},
     filtersActive = false,
     onClearFilters,
     timeline = null,
@@ -104,7 +107,7 @@
   let bulkWorking = $state(false);
   let bulkMoveOpen = $state(false);
   let shareMangas = $state<Manga[] | null>(null);
-  let pendingRemoval = $state.raw<BookEntry[] | null>(null);
+  let pendingRemoval = $state.raw<{ books: BookEntry[]; novels: PersistedNovelLibraryEntry[] } | null>(null);
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let longPressedCardId: string | null = null;
   let scrollReady = false;
@@ -569,8 +572,9 @@
   }
 
   function askBulkRemoval() {
-    const selected = [...selectedCardIds].flatMap((cardId) => bookByCardId.get(cardId) ?? []);
-    if (selected.length) pendingRemoval = selected;
+    const books = [...selectedCardIds].flatMap((cardId) => bookByCardId.get(cardId) ?? []);
+    const novels = [...selectedCardIds].flatMap((cardId) => novelByCardId.get(cardId) ?? []);
+    if (books.length || novels.length) pendingRemoval = { books, novels };
   }
 
   async function removePending() {
@@ -579,7 +583,10 @@
     if (!removal) return;
     bulkWorking = true;
     try {
-      for (const book of removal) await removeSingleLocalBook(book);
+      for (const book of removal.books) await removeSingleLocalBook(book);
+      if (removal.novels.length) await onRemoveNovels(removal.novels.map((novel) => novel.id));
+    } catch (error) {
+      addToast({ kind: "error", title: translate("ui_couldNotRemoveEveryTitle"), body: error instanceof Error ? error.message : String(error) });
     } finally {
       bulkWorking = false;
       exitSelectMode();
@@ -648,6 +655,7 @@
     const entityId = entityIdForCard(cardId);
     if (!entityId) return [];
     const book = bookByCardId.get(cardId);
+    const novel = book ? undefined : novelByCardId.get(cardId);
 
     const categoryItems: MenuEntry[] = store.settings.booksCategories.map((category) => {
       const assigned = isBookAssignedToCategory(
@@ -666,13 +674,13 @@
     });
 
     return [
-      ...(book
+      ...(book || novel
         ? [
             {
               label: translate("ui_removeFromLibrary"),
               icon: Books,
               danger: true,
-              onClick: () => (pendingRemoval = [book]),
+              onClick: () => (pendingRemoval = { books: book ? [book] : [], novels: novel ? [novel] : [] }),
             } as MenuEntry,
             { separator: true } as MenuEntry,
           ]
@@ -1057,7 +1065,7 @@
           {/if}
         </div>
       {/if}
-      {#if [...selectedCardIds].some((id) => bookByCardId.has(id))}
+      {#if [...selectedCardIds].some((id) => bookByCardId.has(id) || novelByCardId.has(id))}
         <button
           type="button"
           class="sel-btn sel-remove"
@@ -1165,11 +1173,17 @@
 {/if}
 {#if pendingRemoval}
   <LibraryConfirmRemovalModal
-    kind="books"
-    works={pendingRemoval.map((book) => ({
-      title: book.title,
-      coverSrc: brokenCoverKeys.has(bookCoverKey(book)) ? null : BookAssetResolver.resolveCoverSrc(book),
-    }))}
+    kind={pendingRemoval.books.length ? "books" : "novels"}
+    works={[
+      ...pendingRemoval.books.map((book) => ({
+        title: book.title,
+        coverSrc: brokenCoverKeys.has(bookCoverKey(book)) ? null : BookAssetResolver.resolveCoverSrc(book),
+      })),
+      ...pendingRemoval.novels.map((novel) => ({
+        title: novel.title,
+        coverSrc: brokenCoverKeys.has(novelCoverKey(novel)) ? null : (novel.coverUrl ?? null),
+      })),
+    ]}
     onConfirm={() => void removePending()}
     onClose={() => (pendingRemoval = null)}
   />

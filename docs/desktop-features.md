@@ -261,7 +261,8 @@ the user one operational workspace:
   chapters, and plugin/source metadata.
 - Local EPUB and PDF files with import, metadata identity, cover handling,
   categories, progress, bookmarks, local assets, and restart-safe persistence.
-- Search, genre/status filters, sort direction, density/layout controls,
+- Search, genre/status filters, a comics source filter and a "Has new
+  chapters" switch, sort direction, density/layout controls,
   categories/folders, bulk selection, bulk actions, and virtualized grids.
 - Background library hydration, cover caching, update state, download queue
   state, and activity history without mixing the state domains.

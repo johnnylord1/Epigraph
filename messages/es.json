@@ -4924,5 +4924,8 @@
   "settings_readerPane_markReadAt": "Marcar como leído en",
   "settings_readerPane_markReadAtHint": "Cuánto del capítulo cuenta como leído",
   "settings_readerPane_markShortRead": "Marcar capítulos cortos como leídos",
-  "settings_readerPane_markShortReadHint": "Cuando el capítulo entero cabe en la pantalla"
+  "settings_readerPane_markShortReadHint": "Cuando el capítulo entero cabe en la pantalla",
+  "library_filter_hasNew": "Con capítulos nuevos",
+  "library_removal_novelsOne": "También se borran tu posición y tus marcadores en ella.",
+  "library_removal_novelsMany": "También se borran tu posición y tus marcadores en ellas."
 }
