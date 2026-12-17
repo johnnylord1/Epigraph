@@ -101,7 +101,7 @@ describe("observed compatibility stages", () => {
     const stages = [...document.querySelectorAll(".compatibilityStages > .stage")]
       .map((row) => [".stageName", ".result"].map((part) => row.querySelector(part)?.textContent?.trim()).join(" "));
     expect(stages).toEqual([
-      "Runtime pronto Aprovado",
+      "Ambiente de execução pronto Aprovado",
       "Busca ao vivo Inconclusivo",
       "HTTP e parser internos Não observado",
       "Future stage Tempo esgotado",

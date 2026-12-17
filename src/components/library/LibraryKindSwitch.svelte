@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { _ } from "../../lib/i18n/runtime";
   import type { LibrarySectionKind } from "../../lib/library/contracts";
 
   type Props = {
@@ -11,12 +12,12 @@
   let { active, comicsCount, booksCount, onSelect }: Props = $props();
 </script>
 
-<div class="kind" role="tablist" aria-label="Content type">
-  <button type="button" role="tab" aria-label={`Comics ${comicsCount}`} aria-selected={active === "comics"} class:is-active={active === "comics"} onclick={() => onSelect("comics")}>
-    <span>Comics</span><span class="kind-count">{comicsCount}</span>
+<div class="kind" role="tablist" aria-label={$_("browse_contentType")}>
+  <button type="button" role="tab" aria-label={comicsCount === 1 ? $_("library.kind.comicsOne") : $_("library.kind.comicsMany", { count: comicsCount })} aria-selected={active === "comics"} class:is-active={active === "comics"} onclick={() => onSelect("comics")}>
+    <span>{$_("common_comics")}</span><span class="kind-count">{comicsCount}</span>
   </button>
-  <button type="button" role="tab" aria-label={`Books ${booksCount}`} aria-selected={active === "books"} class:is-active={active === "books"} onclick={() => onSelect("books")}>
-    <span>Books</span><span class="kind-count">{booksCount}</span>
+  <button type="button" role="tab" aria-label={booksCount === 1 ? $_("library.kind.booksOne") : $_("library.kind.booksMany", { count: booksCount })} aria-selected={active === "books"} class:is-active={active === "books"} onclick={() => onSelect("books")}>
+    <span>{$_("common_books")}</span><span class="kind-count">{booksCount}</span>
   </button>
 </div>
 

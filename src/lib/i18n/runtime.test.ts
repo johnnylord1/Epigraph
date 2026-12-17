@@ -65,8 +65,8 @@ describe("resolveMessageLocale", () => {
     ["en", "Library"],
     ["pt-BR", "Biblioteca"],
     ["es", "Biblioteca"],
-    ["ja", "図書館"],
-    ["zh-CN", "图书馆"],
+    ["ja", "ライブラリ"],
+    ["zh-CN", "书库"],
   ])("renders a real %s translation", (locale, expected) => {
     applyAppLanguage(locale);
     expect(translate("shell.navigation.library")).toBe(expected);

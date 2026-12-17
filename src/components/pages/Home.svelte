@@ -651,7 +651,7 @@
       out.push({
         key: `u:${notif.id}`,
         title: notif.mangaTitle,
-        subtitle: `${notif.chapterTitles?.[0] || notif.sourceName || "Updated"} · ${formatRelativeTime(notif.createdAt)}`,
+        subtitle: `${notif.chapterTitles?.[0] || notif.sourceName || $_("library_refresh_updated")} · ${formatRelativeTime(notif.createdAt)}`,
         delta: Math.max(1, notif.chapterDelta),
         coverUrl: resolveMangaCoverUrl(notif.thumbnailUrl || manga?.thumbnailUrl || "", {
           context: "home",
@@ -673,7 +673,9 @@
       out.push({
         key: `m:${manga.id}`,
         title: manga.title,
-        subtitle: total > 0 ? `Chapter ${total} · ${manga.source?.displayName || manga.source?.name || "Library"}` : `${manga.unreadCount} unread`,
+        subtitle: total > 0
+          ? $_("home.chapterAtSource", { chapter: total, source: manga.source?.displayName || manga.source?.name || $_("shell.navigation.library") })
+          : manga.unreadCount === 1 ? $_("commandPalette.unreadOne") : $_("commandPalette.unreadMany", { count: manga.unreadCount }),
         delta: manga.unreadCount ?? 0,
         coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
           context: "home",
@@ -763,7 +765,7 @@
           key: `lm:${manga.id}`,
           kind: "manga",
           title: manga.title,
-          subtitle: `Chapter ${total - unread + 1}`,
+          subtitle: $_("detail.chapterNumber", { value: total - unread + 1 }),
           remaining: String(unread),
           remainingUnit: $_("home_leftUnit"),
           coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
@@ -1128,7 +1130,7 @@
           </div>
 
           <div class="ep-cal-wrap">
-            <div class="ep-cal" role="img" aria-label="22-week reading habit calendar">
+            <div class="ep-cal" role="img" aria-label={$_("home.calendarLabel", { count: calendarGrid.rows.length })}>
               {#each calendarGrid.rows as row}
                 <span class="ep-cal__dl" aria-hidden="true">{row.label}</span>
                 {#each row.cells as cell (cell.key)}
@@ -1138,7 +1140,7 @@
                     <i
                       class={`ep-cal__dot ep-cal__dot--${cell.level}`}
                       class:is-today={cell.isToday}
-                      title={cell.count > 0 ? `${cell.count} read` : "No reading"}
+                      title={cell.count === 1 ? $_("home.calendarReadOne") : cell.count > 1 ? $_("home.calendarReadMany", { count: cell.count }) : $_("home.calendarNoReading")}
                     ></i>
                   {/if}
                 {/each}
@@ -1244,7 +1246,7 @@
         </div>
       </section>
 
-      <section class="ep-g12 ep-sys" aria-label="System status">
+      <section class="ep-g12 ep-sys" aria-label={$_("home.systemStatus")}>
         <div class="ep-sys__col ep-sys__col--1">
           <div class="ep-eyebrow">{$_("home.sections.sources")}</div>
           <div class="ep-sys__v">

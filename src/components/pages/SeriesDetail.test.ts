@@ -354,7 +354,7 @@ describe("SeriesDetail chapter header", () => {
     expect(within(row!).getByRole("button", { name: /In library/i })).toBeTruthy();
     expect(within(row!).getByRole("button", { name: "Tracking" })).toBeTruthy();
     expect(within(row!).getByRole("button", { name: "Download" })).toBeTruthy();
-    expect(within(row!).getByRole("button", { name: "more" })).toBeTruthy();
+    expect(within(row!).getByRole("button", { name: "More" })).toBeTruthy();
     expect(container.querySelector(".focus-action-row .view-segmented")).toBeNull();
   });
 
@@ -398,7 +398,7 @@ describe("SeriesDetail chapter header", () => {
     try {
       const { container } = render(SeriesDetail);
       await screen.findByText("Arrival", { selector: ".ch-name" });
-      await fireEvent.click(screen.getByRole("button", { name: "more" }));
+      await fireEvent.click(screen.getByRole("button", { name: "More" }));
       await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
 
       expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();

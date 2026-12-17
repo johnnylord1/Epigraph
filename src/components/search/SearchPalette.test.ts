@@ -175,9 +175,9 @@ describe("SearchPalette contract", () => {
 
   test("provides command scopes, recent queries, and Browse handoff", () => {
     expect(source).toContain("const SEARCH_SCOPES");
-    expect(source).toContain('role="tablist" aria-label="Search scope"');
+    expect(source).toContain('role="tablist" aria-label={$_("commandPalette_searchScope")}');
     expect(source).toContain('RECENT_SEARCHES_KEY = "epigraph.search.recents.v1"');
-    expect(source).toContain('aria-label="Recent searches"');
+    expect(source).toContain('aria-label={$_("commandPalette_recentSearches")}');
     expect(source).toContain("function rememberSearch");
     expect(source).toContain("event.key === \"Enter\" && (event.ctrlKey || event.metaKey) && browseSearchAction");
   });
@@ -260,13 +260,12 @@ describe("SearchPalette contract", () => {
 
   test("renders a self-contained search field in the palette header", () => {
     expect(source).toContain('class="search-palette__input"');
-    expect(source).toContain('placeholder="Search library, downloads, settings..."');
+    expect(source).toContain('placeholder={$_("commandPalette_searchInput")}');
     expect(source).toContain("value={store.searchQuery}");
     expect(source).toContain("oninput={handlePaletteInput}");
     expect(source).toContain("bind:this={paletteInput}");
-    expect(source).toContain('aria-label="Clear search"');
-    expect(source).toContain('aria-label="Close search"');
-    expect(source).toContain('scope.key === "ui_all"');
+    expect(source).toContain('aria-label={$_("ui_clearSearch")}');
+    expect(source).toContain('aria-label={$_("commandPalette_closeSearch")}');
     expect(source).toContain("search-palette__actions");
   });
 

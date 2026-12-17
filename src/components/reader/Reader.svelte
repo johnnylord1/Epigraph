@@ -187,7 +187,7 @@
 
     urls = await fetchPages(id, signal);
     if (urls.length === 0) {
-      throw new Error("No pages returned for this chapter. The source may still be preparing the chapter or blocking image fetches.");
+      throw new Error(translate("reader_noPagesReturned"));
     }
     return urls;
   }
@@ -1981,7 +1981,7 @@
     <img
       use:resolvedImage={url}
       use:cropComicPageBorders={{ pageKey, enabled: comicSettings.cropBorders }}
-      alt="Page {pageNumber}"
+      alt={$_("reader.pageAlt", { page: pageNumber })}
       data-page={pageNumber}
       class="{imgCls} {className}{splitPage || zoomWidePage ? ' wide-page-image' : ''}"
       style={`--comic-half-offset:${splitPage && currentSplitHalfSide === "right" ? "-50%" : "0"};${styleAttribute}`}
@@ -2294,7 +2294,7 @@
         {#each chunk.urls as url, i}
           <img
             use:resolvedImage={url}
-            alt="{chunk.chapterName} – Page {i + 1}"
+            alt={$_("reader.chapterPageAlt", { chapter: chunk.chapterName, page: i + 1 })}
             data-local-page={i + 1}
             data-chapter={chunk.chapterId}
             data-total={chunk.urls.length}

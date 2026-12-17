@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { ArrowLeft, ArrowRight, Play, X } from "phosphor-svelte";
   import { _ , translate } from "../../lib/i18n/runtime";
+  import { formatWorkStatus } from "../../lib/i18n/format";
   import { getManagedSourceRuntime, type SourceRef } from "../../lib/manga/runtime";
   import { fetchSourceMangaSearchWithFallback } from "../../lib/manga/sourceSearch";
   import { resolveMangaCoverUrl, type MangaCoverContext } from "../../lib/manga/coverResolver";
@@ -55,12 +56,12 @@
   type SearchScope = "all" | "library" | "downloads" | "settings" | "actions";
   type RecentSearch = { query: string; context: SearchContext };
   const RECENT_SEARCHES_KEY = "epigraph.search.recents.v1";
-  const SEARCH_SCOPES: Array<{ id: SearchScope; key: string; fallback: string }> = [
-    { id: "all", key: "ui_all", fallback: "All" },
-    { id: "library", key: "shell.navigation.library", fallback: "Library" },
-    { id: "downloads", key: "shell.navigation.downloads", fallback: "Downloads" },
-    { id: "settings", key: "shell.navigation.settings", fallback: "Settings" },
-    { id: "actions", key: "sources.table.actions", fallback: "Actions" },
+  const SEARCH_SCOPES: Array<{ id: SearchScope; key: string }> = [
+    { id: "all", key: "browse_search_all" },
+    { id: "library", key: "shell.navigation.library" },
+    { id: "downloads", key: "shell.navigation.downloads" },
+    { id: "settings", key: "shell.navigation.settings" },
+    { id: "actions", key: "sources.table.actions" },
   ];
   const SETTINGS_ICONS: Record<string, string> = {
     general: "settings",
@@ -162,10 +163,8 @@
     return "home";
   }
 
-  function scopeLabel(scope: { key: string; fallback: string }) {
-    if (scope.key === "ui_all") return "All";
-    const label = translate(scope.key);
-    return label && label !== scope.key ? label : scope.fallback;
+  function scopeLabel(scope: { key: string }) {
+    return $_(scope.key);
   }
 
   function resultScope(result: SearchResult): SearchScope {
@@ -444,6 +443,7 @@
 
   function catalogDependencies(): unknown[] {
     return [
+      $_("browse_search_all"),
       store.libraryMangaSnapshot,
       store.books,
       store.bookProgress,
@@ -521,10 +521,10 @@
     return {
       id: "action:search-in-browse",
       type: "action",
-      title: translate("browse.search.searchInBrowse"),
-      description: translate("browse.search.placeholderKeyword"),
+      title: $_("browse.search.searchInBrowse"),
+      description: $_("browse.search.placeholderKeyword"),
       group: "browse-scope",
-      groupLabel: translate("browse.tabs.search"),
+      groupLabel: $_("browse.tabs.search"),
       action: {
         kind: "browse",
         query,
@@ -571,7 +571,7 @@
         title: manga.title,
         description: entry.chapterName || "",
         group: "jump",
-        groupLabel: "Jump back in",
+        groupLabel: $_("commandPalette_jumpBackIn"),
         metadata: {
           cover: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
             context: "library",
@@ -590,9 +590,13 @@
           id: `jump:manga:${manga.id}`,
           type: "comic",
           title: manga.title,
-          description: manga.unreadCount ? `${manga.unreadCount} unread` : "",
+          description: manga.unreadCount
+            ? manga.unreadCount === 1
+              ? $_("commandPalette_unreadOne")
+              : $_("commandPalette_unreadMany", { count: manga.unreadCount })
+            : "",
           group: "jump",
-          groupLabel: "Jump back in",
+          groupLabel: $_("commandPalette_jumpBackIn"),
           metadata: {
             cover: resolveMangaCoverUrl(manga.thumbnailUrl, {
               context: "library",
@@ -655,7 +659,7 @@
       if (total > 0) {
         const read = Math.max(0, total - (manga.unreadCount ?? 0));
         const pct = Math.max(0, Math.min(100, Math.round((read / total) * 100)));
-        return { percent: pct, label: `Ch. ${read} of ${total}` };
+        return { percent: pct, label: $_("commandPalette_chapterProgress", { read, total }) };
       }
     }
     return null;
@@ -693,18 +697,18 @@
     const chapterNumber = extractedChapterNumber(chapterName);
     return [
       getCategoryDisplayName(shelf),
-      chapterNumber ? translate("detail.chapterNumber", { value: chapterNumber }) : chapterName,
+      chapterNumber ? $_("detail.chapterNumber", { value: chapterNumber }) : chapterName,
     ].filter(Boolean).join(" · ");
   }
 
   function resultWorkSource(result: SearchResult): string {
     const source = result.metadata?.source;
-    return typeof source === "string" && source.trim() ? source : translate("ui_source");
+    return typeof source === "string" && source.trim() ? source : $_("ui_source");
   }
 
   function resultWorkStatus(result: SearchResult): string {
     const status = result.metadata?.status;
-    return typeof status === "string" && status.trim() ? status : translate("library.status.unknown");
+    return typeof status === "string" && status.trim() ? formatWorkStatus(status) : $_("library.status.unknown");
   }
 
   function sourceLabelAlreadyIncludesLanguage(label: string, language: string): boolean {
@@ -1421,12 +1425,12 @@
             class="search-palette__input"
             type="text"
             role="combobox"
-            aria-label="Search library, downloads, settings..."
+            aria-label={$_("commandPalette_searchInput")}
             aria-expanded={paletteOpen}
             aria-controls="epigraph-search-results"
             aria-activedescendant={paletteOpen ? store.searchActiveResultId ?? undefined : undefined}
             aria-autocomplete="list"
-            placeholder="Search library, downloads, settings..."
+            placeholder={$_("commandPalette_searchInput")}
             autocomplete="off"
             spellcheck="false"
             value={store.searchQuery}
@@ -1434,19 +1438,19 @@
             oninput={handlePaletteInput}
           />
           {#if store.searchQuery}
-            <button class="search-palette__input-clear" type="button" aria-label="Clear search" onclick={clearPaletteQuery}>
+            <button class="search-palette__input-clear" type="button" aria-label={$_("ui_clearSearch")} onclick={clearPaletteQuery}>
               <X size={15} weight="bold" aria-hidden="true" />
             </button>
           {/if}
         </div>
       {/if}
       {#if loading || browseSearching}<span class="search-palette__status" aria-live="polite">{$_("ui_loading")}</span>{/if}
-      <button class="search-palette__close" type="button" aria-label="Close search" onclick={dismissSearchPalette}>
+      <button class="search-palette__close" type="button" aria-label={$_("commandPalette_closeSearch")} onclick={dismissSearchPalette}>
         <span>Esc</span>
       </button>
     </div>
     {#if paletteView !== "browse" && renderedQuery.trim().length > 0}
-      <div class="search-palette__scopes" role="tablist" aria-label="Search scope">
+      <div class="search-palette__scopes" role="tablist" aria-label={$_("commandPalette_searchScope")}>
         {#each SEARCH_SCOPES as scope (scope.id)}
           <button
             class="search-palette__scope"
@@ -1566,8 +1570,8 @@
         {/if}
       {:else if !renderedQuery.trim()}
         {#if jumpBackInResults.length > 0}
-          <section class="search-palette__group" aria-label="Jump back in">
-            <div class="search-palette__group-label"><span>Jump back in</span></div>
+          <section class="search-palette__group" aria-label={$_("commandPalette_jumpBackIn")}>
+            <div class="search-palette__group-label"><span>{$_("commandPalette_jumpBackIn")}</span></div>
             {#each jumpBackInResults as item, idx (item.id)}
               {@const imageUrl = resultImageUrl(item)}
               <button
@@ -1593,7 +1597,7 @@
                 </span>
                 {#if Number(item.metadata?.unread ?? 0) > 0}
                   <span class="search-palette__result-hint">
-                    <span class="search-palette__fresh">{item.metadata?.unread} new</span>
+                    <span class="search-palette__fresh">{$_("activity_newCount", { count: item.metadata?.unread })}</span>
                     {#if idx === 0}<kbd>Enter</kbd>{/if}
                   </span>
                 {:else if idx === 0}
@@ -1604,10 +1608,10 @@
           </section>
         {/if}
         {#if recentSearches.length > 0}
-          <section class="search-palette__recent" aria-label="Recent searches">
+          <section class="search-palette__recent" aria-label={$_("commandPalette_recentSearches")}>
             <div class="search-palette__group-label">
-              <span>{translate("commandPalette.recentSearches") || "Recent searches"}</span>
-              <button class="search-palette__clear-recent" type="button" onclick={clearRecentSearches}>{translate("ui_clear") || "Clear"}</button>
+              <span>{$_("commandPalette_recentSearches")}</span>
+              <button class="search-palette__clear-recent" type="button" onclick={clearRecentSearches}>{$_("ui_clear")}</button>
             </div>
             {#each recentSearches as entry, index (entry.query + entry.context)}
               <button
@@ -1617,7 +1621,7 @@
                 role="option"
                 aria-selected={paletteRequested && activeRecentIndex === index}
                 type="button"
-                aria-label={`Search for ${entry.query}`}
+                aria-label={$_("commandPalette_searchFor", { query: entry.query })}
                 onclick={() => runRecentSearch(entry)}
               >
                 <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">history</span>
@@ -1627,15 +1631,15 @@
             {/each}
           </section>
         {/if}
-        <section class="search-palette__group" aria-label="Quick actions">
-          <div class="search-palette__group-label"><span>Actions</span></div>
+        <section class="search-palette__group" aria-label={$_("commandPalette_quickActions")}>
+          <div class="search-palette__group-label"><span>{$_("sources_table_actions")}</span></div>
           <button
             class="search-palette__result"
             type="button"
             onclick={() => { dismissSearchPalette(); window.dispatchEvent(new CustomEvent("epigraph:refresh-library")); }}
           >
             <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">refresh</span>
-            <span class="search-palette__result-copy"><strong>Refresh library</strong></span>
+            <span class="search-palette__result-copy"><strong>{$_("library_toolbar_refresh")}</strong></span>
             <span class="search-palette__result-hint"><kbd>Ctrl R</kbd></span>
           </button>
           <button
@@ -1644,7 +1648,7 @@
             onclick={() => { dismissSearchPalette(); setRuntimeSettingsTab("storage"); setNavPage("settings"); }}
           >
             <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">upload_file</span>
-            <span class="search-palette__result-copy"><strong>Import a library backup</strong></span>
+            <span class="search-palette__result-copy"><strong>{$_("commandPalette_importLibraryBackup")}</strong></span>
           </button>
           <button
             class="search-palette__result"
@@ -1652,7 +1656,7 @@
             onclick={() => { dismissSearchPalette(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true })); }}
           >
             <span class="search-palette__result-icon material-symbols-outlined" aria-hidden="true">dock_to_left</span>
-            <span class="search-palette__result-copy"><strong>Toggle sidebar</strong></span>
+            <span class="search-palette__result-copy"><strong>{$_("shell_toggleSidebar")}</strong></span>
             <span class="search-palette__result-hint"><kbd>Ctrl B</kbd></span>
           </button>
         </section>
@@ -1721,7 +1725,7 @@
                   {#if result.metadata?.progress !== undefined}
                     <span class="search-palette__result-meta">{result.metadata.progress}%</span>
                   {:else if isWorkResult(result) && result.id === activeResult()?.id}
-                    <span class="search-palette__result-hint">Resume <kbd>Enter</kbd></span>
+                    <span class="search-palette__result-hint">{$_("home_continue_resume")} <kbd>Enter</kbd></span>
                   {/if}
                 </button>
               {/each}
@@ -1758,7 +1762,7 @@
       {/if}
     </div>
     {#if paletteView !== "browse"}
-      <aside class="search-palette__preview" aria-label="Result preview">
+      <aside class="search-palette__preview" aria-label={$_("commandPalette_resultPreview")}>
         {#if selectedResult}
           {@const imageUrl = resultImageUrl(selectedResult)}
           {@const synopsis = resultWorkSynopsis(selectedResult)}
@@ -1783,24 +1787,24 @@
           {#if isWorkResult(selectedResult)}
             <div class="search-palette__preview-actions">
               <button class="search-palette__preview-open" type="button" onclick={() => selectResult(selectedResult)}>
-                <Play size={13} weight="fill" aria-hidden="true" />Resume
+                <Play size={13} weight="fill" aria-hidden="true" />{$_("home_continue_resume")}
               </button>
-              <button class="search-palette__preview-details" type="button" onclick={() => selectResult(selectedResult)}>Details</button>
+              <button class="search-palette__preview-details" type="button" onclick={() => selectResult(selectedResult)}>{$_("syncd_modal_details")}</button>
             </div>
           {:else}
-            <button class="search-palette__preview-open" type="button" onclick={() => selectResult(selectedResult)}>{translate("ui_open") || "Open"}<ArrowRight size={15} weight="bold" aria-hidden="true" /></button>
+            <button class="search-palette__preview-open" type="button" onclick={() => selectResult(selectedResult)}>{$_("ui_open")}<ArrowRight size={15} weight="bold" aria-hidden="true" /></button>
           {/if}
         {:else}
-          <p class="search-palette__preview-empty">{translate("commandPalette.previewHint") || "Choose a result to preview."}</p>
+          <p class="search-palette__preview-empty">{$_("commandPalette_previewHint")}</p>
         {/if}
       </aside>
     {/if}
     </div>
-    <footer class="search-palette__shortcuts" aria-label="Keyboard shortcuts">
-      <span><kbd>↑↓</kbd>{translate("commandPalette.move") || "Move"}</span>
-      <span><kbd>Enter</kbd>{translate("ui_open") || "Open"}</span>
-      <span><kbd>Tab</kbd>{translate("commandPalette.changeScope") || "Scope"}</span>
-      <span><kbd>Ctrl Enter</kbd>{translate("commandPalette.searchBrowse") || "Search sources"}</span>
+    <footer class="search-palette__shortcuts" aria-label={$_("commandPalette_keyboardShortcuts")}>
+      <span><kbd>↑↓</kbd>{$_("commandPalette_move")}</span>
+      <span><kbd>Enter</kbd>{$_("ui_open")}</span>
+      <span><kbd>Tab</kbd>{$_("commandPalette_changeScope")}</span>
+      <span><kbd>Ctrl Enter</kbd>{$_("commandPalette_searchBrowse")}</span>
     </footer>
 </div>
 

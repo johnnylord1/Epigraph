@@ -1403,7 +1403,7 @@
           id: `comic:${candidate.id}`,
           title: candidate.title,
           coverSrc: candidate.thumbnailUrl,
-          chapterLabel: entry?.chapterName || "Continue reading",
+          chapterLabel: entry?.chapterName || $_("home_continueReading"),
           unreadLabel: candidate.unreadCount ? $_("activity_newCount", { values: { count: candidate.unreadCount } }) : undefined,
           onOpen: () => openMangaDetail(candidate),
         };
@@ -1417,8 +1417,8 @@
       title: manga.title,
       author: manga.author ?? manga.artist ?? "",
       coverSrc: manga.thumbnailUrl || null,
-      eyebrow: history ? stopped : "In your library",
-      detail: history?.chapterName || "Start reading",
+      eyebrow: history ? stopped : $_("home.inYourLibrary"),
+      detail: history?.chapterName || $_("detail.actions.startReading"),
       alsoReading,
       onResume: () => void resumeComic(manga),
       onDetails: () => openMangaDetail(manga),
@@ -1455,7 +1455,7 @@
           id: `novel:${entry.id}`,
           title: entry.title,
           coverSrc: entry.coverUrl,
-          chapterLabel: getNovelResumeChapter(novelsLibraryState, entry.id)?.title ?? "Continue reading",
+          chapterLabel: getNovelResumeChapter(novelsLibraryState, entry.id)?.title ?? $_("home_continueReading"),
           unreadLabel: undefined,
           onOpen: () => openNovelCard(entry.id),
         }));
@@ -1464,8 +1464,8 @@
         title: novel.title,
         author: novel.author ?? "",
         coverSrc: novel.coverUrl,
-        eyebrow: chapter ? `Where you stopped · ${chapter.chapterNumber ?? chapter.order}` : "In your library",
-        detail: chapter?.title ?? "Start reading",
+        eyebrow: chapter ? $_("library.hero.whereStoppedChapter", { chapter: chapter.chapterNumber ?? chapter.order }) : $_("home.inYourLibrary"),
+        detail: chapter?.title ?? $_("detail.actions.startReading"),
         alsoReading,
         onResume: () => resumeNovel(novel.id),
         onDetails: () => openNovelCard(novel.id),
@@ -1491,7 +1491,7 @@
       title: local.title,
       author: local.author ?? "",
       coverSrc: BookAssetResolver.resolveCoverSrc(local),
-      eyebrow: progress?.lastReadAt ? `Where you stopped · ${Math.round(progress.progressPercent * 100)}%` : "In your library",
+      eyebrow: progress?.lastReadAt ? $_("library.hero.whereStoppedPercent", { percent: Math.round(progress.progressPercent * 100) }) : $_("home.inYourLibrary"),
       detail: bookPlaceLabel(local),
       alsoReading,
       onResume: () => { setActiveBookId(local.id); store.openBookReader(local.id); },
@@ -1622,8 +1622,8 @@
   const refreshProgressLabel = $derived.by(() => {
     const progress = refreshToast?.progress;
     return libraryChecking && progress?.total
-      ? `Checking ${progress.current ?? 0} of ${progress.total}`
-      : "Refresh library";
+      ? $_("library.refresh.checkingProgress", { current: progress.current ?? 0, total: progress.total })
+      : $_("library_toolbar_refresh");
   });
 
   function clearActiveShelf() {
@@ -2030,7 +2030,7 @@
       return {
         runId: `comics-reconcile:${updatedAt}`,
         contentKind: "manga" as const,
-        title: manga?.title ?? `Manga ${mangaId}`,
+        title: manga?.title ?? $_("library.hero.mangaFallback", { id: mangaId }),
         itemId: String(mangaId),
         sourceId: String(manga?.source?.id ?? manga?.sourceId ?? "unknown"),
         sourceName,
@@ -2305,7 +2305,7 @@
               setLibraryMangaSnapshot(current);
               cache.clearGroup(CACHE_GROUPS.LIBRARY);
               await reloadCategories();
-              addToast({ kind: "info", title: `Restored ${manga.title}`, duration: 2200 });
+              addToast({ kind: "info", title: $_("library.hero.restoredTitle", { title: manga.title }), duration: 2200 });
             } catch (undoError) {
               console.error("Could not restore comic to the Library:", undoError);
               addToast({ kind: "error", title: translate("library.toasts.undoRemoveFailed"), body: manga.title });
@@ -2620,11 +2620,11 @@
             onImport={visualLibrarySection === "books" && localizedBooksSectionVm.dragDropEnabled
               ? () => void booksLibraryBody?.pickBooksToImport()
               : undefined}
-            importLabel="Add files"
+            importLabel={$_("library.addFiles")}
             {updateIssueCount}
             onReviewIssues={() => openActivityPanel("library")}
             refreshPending={libraryChecking}
-            refreshLabel={libraryChecking ? refreshProgressLabel : refreshResultLabel || "Refresh library"}
+            refreshLabel={libraryChecking ? refreshProgressLabel : refreshResultLabel || $_("library_toolbar_refresh")}
             refreshPhase={libraryChecking ? "checking" : refreshResultLabel ? "result" : "idle"}
             refreshOutcome={Boolean(refreshResultLabel)}
             showSearch={false}
@@ -2698,7 +2698,7 @@
       />
     </div>
     {#if entireLibraryEmpty}
-      <section class="library-full-empty" aria-label="Empty library">
+      <section class="library-full-empty" aria-label={$_("library_empty")}>
         <LibraryKindSwitch
           active={visualLibrarySection}
           comicsCount={0}

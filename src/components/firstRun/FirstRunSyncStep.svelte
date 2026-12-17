@@ -533,7 +533,7 @@
               <strong><Desktop size="1.45em" />{$_("firstRun.sync.thisComputer")}</strong>
               <span class="is-inset">{$_("firstRun.sync.waiting")}</span>
             {:else}
-              <strong>Scan desktop QR code</strong>
+              <strong>{$_("firstRun.sync.scanDesktopQr")}</strong>
               <span>Epigraph Core</span>
             {/if}
           </div>
@@ -551,7 +551,7 @@
                 <span class="sync-qr-glyph"><QrCode size="100%" /></span>
               {/if}
             </div>
-            <span class="sync-phone-foot">Pair with PIN</span>
+            <span class="sync-phone-foot">{$_("firstRun.sync.pairWithPin")}</span>
           {/if}
         </div>
       </div>

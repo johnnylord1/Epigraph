@@ -924,7 +924,7 @@
           </button>
           <div class="sort-wrap" bind:this={contentsMenuHost}>
             <button class="series-toolbar-btn contents-options" type="button" aria-expanded={contentsMenuOpen}
-              aria-label="Contents options" onclick={() => (contentsMenuOpen = !contentsMenuOpen)}><DotsThree size={16} /></button>
+              aria-label={$_("detail.contentsOptions")} onclick={() => (contentsMenuOpen = !contentsMenuOpen)}><DotsThree size={16} /></button>
             {#if contentsMenuOpen}
               <div class="sort-menu" role="presentation">
                 <p class="sort-section-label">{usesPagesLabel ? $_("bookDetail.pageOrder") : $_("bookDetail.chapterOrder")}</p>

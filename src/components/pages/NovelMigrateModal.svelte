@@ -416,7 +416,7 @@
               const restoredEntry = getNovelLibraryEntry(state, active.novel.id);
               const restoredChapters = getNovelLibraryChapters(state, active.novel.id);
               if (!restoredEntry) {
-                throw new Error("The original novel could not be restored.");
+                throw new Error(translate("migrate_originalNotRestored"));
               }
               onMigrated({
                 novel: buildNovelDetailRecordFromLibrary(restoredEntry, restoredChapters),

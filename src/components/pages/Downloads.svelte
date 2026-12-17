@@ -640,7 +640,7 @@
   );
 
   function formatChapterCount(count: number): string {
-    return count === 1 ? "1 chapter" : `${count} ${$_("ui_chapters")}`;
+    return count === 1 ? $_("preview_chapterCountOne") : $_("detail_chapterCount", { count });
   }
 
   function splitChapterLabel(name: string): { num: string; title: string } {
@@ -862,7 +862,7 @@
                 <div class="downloads-work__count">
                   <span class:is-failed={groupFailedItems.length === group.items.length}>
                     {groupFailedItems.length === group.items.length
-                      ? `${groupFailedItems.length} couldn't download`
+                      ? (groupFailedItems.length === 1 ? $_("downloads.groupFailedOne") : $_("downloads.groupFailedMany", { count: groupFailedItems.length }))
                       : formatChapterCount(group.items.length)}
                   </span>
                   {#if groupFailedItems.length > 0}

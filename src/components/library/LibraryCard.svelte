@@ -477,10 +477,10 @@
       onResume(vm.id);
     }}
     onkeydown={(event) => event.stopPropagation()}
-    aria-label="▶ Resume"
+    aria-label={$_("home_continue_resume")}
   >
     <Play size={11} weight="fill" aria-hidden="true" />
-    <span>Resume</span>
+    <span>{$_("home_continue_resume")}</span>
   </button>
 {/if}
 </div>

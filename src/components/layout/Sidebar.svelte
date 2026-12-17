@@ -348,10 +348,10 @@
     {#if !rail}
       <div class="ep-side__sec ep-side__sec--head">
         <span>{$_("shell_recents")}</span>
-        <button type="button" class="ep-side__sec-btn" title="New recent" aria-label="New recent" onclick={() => showRecent("updates", false)}>
+        <button type="button" class="ep-side__sec-btn" title={$_("sidebar.newRecent")} aria-label={$_("sidebar.newRecent")} onclick={() => showRecent("updates", false)}>
           <Plus size={13} weight="bold" aria-hidden="true" />
         </button>
-        <button type="button" class="ep-side__sec-btn" title="Lock order" aria-label="Lock recents order" onclick={() => {}}>
+        <button type="button" class="ep-side__sec-btn" title={$_("sidebar.lockOrder")} aria-label={$_("sidebar.lockRecentsOrder")} onclick={() => {}}>
           <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
         </button>
       </div>
@@ -403,10 +403,10 @@
       {#if !rail}
         <div class="ep-side__sec ep-side__sec--head">
           <span>{$_("shell_shelves")}</span>
-          <button type="button" class="ep-side__sec-btn" title="Manage shelves" aria-label="New shelf" onclick={() => setSettingsOpen(true)}>
+          <button type="button" class="ep-side__sec-btn" title={$_("sidebar.manageShelves")} aria-label={$_("sidebar.newShelf")} onclick={() => setSettingsOpen(true)}>
             <Plus size={13} weight="bold" aria-hidden="true" />
           </button>
-          <button type="button" class="ep-side__sec-btn" title="Lock shelf order" aria-label="Lock shelf order" onclick={() => {}}>
+          <button type="button" class="ep-side__sec-btn" title={$_("sidebar.lockShelfOrder")} aria-label={$_("sidebar.lockShelfOrder")} onclick={() => {}}>
             <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
           </button>
         </div>

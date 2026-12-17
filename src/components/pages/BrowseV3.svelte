@@ -8897,7 +8897,7 @@
 
     {#if activeBrowseTab !== "source"}
       <div class="browseTabRow browseSubtabs">
-        <div class="browseTabs" aria-label="Browse views">
+        <div class="browseTabs" aria-label={$_("browse.views")}>
           <button class="browseHeaderTab browseSubtab" class:browseSubtabActive={activeBrowseTab === "keyword"} class:is-active={activeBrowseTab === "keyword"} aria-pressed={activeBrowseTab === "keyword"} onclick={() => selectBrowseTab("keyword")}>
             {browseTabLabel("keyword")}
           </button>

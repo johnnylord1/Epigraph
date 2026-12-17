@@ -1107,7 +1107,7 @@
         <Play size={13} weight="fill" />
         {#if continueChapter}
           {continueChapter.type === "continue"
-            ? $_("detail.actions.continueChapter", { chapter: continueChapter.chapter.chapterNumber, page: (continueChapter.chapter.lastPageRead ?? 0) > 0 ? ` p.${(continueChapter.chapter.lastPageRead ?? 0) + 1}` : "" })
+            ? $_("detail.actions.continueChapter", { chapter: continueChapter.chapter.chapterNumber, page: (continueChapter.chapter.lastPageRead ?? 0) > 0 ? $_("detail.pageSuffix", { page: (continueChapter.chapter.lastPageRead ?? 0) + 1 }) : "" })
             : continueChapter.type === "reread" ? $_("detail.actions.readAgain") : $_("detail.actions.startReading")}
         {:else}
           {$_("detail.empty.noChapters")}

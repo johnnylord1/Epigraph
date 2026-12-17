@@ -322,7 +322,7 @@ test.each([{ width: 1280, height: 800 }, { width: 800, height: 600 }])(
     await fireEvent.click(screen.getByRole("button", { name: translate("common_books") }));
     expect(await screen.findByText("A traveller's journal")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: translate("common_comics") }));
-    expect(screen.getByRole("heading", { name: "Adicione obras à biblioteca" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Adicione algumas obras para começar" })).toBeTruthy();
     expect(container.querySelector(".browse-topbar, .settings-page, .rail")).toBeNull();
     const grid = container.querySelector<HTMLElement>(".work-grid")!;
     expect(getComputedStyle(grid).gridTemplateColumns.split(" ")).toHaveLength(width === 800 ? 6 : 8);

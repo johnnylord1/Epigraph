@@ -464,15 +464,15 @@
     else if (contentBodyEl) contentBodyEl.scrollTop = 0;
   }
   const APP_SHORTCUT_ROWS: readonly { label: string; keys: readonly string[] }[] = [
-    { label: "Search everything", keys: ["Ctrl", "K"] },
-    { label: "Collapse sidebar", keys: ["Ctrl", "B"] },
-    { label: "Open settings", keys: ["Ctrl", ","] },
-    { label: "Refresh library", keys: ["Ctrl", "R"] },
-    { label: "Go to Home", keys: ["Ctrl", "1"] },
-    { label: "Go to Library", keys: ["Ctrl", "2"] },
-    { label: "Go to Browse", keys: ["Ctrl", "3"] },
-    { label: "Go to Sources", keys: ["Ctrl", "4"] },
-    { label: "Go to Downloads", keys: ["Ctrl", "5"] },
+    { label: "settings.shortcut.searchEverything", keys: ["Ctrl", "K"] },
+    { label: "settings.shortcut.collapseSidebar", keys: ["Ctrl", "B"] },
+    { label: "settings.shortcut.openSettings", keys: ["Ctrl", ","] },
+    { label: "library_toolbar_refresh", keys: ["Ctrl", "R"] },
+    { label: "settings.shortcut.goHome", keys: ["Ctrl", "1"] },
+    { label: "settings.shortcut.goLibrary", keys: ["Ctrl", "2"] },
+    { label: "settings.shortcut.goBrowse", keys: ["Ctrl", "3"] },
+    { label: "settings.shortcut.goSources", keys: ["Ctrl", "4"] },
+    { label: "settings.shortcut.goDownloads", keys: ["Ctrl", "5"] },
   ];
   const sourceLanguages = $derived.by(() => {
     const codes = new Set(["en", "pt-br", "ja", "es", "ko", "fr"]);
@@ -1381,7 +1381,7 @@
       pct: capBytes > 0 ? Math.min(100, (usedBytes / capBytes) * 100) : 0,
       usageLabel: capBytes > 0 ? `${fmtBytes(usedBytes)} / ${fmtBytes(capBytes)}` : fmtBytes(usedBytes),
       pathLabel: infos[0]?.path ?? null,
-      freeLabel: freeBytes > 0 ? translate("settings_storage_freeSpace", { size: fmtBytes(freeBytes) }) : null,
+      freeLabel: freeBytes > 0 ? $_("settings_storage_freeSpace", { size: fmtBytes(freeBytes) }) : null,
     };
   });
 
@@ -3163,6 +3163,13 @@
       await loadCategories();
     }
   }
+
+  function categorySummaryKey(count: number, isDefault: boolean, hidden: boolean, skipped: boolean): string {
+    const state = [isDefault ? "default" : "", hidden ? "hidden" : "", skipped ? "skipped" : ""]
+      .filter(Boolean)
+      .join("_") || "none";
+    return `settings_category_summary_${count === 1 ? "one" : "many"}_${state}`;
+  }
   $effect(() => {
     if (tab === "categories" && categoryDomain === "comics" && !store.categories.length && !catsLoading) loadCategories();
   });
@@ -4416,7 +4423,7 @@
             </div>
 
             <div class="settings-card" data-preview-anchor="notifications">
-              <p class="settings-card__title">Notifications</p>
+              <p class="settings-card__title">{$_("ui_notifications")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -4455,7 +4462,7 @@
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Show reading activity</p>
+                    <p class="settings-mini-row__label">{$_("settings.showReadingActivity")}</p>
                     <p class="settings-mini-row__hint">{$_("settings.general.startup.discordHint")}</p>
                   </div>
                   <button
@@ -5356,27 +5363,27 @@
         >
           <div class="settings-grid">
             <div class="settings-card" data-preview-anchor="performance-mode">
-              <p class="settings-card__title">Mode</p>
+              <p class="settings-card__title">{$_("settings.mode")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Performance mode</p>
-                    <p class="settings-mini-row__hint">Eco lowers prefetching and animation</p>
+                    <p class="settings-mini-row__label">{$_("settings.performanceMode")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings.ecoDescription")}</p>
                   </div>
                   <div class="n-inline-segmented">
-                    {#each [["eco","Eco"],["balanced","Balanced"],["fast","Fast"]] as [v, l]}
-                      <button class="n-inline-segment" class:is-selected={(store.settings.performanceMode ?? "balanced") === v} type="button" onclick={() => updateSettings({ performanceMode: v as any })}>{l}</button>
+                    {#each [["eco","settings_inline_eco"],["balanced","ui_balanced"],["fast","settings_inline_fast"]] as [v, l]}
+                      <button class="n-inline-segment" class:is-selected={(store.settings.performanceMode ?? "balanced") === v} type="button" onclick={() => updateSettings({ performanceMode: v as any })}>{$_(l)}</button>
                     {/each}
                   </div>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Animations</p>
-                    <p class="settings-mini-row__hint">{animationsChoice === "system" ? "Following the system setting" : animationsChoice === "on" ? "Always on" : "Page transitions off"}</p>
+                    <p class="settings-mini-row__label">{$_("settings_inline_animations")}</p>
+                    <p class="settings-mini-row__hint">{animationsChoice === "system" ? $_("settings_inline_animationsSystem") : animationsChoice === "on" ? $_("settings.animations.alwaysOn") : $_("settings.animations.pageTransitionsOff")}</p>
                   </div>
                   <div class="n-inline-segmented">
-                    {#each [["system","System"],["on","On"],["reduced","Reduced"]] as const as [v, l] (v)}
-                      <button class="n-inline-segment" class:is-selected={animationsChoice === v} type="button" onclick={() => updateSettings({ uiAnimations: v === "system" ? undefined : v === "on" })}>{l}</button>
+                    {#each [["system","ui_system"],["on","common_on"],["reduced","settings.animations.reduced"]] as const as [v, l] (v)}
+                      <button class="n-inline-segment" class:is-selected={animationsChoice === v} type="button" onclick={() => updateSettings({ uiAnimations: v === "system" ? undefined : v === "on" })}>{$_(l)}</button>
                     {/each}
                   </div>
                 </div>
@@ -5398,17 +5405,17 @@
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
                     <p class="settings-mini-row__label">{$_("settings_inline_renderLimit")}</p>
-                    <p class="settings-mini-row__hint">Pages kept decoded in memory</p>
+                    <p class="settings-mini-row__hint">{$_("settings.pagesDecodedInMemory")}</p>
                   </div>
                   <div class="select-wrap" id="perf-render-limit">
                     <button class="select-btn" type="button" onclick={() => toggleSelect("perf-render-limit")}>
-                      <span>{(store.settings.renderLimit ?? 48) === 48 ? "Auto" : `${store.settings.renderLimit}`}</span>
+                      <span>{(store.settings.renderLimit ?? 48) === 48 ? $_("library_display_auto") : `${store.settings.renderLimit}`}</span>
                       <svg class="select-caret" class:open={selectOpen === "perf-render-limit"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
                     </button>
                     {#if selectOpen === "perf-render-limit"}
                       <div class="select-menu">
-                        {#each [[48,"Auto"],[12,"12"],[24,"24"],[96,"96"],[200,"200"]] as [v, l]}
-                          <button class="select-option" class:active={(store.settings.renderLimit ?? 48) === v} type="button" onclick={() => { updateSettings({ renderLimit: Number(v) }); selectOpen = null; }}>{l}</button>
+                        {#each [[48,"library_display_auto"],[12,"12"],[24,"24"],[96,"96"],[200,"200"]] as [v, l]}
+                          <button class="select-option" class:active={(store.settings.renderLimit ?? 48) === v} type="button" onclick={() => { updateSettings({ renderLimit: Number(v) }); selectOpen = null; }}>{v === 48 ? $_("library_display_auto") : l}</button>
                         {/each}
                       </div>
                     {/if}
@@ -5422,9 +5429,9 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Compact sidebar</p>
+                    <p class="settings-mini-row__label">{$_("ui_compactSidebar")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.compactSidebar ?? false} aria-label="Compact sidebar" class="settings-toggle" class:is-on={store.settings.compactSidebar ?? false} type="button" onclick={() => updateSettings({ compactSidebar: !(store.settings.compactSidebar ?? false) })}></button>
+                  <button role="switch" aria-checked={store.settings.compactSidebar ?? false} aria-label={$_("ui_compactSidebar")} class="settings-toggle" class:is-on={store.settings.compactSidebar ?? false} type="button" onclick={() => updateSettings({ compactSidebar: !(store.settings.compactSidebar ?? false) })}></button>
                 </div>
               </div>
             </div>
@@ -5457,10 +5464,10 @@
                 {/if}
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Clear the cache</p>
-                    <p class="settings-mini-row__hint">Pages decode again the next time you open them</p>
+                    <p class="settings-mini-row__label">{$_("settings.clearCache")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings.cacheRegenerated")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={handleClearCache}>Clear</button>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={handleClearCache}>{$_("settings_inline_clear")}</button>
                 </div>
               </div>
             </div>
@@ -5475,13 +5482,13 @@
         >
           <div class="settings-grid">
             <div class="settings-card settings-card--wide" data-preview-anchor="shortcuts">
-              <p class="settings-card__title">App</p>
+              <p class="settings-card__title">{$_("settings_nav_app")}</p>
               <div class="settings-card__stack">
                 {#each APP_SHORTCUT_ROWS as item (item.label)}
-                  <div class="settings-row settings-mini-row" role="group" aria-label={item.label}
+                  <div class="settings-row settings-mini-row" role="group" aria-label={$_(item.label)}
                     onpointerenter={() => previewKeys = item.keys} onpointerleave={() => previewKeys = []}>
                     <div class="settings-mini-row__body">
-                      <p class="settings-mini-row__label">{item.label}</p>
+                      <p class="settings-mini-row__label">{$_(item.label)}</p>
                     </div>
                     <span class="settings-shortcut-text">
                       {#each item.keys as part, idx (idx)}
@@ -5548,7 +5555,7 @@
                 <div class="settings-storage-headline">
                   <span class="sr-only">{$_("settings.storage.usage")}</span>
                   <strong>{storageUsageSummary.usedBytes > 0 ? fmtBytes(storageUsageSummary.usedBytes) : "0 B"}</strong>
-                  <span>{storageUsageSummary.freeLabel ? `used · ${storageUsageSummary.freeLabel}` : (storageUsageSummary.usageLabel === "No storage path configured." ? $_("settings.storage.noPath") : storageUsageSummary.usageLabel)}</span>
+                  <span>{storageUsageSummary.freeLabel ? $_("settings.storage.used", { free: storageUsageSummary.freeLabel }) : (storageUsageSummary.usageLabel === "No storage path configured." ? $_("settings.storage.noPath") : storageUsageSummary.usageLabel)}</span>
                 </div>
                 <button class="n-btn n-btn--sm n-btn-ghost settings-storage-quiet-link" type="button" onclick={openStorageLimit}>
                   {advStorageOpen && storageAdvancedSource === "limit" ? $_("common.close") : store.settings.storageLimitGb === null ? $_("settings.storage.setLimit") : $_("settings.storage.editLimit")}
@@ -5564,7 +5571,7 @@
                 </div>
               {:else}
                 {#if storageUsageSummary.capBytes > 0}
-                  <div class="settings-storage-seg" role="meter" aria-label="Scanned storage"
+                  <div class="settings-storage-seg" role="meter" aria-label={$_("settings.storage.scanned")}
                     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(storageUsageSummary.pct)}>
                     {#each storageSegments as segment (segment.key)}
                       <i class="seg-{segment.tone}" style:flex={segment.bytes}></i>
@@ -5630,7 +5637,7 @@
                       <input
                         class="settings-text-input settings-input-line__grow"
                         bind:value={newScanDir}
-                        placeholder="/path/to/dir"
+                        placeholder={$_("ui_pathToDir")}
                         spellcheck="false"
                         onkeydown={(event) => event.key === "Enter" && addExtraScanDir()}
                       />
@@ -5902,8 +5909,8 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Restore</p>
-                    <p class="settings-mini-row__hint">Library, progress, shelves and tracking.</p>
+                    <p class="settings-mini-row__label">{$_("common_restore")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_backup_includesSummary")}</p>
                   </div>
                   <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openStorageRestore}>
                     {$_("settings.storage.chooseFile")}
@@ -5911,7 +5918,7 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Back up now</p>
+                    <p class="settings-mini-row__label">{$_("settings_backup_backUpNow")}</p>
                   </div>
                   <button class="n-btn n-btn--sm n-btn-ghost settings-link-accent" type="button" onclick={openStorageBackupPanel}>
                     {$_("settings.storage.backUp")}
@@ -5964,18 +5971,18 @@
             <button
               class="settings-cat-handle"
               type="button"
-              aria-label={`Move ${name}. Use the up and down arrows.`}
+              aria-label={$_("settings_category_moveLabel", { name })}
               onkeydown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); void moveCategoryTo(domain, id, index + (event.key === "ArrowUp" ? -1 : 1)); } }}
             ><DotsSixVertical size={15} weight="bold" aria-hidden="true" /></button>
             <div class="settings-cat-inline-row__lead">
               <span class="settings-cat-inline-row__name">{name}</span>
               {#if count !== null}<span class="settings-cat-inline-row__count">{count}</span>{/if}
-              {#if isDefault}<span class="settings-cat-inline-row__meta is-accent">Default</span>{/if}
-              {#if skipped}<span class="settings-cat-inline-row__meta">Skipped by updates</span>{/if}
+              {#if isDefault}<span class="settings-cat-inline-row__meta is-accent">{$_("ui_default")}</span>{/if}
+              {#if skipped}<span class="settings-cat-inline-row__meta">{$_("settings_category_skippedByUpdates")}</span>{/if}
             </div>
             <div class="settings-cat-inline-row__acts">
-              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => { openCategoryManager(domain); startEdit(id, name); }}>Rename</button>
-              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" aria-label={`More for ${name}`} onclick={() => openCategoryManager(domain)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
+              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" onclick={() => { openCategoryManager(domain); startEdit(id, name); }}>{$_("ui_rename")}</button>
+              <button class="n-btn n-btn--sm n-btn-ghost quiet-row-action" type="button" aria-label={$_("library_hero_moreFor", { title: name })} onclick={() => openCategoryManager(domain)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
             </div>
           </div>
         {/snippet}
@@ -5997,7 +6004,7 @@
                 {/each}
                 <div class="settings-row settings-mini-row">
                   <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("comics")}>
-                    <Plus size={13} aria-hidden="true" /> New category name…
+                    <Plus size={13} aria-hidden="true" /> {$_("settings_category_namePlaceholder")}
                   </button>
                 </div>
               </div>
@@ -6013,7 +6020,7 @@
                 {/each}
                 <div class="settings-row settings-mini-row">
                   <button class="settings-inline-add-trigger" type="button" onclick={() => openCategoryManager("books")}>
-                    <Plus size={13} aria-hidden="true" /> New category name…
+                    <Plus size={13} aria-hidden="true" /> {$_("settings_category_namePlaceholder")}
                   </button>
                 </div>
               </div>
@@ -6079,9 +6086,11 @@
                             </div>
                             <button class="n-btn n-btn--sm n-btn-ghost settings-folder-action" type="button" onclick={commitEdit} title={$_("common_save")}>{$_("common_save")}</button>
                           {:else}
+                            {@const mangaCount = cat.mangas?.nodes.filter((manga) => manga.inLibrary).length ?? 0}
+                            {@const hiddenFromSaved = (store.settings.hiddenCategoryIds ?? []).includes(cat.id)}
                             <div class="settings-mini-row__body">
                               <p class="settings-mini-row__label">{cat.name}</p>
-                              <p class="settings-mini-row__hint">{cat.mangas?.nodes.filter((manga) => manga.inLibrary).length ?? 0} manga{(store.settings.defaultLibraryCategoryId ?? null) === cat.id ? " / default" : ""}{(store.settings.hiddenCategoryIds ?? []).includes(cat.id) ? " / hidden from Saved" : ""}{cat.includeInUpdate === "EXCLUDE" ? " / skipped by updates" : ""}</p>
+                              <p class="settings-mini-row__hint">{$_(categorySummaryKey(mangaCount, (store.settings.defaultLibraryCategoryId ?? null) === cat.id, hiddenFromSaved, cat.includeInUpdate === "EXCLUDE"), { count: mangaCount })}</p>
                             </div>
                             <div class="settings-section-actions settings-inline-actions settings-inline-actions--dense">
                               <button
@@ -6338,21 +6347,21 @@
             </div>
 
             <div class="settings-card settings-card--wide" data-preview-anchor="tracking-sync">
-              <p class="settings-card__title">Sync behavior</p>
+              <p class="settings-card__title">{$_("ui_syncBehavior")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Update progress automatically</p>
-                    <p class="settings-mini-row__hint">Send the chapter you finish to every linked tracker</p>
+                    <p class="settings-mini-row__label">{$_("ui_updateProgressAutomatically")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_sendChapterToTrackers")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.trackAutoUpdate ?? true} aria-label="Update progress automatically" class="settings-toggle" class:is-on={store.settings.trackAutoUpdate ?? true} type="button" onclick={() => updateSettings({ trackAutoUpdate: !(store.settings.trackAutoUpdate ?? true) })}></button>
+                  <button role="switch" aria-checked={store.settings.trackAutoUpdate ?? true} aria-label={$_("ui_updateProgressAutomatically")} class="settings-toggle" class:is-on={store.settings.trackAutoUpdate ?? true} type="button" onclick={() => updateSettings({ trackAutoUpdate: !(store.settings.trackAutoUpdate ?? true) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Private by default</p>
-                    <p class="settings-mini-row__hint">New entries are hidden on your public profile</p>
+                    <p class="settings-mini-row__label">{$_("settings_privateByDefault")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_privateProfileDescription")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.trackPrivateByDefault ?? false} aria-label="Private by default" class="settings-toggle" class:is-on={store.settings.trackPrivateByDefault ?? false} type="button" onclick={() => updateSettings({ trackPrivateByDefault: !(store.settings.trackPrivateByDefault ?? false) })}></button>
+                  <button role="switch" aria-checked={store.settings.trackPrivateByDefault ?? false} aria-label={$_("settings_privateByDefault")} class="settings-toggle" class:is-on={store.settings.trackPrivateByDefault ?? false} type="button" onclick={() => updateSettings({ trackPrivateByDefault: !(store.settings.trackPrivateByDefault ?? false) })}></button>
                 </div>
               </div>
             </div>
@@ -6520,7 +6529,7 @@
             </div>
 
             <div class="settings-card" data-preview-anchor="local-server">
-              <p class="settings-card__title">Local server</p>
+              <p class="settings-card__title">{$_("settings_stage_server")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -6600,8 +6609,8 @@
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Use FlareSolverr</p>
-                    <p class="settings-mini-row__hint">Solves browser checks for protected sources</p>
+                    <p class="settings-mini-row__label">{$_("settings_useFlareSolverr")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_flareSolverrDescription")}</p>
                   </div>
                   <button
                     class="settings-toggle"
@@ -6712,7 +6721,7 @@
             </div>
 
             <div class="settings-card">
-              <p class="settings-card__title">Proxy</p>
+              <p class="settings-card__title">{$_("settings_proxy")}</p>
               <div class="settings-card__stack">
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
@@ -6817,7 +6826,7 @@
                   <input
                     class="settings-line-field__input"
                     type="text"
-                    placeholder="Add tag substring…"
+                    placeholder={$_("settings_addTagSubstring")}
                     aria-label={$_("settings_inline_blockedTags")}
                     bind:value={newTagInput}
                     onkeydown={(e) => { if (e.key === "Enter") addTag(); }}
@@ -7031,24 +7040,24 @@
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Logs</p>
+                    <p class="settings-mini-row__label">{$_("settings_logs")}</p>
                     <p class="settings-mini-row__hint">{$_("settings_inline_openLogsHint")}</p>
                   </div>
                   <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={openAppLogs}>{$_("settings_inline_openLogs")}</button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Theme tokens</p>
-                    <p class="settings-mini-row__hint">Every color and size the current theme sets</p>
+                    <p class="settings-mini-row__label">{$_("settings_themeTokens")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_themeTokensDescription")}</p>
                   </div>
-                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => onOpenThemeEditor?.(null, undefined, true)}>Inspect</button>
+                  <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => onOpenThemeEditor?.(null, undefined, true)}>{$_("settings_inline_inspect")}</button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">Reader debug</p>
-                    <p class="settings-mini-row__hint">Outline image tiles and their scale over comic pages</p>
+                    <p class="settings-mini-row__label">{$_("settings_readerDebug")}</p>
+                    <p class="settings-mini-row__hint">{$_("settings_readerDebugDescription")}</p>
                   </div>
-                  <button role="switch" aria-checked={store.settings.readerDebug ?? false} aria-label="Reader debug" class="settings-toggle" class:is-on={store.settings.readerDebug ?? false} type="button" onclick={() => updateSettings({ readerDebug: !(store.settings.readerDebug ?? false) })}></button>
+                  <button role="switch" aria-checked={store.settings.readerDebug ?? false} aria-label={$_("settings_readerDebug")} class="settings-toggle" class:is-on={store.settings.readerDebug ?? false} type="button" onclick={() => updateSettings({ readerDebug: !(store.settings.readerDebug ?? false) })}></button>
                 </div>
                 <div class="settings-row settings-mini-row">
                   <div class="settings-mini-row__body">

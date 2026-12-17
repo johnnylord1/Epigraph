@@ -227,7 +227,7 @@ describe("LibraryCardGrid", () => {
       },
     });
 
-    const resume = screen.getByRole("button", { name: "▶ Resume" });
+    const resume = screen.getByRole("button", { name: "Resume" });
     await fireEvent.click(resume);
     expect(onResume).toHaveBeenCalledWith("comic:resume");
     expect(onOpen).not.toHaveBeenCalled();

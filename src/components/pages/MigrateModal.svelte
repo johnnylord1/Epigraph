@@ -227,7 +227,7 @@
     try {
       await attemptWakeWithDeadline();
       const ready = await waitForSuwayomiGraphqlReady("sources", { attempts: 8, delayMs: 800, timeoutMs: 5000 });
-      if (!ready) throw new Error("Suwayomi is still starting. Try loading migration sources again in a moment.");
+      if (!ready) throw new Error(translate("sources_runtime_suwayomiStarting"));
       const d = await gql<{ sources: { nodes: Source[] } }>(GET_SOURCES);
       sources = d.sources.nodes.filter((s) => s.id !== "0" && s.id !== manga.source?.id);
     } catch (loadError) {

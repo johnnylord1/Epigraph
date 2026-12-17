@@ -170,9 +170,9 @@ describe("LibraryToolbar", () => {
       props: { active: "comics", comicsCount: 142, booksCount: 59, onSelect },
     });
 
-    expect(screen.getByRole("tab", { name: "Comics 142" }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tab", { name: "Books 59" }).getAttribute("aria-selected")).toBe("false");
-    await fireEvent.click(screen.getByRole("tab", { name: "Books 59" }));
+    expect(screen.getByRole("tab", { name: "142 comics" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "59 books" }).getAttribute("aria-selected")).toBe("false");
+    await fireEvent.click(screen.getByRole("tab", { name: "59 books" }));
     expect(onSelect).toHaveBeenCalledWith("books");
   });
 

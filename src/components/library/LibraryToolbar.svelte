@@ -206,7 +206,7 @@
           {#key refreshPhase}<span class:refresh-label--running={refreshPhase === "checking"} class:refresh-label--success={refreshOutcome}>{#if refreshCountAt > 0}{effectiveRefreshLabel.slice(0, refreshCountAt)}<b>{effectiveRefreshLabel.slice(refreshCountAt)}</b>{:else}{effectiveRefreshLabel}{/if}</span>{/key}
         </button>
         {#if refreshPending && onStopRefresh}
-          <button type="button" class="stop-refresh" aria-label="Stop refresh" title="Stop refresh" onclick={onStopRefresh}>
+          <button type="button" class="stop-refresh" aria-label={$_("library.toolbar.stopRefresh")} title={$_("library.toolbar.stopRefresh")} onclick={onStopRefresh}>
             <X size={13} weight="regular" aria-hidden="true" />
           </button>
         {/if}
@@ -219,7 +219,7 @@
       {/if}
 
       <div class="sort-panel-wrap">
-        <button type="button" class="sort-label" class:is-active={sortPanelOpen} aria-label="Sort" aria-expanded={sortPanelOpen} onclick={openSortPanel}>
+        <button type="button" class="sort-label" class:is-active={sortPanelOpen} aria-label={$_("library_sort")} aria-expanded={sortPanelOpen} onclick={openSortPanel}>
           <span>{currentSortLabel}</span><CaretDown size={12} weight="regular" aria-hidden="true" />
         </button>
         {#if sortPanelOpen}
@@ -247,7 +247,7 @@
       </div>
 
       <div class="filter-panel-wrap">
-        <button type="button" class="tool-icon" class:is-active={filterPanelOpen} title="Filter" aria-label="Filter" aria-expanded={filterPanelOpen} aria-pressed={filterActive} onclick={openFilterPanel}>
+        <button type="button" class="tool-icon" class:is-active={filterPanelOpen} title={$_("library_filter")} aria-label={$_("library_filter")} aria-expanded={filterPanelOpen} aria-pressed={filterActive} onclick={openFilterPanel}>
           <FunnelSimple size={17} weight="regular" aria-hidden="true" />
           {#if filterActive}<span class="filter-dot" aria-hidden="true"></span>{/if}
         </button>
@@ -291,7 +291,7 @@
       </div>
 
       <div class="display-panel-wrap">
-        <button type="button" class="tool-icon" class:is-active={displayPanelOpen} title="Display" aria-label="Display" aria-expanded={displayPanelOpen} onclick={openDisplayPanel}>
+        <button type="button" class="tool-icon" class:is-active={displayPanelOpen} title={$_("library_display_title")} aria-label={$_("library_display_title")} aria-expanded={displayPanelOpen} onclick={openDisplayPanel}>
           <GridFour size={17} weight={displayPanelOpen ? "fill" : "regular"} aria-hidden="true" />
         </button>
         {#if displayPanelOpen}

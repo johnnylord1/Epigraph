@@ -297,7 +297,7 @@
       <button
         type="button"
         class="ep-ib"
-        title={`${$_("shell_toggleSidebar")} (Ctrl+B)`}
+        title={$_("shell.titleWithShortcut", { title: $_("shell_toggleSidebar") })}
         aria-label={$_("shell_toggleSidebar")}
         aria-pressed={rail}
         onclick={() => onToggleRail?.()}

@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { _ } from "../../lib/i18n/runtime";
   import { DotsThree } from "phosphor-svelte";
   import Cover from "../ui/Cover.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
@@ -53,7 +54,7 @@
 
 <section
   class="feature ep-cover-lit"
-  aria-label="Continue reading"
+  aria-label={$_("home_continueReading")}
   bind:this={heroSectionEl}
   style={`--ep-lit-hue: ${heroHue};`}
 >
@@ -66,17 +67,17 @@
     <h1>{title}</h1>
     {#if author}<p class="feature-author">{author}</p>{/if}
     <div class="feature-action-row">
-      <ContinueRibbon {eyebrow} {detail} actionLabel="Continue reading" onAction={onResume}>
+      <ContinueRibbon {eyebrow} {detail} actionLabel={$_("home_continueReading")} onAction={onResume}>
         {#snippet afterAction()}
           <div class="feature-links">
-            <button type="button" class="feature-link" onclick={onDetails}>Details</button>
-            <button type="button" class="feature-more" aria-label={`More for ${title}`} title="More" aria-expanded={moreOpen} onclick={() => { moreOpen = !moreOpen; onMore(); }}>
+            <button type="button" class="feature-link" onclick={onDetails}>{$_("syncd_modal_details")}</button>
+            <button type="button" class="feature-more" aria-label={$_("library.hero.moreFor", { title })} title={$_("ui_more")} aria-expanded={moreOpen} onclick={() => { moreOpen = !moreOpen; onMore(); }}>
               <DotsThree size={17} weight="bold" aria-hidden="true" />
             </button>
             {#if moreOpen}
-              <div class="feature-menu" role="menu" aria-label={`More actions for ${title}`}>
-                <button type="button" role="menuitem" onclick={() => { moreOpen = false; onDetails(); }}>Open details</button>
-                {#if onRemove}<button type="button" role="menuitem" class="feature-menu-remove" onclick={() => { moreOpen = false; onRemove?.(); }}>Remove from library</button>{/if}
+              <div class="feature-menu" role="menu" aria-label={$_("library.hero.moreActionsFor", { title })}>
+                <button type="button" role="menuitem" onclick={() => { moreOpen = false; onDetails(); }}>{$_("browse_preview_openDetails")}</button>
+                {#if onRemove}<button type="button" role="menuitem" class="feature-menu-remove" onclick={() => { moreOpen = false; onRemove?.(); }}>{$_("ui_removeFromLibrary")}</button>{/if}
               </div>
             {/if}
           </div>
@@ -86,8 +87,8 @@
   </div>
 
   {#if alsoReading.length > 0}
-    <aside class="also-reading" aria-label="Also reading">
-      <p class="also-heading">Also reading</p>
+    <aside class="also-reading" aria-label={$_("library.hero.alsoReading")}>
+      <p class="also-heading">{$_("library.hero.alsoReading")}</p>
       {#each alsoReading as item (item.id)}
         <button type="button" class="also-row" onclick={item.onOpen}>
           <Cover src={item.coverSrc} alt="" size="sm" className="also-cover" />

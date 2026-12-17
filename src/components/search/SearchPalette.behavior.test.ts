@@ -637,7 +637,7 @@ describe("SearchPalette behavior", () => {
     await fireEvent.click(await screen.findByRole("option", { name: /Search in Browse/i }));
 
     await waitFor(() => {
-      expect(screen.getByText("Browse Search")).toBeTruthy();
+      expect(screen.getByText("Browse search")).toBeTruthy();
       expect(screen.getByRole("button", { name: /Back to global search/i })).toBeTruthy();
       expect(screen.getAllByText("Source A").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("Remote Alpha")).toBeTruthy();
@@ -664,7 +664,7 @@ describe("SearchPalette behavior", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
     await waitFor(() => {
-      expect(screen.getByText("Browse Search")).toBeTruthy();
+      expect(screen.getByText("Browse search")).toBeTruthy();
       expect(screen.getAllByText("Novel Source").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("Remote Novel")).toBeTruthy();
       expect(novelSourceSearchMock).toHaveBeenCalledWith(
@@ -704,7 +704,7 @@ describe("SearchPalette behavior", () => {
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
     await waitFor(() => {
-      expect(screen.getByText("Browse Search")).toBeTruthy();
+      expect(screen.getByText("Browse search")).toBeTruthy();
       expect(mangaSourceSearchMock).toHaveBeenCalledWith(expect.objectContaining({
         sourceId: "source-a",
         query: "moon",
@@ -723,7 +723,7 @@ describe("SearchPalette behavior", () => {
 
     await screen.findByRole("dialog");
     expect(screen.queryByRole("option", { name: /Search in Browse/i })).toBeNull();
-    expect(await screen.findByText("Browse Search")).toBeTruthy();
+    expect(await screen.findByText("Browse search")).toBeTruthy();
   });
 
   test("returns from the Browse subview to preserved global results", async () => {
@@ -739,7 +739,7 @@ describe("SearchPalette behavior", () => {
     await waitFor(() => {
       expect(screen.getByRole("option", { name: /Moon Reader/i })).toBeTruthy();
       expect(screen.getByRole("option", { name: /Search in Browse/i })).toBeTruthy();
-      expect(screen.queryByText("Browse Search")).toBeNull();
+      expect(screen.queryByText("Browse search")).toBeNull();
       expect(store.searchQuery).toBe("moon");
       expect(store.searchOpen).toBe(true);
       expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Search library, downloads, settings..." }));

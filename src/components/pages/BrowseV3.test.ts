@@ -804,7 +804,7 @@ describe("BrowseV3", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Discover" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Discover New Series")).toBeTruthy();
+      expect(screen.getByText("Discover new series")).toBeTruthy();
     });
 
     // browse-discover-v2.html: one line with Source, what the filters hold, and the Filters button.
@@ -886,13 +886,13 @@ describe("BrowseV3", () => {
     });
     await fireEvent.click(manageButton);
     const input = await waitFor(() => {
-      const dialog = screen.getByRole("dialog", { name: "Manga repositories" });
+      const dialog = screen.getByRole("dialog", { name: "Comic repositories" });
       const field = within(dialog).queryByPlaceholderText("https://example.com/index.min.json");
       expect(field).toBeTruthy();
       return field!;
     });
     await fireEvent.input(input, { target: { value: "https://github.com/keiyoushi/extensions" } });
-    const dialog = screen.getByRole("dialog", { name: "Manga repositories" });
+    const dialog = screen.getByRole("dialog", { name: "Comic repositories" });
     await fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
     await waitFor(() => {
@@ -1681,7 +1681,7 @@ describe("BrowseV3", () => {
     });
 
     expect(screen.queryByText("Browse Sources")).toBeNull();
-    expect(screen.getByText("Discover New Series")).toBeTruthy();
+    expect(screen.getByText("Discover new series")).toBeTruthy();
   });
 
   test("uses Latest fetch type when the catalog filter changes", async () => {

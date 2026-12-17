@@ -1261,7 +1261,7 @@
         return {
           runId: `comics-reconcile:${updatedAt}`,
           contentKind: "manga" as const,
-          title: manga?.title ?? `Manga ${mangaId}`,
+          title: manga?.title ?? translate("library_hero_mangaFallback", { id: mangaId }),
           itemId: String(mangaId),
           sourceId: String(manga?.source?.id ?? manga?.sourceId ?? "unknown"),
           sourceName,
@@ -3908,13 +3908,13 @@
   {#if themePreviewId}
     <div class="epigraph-theme-preview-notice" data-no-window-drag>
       <Eye size={15} aria-hidden="true" />
-      <span role="status">Previewing <b>{previewThemeLabel(themePreviewId)}</b></span>
+      <span role="status">{$_("appThemePreview.previewing")} <b>{previewThemeLabel(themePreviewId)}</b></span>
       <span class="epigraph-theme-preview-notice__steps">
-        <button type="button" aria-label="Previous theme" onclick={() => stepThemePreview(-1)}><CaretLeft size={14} /></button>
-        <button type="button" aria-label="Next theme" onclick={() => stepThemePreview(1)}><CaretRight size={14} /></button>
+        <button type="button" aria-label={$_("appThemePreview.previousTheme")} onclick={() => stepThemePreview(-1)}><CaretLeft size={14} /></button>
+        <button type="button" aria-label={$_("appThemePreview.nextTheme")} onclick={() => stepThemePreview(1)}><CaretRight size={14} /></button>
       </span>
-      <button type="button" class="is-accent" onclick={() => closeThemePreview(true)}>Use theme <kbd>Enter</kbd></button>
-      <button type="button" onclick={() => closeThemePreview()}>Back <kbd>Esc</kbd></button>
+      <button type="button" class="is-accent" onclick={() => closeThemePreview(true)}>{$_("appThemePreview.useTheme")} <kbd>Enter</kbd></button>
+      <button type="button" onclick={() => closeThemePreview()}>{$_("ui_back")} <kbd>Esc</kbd></button>
     </div>
   {/if}
 {/snippet}

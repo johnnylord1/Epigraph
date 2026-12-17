@@ -282,27 +282,27 @@
   let saveStatus: "idle" | "saved" = $state("idle");
   let importError: string | null   = $state(null);
   const baseColors = [
-    ["bg-base", "Background", "Window and pages"],
-    ["bg-surface", "Surface", "Sidebar, panels and menus"],
-    ["text-primary", "Text", ""],
-    ["text-tertiary", "Muted text", "Descriptions and counts"],
-    ["accent", "Accent", "Buttons, links, progress and focus"],
+    ["bg-base", "reader_panel_background", "themeEditor_baseWindowPages"],
+    ["bg-surface", "themeEditor_token_bgSurface", "themeEditor_baseSurfaceHint"],
+    ["text-primary", "ui_text", ""],
+    ["text-tertiary", "themeEditor_token_textMuted", "themeEditor_baseTextHint"],
+    ["accent", "ui_accent", "themeEditor_baseAccentHint"],
   ] as const;
   const statusColors = [
-    ["color-success", "Success", "Up to date"],
-    ["color-warning", "Warning", "Source slow"],
-    ["color-danger", "Danger", "Failed"],
-    ["color-info", "Info", "3 new"],
+    ["color-success", "themeEditor_token_colorSuccess", "suwayomi_update_state_upToDate"],
+    ["color-warning", "themeEditor_token_colorWarning", "themeEditor_statusWarningSample"],
+    ["color-danger", "themeEditor_token_colorDanger", "downloads_status_failed"],
+    ["color-info", "themeEditor_token_colorInfo", "activity_newCount"],
   ] as const;
   const baseLabel = $derived.by(() => {
     const theme = BUILTIN_THEMES.find((entry) => entry.id === base);
     return theme ? builtinThemeLabel(theme, $_) : base;
   });
   const contrastChecks = [
-    ["Text on background", "text-primary", "bg-base"],
-    ["Muted text on background", "text-tertiary", "bg-base"],
-    ["Links on background", "accent", "bg-base"],
-    ["Text on surface", "text-primary", "bg-surface"],
+    ["themeEditor_contrastTextOnBackground", "text-primary", "bg-base"],
+    ["themeEditor_contrastMutedOnBackground", "text-tertiary", "bg-base"],
+    ["themeEditor_contrastLinksOnBackground", "accent", "bg-base"],
+    ["themeEditor_contrastTextOnSurface", "text-primary", "bg-surface"],
   ] as const;
   const sampleBooks = [
     [setupCovers.frieren, "46%"],
@@ -325,6 +325,14 @@
   function measureContrast(foreground: string, background: string): number | null {
     try { return contrastRatio(foreground, background); }
     catch { return null; }
+  }
+
+  function statusSample(token: keyof ThemeTokens, key: string): string {
+    return token === "color-info" ? $_(key, { count: 3 }) : $_(key);
+  }
+
+  function motionLabel(option: ThemeMotionPreset): string {
+    return $_(option === "minimal" ? "themeEditor_motionMinimal" : option === "soft" ? "themeEditor_motionSoft" : "themeEditor_motionExpressive");
   }
 
   function changeBase(next: BuiltinTheme) {
@@ -440,7 +448,7 @@
         baseContract.tokens,
         baseContract.hud,
       );
-      if (!saveCustomTheme(theme, true)) throw new Error("Could not persist the theme. Your previous document was preserved.");
+      if (!saveCustomTheme(theme, true)) throw new Error(translate("themeEditor_saveFailed"));
       editingId = id;
       importError = null;
       saveStatus = "saved";
@@ -565,7 +573,7 @@
         {#if embedded}
           <div class="te-page-heading">
             <h1 bind:this={titleElement} tabindex="-1">{$_("ui_themeEditor")}</h1>
-            <p>Make a theme of your own. Every change shows at once.</p>
+            <p>{$_("themeEditor_makeThemeDescription")}</p>
           </div>
         {:else}
           <button class="te-icon-btn" onclick={onClose} title={$_("ui_closeEditor")}>
@@ -617,14 +625,14 @@
       {#if embedded}
         <aside class="te-page-preview">
           <section>
-            <h2>Preview</h2>
+            <h2>{$_("bookDetail_preview")}</h2>
             <div class="te-library-preview" use:themePreview={{ tokens, hud, motion }}>
               <div class="te-library-rail" aria-hidden="true">
-                <span>Home</span><strong>Library</strong><span>Browse</span><span>Sources</span><span>Downloads</span>
+                <span>{$_("shell_navigation_home")}</span><strong>{$_("shell_navigation_library")}</strong><span>{$_("shell_navigation_browse")}</span><span>{$_("browse_tabs_sources")}</span><span>{$_("shell_navigation_downloads")}</span>
               </div>
               <div class="te-library-body">
-                <strong>Library</strong>
-                <small>142 works · 9 unread</small>
+                <strong>{$_("shell_navigation_library")}</strong>
+                <small>{$_("settings_library_worksCount", { count: 142 })} · {$_("preview_unreadCount", { count: 9 })}</small>
                 <div class="te-library-covers">
                   {#each sampleBooks as [book, progress] (book.src)}
                     <div>
@@ -635,31 +643,31 @@
                   {/each}
                 </div>
                 <div class="te-library-actions">
-                  <strong style:color={(measureContrast(tokens["text-inverse"], tokens.accent) ?? 0) >= (measureContrast(tokens["text-primary"], tokens.accent) ?? 0) ? tokens["text-inverse"] : tokens["text-primary"]}>Continue</strong>
-                  <span>See all</span>
+                  <strong style:color={(measureContrast(tokens["text-inverse"], tokens.accent) ?? 0) >= (measureContrast(tokens["text-primary"], tokens.accent) ?? 0) ? tokens["text-inverse"] : tokens["text-primary"]}>{$_("firstRun_shell_continue")}</strong>
+                  <span>{$_("home_seeAll")}</span>
                 </div>
               </div>
             </div>
           </section>
           <section>
-            <h2>Status</h2>
+            <h2>{$_("library_filter_status")}</h2>
             <div class="te-page-status">
               {#each statusColors as [token, , sample]}
-                <span><i style:background={tokens[token]}></i>{sample}</span>
+                <span><i style:background={tokens[token]}></i>{statusSample(token, sample)}</span>
               {/each}
             </div>
-            <h2>Readability</h2>
+            <h2>{$_("themeEditor_readability")}</h2>
             {#each contrastChecks as [label, foreground, background]}
               {@const contrast = measureContrast(tokens[foreground], tokens[background])}
               <div class="te-page-contrast">
-                <span>{label}</span>
+                <span>{$_(label)}</span>
                 <span>{contrast === null ? "—" : `${contrast.toFixed(1)} : 1`}</span>
-                <strong class:low={contrast !== null && contrast < 4.5}>{contrast === null ? "—" : contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : "Low"}</strong>
+                <strong class:low={contrast !== null && contrast < 4.5}>{contrast === null ? "—" : contrast >= 7 ? "AAA" : contrast >= 4.5 ? "AA" : $_("themeEditor_lowContrast")}</strong>
               </div>
             {/each}
-            <h2>Reader controls</h2>
+            <h2>{$_("themeEditor_readerControls")}</h2>
             <div class="te-reader-example" use:themePreview={{ tokens, hud, motion }} aria-hidden="true">
-              <div class="te-reader-menu"><span>Single page</span><strong>Long strip</strong><span>Two pages</span></div>
+              <div class="te-reader-menu"><span>{$_("settings_reader_singlePage")}</span><strong>{$_("settings_reader_longStrip")}</strong><span>{$_("reader_panel_twoPages")}</span></div>
               <div class="te-reader-bar"><span>12</span><i><b></b></i><span>38</span></div>
             </div>
           </section>
@@ -748,10 +756,10 @@
       <div class="te-editor-pane">
         {#if embedded}
           <section class="te-page-group">
-            <h2>Theme</h2>
-            <label class="te-page-row"><span>Name</span>{@render nameInput()}</label>
+            <h2>{$_("ui_theme")}</h2>
+            <label class="te-page-row"><span>{$_("settings_novelStyle_name")}</span>{@render nameInput()}</label>
             <label class="te-page-row">
-              <span>Start from<small>Copies its colors. What you changed is kept.</small></span>
+              <span>{$_("themeEditor_startFrom")}<small>{$_("themeEditor_startFromHint")}</small></span>
               <span class="te-page-select">
                 <select value={base} onchange={(event) => changeBase(event.currentTarget.value as BuiltinTheme)}>
                   {#each BUILTIN_THEMES as theme (theme.id)}
@@ -761,7 +769,7 @@
                 <CaretDown size={14} aria-hidden="true" />
               </span>
             </label>
-            <div class="te-page-row"><span>Reset<small>{$_("settings_inline_backToThemeColors", { theme: baseLabel })}</small></span><button type="button" onclick={resetToDefaults}>{$_("ui_reset")}</button></div>
+            <div class="te-page-row"><span>{$_("ui_reset")}<small>{$_("settings_inline_backToThemeColors", { theme: baseLabel })}</small></span><button type="button" onclick={resetToDefaults}>{$_("ui_reset")}</button></div>
             {#if editingId}
               <div class="te-page-row">
                 <span>{$_("ui_deleteTheme")}{#if store.settings.theme === editingId}<small>{$_("settings_inline_appearanceBackToNocturne")}</small>{/if}</span>
@@ -770,34 +778,34 @@
             {/if}
           </section>
           <section class="te-page-group">
-            <h2>Colors</h2>
-            <p>Five colors make the theme. Borders, raised surfaces and dim text are worked out from them.</p>
+            <h2>{$_("ui_colors")}</h2>
+            <p>{$_("themeEditor_colorsDescription")}</p>
             {#each baseColors as [token, label, hint]}
-              {@render colorRow(token, label, hint)}
+              {@render colorRow(token, $_(label), hint ? $_(hint) : "")}
             {/each}
           </section>
           <section class="te-page-group">
-            <h2>Status</h2>
+            <h2>{$_("library_filter_status")}</h2>
             {#each statusColors as [token, label]}
-              {@render colorRow(token, label)}
+              {@render colorRow(token, $_(label))}
             {/each}
           </section>
           <section class="te-page-group">
-            <h2>Reader controls</h2>
+            <h2>{$_("themeEditor_readerControls")}</h2>
             <div class="te-page-row">
-              <span>Motion<small>How the bars and panels come and go</small></span>
-              <div class="te-page-motion" role="group" aria-label="Motion">
+              <span>{$_("ui_motion")}<small>{$_("themeEditor_motionDescription")}</small></span>
+              <div class="te-page-motion" role="group" aria-label={$_("ui_motion")}>
                 {#each ["minimal", "soft", "expressive"] as option (option)}
-                  <button type="button" aria-pressed={motion === option} onclick={() => (motion = option as ThemeMotionPreset)}>{option}</button>
+                  <button type="button" aria-pressed={motion === option} onclick={() => (motion = option as ThemeMotionPreset)}>{motionLabel(option as ThemeMotionPreset)}</button>
                 {/each}
               </div>
             </div>
             <label class="te-page-row">
-              <span>Corner roundness</span>
+              <span>{$_("themeEditor_cornerRoundness")}</span>
               <span class="te-page-range">
                 <span class="te-page-rail" style:--te-rail={`${cornerPercent(parseHudNumber(cornerRadius.token))}%`}>
                   <input type="range" min={cornerRadius.min} max={cornerRadius.max} step={cornerRadius.step}
-                    aria-label="Corner roundness" value={parseHudNumber(cornerRadius.token)}
+                    aria-label={$_("themeEditor_cornerRoundness")} value={parseHudNumber(cornerRadius.token)}
                     oninput={(e) => setHudNumeric(cornerRadius.token, e.currentTarget.valueAsNumber, cornerRadius.unit)} />
                   {#each cornerStops as stop (stop)}
                     <i class:on={stop <= parseHudNumber(cornerRadius.token)} style:left={`${cornerPercent(stop)}%`} aria-hidden="true"></i>
@@ -807,16 +815,16 @@
                 <span class="te-page-range-value">{parseHudNumber(cornerRadius.token)}</span>
               </span>
             </label>
-            {@render colorRow("hud-selection-bg", "Selection", "The chosen item in reader menus")}
-            {@render colorRow("hud-selection-border", "Selection edge")}
+            {@render colorRow("hud-selection-bg", $_("themeEditor_selection"), $_("themeEditor_selectionDescription"))}
+            {@render colorRow("hud-selection-border", $_("themeEditor_selectionEdge"))}
             <details class="te-advanced">
-              <summary>Advanced reader controls</summary>
+              <summary>{$_("themeEditor_advancedReaderControls")}</summary>
               {@render editorControls("hud")}
             </details>
           </section>
           <section class="te-page-group">
             <h2>
-              Every color
+              {$_("themeEditor_everyColor")}
               <button type="button" aria-expanded={everyColorOpen} onclick={() => (everyColorOpen = !everyColorOpen)}>
                 {everyColorOpen ? $_("settings_about_hide") : $_("settings_inline_showAllCount", { count: TOKEN_COUNT })}
               </button>
@@ -911,7 +919,7 @@
                     class:active={motion === option}
                     onclick={() => (motion = option as ThemeMotionPreset)}
                   >
-                    {option}
+                    {motionLabel(option as ThemeMotionPreset)}
                   </button>
                 {/each}
               </div>

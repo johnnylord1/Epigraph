@@ -698,7 +698,7 @@ describe("Settings (browser)", () => {
     await waitFor(() => {
       const row = [...document.querySelectorAll<HTMLElement>(".settings-mini-row--category")]
         .find((entry) => entry.querySelector(".settings-mini-row__label")?.textContent === "Lendo");
-      expect(row?.querySelector(".settings-mini-row__hint")?.textContent).toBe("1 manga");
+      expect(row?.querySelector(".settings-mini-row__hint")?.textContent).toBe("1 comic");
     });
   });
 });

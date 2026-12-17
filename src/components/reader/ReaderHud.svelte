@@ -299,7 +299,7 @@
   const chapterHeadCount = $derived.by(() => {
     if (chapterCountLabel !== undefined) return chapterCountLabel;
     const current = chapterItems.findIndex((item) => item.current);
-    return current >= 0 ? `${current + 1} / ${chapterItems.length}` : `${chapterItems.length} ${$_("ui_chapters")}`;
+    return current >= 0 ? `${current + 1} / ${chapterItems.length}` : $_("detail_chapterCount", { count: chapterItems.length });
   });
   const chapterFootMeta = $derived(chapterFooterLabel
     ?? $_("reader_panel_unread", { count: chapterItems.filter((item) => !item.read && !item.current).length }));
@@ -663,7 +663,7 @@
               min={zoom.min}
               max={zoom.max}
               step={zoom.step}
-              title={`${$_("ui_zoom")} (Ctrl + scroll)`}
+              title={$_("reader.zoomScrollHint", { label: $_("ui_zoom") })}
               ariaLabel={$_("ui_adjustZoom")}
               oninput={(value) => zoom?.set(value)}
             />
@@ -676,7 +676,7 @@
             min={MIN_BRIGHTNESS}
             max={MAX_BRIGHTNESS}
             step={BRIGHTNESS_STEP}
-            title={`${$_("ui_brightness")} (Shift + scroll)`}
+            title={$_("reader.brightnessScrollHint", { label: $_("ui_brightness") })}
             ariaLabel={$_("ui_adjustBrightness")}
             oninput={setBrightness}
           />
@@ -808,7 +808,7 @@
     <label class="reader-edge-brightness" data-edge={chrome.brightnessSide} data-place={chrome.brightnessPlace}
       class:is-hover-only={chrome.brightnessVisibility === "hover"}>
       <input type="range" min={MIN_BRIGHTNESS} max={MAX_BRIGHTNESS} step={BRIGHTNESS_STEP} value={brightness}
-        aria-label="Edge brightness" oninput={(event) => setBrightness(Number(event.currentTarget.value))} />
+        aria-label={$_("reader.edgeBrightness")} oninput={(event) => setBrightness(Number(event.currentTarget.value))} />
     </label>
   {/if}
   {#if scrollable && chrome.scrollbar !== "off" && (scrollContainer || sliderMax > 1)}
@@ -819,7 +819,7 @@
         {/each}
       {/if}
       <input type="range" min={0} max={100} value={scrollPercent ?? scrubPercent}
-        oninput={(event) => jumpScrollbar(Number(event.currentTarget.value))} aria-label="Reader scrollbar" />
+        oninput={(event) => jumpScrollbar(Number(event.currentTarget.value))} aria-label={$_("reader.scrollbar")} />
     </div>
   {/if}
   <!-- reader-text.html: the reading-aloud controls join the bottom bar only while a chapter is being read aloud

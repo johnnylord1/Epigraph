@@ -629,9 +629,9 @@
                   {#each ENTRY_MINI_COVER_URLS.slice(1, 4) as src, k (k)}
                     <span class="backup-rise-cover" style={`--k:${k};--rx:${(k - 1) * 4.5}em;--rr:${(k - 1) * 8}deg`}><img {src} alt="" loading="eager" decoding="async" /></span>
                   {/each}
-                  <span class="backup-file backup-file--back"><i></i><b>.tachibk</b><span>214 titles</span></span>
-                  <span class="backup-file backup-file--mid"><i></i><b>.zip</b><span>38 novels</span></span>
-                  <span class="backup-file backup-file--front"><i></i><b>.epb</b><span>342 titles</span></span>
+                  <span class="backup-file backup-file--back"><i></i><b>.tachibk</b><span>{$_("firstRun.backup.titleCount", { count: 214 })}</span></span>
+                  <span class="backup-file backup-file--mid"><i></i><b>.zip</b><span>{$_("firstRun.backup.novelCount", { count: 38 })}</span></span>
+                  <span class="backup-file backup-file--front"><i></i><b>.epb</b><span>{$_("firstRun.backup.titleCount", { count: 342 })}</span></span>
                 {:else}
                   <span class="fresh-cover-wall">
                     {#each ENTRY_MINI_COVER_URLS.slice(0, 10) as src, cover (cover)}

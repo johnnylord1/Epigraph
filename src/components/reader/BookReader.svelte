@@ -2576,7 +2576,7 @@
                 {/each}
               </div>
             </div>
-            <div class="rp-row" title={`${$_("ui_zoom")} (Ctrl + scroll)`}><span class="rp-k">{$_("ui_zoom")}</span>
+            <div class="rp-row" title={$_("reader.zoomScrollHint", { label: $_("ui_zoom") })}><span class="rp-k">{$_("ui_zoom")}</span>
               <div class="rp-num">
                 <button type="button" aria-label={$_("ui_zoom") + " −"} disabled={zoom <= ZOOM_MIN} onclick={() => adjustZoom(-ZOOM_STEP)}>−</button>
                 <b>{zoomPct}%</b>
@@ -2641,7 +2641,7 @@
                     {/if}
                   {/each}
                 {:else}
-                  <div class="pdf-reflow-empty" aria-label={`Blank PDF page ${pageNum}`}></div>
+                  <div class="pdf-reflow-empty" aria-label={$_("reader.blankPdfPage", { page: pageNum })}></div>
                 {/if}
               {:else}
                 <div class="pdf-reflow-placeholder">
