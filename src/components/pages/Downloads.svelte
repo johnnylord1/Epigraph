@@ -793,7 +793,7 @@
       <header class="downloads-page__header">
         <div>
           <h1 class="ep-h1">{$_("shell.navigation.downloads")}</h1>
-          <p class="downloads-page__summary"><strong>{queueSize}</strong> {queueSize === 1 ? "chapter" : $_("ui_chapters")} · {summaryStatus}</p>
+          <p class="downloads-page__summary"><strong>{queueSize}</strong> {queueSize === 1 ? $_("downloads.chapterUnitOne") : $_("ui_chapters")} · {summaryStatus}</p>
         </div>
         <div class="downloads-page__header-actions">
           {#if pausedCount > 0}
@@ -819,7 +819,7 @@
       {#if activeWorkGroups.length > 0 || filteredNovelDownloads.length > 0}
         <section class="downloads-section" data-download-section="active" aria-labelledby="downloads-active-heading">
           <header class="downloads-section__header">
-            <h2 id="downloads-active-heading">{$_("home.inProgress")}</h2>
+            <h2 id="downloads-active-heading">{$_("downloads.section.active")}</h2>
             <span>{activeWorkTotal === 1 ? $_("settings.library.workOne") : $_("settings.library.worksCount", { values: { count: activeWorkTotal } })}</span>
           </header>
           <div class="downloads-work-grid">
@@ -919,7 +919,7 @@
       {#if finishedWorkGroups.length > 0}
         <section class="downloads-section downloads-section--finished" data-download-section="finished" aria-labelledby="downloads-finished-heading">
           <header class="downloads-section__header">
-            <h2 id="downloads-finished-heading">{$_("downloads.status.finished")}</h2>
+            <h2 id="downloads-finished-heading">{$_("downloads.filter.finished")}</h2>
             <span>{finishedCount}</span>
             <button class="ep-link downloads-section__clear" type="button" onclick={clearFinished} disabled={clearingFinished}>{$_("ui_clear")}</button>
           </header>
@@ -936,7 +936,7 @@
                   {:else}
                     <span class="downloads-work__cover downloads-finished-row__cover" aria-hidden="true"></span>
                   {/if}
-                  <span class="downloads-finished-row__title" title={`${item.chapter.name} · ${group.title}`}>{chapterParts.num ? $_("browse.chapterShort", { values: { count: chapterParts.num } }) : item.chapter.name} <span>·</span> <span>{group.title}</span></span>
+                  <span class="downloads-finished-row__title" title={`${item.chapter.name} · ${group.title}`}>{chapterParts.num ? $_("downloads.chapterShort", { number: chapterParts.num }) : item.chapter.name} <span>·</span> <span>{group.title}</span></span>
                   <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.remove")} title={$_("downloads.actions.remove")} onclick={() => dequeue(item.chapter.id)} disabled={dequeueing.has(item.chapter.id)}>
                     <X size={14} />
                   </button>

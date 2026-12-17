@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { setNavPage, setSettingsOpen, store } from "../../store/state.svelte";
+  import { localProfileDisplayName } from "../../lib/localProfiles";
   import { flyBrandMark, SPLASH_EXIT_EVENT } from "../../lib/motion/motion";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import SkyField from "../ui/SkyField.svelte";
@@ -75,7 +76,10 @@
       ? (failureTitle || $_("startup_notConfigured"))
       : (failureTitle || $_("startup_connectionInterrupted")),
   );
-  const displayedProfile = $derived(profileLabel?.trim() || store.runtimeResolvedLocalProfileMeta?.label || "MAIN");
+  const displayedProfile = $derived(localProfileDisplayName(
+    profileLabel?.trim() || store.runtimeResolvedLocalProfileMeta?.label || "MAIN",
+    $_,
+  ));
   const displayedServer = $derived(formatServerLabel(serverLabel?.trim() || store.runtimeServerUrl || store.settings.serverUrl || "Local server"));
   const progressValue = $derived(ringFull ? 100 : statusText?.toLowerCase().includes("opening") ? 82 : 38);
   const politeAnnouncement = $derived.by(() => {

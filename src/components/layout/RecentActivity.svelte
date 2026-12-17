@@ -10,6 +10,7 @@
   import { getServerUrl } from "../../lib/client";
   import { startLocalFlareSolverrAndEnable } from "../../lib/flaresolverr";
   import { finishLibraryUpdateToast, retryComicsLibrarySourceUpdate } from "../../lib/library/updateRuntime";
+  import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
   import type { BookEntry, BookProgress } from "../../lib/books/types";
@@ -605,7 +606,7 @@
                         <span class="item-title">{group.extensionName}</span>
                         <span class="item-subtitle">{issueSummary(group)}</span>
                         <span class="issue-titles">
-                          {group.items.map((issue) => `${issue.title}: ${issue.message}`).join(" | ")}
+                          {group.items.map((issue) => `${issue.title}: ${presentLibraryUpdateIssueMessage(issue, $_)}`).join(" | ")}
                         </span>
                         {#if isSourceChallengeGroup(group)}
                           <div class="issue-actions">

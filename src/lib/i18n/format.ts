@@ -2,8 +2,8 @@ import { appliedAppLanguage, translate } from "./runtime";
 
 /** The locale applied by `applyAppLanguage`, so dates follow the selected app language. */
 export function currentAppLocale(): string {
-  if (typeof document !== "undefined" && document.documentElement.lang) return document.documentElement.lang;
   const applied = appliedAppLanguage();
+  if (typeof document !== "undefined" && document.documentElement.lang) return document.documentElement.lang;
   if (applied) return applied;
   if (typeof navigator !== "undefined" && navigator.language) return navigator.language;
   return "en";

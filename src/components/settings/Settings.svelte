@@ -13,7 +13,7 @@
   import { migrateThemeDocument, resolveThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
   import type { CustomTheme } from "../../lib/theme/contract";
   import { requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
-  import { formatAppDate, formatRelativeTime } from "../../lib/i18n/format";
+  import { currentAppLocale, formatAppDate, formatRelativeTime } from "../../lib/i18n/format";
   import { trackerLogoUrl } from "../../lib/tracking/trackerLogo";
   import { operationFailure, presentOperationFailure, restoreNote, restorePayloadSummary, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import "../../lib/i18n/runtime";
@@ -2855,7 +2855,9 @@
     if (bytes === 0) return "0 B";
     const units = ["B","KB","MB","GB","TB"];
     const i = Math.floor(Math.log(bytes) / Math.log(1024));
-    return `${(bytes / Math.pow(1024, i)).toFixed(i >= 2 ? 1 : 0)} ${units[i]}`;
+    const digits = i >= 2 ? 1 : 0;
+    const size = new Intl.NumberFormat(currentAppLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return `${size.format(bytes / Math.pow(1024, i))} ${units[i]}`;
   }
   interface PerfSnapshot {
     cacheEntries: number;
@@ -5001,7 +5003,7 @@
                     <p class="settings-mini-row__label">{$_("settings_inline_density")}</p>
                   </div>
                   <div class="n-inline-segmented">
-                    {#each [["compact", $_("settings_inline_compact")], ["default", $_("ui_default")], ["comfort", $_("settings_inline_comfort")]] as [preset, label] (preset)}
+                    {#each [["compact", $_("settings_inline_compact")], ["default", $_("settings_inline_default")], ["comfort", $_("settings_inline_comfort")]] as [preset, label] (preset)}
                       <button class="n-inline-segment" class:is-selected={(store.settings.libraryDensityPreset ?? "default") === preset} type="button" onclick={() => updateSettings({ libraryDensityPreset: preset as any })}>{label}</button>
                     {/each}
                   </div>
@@ -5942,7 +5944,7 @@
                     {/if}
                     <div class="settings-storage-work__copy">
                       <p class="settings-storage-work__title ep-work-title ep-trunc">{work.manga?.title ?? work.title}</p>
-                      <p class="settings-mini-row__hint ep-trunc">{work.chapters === 1 ? $_("settings_storagePane_oneDownloaded") : $_("settings_storagePane_countDownloaded", { count: work.chapters })}{readCount != null ? ` \u00b7 ${$_("settings_storagePane_readInSeries", { count: readCount })}` : ""}</p>
+                      <p class="settings-mini-row__hint">{work.chapters === 1 ? $_("settings_storagePane_oneDownloaded") : $_("settings_storagePane_countDownloaded", { count: work.chapters })}{readCount != null ? ` \u00b7 ${$_("settings_storagePane_readInSeries", { count: readCount })}` : ""}</p>
                     </div>
                     <strong class="settings-storage-work-size" style:--work-share={`${(work.bytes / Math.max(1, largestDownloads[0]?.bytes ?? 1)) * 100}%`}>{fmtBytes(work.bytes)}<i aria-hidden="true"></i></strong>
                   </div>
@@ -6165,7 +6167,7 @@
           {#if shouldRenderPane("tracking")}
           <div class="settings-grid">
             <div class="settings-card" data-preview-anchor="trackers">
-              <p class="settings-card__title">{$_("settings_inline_connectedServices")} <span class="settings-card__meta">{connectedTrackerCount} of {trackers.length + 1}</span></p>
+              <p class="settings-card__title">{$_("settings_inline_connectedServices")} <span class="settings-card__meta">{$_("shell_navigation_downloadsProgress", { done: connectedTrackerCount, total: trackers.length + 1 })}</span></p>
               {#if trackersError}
                 <div class="settings-state">
                   <NocturneState
@@ -8062,6 +8064,10 @@
     box-shadow: none;
   }
   .settings-page:not(.settings-page--first-run) .settings-density-slider--inline .settings-density-slider__readout {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 56px;
+    white-space: nowrap;
     text-transform: none;
     letter-spacing: normal;
     font-size: 12.5px;

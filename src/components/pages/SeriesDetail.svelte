@@ -1333,7 +1333,7 @@
               </div>
               {#if isResumeChapter}<span class="rp" style={`--row-progress: ${rowProgress}%`} aria-hidden="true"></span>{/if}
               <span class="ch-provider" class:is-page={Boolean(ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead)}>
-                {ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead ? `${$_("bookDetail_page")} ${ch.lastPageRead + 1}` : effectiveScanlator(ch, sourceScanlatorFallback)}
+                {ch.lastPageRead && ch.lastPageRead > 0 && !ch.isRead ? $_("detail_pageNumber", { value: ch.lastPageRead + 1 }) : effectiveScanlator(ch, sourceScanlatorFallback)}
               </span>
               <span class="ch-pages">{(ch.pageCount ?? 0) > 0 ? $_("bookDetail_pageCount", { count: ch.pageCount }) : ""}</span>
               <span class="ch-date">{ch.uploadDate ? formatDate(ch.uploadDate) : ""}</span>

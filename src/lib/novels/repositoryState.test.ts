@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/plugin-http", () => ({
   fetch: tauriFetchMock,
 }));
 
+import { translate } from "../i18n/runtime";
 import {
   addNovelRepositoryToState,
   createEmptyNovelRepositoryState,
@@ -80,7 +81,7 @@ describe("novel repository state", () => {
     expect(withBuiltinNovelRepository(removeNovelRepositoryFromState(state, state.repositories[0].id))
       .repositories.map((repository) => repository.url)).toEqual([BUILTIN_LNREADER_REPOSITORY_URL]);
     expect(() => addNovelRepositoryToState(state, { profileId: "test", url: BUILTIN_LNREADER_REPOSITORY_URL }))
-      .toThrow("already saved");
+      .toThrow(translate("sources_runtime_repoAlreadyAdded"));
     const otherPath = BUILTIN_LNREADER_REPOSITORY_URL.replace("plugins.min.json", "PLUGINS.min.json");
     expect(addNovelRepositoryToState(state, { profileId: "test", url: otherPath }).repositories).toHaveLength(2);
   });

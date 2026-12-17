@@ -194,11 +194,19 @@
   };
   const keyWidth = (key: string, index: number) => (key === "Shift" && index > 0 ? 2.6 : KEY_WIDTHS[key] ?? 1);
 
-  const sidebarShelves = $derived([
-    { id: "1", name: $_("tracking_status_reading"), count: 11, tone: "accent" },
-    { id: "2", name: $_("tracking_status_completed"), count: 6, tone: "ok" },
-    { id: "3", name: $_("tracking_status_planToRead"), count: 7, tone: "warn" },
-  ]);
+  // The user's own comics categories, as the Library sidebar names them; the sample shows until there are any.
+  const SHELF_TONES = ["accent", "ok", "warn"];
+  const sidebarShelves = $derived.by(() => {
+    const own = store.categories.filter((category) => category.id !== 0).sort((a, b) => a.order - b.order);
+    const shelves = own.length
+      ? own.slice(0, 8).map((category) => ({ id: String(category.id), name: category.name, count: category.mangas?.nodes?.length ?? 0 }))
+      : [
+          { id: "1", name: $_("tracking_status_reading"), count: 11 },
+          { id: "2", name: $_("tracking_status_completed"), count: 6 },
+          { id: "3", name: $_("tracking_status_planToRead"), count: 7 },
+        ];
+    return shelves.map((shelf, index) => ({ ...shelf, tone: SHELF_TONES[index % SHELF_TONES.length] }));
+  });
 
   const updateHours = $derived(Math.max(1, Number(store.settings.libraryUpdateIntervalHours ?? 12)));
   let updateClock = $state(Date.now());
@@ -854,7 +862,7 @@
 
   .ep-spv__sync { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 28px 22px 16px; }
   .ep-spv__sync-node { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 76px; color: var(--ep-ink-2); font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
-  .ep-spv__sync-node .ep-trunc { max-width: 100%; }
+  .ep-spv__sync-node .ep-trunc { max-width: 104px; }
   .ep-spv__sync-wire { position: relative; flex: 1; height: 1px; container-type: inline-size; }
   .ep-spv__sync-wire::before { position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--ep-accent), transparent); content: ""; opacity: 0.35; }
   .ep-spv__sync-wire i { position: absolute; top: -2px; left: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--ep-accent); opacity: 0; animation: ep-spv-sync-flow 2.4s linear infinite; }

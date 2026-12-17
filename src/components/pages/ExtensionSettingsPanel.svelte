@@ -292,6 +292,8 @@
   }
 
   const stageLabelKeys: Record<string, string> = {
+    "artifact-provenance": "extensionSettings_stageArtifactProvenance",
+    "extension-load": "extensionSettings_stageExtensionLoad",
     "runtime-readiness": "extensionSettings_stageRuntimeReadiness",
     "source-registration": "extensionSettings_stageSourceRegistration",
     "live-search": "extensionSettings_stageLiveSearch",

@@ -9,6 +9,7 @@
   import { groupReadingSessions } from "../../lib/history/sessions";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
+  import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import {
     buildNovelDetailRecordFromLibrary,
     getNovelLibraryChapters,
@@ -131,7 +132,7 @@
           count: affected,
           latestAt: issue.createdAt,
           sampleTitle: issue.title,
-          message: issue.message,
+          message: presentLibraryUpdateIssueMessage(issue, $_),
           items: [issue],
         });
       }

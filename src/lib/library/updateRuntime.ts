@@ -474,7 +474,10 @@ async function runComicsSourceQueueUpdate(
                 sourceId: group.sourceId,
                 sourceName: group.sourceName,
                 extensionName: group.sourceName,
-                message: `${deferredCount} title${deferredCount === 1 ? "" : "s"} deferred after ${consecutiveFailures} consecutive failures.`,
+                message: translate(
+                  deferredCount === 1 ? "libraryUpdate.deferredOne" : "libraryUpdate.deferredMany",
+                  { count: deferredCount, failures: consecutiveFailures },
+                ),
                 errorType: "deferred",
                 retrySourceId: group.sourceId,
                 retryKind: "comics-source",

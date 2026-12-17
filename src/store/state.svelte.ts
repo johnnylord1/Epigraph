@@ -371,6 +371,7 @@ export interface LibraryUpdateIssue {
   retryKind?: "comics-source" | "novels-source";
   recoveryHint?: "flaresolverr" | "webview" | "external-browser";
   affectedCount?: number;
+  sourceUnavailableCount?: number;
   createdAt: number;
 }
 
@@ -1495,7 +1496,9 @@ function normalizeLoadedLibraryUpdateIssue(entry: any): LibraryUpdateIssue | nul
   const runId = String(entry.runId ?? "").trim();
   const itemId = String(entry.itemId ?? "").trim();
   const title = String(entry.title ?? "").trim();
-  const message = String(entry.message ?? "").trim();
+  const rawMessage = String(entry.message ?? "").trim();
+  const legacySourceSummary = rawMessage.match(/^(\d+)\s+titles?\s+could not refresh because this source is unavailable:\s*(.*)$/i);
+  const message = legacySourceSummary?.[2]?.trim() || rawMessage;
   if (!Number.isFinite(createdAt) || !runId || !itemId || !title || !message) return null;
   const contentKind: LibraryUpdateIssueKind = entry.contentKind === "novel" ? "novel" : "manga";
   const sourceId = String(entry.sourceId ?? "unknown").trim() || "unknown";
@@ -1506,6 +1509,7 @@ function normalizeLoadedLibraryUpdateIssue(entry: any): LibraryUpdateIssue | nul
   const retrySourceId = typeof entry.retrySourceId === "string" && entry.retrySourceId.trim() ? entry.retrySourceId.trim() : undefined;
   const retryKind = entry.retryKind === "comics-source" || entry.retryKind === "novels-source" ? entry.retryKind : undefined;
   const affectedCount = Number(entry.affectedCount);
+  const sourceUnavailableCount = Number(entry.sourceUnavailableCount ?? legacySourceSummary?.[1]);
   const recoveryHint =
     entry.recoveryHint === "flaresolverr"
     || entry.recoveryHint === "webview"
@@ -1531,6 +1535,9 @@ function normalizeLoadedLibraryUpdateIssue(entry: any): LibraryUpdateIssue | nul
     retryKind,
     recoveryHint,
     affectedCount: Number.isFinite(affectedCount) ? Math.max(1, Math.floor(affectedCount)) : undefined,
+    sourceUnavailableCount: Number.isFinite(sourceUnavailableCount) && sourceUnavailableCount > 0
+      ? Math.floor(sourceUnavailableCount)
+      : undefined,
     createdAt,
   };
 }
@@ -1552,6 +1559,7 @@ function compactLoadedLibraryUpdateIssues(issues: LibraryUpdateIssue[]) {
     }
     const key = `${issue.runId}:${issue.contentKind}:${issue.sourceId}:${issue.extensionName}:${issue.message}`;
     const current = compacted.get(key);
+    const issueCount = issue.sourceUnavailableCount ?? issue.affectedCount ?? 1;
     if (!current) {
       compacted.set(key, {
         ...issue,
@@ -1560,14 +1568,17 @@ function compactLoadedLibraryUpdateIssues(issues: LibraryUpdateIssue[]) {
         itemId: `source:${issue.sourceId}`,
         retrySourceId: issue.retrySourceId ?? issue.sourceId,
         retryKind: issue.retryKind ?? "comics-source",
-        message: `1 title could not refresh because this source is unavailable: ${issue.message}`,
+        message: issue.message,
+        affectedCount: issueCount,
+        sourceUnavailableCount: issueCount,
       });
       continue;
     }
-    const match = current.message.match(/^(\d+) title/);
-    const count = Math.max(1, Number(match?.[1] ?? 1)) + 1;
+    const count = (current.sourceUnavailableCount ?? current.affectedCount ?? 1) + issueCount;
     current.createdAt = Math.max(current.createdAt, issue.createdAt);
-    current.message = `${count} titles could not refresh because this source is unavailable: ${issue.message}`;
+    current.affectedCount = count;
+    current.sourceUnavailableCount = count;
+    current.message = issue.message;
   }
 
   return [...passthrough, ...compacted.values()]

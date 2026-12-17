@@ -1,3 +1,4 @@
+import { createSubscriber } from "svelte/reactivity";
 import en from "../../../messages/en.json";
 import { resolveAppLocale } from "./languages";
 
@@ -72,6 +73,13 @@ function notifySubscribers() {
   subscribers.forEach((run) => run(translate));
 }
 
+/** Makes the calling derived or template re-run when the app language changes. */
+const trackAppLanguage = createSubscriber((update) => {
+  const run = () => update();
+  subscribers.add(run);
+  return () => subscribers.delete(run);
+});
+
 /** Loads a message catalog without switching to it. */
 export function loadMessageLocale(locale: string): Promise<void> {
   if (catalogs.has(locale)) return Promise.resolve();
@@ -113,6 +121,7 @@ function rememberBootMessageLocale(locale: string): void {
 
 /** The locale last passed through `applyAppLanguage`, or null before the app picks one. */
 export function appliedAppLanguage(): string | null {
+  trackAppLanguage();
   return appliedAppLocale;
 }
 

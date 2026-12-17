@@ -3493,7 +3493,7 @@
     await preloadLibrarySnapshot(true);
     const libraryReloaded = store.libraryBootstrapStatus === "ready";
     await announceLibraryRead(profileId, { libraryReloaded });
-    if (!libraryReloaded) throw new Error("The library could not be read after synced changes.");
+    if (!libraryReloaded) throw new Error(translate("library.syncReadAfterChangesFailed"));
   }
 
   async function readLandedLibraryWorks(ids: number[]) {
@@ -3502,7 +3502,7 @@
     if (libraryBootstrapInFlight) await libraryBootstrapInFlight;
     const libraryRead = store.libraryBootstrapStatus === "ready";
     // A few works are no library: with nothing to add them to, the full read is what is missing.
-    if (!libraryRead && store.libraryMangaSnapshot.length === 0) throw new Error("The library has not been read yet.");
+    if (!libraryRead && store.libraryMangaSnapshot.length === 0) throw new Error(translate("library.syncReadNotReady"));
     const data = await gql<{ mangas: { nodes: Manga[] } }>(GET_LIBRARY_WORKS, { ids });
     const works = patchLibraryWorks(store.libraryMangaSnapshot, ids, data.mangas.nodes);
     setLibraryMangaSnapshot(works);

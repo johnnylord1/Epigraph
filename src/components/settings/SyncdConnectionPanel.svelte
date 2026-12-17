@@ -48,7 +48,7 @@
   } from "../../lib/syncdDesktop";
   import { pairingVerificationCode } from "../../lib/syncPairingVerification";
   import { loadNotFoundWorks, type NotFoundWorkView } from "../../lib/syncdNotFoundWorks";
-  import { formatRelativeTime } from "../../lib/i18n/format";
+  import { formatAppDate, formatRelativeTime } from "../../lib/i18n/format";
   import { syncdDeviceStatus, syncdPlatformLabel } from "../../lib/syncdDeviceStatus";
   import SyncStatusList from "./SyncStatusList.svelte";
 
@@ -618,7 +618,7 @@
 
   function formatWhen(value?: number | null): string {
     if (!value) return translate("common_never");
-    return new Date(value).toLocaleString();
+    return formatAppDate(value, { dateStyle: "medium", timeStyle: "short" });
   }
 
   function sourceLabel(value: string): string {

@@ -147,6 +147,7 @@
     Finished: "library.status.finished",
     "Not started": "library.status.notStarted",
     "In progress": "library.status.inProgress",
+    Local: "library.card.local",
     "Missing file": "library.card.missingFile",
     "Metadata only": "library.card.metadataOnly",
   };
@@ -156,6 +157,8 @@
   }
 
   function localizeCardLabel(label: string): string {
+    const chapterMatch = /^CH (\d+)$/i.exec(label);
+    if (chapterMatch) return $_("library.card.chapterBadge", { count: chapterMatch[1] });
     const key = CARD_LABEL_KEYS[label];
     return key ? $_(key) : label;
   }
