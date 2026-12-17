@@ -399,7 +399,6 @@
     | "bookReader"
     | "novelReader"
     | "themeEditor"
-    | "mangaPreview"
     | "searchPalette"
     | "libraryImport";
 
@@ -411,7 +410,6 @@
     bookReader: () => import("./components/reader/BookReader.svelte"),
     novelReader: () => import("./components/reader/NovelReader.svelte"),
     themeEditor: () => import("./components/settings/ThemeEditor.svelte"),
-    mangaPreview: () => import("./components/shared/MangaPreview.svelte"),
     searchPalette: () => import("./components/search/SearchPalette.svelte"),
     libraryImport: () => import("./components/library/LibraryImportModal.svelte"),
   };
@@ -429,7 +427,6 @@
   );
   onMount(() => registerNovelReaderPreparation(prepareNovelReader));
   let ThemeEditorComponent = $state<any>(null);
-  let MangaPreviewComponent = $state<any>(null);
   let SearchPaletteComponent = $state<any>(null);
   let LibraryImportComponent = $state<any>(null);
   let lazyRetryEpoch = $state(0);
@@ -675,15 +672,6 @@
     if (themeEditorOpen && !ThemeEditorComponent) {
       void ensureLazyComponent("themeEditor").then((component) => {
         if (component) ThemeEditorComponent = component;
-      });
-    }
-  });
-
-  $effect(() => {
-    lazyRetryEpoch;
-    if (store.previewManga && !MangaPreviewComponent) {
-      void ensureLazyComponent("mangaPreview").then((component) => {
-        if (component) MangaPreviewComponent = component;
       });
     }
   });
@@ -4157,10 +4145,6 @@
       {/if}
       {#if themeEditorOpen && themeEditorModal}
         {@render renderThemeEditor(false)}
-      {/if}
-      {#if MangaPreviewComponent}
-        {@const MangaPreviewView = MangaPreviewComponent}
-        <MangaPreviewView />
       {/if}
       {#if pendingShareImportLink && LibraryImportComponent}
         {@const LibraryImportView = LibraryImportComponent}

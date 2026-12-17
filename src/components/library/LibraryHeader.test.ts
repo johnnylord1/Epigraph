@@ -10,7 +10,6 @@ describe("LibraryHeader", () => {
 
     render(LibraryHeader, {
       props: {
-        heading: "Library",
         sectionTabs: [
           { id: "comics", label: "Comics", icon: "stack", active: true },
           { id: "books", label: "Books", icon: "book", active: false },

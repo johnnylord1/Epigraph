@@ -201,10 +201,10 @@ describe("final derived theme gate", () => {
 
     expect(selectorStart).toBeGreaterThan(-1);
     expect(selectorEnd).toBeGreaterThan(selectorStart);
-    expect(exactSources).toHaveLength(168);
+    expect(exactSources).toHaveLength(167);
     expect(builtinBlock).toContain("--color-on-accent-strong: #352660;");
     expect(outsideBuiltin).not.toMatch(/--color-on-accent-strong\s*:/);
-    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(168);
+    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(167);
     expect(missingFallback).toEqual([]);
     expect(unreferenced).toEqual([]);
     expect(leaked).toEqual([]);
@@ -330,13 +330,13 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 1058,
-      editable: 948,
-      absolute: 151,
+      componentColors: 994,
+      editable: 891,
+      absolute: 145,
       absoluteOnly: 0,
-      mixedEditableAbsolute: 151,
+      mixedEditableAbsolute: 145,
       runtime: 8,
-      neutral: 110,
+      neutral: 103,
     });
     expect(unresolved).toEqual([]);
   });

@@ -8,7 +8,6 @@
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
 
   type Props = {
-    heading?: string;
     sectionTabs: LibrarySectionTabVM[];
     headerControls?: Snippet;
     centerContent?: Snippet;
@@ -18,7 +17,6 @@
   };
 
   let {
-    heading = "Library",
     sectionTabs,
     headerControls,
     centerContent,

@@ -43,7 +43,7 @@ describe("resolveMessageLocale", () => {
 
   it("supports the app's direct interpolation argument shape", () => {
     applyAppLanguage("en");
-    expect(translate("sources.count.extension", { count: 1 })).toBe("1 extension");
+    expect(translate("taste.insights.works", { count: 3 })).toBe("3 works");
     expect(translate("sources.actions.showMore", { count: 3 })).toBe("Show 3 more");
   });
 
