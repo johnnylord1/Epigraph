@@ -57,6 +57,7 @@
   "firstRun_shell_appearance": "外观",
   "firstRun_shell_data": "你的数据",
   "firstRun_shell_setup": "设置",
+  "firstRun_version": "版本 {version}",
   "firstRun_shell_syncStep": "同步",
   "firstRun_shell_restoreStep": "恢复",
   "firstRun_shell_trackers": "追踪器",

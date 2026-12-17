@@ -2789,6 +2789,11 @@
     padding: 0;
   }
 
+  /* epub.js scrolls its own container; the reader's rail already shows where you are */
+  .epub-host :global(.epub-container) {
+    scrollbar-width: none;
+  }
+
   .pdf-stage {
     display: flex;
     justify-content: center;

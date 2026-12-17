@@ -57,6 +57,7 @@
   "firstRun_shell_appearance": "Appearance",
   "firstRun_shell_data": "Your data",
   "firstRun_shell_setup": "Set up",
+  "firstRun_version": "Version {version}",
   "firstRun_shell_syncStep": "Sync",
   "firstRun_shell_restoreStep": "Restore",
   "firstRun_shell_trackers": "Trackers",

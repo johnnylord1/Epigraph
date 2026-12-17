@@ -15,6 +15,7 @@
   import { APP_LANGUAGE_OPTIONS, appLanguageLabel, resolveAppLocale } from "../../lib/i18n/languages";
   import { _, applyAppLanguage } from "../../lib/i18n/runtime";
   import { setupCovers } from "./setupCovers";
+  import { getVersion } from "../../lib/bridge";
   import { BUILTIN_THEMES, BUILTIN_THEME_CONTRACTS } from "../../lib/theme/contract";
   import { builtinThemeLabel } from "../../lib/theme/themeLabels";
   import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
@@ -85,7 +86,8 @@
       delay: col + row * 2,
     })),
   );
-  const APP_VERSION_LABEL = "Version 1.0.2";
+  let appVersion = $state("");
+  getVersion().then((value) => (appVersion = value)).catch(() => {});
 
   const STEP_ORDER: readonly FirstRunStep[] = ["theme", "entry", "sync", "backup", "sources", "trackers", "discover", "complete"];
 
@@ -533,7 +535,7 @@
             </select>
             <CaretDown size={14} aria-hidden="true" />
           </label>
-          <span class="welcome-version">{APP_VERSION_LABEL}</span>
+          {#if appVersion}<span class="welcome-version">{$_("firstRun.version", { values: { version: appVersion } })}</span>{/if}
         </footer>
       </div>
     </article>

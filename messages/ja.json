@@ -57,6 +57,7 @@
   "firstRun_shell_appearance": "外観",
   "firstRun_shell_data": "データ",
   "firstRun_shell_setup": "セットアップ",
+  "firstRun_version": "バージョン{version}",
   "firstRun_shell_syncStep": "同期",
   "firstRun_shell_restoreStep": "復元",
   "firstRun_shell_trackers": "トラッカー",
