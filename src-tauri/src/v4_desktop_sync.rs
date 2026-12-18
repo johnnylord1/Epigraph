@@ -3146,9 +3146,26 @@ async fn upload_book_assets(conn: &ActiveV4Connection, only: Option<&HashSet<Str
     }
 }
 
-/// Books whose local cover file has no recorded fingerprint yet, with the fingerprint filled in.
-/// Keyed by book SHA-256; each value keeps the cover path it was computed from.
-async fn books_missing_cover_metadata(doc: &Value) -> HashMap<String, (String, Value)> {
+/// Asset fields a book is still missing, filled from its local files.
+#[derive(Debug, Clone)]
+struct FilledBookMetadata {
+    /// Cover path the cover fingerprint came from, when the cover was fingerprinted.
+    cover_path: Option<String>,
+    /// File size read from the book file, when the library had none.
+    byte_size: Option<u64>,
+    updated: Value,
+}
+
+fn has_positive_byte_size(book: &Value) -> bool {
+    book.get("byteSize")
+        .and_then(Value::as_i64)
+        .is_some_and(|size| size > 0)
+}
+
+/// Books whose local cover file has no recorded fingerprint yet, or whose book file has no
+/// recorded size, with the missing fields filled in. Keyed by book SHA-256. Other devices need
+/// the file size to know the book file can be downloaded.
+async fn books_missing_cover_metadata(doc: &Value) -> HashMap<String, FilledBookMetadata> {
     let mut filled = HashMap::new();
     for book in doc
         .get("books")
@@ -3156,55 +3173,86 @@ async fn books_missing_cover_metadata(doc: &Value) -> HashMap<String, (String, V
         .into_iter()
         .flatten()
     {
-        if book
+        let Some(sha) = book_sha(book) else { continue };
+        let mut entry = FilledBookMetadata {
+            cover_path: None,
+            byte_size: None,
+            updated: book.clone(),
+        };
+        let asset_path = book
+            .get("assetPath")
+            .and_then(Value::as_str)
+            .filter(|path| !path.trim().is_empty());
+        if let (false, Some(asset_path)) = (has_positive_byte_size(book), asset_path) {
+            match tokio::fs::metadata(asset_path).await {
+                Ok(meta) if meta.is_file() && meta.len() > 0 => {
+                    entry.byte_size = Some(meta.len());
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(book = %sha, error = %error, "V4 book file size unavailable");
+                }
+            }
+        }
+        let cover_missing = !book
             .get("coverAssetSha256")
             .and_then(Value::as_str)
-            .is_some_and(|sha| !sha.trim().is_empty())
-        {
-            continue;
-        }
+            .is_some_and(|sha| !sha.trim().is_empty());
         let cover_path = book
             .get("coverPath")
             .and_then(Value::as_str)
             .filter(|path| !path.trim().is_empty());
-        let (Some(sha), Some(cover_path)) = (book_sha(book), cover_path) else {
-            continue;
-        };
-        let mut updated = book.clone();
-        match crate::syncd_replication::refresh_local_book_cover_metadata(&mut updated).await {
-            Ok(true) => {
-                filled.insert(sha, (cover_path.to_owned(), updated));
+        if let (true, Some(cover_path)) = (cover_missing, cover_path) {
+            match crate::syncd_replication::refresh_local_book_cover_metadata(&mut entry.updated)
+                .await
+            {
+                Ok(true) => entry.cover_path = Some(cover_path.to_owned()),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(book = %sha, error = %error, "V4 book cover fingerprint failed");
+                }
             }
-            Ok(false) => {}
-            Err(error) => {
-                tracing::warn!(book = %sha, error = %error, "V4 book cover fingerprint failed");
-            }
+        }
+        if entry.cover_path.is_some() || entry.byte_size.is_some() {
+            filled.insert(sha, entry);
         }
     }
     filled
 }
 
-/// Copies the computed cover fields into `doc` for books whose cover path is still the one the
-/// fingerprint came from and that still have no fingerprint. Returns true when `doc` changed.
-fn apply_filled_cover_metadata(doc: &mut Value, filled: &HashMap<String, (String, Value)>) -> bool {
+/// Copies the computed fields into `doc`: cover fields for books whose cover path is still the
+/// one the fingerprint came from and that still have no fingerprint, and the file size for books
+/// that still have none. Returns true when `doc` changed.
+fn apply_filled_cover_metadata(
+    doc: &mut Value,
+    filled: &HashMap<String, FilledBookMetadata>,
+) -> bool {
     let mut changed = false;
     let Some(books) = doc.get_mut("books").and_then(Value::as_array_mut) else {
         return false;
     };
     for book in books.iter_mut() {
         let Some(sha) = book_sha(book) else { continue };
-        let Some((cover_path, updated)) = filled.get(&sha) else {
+        let Some(entry) = filled.get(&sha) else {
             continue;
         };
-        let same_cover = book.get("coverPath").and_then(Value::as_str) == Some(cover_path.as_str());
-        let already_set = book
+        let same_cover = entry
+            .cover_path
+            .as_deref()
+            .is_some_and(|path| book.get("coverPath").and_then(Value::as_str) == Some(path));
+        let cover_already_set = book
             .get("coverAssetSha256")
             .and_then(Value::as_str)
             .is_some_and(|sha| !sha.trim().is_empty());
+        let size_missing = !has_positive_byte_size(book);
         let Some(object) = book.as_object_mut() else {
             continue;
         };
-        if !same_cover || already_set {
+        if let (Some(size), true) = (entry.byte_size, size_missing) {
+            object.insert("byteSize".to_owned(), json!(size));
+            changed = true;
+        }
+        if !same_cover || cover_already_set {
             continue;
         }
         for field in [
@@ -3213,7 +3261,7 @@ fn apply_filled_cover_metadata(doc: &mut Value, filled: &HashMap<String, (String
             "coverAssetMimeType",
             "hasCover",
         ] {
-            if let Some(value) = updated.get(field) {
+            if let Some(value) = entry.updated.get(field) {
                 object.insert(field.to_owned(), value.clone());
             }
         }
@@ -3222,9 +3270,10 @@ fn apply_filled_cover_metadata(doc: &mut Value, filled: &HashMap<String, (String
     changed
 }
 
-/// Gives books with a local cover file but no recorded cover fingerprint their fingerprint, so
-/// the cover is published with the book. Cover files are hashed outside the library lock; the
-/// result is saved only for books whose cover did not change meanwhile.
+/// Gives books with a local cover file but no recorded cover fingerprint their fingerprint, and
+/// books with no recorded file size their size, so the cover and the book file are published
+/// with the book. Files are read outside the library lock; a cover fingerprint is saved only for
+/// books whose cover did not change meanwhile.
 pub async fn fill_missing_book_cover_metadata(
     app: &AppHandle,
     profile_id: Option<&str>,
@@ -3965,6 +4014,45 @@ mod tests {
         );
         // A second pass finds nothing left to fill.
         assert!(books_missing_cover_metadata(&doc).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn book_without_a_file_size_gets_one_that_reaches_the_v4_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("book.epub");
+        std::fs::write(&file, b"epub bytes").unwrap();
+        let sha = "a".repeat(64);
+        let mut doc = json!({
+            "books": [
+                { "id": "new", "assetFingerprint": sha, "title": "New", "subtype": "epub",
+                  "assetPath": file.to_string_lossy(), "byteSize": null },
+                { "id": "sized", "assetFingerprint": "b".repeat(64), "title": "Sized",
+                  "subtype": "epub", "assetPath": file.to_string_lossy(), "byteSize": 3 },
+                { "id": "gone", "assetFingerprint": "c".repeat(64), "title": "Gone",
+                  "subtype": "epub", "assetPath": dir.path().join("missing.epub").to_string_lossy() }
+            ]
+        });
+
+        let filled = books_missing_cover_metadata(&doc).await;
+        assert_eq!(filled.keys().collect::<Vec<_>>(), vec![&sha]);
+        assert!(apply_filled_cover_metadata(&mut doc, &filled));
+        assert_eq!(doc["books"][0]["byteSize"], json!(10));
+        assert_eq!(doc["books"][1]["byteSize"], json!(3));
+        assert!(doc["books"][0].get("coverAssetSha256").is_none());
+
+        let exported = export_desktop_books_to_v4(&doc, "desktop-1", 1_000);
+        let record = exported
+            .iter()
+            .find(|item| item.entity_type == "book.work" && item.entity_key == sha)
+            .expect("book.work record");
+        assert_eq!(record.payload["byteSize"], json!(10));
+        assert_eq!(remote_book_asset_lanes(&doc["books"][0]).len(), 1);
+        assert!(books_missing_cover_metadata(&doc).await.is_empty());
+        // A size already set while the file was read is kept.
+        let mut raced = doc.clone();
+        raced["books"][0]["byteSize"] = json!(7);
+        assert!(!apply_filled_cover_metadata(&mut raced, &filled));
+        assert_eq!(raced["books"][0]["byteSize"], json!(7));
     }
 
     #[tokio::test]
