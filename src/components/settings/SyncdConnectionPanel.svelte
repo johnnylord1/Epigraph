@@ -1656,7 +1656,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -- Escape closes from the dialog itself -->
 <div class:syncd-modal-backdrop--embedded={presentation === "embedded"} class="syncd-modal-backdrop" class:ep-scrim={windowed} role="presentation" use:portal
   onclick={(event) => { if (event.target === event.currentTarget) closeModal(); }}>
-  <div bind:this={modalElement} class:syncd-modal--embedded={presentation === "embedded"} class:syncd-modal--window={windowed} class:syncd-modal--pair={pairModal} class:syncd-modal--device={deviceModal} class="syncd-modal" role="dialog" aria-modal={presentation === "modal" ? "true" : undefined} aria-labelledby="syncd-modal-title" tabindex="-1" onkeydown={handleModalKeydown} use:glideWhenModal>
+  <div bind:this={modalElement} class:syncd-modal--embedded={presentation === "embedded"} class:syncd-modal--window={windowed} class:syncd-modal--pair={pairModal} class:syncd-modal--device={deviceModal} class:syncd-modal--diag={windowed && !pairModal && !deviceModal} class="syncd-modal" role="dialog" aria-modal={presentation === "modal" ? "true" : undefined} aria-labelledby="syncd-modal-title" tabindex="-1" onkeydown={handleModalKeydown} use:glideWhenModal>
     <div class="syncd-panel-grid" data-testid="syncd-panel-grid" data-panel-ready={panelSubscriptionsReady ? "ready" : "loading"}>
       {#if pairModal}
         {@render pairDialog()}
@@ -2344,6 +2344,16 @@
   .syncd-modal--window { border: 0; border-radius: var(--ep-radius-sheet); background: var(--ep-win-hair), var(--ep-win-stars), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); color: var(--ep-ink-1); font-family: var(--ep-font-ui); }
   .syncd-modal--pair { width: 440px; background: var(--ep-win-hair), var(--ep-win-fill); }
   .syncd-modal--device { width: 880px; }
+  /* Diagnostics window: the device dialog's quiet layout, no glyph and no hairlines. */
+  .syncd-modal--diag { width: 560px; }
+  .syncd-modal--diag .syncd-modal__header { padding: 30px 36px 8px; border: 0; }
+  .syncd-modal--diag .syncd-modal__glyph { display: none; }
+  .syncd-modal--diag .syncd-modal__heading h2 { color: var(--ep-ink-1); font-size: 20px; font-weight: 600; letter-spacing: -.018em; line-height: 26px; }
+  .syncd-modal--diag .syncd-status-copy { color: var(--ep-ink-3); font-size: 13px; }
+  .syncd-modal--diag .syncd-modal__body { padding: 0 36px; scrollbar-gutter: auto; scrollbar-width: none; }
+  .syncd-modal--diag :is(.syncd-start-copy, .syncd-permissions) h3 { margin: 16px 0 4px; color: var(--ep-ink-3); font-size: 13px; font-weight: 500; line-height: 20px; }
+  .syncd-modal--diag .syncd-meta-list { padding: 0; border: 0; }
+  .syncd-modal--diag .syncd-modal__footer { padding: 22px 18px 26px; border: 0; }
   @media (min-width: 1600px) { .syncd-modal--window { zoom: 1.1; max-height: calc((100vh - 64px) / 1.1); } }
 
   .pair { min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 30px 32px 26px; text-align: center; }

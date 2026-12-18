@@ -226,8 +226,10 @@
   let syncDevice = $state<SyncdPairedDeviceView>();
   let syncReplication = $state.raw<SyncdReplicationSnapshot | null>(null);
   let syncDeviceMenu = $state<{ device: SyncdPairedDeviceView; x: number; y: number }>();
+  let syncJoinedMenu = $state<{ session: PersistedSyncSessionView; x: number; y: number }>();
   let syncForgetAskId = $state<string | null>(null);
   let syncDialogTrigger: HTMLElement | null = null;
+  let syncDialogTriggerByKeyboard = false;
   const syncPaused = $derived(syncReplication?.paused ?? false);
   const syncLastAtMs = $derived(syncReplication?.lastAppliedAtMs ?? syncReplication?.lastConnectedAtMs ?? null);
   const syncPreviewDevice = $derived(syncDevices.find((device) => !syncdDeviceStatus(device).inactive));
@@ -302,6 +304,11 @@
     syncDeviceMenu = { device, x: right - 238, y: bottom + 6 };
   }
 
+  function openSyncJoinedMenu(event: MouseEvent, session: PersistedSyncSessionView) {
+    const { right, bottom } = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    syncJoinedMenu = { session, x: right - 238, y: bottom + 6 };
+  }
+
   async function toggleSyncPaused() {
     const profile = currentRuntimeProfileId;
     if (!profile) return;
@@ -325,13 +332,21 @@
   function openSyncDialog(view: "pairing" | "details", trigger?: HTMLElement, device?: SyncdPairedDeviceView) {
     syncDevice = device;
     syncDialogTrigger = trigger ?? null;
+    syncDialogTriggerByKeyboard = trigger?.matches(":focus-visible") ?? false;
     syncDialog = view;
   }
 
   function closeSyncDialog() {
     syncDialog = null;
-    syncDialogTrigger?.focus();
+    const trigger = syncDialogTrigger;
     syncDialogTrigger = null;
+    if (!trigger) return;
+    // Focus goes back either way; after a click, Esc would otherwise draw the keyboard focus mark on the row.
+    if (!syncDialogTriggerByKeyboard) {
+      trigger.dataset.quietFocus = "";
+      trigger.addEventListener("blur", () => delete trigger.dataset.quietFocus, { once: true });
+    }
+    trigger.focus();
   }
 
   function pickThemeFile(event: Event) {
@@ -865,6 +880,7 @@
   function openTab(nextTab: Tab) {
     savedThemeMenu = undefined;
     syncDeviceMenu = undefined;
+    syncJoinedMenu = undefined;
     syncForgetAskId = null;
     clearAsk = null;
     if (themeEditor) onCloseThemeEditor?.();
@@ -6399,7 +6415,6 @@
                         <p class="settings-sync-dev__name" role="status">{$_("syncd_pane_forgetConfirm", { name: syncJoinedName(session) })}</p>
                         {:else}
                         <p class="settings-sync-dev__name">{syncJoinedName(session)}</p>
-                        <p class="settings-sync-dev__meta settings-sync-dev__st"><span class={["ep-dot", status.tone !== "off" && `ep-dot--${status.tone}`]} aria-hidden="true"></span>{status.row}</p>
                         <p class="settings-sync-dev__meta">{status.hint || $_("syncd_pane_joined")}</p>
                         {/if}
                       </div>
@@ -6408,12 +6423,11 @@
                         <button class="settings-sync-dev__link settings-sync-dev__link--danger" type="button" onclick={() => void forgetJoinedSession(session)}>{$_("syncd_action_forget")}</button>
                         <button class="settings-sync-dev__link" type="button" onclick={() => (syncForgetAskId = null)}>{$_("ui_cancel")}</button>
                         {:else}
+                        <span class="settings-sync-dev__st" data-testid="settings-sync-joined-status"><span class={["ep-dot", status.tone !== "off" && `ep-dot--${status.tone}`]} aria-hidden="true"></span>{status.row}</span>
                         {#if status.reauth}
                         <button class="settings-sync-dev__link settings-sync-dev__link--again" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>{$_("syncd_pairAgain")}</button>
-                        {:else}
-                        <button class="settings-sync-dev__link" type="button" data-testid="settings-sync-joined-pause" onclick={() => void toggleSyncPaused()} aria-label={syncPaused ? $_("syncd_pane_resume") : $_("syncd_pane_pause")}>{syncPaused ? $_("syncd_pane_resumeShort") : $_("syncd_pane_pauseShort")}</button>
                         {/if}
-                        <button class="settings-sync-dev__link" type="button" data-testid="settings-sync-joined-forget" onclick={() => (syncForgetAskId = askId)}>{$_("syncd_action_forget")}</button>
+                        <button class="ep-ib ep-ib--sm settings-sync-dev__more" type="button" data-testid="settings-sync-joined-more" aria-haspopup="menu" aria-expanded={syncJoinedMenu?.session.sessionKey === session.sessionKey} aria-label={$_("syncd_pane_more", { name: syncJoinedName(session) })} onclick={(event) => openSyncJoinedMenu(event, session)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
                         {/if}
                       </div>
                     </div>
@@ -7279,6 +7293,19 @@
         ? [{ label: syncPaused ? $_("syncd_pane_resume") : $_("syncd_pane_pause"), icon: syncPaused ? Play : Pause, onClick: () => void toggleSyncPaused() }]
         : []),
       { label: $_("syncd_pane_forget"), icon: Trash, danger: true, onClick: () => (syncForgetAskId = menu.device.deviceId) },
+    ]}
+  />
+{/if}
+{#if syncJoinedMenu}
+  {@const menu = syncJoinedMenu}
+  {@const reauth = syncJoinedStatus(menu.session).reauth}
+  <ContextMenu
+    x={menu.x}
+    y={menu.y}
+    onClose={() => (syncJoinedMenu = undefined)}
+    items={[
+      ...(reauth ? [] : [{ label: syncPaused ? $_("syncd_pane_resume") : $_("syncd_pane_pause"), icon: syncPaused ? Play : Pause, onClick: () => void toggleSyncPaused() }]),
+      { label: $_("syncd_pane_forget"), icon: Trash, danger: true, onClick: () => (syncForgetAskId = `session:${menu.session.sessionKey}`) },
     ]}
   />
 {/if}
@@ -8367,11 +8394,9 @@
   .settings-page:not(.settings-page--first-run) .settings-sync-dev > :global(svg) { color: var(--ep-ink-2); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__body { min-width: 0; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__name { margin: 0; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta { margin: 2px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta { margin: 2px 0 0; overflow: hidden; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__acts { display: flex; align-items: center; gap: 8px; font-size: 12px; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__st { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-2); white-space: nowrap; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta.settings-sync-dev__st { display: flex; align-items: center; margin-top: 3px; white-space: normal; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta.settings-sync-dev__st > .ep-dot { flex: none; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--ep-ok); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dot[data-tone="warn"] { background: var(--ep-warn); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__link { margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); white-space: nowrap; cursor: pointer; }
@@ -8386,6 +8411,12 @@
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add { min-height: 48px; cursor: pointer; color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > :global(svg) { justify-self: center; color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > span { grid-column: 2 / -1; font-size: 13px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add:hover { color: color-mix(in oklch, var(--ep-accent) 65%, var(--ep-ink-1)); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add:hover > :global(svg) { color: inherit; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add:focus-visible { outline: none; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add:focus-visible > span { text-decoration: underline; text-underline-offset: 3px; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev--add:global([data-quiet-focus]) > span { text-decoration: none; }
+  .settings-page :global([data-quiet-focus]:focus-visible) { outline: none; }
 
   @container settings-appearance (width < 1100px) {
     .settings-page:not(.settings-page--first-run) .settings-theme-gallery { --per: 4; }
