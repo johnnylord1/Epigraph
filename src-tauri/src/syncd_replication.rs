@@ -1613,7 +1613,11 @@ pub(crate) async fn note_joined_v4_worker_live(app: &AppHandle, profile_id: &str
 }
 
 /// The joined Core's worker lost its connection and retries on its own; the row says why meanwhile.
-pub(crate) async fn note_joined_v4_worker_stopped(app: &AppHandle, profile_id: &str, error: String) {
+pub(crate) async fn note_joined_v4_worker_stopped(
+    app: &AppHandle,
+    profile_id: &str,
+    error: String,
+) {
     let status = joined_v4_failure_status(&error);
     replication_log(format!(
         "joined_v4_worker profile_id={profile_id} status={status:?} error={error}"
@@ -1633,7 +1637,9 @@ pub(crate) async fn note_joined_v4_worker_stopped(app: &AppHandle, profile_id: &
 /// reach, or answered something this version cannot use (an update needed on either side).
 fn joined_v4_failure_status(error: &str) -> SyncdReplicationStatus {
     let lower = error.to_ascii_lowercase();
-    if lower.contains("401") || lower.contains("unauthorized") || lower.contains("403") {
+    // Only the status itself counts: a failed request quotes its address, whose port or sequence
+    // number can hold the same digits.
+    if lower.contains("http 401") || lower.contains("http 403") {
         SyncdReplicationStatus::NeedsReauth
     } else if lower.contains("http ") {
         // An answer it could not use, such as 426 when one side needs an update.
@@ -1697,15 +1703,19 @@ pub async fn handle_new_approved_session(
 /// A profile replicates through its own Core or through a joined session, never both, and the local
 /// authority wins wherever both are found. Joining therefore has to end it.
 async fn leave_local_authority(state: &SyncdReplicationState, profile_id: &str) {
-    {
+    let hosted = {
         let mut runtime = state.runtime.lock().await;
-        runtime.local_authority.remove(profile_id);
         if let Some(restore) = runtime.authority_restores.remove(profile_id) {
             restore.abort();
         }
-    }
-    // The V4 worker still running belongs to the Core this profile just left.
+        runtime.local_authority.remove(profile_id).is_some()
+    };
+    // The V4 worker still running belongs to the Core this profile just left, and so do the edits
+    // waiting for it. Pairing again with the same computer is not leaving: its edits stay.
     cancel_worker_for_profile(profile_id).await;
+    if hosted {
+        crate::v4_desktop_sync::clear_pending_edits(profile_id);
+    }
 }
 
 fn profile_joined_remote_core(
@@ -1774,9 +1784,11 @@ pub async fn handle_persisted_session_removed(
     session_key: &str,
 ) -> Result<(), String> {
     let desktop = load_persisted_state()?;
+    let mut left_core = false;
     let replication = mutate_replication_state(|replication| {
         let profile = profile_state_mut(replication, profile_id);
         if profile.active_session_key.as_deref() == Some(session_key) {
+            left_core = true;
             profile.active_session_key = choose_default_session(&desktop.sessions, profile_id);
             profile.paused = false;
             profile.last_error = None;
@@ -1785,6 +1797,9 @@ pub async fn handle_persisted_session_removed(
         Ok(replication.clone())
     })?;
     cancel_worker_for_profile(profile_id).await;
+    if left_core {
+        crate::v4_desktop_sync::clear_pending_edits(profile_id);
+    }
     if replication
         .profiles
         .get(profile_id)
@@ -3940,6 +3955,12 @@ mod tests {
         assert_eq!(
             joined_v4_failure_status(
                 "error sending request for url (https://192.0.2.1:4777/v4/changes?sinceSeq=0)"
+            ),
+            SyncdReplicationStatus::Offline
+        );
+        assert_eq!(
+            joined_v4_failure_status(
+                "error sending request for url (https://192.0.2.1:4777/v4/changes?sinceSeq=14013)"
             ),
             SyncdReplicationStatus::Offline
         );

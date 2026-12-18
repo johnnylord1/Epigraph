@@ -23,6 +23,7 @@ pub mod syncd;
 mod syncd_desktop;
 mod syncd_replication;
 mod syncd_sidecar;
+mod v4_desktop_outbox;
 mod v4_desktop_sync;
 
 pub use compat::{migrate_legacy_core_storage, migrate_legacy_storage, promote_legacy_environment};

@@ -171,10 +171,10 @@ Syncd provides durable, profile-scoped replication with:
 
 - an authenticated mutation route and idempotent mutation receipts;
 - a durable Core outbox for Suwayomi projections, plus pause, resume, retry,
-  and reconnect for desktop replication (desktop edits are submitted when the
-  local file changes; a desktop paired with a remote Core does not yet queue
-  edits made while that Core is unreachable, see the
-  [2026-09-26 audit](audit-2026-09-26.md#remaining-issues));
+  and reconnect for desktop replication. Novel and book edits wait in a
+  per-profile Desktop outbox until the Core accepts them, so edits made while
+  sync is paused or the other computer is unreachable go out on reconnect (see
+  [Sync V4](sync-v4.md)); comic edits are recaptured from their baseline;
 - ordered event streams and replayable change history; a client switching from
   `/v1/changes` to `/v1/events` resumes with `Last-Event-ID`;
 - authoritative snapshots for recovery and cold-start hydration;

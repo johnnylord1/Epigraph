@@ -241,10 +241,13 @@ fn disqus(page: &Url, html: &str) -> Option<Engine> {
 
 fn embed_forum(html: &str) -> Option<String> {
     html.match_indices(".disqus.com/embed.js").find_map(|(index, _)| {
-        let start = html[..index]
-            .rfind(|letter: char| !(letter.is_ascii_alphanumeric() || letter == '-' || letter == '_'))
-            .map_or(0, |before| before + 1);
-        forum(&html[start..index])
+        // Counted in bytes: the name is ASCII, the character before it may not be.
+        let name = html.as_bytes()[..index]
+            .iter()
+            .rev()
+            .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            .count();
+        forum(&html[index - name..index])
     })
 }
 
@@ -665,6 +668,11 @@ mod tests {
             address,
             "https://kaze-scans.disqus.com/count-data.js?2=https%3A%2F%2Fwww.kazescans.com%2F2026%2F07%2Fbolum.html"
         );
+
+        // The character before the forum's name may take more than one byte.
+        let quoted = "<div id=\"disqus_thread\"></div><p>”foo-1.disqus.com/embed.js”</p>";
+        let (address, _, _) = ask(engine(&page(CHAPTER), quoted));
+        assert!(address.starts_with("https://foo-1.disqus.com/count-data.js?2="), "{address}");
 
         // A theme setting (declared bare first) names the forum the theme embeds.
         let theme = "<script>let noThumbnail, disqusShortname, kofi;\n disqusShortname = 'pink-9';</script>";

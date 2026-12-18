@@ -4,6 +4,15 @@ All notable user-facing changes to Epigraph are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Redesigned the Desktop app as a quiet native window: new shell and title bar, Home, Library, Browse, Sources, work pages, readers, migration, first run, Settings and every dialog, with eight built-in themes plus saved ones. Sync has its own Settings page, where a Desktop can also join another computer and pause, resume or forget it.
+- Comic, novel and book readers gained settings that were missing on Desktop, such as click zones, chapter skips, text cleanup, color filters and two-page books.
+
+### Fixed
+
+- Novel and book edits made while sync is paused or the other computer is off are no longer lost; they are sent when sync connects again.
+
 ### Added
 
 - The Desktop reader can show the source site's comments for the comic or novel chapter in view, in a panel docked to the right, left, or bottom of the page. It opens from the bottom bar, beside the page count, which also shows the chapter's comment count for MangaDex, WEBTOON, Asura, and Weeb Central.

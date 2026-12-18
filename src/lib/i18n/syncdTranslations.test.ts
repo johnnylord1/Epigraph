@@ -13,7 +13,6 @@ const syncdSources = [
 ];
 const syncdSettingsLauncherKeys = [
   "settings_inline_desktopSyncTrustHint",
-  "common_close",
   "ui_manage",
 ];
 

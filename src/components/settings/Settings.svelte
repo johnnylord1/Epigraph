@@ -8214,7 +8214,7 @@
   .settings-page:not(.settings-page--first-run) .settings-reveal--tracker { padding-left: 0; }
   .settings-page:not(.settings-page--first-run) .settings-reveal--tracker .settings-reveal__field { max-width: none; }
   /* Fields in a reveal are a line, not a box: the mockups' accent-underline input. */
-  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input { height: 34px; padding: 0; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: 0; background: transparent; box-shadow: none; transition: border-color 140ms var(--ep-ease-out); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input { height: 34px; padding: 0; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: var(--radius-none, 0); background: transparent; box-shadow: none; transition: border-color 140ms var(--ep-ease-out); }
   .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input:focus,
   .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input:focus-visible { border-bottom-color: var(--ep-accent); outline: none; box-shadow: none; }
   .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input.path-input-error { border-bottom-color: var(--ep-danger); }
@@ -8230,7 +8230,7 @@
   .settings-page:not(.settings-page--first-run) .settings-reveal__note { max-width: 60ch; margin: 6px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
   .settings-page:not(.settings-page--first-run) .settings-reveal__note--lead { margin: 4px 0 10px; }
   .settings-page:not(.settings-page--first-run) .settings-reveal__note--error { color: var(--ep-danger); }
-  .settings-page:not(.settings-page--first-run) .settings-reveal__bar { width: 100%; max-width: 560px; height: 3px; margin: 6px 0; overflow: hidden; border-radius: 2px; background: var(--ep-line); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__bar { width: 100%; max-width: 560px; height: 3px; margin: 6px 0; overflow: hidden; border-radius: var(--radius-xs); background: var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-reveal__bar i { display: block; height: 100%; background: var(--ep-accent); transition: width 240ms var(--ep-ease-out); }
   @media (prefers-reduced-motion: no-preference) {
     .settings-page:not(.settings-page--first-run) .settings-reveal { animation: settings-reveal-in 240ms var(--ep-ease-out) both; }

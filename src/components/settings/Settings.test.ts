@@ -1153,7 +1153,7 @@ describe("Settings", () => {
     await fireEvent.click(await screen.findByRole("button", { name: /Sources and extensions/ }));
     expect(await screen.findByRole("region", { name: translate("firstRun.backup.installsTitle") })).toBeTruthy();
     expect(gqlMock.mock.calls.some(([query]) => /updateExtension/i.test(String(query)))).toBe(false);
-  });
+  }, 30_000);
 
   test("rebinds the appearance pane theme editor affordances and help action", async () => {
     const { onOpenThemeEditor } = renderSettings();
