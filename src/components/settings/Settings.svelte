@@ -131,10 +131,11 @@
   import ThemeDeleteDialog from "./ThemeDeleteDialog.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import {
-    syncdForgetPersistedSession,
+    syncdDisconnectPersistedSession,
     syncdGetReplicationState,
     syncdGetSessionCatalog,
     syncdListPairedDevicesIfRunning,
+    listenSyncdReplicationState,
     syncdPauseReplication,
     syncdResumeReplication,
     syncdRevokePairedDevice,
@@ -230,6 +231,10 @@
   const syncPaused = $derived(syncReplication?.paused ?? false);
   const syncLastAtMs = $derived(syncReplication?.lastAppliedAtMs ?? syncReplication?.lastConnectedAtMs ?? null);
   const syncPreviewDevice = $derived(syncDevices.find((device) => !syncdDeviceStatus(device).inactive));
+  const syncPreviewJoined = $derived.by(() => {
+    const session = syncJoined[0];
+    return session ? { name: syncJoinedName(session), live: !syncPaused && syncJoinedStatus(session).tone === "ok" } : undefined;
+  });
 
   async function loadSyncDevices(profile: string) {
     const [devices, replication, catalog] = await Promise.all([
@@ -252,22 +257,32 @@
     }
   }
 
-  /** A joined Core's row status. A desktop has no V4 client for another Core yet, so it reports degraded. */
+  /** A joined Core's row status, from the worker that syncs this computer with it. */
   function syncJoinedStatus(session: PersistedSyncSessionView) {
     const replicating = syncReplication?.activeSessionKey === session.sessionKey;
     const status = replicating ? syncReplication?.replicationStatus : session.replicationStatus;
-    if (syncPaused) return { tone: "off", row: translate("syncd_pane_paused"), hint: "" };
-    if (status === "live") return { tone: "ok", row: translate("syncd_pane_syncedNow"), hint: "" };
-    if (status === "degraded" || status === "offline" || status === "needs_reauth") {
-      return { tone: "warn", row: translate("syncd_pane_joinedNoSync"), hint: translate("syncd_pane_joinedNoSyncHint") };
+    if (syncPaused) return { tone: "off", row: translate("syncd_pane_paused"), hint: "", reauth: false };
+    if (status === "live") return { tone: "ok", row: translate("syncd_pane_syncedNow"), hint: "", reauth: false };
+    if (status === "needs_reauth") {
+      return { tone: "danger", row: translate("syncd_status_needs_reauth"), hint: translate("syncd_pane_joinedReauthHint"), reauth: true };
     }
-    return { tone: "ok", row: translate("syncd_pane_paired"), hint: "" };
+    if (status === "offline") {
+      return { tone: "warn", row: translate("syncd_status_unreachable"), hint: translate("syncd_pane_joinedOfflineHint"), reauth: false };
+    }
+    if (status === "degraded") {
+      const update = /\b426\b|upgrade required/i.test(syncReplication?.lastError ?? "");
+      return update
+        ? { tone: "warn", row: translate("syncd_pane_joinedUpdate"), hint: translate("syncd_pane_joinedUpdateHint"), reauth: false }
+        : { tone: "warn", row: translate("syncd_status_degraded"), hint: translate("syncd_pane_joinedRetryHint"), reauth: false };
+    }
+    if (replicating) return { tone: "ok", row: translate("syncd_status_connecting"), hint: "", reauth: false };
+    return { tone: "ok", row: translate("syncd_pane_paired"), hint: "", reauth: false };
   }
 
   async function forgetJoinedSession(session: PersistedSyncSessionView) {
     syncForgetAskId = null;
     try {
-      await syncdForgetPersistedSession(session.localProfileId, session.sessionKey);
+      await syncdDisconnectPersistedSession(session.sessionKey);
       syncJoined = syncJoined.filter((candidate) => candidate.sessionKey !== session.sessionKey);
     } catch {
       addToast({ kind: "error", title: translate("ui_syncActionFailed") });
@@ -887,6 +902,20 @@
     const profile = currentRuntimeProfileId;
     if (tab !== "sync" || syncDialog || !profile) return;
     void untrack(() => loadSyncDevices(profile));
+  });
+  // The joined row follows its worker live: connecting, synced, out of reach.
+  $effect(() => {
+    const profile = currentRuntimeProfileId;
+    if (tab !== "sync" || !profile) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void listenSyncdReplicationState((snapshot) => {
+      if (snapshot.localProfileId === profile) syncReplication = snapshot;
+    }).then((unlisten) => (gone ? unlisten() : (stop = unlisten)), () => {});
+    return () => {
+      gone = true;
+      stop?.();
+    };
   });
   function openGroup(groupId: SettingsGroupId) {
     activeGroup = groupId;
@@ -5663,7 +5692,7 @@
                   <span>{storageUsageSummary.freeLabel ? $_("settings.storage.used", { free: storageUsageSummary.freeLabel }) : (storageUsageSummary.usageLabel === "No storage path configured." ? $_("settings.storage.noPath") : storageUsageSummary.usageLabel)}</span>
                 </div>
                 <button class="n-btn n-btn--sm n-btn-ghost settings-storage-quiet-link" type="button" onclick={openStorageLimit}>
-                  {advStorageOpen && storageAdvancedSource === "limit" ? $_("common.close") : store.settings.storageLimitGb === null ? $_("settings.storage.setLimit") : $_("settings.storage.editLimit")}
+                  {advStorageOpen && storageAdvancedSource === "limit" ? $_("settings_about_hide") : store.settings.storageLimitGb === null ? $_("settings.storage.setLimit") : $_("settings.storage.editLimit")}
                 </button>
               </div>
               {#if storageError}
@@ -5690,67 +5719,41 @@
                   </div>
                 {/if}
                 {#if advStorageOpen && storageAdvancedSource === "limit"}
-                <div class="settings-card__surface" style="margin-top:16px">
-                  <div class="settings-card__head">
-                    <p class="settings-card__title">{$_("settings.storage.usageGuardrails")}</p>
+                <div class="settings-reveal" data-testid="settings-storage-limit">
+                  <p class="settings-reveal__label">{$_("settings.storage.warnWhenReached")}</p>
+                  <div class="settings-reveal__field">
+                    <input
+                      class="settings-text-input settings-text-input--short"
+                      bind:value={storageLimitInput}
+                      inputmode="decimal"
+                      placeholder="GB"
+                      spellcheck="false"
+                      aria-label={$_("settings.storage.warnWhenReached")}
+                      onkeydown={(event) => event.key === "Enter" && applyStorageLimit()}
+                      use:focusEl
+                    />
+                    <button class="ep-link ep-link--accent" type="button" onclick={applyStorageLimit}>{$_("common.save")}</button>
                   </div>
-                  <div class="settings-card__stack">
-                    <div class="settings-row settings-mini-row">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings.storage.warnWhenReached")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings.storage.warnWhenReachedHint")}</p>
-                      </div>
-                      <div class="settings-input-line" style="max-width:180px">
-                        <input
-                          class="settings-text-input settings-text-input--short"
-                          bind:value={storageLimitInput}
-                          inputmode="decimal"
-                          placeholder="GB"
-                          spellcheck="false"
-                          onkeydown={(event) => event.key === "Enter" && applyStorageLimit()}
-                        />
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={applyStorageLimit}>{$_("common.save")}</button>
-                      </div>
+                  <p class="settings-reveal__note">{$_("settings.storage.warnWhenReachedHint")}</p>
+                  <p class="settings-reveal__label">{$_("settings.storage.extraScanPaths")}</p>
+                  {#each extraScanDirs as dir (dir)}
+                    <div class="settings-reveal__line">
+                      <span class="settings-reveal__path" title={dir}>{dir}</span>
+                      <button class="ep-link ep-link--danger" type="button" onclick={() => removeExtraScanDir(dir)}>{$_("common.remove")}</button>
                     </div>
+                  {/each}
+                  <div class="settings-reveal__field">
+                    <input
+                      class="settings-text-input settings-reveal__grow"
+                      bind:value={newScanDir}
+                      placeholder={$_("ui_pathToDir")}
+                      spellcheck="false"
+                      aria-label={$_("settings.storage.additionalScanPath")}
+                      onkeydown={(event) => event.key === "Enter" && addExtraScanDir()}
+                    />
+                    <button class="ep-link ep-link--accent" type="button" onclick={addExtraScanDir} disabled={!newScanDir.trim() || extraScanDirs.includes(newScanDir.trim())}>{$_("common.add")}</button>
                   </div>
-                </div>
-                <div class="settings-card__surface" style="margin-top:16px">
-                  <div class="settings-card__head">
-                    <p class="settings-card__title">{$_("settings.storage.extraScanPaths")}</p>
-                  </div>
-                  {#if extraScanDirs.length > 0}
-                    <div class="settings-card__stack">
-                      {#each extraScanDirs as dir}
-                        <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                          <div class="settings-mini-row__body">
-                            <p class="settings-mini-row__label" style="font-family:var(--font-mono)">{dir}</p>
-                            <p class="settings-mini-row__hint">{$_("settings.storage.extraScanDirectory")}</p>
-                          </div>
-                          <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={() => removeExtraScanDir(dir)}>{$_("common.remove")}</button>
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                  <div class="settings-field-block" style="margin-top:16px">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings.storage.additionalScanPath")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings.storage.additionalScanPathHint")}</p>
-                      </div>
-                    </div>
-                    <div class="settings-input-line">
-                      <input
-                        class="settings-text-input settings-input-line__grow"
-                        bind:value={newScanDir}
-                        placeholder={$_("ui_pathToDir")}
-                        spellcheck="false"
-                        onkeydown={(event) => event.key === "Enter" && addExtraScanDir()}
-                      />
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={addExtraScanDir} disabled={!newScanDir.trim() || extraScanDirs.includes(newScanDir.trim())}>
-                        {$_("common.add")}
-                      </button>
-                    </div>
-                  </div>
+                  <p class="settings-reveal__note">{$_("settings.storage.additionalScanPathHint")}</p>
                 </div>
                 {/if}
               {/if}
@@ -5760,7 +5763,7 @@
               <div class="settings-card__head settings-storage-group-head">
                 <p class="settings-card__title">{$_("settings.storage.locations")}</p>
                 <button class="n-btn n-btn--sm n-btn-ghost settings-storage-quiet-link" type="button" onclick={openStoragePaths}>
-                  {advStorageOpen && storageAdvancedSource === "paths" ? $_("common.close") : $_("settings.storage.editPaths")}
+                  {advStorageOpen && storageAdvancedSource === "paths" ? $_("settings_about_hide") : $_("settings.storage.editPaths")}
                 </button>
               </div>
               {#if isExternalServer}
@@ -5794,101 +5797,77 @@
               {/if}
               
               {#if advStorageOpen && storageAdvancedSource === "paths"}
-                <div class="settings-card__surface" style="margin-top:16px">
-                  <div class="settings-card__head">
-                    <p class="settings-card__title">{$_("settings.storage.pathEditor")}</p>
+                <div class="settings-reveal" data-testid="settings-storage-paths">
+                  <p class="settings-reveal__label">{$_("settings.storage.downloadsPath")}</p>
+                  <div class="settings-reveal__field">
+                    <input
+                      class="settings-text-input settings-reveal__grow"
+                      class:path-input-error={!!pathsFieldError.dl}
+                      bind:value={downloadsPathInput}
+                      placeholder={isExternalServer ? $_("settings.storage.serverDefault") : (defaultDownloadsPath || $_("settings.storage.defaultLocation"))}
+                      spellcheck="false"
+                      aria-label={$_("settings.storage.downloadsPath")}
+                      onkeydown={(event) => event.key === "Enter" && savePaths()}
+                      oninput={() => { pathsFieldError = { ...pathsFieldError, dl: undefined }; }}
+                    />
+                    {#if !isExternalServer}
+                    <button class="ep-link" type="button" onclick={() => browseSettingsPath("downloads")}>{$_("common.browse")}</button>
+                    {/if}
+                    <button class="ep-link ep-link--accent" type="button" onclick={savePaths} disabled={pathsSaving}>
+                      {pathsSaved ? $_("common.saved") : pathsSaving ? $_("common.saving") : $_("common.save")}
+                    </button>
                   </div>
-                  <div class="settings-card__stack">
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings.storage.downloadsPath")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings.storage.downloadsPathEditHint")}</p>
-                      </div>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => browseSettingsPath("downloads")} disabled={isExternalServer}>{$_("common.browse")}</button>
-                    </div>
-                    <div class="settings-input-line settings-input-line--stack">
-                      <div class="settings-input-line">
-                        <input
-                          class="settings-text-input settings-input-line__grow"
-                          class:path-input-error={!!pathsFieldError.dl}
-                          bind:value={downloadsPathInput}
-                          placeholder={isExternalServer ? $_("settings.storage.serverDefault") : (defaultDownloadsPath || $_("settings.storage.defaultLocation"))}
-                          spellcheck="false"
-                          onkeydown={(event) => event.key === "Enter" && savePaths()}
-                          oninput={() => { pathsFieldError = { ...pathsFieldError, dl: undefined }; }}
-                        />
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={savePaths} disabled={pathsSaving}>
-                          {pathsSaved ? $_("common.saved") : pathsSaving ? $_("common.saving") : $_("common.save")}
-                        </button>
-                      </div>
-                      {#if pathsFieldError.dl}
-                        <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("settings.storage.path")} title={$_("settings.storage.downloadPathAttention")} body={presentOperationFailure(pathsFieldError.dl, $_)} />
-                      {/if}
-                    </div>
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings.storage.localSourcePath")}</p>
-                        <p class="settings-mini-row__hint">{$_("settings.storage.localSourcePathHint")}</p>
-                      </div>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => browseSettingsPath("local")} disabled={isExternalServer}>{$_("common.browse")}</button>
-                    </div>
-                    <div class="settings-input-line settings-input-line--stack">
-                      <div class="settings-input-line">
-                        <input
-                          class="settings-text-input settings-input-line__grow"
-                          class:path-input-error={!!pathsFieldError.loc}
-                          bind:value={localSourcePathInput}
-                          placeholder={$_("common.optional")}
-                          spellcheck="false"
-                          onkeydown={(event) => event.key === "Enter" && savePaths()}
-                          oninput={() => { pathsFieldError = { ...pathsFieldError, loc: undefined }; }}
-                        />
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={savePaths} disabled={pathsSaving}>
-                          {pathsSaved ? $_("common.saved") : pathsSaving ? $_("common.saving") : $_("common.save")}
-                        </button>
-                      </div>
-                      {#if pathsFieldError.loc}
-                        <NocturneState layout="compact" tone="warning" icon="warning" eyebrow={$_("settings.storage.path")} title={$_("settings.storage.localSourcePathAttention")} body={presentOperationFailure(pathsFieldError.loc, $_)} />
-                      {/if}
-                      {#if pathsError}
-                        <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("settings.storage.path")} title={$_("settings.storage.pathSaveError")} body={presentOperationFailure(pathsError, $_)} />
-                      {/if}
-                    </div>
+                  {#if pathsFieldError.dl}
+                  <p class="settings-reveal__note settings-reveal__note--error" role="alert">{presentOperationFailure(pathsFieldError.dl, $_)}</p>
+                  {:else}
+                  <p class="settings-reveal__note">{$_("settings.storage.downloadsPathEditHint")}</p>
+                  {/if}
+                  <p class="settings-reveal__label">{$_("settings.storage.localSourcePath")}</p>
+                  <div class="settings-reveal__field">
+                    <input
+                      class="settings-text-input settings-reveal__grow"
+                      class:path-input-error={!!pathsFieldError.loc}
+                      bind:value={localSourcePathInput}
+                      placeholder={$_("common.optional")}
+                      spellcheck="false"
+                      aria-label={$_("settings.storage.localSourcePath")}
+                      onkeydown={(event) => event.key === "Enter" && savePaths()}
+                      oninput={() => { pathsFieldError = { ...pathsFieldError, loc: undefined }; }}
+                    />
+                    {#if !isExternalServer}
+                    <button class="ep-link" type="button" onclick={() => browseSettingsPath("local")}>{$_("common.browse")}</button>
+                    {/if}
+                    <button class="ep-link ep-link--accent" type="button" onclick={savePaths} disabled={pathsSaving}>
+                      {pathsSaved ? $_("common.saved") : pathsSaving ? $_("common.saving") : $_("common.save")}
+                    </button>
                   </div>
-                </div>
-                {#if migrateFrom && !isExternalServer}
-                  <div class="settings-card__surface" style="margin-top:16px">
-                    <div class="settings-card__head">
-                      <p class="settings-card__title">{$_("settings_inline_migration")}</p>
-                      <div class="settings-section-actions settings-inline-actions">
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={startMigration} disabled={migrating}>
-                          {migrating ? (migrateProgress ? $_("settings_storage_moving", { done: migrateProgress.done, total: migrateProgress.total }) : $_("settings_storage_starting")) : $_("ui_moveFiles")}
-                        </button>
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={dismissMigration} disabled={migrating}>{$_("settings_inline_migrationKeep")}</button>
-                      </div>
-                    </div>
-                    <p class="settings-card__intro">{$_("settings_inline_migrationHint")}</p>
-                    <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                      <div class="settings-mini-row__body">
-                        <p class="settings-mini-row__label">{$_("settings_inline_pathChange")}</p>
-                        <p class="settings-mini-row__hint" style="font-family:var(--font-mono)">{migrateFrom} → {migrateTo}</p>
-                      </div>
-                      {#if migrateProgress && migrateProgress.total > 0}
-                        <span class="sec-status-pill">{migrateProgress.done}/{migrateProgress.total}</span>
-                      {/if}
-                    </div>
+                  {#if pathsFieldError.loc}
+                  <p class="settings-reveal__note settings-reveal__note--error" role="alert">{presentOperationFailure(pathsFieldError.loc, $_)}</p>
+                  {:else}
+                  <p class="settings-reveal__note">{$_("settings.storage.localSourcePathHint")}</p>
+                  {/if}
+                  {#if migrateFrom && !isExternalServer}
+                    <p class="settings-reveal__label">{$_("settings_inline_migration")}</p>
+                    <p class="settings-reveal__note settings-reveal__note--lead">{$_("settings_inline_migrationHint")}</p>
+                    <p class="settings-reveal__path settings-reveal__path--block" title={`${migrateFrom} → ${migrateTo}`}>{migrateFrom} → {migrateTo}</p>
                     {#if migrateProgress && migrateProgress.total > 0}
-                      <div class="storage-bar" style="margin-top:14px">
-                        <div class="storage-bar-fill" style="width:{Math.round((migrateProgress.done / migrateProgress.total) * 100)}%"></div>
+                      <div class="settings-reveal__bar" role="progressbar" aria-valuemin={0} aria-valuemax={migrateProgress.total} aria-valuenow={migrateProgress.done}>
+                        <i style:width="{Math.round((migrateProgress.done / migrateProgress.total) * 100)}%"></i>
                       </div>
                     {/if}
+                    <div class="settings-reveal__line">
+                      <button class="ep-link ep-link--accent" type="button" onclick={startMigration} disabled={migrating}>
+                        {migrating ? (migrateProgress ? $_("settings_storage_moving", { done: migrateProgress.done, total: migrateProgress.total }) : $_("settings_storage_starting")) : $_("ui_moveFiles")}
+                      </button>
+                      {#if !migrating}
+                      <button class="ep-link" type="button" onclick={dismissMigration}>{$_("settings_inline_migrationKeep")}</button>
+                      {/if}
+                    </div>
                     {#if migrateError}
-                      <div class="settings-state settings-state--spaced">
-                        <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("ui_migration")} title={$_("settings_inline_pathMigrationFailed")} body={presentOperationFailure(migrateError, $_)} />
-                      </div>
+                      <p class="settings-reveal__note settings-reveal__note--error" role="alert">{$_("settings_inline_pathMigrationFailed")} · {presentOperationFailure(migrateError, $_)}</p>
                     {/if}
-                  </div>
-                {/if}
+                  {/if}
+                </div>
               {/if}
             </div>
 
@@ -6230,6 +6209,8 @@
                           <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => logoutTracker(tracker.id)} disabled={loggingOut === tracker.id}>
                             {loggingOut === tracker.id ? $_("settings_inline_disconnecting") : $_("settings_inline_disconnect")}
                           </button>
+                        {:else if activeTrackerDetail?.id === tracker.id}
+                          <button class="ep-link" type="button" onclick={closeTrackerDetail}>{$_("settings_inline_cancel")}</button>
                         {:else}
                           <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => usesOAuth(tracker) ? startOAuth(tracker) : startCredentials(tracker)}>
                             {usesOAuth(tracker) ? $_("settings_inline_login") : $_("settings_inline_connect")}
@@ -6237,6 +6218,53 @@
                         {/if}
                       </div>
                     </div>
+                    {#if activeTrackerDetail?.id === tracker.id && activeTrackerDetailMode === "oauth"}
+                      <div class="settings-reveal settings-reveal--tracker" data-testid="settings-tracker-login">
+                        <p class="settings-reveal__note settings-reveal__note--lead">{oauthAutoCapturing ? $_("settings_inline_finishTrackerLogin") : $_("settings_inline_trackerOauthWindowHint")}</p>
+                        <div class="settings-reveal__field">
+                          <input
+                            class="settings-text-input settings-reveal__grow"
+                            placeholder="https://suwayomi.org/tracker-oauth#access_token=..."
+                            aria-label={$_("settings_inline_callbackUrl")}
+                            bind:value={oauthCallbackInput}
+                            onkeydown={(e) => { if (e.key === "Enter") submitOAuth(); if (e.key === "Escape") cancelOAuth(); }}
+                            use:focusEl
+                          />
+                          <button class="ep-link ep-link--accent" type="button" onclick={submitOAuth} disabled={oauthSubmitting || !oauthCallbackInput.trim()}>
+                            {oauthSubmitting ? $_("settings_inline_connecting") : $_("settings_inline_connect")}
+                          </button>
+                        </div>
+                        <p class="settings-reveal__note">{$_("settings_inline_callbackUrlHint")}</p>
+                      </div>
+                    {:else if activeTrackerDetail?.id === tracker.id && activeTrackerDetailMode === "credentials"}
+                      <div class="settings-reveal settings-reveal--tracker" data-testid="settings-tracker-login">
+                        <div class="settings-reveal__field">
+                          <input
+                            class="settings-text-input settings-reveal__grow"
+                            placeholder={$_("settings_inline_usernameEmail")}
+                            aria-label={$_("settings_inline_usernameOrEmail")}
+                            autocomplete="username"
+                            bind:value={credsUsername}
+                            onkeydown={(e) => e.key === "Escape" && cancelCredentials()}
+                            use:focusEl
+                          />
+                        </div>
+                        <div class="settings-reveal__field">
+                          <input
+                            class="settings-text-input settings-reveal__grow"
+                            type="password"
+                            placeholder={$_("settings_inline_password")}
+                            aria-label={$_("settings_inline_password")}
+                            autocomplete="current-password"
+                            bind:value={credsPassword}
+                            onkeydown={(e) => { if (e.key === "Enter") submitCredentials(); if (e.key === "Escape") cancelCredentials(); }}
+                          />
+                          <button class="ep-link ep-link--accent" type="button" onclick={submitCredentials} disabled={credsSubmitting || !credsUsername.trim() || !credsPassword.trim()}>
+                            {credsSubmitting ? $_("settings_inline_connecting") : $_("settings_inline_connect")}
+                          </button>
+                        </div>
+                      </div>
+                    {/if}
                   {/each}
                   <div class="settings-row settings-mini-row settings-mini-row--tracker" class:tracker-row-active={hardcoverState.auth.connected}>
                     <div class="tracker-identity">
@@ -6253,6 +6281,9 @@
                         <button class="n-btn n-btn--sm n-btn-ghost n-btn-danger" type="button" onclick={disconnectHardcoverAccount}>
                           {$_("settings_inline_disconnect")}
                         </button>
+                      {:else if hardcoverAuthOpen}
+                        <button class="ep-link ep-link--accent" type="button" onclick={() => void openUrl("https://hardcover.app/account/api").catch(() => {})}>{$_("settings_inline_getApiKey")}</button>
+                        <button class="ep-link" type="button" onclick={cancelHardcoverAuth}>{$_("settings_inline_cancel")}</button>
                       {:else}
                         <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={startHardcoverAuth}>
                           {$_("settings_inline_login")}
@@ -6260,117 +6291,32 @@
                       {/if}
                     </div>
                   </div>
-                </div>
-                {#if activeTrackerDetail}
-                  <div class="settings-card__surface" style="margin-top:16px">
-                    <div class="settings-card__head">
-                      <p class="settings-card__title">{activeTrackerDetail.name}</p>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={closeTrackerDetail}>{$_("common_close")}</button>
-                    </div>
-                    {#if activeTrackerDetailMode === "oauth"}
-                      <p class="settings-card__intro">
-                        {oauthAutoCapturing
-                          ? $_("settings_inline_finishTrackerLogin")
-                          : $_("settings_inline_trackerOauthWindowHint")}
-                      </p>
-                      <div class="settings-card__stack">
-                        <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                          <div class="settings-mini-row__body">
-                            <p class="settings-mini-row__label">{$_("settings_inline_callbackUrl")}</p>
-                            <p class="settings-mini-row__hint">{$_("settings_inline_callbackUrlHint")}</p>
-                          </div>
-                        </div>
+                  {#if hardcoverAuthOpen && !hardcoverState.auth.connected}
+                    <div class="settings-reveal settings-reveal--tracker" data-testid="settings-hardcover-login">
+                      <div class="settings-reveal__field">
                         <input
-                          class="settings-text-input"
-                          placeholder="https://suwayomi.org/tracker-oauth#access_token=..."
-                          bind:value={oauthCallbackInput}
-                          onkeydown={(e) => { if (e.key === "Enter") submitOAuth(); if (e.key === "Escape") cancelOAuth(); }}
-                          use:focusEl
-                        />
-                      </div>
-                      <div class="settings-card__footer">
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={submitOAuth} disabled={oauthSubmitting || !oauthCallbackInput.trim()}>
-                          {oauthSubmitting ? $_("settings_inline_connecting") : $_("settings_inline_connect")}
-                        </button>
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={cancelOAuth}>{$_("settings_inline_cancel")}</button>
-                      </div>
-                    {:else if activeTrackerDetailMode === "credentials"}
-                      <p class="settings-card__intro">{$_("settings_inline_credentialsHint")}</p>
-                      <div class="settings-card__stack">
-                        <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                          <div class="settings-mini-row__body">
-                            <p class="settings-mini-row__label">{$_("settings_inline_usernameOrEmail")}</p>
-                          </div>
-                        </div>
-                        <input
-                          class="settings-text-input"
-                          placeholder={$_("settings_inline_usernameEmail")}
-                          bind:value={credsUsername}
-                          onkeydown={(e) => e.key === "Escape" && cancelCredentials()}
-                          use:focusEl
-                        />
-                        <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                          <div class="settings-mini-row__body">
-                            <p class="settings-mini-row__label">{$_("settings_inline_password")}</p>
-                          </div>
-                        </div>
-                        <input
-                          class="settings-text-input"
+                          class="settings-text-input settings-reveal__grow"
+                          class:path-input-error={!!hardcoverError}
                           type="password"
-                          placeholder={$_("settings_inline_password")}
-                          bind:value={credsPassword}
-                          onkeydown={(e) => { if (e.key === "Enter") submitCredentials(); if (e.key === "Escape") cancelCredentials(); }}
+                          placeholder={$_("settings_inline_hardcoverApiKey")}
+                          aria-label={$_("settings_inline_hardcoverApiKey")}
+                          bind:value={hardcoverTokenInput}
+                          oninput={() => (hardcoverError = null)}
+                          onkeydown={(e) => { if (e.key === "Enter") submitHardcoverToken(); if (e.key === "Escape") cancelHardcoverAuth(); }}
+                          use:focusEl
                         />
-                      </div>
-                      <div class="settings-card__footer">
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={submitCredentials} disabled={credsSubmitting || !credsUsername.trim() || !credsPassword.trim()}>
-                          {credsSubmitting ? $_("settings_inline_connecting") : $_("settings_inline_connect")}
+                        <button class="ep-link ep-link--accent" type="button" onclick={submitHardcoverToken} disabled={hardcoverSubmitting || !hardcoverTokenInput.trim()}>
+                          {hardcoverSubmitting ? $_("settings_inline_connecting") : $_("settings_inline_connect")}
                         </button>
-                        <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={cancelCredentials}>{$_("settings_inline_cancel")}</button>
                       </div>
-                    {/if}
-                  </div>
-                {:else if hardcoverAuthOpen}
-                  <div class="settings-card__surface" style="margin-top:16px">
-                    <div class="settings-card__head">
-                      <p class="settings-card__title">Hardcover</p>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={cancelHardcoverAuth}>{$_("common_close")}</button>
+                      {#if hardcoverError}
+                        <p class="settings-reveal__note settings-reveal__note--error" role="alert">{$_("settings_inline_couldNotConnectHardcover")} · {presentOperationFailure(hardcoverError, $_)}</p>
+                      {:else}
+                        <p class="settings-reveal__note">{$_("settings_inline_hardcoverApiKeyHint")}</p>
+                      {/if}
                     </div>
-                    <p class="settings-card__intro">
-                      {$_("settings_inline_hardcoverAuthIntro")}
-                    </p>
-                    {#if hardcoverError}
-                      <div class="settings-state">
-                        <NocturneState layout="compact" tone="danger" icon="warning" eyebrow="Hardcover" title={$_("settings_inline_couldNotConnectHardcover")} body={presentOperationFailure(hardcoverError, $_)} />
-                      </div>
-                    {/if}
-                    <div class="settings-card__stack">
-                      <div class="settings-row settings-mini-row settings-mini-row--stretch">
-                        <div class="settings-mini-row__body">
-                          <p class="settings-mini-row__label">{$_("settings_inline_hardcoverApiKey")}</p>
-                          <p class="settings-mini-row__hint">{$_("settings_inline_hardcoverApiKeyHint")}</p>
-                        </div>
-                      </div>
-                      <input
-                        class="settings-text-input"
-                        type="password"
-                        placeholder={$_("settings_inline_hardcoverApiKey")}
-                        bind:value={hardcoverTokenInput}
-                        onkeydown={(e) => { if (e.key === "Enter") submitHardcoverToken(); if (e.key === "Escape") cancelHardcoverAuth(); }}
-                        use:focusEl
-                      />
-                    </div>
-                    <div class="settings-card__footer">
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={submitHardcoverToken} disabled={hardcoverSubmitting || !hardcoverTokenInput.trim()}>
-                        {hardcoverSubmitting ? $_("settings_inline_connecting") : $_("settings_inline_connect")}
-                      </button>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => openUrl("https://hardcover.app/account/api")}>
-                        {$_("settings_inline_getApiKey")}
-                      </button>
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={cancelHardcoverAuth}>{$_("settings_inline_cancel")}</button>
-                    </div>
-                  </div>
-                {/if}
+                  {/if}
+                </div>
               {/if}
             </div>
 
@@ -6453,7 +6399,8 @@
                         <p class="settings-sync-dev__name" role="status">{$_("syncd_pane_forgetConfirm", { name: syncJoinedName(session) })}</p>
                         {:else}
                         <p class="settings-sync-dev__name">{syncJoinedName(session)}</p>
-                        <p class="settings-sync-dev__meta">{$_("syncd_pane_joined")}</p>
+                        <p class="settings-sync-dev__meta settings-sync-dev__st"><span class={["ep-dot", status.tone !== "off" && `ep-dot--${status.tone}`]} aria-hidden="true"></span>{status.row}</p>
+                        <p class="settings-sync-dev__meta">{status.hint || $_("syncd_pane_joined")}</p>
                         {/if}
                       </div>
                       <div class="settings-sync-dev__acts">
@@ -6461,8 +6408,12 @@
                         <button class="settings-sync-dev__link settings-sync-dev__link--danger" type="button" onclick={() => void forgetJoinedSession(session)}>{$_("syncd_action_forget")}</button>
                         <button class="settings-sync-dev__link" type="button" onclick={() => (syncForgetAskId = null)}>{$_("ui_cancel")}</button>
                         {:else}
-                        <span class="settings-sync-dev__st" title={status.hint || undefined}><span class={["ep-dot", status.tone !== "off" && `ep-dot--${status.tone}`]} aria-hidden="true"></span>{status.row}</span>
-                        <button class="settings-sync-dev__link" type="button" onclick={() => (syncForgetAskId = askId)}>{$_("syncd_action_forget")}</button>
+                        {#if status.reauth}
+                        <button class="settings-sync-dev__link settings-sync-dev__link--again" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>{$_("syncd_pairAgain")}</button>
+                        {:else}
+                        <button class="settings-sync-dev__link" type="button" data-testid="settings-sync-joined-pause" onclick={() => void toggleSyncPaused()} aria-label={syncPaused ? $_("syncd_pane_resume") : $_("syncd_pane_pause")}>{syncPaused ? $_("syncd_pane_resumeShort") : $_("syncd_pane_pauseShort")}</button>
+                        {/if}
+                        <button class="settings-sync-dev__link" type="button" data-testid="settings-sync-joined-forget" onclick={() => (syncForgetAskId = askId)}>{$_("syncd_action_forget")}</button>
                         {/if}
                       </div>
                     </div>
@@ -7096,21 +7047,19 @@
             </div>
             <div class="settings-card settings-reset-card">
               <p class="settings-card__title">{$_("settings_inline_resetSettings")}</p>
-              <div class="settings-card__surface settings-reset-card__surface">
-                <div class="settings-row settings-mini-row">
-                  <div class="settings-mini-row__body">
-                    <p class="settings-mini-row__label">{$_("settings_inline_resetAllConfigsToDefault")}</p>
-                    <p class="settings-mini-row__hint">{$_(clearAsk === "settings" ? "settings_inline_resetAllConfigsQuestion" : "settings_inline_resetAllConfigsHint")}</p>
-                  </div>
-                  {@render clearButtons("settings", $_("settings_inline_resetAllSettings"), resetAllSettingsToDefaults)}
+              <div class="settings-row settings-mini-row">
+                <div class="settings-mini-row__body">
+                  <p class="settings-mini-row__label">{$_("settings_inline_resetAllConfigsToDefault")}</p>
+                  <p class="settings-mini-row__hint">{$_(clearAsk === "settings" ? "settings_inline_resetAllConfigsQuestion" : "settings_inline_resetAllConfigsHint")}</p>
                 </div>
+                {@render clearButtons("settings", $_("settings_inline_resetAllSettings"), resetAllSettingsToDefaults)}
               </div>
             </div>
           </div>
         </section>
       </div>
       {#if firstRunPane === null && tab !== "appearance" && tab !== "storage" && tab !== "about" && !(tab === "reader" && readerPage !== "main")}
-        <SettingsPreviewStage {tab} logLines={logTail} tts={readerTts} syncDevice={syncPreviewDevice} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
+        <SettingsPreviewStage {tab} logLines={logTail} tts={readerTts} syncDevice={syncPreviewDevice} syncJoined={syncPreviewJoined} {flareInstanceLabel} {boundKeys} {previewKeys} {readerSubtab} {trackerPreviewRows}
           refreshSummary={libraryRefreshSummary} selectedThemeId={previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme)} />
       {/if}
       </div>
@@ -7566,7 +7515,7 @@
   .tracker-label { font-size: var(--text-sm); color: var(--text-secondary); font-weight: var(--weight-medium); }
   .tracker-status-pill { font-family: var(--font-ui); font-size: var(--text-2xs); letter-spacing: 0; text-transform: none; padding: 2px 8px; border-radius: var(--radius-full); border: 0; color: var(--text-faint); background: var(--ui-surface); width: fit-content; }
   .tracker-status-pill.pill-on { color: var(--accent-fg); background: var(--accent-muted); }
-  .tracker-action { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); flex: 1; min-width: 0; }
+  .tracker-action { display: flex; align-items: center; justify-content: flex-end; gap: 18px; flex: 1; min-width: 0; }
   .sec-status-pill { font-family: var(--font-ui); font-size: var(--text-2xs); letter-spacing: 0; text-transform: none; padding: 2px 8px; border-radius: var(--radius-full); border: 0; color: var(--text-faint); background: var(--ui-surface); flex-shrink: 0; cursor: default; }
   .sec-pill-on { color: var(--accent-fg); background: var(--accent-muted); }
   @keyframes fadeIn  { from { opacity: 0 }           to { opacity: 1 } }
@@ -8233,6 +8182,33 @@
   .settings-page:not(.settings-page--first-run) .settings-mini-row__label { color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); letter-spacing: var(--tracking-normal); text-transform: none; }
   .settings-page:not(.settings-page--first-run) .settings-mini-row__hint { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
   /* Category manager rows keep their summary on one line next to the actions; the full text is in the tooltip. */
+  /* A link's content opens right under its row, indented, with no box: the mockups' Inspect pattern. */
+  .settings-page:not(.settings-page--first-run) .settings-reveal { display: grid; justify-items: start; padding: 2px 0 14px 18px; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal--tracker { padding-left: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal--tracker .settings-reveal__field { max-width: none; }
+  /* Fields in a reveal are a line, not a box: the mockups' accent-underline input. */
+  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input { height: 34px; padding: 0; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: 0; background: transparent; box-shadow: none; transition: border-color 140ms var(--ep-ease-out); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input:focus,
+  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input:focus-visible { border-bottom-color: var(--ep-accent); outline: none; box-shadow: none; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input.path-input-error { border-bottom-color: var(--ep-danger); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal + .settings-row { border-top: 1px solid var(--ep-line); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__label { margin: 12px 0 6px; color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__label:first-child { margin-top: 6px; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__field,
+  .settings-page:not(.settings-page--first-run) .settings-reveal__line { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 560px; min-height: 34px; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__field + .settings-reveal__field { margin-top: 8px; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__grow { flex: 1 1 auto; width: auto; min-width: 0; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__path { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--ep-ink-2); font: 12px/18px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__path--block { flex: none; max-width: 560px; margin: 6px 0 4px; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__note { max-width: 60ch; margin: 6px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__note--lead { margin: 4px 0 10px; }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__note--error { color: var(--ep-danger); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__bar { width: 100%; max-width: 560px; height: 3px; margin: 6px 0; overflow: hidden; border-radius: 2px; background: var(--ep-line); }
+  .settings-page:not(.settings-page--first-run) .settings-reveal__bar i { display: block; height: 100%; background: var(--ep-accent); transition: width 240ms var(--ep-ease-out); }
+  @media (prefers-reduced-motion: no-preference) {
+    .settings-page:not(.settings-page--first-run) .settings-reveal { animation: settings-reveal-in 240ms var(--ep-ease-out) both; }
+  }
+  @keyframes settings-reveal-in { from { opacity: 0; transform: translateY(-4px); } }
   .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-meta-card { display: grid; gap: var(--sp-1); }
   .settings-page:not(.settings-page--first-run) .tracker-status-pill,
@@ -8394,6 +8370,8 @@
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta { margin: 2px 0 0; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__acts { display: flex; align-items: center; gap: 8px; font-size: 12px; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__st { display: inline-flex; align-items: center; gap: 6px; color: var(--ep-ink-2); white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta.settings-sync-dev__st { display: flex; align-items: center; margin-top: 3px; white-space: normal; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-dev__meta.settings-sync-dev__st > .ep-dot { flex: none; }
   .settings-page:not(.settings-page--first-run) .settings-sync-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--ep-ok); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dot[data-tone="warn"] { background: var(--ep-warn); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__link { margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font: 500 12px/18px var(--ep-font-ui); white-space: nowrap; cursor: pointer; }

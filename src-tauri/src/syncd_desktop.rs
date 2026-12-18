@@ -346,8 +346,6 @@ impl ServerCertVerifier for FingerprintVerifier {
 pub async fn syncd_list_discovery_candidates(
     app: AppHandle,
 ) -> Result<Vec<SyncdDesktopDiscoveryCandidate>, String> {
-    // This computer's own Core advertises itself on the same network; it is never a peer.
-    let own_server_id = syncd_sidecar::current_server_id(&app);
     // Browsing waits on the network; keep it off the async workers.
     let services = tokio::task::spawn_blocking(|| -> Result<Vec<ResolvedService>, String> {
         let browser = ServiceDaemon::new().map_err(|error| error.to_string())?;
@@ -390,9 +388,17 @@ pub async fn syncd_list_discovery_candidates(
     }))
     .await;
 
+    // This computer's own Core advertises itself on the same network; it is never a peer. Its
+    // identity is read only now: the Core may still be starting when browsing begins.
+    let own_server_id = syncd_sidecar::current_server_id(&app);
+    let own_manifest = syncd_sidecar::own_core_manifest_identity();
     let mut candidates = Vec::new();
     for (service, origin, tls_cert_sha256, contract) in contracts.into_iter().flatten() {
-        if own_server_id.as_deref() == Some(contract.server_id.as_str()) {
+        let own_manifest_match = own_manifest.as_ref().is_some_and(|(server_id, fingerprint)| {
+            server_id == &contract.server_id
+                || fingerprint.eq_ignore_ascii_case(tls_cert_sha256.trim())
+        });
+        if own_server_id.as_deref() == Some(contract.server_id.as_str()) || own_manifest_match {
             continue;
         }
         candidates.push(SyncdDesktopDiscoveryCandidate {

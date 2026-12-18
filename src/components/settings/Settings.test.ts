@@ -893,17 +893,17 @@ describe("Settings", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
 
-    expect(screen.queryByText("Path editor")).toBeNull();
+    expect(screen.queryByTestId("settings-storage-paths")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Edit paths" }));
-    expect(screen.getByText("Path editor")).toBeTruthy();
-    await fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((button) => button.textContent?.trim() === "Close")!);
-    expect(screen.queryByText("Path editor")).toBeNull();
+    expect(screen.getByTestId("settings-storage-paths")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByTestId("settings-storage-paths")).toBeNull();
 
-    expect(screen.queryByText("Usage guardrails")).toBeNull();
+    expect(screen.queryByTestId("settings-storage-limit")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /limit$/i }));
-    expect(screen.getByText("Usage guardrails")).toBeTruthy();
-    await fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((button) => button.textContent?.trim() === "Close")!);
-    expect(screen.queryByText("Usage guardrails")).toBeNull();
+    expect(screen.getByTestId("settings-storage-limit")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByTestId("settings-storage-limit")).toBeNull();
 
     expect(screen.queryByRole("dialog", { name: "Create backup" })).toBeNull();
     const settingsOpen = store.settingsOpen = true;
@@ -962,23 +962,23 @@ describe("Settings", () => {
       renderSettings();
       await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
       const saves = () => gqlMock.mock.calls.filter(([, variables]) => (variables as { path?: string } | undefined)?.path !== undefined);
-      expect(screen.queryByText("Path editor")).toBeNull();
+      expect(screen.queryByTestId("settings-storage-paths")).toBeNull();
 
       openDialogMock.mockResolvedValueOnce("C:/Epigraph/Downloads/mangas/moved" as never);
       await fireEvent.click(screen.getAllByRole("button", { name: "Change" })[0]);
       expect(await screen.findByText(translate("outcomes.downloadsPathNested"))).toBeTruthy();
-      expect(screen.getByText("Path editor")).toBeTruthy();
+      expect(screen.getByTestId("settings-storage-paths")).toBeTruthy();
       expect(saves()).toEqual([]);
       // The summary keeps naming the folder in use, not the refused one.
       expect(screen.queryByText("C:/Epigraph/Downloads/mangas/moved")).toBeNull();
 
-      await fireEvent.click(screen.getAllByRole("button", { name: "Close" }).find((button) => button.textContent?.trim() === "Close")!);
-      expect(screen.queryByText("Path editor")).toBeNull();
+      await fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+      expect(screen.queryByTestId("settings-storage-paths")).toBeNull();
       openDialogMock.mockResolvedValueOnce("D:/Library" as never);
       await fireEvent.click(screen.getAllByRole("button", { name: "Change" })[0]);
       await waitFor(() => expect(saves().map(([, variables]) => variables)).toEqual([{ path: "D:/Library" }]));
       expect(await screen.findByText("C:/Epigraph/Downloads → D:/Library")).toBeTruthy();
-      expect(screen.getByText("Path editor")).toBeTruthy();
+      expect(screen.getByTestId("settings-storage-paths")).toBeTruthy();
     } finally {
       invokeMock.mockImplementation(baseInvoke);
     }

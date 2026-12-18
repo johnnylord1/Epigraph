@@ -122,6 +122,9 @@ pub struct PersistedSyncSessionView {
     pub local_profile_id: String,
     pub remote_server_id: String,
     pub remote_profile_id: String,
+    /// The joined computer's name, so the row is not labelled by its address.
+    #[serde(default)]
+    pub remote_device_name: Option<String>,
     pub canonical_origin: String,
     pub fallback_origins: Vec<String>,
     pub tls_cert_sha256: String,
@@ -1533,8 +1536,9 @@ pub async fn ensure_local_authority_for_profile(
     Ok(())
 }
 
-/// Starts the V4 worker for a profile this desktop hosts. Only a local Core has a V4 client, so a
-/// joined remote session gets a clear error in its replication state and no V1 fallback.
+/// Starts the V4 worker for a profile: against this desktop's own Core when it hosts, or against the
+/// other computer's Core when the profile joined one. Both speak the same `/v4/*` protocol the phone
+/// uses; a joined session reaches it with its pairing token and pinned certificate.
 async fn ensure_worker_for_profile(
     app: &AppHandle,
     state: &SyncdReplicationState,
@@ -1556,22 +1560,88 @@ async fn ensure_worker_for_profile(
                 session.local_base_url,
                 session.access_token,
                 device_id,
+                None,
             )
             .await;
         }
         None => {
-            update_profile_state(profile_id, |profile| {
-                profile.replication_status = SyncdReplicationStatus::Degraded;
-                profile.last_error = Some(REMOTE_SESSION_V4_UNAVAILABLE.to_string());
-            })?;
+            let desktop = load_persisted_state()?;
+            let replication = load_replication_state()?;
+            let profile = replication.profiles.get(profile_id);
+            let joined = profile
+                .and_then(|profile| profile.active_session_key.as_deref())
+                .and_then(|key| {
+                    desktop.sessions.iter().find(|session| {
+                        session.local_profile_id == profile_id && session.session_key == key
+                    })
+                });
+            if let (Some(session), false) = (joined, profile.is_some_and(|p| p.paused)) {
+                update_profile_state(profile_id, |profile| {
+                    if profile.replication_status != SyncdReplicationStatus::Live {
+                        profile.replication_status = SyncdReplicationStatus::Connecting;
+                    }
+                })?;
+                crate::v4_desktop_sync::start_local_worker(
+                    app.clone(),
+                    profile_id.to_string(),
+                    session.canonical_origin.clone(),
+                    session.access_token.clone(),
+                    desktop.device_id.clone(),
+                    Some(session.tls_cert_sha256.clone()),
+                )
+                .await;
+            }
         }
     }
     emit_replication_state_for_profile(app, profile_id).await
 }
 
-/// Shown for a joined remote session. Its Core has no V4 client yet, so nothing syncs for it.
-const REMOTE_SESSION_V4_UNAVAILABLE: &str =
-    "Sync with a remote Core needs a V4 client, which this desktop does not have yet. Local data is kept.";
+/// The joined Core's event stream is open, so its catch-up finished and changes now arrive live.
+pub(crate) async fn note_joined_v4_worker_live(app: &AppHandle, profile_id: &str) {
+    let updated = update_profile_state(profile_id, |profile| {
+        if profile.active_session_key.is_some() && !profile.paused {
+            let now = now_ms();
+            profile.replication_status = SyncdReplicationStatus::Live;
+            profile.last_error = None;
+            profile.last_connected_at_ms = Some(now);
+            profile.last_applied_at_ms = Some(now);
+        }
+    });
+    if updated.is_ok() {
+        let _ = emit_replication_state_for_profile(app, profile_id).await;
+    }
+}
+
+/// The joined Core's worker lost its connection and retries on its own; the row says why meanwhile.
+pub(crate) async fn note_joined_v4_worker_stopped(app: &AppHandle, profile_id: &str, error: String) {
+    let status = joined_v4_failure_status(&error);
+    replication_log(format!(
+        "joined_v4_worker profile_id={profile_id} status={status:?} error={error}"
+    ));
+    let updated = update_profile_state(profile_id, |profile| {
+        if profile.active_session_key.is_some() && !profile.paused {
+            profile.replication_status = status.clone();
+            profile.last_error = Some(error.clone());
+        }
+    });
+    if updated.is_ok() {
+        let _ = emit_replication_state_for_profile(app, profile_id).await;
+    }
+}
+
+/// What a joined worker's failure means for the row: the other computer revoked this one, is out of
+/// reach, or answered something this version cannot use (an update needed on either side).
+fn joined_v4_failure_status(error: &str) -> SyncdReplicationStatus {
+    let lower = error.to_ascii_lowercase();
+    if lower.contains("401") || lower.contains("unauthorized") || lower.contains("403") {
+        SyncdReplicationStatus::NeedsReauth
+    } else if lower.contains("http ") {
+        // An answer it could not use, such as 426 when one side needs an update.
+        SyncdReplicationStatus::Degraded
+    } else {
+        SyncdReplicationStatus::Offline
+    }
+}
 
 /// Ends the V4 worker for a profile that is leaving its own Core.
 async fn cancel_worker_for_profile(profile_id: &str) {
@@ -3319,6 +3389,7 @@ fn build_session_catalog(
                 local_profile_id: session.local_profile_id.clone(),
                 remote_server_id: session.remote_server_id.clone(),
                 remote_profile_id: session.remote_profile_id.clone(),
+                remote_device_name: session.remote_device_name.clone(),
                 canonical_origin: session.canonical_origin.clone(),
                 fallback_origins: session.fallback_origins.clone(),
                 tls_cert_sha256: session.tls_cert_sha256.clone(),
@@ -3854,6 +3925,28 @@ mod tests {
         assert!(!secondary.actions.can_pause);
         assert!(!secondary.actions.can_resume);
         assert!(secondary.actions.can_forget);
+    }
+
+    #[test]
+    fn joined_worker_failures_map_to_row_states() {
+        assert_eq!(
+            joined_v4_failure_status("V4 SSE rejected with HTTP 401 Unauthorized"),
+            SyncdReplicationStatus::NeedsReauth
+        );
+        assert_eq!(
+            joined_v4_failure_status("capabilities: HTTP 426 Upgrade Required"),
+            SyncdReplicationStatus::Degraded
+        );
+        assert_eq!(
+            joined_v4_failure_status(
+                "error sending request for url (https://192.0.2.1:4777/v4/changes?sinceSeq=0)"
+            ),
+            SyncdReplicationStatus::Offline
+        );
+        assert_eq!(
+            joined_v4_failure_status("V4 event stream ended."),
+            SyncdReplicationStatus::Offline
+        );
     }
 
     #[test]

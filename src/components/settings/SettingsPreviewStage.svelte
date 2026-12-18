@@ -35,6 +35,7 @@
     refreshSummary,
     flareInstanceLabel,
     syncDevice,
+    syncJoined,
     logLines = [],
   }: {
     tab: string;
@@ -48,6 +49,8 @@
     flareInstanceLabel: string;
     /** The paired device the Sync preview shows; none draws a generic phone. */
     syncDevice?: SyncdPairedDeviceView;
+    /** The computer this one joined, drawn when no device paired with this computer. */
+    syncJoined?: { name: string; live: boolean };
     /** The last lines of the app log; without any the preview has nothing to show. */
     logLines?: readonly { time: string; level: string; message: string }[];
   } = $props();
@@ -83,8 +86,9 @@
   const proxyAddress = $derived([store.settings.socksProxyHost?.trim(), store.settings.socksProxyPort?.trim()].filter(Boolean).join(":"));
   const roomy = $derived(tab === "keybinds" || tab === "content" || tab === "performance" || tab === "security");
 
-  const syncDeviceIsPhone = $derived(!syncDevice || /android|ios|phone|tablet/i.test(syncDevice.platform));
-  const syncFlowing = $derived(Boolean(syncDevice && syncdDeviceStatus(syncDevice).tone === "ok"));
+  const syncDeviceIsPhone = $derived(syncDevice ? /android|ios|phone|tablet/i.test(syncDevice.platform) : !syncJoined);
+  const syncFlowing = $derived(syncDevice ? syncdDeviceStatus(syncDevice).tone === "ok" : Boolean(syncJoined?.live));
+  const syncPeerName = $derived(syncDevice?.deviceName ?? syncJoined?.name);
 
   const PERF_SAMPLES = {
     eco: { label: "settings_inline_eco", jitter: 5 },
@@ -398,11 +402,11 @@
         </div>
         <div class="ep-spv__sync-node">
           {#if syncDeviceIsPhone}<DeviceMobile size={24} aria-hidden="true" />{:else}<HardDrive size={24} aria-hidden="true" />{/if}
-          <span class="ep-trunc">{syncDevice?.deviceName ?? $_("syncd_pane_phone")}</span>
+          <span class="ep-trunc">{syncPeerName ?? $_("syncd_pane_phone")}</span>
         </div>
         <div class="ep-spv__sync-meta">
           <span class="ep-spv__dot ep-spv__dot--ok" aria-hidden="true"></span>
-          <span>{syncDevice ? $_("syncd_pane_localNetwork") : $_("syncd_pane_readyToPair")}</span>
+          <span>{syncPeerName ? $_("syncd_pane_localNetwork") : $_("syncd_pane_readyToPair")}</span>
         </div>
       </div>
     </section>

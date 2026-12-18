@@ -327,6 +327,7 @@ async function mutateSyncdAuditNovelFixture(input?: {
     saveNovelLibraryState,
     upsertNovelInLibrary,
     markNovelChapterRead,
+    updateNovelReadingProgress,
   } = await import("../novels/libraryState");
   const {
     createNovelLibraryId,
@@ -387,20 +388,22 @@ async function mutateSyncdAuditNovelFixture(input?: {
   });
 
   if (mode === "progress") {
-    state = markNovelChapterRead(state, {
-      novelId,
-      chapterId,
-      chapterTitle,
-    });
-    if (requestedProgressPercent < 1) {
-      state = {
-        ...state,
-        progress: state.progress.map((entry) => entry.novelId === novelId
-          ? { ...entry, progressPercent: requestedProgressPercent, updatedAt: now }
-          : entry),
-        updatedAtMs: now,
-      };
-    }
+    // Partial progress goes through the reader's own path: sync carries the in-chapter position
+    // (the scroll locator), not a bare novel percentage.
+    state = requestedProgressPercent < 1
+      ? updateNovelReadingProgress(state, {
+        novelId,
+        chapterId,
+        chapterTitle,
+        chapterProgress: requestedProgressPercent,
+        markReadAt: 1,
+        updatedAt: now,
+      })
+      : markNovelChapterRead(state, {
+        novelId,
+        chapterId,
+        chapterTitle,
+      });
   } else if (mode === "bookmark") {
     state = {
       ...state,

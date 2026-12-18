@@ -60,6 +60,18 @@ struct ActiveV4Connection {
     base_url: String,
     access_token: String,
     device_id: String,
+    /// Set for another computer's Core, whose certificate is pinned at pairing. The local Core
+    /// listens on loopback and is reached without pinning.
+    tls_cert_sha256: Option<String>,
+}
+
+impl ActiveV4Connection {
+    fn http_client(&self) -> Result<reqwest::Client, String> {
+        match self.tls_cert_sha256.as_deref() {
+            Some(pin) => crate::syncd_desktop::build_pinned_http_client(pin),
+            None => build_local_v4_client(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1547,13 +1559,15 @@ impl SseCursorFlusher {
     }
 }
 
-/// Registers the local Core V4 session for `profile_id` and spawns at most one live SSE worker.
+/// Registers the V4 session for `profile_id` and spawns at most one live SSE worker. The session is
+/// this desktop's own Core, or another computer's Core the profile joined (`tls_cert_sha256` set).
 pub async fn start_local_worker(
     app: AppHandle,
     profile_id: String,
     base_url: String,
     access_token: String,
     device_id: String,
+    tls_cert_sha256: Option<String>,
 ) {
     let profile_id = profile_key(Some(&profile_id));
     let normalized_base = base_url.trim_end_matches('/').to_string();
@@ -1562,6 +1576,7 @@ pub async fn start_local_worker(
         base_url: normalized_base,
         access_token,
         device_id,
+        tls_cert_sha256,
     };
     profile_devices()
         .lock()
@@ -1617,13 +1632,29 @@ async fn run_profile_v4_loop(app: AppHandle, profile_id: String) {
             break;
         };
 
-        let Ok(client) = build_local_v4_client() else {
+        let Ok(client) = conn.http_client() else {
             tokio::time::sleep(RECONNECT_DELAY).await;
             continue;
         };
 
-        if let Err(err) = sync_and_stream_once(&app, &client, &conn).await {
+        let result = sync_and_stream_once(&app, &client, &conn).await;
+        if let Err(err) = &result {
             tracing::debug!(profile = %conn.profile_id, error = %err, "V4 desktop SSE loop reconnecting");
+        }
+        // A newer session may have replaced this one while it ran; only the current one reports.
+        let current = registry()
+            .lock()
+            .await
+            .connections
+            .get(&profile_id)
+            .is_some_and(|active| active.base_url == conn.base_url);
+        if current && conn.tls_cert_sha256.is_some() {
+            crate::syncd_replication::note_joined_v4_worker_stopped(
+                &app,
+                &profile_id,
+                result.err().unwrap_or_else(|| "V4 event stream ended.".to_string()),
+            )
+            .await;
         }
         tokio::time::sleep(RECONNECT_DELAY).await;
     }
@@ -1637,6 +1668,12 @@ async fn sync_and_stream_once(
     client: &reqwest::Client,
     conn: &ActiveV4Connection,
 ) -> Result<(), String> {
+    // Pausing or leaving the profile flips this, which ends the open event stream right away
+    // instead of letting it apply changes until the Core drops the connection.
+    let mut stopped = profile_asset_transfer_cancellation_receiver(&conn.profile_id);
+    if *stopped.borrow() {
+        return Ok(());
+    }
     let cursor_key = format!("{}::{}", conn.base_url, conn.profile_id);
     let mut cursor = load_cursor(&cursor_key).await;
     let mut full_snapshot_applied = cursor == 0;
@@ -1719,6 +1756,9 @@ async fn sync_and_stream_once(
     if !resp.status().is_success() {
         return Err(format!("V4 SSE rejected with HTTP {}", resp.status()));
     }
+    if conn.tls_cert_sha256.is_some() {
+        crate::syncd_replication::note_joined_v4_worker_live(app, &conn.profile_id).await;
+    }
 
     let mut stream = resp.bytes_stream();
     let mut line_buf = String::new();
@@ -1727,7 +1767,12 @@ async fn sync_and_stream_once(
     let mut flusher = SseCursorFlusher::new(cursor);
 
     let stream_res: Result<(), String> = async {
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let chunk = tokio::select! {
+                chunk = stream.next() => chunk,
+                _ = stopped.wait_for(|stop| *stop) => None,
+            };
+            let Some(chunk) = chunk else { break };
             let bytes = chunk.map_err(|err| err.to_string())?;
             let text = String::from_utf8_lossy(&bytes);
             line_buf.push_str(&text);
@@ -2986,7 +3031,7 @@ async fn upload_book_assets(conn: &ActiveV4Connection, only: Option<&HashSet<Str
             return;
         }
     };
-    let client = match build_local_v4_client() {
+    let client = match conn.http_client() {
         Ok(client) => client,
         Err(error) => {
             tracing::warn!(profile = %conn.profile_id, error = %error, "V4 book asset upload skipped: no HTTP client");
@@ -3292,7 +3337,7 @@ async fn push_v4_items(
     conn: &ActiveV4Connection,
     items: Vec<V4IncomingItem>,
 ) -> Result<(), String> {
-    let client = build_local_v4_client()?;
+    let client = conn.http_client()?;
     if items.len() <= 250 {
         let url = format!("{}/v4/deltas", conn.base_url);
         let resp = apply_v4_headers(client.post(&url), &conn.access_token)
@@ -3463,6 +3508,7 @@ mod tests {
             base_url: format!("http://{}", listener.local_addr().unwrap()),
             access_token: "test-token".into(),
             device_id: "desktop-test".into(),
+            tls_cert_sha256: None,
         };
         let test_server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let client = reqwest::Client::new();
@@ -3760,6 +3806,7 @@ mod tests {
             base_url: origin,
             access_token: "test-token".into(),
             device_id: "desktop-test".into(),
+            tls_cert_sha256: None,
         };
         let lane = RemoteBookAssetLane {
             kind: BookAssetKind::File,

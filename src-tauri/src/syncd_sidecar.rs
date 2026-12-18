@@ -667,6 +667,14 @@ pub(crate) fn current_runtime_info(app: &AppHandle) -> Option<SyncdRuntimeInfo> 
 
 /// The server id of this computer's Core. A Core this app spawned only records it in the runtime
 /// manifest it validated at startup.
+/// The TLS fingerprint and server id this computer's Core last published. Discovery reads them so a
+/// Core that is still starting, whose runtime is not recorded yet, is not offered as a peer.
+pub(crate) fn own_core_manifest_identity() -> Option<(String, String)> {
+    read_runtime_manifest(&desktop_syncd_data_dir())
+        .ok()
+        .map(|manifest| (manifest.server_id, manifest.fingerprint.to_ascii_lowercase()))
+}
+
 pub(crate) fn current_server_id(app: &AppHandle) -> Option<String> {
     let state = app.state::<SyncdState>();
     let guard = state.runtime.lock().unwrap();
