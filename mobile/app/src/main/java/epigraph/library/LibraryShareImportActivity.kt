@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +71,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +92,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import coil3.compose.AsyncImagePainter
 import dev.icerock.moko.resources.compose.stringResource
 import eu.kanade.tachiyomi.data.database.models.Category
@@ -118,6 +121,7 @@ private val ComparisonCoverWidth = 128.dp
 private val ComparisonCoverHeight = 192.dp
 
 class LibraryShareImportActivity : AppCompatActivity() {
+    private val choices by viewModels<LibraryShareImportChoicesViewModel>()
     private val preferences: PreferencesHelper by injectLazy()
     private val extensionManager: ExtensionManager by injectLazy()
     private val sourceManager: SourceManager by injectLazy()
@@ -152,6 +156,7 @@ class LibraryShareImportActivity : AppCompatActivity() {
                 LibraryShareImportScreen(
                     rawLink = rawLink,
                     coordinator = coordinator,
+                    workChoices = choices.works,
                     defaultCategoryId = preferences.defaultCategory().get(),
                     onClose = { finish() },
                     onImported = { count ->
@@ -178,11 +183,17 @@ class LibraryShareImportActivity : AppCompatActivity() {
     }
 }
 
+internal class LibraryShareImportChoicesViewModel : ViewModel() {
+    // No SavedStateHandle: a work identity embeds its original URL.
+    val works = LibraryShareImportWorkChoices()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryShareImportScreen(
     rawLink: String,
     coordinator: LibraryShareImportCoordinator,
+    workChoices: LibraryShareImportWorkChoices,
     defaultCategoryId: Int,
     onClose: () -> Unit,
     onImported: (Int) -> Unit,
@@ -198,7 +209,7 @@ private fun LibraryShareImportScreen(
     var batchSearching by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf(false) }
-    var extraCategoryIds by remember { mutableStateOf(emptySet<Int>()) }
+    var savedExtraCategoryIds by rememberSaveable { mutableStateOf(intArrayOf()) }
 
     suspend fun hydrate(keepAlternatives: Boolean) {
         val previousByKey = works.associateBy { it.key }
@@ -210,11 +221,25 @@ private fun LibraryShareImportScreen(
         val next = coordinator.analyze(manifest)
         plan = next
         extensions = next.extensions
+        savedExtraCategoryIds = validShareImportExtraCategoryIds(
+            savedExtraCategoryIds.asIterable(),
+            next.categories.mapNotNull { it.id },
+            defaultCategoryId,
+        ).toIntArray()
+        workChoices.retainOnly(next.works.mapTo(mutableSetOf()) { it.key })
         works = next.works.map { work ->
-            if (!keepAlternatives) return@map work
+            if (!keepAlternatives) {
+                val selected = workChoices.restoreOriginal(work.key, work.isReady)
+                return@map if (selected == null) work else work.copy(selected = selected)
+            }
             val prev = previousByKey[work.key] ?: return@map work
-            val becameInstalled = work.extensionStatus == ShareImportExtensionStatus.INSTALLED &&
-                prev.extensionStatus != ShareImportExtensionStatus.INSTALLED
+            val originalInstalled = work.extensionStatus == ShareImportExtensionStatus.INSTALLED
+            val becameInstalled = originalInstalled && prev.extensionStatus != ShareImportExtensionStatus.INSTALLED
+            if (becameInstalled) {
+                workChoices.forget(work.key)
+            } else if (originalInstalled && prev.chosenAlternative != null) {
+                workChoices.useOriginalIfRecorded(work.key, prev.selected)
+            }
             work.copy(
                 cover = work.cover ?: prev.cover,
                 candidates = prev.candidates,
@@ -263,6 +288,7 @@ private fun LibraryShareImportScreen(
     }
     val installedSources = plan?.installedCatalogueSources.orEmpty()
     val extraCategories = plan?.categories.orEmpty().filterNot { it.id == defaultCategoryId }
+    val extraCategoryIds = remember(savedExtraCategoryIds) { savedExtraCategoryIds.toSet() }
     val ownedCount = remember(works) { works.count { it.alreadyInLibrary || it.ownedInOtherSource != null } }
     val selectedCount = remember(works) { works.count { it.selected && it.isReady } }
     val missingWorksCount = remember(works) {
@@ -282,11 +308,16 @@ private fun LibraryShareImportScreen(
     val dividerColor = colors.outlineVariant
 
     fun chooseAlternative(workKey: String, candidate: ShareImportAlternativeMatch?, selected: Boolean) {
+        workChoices.record(workKey, selected && candidate == null)
         works = works.map { if (it.key == workKey) it.copy(chosenAlternative = candidate, selected = selected) else it }
     }
 
     fun setWorkSelected(workKey: String, selected: Boolean) {
-        works = works.map { if (it.key == workKey && it.isReady) it.copy(selected = selected) else it }
+        works = works.map {
+            if (it.key != workKey || !it.isReady) return@map it
+            workChoices.record(workKey, selected && it.chosenAlternative == null)
+            it.copy(selected = selected)
+        }
     }
 
     fun installOne(ext: ShareImportExtensionItem, silentBatch: Boolean = false) {
@@ -439,10 +470,10 @@ private fun LibraryShareImportScreen(
                                 selectedIds = extraCategoryIds,
                                 enabled = !importing,
                                 onToggle = { id ->
-                                    extraCategoryIds = if (id in extraCategoryIds) {
-                                        extraCategoryIds - id
+                                    savedExtraCategoryIds = if (id in extraCategoryIds) {
+                                        (extraCategoryIds - id).toIntArray()
                                     } else {
-                                        extraCategoryIds + id
+                                        (extraCategoryIds + id).toIntArray()
                                     }
                                 },
                             )
