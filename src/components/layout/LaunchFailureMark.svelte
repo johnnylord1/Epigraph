@@ -40,9 +40,9 @@
   /* the same bursts tear the sky around the mark: thin bands that shift sideways and recolour the stars and glow behind them,
     with a little static, fading out from the mark */
   .failure-static { position: absolute; left: 50%; top: 50%; opacity: 0.75; width: 120px; height: 104px; translate: -50% -52%; z-index: 0; pointer-events: none;
-    mask-image: radial-gradient(closest-side, #000 55%, transparent); }
+    mask-image: radial-gradient(closest-side, currentColor 55%, transparent); }
   .failure-static::before { content: ""; position: absolute; inset: 20% 26%; opacity: 0; filter: blur(12px);
-    background: radial-gradient(closest-side at 42% 50%, oklch(0.62 0.17 15 / 0.55), transparent), radial-gradient(closest-side at 58% 50%, oklch(0.72 0.13 210 / 0.5), transparent); }
+    background: radial-gradient(closest-side at 42% 50%, color-mix(in oklch, var(--ep-danger) 55%, transparent), transparent), radial-gradient(closest-side at 58% 50%, color-mix(in oklch, var(--ep-accent) 50%, transparent), transparent); }
   .failure-static::before { animation: launch-failure-gz-halo var(--failure-clock); }
   @keyframes launch-failure-gz-halo {
     0%, 25.6%, 100% { opacity: 0; transform: none; }
@@ -65,10 +65,10 @@
   }
   .failure-static .failure-band { position: absolute; left: 0; right: 0; top: var(--band-t); height: var(--band-h); opacity: 0;
     backdrop-filter: hue-rotate(var(--band-hr)) saturate(2.6) brightness(1.9);
-    background: linear-gradient(oklch(0.95 0.02 290 / 0.35) 0 1px, transparent 1px), linear-gradient(90deg, transparent, var(--band-tint) 30%, transparent 55%, var(--band-tint) 80%, transparent),
+    background: linear-gradient(color-mix(in oklch, var(--ep-ink-1) 35%, transparent) 0 1px, transparent 1px), linear-gradient(90deg, transparent, var(--band-tint) 30%, transparent 55%, var(--band-tint) 80%, transparent),
      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='12'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4 .2' numOctaves='1'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 2 -.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
-  .failure-static .failure-band:nth-child(odd) { --band-tint: oklch(0.7 0.16 15 / 0.34); }
-  .failure-static .failure-band:nth-child(even) { --band-tint: oklch(0.8 0.12 210 / 0.3); }
+  .failure-static .failure-band:nth-child(odd) { --band-tint: color-mix(in oklch, var(--ep-danger) 34%, transparent); }
+  .failure-static .failure-band:nth-child(even) { --band-tint: color-mix(in oklch, var(--ep-accent) 30%, transparent); }
   .failure-static .failure-band { animation: launch-failure-gz-a var(--failure-clock); }
   .failure-static .failure-band:nth-child(3n) { animation-name: launch-failure-gz-b; }
   @keyframes launch-failure-gz-a {

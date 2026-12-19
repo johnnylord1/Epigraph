@@ -1258,11 +1258,11 @@
 
   .page-keepalive:not(.is-front):global([data-route-outgoing]) {
     content-visibility: visible;
-    z-index: 0;
+    z-index: calc(var(--component-app-leaving-page-z-index) - 1);
   }
 
   .main > :global([data-route-arriving]) {
-    z-index: 1;
+    z-index: var(--component-app-leaving-page-z-index);
   }
 
   .detail-layer {

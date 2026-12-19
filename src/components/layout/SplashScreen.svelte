@@ -460,11 +460,11 @@
   .launch-error-meta { width: min(420px, 100%); min-height: 34px; margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--ep-ink-3); font-size: 11px; }
   /* The approved boot-error board quiets the field and its violet cloud only while a profile is down. */
   .ep-launch.is-profile-failure {
-    background: radial-gradient(ellipse 90% 70% at 50% 42%, oklch(0.17 0.03 287), oklch(0.1 0.012 287) 70%);
+    background: radial-gradient(ellipse 90% 70% at 50% 42%, var(--ep-bg-canvas), var(--ep-bg-base) 70%);
   }
   .ep-launch.is-profile-failure :global(.ep-sky) { --ep-sky-opacity: .45; opacity: 1; filter: none; }
   .ep-launch.is-profile-failure :global(.ep-sky__wash)::before {
-    background: oklch(0.42 0.15 292); opacity: .38; filter: blur(110px) saturate(.3);
+    background: var(--ep-fr-sky-a); opacity: .38; filter: blur(110px) saturate(.3);
   }
   .ep-launch.is-profile-failure :global(.failure-mark > .failure-mark-stack > .brand-mark) {
     filter: saturate(.25); opacity: .7; animation: none;
