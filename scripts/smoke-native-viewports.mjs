@@ -87,14 +87,13 @@ async function waitForSurface(driver, selector, name, blockedSelector = null) {
 }
 
 async function assertViewport(driver, surface, viewport) {
-  // A hidden automation window starts without keyboard focus: its first Tab only
-  // brings focus into the page, so spend that one before checking where Tab lands.
-  if (!(await driver.executeScript("return document.hasFocus()"))) {
-    await driver.actions().sendKeys("\uE004").perform();
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    await driver.executeScript("document.activeElement instanceof HTMLElement && document.activeElement.blur()");
-  }
+  // A hidden automation window has no keyboard focus yet: its first Tab may only
+  // bring focus into the page, so allow one more Tab before checking where it lands.
   await driver.actions().sendKeys("\uE004").perform();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  if (await driver.executeScript("return document.activeElement === document.body")) {
+    await driver.actions().sendKeys("\uE004").perform();
+  }
   await new Promise((resolve) => setTimeout(resolve, 250));
   const evidence = await driver.executeScript(function collectEvidence() {
     const active = document.activeElement;
