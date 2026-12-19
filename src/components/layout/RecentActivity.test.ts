@@ -206,7 +206,7 @@ describe("Activity popover motion", () => {
     const { readFile } = await import("node:fs/promises");
     const source = await readFile("src/components/layout/ActivityPopover.svelte", "utf8");
 
-    expect(source).toMatch(/transition:\s*height\s+220ms\s+var\(--ep-ease-out\)/);
+    expect(source).toMatch(/transition:\s*height\s+200ms\s+var\(--ep-ease-out\)/);
     expect(source).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?transition-duration:\s*0ms/);
   });
 });
