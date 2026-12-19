@@ -5,7 +5,7 @@
   import FirstRunDependencies from "../firstRun/FirstRunDependencies.svelte";
   import { novelRestoreRuntimeState } from "../../lib/backup/novelsRestoreProvisioning";
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
-  import { enterOnChange, leaveView, systemPrefersReducedMotion } from "../../lib/motion/motion";
+  import { enterOnChange, routeArrivalOnChange, leaveView, systemPrefersReducedMotion } from "../../lib/motion/motion";
   import { slide } from "svelte/transition";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { ArrowsClockwise, BookOpen, Cloud, Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette, SlidersHorizontal, Target } from "phosphor-svelte";
@@ -1383,12 +1383,15 @@
   let confirmedLocalSourcePath = $state(store.settings.serverLocalSourcePath ?? "");
 
   // Ã¢â€â‚¬Ã¢â€â‚¬ Migration state Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-  let migrateFrom: string | null   = $state(null); // old path that has content
-  let migrateTo:   string | null   = $state(null); // new path
-  let migrating                    = $state(false);
+  type ServerPaths = { downloadsPath: string | null; localSourcePath: string | null };
+  type PathTarget = { url: string; profileId: string | null };
+  type DownloadsMove = PathTarget & { from: string; to: string; path: string };
+  let pathsReadTarget: PathTarget | null = $state(null);
+  let pathChangeVersion = 0;
+  let pathsRead = $derived(pathsReadTarget !== null && samePathTarget(pathsReadTarget));
+  let pendingDownloadsMove: DownloadsMove | null = $state(null);
   let migrateProgress: { done: number; total: number; current: string } | null = $state(null);
-  let migrateError: OperationFailure | null  = $state(null);
-  let migrateUnlisten: (() => void) | null = null;
+  let migrateError: OperationFailure | null = $state(null);
 
   // Ã¢â€â‚¬Ã¢â€â‚¬ Extra scan directories (local-only, stored in app settings) Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
   let extraScanDirs: string[]   = $state([...(store.settings.extraScanDirs ?? [])]);
@@ -1547,21 +1550,26 @@
     void setGpuAccelerationSetting(next).catch(() => {});
   }
 
-  async function fetchStorage() {
+  async function fetchStorage(confirmedPaths?: ServerPaths) {
     void readSuwayomiSettings(gql).then((values) => { serverSettings = values; });
     void readDownloadsAtOnce(gql).then((read) => { downloadsAtOnce = read.status === "available" ? read.value : null; });
     storageAttempted = true;
     storageLoading = true; storageError = null;
     try {
       // Always pull the current paths from the server via GQL Ã¢â‚¬â€ works for local and external.
-      const pathData = await gql<{ settings: { downloadsPath: string; localSourcePath: string } }>(GET_DOWNLOADS_PATH);
-      const dl  = pathData.settings.downloadsPath  ?? "";
-      const loc = pathData.settings.localSourcePath ?? "";
+      const target = pathTarget();
+      const version = pathChangeVersion;
+      const current = confirmedPaths ?? (await gql<{ settings: ServerPaths }>(GET_DOWNLOADS_PATH)).settings;
+      if (!samePathTarget(target) || version !== pathChangeVersion ||
+          (!confirmedPaths && (pathsSaving || pendingDownloadsMove))) return;
+      const dl = current.downloadsPath ?? "";
+      const loc = current.localSourcePath ?? "";
 
-      downloadsPathInput    = dl;
-      localSourcePathInput  = loc;
-      confirmedDownloadsPath   = dl;
+      downloadsPathInput = pendingDownloadsMove?.path ?? dl;
+      localSourcePathInput = loc;
+      confirmedDownloadsPath = dl;
       confirmedLocalSourcePath = loc;
+      pathsReadTarget = target;
       updateSettings({ serverDownloadsPath: dl, serverLocalSourcePath: loc });
 
       // Disk usage scanning uses Tauri invoke Ã¢â‚¬â€ only possible when the server is local.
@@ -1626,61 +1634,127 @@
     await invoke("create_directory", { path });
   }
 
-  async function savePaths() {
-    const dl  = downloadsPathInput.trim();
-    const loc = localSourcePathInput.trim();
-    pathsError = null; pathsFieldError = {};
+  function pathTarget(): PathTarget {
+    return { url: currentRuntimeServerUrl, profileId: currentRuntimeProfileId };
+  }
 
-    // Validate paths exist before touching the server (empty = use default = always valid).
-    // Skipped for external servers Ã¢â‚¬â€ we can't stat their filesystem.
-    const [dlErr, locErr] = await Promise.all([validatePath(dl), validatePath(loc)]);
-    if (dlErr || locErr) {
-      pathsFieldError = { ...(dlErr ? { dl: dlErr } : {}), ...(locErr ? { loc: locErr } : {}) };
-      return;
+  function samePathTarget(target: PathTarget): boolean {
+    return target.url === currentRuntimeServerUrl && target.profileId === currentRuntimeProfileId;
+  }
+
+  function copyFailure(error: unknown, fallback: string) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const conflict = "DOWNLOADS_MOVE_CONFLICT: ";
+    if (detail.startsWith(conflict)) {
+      return operationFailure(error, "settings_inline_migrationConflict", { path: detail.slice(conflict.length) });
     }
+    return operationFailure(error, fallback);
+  }
 
-    // A new folder inside the one holding the downloads could never receive them, so refuse it before
-    // the server starts writing there.
-    const oldDl = confirmedDownloadsPath || defaultDownloadsPath;
-    const newDl = dl || defaultDownloadsPath;
-    const offerMove = !isExternalServer && !!newDl && !!oldDl && newDl !== oldDl;
-    if (offerMove) {
-      try {
-        await invoke("check_downloads_move", { src: oldDl, dst: newDl });
-      } catch (e) {
-        pathsFieldError = { dl: operationFailure(e, "outcomes.pathCheckFailed") };
+  function clearDownloadsMove() {
+    pendingDownloadsMove = null;
+    migrateError = null;
+    migrateProgress = null;
+  }
+
+  function cancelDownloadsMove() {
+    downloadsPathInput = confirmedDownloadsPath;
+    clearDownloadsMove();
+  }
+
+  async function reportPathsSaved(current: ServerPaths) {
+    pathsSaved = true;
+    setTimeout(() => pathsSaved = false, 2000);
+    await fetchStorage(current);
+  }
+
+  async function commitDownloadsPath(path: string, target: PathTarget) {
+    if (!samePathTarget(target)) throw "PROFILE_CHANGED";
+    try {
+      await gql(SET_DOWNLOADS_PATH, { path });
+      if (!samePathTarget(target)) throw "PROFILE_CHANGED";
+      const { settings } = await gql<{ settings: ServerPaths }>(GET_DOWNLOADS_PATH);
+      if (!samePathTarget(target) || (settings?.downloadsPath === null ? "" : settings?.downloadsPath) !== path) {
+        throw new Error("Downloads path not confirmed");
+      }
+      clearDownloadsMove();
+      await reportPathsSaved(settings);
+    } catch (error) {
+      // A lost response is not proof the server rejected the setting. Do not guess or
+      // issue another mutation; keep displaying the last verified path until refreshed.
+      pathsReadTarget = null;
+      clearDownloadsMove();
+      pathsError = operationFailure(error, "settings_inline_migrationSaveUnconfirmed");
+    }
+  }
+
+  async function refreshStoragePaths() {
+    if (pathsSaving) return;
+    clearDownloadsMove();
+    await fetchStorage();
+    if (pathsRead) pathsError = null;
+  }
+
+  async function savePaths(kind: "downloads" | "local") {
+    if (pathsSaving || !pathsRead) return;
+    const target = pathTarget();
+    const path = (kind === "downloads" ? downloadsPathInput : localSourcePathInput).trim();
+    pathsSaving = true;
+    pathChangeVersion += 1;
+    pathsSaved = false;
+    pathsError = null;
+    pathsFieldError = {};
+    if (kind === "downloads") clearDownloadsMove();
+
+    try {
+      const error = await validatePath(path);
+      if (error) {
+        pathsFieldError = kind === "downloads" ? { dl: error } : { loc: error };
         return;
       }
-    }
+      if (!samePathTarget(target)) throw "PROFILE_CHANGED";
 
-    pathsSaving = true;
-    try {
-      // Send each mutation independently Ã¢â‚¬â€ localSourcePath rejects empty string server-side
-      await gql(SET_DOWNLOADS_PATH, { path: dl });
-      if (loc) await gql(SET_LOCAL_SOURCE_PATH, { path: loc });
-
-      updateSettings({ serverDownloadsPath: dl, serverLocalSourcePath: loc });
-
-      // Migration requires local filesystem access Ã¢â‚¬â€ skip for external servers.
-      if (offerMove) {
-        const hadContent = await invoke<boolean>("check_path_exists", { path: oldDl });
-        if (hadContent) { migrateFrom = oldDl; migrateTo = newDl; }
+      if (kind === "local") {
+        if (path) await gql(SET_LOCAL_SOURCE_PATH, { path });
+        const { settings } = await gql<{ settings: ServerPaths }>(GET_DOWNLOADS_PATH);
+        if (!samePathTarget(target)) throw "PROFILE_CHANGED";
+        await reportPathsSaved(settings);
+        return;
       }
 
-      confirmedDownloadsPath   = dl;
-      confirmedLocalSourcePath = loc;
-      pathsSaved = true;
-      setTimeout(() => pathsSaved = false, 2000);
-      await fetchStorage();
-    } catch (e: any) {
-      pathsError = operationFailure(e, "settings.storage.pathSaveError");
+      if (path === confirmedDownloadsPath) return;
+      if (!isExternalServer) {
+        const defaultPath = confirmedDownloadsPath && path ? "" :
+          await invoke<string>("get_default_downloads_path", { profileId: target.profileId });
+        const from = confirmedDownloadsPath || defaultPath;
+        const to = path || defaultPath;
+        if (!from || !to || !samePathTarget(target)) {
+          pathsFieldError = { dl: operationFailure(null, "outcomes.pathCheckFailed") };
+          return;
+        }
+        if (from !== to) {
+          try {
+            await invoke("check_downloads_move", { src: from, dst: to });
+          } catch (error) {
+            pathsFieldError = { dl: copyFailure(error, "outcomes.pathCheckFailed") };
+            return;
+          }
+          if (!samePathTarget(target)) throw "PROFILE_CHANGED";
+          pendingDownloadsMove = { ...target, from, to, path };
+          return;
+        }
+      }
+      await commitDownloadsPath(path, target);
+    } catch (error) {
+      pathsError = operationFailure(error, "settings.storage.pathSaveError");
     } finally {
       pathsSaving = false;
     }
   }
 
   async function browseSettingsPath(kind: "downloads" | "local") {
-    if (isExternalServer) return;
+    if (isExternalServer || pathsSaving || !pathsRead) return;
+    const target = pathTarget();
     const selected = await openDialog({
       directory: true,
       multiple: false,
@@ -1689,48 +1763,58 @@
           ? (downloadsPathInput.trim() || defaultDownloadsPath || undefined)
           : (localSourcePathInput.trim() || undefined),
     });
-    if (typeof selected !== "string" || !selected.trim()) return;
+    if (pathsSaving || !samePathTarget(target) || typeof selected !== "string" || !selected.trim()) return;
     if (kind === "downloads") {
       downloadsPathInput = selected;
     } else {
       localSourcePathInput = selected;
     }
-    await savePaths();
-    // The picker saves at once, so open the editor when the choice needs attention or offers to move files.
-    if (pathsFieldError.dl || pathsFieldError.loc || pathsError || migrateFrom) {
+    await savePaths(kind);
+    // Open the editor when the picker needs attention or offers to copy files.
+    if (pathsFieldError.dl || pathsFieldError.loc || pathsError || pendingDownloadsMove) {
       advStorageOpen = true;
       storageAdvancedSource = "paths";
     }
   }
 
-  async function startMigration() {
-    if (!migrateFrom || !migrateTo) return;
-    migrating = true; migrateError = null; migrateProgress = { done: 0, total: 0, current: "" };
-    void setMigrationPresence(true, store.settings, "settings");
-
-    // Subscribe to progress events from Tauri
-    migrateUnlisten = await listen<{ done: number; total: number; current: string }>(
-      "migrate_progress",
-      (e) => { migrateProgress = e.payload; }
-    );
-
+  async function applyDownloadsMove(copy: boolean) {
+    const move = pendingDownloadsMove;
+    if (!move || pathsSaving || !pathsRead) return;
+    pathsSaving = true;
+    pathChangeVersion += 1;
+    migrateError = null;
     try {
-      await invoke("migrate_downloads", { src: migrateFrom, dst: migrateTo });
-      migrateFrom = null; migrateTo = null; migrateProgress = null;
-      await fetchStorage();
-    } catch (e: any) {
-      migrateError = operationFailure(e, "settings_inline_pathMigrationFailed");
+      if (!samePathTarget(move)) throw "PROFILE_CHANGED";
+      if (copy) {
+        migrateProgress = { done: 0, total: 0, current: "" };
+        void setMigrationPresence(true, store.settings, "settings");
+        try {
+          const unlisten = await listen<{ done: number; total: number; current: string }>(
+            "migrate_progress",
+            (e) => { migrateProgress = e.payload; }
+          );
+          try {
+            if (!samePathTarget(move)) throw "PROFILE_CHANGED";
+            await invoke("migrate_downloads", { src: move.from, dst: move.to });
+          } finally {
+            unlisten();
+          }
+        } catch (error) {
+          migrateError = copyFailure(error, "settings_inline_pathMigrationFailed");
+          return;
+        } finally {
+          void setMigrationPresence(false, store.settings, "settings");
+          migrateProgress = null;
+        }
+      }
+      // Copying does not commit anything. Only save after a successful copy or
+      // a separate, explicit choice to use the folder without copying.
+      await commitDownloadsPath(move.path, move);
+    } catch (error) {
+      migrateError = operationFailure(error, "settings.storage.pathSaveError");
     } finally {
-      void setMigrationPresence(false, store.settings, "settings");
-      migrating = false;
-      migrateUnlisten?.(); migrateUnlisten = null;
+      pathsSaving = false;
     }
-  }
-
-  function dismissMigration() {
-    // Keeping the files where they are is a valid choice; say where they stayed so they are not taken for lost.
-    if (migrateFrom) addToast({ kind: "info", title: translate("settings_inline_migrationKeptTitle"), body: migrateFrom, duration: 6000 });
-    migrateFrom = null; migrateTo = null; migrateError = null; migrateProgress = null;
   }
 
   function addExtraScanDir() {
@@ -4359,12 +4443,20 @@
     />
   {/if}
 
-  <div class="settings-workbench" class:settings-workbench--first-run={firstRunPane !== null}>
+  <div
+    class="settings-workbench"
+    class:settings-workbench--first-run={firstRunPane !== null}
+    use:routeArrivalOnChange={{
+      key: tab + (themeEditor ? "/theme" : tab === "reader" && readerPage !== "main" ? "/" + readerPage : ""),
+      order: settingsNavGroups.flatMap((group) => group.items).findIndex((entry) => entry.id === tab),
+      enabled: firstRunPane === null,
+    }}
+  >
     {#if themeEditor}
       {@render themeEditor(true)}
     {/if}
     <section class="settings-pane-shell" hidden={Boolean(themeEditor)} bind:this={contentBodyEl} onscroll={rememberPaneScroll}>
-      {#if firstRunPane === null}<header class="settings-pane-header" class:settings-pane-header--appearance={tab === "appearance"} use:enterOnChange={tab}>
+      {#if firstRunPane === null}<header class="settings-pane-header" class:settings-pane-header--appearance={tab === "appearance"}>
         <div>
           <h1 class="settings-pane-header__title" id="settingsPaneTitle">{tab === "reader" && readerPageTitle ? readerPageTitle : currentTabMeta.label}</h1>
           {#if tab !== "about"}<p class="settings-pane-header__desc" id="settingsPaneDesc">{tab === "reader" && readerPageDescription ? readerPageDescription : currentTabMeta.desc}</p>{/if}
@@ -4410,7 +4502,7 @@
         class="settings-main-columns"
         class:settings-main-columns--first-run={firstRunPane !== null}
       >
-      <div class="settings-pane-body content-body" use:enterOnChange={tab}>
+      <div class="settings-pane-body content-body" use:enterOnChange={firstRunPane === null ? null : tab}>
         <section
           class="settings-pane"
           class:is-active={tab === "general"}
@@ -5801,15 +5893,18 @@
                           <FolderSimple size={15} />
                         </button>
                       {/if}
-                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => isExternalServer ? openStoragePaths() : browseSettingsPath(location.kind)}>{$_("settings.storage.change")}</button>
+                      <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => isExternalServer ? openStoragePaths() : browseSettingsPath(location.kind)} disabled={pathsSaving || !pathsRead}>{$_("settings.storage.change")}</button>
                     </div>
                   </div>
                 {/each}
               </div>
               {#if pathsError}
-                <p class="settings-mini-row__hint settings-storage-path-status" style="color:var(--ep-danger)">{presentOperationFailure(pathsError, $_)}</p>
+                <p class="settings-mini-row__hint settings-storage-path-status" role="alert" style="color:var(--ep-danger)">{presentOperationFailure(pathsError, $_)}</p>
               {:else if pathsSaved}
                 <p class="settings-mini-row__hint settings-storage-path-status" style="color:var(--ep-accent)">{$_("settings.storage.pathsSaved")}</p>
+              {/if}
+              {#if !pathsRead && !storageLoading}
+                <button class="ep-link" type="button" onclick={refreshStoragePaths}>{$_("common_refresh")}</button>
               {/if}
               
               {#if advStorageOpen && storageAdvancedSource === "paths"}
@@ -5823,13 +5918,14 @@
                       placeholder={isExternalServer ? $_("settings.storage.serverDefault") : (defaultDownloadsPath || $_("settings.storage.defaultLocation"))}
                       spellcheck="false"
                       aria-label={$_("settings.storage.downloadsPath")}
-                      onkeydown={(event) => event.key === "Enter" && savePaths()}
-                      oninput={() => { pathsFieldError = { ...pathsFieldError, dl: undefined }; }}
+                      disabled={pathsSaving || !pathsRead}
+                      onkeydown={(event) => event.key === "Enter" && savePaths("downloads")}
+                      oninput={() => { clearDownloadsMove(); pathsFieldError = { ...pathsFieldError, dl: undefined }; }}
                     />
                     {#if !isExternalServer}
-                    <button class="ep-link" type="button" onclick={() => browseSettingsPath("downloads")}>{$_("common.browse")}</button>
+                    <button class="ep-link" type="button" onclick={() => browseSettingsPath("downloads")} disabled={pathsSaving || !pathsRead}>{$_("common.browse")}</button>
                     {/if}
-                    <button class="ep-link ep-link--accent" type="button" onclick={savePaths} disabled={pathsSaving}>
+                    <button class="ep-link ep-link--accent" type="button" onclick={() => savePaths("downloads")} disabled={pathsSaving || !pathsRead}>
                       {pathsSaved ? $_("common.saved") : pathsSaving ? $_("common.saving") : $_("common.save")}
                     </button>
                   </div>
@@ -5847,13 +5943,14 @@
                       placeholder={$_("common.optional")}
                       spellcheck="false"
                       aria-label={$_("settings.storage.localSourcePath")}
-                      onkeydown={(event) => event.key === "Enter" && savePaths()}
+                      disabled={pathsSaving || !pathsRead}
+                      onkeydown={(event) => event.key === "Enter" && savePaths("local")}
                       oninput={() => { pathsFieldError = { ...pathsFieldError, loc: undefined }; }}
                     />
                     {#if !isExternalServer}
-                    <button class="ep-link" type="button" onclick={() => browseSettingsPath("local")}>{$_("common.browse")}</button>
+                    <button class="ep-link" type="button" onclick={() => browseSettingsPath("local")} disabled={pathsSaving || !pathsRead}>{$_("common.browse")}</button>
                     {/if}
-                    <button class="ep-link ep-link--accent" type="button" onclick={savePaths} disabled={pathsSaving}>
+                    <button class="ep-link ep-link--accent" type="button" onclick={() => savePaths("local")} disabled={pathsSaving || !pathsRead}>
                       {pathsSaved ? $_("common.saved") : pathsSaving ? $_("common.saving") : $_("common.save")}
                     </button>
                   </div>
@@ -5862,25 +5959,24 @@
                   {:else}
                   <p class="settings-reveal__note">{$_("settings.storage.localSourcePathHint")}</p>
                   {/if}
-                  {#if migrateFrom && !isExternalServer}
+                  {#if pendingDownloadsMove && !isExternalServer}
                     <p class="settings-reveal__label">{$_("settings_inline_migration")}</p>
                     <p class="settings-reveal__note settings-reveal__note--lead">{$_("settings_inline_migrationHint")}</p>
-                    <p class="settings-reveal__path settings-reveal__path--block" title={`${migrateFrom} → ${migrateTo}`}>{migrateFrom} → {migrateTo}</p>
+                    <p class="settings-reveal__path settings-reveal__path--block" title={`${pendingDownloadsMove.from} → ${pendingDownloadsMove.to}`}>{pendingDownloadsMove.from} → {pendingDownloadsMove.to}</p>
                     {#if migrateProgress && migrateProgress.total > 0}
                       <div class="settings-reveal__bar" role="progressbar" aria-valuemin={0} aria-valuemax={migrateProgress.total} aria-valuenow={migrateProgress.done}>
                         <i style:width="{Math.round((migrateProgress.done / migrateProgress.total) * 100)}%"></i>
                       </div>
                     {/if}
                     <div class="settings-reveal__line">
-                      <button class="ep-link ep-link--accent" type="button" onclick={startMigration} disabled={migrating}>
-                        {migrating ? (migrateProgress ? $_("settings_storage_moving", { done: migrateProgress.done, total: migrateProgress.total }) : $_("settings_storage_starting")) : $_("ui_moveFiles")}
+                      <button class="ep-link ep-link--accent" type="button" onclick={() => applyDownloadsMove(true)} disabled={pathsSaving}>
+                        {migrateProgress && migrateProgress.total > 0 ? $_("settings_storage_moving", { done: migrateProgress.done, total: migrateProgress.total }) : migrateProgress ? $_("settings_storage_starting") : pathsSaving ? $_("common.saving") : $_("settings_inline_migrationCopy")}
                       </button>
-                      {#if !migrating}
-                      <button class="ep-link" type="button" onclick={dismissMigration}>{$_("settings_inline_migrationKeep")}</button>
-                      {/if}
+                      <button class="ep-link" type="button" onclick={() => applyDownloadsMove(false)} disabled={pathsSaving}>{$_("settings_inline_migrationKeep")}</button>
+                      <button class="ep-link" type="button" onclick={cancelDownloadsMove} disabled={pathsSaving}>{$_("ui_cancel")}</button>
                     </div>
                     {#if migrateError}
-                      <p class="settings-reveal__note settings-reveal__note--error" role="alert">{$_("settings_inline_pathMigrationFailed")} · {presentOperationFailure(migrateError, $_)}</p>
+                      <p class="settings-reveal__note settings-reveal__note--error" role="alert">{presentOperationFailure(migrateError, $_)}</p>
                     {/if}
                   {/if}
                 </div>

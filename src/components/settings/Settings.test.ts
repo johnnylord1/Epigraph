@@ -937,18 +937,20 @@ describe("Settings", () => {
       expect(await screen.findByText(translate("outcomes.downloadsPathNested"))).toBeTruthy();
       expect(invokeMock).toHaveBeenCalledWith("check_downloads_move", { src: "C:/Epigraph/Downloads", dst: "C:/Epigraph/Downloads/mangas/moved" });
       expect(saves()).toEqual([]);
-      expect(screen.queryByText("Migration")).toBeNull();
+      expect(screen.queryByText(translate("settings_inline_migration"))).toBeNull();
 
       await fireEvent.input(input, { target: { value: "D:/Library" } });
       await fireEvent.keyDown(input, { key: "Enter" });
-      await waitFor(() => expect(saves().map(([, variables]) => variables)).toEqual([{ path: "D:/Library" }]));
+      expect(await screen.findByRole("button", { name: translate("settings_inline_migrationCopy") })).toBeTruthy();
+      expect(saves()).toEqual([]);
+      expect(store.settings.serverDownloadsPath).toBe("C:/Epigraph/Downloads");
       expect(await screen.findByText("C:/Epigraph/Downloads → D:/Library")).toBeTruthy();
     } finally {
       invokeMock.mockImplementation(baseInvoke);
     }
   });
 
-  test("the folder picker opens the path editor to show a refused folder or the offer to move the files", async () => {
+  test("the folder picker opens the path editor to show a refused folder or the offer to copy files", async () => {
     const baseInvoke = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation((async (command: string, args?: Record<string, any>) => {
       if (command === "check_path_exists") return true;
@@ -976,12 +978,168 @@ describe("Settings", () => {
       expect(screen.queryByTestId("settings-storage-paths")).toBeNull();
       openDialogMock.mockResolvedValueOnce("D:/Library" as never);
       await fireEvent.click(screen.getAllByRole("button", { name: "Change" })[0]);
-      await waitFor(() => expect(saves().map(([, variables]) => variables)).toEqual([{ path: "D:/Library" }]));
+      expect(await screen.findByRole("button", { name: translate("settings_inline_migrationCopy") })).toBeTruthy();
+      expect(saves()).toEqual([]);
+      expect(store.settings.serverDownloadsPath).toBe("C:/Epigraph/Downloads");
       expect(await screen.findByText("C:/Epigraph/Downloads → D:/Library")).toBeTruthy();
       expect(screen.getByTestId("settings-storage-paths")).toBeTruthy();
     } finally {
       invokeMock.mockImplementation(baseInvoke);
     }
+  });
+
+  describe("changing the downloads folder", () => {
+    const oldPath = "C:/Epigraph/Downloads";
+    const newPath = "D:/Library";
+    const copyButton = () => screen.findByRole("button", { name: translate("settings_inline_migrationCopy") });
+    const noCopyButton = () => screen.findByRole("button", { name: translate("settings_inline_migrationKeep") });
+    const gqlPaths = (downloadsPath: string) => ({ settings: { downloadsPath, localSourcePath: "" } });
+    const deferred = () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => { resolve = done; });
+      return { promise, resolve };
+    };
+
+    async function proposePath({
+      copy = async () => {},
+      set = async () => {},
+      confirm = async () => newPath,
+    }: { copy?: () => Promise<void>; set?: () => Promise<void>; confirm?: () => Promise<string> } = {}) {
+      const baseInvoke = invokeMock.getMockImplementation()!;
+      const baseGql = gqlMock.getMockImplementation()!;
+      const events: string[] = [];
+      invokeMock.mockImplementation((async (command: string, args?: Record<string, unknown>) => {
+        if (command === "check_path_exists") return true;
+        if (command === "check_downloads_move") {
+          events.push("preflight");
+          return null;
+        }
+        if (command === "migrate_downloads") {
+          events.push("copy");
+          expect(args).toEqual({ src: oldPath, dst: newPath });
+          await copy();
+          return null;
+        }
+        return baseInvoke(command, args);
+      }) as typeof baseInvoke);
+      let saveAttempted = false;
+      gqlMock.mockImplementation((async (query: string, variables?: { path?: string }) => {
+        if (query.includes("mutation SetDownloadsPath")) {
+          saveAttempted = true;
+          events.push("set");
+          expect(variables).toEqual({ path: newPath });
+          await set();
+          return { setSettings: gqlPaths(newPath) };
+        }
+        if (query.includes("query GetDownloadsPath")) {
+          if (!saveAttempted) return gqlPaths(oldPath);
+          events.push("confirm");
+          return gqlPaths(await confirm());
+        }
+        return baseGql(query, variables);
+      }) as typeof baseGql);
+
+      renderSettings();
+      await fireEvent.click(screen.getByRole("button", { name: "Storage" }));
+      await fireEvent.click(screen.getByRole("button", { name: "Edit paths" }));
+      const input = await screen.findByDisplayValue(oldPath);
+      await fireEvent.input(input, { target: { value: newPath } });
+      await fireEvent.keyDown(input, { key: "Enter" });
+      await copyButton();
+      expect(events).toEqual(["preflight"]);
+      expect(store.settings.serverDownloadsPath).toBe(oldPath);
+      return events;
+    }
+
+    const baseInvoke = invokeMock.getMockImplementation();
+    const baseGql = gqlMock.getMockImplementation();
+    afterEach(() => {
+      invokeMock.mockImplementation(baseInvoke!);
+      gqlMock.mockImplementation(baseGql!);
+    });
+
+    test("waits for the copy and confirmation before displaying the new folder", async () => {
+      const copying = deferred();
+      const confirming = deferred();
+      const events = await proposePath({
+        copy: () => copying.promise,
+        confirm: async () => { await confirming.promise; return newPath; },
+      });
+      await fireEvent.click(await copyButton());
+      await waitFor(() => expect(events).toEqual(["preflight", "copy"]));
+      expect(store.settings.serverDownloadsPath).toBe(oldPath);
+      expect((await noCopyButton() as HTMLButtonElement).disabled).toBe(true);
+
+      copying.resolve();
+      await waitFor(() => expect(events).toEqual(["preflight", "copy", "set", "confirm"]));
+      expect(store.settings.serverDownloadsPath).toBe(oldPath);
+      expect(screen.queryByText(newPath)).toBeNull();
+
+      confirming.resolve();
+      await waitFor(() => expect(store.settings.serverDownloadsPath).toBe(newPath));
+      expect(await screen.findByText(newPath)).toBeTruthy();
+    });
+
+    test("explains a destination conflict without switching to it", async () => {
+      const relativePath = "mangas/series/chapter.cbz";
+      const events = await proposePath({ copy: async () => { throw "DOWNLOADS_MOVE_CONFLICT: " + relativePath; } });
+      await fireEvent.click(await copyButton());
+      expect(await screen.findByText(translate("settings_inline_migrationConflict", { path: relativePath }))).toBeTruthy();
+      expect(events).toEqual(["preflight", "copy"]);
+      expect(store.settings.serverDownloadsPath).toBe(oldPath);
+    });
+
+    test.each(["set rejects", "readback rejects", "readback disagrees"])(
+      "keeps the last verified path when %s after copying", async (failure) => {
+        const events = await proposePath({
+          set: async () => { if (failure === "set rejects") throw new Error("Set failed"); },
+          confirm: async () => {
+            if (failure === "readback rejects") throw new Error("Read failed");
+            return oldPath;
+          },
+        });
+        await fireEvent.click(await copyButton());
+        expect(await screen.findByText(translate("settings_inline_migrationSaveUnconfirmed"))).toBeTruthy();
+        expect(events).toEqual(failure === "set rejects" ? ["preflight", "copy", "set"] : ["preflight", "copy", "set", "confirm"]);
+        expect(store.settings.serverDownloadsPath).toBe(oldPath);
+        expect(screen.queryByText(newPath)).toBeNull();
+        expect(screen.queryByText(translate("settings.storage.pathsSaved"))).toBeNull();
+      },
+    );
+
+    test("refreshes the effective folder without submitting again after an uncertain response", async () => {
+      let confirmationReads = 0;
+      const events = await proposePath({
+        confirm: async () => {
+          if (confirmationReads++ === 0) throw new Error("Lost readback");
+          return newPath;
+        },
+      });
+      await fireEvent.click(await copyButton());
+      expect(await screen.findByText(translate("settings_inline_migrationSaveUnconfirmed"))).toBeTruthy();
+      expect(store.settings.serverDownloadsPath).toBe(oldPath);
+
+      await fireEvent.click(await screen.findByRole("button", { name: translate("common_refresh") }));
+      await waitFor(() => expect(store.settings.serverDownloadsPath).toBe(newPath));
+      expect(events).toEqual(["preflight", "copy", "set", "confirm", "confirm"]);
+    });
+
+    test("can cancel without copying or saving", async () => {
+      const events = await proposePath();
+      const panel = screen.getByTestId("settings-storage-paths");
+      await fireEvent.click(within(panel).getByRole("button", { name: translate("ui_cancel") }));
+      expect(events).toEqual(["preflight"]);
+      expect(store.settings.serverDownloadsPath).toBe(oldPath);
+      expect(within(panel).getByDisplayValue(oldPath)).toBeTruthy();
+      expect(screen.queryByText(translate("settings_inline_migration"))).toBeNull();
+    });
+
+    test("switches without copying only on a separate explicit action", async () => {
+      const events = await proposePath();
+      await fireEvent.click(await noCopyButton());
+      await waitFor(() => expect(store.settings.serverDownloadsPath).toBe(newPath));
+      expect(events).toEqual(["preflight", "set", "confirm"]);
+    });
   });
 
   test("presents a backup audit as a simple visual restore summary", async () => {

@@ -5037,91 +5037,284 @@ fn resolve_existing_prefix(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// What a downloads move would copy: the resolved roots and the download folders present in `src`.
-/// `None` when there is nothing to move (no source, or the same folder spelled differently). A destination
-/// inside a folder being moved is refused: the copy would walk into itself and the removal would then
-/// delete the copy.
+/// A complete inventory before touching the destination. Paths here are relative to the
+/// downloads roots (including the managed top-level folder).
+struct DownloadMoveEntry {
+    relative: PathBuf,
+    source: Option<PathBuf>,
+}
+
+struct DownloadMovePlan {
+    destination: PathBuf,
+    entries: Vec<DownloadMoveEntry>,
+}
+
+fn download_move_io(relative: &Path, error: impl std::fmt::Display) -> String {
+    format!("DOWNLOADS_MOVE_IO: {}: {error}", relative.display())
+}
+
+fn download_move_conflict(relative: &Path) -> String {
+    format!("DOWNLOADS_MOVE_CONFLICT: {}", relative.display())
+}
+
+fn download_move_is_directory(path: &Path, relative: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => Ok(true),
+        Ok(_) => Err(download_move_conflict(relative)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(download_move_io(relative, error)),
+    }
+}
+
+fn download_move_same_contents(left: &Path, right: &Path) -> std::io::Result<bool> {
+    use std::io::{BufRead, BufReader};
+
+    let (left, right) = (fs::File::open(left)?, fs::File::open(right)?);
+    if left.metadata()?.len() != right.metadata()?.len() {
+        return Ok(false);
+    }
+
+    let (mut left, mut right) = (BufReader::new(left), BufReader::new(right));
+    loop {
+        let (a, b) = (left.fill_buf()?, right.fill_buf()?);
+        let common = a.len().min(b.len());
+        if common == 0 {
+            return Ok(a.is_empty() && b.is_empty());
+        }
+        if a[..common] != b[..common] {
+            return Ok(false);
+        }
+        left.consume(common);
+        right.consume(common);
+    }
+}
+
+/// Missing targets can be populated. An existing target can only be reused when its contents
+/// are identical, so a retry after an interrupted publication can start where it left off.
+fn download_move_target_matches(
+    source: &Path,
+    target: &Path,
+    relative: &Path,
+) -> Result<bool, String> {
+    match fs::symlink_metadata(target) {
+        Ok(metadata) if metadata.is_file() => {
+            if download_move_same_contents(source, target)
+                .map_err(|error| download_move_io(relative, error))?
+            {
+                Ok(true)
+            } else {
+                Err(download_move_conflict(relative))
+            }
+        }
+        Ok(_) => Err(download_move_conflict(relative)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(download_move_io(relative, error)),
+    }
+}
+
+fn inventory_download_tree<E: std::fmt::Display>(
+    root: &Path,
+    folder: &Path,
+    walk: impl IntoIterator<Item = Result<walkdir::DirEntry, E>>,
+    entries: &mut Vec<DownloadMoveEntry>,
+) -> Result<(), String> {
+    for entry in walk {
+        let entry = entry.map_err(|error| download_move_io(folder, error))?;
+        let relative = entry
+            .path()
+            .strip_prefix(root)
+            .map_err(|error| download_move_io(folder, error))?
+            .to_path_buf();
+        let kind = entry.file_type();
+        let source = if kind.is_file() {
+            Some(entry.into_path())
+        } else if kind.is_dir() {
+            None
+        } else {
+            return Err(format!(
+                "DOWNLOADS_MOVE_UNSUPPORTED: {}",
+                relative.display()
+            ));
+        };
+        entries.push(DownloadMoveEntry { relative, source });
+    }
+    Ok(())
+}
+
+enum DownloadMovePhase {
+    Preflight,
+    Copy,
+}
+
 fn plan_download_move(
     src: &Path,
     dst: &Path,
-) -> Result<Option<(PathBuf, PathBuf, Vec<&'static str>)>, String> {
-    if !src.is_dir() {
-        return Ok(None);
+    phase: DownloadMovePhase,
+) -> Result<Option<DownloadMovePlan>, String> {
+    match fs::metadata(src) {
+        Ok(metadata) if metadata.is_dir() => {}
+        // An absent root need not block the explicit switch-without-copy option.
+        // On Copy, absence is not evidence that there were no chapters to transfer.
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && matches!(phase, DownloadMovePhase::Preflight) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(download_move_io(Path::new("source"), error)),
+        Ok(_) => return Err(download_move_conflict(Path::new("source"))),
     }
     let src = resolve_existing_prefix(src)?;
     let dst = resolve_existing_prefix(dst)?;
     if src == dst {
         return Ok(None);
     }
-    let folders: Vec<&'static str> = SUWAYOMI_DOWNLOAD_FOLDERS
-        .into_iter()
-        .filter(|folder| src.join(folder).is_dir())
-        .collect();
-    for folder in &folders {
+
+    let mut entries = Vec::new();
+    for folder in SUWAYOMI_DOWNLOAD_FOLDERS.map(Path::new) {
         let from = src.join(folder);
         let to = dst.join(folder);
+        if !download_move_is_directory(&from, folder)? {
+            continue;
+        }
         if to.starts_with(&from) || from.starts_with(&to) {
             return Err("DOWNLOADS_PATH_NESTED".to_string());
         }
+        inventory_download_tree(&src, folder, WalkDir::new(from), &mut entries)?;
     }
-    Ok(Some((src, dst, folders)))
+    if entries.is_empty() {
+        return Ok(None);
+    }
+
+    for entry in &entries {
+        let target = dst.join(&entry.relative);
+        if let Some(source) = &entry.source {
+            download_move_target_matches(source, &target, &entry.relative)?;
+        } else {
+            download_move_is_directory(&target, &entry.relative)?;
+        }
+    }
+    Ok(Some(DownloadMovePlan {
+        destination: dst,
+        entries,
+    }))
 }
 
-/// Moves Suwayomi's download folders from `src` into `dst`, reporting `(done, total, current)` per file.
-/// Each folder is removed only after all of its files were copied.
+fn stage_download_file(
+    source: &Path,
+    relative: &Path,
+    stage: &Path,
+) -> Result<tempfile::TempPath, String> {
+    let stage_copy = || -> std::io::Result<tempfile::TempPath> {
+        let mut source = fs::File::open(source)?;
+        let before = source.metadata()?;
+        let mut staged = tempfile::NamedTempFile::new_in(stage)?;
+        let copied = std::io::copy(&mut source, staged.as_file_mut())?;
+        let after = source.metadata()?;
+        if copied != before.len()
+            || after.len() != before.len()
+            || before.modified().ok() != after.modified().ok()
+        {
+            return Err(std::io::Error::other("source changed during the copy"));
+        }
+        staged.as_file().sync_all()?;
+        Ok(staged.into_temp_path())
+    };
+    stage_copy().map_err(|error| download_move_io(relative, error))
+}
+
+fn publish_download_file(
+    staged: tempfile::TempPath,
+    target: &Path,
+    relative: &Path,
+) -> Result<(), String> {
+    if let Err(error) = staged.persist_noclobber(target) {
+        // Files can appear after planning. Never replace one, even in that window.
+        if !download_move_target_matches(error.path.as_ref(), target, relative)? {
+            return Err(download_move_io(relative, error.error));
+        }
+    }
+    Ok(())
+}
+
+/// Copies both managed trees before publishing anything. Publication never replaces an existing
+/// file. A failed or interrupted publication may leave completed copies, but it cannot remove the
+/// originals. Source cleanup belongs to an explicit, later operation.
 fn move_download_folders(
     src: &Path,
     dst: &Path,
     mut on_progress: impl FnMut(u64, u64, &str),
 ) -> Result<(), String> {
-    let Some((src, dst, folders)) = plan_download_move(src, dst)? else {
+    let Some(plan) = plan_download_move(src, dst, DownloadMovePhase::Copy)? else {
         return Ok(());
     };
-
-    let total: u64 = folders
+    let total = plan
+        .entries
         .iter()
-        .flat_map(|folder| {
-            WalkDir::new(src.join(folder))
-                .into_iter()
-                .filter_map(|e| e.ok())
-        })
-        .filter(|e| e.file_type().is_file())
+        .filter(|entry| entry.source.is_some())
         .count() as u64;
     on_progress(0, total, "");
 
-    let mut done: u64 = 0;
-    for folder in &folders {
-        let from = src.join(folder);
-        let to = dst.join(folder);
-        for entry in WalkDir::new(&from).into_iter().filter_map(|e| e.ok()) {
-            let rel = entry
-                .path()
-                .strip_prefix(&from)
-                .map_err(|e| e.to_string())?;
-            let target = to.join(rel);
-            if entry.file_type().is_dir() {
-                fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    // Staging lives on the destination filesystem so publishing does not need a copy fallback.
+    let dest_label = Path::new("destination");
+    fs::create_dir_all(&plan.destination).map_err(|error| download_move_io(dest_label, error))?;
+    let stage = tempfile::Builder::new()
+        .prefix(".epigraph-downloads-")
+        .tempdir_in(&plan.destination)
+        .map_err(|error| download_move_io(dest_label, error))?;
+    let mut staged_files = Vec::with_capacity(plan.entries.len());
+    for entry in &plan.entries {
+        let target = plan.destination.join(&entry.relative);
+        let staged = if let Some(source) = &entry.source {
+            if download_move_target_matches(source, &target, &entry.relative)? {
+                None
             } else {
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
-                done += 1;
-                on_progress(done, total, &Path::new(folder).join(rel).to_string_lossy());
+                Some(stage_download_file(source, &entry.relative, stage.path())?)
             }
+        } else {
+            download_move_is_directory(&target, &entry.relative)?;
+            None
+        };
+        staged_files.push(staged);
+    }
+
+    let mut done = 0;
+    for (entry, staged) in plan.entries.iter().zip(staged_files) {
+        let target = plan.destination.join(&entry.relative);
+        if let Some(source) = &entry.source {
+            if let Some(staged) = staged {
+                publish_download_file(staged, &target, &entry.relative)?;
+            } else if !download_move_target_matches(source, &target, &entry.relative)? {
+                return Err(download_move_conflict(&entry.relative));
+            }
+            done += 1;
+            on_progress(done, total, &entry.relative.to_string_lossy());
+        } else if !download_move_is_directory(&target, &entry.relative)? {
+            fs::create_dir(&target).or_else(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    && download_move_is_directory(&target, &entry.relative)?
+                {
+                    Ok(())
+                } else {
+                    Err(download_move_io(&entry.relative, error))
+                }
+            })?;
         }
-        fs::remove_dir_all(&from).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
-
-/// Refuses a new downloads folder that a later `migrate_downloads` could not move into, before it is saved.
+/// Refuses a detected conflict for a new downloads folder that a later `migrate_downloads` could not migrate into, before it is saved.
 #[tauri::command]
 fn check_downloads_move(src: String, dst: String) -> Result<(), String> {
-    plan_download_move(Path::new(src.trim()), Path::new(dst.trim())).map(|_| ())
+    plan_download_move(
+        Path::new(src.trim()),
+        Path::new(dst.trim()),
+        DownloadMovePhase::Preflight,
+    )
+    .map(|_| ())
 }
 
-/// Moves Suwayomi's downloads from `src` into `dst`, emitting `migrate_progress` events: `{ done, total, current }`.
+/// Transfers copies of Suwayomi's downloads from `src` into `dst`, emitting `migrate_progress` events: `{ done, total, current }`.
 #[tauri::command]
 async fn migrate_downloads(app: tauri::AppHandle, src: String, dst: String) -> Result<(), String> {
     use tauri::Emitter;
@@ -5193,7 +5386,7 @@ mod download_folder_tests {
     }
 
     #[test]
-    fn migration_moves_only_download_folders_and_reports_each_file() {
+    fn migration_copies_only_download_folders_and_reports_each_file() {
         let temp = tempfile::tempdir().unwrap();
         let src = temp.path().join("old");
         let dst = temp.path().join("new").join("nested");
@@ -5225,10 +5418,164 @@ mod download_folder_tests {
             fs::read(dst.join("thumbnails").join("1.jpg")).unwrap(),
             b"cover"
         );
-        assert!(!src.join("mangas").exists());
-        assert!(!src.join("thumbnails").exists());
+        assert_eq!(
+            fs::read(src.join("mangas/Source/Series/Chapter 1.cbz")).unwrap(),
+            b"one"
+        );
+        assert_eq!(fs::read(src.join("thumbnails/1.jpg")).unwrap(), b"cover");
         assert_eq!(fs::read(src.join("notes.txt")).unwrap(), b"mine");
         assert!(!dst.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn download_move_never_replaces_a_same_size_different_chapter() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let chapter = Path::new("mangas/Source/Series/Chapter 1.cbz");
+        let cover = Path::new("thumbnails/1.jpg");
+        write(&src.join(chapter), b"origin");
+        write(&dst.join(chapter), b"target");
+        write(&src.join(cover), b"cover");
+
+        let conflict = |error: String| {
+            let path = error.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+            assert_eq!(Path::new(path), chapter);
+        };
+        conflict(
+            check_downloads_move(src.to_string_lossy().into(), dst.to_string_lossy().into())
+                .unwrap_err(),
+        );
+        conflict(move_download_folders(&src, &dst, |_, _, _| {}).unwrap_err());
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"origin");
+        assert_eq!(fs::read(dst.join(chapter)).unwrap(), b"target");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert!(!dst.join(cover).exists());
+    }
+
+    #[test]
+    fn download_move_preflights_both_trees_before_publication() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let chapter = Path::new("mangas/Chapter 1.cbz");
+        let cover = Path::new("thumbnails/1.jpg");
+        write(&src.join(chapter), b"chapter");
+        write(&src.join(cover), b"cover");
+        write(&dst.join("thumbnails"), b"existing non-directory");
+
+        let mut progress = Vec::new();
+        let err = move_download_folders(&src, &dst, |done, total, _| progress.push((done, total)))
+            .unwrap_err();
+        assert_eq!(err, "DOWNLOADS_MOVE_CONFLICT: thumbnails");
+        assert!(progress.is_empty());
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert_eq!(
+            fs::read(dst.join("thumbnails")).unwrap(),
+            b"existing non-directory"
+        );
+        assert!(!dst.join("mangas").exists());
+    }
+
+    #[test]
+    fn download_move_propagates_an_inventory_iterator_failure() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let chapter = src.join("mangas/Chapter 1.cbz");
+        let cover = src.join("thumbnails/unreadable-fixture/1.jpg");
+        write(&chapter, b"chapter");
+        write(&cover, b"cover");
+        let mut inventory = Vec::new();
+
+        inventory_download_tree(
+            &src,
+            Path::new("mangas"),
+            WalkDir::new(src.join("mangas")),
+            &mut inventory,
+        )
+        .unwrap();
+        let err = inventory_download_tree(
+            &src,
+            Path::new("thumbnails"),
+            [Err::<walkdir::DirEntry, _>(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "synthetic enumeration failure",
+            ))],
+            &mut inventory,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("DOWNLOADS_MOVE_IO: thumbnails:"));
+        assert_eq!(fs::read(chapter).unwrap(), b"chapter");
+        assert_eq!(fs::read(cover).unwrap(), b"cover");
+    }
+
+    #[test]
+    fn download_move_race_preserves_both_sources_and_can_resume() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let chapter = Path::new("mangas/Chapter 1.cbz");
+        let cover = Path::new("thumbnails/1.jpg");
+        write(&src.join(chapter), b"chapter");
+        write(&src.join(cover), b"cover");
+
+        // Once the chapter was published, the cover is already staged. Simulate a different
+        // writer adding its own cover in the remaining publish window.
+        let err = move_download_folders(&src, &dst, |done, _, _| {
+            if done == 1 {
+                write(&dst.join(cover), b"other");
+            }
+        })
+        .unwrap_err();
+        let path = err.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+        assert_eq!(Path::new(path), cover);
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert_eq!(fs::read(dst.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(dst.join(cover)).unwrap(), b"other");
+        assert!(!fs::read_dir(&dst).unwrap().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".epigraph-downloads-")
+        }));
+
+        // Resolving the conflict externally makes retry safe: the completed chapter is reused.
+        fs::remove_file(dst.join(cover)).unwrap();
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(src.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(src.join(cover)).unwrap(), b"cover");
+        assert_eq!(fs::read(dst.join(chapter)).unwrap(), b"chapter");
+        assert_eq!(fs::read(dst.join(cover)).unwrap(), b"cover");
+    }
+
+    #[test]
+    fn download_copy_requires_an_available_source_even_if_preflight_succeeded() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let src = root.join("old");
+        let detached = root.join("detached");
+        let dst = root.join("new");
+        let rel = Path::new("mangas/chapter.cbz");
+        write(&src.join(rel), b"chapter");
+
+        check_downloads_move(src.to_string_lossy().into(), dst.to_string_lossy().into()).unwrap();
+        // Simulate the old volume going away after Settings offered Copy.
+        fs::rename(&src, &detached).unwrap();
+        let error = move_download_folders(&src, &dst, |_, _, _| panic!("unexpected copy"))
+            .unwrap_err();
+        assert!(error.starts_with("DOWNLOADS_MOVE_IO: source:"));
+        assert!(!dst.exists());
+        assert_eq!(fs::read(detached.join(rel)).unwrap(), b"chapter");
+
+        // Keep preflight permissive for the separate "use without copying" action.
+        check_downloads_move(src.to_string_lossy().into(), dst.to_string_lossy().into()).unwrap();
+
+        fs::rename(&detached, &src).unwrap();
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(src.join(rel)).unwrap(), b"chapter");
+        assert_eq!(fs::read(dst.join(rel)).unwrap(), b"chapter");
     }
 
     #[test]
@@ -5309,7 +5656,10 @@ mod download_folder_tests {
             .unwrap(),
             b"one"
         );
-        assert!(!src.join("mangas").exists());
+        assert_eq!(
+            fs::read(src.join("mangas/Source/Series/Chapter 1.cbz")).unwrap(),
+            b"one"
+        );
     }
 }
 
