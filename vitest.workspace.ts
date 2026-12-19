@@ -47,6 +47,7 @@ export default defineWorkspace([
         "src/components/library/LibraryHeader.test.ts",
         "src/components/library/LibraryCollectionsBar.test.ts",
         "src/components/library/LibraryToolbar.test.ts",
+        "src/components/library/LibraryImportModal.test.ts",
         "src/components/library/LibraryCardGrid.test.ts",
         "src/components/library/LibraryThemeTokens.test.ts",
         "src/components/library/ComicsLibraryBody.test.ts",
@@ -63,6 +64,7 @@ export default defineWorkspace([
         "src/components/shared/NocturneState.test.ts",
         "src/components/shared/MangaPreviewThemeTokens.test.ts",
         "src/components/pages/Downloads.test.ts",
+        "src/components/pages/DownloadsFinishedScope.test.ts",
         "src/components/pages/DownloadsThemeTokens.test.ts",
         "src/components/search/SearchPalette.test.ts",
         "src/components/search/SearchPalette.behavior.test.ts",
@@ -137,6 +139,7 @@ export default defineWorkspace([
       ],
       include: [
         "src/components/layout/SplashScreen.browser.test.ts",
+        "src/components/library/LibraryFeaturedHero.browser.test.ts",
         "src/components/pages/BookDetail.browser.test.ts",
         "src/components/firstRun/FirstRun.browser.test.ts",
         "src/components/reader/Reader.browser.test.ts",
