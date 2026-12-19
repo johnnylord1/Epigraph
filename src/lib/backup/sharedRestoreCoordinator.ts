@@ -57,7 +57,14 @@ export function createSharedRestoreCoordinator(options: {
       let release: (() => Promise<void>) | undefined;
       try {
         release = await options.admit?.();
-        if (!await options.ready(units)) throw Error("RESTORE_WAITING_FOR_DEPENDENCIES");
+        if (!state.cancelled) {
+          try {
+            if (!await options.ready(units)) throw Error("RESTORE_WAITING_FOR_DEPENDENCIES");
+          } catch (error) {
+            // A late readiness result cannot replace cancellation when no domain has started.
+            if (!state.cancelled) throw error;
+          }
+        }
         assertTarget();
         for (const unit of units) {
           assertTarget();

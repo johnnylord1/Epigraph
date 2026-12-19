@@ -280,9 +280,15 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
       }
     },
     ready: async files => {
+      // A retry needs the remaining domains to be ready, not those that already committed.
+      const units = workflow.snapshot().units;
       for (const entry of files) {
-        if (selectedKinds(entry).includes("novels")) await prepareProductionNovels(entry.restoreData as ArrayBuffer, entry.kind === "novels-lnreader" ? "lnreader" : "epigraph", assertTarget);
-        if (selectedKinds(entry).includes("manga")) {
+        const selected = selectedKinds(entry);
+        if (entry.plan && selected.length === 0) return false;
+        const kinds = selected.filter(kind => units[`${entry.key}:${kind}`] !== "succeeded");
+        if (kinds.length === 0) continue;
+        if (kinds.includes("novels")) await prepareProductionNovels(entry.restoreData as ArrayBuffer, entry.kind === "novels-lnreader" ? "lnreader" : "epigraph", assertTarget);
+        if (kinds.includes("manga")) {
           const runtime = await loadSettingsStorageRuntime();
           assertTarget();
           const file = entry.plan ? await runtime.extractEpigraphMangaPayloadFile(entry.restoreData as ArrayBuffer) : entry.file;
@@ -292,10 +298,9 @@ export function createProductionRestoreWorkflow(options: ProductionRestoreOption
           if (buildRestoreReadiness(data.analysis, choicesFor(entry), data.inventory, data.availableExtensions).blocksRestore) return false;
         }
         if (entry.plan) {
-          const kinds = selectedKinds(entry);
           const current = await inspectEpigraph(entry.file);
           assertTarget();
-          if (!kinds.length || !current.plan || kinds.some(kind => {
+          if (!current.plan || kinds.some(kind => {
             const payload = current.plan!.payloads.find(p => p.kind === kind);
             return !payload?.canRestoreNow || !payload.canExecuteRestore;
           })) return false;

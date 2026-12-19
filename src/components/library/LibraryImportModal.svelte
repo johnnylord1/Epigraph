@@ -116,11 +116,12 @@
   }
 
   async function hydratePlan(keepAlternatives = false) {
-    const previousByKey = new Map(works.map((work) => [work.key, work] as const));
     const manifest = plan?.manifest ?? (await resolveIncomingShareManifest(rawLink));
     const next = await analyzeShareImport(manifest);
     if (controller.signal.aborted) return;
 
+    // Preserve changes made while the refreshed plan was loading.
+    const previousByKey = new Map(works.map((work) => [work.key, work] as const));
     plan = next;
     extensions = next.extensions;
     works = next.works.map((work) => {
@@ -128,12 +129,13 @@
       const previous = previousByKey.get(work.key);
       if (!previous) return work;
       const becameInstalled = work.extensionStatus === "installed" && previous.extensionStatus !== "installed";
+      const newlyReady = becameInstalled && !isWorkReady(previous);
       return {
         ...work,
         candidates: previous.candidates,
         searchDone: previous.searchDone,
-        chosenAlternative: work.extensionStatus === "installed" ? null : previous.chosenAlternative,
-        selected: becameInstalled ? (!work.alreadyInLibrary && !work.ownedInOtherSource && !work.isLocal) : previous.selected,
+        chosenAlternative: previous.chosenAlternative,
+        selected: newlyReady ? work.selected : previous.selected,
       };
     });
   }

@@ -118,6 +118,43 @@ describe("FirstRunBackupStep", () => {
     expect(onRestored).not.toHaveBeenCalled();
     expect(calls).toEqual(["a.epigraphbk"]);
   });
+  it.each([false, true])("distinguishes blocked readiness from cancellation before any writes (cancel: %s)", async cancel => {
+    const preflight = Promise.withResolvers<boolean>();
+    const ready = vi.fn<() => Promise<boolean>>().mockReturnValueOnce(preflight.promise).mockResolvedValue(true);
+    const write = vi.fn(async () => {});
+    const onRestored = vi.fn();
+    const workflow = createBackupWorkflow({
+      inspect: async () => ({ ...inspection, libraryKinds: ["books"] }),
+      ready,
+      restore: write,
+    });
+    render(FirstRunBackupStep, { props: {
+      workflow, onRestored, picker: async () => [new File(["preflight"], "preflight.epigraphbk")],
+    } });
+    await fireEvent.click(screen.getByRole("button", { name: "Add a backup" }));
+    await screen.findByText("preflight.epigraphbk");
+    await fireEvent.click(screen.getByRole("button", { name: "Review import" }));
+    await restoreAllWhenReady();
+    await waitFor(() => expect(ready).toHaveBeenCalledTimes(1));
+    expect(write).not.toHaveBeenCalled();
+    if (cancel) await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    preflight.resolve(false);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(translate(cancel ? "outcomes.cancelled" : "outcomes.dependencies"));
+    expect(write).not.toHaveBeenCalled();
+    expect(onRestored).not.toHaveBeenCalled();
+
+    if (cancel) {
+      expect(Object.values(workflow.snapshot().units)).toEqual(["cancelled"]);
+      expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(false);
+      expect(ready).toHaveBeenCalledTimes(1);
+    } else {
+      await restoreAllWhenReady();
+      await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(ready).toHaveBeenCalledTimes(2);
+    }
+  });
   it("moves from focused selection to review and reports real restore progress", async () => {
     const onRestored = vi.fn();
     const workflow = createBackupWorkflow({
