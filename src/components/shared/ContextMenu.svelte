@@ -129,8 +129,17 @@
     background: var(--ep-win-hair), var(--ep-win-fill), var(--component-menu-bg);
     box-shadow: var(--component-menu-shadow);
     font-family: var(--ep-font-ui);
-    animation: scaleIn 180ms var(--ep-ease-out) both;
+    animation: scaleIn 160ms var(--ep-ease-out) both;
     transform-origin: top left;
+  }
+  /* Portaled menus sit outside the app-shell rules, so respect both motion settings here. */
+  :global(html[data-epigraph-reduced-motion="true"]) .menu {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(html:not([data-epigraph-reduced-motion="false"])) .menu {
+      animation: none;
+    }
   }
   .item {
     display: flex; align-items: center; gap: 10px;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { subpageBack } from "../../lib/shell/subpageBack.svelte";
   import { PANE_WIDE_MIN, shellPane } from "../../lib/shell/shellPane.svelte";
   import { _ } from "../../lib/i18n/runtime";
@@ -42,9 +42,10 @@
   import { mirrorFirstRunMarker, restoreDurableFirstRunCompletion } from "../../lib/firstRunDurable";
   import FirstRun from "../firstRun/FirstRun.svelte";
   import { announceServerWhenReady } from "../../lib/serverLifecycle";
-  import { enterView, fadeOutView, handOver, playShellEntrance } from "../../lib/motion/motion";
+  import { handOver, playRouteArrival, playShellEntrance, prefersReducedMotion } from "../../lib/motion/motion";
 
   interface Props {
+    returningFromReader?: boolean;
     onOpenThemeEditor?: (id?: string | null, importFile?: File, modal?: boolean) => void;
     themeEditor?: Snippet<[embedded: boolean]>;
     onCloseThemeEditor?: () => void;
@@ -60,6 +61,7 @@
   }
 
   let {
+    returningFromReader = false,
     onOpenThemeEditor,
     themeEditor,
     onCloseThemeEditor,
@@ -377,6 +379,7 @@
     }
     if (navHistoryIndex <= 0) return;
     navHistoryIndex -= 1;
+    routeMotionDirection = -1;
     navigatingFromHistory = true;
     setNavPage(navHistory[navHistoryIndex]);
   }
@@ -384,6 +387,7 @@
   function handleNavForward() {
     if (navHistoryIndex >= navHistory.length - 1) return;
     navHistoryIndex += 1;
+    routeMotionDirection = 1;
     navigatingFromHistory = true;
     setNavPage(navHistory[navHistoryIndex]);
   }
@@ -425,6 +429,12 @@
       return;
     }
     if (!activityPanelMounted) return;
+    // When motion is reduced, don't retain an invisible panel and its keyboard listener.
+    if (prefersReducedMotion()) {
+      activityPanelMounted = false;
+      activityPanelClosing = false;
+      return;
+    }
     activityPanelClosing = true;
     const timer = window.setTimeout(() => {
       activityPanelMounted = false;
@@ -486,39 +496,111 @@
     const page = navPage;
     return pageLoadedKey === page || pageComponentCache.has(page) ? pageComponentCache.get(page) ?? null : null;
   });
-  let enteredPage = "";
-  // Page arrivals follow the menu: moving down the sidebar rises from below, moving up drops in.
-  const NAV_ORDER: string[] = ["home", "library", "search", "downloads", "settings"];
-  let enteredDetail = "";
+  let routeMotionPage: PageKey | null = null;
+  let routeMotionRequest: PageKey | null = null;
+  let routeMotionDirection: -1 | 1 | null = null;
+  let routeSharesCanvas = false;
+  let routeMotion: Animation | null = null;
+  let routeFade: Animation | null = null;
+  let leavingRoute: HTMLElement | null = null;
+  let arrivingRoute: HTMLElement | null = null;
+  const routeOrder: PageKey[] = ["home", "library", "search", "downloads", "settings"];
 
-  // A kept-alive page being left fades out over the next page, which is already in place underneath.
-  // Pages that unmount (Downloads, Settings) fade the same way through their own `out:leaveView`.
-  let frontPage = untrack(() => navPage);
-  $effect.pre(() => {
-    const page = navPage;
-    if (page === frontPage) return;
-    const previous = frontPage;
-    frontPage = page;
-    const kept = (key: string) => mainElement?.querySelector(`:scope > [data-keepalive-page="${key}"]`);
-    fadeOutView(isKeepAlivePage(previous) ? kept(previous) : null, kept(page));
-  });
+  function clearLeavingRoute() {
+    routeFade?.cancel();
+    routeFade = null;
+    if (leavingRoute?.classList.contains("page-keepalive")) leavingRoute.inert = false;
+    leavingRoute?.removeAttribute("data-route-outgoing");
+    leavingRoute = null;
+  }
 
-  // Every arrival of a page plays once; a kept-alive page replays when the user returns to it.
+  function cancelRouteMotion() {
+    routeMotion?.cancel();
+    routeMotion = null;
+    arrivingRoute?.removeAttribute("data-route-arriving");
+    arrivingRoute = null;
+    clearLeavingRoute();
+  }
+
+  function routeSurface(canvas: HTMLElement, page: PageKey) {
+    return canvas.querySelector<HTMLElement>(isKeepAlivePage(page)
+      ? ':scope > [data-keepalive-page="' + page + '"]'
+      : page === "settings" ? ":scope > .epigraph-port--settings" : ":scope > .epigraph-port--downloads");
+  }
+
+  onDestroy(cancelRouteMotion);
   $effect(() => {
     const page = navPage;
+    const canvas = mainElement;
+    const allowRouteMotion = !hasDetailLayer && !readerActive;
+    const previous = routeMotionPage;
+    const oldSurface = canvas && previous && previous !== page ? routeSurface(canvas, previous) : null;
+    // An interrupted arrival should leave from its current pose, not flash back to full strength.
+    const interrupted = oldSurface && oldSurface === arrivingRoute ? getComputedStyle(oldSurface) : null;
+    const oldOpacity = interrupted ? Number(interrupted.opacity) : 1;
+    const oldTransform = interrupted?.transform ?? "none";
     const ready = isKeepAlivePage(page) ? !!keptPages[page] : pageLoadedKey === page || !!cachedPageForNav;
-    if (!ready || !mainElement || page === enteredPage) return;
-    const direction = NAV_ORDER.indexOf(page) >= NAV_ORDER.indexOf(enteredPage) ? 1 : -1;
-    enteredPage = page;
-    void tick().then(() => {
-      const root = isKeepAlivePage(page)
-        ? mainElement?.querySelector(":scope > .page-keepalive.is-front > *")
-        : mainElement?.querySelector(":scope > :not(.page-keepalive):not(.detail-layer):not(.activity-overlay-pending)");
-      enterView(root, { y: 24 * direction });
-    });
-  });
+    if (page !== routeMotionRequest || !allowRouteMotion) {
+      cancelRouteMotion();
+      routeMotionRequest = page;
+      routeSharesCanvas = ready && allowRouteMotion;
+    }
+    if (!canvas || !ready || page === previous) return;
+    routeMotionPage = page;
+    const direction = routeMotionDirection ?? (previous && routeOrder.indexOf(page) < routeOrder.indexOf(previous) ? -1 : 1);
+    routeMotionDirection = null;
+    if ((!previous && !returningFromReader) || !allowRouteMotion || prefersReducedMotion()) return;
 
-  // A detail view (a series, a novel or a book) rises in over the page each time a different work opens.
+    const routeBody = routeSurface(canvas, page);
+    if (!routeBody) return;
+
+    // Both views can share a canvas only when the shell doesn't change its column geometry.
+    // The outgoing page is presentation only; the new route (including keyboard input) is live now.
+    const shareCanvas = routeSharesCanvas && oldSurface && isKeepAlivePage(previous) && page !== "settings";
+    const translate = (x: number) => "translate3d(" + (x * direction) + "px, 0, 0)";
+    if (shareCanvas) {
+      leavingRoute = oldSurface;
+      oldSurface.setAttribute("data-route-outgoing", "");
+      if (oldSurface.classList.contains("page-keepalive")) oldSurface.inert = true;
+      const exit = oldSurface.animate([
+        { opacity: oldOpacity, transform: oldTransform },
+        { opacity: oldOpacity * 0.14, transform: translate(-5), offset: 0.52 },
+        { opacity: 0, transform: translate(-13) },
+      ], { duration: 105, fill: "both" });
+      routeFade = exit;
+      exit.id = "epigraph-route-exit";
+      exit.onfinish = () => { if (routeFade === exit) clearLeavingRoute(); };
+    }
+
+    arrivingRoute = routeBody;
+    routeBody.setAttribute("data-route-arriving", "");
+    const entrance = playRouteArrival(routeBody, {
+      direction: previous ? direction : -1,
+      opacity: shareCanvas ? Math.max(0.38, 0.65 - oldOpacity) : 0.53,
+      distance: shareCanvas ? 22 : 16,
+      middleOpacity: shareCanvas ? 0.83 : 0.88,
+    });
+    if (!entrance) {
+      cancelRouteMotion();
+      return;
+    }
+    routeMotion = entrance;
+    const clearEntrance = () => {
+      if (routeMotion !== entrance) return;
+      routeMotion = null;
+      routeBody.removeAttribute("data-route-arriving");
+      arrivingRoute = null;
+    };
+    entrance.onfinish = clearEntrance;
+    entrance.oncancel = clearEntrance;
+  });
+  let enteredDetail = "";
+  let detailMotion: Animation | null = null;
+  let lastDetailPage: PageKey | null = null;
+  let playedDetail = false;
+  onDestroy(() => detailMotion?.cancel());
+
+  // Focus screens use the same arrival without moving the shell titlebar or reviving an outgoing view.
   const detailIdentity = $derived(
     detailLoadedKey === "series" && store.activeManga ? `series:${store.activeManga.id}`
       : detailLoadedKey === "novel" && store.activeNovelDetail ? `novel:${store.activeNovelDetail.novel.id}`
@@ -527,10 +609,23 @@
   );
   $effect(() => {
     const identity = detailIdentity;
+    const page = navPage;
+    const canvas = mainElement;
+    const hasLayer = hasDetailLayer;
+    const priorPage = lastDetailPage;
+    lastDetailPage = page;
     if (identity === enteredDetail) return;
     enteredDetail = identity;
-    if (!identity) return;
-    void tick().then(() => enterView(mainElement?.querySelector(":scope > .detail-layer > *"), { y: 16 }));
+    detailMotion?.cancel();
+    detailMotion = null;
+    // A module can finish loading after Back or another item was chosen; never animate that stale node.
+    if (identity) {
+      const direction = !playedDetail && returningFromReader ? -1 : 1;
+      playedDetail = true;
+      detailMotion = playRouteArrival(canvas?.querySelector(":scope > .detail-layer > *"), { direction });
+    } else if (!hasLayer && page === priorPage && !readerActive) {
+      detailMotion = playRouteArrival(canvas?.querySelector(":scope > .page-keepalive.is-front"), { direction: -1 });
+    }
   });
   let detailError = $state<string | null>(null);
   let detailLoadRequestId = 0;
@@ -626,16 +721,13 @@
     void loadPage(nextPage);
   });
 
-  // The page being left disappears at once; only the next one animates in. A fade-out overlay used to
-  // play on top, but ending it re-locked that page and restyled ~2,000 elements in the middle of the
-  // entrance, which was most of the stutter when switching pages.
+  // Selection and input update immediately; mounted pages keep their scroll position.
   $effect(() => {
     const page = navPage;
     const previous = previousNavPage;
     previousNavPage = page;
     if (previous === null || previous === page) return;
-    // Hidden pages are not marked inert: toggling inert restyles the whole page on every switch.
-    // content-visibility already keeps them out of the Tab order, so only a focus left behind needs to go.
+    // A cached page outside the brief inert outro uses content-visibility to stay out of the Tab order.
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused.closest(`[data-keepalive-page="${previous}"]`)) focused.blur();
   });
@@ -828,7 +920,7 @@
   {#if !hasDetailLayer && !settingsFullscreen}
     <Sidebar rail={sidebarRail} />
   {/if}
-  <div class="main ep-canvas" class:main--settings={navPage === "settings"} bind:this={mainElement}>
+  <div class="main ep-canvas" class:main--settings={navPage === "settings"} data-selected-route={navPage} bind:this={mainElement}>
     {#each KEEP_ALIVE_PAGES as key (key)}
       {#if keptPages[key]}
         {@const KeptPage = keptPages[key]}
@@ -1129,7 +1221,15 @@
     isolation: isolate;
   }
 
+  /* Standalone screens keep their Svelte outro lifecycle without joining the content crossfade.
+     Downloads has its own animation; Settings also changes the shell width. */
+  .main:not([data-selected-route="downloads"]) > :global(.epigraph-port--downloads),
+  .main:not([data-selected-route="settings"]) > :global(.epigraph-port--settings) {
+    display: none;
+  }
   .page-keepalive {
+    /* The shell reduced-motion rule otherwise gives the default opacity transition 1ms. */
+    transition-property: none;
     flex: 1;
     min-width: 0;
     min-height: 0;
@@ -1155,13 +1255,13 @@
     contain: layout paint style;
   }
 
-  /* A page being left stays drawn above the next one while it fades out (fadeOutView). */
-  .page-keepalive:not(.is-front):global([data-leaving]) {
-    z-index: var(--component-app-leaving-page-z-index);
+  .page-keepalive:not(.is-front):global([data-route-outgoing]) {
     content-visibility: visible;
-    /* Layout/paint containment makes the page the containing block of its fixed topbar, which then
-       slid right by the sidebar's width for the length of the fade. */
-    contain: none;
+    z-index: 0;
+  }
+
+  .main > :global([data-route-arriving]) {
+    z-index: 1;
   }
 
   .detail-layer {
@@ -1171,6 +1271,10 @@
     background: var(--component-detail-layer-bg);
   }
 
+  .detail-layer > :global(.series-v3-root.detail-focus) {
+    /* The route arrival owns the full-page entrance instead of stacking the old mount fade. */
+    animation-name: none;
+  }
   .detail-layer--state {
     display: grid;
     place-items: center;
@@ -1183,8 +1287,8 @@
     display: grid;
     place-items: center;
     padding: 32px;
-    /* Only a slow first load shows its opening state; fast loads never flash it. */
-    animation: fadeIn 240ms ease 180ms both;
+    /* A lazy route gets a readable loading/error state immediately, not a delayed blank canvas. */
+    animation: none;
   }
 
 </style>

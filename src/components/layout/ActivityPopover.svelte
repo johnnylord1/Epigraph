@@ -924,7 +924,7 @@
     padding: 18px 0 14px;
     z-index: 40;
     animation: ep-actp-open 200ms var(--ep-ease-out) backwards;
-    transition: height 220ms var(--ep-ease-out);
+    transition: height 200ms var(--ep-ease-out);
   }
 
   .ep-actp.is-closing {

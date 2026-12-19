@@ -1,6 +1,6 @@
 /// <reference types="@vitest/browser/matchers" />
 
-import { page } from "@vitest/browser/context";
+import { cdp, page } from "@vitest/browser/context";
 import { render } from "@testing-library/svelte";
 import { afterEach, describe, expect, test } from "vitest";
 import { setAnimationPreference } from "../../lib/motion/motion";
@@ -106,5 +106,60 @@ describe("SplashScreen (browser)", () => {
 
     await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Enter app" })).toBeVisible();
+  });
+
+  test("plays the approved profile-failure glitch, then settles the mark and clears the bands", async () => {
+    const media = cdp();
+    await media.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+    const html = document.documentElement;
+    delete html.dataset.testReducedMotion;
+    try {
+      const { container, rerender } = render(SplashScreen, { props: { failed: true, showCards: false } });
+      const mark = container.querySelector<HTMLElement>(".launch-error .failure-mark");
+      expect(mark).toBeTruthy();
+      const layers = [...mark!.querySelectorAll<HTMLElement>(".failure-layer")];
+      const bands = [...mark!.querySelectorAll<HTMLElement>(".failure-band")];
+      const animations = mark!.getAnimations({ subtree: true });
+      expect(layers).toHaveLength(3);
+      expect(bands).toHaveLength(5);
+      expect(animations.length).toBeGreaterThanOrEqual(9);
+      const seek = async (time: number) => {
+        for (const animation of animations) {
+          animation.pause();
+          animation.currentTime = time;
+        }
+        await Promise.all(animations.map((animation) => animation.ready));
+      };
+      const visible = (node: HTMLElement) => Number(getComputedStyle(node).opacity) > 0.1;
+      await seek(1900);
+      expect([...layers, ...bands].some(visible)).toBe(false);
+      await seek(2080);
+      expect(layers.every(visible)).toBe(true);
+      expect(layers.every((layer) => getComputedStyle(layer).clipPath.startsWith("inset("))).toBe(true);
+      expect(bands.filter(visible).length).toBeGreaterThanOrEqual(3);
+      await seek(3500);
+      expect([...layers, ...bands].some(visible)).toBe(false);
+
+      setAnimationPreference(false);
+      expect(mark!.getAnimations({ subtree: true })).toHaveLength(0);
+      expect([...layers, ...bands].some(visible)).toBe(false);
+      setAnimationPreference(null);
+      await rerender({ failed: false });
+      expect(container.querySelector(".failure-mark")).toBeNull();
+      expect(container.querySelector(".launch-opening .brand-mark")).toBeTruthy();
+    } finally {
+      html.dataset.testReducedMotion = "true";
+      await media.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    }
+  });
+
+  test("keeps the failed profile mark static when the system requests less motion", () => {
+    const { container } = render(SplashScreen, { props: { failed: true, showCards: false } });
+    const mark = container.querySelector<HTMLElement>(".failure-mark");
+    expect(mark).toBeTruthy();
+    expect(mark!.getAnimations({ subtree: true })).toHaveLength(0);
+    expect([...mark!.querySelectorAll<HTMLElement>(".failure-layer, .failure-band")]
+      .every((element) => Number(getComputedStyle(element).opacity) === 0)).toBe(true);
+    expect(mark!.querySelector(".brand-mark")).toBeTruthy();
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { flushSync } from "svelte";
+  import { flushSync, onMount } from "svelte";
   import {
     ArrowClockwise,
     ArrowLineDown,
@@ -197,6 +197,13 @@
     return items.sort((a, b) => b.readAt - a.readAt).slice(0, 4);
   });
 
+  // A shortcut, Back or programmatic route may commit while the sidebar is waiting to paint.
+  // The older click must not overwrite that newer navigation (including reselecting the same route).
+  onMount(() => {
+    const unsubscribe = store.subscribeNavigation(() => { pendingNav = null; });
+    return () => { pendingNav = null; unsubscribe(); };
+  });
+
   function commitNav(id: NavPage, commit: () => void) {
     if (pendingNav === id || (pendingNav === null && store.navPage === id)) {
       commit();
@@ -204,8 +211,9 @@
     }
     pendingNav = id;
     swapPage(() => {
+      if (pendingNav !== id) return;
+      pendingNav = null;
       commit();
-      if (pendingNav === id) pendingNav = null;
       flushSync();
     });
   }

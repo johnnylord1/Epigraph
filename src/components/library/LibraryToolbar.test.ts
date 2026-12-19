@@ -77,6 +77,45 @@ describe("LibraryToolbar", () => {
     expect(onSortDirToggle).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ["Sort", "menuitem", "Recently read"],
+    ["Filter", "menuitem", "All"],
+    ["Display", "slider", "Items per row"],
+  ] as const)("Escape returns focus from a %s control to its opener, but never steals outside focus", async (name, role, label) => {
+    render(LibraryToolbar, {
+      props: {
+        toolbar: {
+          searchValue: "", searchPlaceholder: "Search comics",
+          sortMode: "lastRead", sortDir: "desc", sortOptions: [{ id: "lastRead", label: "Recently read" }],
+          filterValue: "ALL", filterOptions: [{ id: "ALL", label: "All" }],
+        },
+        sortDefaultMode: "lastRead", sortDefaultDir: "desc", filterDefaultValue: "ALL",
+        displaySettings: { viewMode: "grid", preferredColumns: "auto", showProgress: true, showOutline: false },
+      },
+    });
+    const opener = screen.getByRole("button", { name });
+    const outside = screen.getByRole("button", { name: name === "Sort" ? "Filter" : "Sort" });
+    const open = async () => {
+      opener.focus();
+      await fireEvent.click(opener);
+      expect(opener.getAttribute("aria-expanded")).toBe("true");
+    };
+
+    await open();
+    const control = screen.getByRole(role, { name: label });
+    control.focus();
+    expect(document.activeElement).toBe(control);
+    await fireEvent.keyDown(control, { key: "Escape" });
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(opener);
+
+    await open();
+    outside.focus(); // Non-modal: Tab may already have taken the user past the panel.
+    await fireEvent.keyDown(outside, { key: "Escape" });
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(outside);
+  });
+
   test("shows the import button only when an import action is given", async () => {
     const props = {
       displaySettings: {

@@ -6,6 +6,7 @@
   import { flyBrandMark, SPLASH_EXIT_EVENT } from "../../lib/motion/motion";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import SkyField from "../ui/SkyField.svelte";
+  import LaunchFailureMark from "./LaunchFailureMark.svelte";
   import WindowControlsInline from "./WindowControlsInline.svelte";
   import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
 
@@ -294,7 +295,11 @@
     </section>
   {:else}
     <section class="launch-content launch-error" aria-label={failureLabel}>
-      <EpigraphMark size={72} className="brand-mark" />
+      {#if failed && !notConfigured}
+        <LaunchFailureMark />
+      {:else}
+        <EpigraphMark size={72} className="brand-mark" />
+      {/if}
       <h1>{failureLabel}</h1>
       {#if failureDetail}<p class="launch-detail">{failureDetail}</p>{/if}
       <div class="launch-actions">

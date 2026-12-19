@@ -401,6 +401,50 @@ export function pointerEffects(root: HTMLElement) {
   };
 }
 
+type RouteSurfaceOptions = { direction?: -1 | 1; opacity?: number; distance?: number; middleOpacity?: number };
+
+/** The approved desktop page arrival. It does not gate input or move persistent shell chrome. */
+export function playRouteArrival(
+  node: Element | null | undefined,
+  { direction = 1, opacity = 0.53, distance = 16, middleOpacity = 0.88 }: RouteSurfaceOptions = {},
+): Animation | null {
+  if (!node || prefersReducedMotion()) return null;
+  // Rapid navigation from a shell route into its own subpage uses the new intent's motion,
+  // not two inherited transforms/opacity curves applied at once.
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+    for (const ancestorMotion of parent.getAnimations()) {
+      if (ancestorMotion.id === "epigraph-route-arrive" && ancestorMotion.playState === "running") ancestorMotion.cancel();
+    }
+  }
+  const translate = (x: number) => "translate3d(" + (x * direction) + "px, 0, 0)";
+  const animation = animate(node, [
+    { opacity, transform: translate(distance), easing: "cubic-bezier(.25,.12,.28,1)" },
+    { opacity: middleOpacity, transform: translate(7), offset: 0.48, easing: "cubic-bezier(.15,.60,.35,1)" },
+    { opacity: 1, transform: "none" },
+  ], { duration: 300 });
+  if (animation) animation.id = "epigraph-route-arrive";
+  return animation;
+}
+
+type RouteSurfaceKey = { key: string; order: number; enabled: boolean };
+
+/** Replace an in-place subpage, not a control inside it. The initial mount belongs to its parent. */
+export function routeArrivalOnChange(node: HTMLElement, initial: RouteSurfaceKey) {
+  let before = initial;
+  let animation: Animation | null = null;
+  return {
+    update(next: RouteSurfaceKey) {
+      const previous = before;
+      before = next;
+      if (previous.key === next.key && previous.enabled === next.enabled) return;
+      animation?.cancel();
+      const reverse = previous.key.startsWith(next.key + "/") || next.order < previous.order;
+      animation = previous.enabled && next.enabled ? playRouteArrival(node, { direction: reverse ? -1 : 1 }) : null;
+    },
+    destroy() { animation?.cancel(); },
+  };
+}
+
 type EnterOptions = { y?: number; blur?: number; duration?: number; delay?: number; scale?: number; stagger?: number };
 
 /** Arrival of a whole view (a page, a settings section, a tab panel): rises and sharpens in. */

@@ -56,6 +56,7 @@
   type PaletteView = "global" | "browse";
   type SearchScope = "all" | "library" | "downloads" | "settings" | "actions";
   type RecentSearch = { query: string; context: SearchContext };
+  const PALETTE_OVERLAY_MS = 160;
   const RECENT_SEARCHES_KEY = "epigraph.search.recents.v1";
   const SEARCH_SCOPES: Array<{ id: SearchScope; key: string }> = [
     { id: "all", key: "browse_search_all" },
@@ -1356,7 +1357,7 @@
     if (root && paletteWasOpen && !open && !prefersReducedMotion()) {
       const height = `${root.offsetHeight}px`;
       paletteResize?.cancel();
-      root.animate([{ height }, { height }], { duration: 260 });
+      root.animate([{ height }, { height }], { duration: PALETTE_OVERLAY_MS });
     }
     paletteWasOpen = open;
   });
@@ -1405,7 +1406,7 @@
   class:is-open={paletteOpen}
   class:is-browse-view={paletteView === "browse"}
   class:is-browse-expanded={browseViewExpanded}
-  style={`--search-palette-start-height: ${browseStartHeight}px;`}
+  style={`--search-palette-start-height: ${browseStartHeight}px; --search-palette-overlay-ms: ${PALETTE_OVERLAY_MS}ms;`}
   role="dialog"
   aria-label={$_("ui_searchTitles")}
   aria-hidden={!paletteOpen}
@@ -1850,6 +1851,8 @@
 
   .search-palette {
     --search-palette-max-height: min(80vh, calc(100vh - 80px));
+    --search-palette-overlay-transition: opacity var(--search-palette-overlay-ms) var(--ep-ease-out),
+      transform var(--search-palette-overlay-ms) var(--ep-ease-out);
     position: fixed;
     top: 11%;
     left: 50%;
@@ -1870,7 +1873,7 @@
     pointer-events: none;
     transform: translate(-50%, -10px) scale(0.985);
     transform-origin: top center;
-    transition: opacity 180ms var(--ep-ease-out), transform 240ms var(--ep-ease-out);
+    transition: var(--search-palette-overlay-transition);
     contain: layout paint style;
   }
 
@@ -1883,7 +1886,7 @@
   .search-palette.is-browse-view {
     --search-palette-height-transition: height 200ms var(--ep-ease-out);
     height: var(--search-palette-start-height);
-    transition: opacity 180ms var(--ep-ease-out), transform 240ms var(--ep-ease-out), var(--search-palette-height-transition);
+    transition: var(--search-palette-overlay-transition), var(--search-palette-height-transition);
   }
 
   .search-palette.is-browse-view.is-browse-expanded {
@@ -2580,6 +2583,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .search-palette-backdrop,
     .search-palette,
     .search-palette *,
     .search-palette *::before,
@@ -2589,7 +2593,8 @@
     }
   }
 
-  :global(html[data-epigraph-reduced-motion="true"]) .search-palette.is-open,
+  :global(html[data-epigraph-reduced-motion="true"]) .search-palette-backdrop,
+  :global(html[data-epigraph-reduced-motion="true"]) .search-palette,
   :global(html[data-epigraph-reduced-motion="true"]) .search-palette__result.is-work-card {
     animation: none;
     transition: none;

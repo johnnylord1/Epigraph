@@ -97,6 +97,7 @@
     importLabel = "",
   }: Props = $props();
 
+  let toolbarActions: HTMLDivElement | undefined;
   let sortPanelOpen = $state(false);
   let filterPanelOpen = $state(false);
   let displayPanelOpen = $state(false);
@@ -138,6 +139,11 @@
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        // Closing unmounts the focused control. Only return focus if it is still in this toolbar's panel.
+        const focusedPanel = document.activeElement?.closest(".dropdown-panel");
+        if (focusedPanel && toolbarActions?.contains(focusedPanel)) {
+          toolbarActions.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus({ preventScroll: true });
+        }
         sortPanelOpen = false;
         filterPanelOpen = false;
         displayPanelOpen = false;
@@ -216,7 +222,7 @@
   {/if}
 
   {#if showActions}
-    <div class="toolbar-cluster">
+    <div class="toolbar-cluster" bind:this={toolbarActions}>
       {#if updateIssueCount > 0 && !refreshPending}
         <button type="button" class="update-issues" onclick={onReviewIssues}>
           <Warning size={15} weight="regular" aria-hidden="true" />

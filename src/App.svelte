@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "./lib/ui/navActivity.svelte";
   import { onMount, tick } from "svelte";
+  import { playRouteArrival } from "./lib/motion/motion";
   import { createNovelReaderPreparation, registerNovelReaderPreparation, type NovelReaderPreparation } from "./lib/reader/restorePreparation";
   import {
     getCurrentWebviewWindow,
@@ -421,6 +422,32 @@
   let BookReaderComponent = $state<any>(null);
   let NovelReaderComponent = $state<any>(null);
   let novelReaderInstance = $state<NovelReaderPreparation | null>(null);
+  let appContent = $state<HTMLDivElement>();
+  const readerSurface = $derived(activeReaderChapter ? "comics" : store.activeBookReaderId ? "book" : store.activeNovelReader ? "novel" : null);
+  let previousReaderSurface: "comics" | "book" | "novel" | null = null;
+  let returningFromReader = $state(false);
+  $effect.pre(() => {
+    const next = readerSurface;
+    if (next === previousReaderSurface) return;
+    returningFromReader = next === null;
+    previousReaderSurface = next;
+  });
+  let enteredReaderSurface: "comics" | "book" | "novel" | null = null;
+  $effect(() => {
+    const kind = readerSurface;
+    const content = appContent;
+    const ready = kind === "comics" ? MangaReaderComponent : kind === "book" ? BookReaderComponent : kind === "novel" ? NovelReaderComponent : null;
+    if (!kind) enteredReaderSurface = null;
+    if (!kind || !content || !ready || kind === enteredReaderSurface) return;
+    enteredReaderSurface = kind;
+    let canceled = false;
+    let motion: Animation | null = null;
+    void tick().then(() => {
+      if (!canceled) motion = playRouteArrival(content.querySelector(".reader-viewport-wrapper"));
+    });
+    return () => { canceled = true; motion?.cancel(); };
+  });
+
   const prepareNovelReader = createNovelReaderPreparation(
     () => novelReaderInstance,
     () => store.activeNovelReader !== null,
@@ -4050,7 +4077,7 @@
         <SplashScreen mode="idle" showCards={store.settings.splashCards ?? true}
           onDismiss={() => { idle = false; resetIdle(); }} />
       {/if}
-      <div class="content">
+      <div class="content" bind:this={appContent}>
         {#if activeReaderChapter}
           {#if MangaReaderComponent}
             {@const MangaReaderView = MangaReaderComponent}
@@ -4078,6 +4105,7 @@
           {#if LayoutComponent}
             {@const LayoutView = LayoutComponent}
             <LayoutView
+              {returningFromReader}
               onOpenThemeEditor={openThemeEditor}
               themeEditor={themeEditorOpen && !themeEditorModal ? renderThemeEditor : undefined}
               onCloseThemeEditor={closeThemeEditor}
@@ -4098,6 +4126,7 @@
           {#if LayoutComponent}
             {@const LayoutView = LayoutComponent}
             <LayoutView
+              {returningFromReader}
               onOpenThemeEditor={openThemeEditor}
               themeEditor={themeEditorOpen && !themeEditorModal ? renderThemeEditor : undefined}
               onCloseThemeEditor={closeThemeEditor}

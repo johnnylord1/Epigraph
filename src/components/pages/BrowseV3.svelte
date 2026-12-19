@@ -3,7 +3,7 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { SvelteMap } from "svelte/reactivity";
-  import { afterPaint, enterView, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
+  import { afterPaint, enterView, playRouteArrival, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
   import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, MagnifyingGlass, Plus, Sparkle, Star, Target, WarningCircle, X } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { resumeLibraryAniListLookup } from "../../lib/recommendations/anilistLibraryLookup";
@@ -106,18 +106,36 @@
   } from "../../lib/recommendations";
   import hardcoverLogo from "../../assets/service-icons/hardcover.png";
 
-  // Switching between search, discover and sources (or comics and novels) plays the view arrival;
-  // the first render is left to the page transition.
+  // Sources is a desktop page even though it shares the Browse keep-alive shell.
+  // Keyword/Discover and content type controls retain their separate in-page behavior.
   let browseRoot = $state<HTMLDivElement>();
   let enteredBrowseView = "";
+  let sourcePageMotion: Animation | null = null;
   $effect(() => {
-    const view = `${activeBrowseTab}:${activeContentType}`;
-    if (view === enteredBrowseView) return;
-    const first = enteredBrowseView === "";
+    const sources = activeBrowseTab === "source";
+    const view = (sources ? "source" : activeBrowseTab) + ":" + activeContentType;
+    const previous = enteredBrowseView;
+    if (presentation === "page" && store.navPage !== "search") {
+      enteredBrowseView = view;
+      sourcePageMotion?.cancel();
+      sourcePageMotion = null;
+      return;
+    }
+    if (view === previous) return;
     enteredBrowseView = view;
-    if (first) return;
-    void tick().then(() => enterView(browseRoot, { y: 8 }));
+    if (!previous) return;
+    sourcePageMotion?.cancel();
+    sourcePageMotion = null;
+    void tick().then(() => {
+      if (view !== enteredBrowseView) return;
+      if (presentation === "page" && sources !== previous.startsWith("source:")) {
+        sourcePageMotion = playRouteArrival(browseRoot?.querySelector(":scope > :is(.searchLanding, .kwPanel, .discoverPage, .browseShell--sources)"), { direction: sources ? 1 : -1 });
+      } else {
+        enterView(browseRoot, { y: 8 });
+      }
+    });
   });
+  onDestroy(() => sourcePageMotion?.cancel());
 
   // Section copy lives in the catalogs; the ranking only decides which sections exist.
   // `short` names the section in the filter line above the rails ("Library profile"), as in browse.html.

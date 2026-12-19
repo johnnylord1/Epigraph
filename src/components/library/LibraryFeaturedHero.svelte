@@ -94,7 +94,10 @@
           <Cover src={item.coverSrc} alt="" size="sm" className="also-cover" />
           <span class="also-copy">
             <span class="also-title">{item.title}</span>
-            <span class="also-meta">{item.chapterLabel}{#if item.unreadLabel}<span class="also-new">{item.unreadLabel}</span>{/if}</span>
+            <span class="also-meta">
+              <span class="also-chapter">{item.chapterLabel}</span>
+              {#if item.unreadLabel}<span class="also-new">{item.unreadLabel}</span>{/if}
+            </span>
           </span>
         </button>
       {/each}
@@ -289,10 +292,10 @@
 
   .also-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .also-title,
-  .also-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .also-chapter { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .also-title { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
-  .also-meta { color: var(--ep-ink-2); font-size: 12px; line-height: 16px; }
-  .also-new { margin-left: 0.5em; color: var(--ep-accent); font-weight: 500; }
+  .also-meta { display: flex; align-items: baseline; gap: 0.5em; color: var(--ep-ink-2); font-size: 12px; line-height: 16px; }
+  .also-new { flex: none; white-space: nowrap; color: var(--ep-accent); font-weight: 500; }
 
   .also-row:hover .also-title { color: var(--ep-accent); }
   .also-row:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
