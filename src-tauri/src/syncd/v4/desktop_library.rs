@@ -2330,7 +2330,7 @@ fn reader_locator_from_desktop(row: &Value, book_id: &str, book: Option<&Value>)
         })
     } else {
         // A position read on the phone is a Readium locator; send it back unchanged.
-        if object.is_some_and(is_readium_locator) && embedded_epub_cfi(object).is_none() {
+        if object.is_some_and(is_readium_locator) {
             let href = object
                 .and_then(|value| value.get("href"))
                 .and_then(Value::as_str);
@@ -2448,11 +2448,10 @@ fn locator_to_local_fields(locator: &Value, book_id: &str) -> Map<String, Value>
         .and_then(Value::as_object)
         .filter(|value| is_readium_locator(value));
     // The desktop reader opens an epub.js CFI exactly and a phone's Readium locator at the
-    // same depth of its chapter; anything else only tells the chapter.
+    // same depth of its chapter, using a CFI inside it only when it lies in that chapter; so the
+    // locator is kept whole. Anything else only tells the chapter.
     let location = match (epub_position, readium) {
-        (_, Some(readium)) => embedded_epub_cfi(Some(readium))
-            .map(|cfi| json!(cfi))
-            .unwrap_or_else(|| json!(epub_position)),
+        (_, Some(_)) => json!(epub_position),
         (Some(position), None) if position.starts_with("epubcfi(") => json!(position),
         _ => embedded_epub_cfi(parsed.as_ref().and_then(Value::as_object))
             .map(|cfi| json!(cfi))
@@ -2946,10 +2945,9 @@ mod tests {
         assert_eq!(book["assetPath"], json!("assets/dune.epub"));
         assert_eq!(book["coverAssetSha256"], json!("b".repeat(64)));
         assert_eq!(target["bookProgress"][0]["bookId"], json!("local-book-id"));
-        assert_eq!(
-            target["bookProgress"][0]["location"],
-            json!("epubcfi(/6/2)")
-        );
+        let resume = desktop_resume_view(&target["bookProgress"][0]);
+        assert_eq!(resume.0.as_deref(), Some("epubcfi(/6/2)"));
+        assert_eq!(resume.1.as_deref(), Some("OPS/chapter-1.xhtml"));
         assert_eq!(
             target["bookProgress"][0]["href"],
             json!("OPS/chapter-1.xhtml")
@@ -3494,7 +3492,9 @@ mod tests {
         let exported = reader_locator_from_desktop(&row, "book-id", None);
         assert_eq!(exported["href"], json!("OPS/chapter-1.xhtml"));
         let local = locator_to_local_fields(&exported, "book-id");
-        assert_eq!(local["location"], json!("epubcfi(/6/12)"));
+        let resume = desktop_resume_view(&Value::Object(local.clone()));
+        assert_eq!(resume.0.as_deref(), Some("epubcfi(/6/12)"));
+        assert_eq!(resume.1.as_deref(), Some("OPS/chapter-1.xhtml"));
         assert_eq!(local["href"], json!("OPS/chapter-1.xhtml"));
     }
 
@@ -3516,7 +3516,11 @@ mod tests {
         assert_eq!(readium["locations"]["totalProgression"], json!(0.62));
 
         let back = locator_to_local_fields(&exported, "book-id");
-        assert_eq!(back["location"], json!("epubcfi(/6/8!/4/2/10)"));
+        assert_eq!(back["location"], exported["cfi"]);
+        assert_eq!(
+            desktop_resume_view(&Value::Object(back.clone())).0.as_deref(),
+            Some("epubcfi(/6/8!/4/2/10)")
+        );
         assert_eq!(back["href"], json!("OEBPS/c3.xhtml"));
         assert_eq!(back["sectionProgression"], json!(0.4));
     }
@@ -3577,6 +3581,145 @@ mod tests {
         let exported = reader_locator_from_desktop(&row, "book-id", None);
         assert_eq!(exported["cfi"], json!(phone_locator));
         assert_eq!(exported["href"], json!("OEBPS/c2.xhtml"));
+    }
+
+    fn book_progress_record(sha: &str, payload: Value, at: i64, device: &str) -> V4WireRecord {
+        V4WireRecord {
+            server_seq: 1,
+            domain: "books".into(),
+            entity_type: "book.progress".into(),
+            entity_key: sha.to_owned(),
+            deleted: false,
+            hlc: Hlc::new(at, 0, device),
+            origin_device_id: device.into(),
+            payload,
+            updated_at_ms: at,
+        }
+    }
+
+    fn exported_book_progress(doc: &Value) -> Value {
+        export_desktop_books_to_v4(doc, "desktop", 1_000)
+            .into_iter()
+            .find(|item| item.entity_type == "book.progress")
+            .expect("book progress exported")
+            .payload
+    }
+
+    /// What the desktop reader resumes from: it reads only the row's `location` (a CFI, or a
+    /// Readium locator whose `href`, `locations.progression` and `locations.epubcfi` it uses).
+    fn desktop_resume_view(row: &Value) -> (Option<String>, Option<String>, Option<f64>) {
+        let location = row["location"].as_str().unwrap_or_default();
+        let parsed = serde_json::from_str::<Value>(location).ok();
+        let cfi = parsed
+            .as_ref()
+            .and_then(|value| value.pointer("/locations/epubcfi"))
+            .and_then(Value::as_str)
+            .or(Some(location).filter(|value| value.starts_with("epubcfi(")))
+            .map(str::to_owned);
+        let href = parsed
+            .as_ref()
+            .and_then(|value| value.get("href"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let section = parsed
+            .as_ref()
+            .and_then(|value| value.pointer("/locations/progression"))
+            .and_then(Value::as_f64);
+        (cfi, href, section)
+    }
+
+    #[test]
+    fn a_phone_hybrid_epub_locator_with_a_stale_cfi_round_trips_through_the_desktop_without_losing_its_chapter() {
+        let sha = "c".repeat(64);
+        // The phone moved on to chapter 5; the epub.js CFI it still carries points into chapter 2
+        // (spine step /6/4), so only href and progression tell where the reader is.
+        let phone_locator = r#"{"href":"OEBPS/Text/c5.xhtml","type":"application/xhtml+xml","locations":{"epubcfi":"epubcfi(/6/4!/4/2/6)","fragments":["p7"],"position":12,"progression":0.3,"totalProgression":0.55}}"#;
+        let phone_payload = json!({
+            "locator": {"type":"epub","entityId":"epub:sha256:ccc","cfi":phone_locator,"href":"OEBPS/Text/c5.xhtml","progression":0.55},
+            "progressPercent": 0.55,
+            "lastReadAtMs": 500
+        });
+        let mut desktop = json!({
+            "books": [{"id":"book","assetFingerprint":sha,"subtype":"epub",
+                "sectionsSummary":[{"href":"OEBPS/Text/c2.xhtml"},{"href":"OEBPS/Text/c5.xhtml"}]}],
+            "bookProgress": []
+        });
+        apply_v4_records_to_desktop_books(
+            &mut desktop,
+            &[book_progress_record(&sha, phone_payload.clone(), 500, "phone")],
+        );
+
+        // phone -> desktop: the reader must still see the phone's chapter and depth beside the CFI.
+        let row = desktop["bookProgress"][0].clone();
+        assert_eq!(row["href"], json!("OEBPS/Text/c5.xhtml"));
+        assert_eq!(row["sectionProgression"], json!(0.3));
+        assert_eq!(row["progressPercent"], json!(0.55));
+        assert_eq!(row["lastReadAt"], json!(500));
+        assert_eq!(row["renderer"], json!("epub"));
+        assert_eq!(
+            desktop_resume_view(&row),
+            (
+                Some("epubcfi(/6/4!/4/2/6)".to_owned()),
+                Some("OEBPS/Text/c5.xhtml".to_owned()),
+                Some(0.3)
+            ),
+            "desktop row lost the hybrid's chapter metadata: {row}"
+        );
+
+        // desktop -> phone: the phone gets back the very locator it wrote.
+        let back = exported_book_progress(&desktop);
+        assert_eq!(back["locator"]["cfi"], json!(phone_locator), "wire: {back}");
+        assert_eq!(back["locator"]["href"], json!("OEBPS/Text/c5.xhtml"));
+        assert_eq!(back["locator"]["progression"], json!(0.55));
+        assert_eq!(back["progressPercent"], json!(0.55));
+        assert_eq!(back["lastReadAtMs"], json!(500));
+
+        // Another desktop that receives this export keeps the same chapter, depth and CFI.
+        let mut other = json!({ "books": desktop["books"].clone(), "bookProgress": [] });
+        apply_v4_records_to_desktop_books(&mut other, &[book_progress_record(&sha, back, 600, "desktop")]);
+        assert_eq!(other["bookProgress"][0]["location"], json!(phone_locator));
+        assert_eq!(other["bookProgress"][0]["href"], json!("OEBPS/Text/c5.xhtml"));
+        assert_eq!(other["bookProgress"][0]["sectionProgression"], json!(0.3));
+    }
+
+    #[test]
+    fn a_desktop_epub_position_round_trips_through_the_phone_with_chapter_depth_and_cfi() {
+        let sha = "d".repeat(64);
+        let mut desktop = json!({
+            "books": [{"id":"book","assetFingerprint":sha,"subtype":"epub",
+                "sectionsSummary":[{"href":"OEBPS/Text/c1.xhtml"},{"href":"OEBPS/Text/c2.xhtml"}]}],
+            "bookProgress": [{"bookId":"book","location":"epubcfi(/6/4!/4/2/10)","href":"Text/c2.xhtml",
+                "sectionProgression":0.4,"progressPercent":0.62,"lastReadAt":700,"renderer":"epub"}]
+        });
+        let to_phone = exported_book_progress(&desktop);
+        let hybrid: Value =
+            serde_json::from_str(to_phone["locator"]["cfi"].as_str().unwrap()).unwrap();
+        assert_eq!(hybrid["href"], json!("OEBPS/Text/c2.xhtml"));
+        assert_eq!(hybrid["locations"]["epubcfi"], json!("epubcfi(/6/4!/4/2/10)"));
+        assert_eq!(hybrid["locations"]["progression"], json!(0.4));
+        assert_eq!(hybrid["locations"]["totalProgression"], json!(0.62));
+
+        // The phone opens it without moving and syncs it back unchanged.
+        let mut other_desktop = json!({
+            "books": desktop["books"].clone(),
+            "bookProgress": []
+        });
+        for doc in [&mut desktop, &mut other_desktop] {
+            apply_v4_records_to_desktop_books(
+                doc,
+                &[book_progress_record(&sha, to_phone.clone(), 800, "phone")],
+            );
+            let row = doc["bookProgress"][0].clone();
+            assert_eq!(row["href"], json!("OEBPS/Text/c2.xhtml"));
+            assert_eq!(row["sectionProgression"], json!(0.4));
+            assert_eq!(
+                desktop_resume_view(&row).0.as_deref(),
+                Some("epubcfi(/6/4!/4/2/10)"),
+                "row: {row}"
+            );
+            // And the next export hands the phone the same locator again.
+            assert_eq!(exported_book_progress(doc)["locator"], to_phone["locator"]);
+        }
     }
 
     #[test]

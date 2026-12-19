@@ -276,6 +276,33 @@ describe("book progress precedence", () => {
     })).toBe("epubcfi(/6/8!/4/2)");
   });
 
+  it("opens a phone locator with a CFI in its chapter at the CFI, and one with a stale CFI in its own chapter", () => {
+    const hrefs = ["Text/c2.xhtml", "Text/c5.xhtml"];
+    const sections = new Map(hrefs.map((href) => [href, { href }]));
+    const spine = {
+      spineItems: hrefs.map((href) => ({ href })),
+      get: (target: string) => target.startsWith("epubcfi(/6/4!") ? sections.get("Text/c2.xhtml")
+        : target.startsWith("epubcfi(/6/10!") ? sections.get("Text/c5.xhtml")
+        : sections.get(target.split("#")[0]) ?? null,
+    };
+    const progress = (epubcfi: string) => ({
+      bookId: "book-1",
+      location: JSON.stringify({
+        href: "OEBPS/Text/c5.xhtml",
+        type: "application/xhtml+xml",
+        locations: { epubcfi, fragments: ["p7"], position: 12, progression: 0.3, totalProgression: 0.55 },
+      }),
+      href: "OEBPS/Text/c5.xhtml",
+      progressPercent: 0.55,
+      lastReadAt: 500,
+      renderer: "epub" as const,
+    });
+
+    expect(resolveBookResumeTarget(progress("epubcfi(/6/10!/4/2/6)"), spine)).toBe("epubcfi(/6/10!/4/2/6)");
+    expect(resolveBookResumeTarget(progress("epubcfi(/6/4!/4/2/6)"), spine)).toBe("OEBPS/Text/c5.xhtml#p7");
+    expect(parseReadiumLocator(progress("epubcfi(/6/4!/4/2/6)").location)?.progression).toBe(0.3);
+  });
+
   it("falls back to the independent chapter if the saved JSON locator is damaged", () => {
     const saved = normalizeBookProgress({
       bookId: "book-1",
