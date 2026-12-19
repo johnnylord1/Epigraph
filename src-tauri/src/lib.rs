@@ -5324,6 +5324,15 @@ fn move_download_folders(
             })?;
         }
     }
+    // A download may have completed while files were staged. Recheck contents
+    // and refuse the path switch if any newly visible file is still missing.
+    if let Some(latest) = plan_download_move(src, dst, DownloadMovePhase::Copy)? {
+        for entry in latest.entries {
+            if entry.source.is_some() && !latest.destination.join(&entry.relative).is_file() {
+                return Err(download_move_conflict(&entry.relative));
+            }
+        }
+    }
     Ok(())
 }
 /// Refuses a detected conflict for a new downloads folder that a later `migrate_downloads` could not migrate into, before it is saved.
@@ -5587,6 +5596,24 @@ mod download_folder_tests {
         assert!(err.starts_with("DOWNLOADS_MOVE_IO: thumbnails:"));
         assert_eq!(fs::read(chapter).unwrap(), b"chapter");
         assert_eq!(fs::read(cover).unwrap(), b"cover");
+    }
+
+    #[test]
+    fn download_move_detects_a_chapter_completed_during_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("src");
+        let dst = temp.path().join("dst");
+        write(&src.join("mangas/one.cbz"), b"first");
+        let late = src.join("mangas/two.cbz");
+        let result = move_download_folders(&src, &dst, |done, _, _| {
+            if done == 1 {
+                write(&late, b"second");
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&late).unwrap(), b"second");
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join("mangas/two.cbz")).unwrap(), b"second");
     }
 
     #[test]
