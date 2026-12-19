@@ -1,14 +1,25 @@
 import type { DownloadQueueItem } from "../types";
+import { librarySnapshotScopeKey, type LibrarySnapshotScope } from "../library/snapshotPresence";
 
-/** When each finished chapter download was first seen finished, by chapter id (local only). */
-export const DOWNLOAD_FINISHED_AT_KEY = "epigraph.downloads.finishedAt.v1";
+/** The v1 map had no server/profile identity; its timestamps cannot be attributed safely. */
+export function downloadFinishedAtKey(scope: LibrarySnapshotScope): string {
+  let serverUrl: string | null = null;
+  try {
+    const endpoint = new URL(scope.serverUrl ?? "");
+    // Keep the endpoint path, not URL userinfo, query parameters, or fragments.
+    if (endpoint.protocol === "http:" || endpoint.protocol === "https:") {
+      serverUrl = endpoint.origin + endpoint.pathname;
+    }
+  } catch {}
+  return `epigraph.downloads.finishedAt.v2:${librarySnapshotScopeKey({ ...scope, serverUrl })}`;
+}
 
 type FinishedAtMap = Record<string, number>;
 
-function readMap(storage: Storage | null): FinishedAtMap {
+function readMap(storage: Storage | null, key: string): FinishedAtMap {
   if (!storage) return {};
   try {
-    const parsed = JSON.parse(storage.getItem(DOWNLOAD_FINISHED_AT_KEY) ?? "{}");
+    const parsed = JSON.parse(storage.getItem(key) ?? "{}");
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as FinishedAtMap : {};
   } catch {
     return {};
@@ -29,10 +40,12 @@ function defaultStorage(): Storage | null {
  */
 export function trackFinishedAt(
   queue: readonly DownloadQueueItem[],
+  scope: LibrarySnapshotScope,
   now = Date.now(),
   storage: Storage | null = defaultStorage(),
 ): Map<number, number> {
-  const previous = readMap(storage);
+  const key = downloadFinishedAtKey(scope);
+  const previous = readMap(storage, key);
   const next: FinishedAtMap = {};
   const result = new Map<number, number>();
   for (const item of queue) {
@@ -46,7 +59,7 @@ export function trackFinishedAt(
     || Object.entries(next).some(([key, at]) => previous[key] !== at);
   if (changed && storage) {
     try {
-      storage.setItem(DOWNLOAD_FINISHED_AT_KEY, JSON.stringify(next));
+      storage.setItem(key, JSON.stringify(next));
     } catch {
       // Storage full or blocked: the times only live for this session.
     }

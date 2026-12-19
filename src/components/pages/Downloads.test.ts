@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DownloadStatus } from "../../lib/types";
+import { ENQUEUE_DOWNLOAD } from "../../lib/queries";
 import "../../lib/i18n/runtime";
 
-const { gqlMock, openPathMock, resetFixture } = vi.hoisted(() => {
+const { gqlMock, openPathMock, getFixture, resetFixture } = vi.hoisted(() => {
   const createFixture = (): DownloadStatus => ({
     state: "STARTED",
     queue: [
@@ -142,7 +143,7 @@ const { gqlMock, openPathMock, resetFixture } = vi.hoisted(() => {
     fixture = createFixture();
   };
 
-  return { gqlMock, openPathMock: vi.fn(async () => {}), resetFixture };
+  return { gqlMock, openPathMock: vi.fn(async () => {}), getFixture: () => structuredClone(fixture), resetFixture };
 });
 
 vi.mock("../../lib/client", () => ({
@@ -192,6 +193,7 @@ describe("Downloads", () => {
   afterEach(() => {
     store.closeSearchPalette(false);
     cleanup();
+    vi.useRealTimers();
     document.body.innerHTML = "";
     document.body.className = "";
   });
@@ -354,6 +356,78 @@ describe("Downloads", () => {
     ).toBe(true);
   });
 
+  test.each(["after acknowledgment", "during dequeue"])(
+    "keeps the row paused when its pre-pause poll completes %s, and accepts a later requeue",
+    async (staleTiming) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const base = gqlMock.getMockImplementation()!;
+      let resolveStale!: () => void;
+      const staleResponse = new Promise<void>((resolve) => { resolveStale = resolve; });
+      let resolveDequeue!: () => void;
+      const dequeueResponse = new Promise<void>((resolve) => { resolveDequeue = resolve; });
+      let statusRequests = 0;
+      let dequeued = false;
+      gqlMock.mockImplementation(async (query, variables) => {
+        if (query.includes("GetDownloadStatus") && ++statusRequests === 2) {
+          const snapshot = await base(query, variables);
+          await staleResponse;
+          return snapshot;
+        }
+        if (query.includes("mutation DequeueDownload") && variables?.chapterId === 327) {
+          if (staleTiming === "during dequeue") await dequeueResponse;
+          const result = await base(query, variables);
+          dequeued = true;
+          return result;
+        }
+        return base(query, variables);
+      });
+
+      try {
+        const { container } = render(Downloads);
+        const row = () => container.querySelector<HTMLElement>('[data-download-chapter-id="327"]')!;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(within(row()).getByRole("button", { name: "Pause" })).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(statusRequests).toBe(2); // The older snapshot is already captured, but not delivered.
+
+        await fireEvent.click(within(row()).getByRole("button", { name: "Pause" }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(dequeued).toBe(staleTiming === "after acknowledgment");
+        expect(store.pausedDownloads.map((item) => item.chapterId)).toEqual([327]);
+
+        resolveStale();
+        await vi.advanceTimersByTimeAsync(0);
+        expect.soft(store.pausedDownloads.map((item) => item.chapterId)).toEqual([327]);
+        expect.soft(within(row()).queryByRole("button", { name: "Resume" })).toBeTruthy();
+        expect.soft(container.querySelectorAll('[data-download-chapter-id="327"]')).toHaveLength(1);
+
+        if (staleTiming === "during dequeue") {
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(statusRequests).toBe(2); // No poll treats the still-pending mutation as settled.
+        }
+        resolveDequeue();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(dequeued).toBe(true);
+
+        // A separate change really did put the chapter back. Later reads stay authoritative.
+        await base(ENQUEUE_DOWNLOAD, { chapterId: 327 });
+        const readsBeforeRequeue = statusRequests;
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(statusRequests).toBe(readsBeforeRequeue + 1);
+        expect(store.pausedDownloads).toEqual([]);
+        expect(row().dataset.downloadState).toBe("queued");
+        expect(within(row()).queryByRole("button", { name: "Resume" })).toBeNull();
+        expect(container.querySelectorAll('[data-download-chapter-id="327"]')).toHaveLength(1);
+      } finally {
+        resolveStale();
+        resolveDequeue();
+        cleanup();
+        vi.useRealTimers();
+        gqlMock.mockImplementation(base);
+      }
+    },
+  );
+
   test("resume all reenqueues paused row items before restarting the downloader", async () => {
     render(Downloads);
 
@@ -379,6 +453,30 @@ describe("Downloads", () => {
     expect(
       gqlMock.mock.calls.some(([query]) => String(query).includes("mutation StartDownloader")),
     ).toBe(true);
+  });
+
+  test("does not apply or reschedule an in-flight status poll after unmounting", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { unmount } = render(Downloads);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByText("Vagabond")).toBeTruthy();
+    expect(gqlMock).toHaveBeenCalledTimes(1);
+
+    let resolvePoll!: (result: { downloadStatus: DownloadStatus }) => void;
+    gqlMock.mockImplementationOnce(() => new Promise((resolve) => { resolvePoll = resolve; }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(gqlMock).toHaveBeenCalledTimes(2);
+    unmount();
+
+    const pausedItem = {
+      chapterId: 327, mangaId: 1, chapterName: "Chapter 327", mangaTitle: "Vagabond",
+      thumbnailUrl: "", pageCount: 20, progress: 0.42, order: 0,
+    };
+    setPausedDownloads([pausedItem]);
+    resolvePoll({ downloadStatus: getFixture() });
+    await vi.advanceTimersByTimeAsync(16000);
+    expect.soft(store.pausedDownloads).toEqual([pausedItem]);
+    expect(gqlMock).toHaveBeenCalledTimes(2);
   });
 
   test("connects downloads more options to queue actions", async () => {
@@ -491,4 +589,63 @@ describe("Downloads", () => {
       setNovelDownload("novel-1", null);
     }
   });
+  test("leaving during the pre-pause poll keeps the acknowledged pause and cannot restart polling", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const base = gqlMock.getMockImplementation()!;
+    const timerSpy = vi.spyOn(globalThis, "setTimeout");
+    const pollTimers = () => timerSpy.mock.calls.filter(([, delay]) => delay === 2000 || delay === 8000).length;
+    let deliverPoll!: () => void;
+    const oldPoll = new Promise<void>((resolve) => { deliverPoll = resolve; });
+    let statusRequests = 0;
+    let inFlight = 0;
+    let mostInFlight = 0;
+    let pauseAcknowledged = false;
+    gqlMock.mockImplementation(async (query, variables) => {
+      if (query.includes("GetDownloadStatus")) {
+        const requestNumber = ++statusRequests;
+        inFlight += 1;
+        mostInFlight = Math.max(mostInFlight, inFlight);
+        try {
+          const snapshot = await base(query, variables);
+          if (requestNumber === 2) await oldPoll;
+          return snapshot;
+        } finally {
+          inFlight -= 1;
+        }
+      }
+      const response = await base(query, variables);
+      if (query.includes("mutation DequeueDownload") && variables?.chapterId === 327) pauseAcknowledged = true;
+      return response;
+    });
+    try {
+      const { container, unmount } = render(Downloads);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(statusRequests).toBe(2);
+      expect(inFlight).toBe(1);
+      const row = container.querySelector<HTMLElement>('[data-download-chapter-id="327"]')!;
+      await fireEvent.click(within(row).getByRole("button", { name: "Pause" }));
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(pauseAcknowledged).toBe(true);
+      expect(store.pausedDownloads.map((item) => item.chapterId)).toEqual([327]);
+      expect(statusRequests).toBe(2); // No parallel GET while the previous timer's GET is still pending.
+      expect(mostInFlight).toBe(1);
+
+      unmount();
+      const timersBeforeDelivery = pollTimers();
+      deliverPoll();
+      await vi.advanceTimersByTimeAsync(16000);
+      expect.soft(store.pausedDownloads.map((item) => item.chapterId)).toEqual([327]);
+      expect.soft(statusRequests).toBe(2);
+      expect.soft(pollTimers()).toBe(timersBeforeDelivery);
+      expect(inFlight).toBe(0);
+    } finally {
+      deliverPoll();
+      cleanup();
+      timerSpy.mockRestore();
+      vi.useRealTimers();
+      gqlMock.mockImplementation(base);
+    }
+  });
+
+
 });

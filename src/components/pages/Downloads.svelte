@@ -5,6 +5,7 @@
   import { ArrowClockwise, ArrowLineUp, Book, BookOpen, CircleNotch, DotsThreeVertical, FolderOpen, FunnelSimple, MagnifyingGlass, Pause, Play, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { gql } from "../../lib/client";
+  import { getServerUrl } from "../../lib/startupClient";
   import { trackFinishedAt } from "../../lib/downloads/finishedAt";
   import { formatRelativeTime } from "../../lib/i18n/format";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
@@ -60,6 +61,8 @@
   let initialLoadTimedOut = $state(false);
   let statusHydrated = $state(false);
   let statusRefreshInFlight = false;
+  let pageMounted = false;
+  let pauseStatusGeneration = 0;
 
   function syncPausedItems(next: PausedDownloadItem[]) {
     setPausedDownloads(next);
@@ -141,6 +144,7 @@
   }
 
   function applyStatus(next: DownloadStatus) {
+    if (!pageMounted) return;
     initialLoadTimedOut = false;
     const nextOrder = new Map(itemOrder);
     next.queue.forEach((item, index) => {
@@ -155,7 +159,10 @@
     syncPausedItems(Array.from(nextPaused.values()));
 
     status = next;
-    finishedAt = trackFinishedAt(next.queue);
+    finishedAt = trackFinishedAt(next.queue, {
+      profileId: store.runtimeResolvedLocalProfileId,
+      serverUrl: getServerUrl(),
+    });
     updateObservedSpeed(next);
   }
 
@@ -185,15 +192,17 @@
   }
 
   async function loadStatus() {
-    if (statusRefreshInFlight) return;
+    if (!pageMounted || statusRefreshInFlight || pausingItems.size > 0) return;
+    const generation = pauseStatusGeneration;
     statusRefreshInFlight = true;
     try {
       const data = await gql<{ downloadStatus: DownloadStatus }>(GET_DOWNLOAD_STATUS);
-      applyStatus(data.downloadStatus);
+      // A snapshot requested before a dequeue can still show the old live queue.
+      if (generation === pauseStatusGeneration) applyStatus(data.downloadStatus);
     } catch (error) {
-      console.error(error);
+      if (pageMounted) console.error(error);
     } finally {
-      statusHydrated = true;
+      if (pageMounted) statusHydrated = true;
       statusRefreshInFlight = false;
     }
   }
@@ -204,7 +213,7 @@
   }
 
   function clearDownloadTimers() {
-    if (pollTimer) {
+    if (pollTimer !== null) {
       clearTimeout(pollTimer);
       pollTimer = null;
     }
@@ -216,15 +225,18 @@
     return hasActiveWork || store.pausedDownloads.length > 0 ? 2000 : 8000;
   }
 
-  function scheduleStatusPoll(delayMs = nextStatusPollDelay()) {
-    if (pollTimer) clearTimeout(pollTimer);
+  function scheduleStatusPoll(delayMs?: number) {
+    if (!pageMounted) return;
+    clearDownloadTimers();
     pollTimer = setTimeout(async () => {
+      pollTimer = null;
       await loadStatus();
       scheduleStatusPoll();
-    }, delayMs);
+    }, delayMs ?? nextStatusPollDelay());
   }
 
   onMount(() => {
+    pageMounted = true;
     const onKeydown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (filterPanelOpen || morePanelOpen) {
@@ -246,6 +258,7 @@
     scheduleStatusPoll(2000);
 
     return () => {
+      pageMounted = false;
       clearTimeout(initialLoadGuard);
       window.removeEventListener("keydown", onKeydown);
       document.body.classList.remove("epigraph-downloads-search-engaged");
@@ -387,6 +400,7 @@
     const pausedItems = getPausedItemsMap();
     if (pausingItems.has(chapterId) || pausedItems.has(chapterId)) return;
 
+    pauseStatusGeneration += 1;
     pausingItems = new Set(pausingItems).add(chapterId);
     pausedItems.set(chapterId, toPausedDownloadItem({
       ...item,
@@ -404,16 +418,16 @@
 
     try {
       await gql(DEQUEUE_DOWNLOAD, { chapterId });
-      await loadStatus();
     } catch (error) {
       console.error(error);
-      pausedItems.delete(chapterId);
-      syncPausedItems(Array.from(pausedItems.values()));
-      await loadStatus();
+      const currentPaused = getPausedItemsMap();
+      currentPaused.delete(chapterId);
+      syncPausedItems(Array.from(currentPaused.values()));
     } finally {
       const next = new Set(pausingItems);
       next.delete(chapterId);
       pausingItems = next;
+      await loadStatus();
     }
   }
 
