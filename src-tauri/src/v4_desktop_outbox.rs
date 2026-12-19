@@ -5,6 +5,7 @@
 //! time of the edit: the Core resolves by it, which makes a repeated send harmless and lets a newer
 //! change from another device win.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -167,4 +168,30 @@ pub(crate) fn clear(profile_id: &str) -> Result<(), String> {
         )
         .map(|_| ())
         .map_err(message)
+}
+
+/// The time of each record's waiting edit, keyed by domain, type and key.
+pub(crate) fn pending_times(
+    profile_id: &str,
+) -> Result<HashMap<(String, String, String), (i64, i64)>, String> {
+    let path = database_path();
+    if !path.exists() {
+        return Ok(HashMap::new());
+    }
+    let database = open(&path)?;
+    let mut statement = database
+        .prepare(
+            "SELECT domain, entity_type, entity_key, hlc_ts_ms, hlc_counter
+             FROM pending_edits WHERE profile_id = ?1",
+        )
+        .map_err(message)?;
+    let rows = statement
+        .query_map([profile_id], |row| {
+            Ok((
+                (row.get(0)?, row.get(1)?, row.get(2)?),
+                (row.get(3)?, row.get(4)?),
+            ))
+        })
+        .map_err(message)?;
+    rows.collect::<Result<_, _>>().map_err(message)
 }

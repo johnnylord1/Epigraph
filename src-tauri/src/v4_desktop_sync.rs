@@ -669,6 +669,47 @@ async fn send_outbox(conn: &ActiveV4Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// The Core answered but did not take the edits; reaching it again is not the problem, and its
+/// changes can still be read. A refused sign-in is, so that one stops the cycle.
+fn outbox_failure_allows_receiving(error: &str) -> bool {
+    error.contains("HTTP ") && !error.contains("HTTP 401")
+}
+
+/// Leaves out records a waiting local edit is newer than, so a catch-up does not undo an edit the
+/// Core has yet to take. Once it does, the Core's copy is at least as new and applies normally.
+fn records_behind_pending_edits_removed<'a>(
+    profile_id: &str,
+    records: &'a [V4WireRecord],
+) -> std::borrow::Cow<'a, [V4WireRecord]> {
+    let pending = match outbox::pending_times(profile_id) {
+        Ok(pending) if !pending.is_empty() => pending,
+        Ok(_) => return std::borrow::Cow::Borrowed(records),
+        Err(error) => {
+            tracing::debug!(profile = %profile_id, error = %error, "V4 desktop outbox could not be read");
+            return std::borrow::Cow::Borrowed(records);
+        }
+    };
+    let behind = |record: &V4WireRecord| {
+        pending
+            .get(&(
+                record.domain.clone(),
+                record.entity_type.clone(),
+                record.entity_key.clone(),
+            ))
+            .is_some_and(|&waiting| waiting > (record.hlc.ts_ms, record.hlc.counter))
+    };
+    if !records.iter().any(behind) {
+        return std::borrow::Cow::Borrowed(records);
+    }
+    std::borrow::Cow::Owned(
+        records
+            .iter()
+            .filter(|record| !behind(record))
+            .cloned()
+            .collect(),
+    )
+}
+
 fn note_published(conn: &ActiveV4Connection, items: &[V4IncomingItem]) {
     let deleted = |entity_type: &str| -> HashSet<String> {
         items
@@ -1754,9 +1795,16 @@ async fn sync_and_stream_once(
     if *stopped.borrow() {
         return Ok(());
     }
-    // Edits made while disconnected go first: the catch-up below replaces local records with the
-    // Core's, which would otherwise undo them.
-    send_outbox(conn).await?;
+    // Edits made while disconnected go first. One the Core keeps refusing must not stop this
+    // computer from receiving: it waits for the background sender, and the catch-up leaves the
+    // records it changed alone until then.
+    if let Err(error) = send_outbox(conn).await {
+        if !outbox_failure_allows_receiving(&error) {
+            return Err(error);
+        }
+        tracing::warn!(profile = %conn.profile_id, error = %error, "V4 desktop edits wait while changes keep coming in");
+        wake_outbox(&conn.profile_id);
+    }
 
     let cursor_key = format!("{}::{}", conn.base_url, conn.profile_id);
     let mut cursor = load_cursor(&cursor_key).await;
@@ -2359,6 +2407,8 @@ fn apply_remote_records_to_sqlite(
     records: &[V4WireRecord],
     preserve_local_work_tombstones: bool,
 ) -> Result<(), String> {
+    let kept = records_behind_pending_edits_removed(profile_id, records);
+    let records: &[V4WireRecord] = &kept;
     let has_novels = records.iter().any(|r| r.domain == "novels");
     let has_books = records.iter().any(|r| r.domain == "books");
     let mut safe_novel_records = records.to_vec();
@@ -4594,6 +4644,63 @@ mod tests {
             seen[1]["items"][0]["hlc"],
             serde_json::to_value(&waiting[0].hlc).unwrap()
         );
+    }
+
+    #[test]
+    fn a_catch_up_keeps_records_with_a_newer_waiting_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let _state = crate::syncd_desktop::DesktopStateDirTestGuard::override_with(dir.path());
+        let profile = "test-outbox-catch-up";
+        let edit = |key: &str, ts_ms: i64| V4IncomingItem {
+            client_mutation_id: None,
+            domain: "books".into(),
+            entity_type: "book.progress".into(),
+            entity_key: key.into(),
+            deleted: false,
+            hlc: Hlc::new(ts_ms, 0, "desktop"),
+            payload: json!({"totalProgression": 0.6}),
+        };
+        outbox::add(profile, &[edit("newer-here", 200), edit("older-here", 50)]).unwrap();
+        let record = |key: &str, ts_ms: i64| V4WireRecord {
+            server_seq: ts_ms,
+            domain: "books".into(),
+            entity_type: "book.progress".into(),
+            entity_key: key.into(),
+            deleted: false,
+            hlc: Hlc::new(ts_ms, 0, "phone"),
+            origin_device_id: "phone".into(),
+            payload: json!({"totalProgression": 0.1}),
+            updated_at_ms: ts_ms,
+        };
+        let incoming = [
+            record("newer-here", 100),
+            record("older-here", 100),
+            record("not-waiting", 100),
+        ];
+
+        let kept = records_behind_pending_edits_removed(profile, &incoming);
+        let keys: Vec<_> = kept.iter().map(|r| r.entity_key.as_str()).collect();
+        assert_eq!(keys, ["older-here", "not-waiting"]);
+        assert!(matches!(
+            records_behind_pending_edits_removed("test-outbox-other", &incoming),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
+    fn only_a_core_answer_other_than_sign_in_lets_changes_come_in() {
+        assert!(outbox_failure_allows_receiving(
+            "V4 desktop delta push failed: HTTP 500 Internal Server Error"
+        ));
+        assert!(outbox_failure_allows_receiving(
+            "V4 desktop bulk push failed: HTTP 409 Conflict"
+        ));
+        assert!(!outbox_failure_allows_receiving(
+            "V4 desktop delta push failed: HTTP 401 Unauthorized"
+        ));
+        assert!(!outbox_failure_allows_receiving(
+            "error sending request for url (http://127.0.0.1:4877/v4/deltas)"
+        ));
     }
 
     #[test]
