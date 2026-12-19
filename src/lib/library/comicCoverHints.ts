@@ -12,9 +12,20 @@ type ComicCoverHint = {
   thumbnailUrl: string;
 };
 
+// Source ids are strings in the app's types, but some payloads carry them as numbers.
+function textField(value: unknown) {
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+}
+
+function coverHintParts(manga: Pick<Manga, "sourceId" | "source" | "url">) {
+  return {
+    sourceId: textField(manga.sourceId) || textField(manga.source?.id),
+    workUrl: textField(manga.url),
+  };
+}
+
 export function comicCoverHintIdentity(manga: Pick<Manga, "sourceId" | "source" | "url">) {
-  const sourceId = manga.sourceId?.trim() || manga.source?.id?.trim() || "";
-  const workUrl = manga.url?.trim() || "";
+  const { sourceId, workUrl } = coverHintParts(manga);
   return sourceId && workUrl ? `${sourceId}:${workUrl}` : null;
 }
 
@@ -58,8 +69,7 @@ export function safeSyncedComicCoverUrl(raw: string | null | undefined): string 
 async function requestHints(profileId: string, scopeKey: string, mangas: readonly Manga[]) {
   const identities = mangas.flatMap((manga) => {
     const identity = comicCoverHintIdentity(manga);
-    const sourceId = manga.sourceId?.trim() || manga.source?.id?.trim() || "";
-    const workUrl = manga.url?.trim() || "";
+    const { sourceId, workUrl } = coverHintParts(manga);
     if (!identity || !sourceId || !workUrl) return [];
     return [{ identity, sourceId, workUrl }];
   });
