@@ -80,6 +80,9 @@ Clique em **Downloads** na barra lateral ou no atalho do topo.
 1. Consulte a fila e use a pesquisa para localizar um item.
 2. Em um download existente, use as ações disponíveis para pausar, retomar, cancelar ou repetir.
 3. Verifique a mensagem de estado para distinguir queued, downloading, paused, completed e failed.
+4. Use **Ocultar concluídos** para tirar da lista os capítulos que já terminaram. A ação vale para a tela atual e mantém a fila do servidor e os arquivos no disco. Se um capítulo voltar à fila, ele reaparece.
+
+Ao trocar a pasta de downloads de um servidor local, escolha se quer copiar os arquivos para o novo destino. A cópia mantém os originais. Se já houver um arquivo diferente com o mesmo nome, escolha outra pasta ou resolva o conflito antes de tentar de novo.
 
 ### Resultado esperado
 

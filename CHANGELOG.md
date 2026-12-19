@@ -11,6 +11,9 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Hiding finished downloads leaves the server queue running. Retrying failures skips chapters that have already restarted.
+- Desktop keeps the saved EPUB position across passive layout changes. Core uses the most recent reading time when reconciling book positions, including backward navigation.
+- Offline reading prefers an exact archive name when chapter numbers share a suffix.
 - Novel and book edits made while sync is paused or the other computer is off are no longer lost; they are sent when sync connects again.
 - Books imported on Desktop can now be opened on a paired phone or computer: Desktop now records the book file's size, which the other device needs before it downloads the file. Books already in the library get their size the next time sync connects.
 
