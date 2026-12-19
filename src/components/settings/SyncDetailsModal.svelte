@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { createDialogFocusBoundary, isTopDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { DeviceMobile, HardDrive } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { syncdDeviceStatus, syncdWhen } from "../../lib/syncdDeviceStatus";
@@ -34,41 +35,20 @@
 
   const status = $derived(device ? syncdDeviceStatus(device, paused) : null);
   const isPhone = $derived(/android|ios|phone|tablet/i.test(device?.platform ?? ""));
-  let dialogElement: HTMLElement | null = null;
+  let dialogElement: HTMLDialogElement;
+  let overlayElement: HTMLDivElement;
 
-  onMount(() => {
-    dialogElement?.focus();
-  });
+  onMount(() => createDialogFocusBoundary({ dialog: dialogElement, isolationRoot: overlayElement, focusDialog: true }));
 
   function handleKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    if (event.key === "Tab" && dialogElement) {
-      const focusable = Array.from(dialogElement.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ));
-      if (focusable.length === 0) {
-        event.preventDefault();
-        dialogElement.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogElement)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
+    if (event.key !== "Escape" || !isTopDialogFocusBoundary(dialogElement)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
   }
 </script>
 
-<div class="sync-details-overlay" role="presentation">
+<div class="sync-details-overlay" role="presentation" bind:this={overlayElement}>
   <button class="ep-scrim sync-details-scrim" type="button" tabindex="-1" aria-label={$_("common_close")} onclick={onClose}></button>
   <dialog class="sync-details" open bind:this={dialogElement} aria-modal="true" aria-label={$_("syncd_live_title")} tabindex="-1" onkeydown={handleKeydown}>
     {#if device && status}
@@ -118,7 +98,7 @@
     box-shadow: var(--ep-win-shadow);
     color: var(--ep-ink-1);
     font-family: var(--ep-font-ui);
-    animation: sync-details-in .2s var(--ep-ease-out);
+    animation: sync-details-in 160ms var(--ui-out);
   }
   .sync-details__head { display: flex; align-items: center; gap: 14px; }
   .sync-details__icon { display: grid; flex: none; color: var(--ep-ink-2); }

@@ -137,6 +137,6 @@ describe("SplashScreen", () => {
 
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /enter app/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: translate("startup_enterAnyway") })).toBeTruthy();
   });
 });

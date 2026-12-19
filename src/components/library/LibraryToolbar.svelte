@@ -97,7 +97,7 @@
     importLabel = "",
   }: Props = $props();
 
-  let toolbarActions: HTMLDivElement | undefined;
+  let toolbarActions = $state<HTMLDivElement>();
   let sortPanelOpen = $state(false);
   let filterPanelOpen = $state(false);
   let displayPanelOpen = $state(false);

@@ -77,6 +77,10 @@ describe("migration modal accessibility", () => {
     const first = document.createElement("button");
     const disabled = document.createElement("button");
     const last = document.createElement("button");
+    // jsdom does not lay out controls. Model the two visible tab stops.
+    for (const button of [first, last]) {
+      button.getClientRects = () => [new DOMRect(0, 0, 40, 24)] as unknown as DOMRectList;
+    }
     disabled.disabled = true;
     dialog.tabIndex = -1;
     dialog.append(first, disabled, last);
@@ -100,6 +104,28 @@ describe("migration modal accessibility", () => {
     expect(document.activeElement).toBe(last);
 
     release();
+    expect(opener.inert).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  test("keeps the top dialog active when its opener dialog unmounts first", async () => {
+    const opener = document.createElement("button");
+    const lower = document.createElement("div");
+    const upper = document.createElement("div");
+    lower.tabIndex = upper.tabIndex = -1;
+    document.body.append(opener, lower, upper);
+    opener.focus();
+    const releaseLower = createDialogFocusBoundary({ dialog: lower, isolationRoot: lower, focusDialog: true });
+    await new Promise((resolveTimer) => window.setTimeout(resolveTimer));
+    expect(document.activeElement).toBe(lower);
+    const releaseUpper = createDialogFocusBoundary({ dialog: upper, isolationRoot: upper, focusDialog: true });
+    await new Promise((resolveTimer) => window.setTimeout(resolveTimer));
+    expect(document.activeElement).toBe(upper);
+    lower.remove();
+    releaseLower();
+    expect(opener.inert).toBe(true);
+    expect(document.activeElement).toBe(upper);
+    releaseUpper();
     expect(opener.inert).toBe(false);
     expect(document.activeElement).toBe(opener);
   });

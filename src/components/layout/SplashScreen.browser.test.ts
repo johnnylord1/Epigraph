@@ -2,7 +2,7 @@
 
 import { cdp, page } from "@vitest/browser/context";
 import { render } from "@testing-library/svelte";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { setAnimationPreference } from "../../lib/motion/motion";
 import SplashScreen from "./SplashScreen.svelte";
 
@@ -78,19 +78,43 @@ describe("SplashScreen (browser)", () => {
     }
   });
 
-  test("renders the error shell with visible runtime actions", async () => {
-    render(SplashScreen, {
+  test.each([
+    { stillPreparing: false, labels: ["Retry", "Enter anyway"] },
+    { stillPreparing: true, labels: ["Enter app", "Retry"] },
+  ])("puts the primary recovery action first when stillPreparing is $stillPreparing", async ({ stillPreparing, labels }) => {
+    await page.viewport(800, 600);
+    const onRetry = vi.fn();
+    const onBypass = vi.fn();
+    const { container } = render(SplashScreen, {
       props: {
         mode: "loading",
         failed: true,
-        failureTitle: "Could not reach server",
-        failureDetail: "Epigraph couldn't reach the selected local profile.",
+        stillPreparing,
+        failureTitle: stillPreparing ? "Still preparing the profile" : "Could not reach the profile",
         showCards: false,
+        onRetry,
+        onBypass,
       },
     });
 
-    await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Enter app" })).toBeVisible();
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>(".launch-actions button")];
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(labels);
+    expect(buttons[0].classList.contains("launch-button--primary")).toBe(true);
+    expect(buttons[1].classList.contains("launch-button--primary")).toBe(false);
+    expect(buttons[0].getBoundingClientRect().right).toBeLessThan(buttons[1].getBoundingClientRect().left);
+    for (const button of buttons) {
+      const box = button.getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(innerWidth);
+      expect(box.bottom).toBeLessThanOrEqual(innerHeight);
+    }
+
+    await page.getByRole("button", { name: labels[0], exact: true }).click();
+    expect(stillPreparing ? onBypass : onRetry).toHaveBeenCalledTimes(1);
+    expect(stillPreparing ? onRetry : onBypass).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: labels[1], exact: true }).click();
+    expect(onBypass).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   test("renders the not-configured failsafe without changing its visual contract", async () => {
@@ -106,6 +130,34 @@ describe("SplashScreen (browser)", () => {
 
     await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Enter app" })).toBeVisible();
+  });
+
+  test.each([
+    { width: 800, height: 600, titleSize: "22px" },
+    { width: 1024, height: 640, titleSize: "26px" },
+  ])("matches the settled failure treatment without losing hit area at $width × $height", async ({ width, height, titleSize }) => {
+    await page.viewport(width, height);
+    const { container, rerender } = render(SplashScreen, { props: { failed: true, showCards: true } });
+    const stars = container.querySelector<HTMLElement>(".ep-sky__stars")!;
+    const wash = container.querySelector<HTMLElement>(".ep-sky__wash")!;
+    const mark = container.querySelector<HTMLElement>(".failure-mark .brand-mark")!;
+    const before = (node: HTMLElement) => getComputedStyle(node, "::before");
+    const action = container.querySelector<HTMLButtonElement>(".launch-actions .launch-button--primary")!;
+
+    expect(stars.querySelectorAll(".ep-sky__dot")).toHaveLength(160);
+    expect(getComputedStyle(stars).opacity).toBe("0.45");
+    expect(before(wash).filter).toBe("blur(110px) saturate(0.3)");
+    expect(getComputedStyle(mark).filter).toBe("saturate(0.25)");
+    expect(getComputedStyle(mark).opacity).toBe("0.7");
+    expect(getComputedStyle(container.querySelector(".launch-error h1")!).fontSize).toBe(titleSize);
+    expect(action.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
+    expect(before(action).height).toBe("32px");
+    expect(before(action).borderRadius).toBe("8px");
+    expect(mark.closest(".failure-mark")!.getAnimations({ subtree: true })).toHaveLength(0);
+
+    await rerender({ failed: false });
+    expect(container.querySelectorAll(".ep-sky__dot")).toHaveLength(180);
+    expect(container.querySelector(".failure-mark")).toBeNull();
   });
 
   test("plays the approved profile-failure glitch, then settles the mark and clears the bands", async () => {

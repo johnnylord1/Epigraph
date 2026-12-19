@@ -5,7 +5,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import { createDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
+  import { createDialogFocusBoundary, isTopDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { _ } from "../../lib/i18n/runtime";
   import { glideHeight } from "../../lib/motion/motion";
   import { portalToBody } from "../../lib/ui/portalToBody";
@@ -65,12 +65,15 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (!isTopDialogFocusBoundary(dialogElement)) return;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopImmediatePropagation();
       if (onescape?.()) return;
       close();
     } else if (event.key === "Enter" && onconfirm && !event.repeat && !event.isComposing && enterConfirms(event.target)) {
       event.preventDefault();
+      event.stopImmediatePropagation();
       if (!busy) onconfirm();
     }
   }

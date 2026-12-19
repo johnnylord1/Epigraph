@@ -100,6 +100,7 @@
         class:disabled={mi.disabled}
         class:focused={focused === i}
         disabled={mi.disabled}
+        onmousedown={(event) => { if (event.button === 0) event.preventDefault(); }}
         onclick={() => { if (!mi.disabled) { mi.onClick(); onClose(); } }}
         onmouseenter={() => { if (!mi.disabled) focused = i; }}
         onmouseleave={() => focused = -1}

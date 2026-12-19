@@ -42,6 +42,7 @@
   import { mirrorFirstRunMarker, restoreDurableFirstRunCompletion } from "../../lib/firstRunDurable";
   import FirstRun from "../firstRun/FirstRun.svelte";
   import { announceServerWhenReady } from "../../lib/serverLifecycle";
+  import { hasDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { handOver, playRouteArrival, playShellEntrance, prefersReducedMotion } from "../../lib/motion/motion";
 
   interface Props {
@@ -767,7 +768,7 @@
       shellPane.wide = window.innerWidth >= PANE_WIDE_MIN;
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (readerActive || isEditableKeyboardTarget(event.target)) return;
+      if (readerActive || isEditableKeyboardTarget(event.target) || hasDialogFocusBoundary(document)) return;
       if (themePreview && (event.key === "Escape" || (event.key === "Enter" && event.target === document.body))) {
         event.preventDefault();
         onCloseThemePreview?.(event.key === "Enter");

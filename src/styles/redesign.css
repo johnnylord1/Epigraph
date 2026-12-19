@@ -407,7 +407,7 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);
   cursor: default;
-  animation: ep-dlg-scrim-in 200ms ease both;
+  animation: ep-dlg-scrim-in 160ms var(--ui-out) both;
 }
 
 html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
@@ -424,7 +424,7 @@ html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
   max-height: calc((100vh - 48px) / var(--ep-dlg-zoom));
   padding: 30px 32px 26px;
   /* Not `both`: a held translate would keep the dialog a containing block and clip the menus that float over it. */
-  animation: ep-dlg-in 160ms var(--ep-ease-out) backwards;
+  animation: ep-dlg-in 160ms var(--ui-out) backwards;
 }
 
 .ep-dlg:focus { outline: none; }

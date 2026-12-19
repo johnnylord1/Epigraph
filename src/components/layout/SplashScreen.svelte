@@ -62,6 +62,7 @@
     !failed && !notConfigured && !lockEnabled &&
       (mode === "idle" ? !!onDismiss : ringFull && !!onReady),
   );
+  const profileFailed = $derived(failed && !notConfigured);
   const visualState = $derived.by(() => {
     if (failed || notConfigured) return "error";
     if (mode === "idle") return lockEnabled && !pinUnlocked ? "pin" : "idle";
@@ -266,7 +267,7 @@
     {#if assertiveAnnouncement}<span class="sr-only" role="alert">{assertiveAnnouncement}</span>{/if}
   </div>
 
-  {#if showCards}<SkyField count={180} seed={mode === "idle" ? 23 : 11} />{/if}
+  {#if showCards}<SkyField count={profileFailed ? 160 : 180} seed={profileFailed ? 31 : mode === "idle" ? 23 : 11} />{/if}
 
   {#if showFps}<span class="launch-fps" aria-hidden="true">Epigraph</span>{/if}
 
@@ -295,20 +296,27 @@
     </section>
   {:else}
     <section class="launch-content launch-error" aria-label={failureLabel}>
-      {#if failed && !notConfigured}
+      {#if profileFailed}
         <LaunchFailureMark />
       {:else}
         <EpigraphMark size={72} className="brand-mark" />
       {/if}
-      <h1>{failureLabel}</h1>
-      {#if failureDetail}<p class="launch-detail">{failureDetail}</p>{/if}
-      <div class="launch-actions">
-        <button type="button" class="launch-button" class:launch-button--primary={!stillPreparing} onclick={handleRetry}>{$_("downloads_actions_retry")}</button>
-        <button type="button" class="launch-button" class:launch-button--primary={stillPreparing} onclick={handleBypass}>{$_("ui_enterApp")}</button>
-      </div>
-      <div class="launch-error-meta">
-        {#if retryCountdown !== null}<span role="status">{$_("startup_retryingIn", { seconds: retryCountdown })}</span>{/if}
-        <button type="button" class="launch-settings" onclick={openServerSettings}>{$_("startup_serverSettings")}</button>
+      <div class="launch-error-copy">
+        <h1>{failureLabel}</h1>
+        {#if failureDetail}<p class="launch-detail">{failureDetail}</p>{/if}
+        <div class="launch-actions">
+          {#if stillPreparing}
+            <button type="button" class="launch-button launch-button--primary" onclick={handleBypass}>{$_("ui_enterApp")}</button>
+            <button type="button" class="launch-button" onclick={handleRetry}>{$_("downloads_actions_retry")}</button>
+          {:else}
+            <button type="button" class="launch-button launch-button--primary" onclick={handleRetry}>{$_("downloads_actions_retry")}</button>
+            <button type="button" class="launch-button" onclick={handleBypass}>{$_(profileFailed ? "startup_enterAnyway" : "ui_enterApp")}</button>
+          {/if}
+        </div>
+        <div class="launch-error-meta">
+          {#if retryCountdown !== null}<span role="status">{$_("startup_retryingIn", { seconds: retryCountdown })}</span>{/if}
+          <button type="button" class="launch-settings" onclick={openServerSettings}>{$_("startup_serverSettings")}</button>
+        </div>
       </div>
     </section>
   {/if}
@@ -349,6 +357,7 @@
     class="epigraph-port--splash ep-launch"
     data-theme="nocturne"
     class:is-exiting={exiting}
+    class:is-profile-failure={profileFailed}
     data-state={visualState}
     style:pointer-events={interactive ? "auto" : "none"}
     bind:this={splashRoot}
@@ -449,6 +458,50 @@
   .launch-lock .launch-button { min-width: 100px; margin-top: 12px; }
   .launch-error .launch-actions { margin-top: 24px; }
   .launch-error-meta { width: min(420px, 100%); min-height: 34px; margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 16px; color: var(--ep-ink-3); font-size: 11px; }
+  /* The approved boot-error board quiets the field and its violet cloud only while a profile is down. */
+  .ep-launch.is-profile-failure {
+    background: radial-gradient(ellipse 90% 70% at 50% 42%, oklch(0.17 0.03 287), oklch(0.1 0.012 287) 70%);
+  }
+  .ep-launch.is-profile-failure :global(.ep-sky) { --ep-sky-opacity: .45; opacity: 1; filter: none; }
+  .ep-launch.is-profile-failure :global(.ep-sky__wash)::before {
+    background: oklch(0.42 0.15 292); opacity: .38; filter: blur(110px) saturate(.3);
+  }
+  .ep-launch.is-profile-failure :global(.failure-mark > .failure-mark-stack > .brand-mark) {
+    filter: saturate(.25); opacity: .7; animation: none;
+  }
+  .launch-error-copy { display: contents; }
+  .is-profile-failure .launch-error-copy {
+    display: flex; flex-direction: column; align-items: center; width: 100%;
+    animation: launch-failure-arrival 900ms 470ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .ep-launch.is-profile-failure :global(.failure-mark) {
+    animation: launch-failure-arrival 900ms 200ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+  @keyframes launch-failure-arrival { from { opacity: 0; transform: translateY(12px); filter: blur(6px); } }
+
+  /* Keep the existing 36px hit target; the inset paints the board's 32px control and 26px gap. */
+  .is-profile-failure .launch-actions .launch-button {
+    position: relative; isolation: isolate; padding-inline: 14px; border-radius: 8px;
+    font-size: 13px; background: transparent;
+  }
+  .is-profile-failure .launch-actions .launch-button--primary { font-weight: 600; }
+  .is-profile-failure .launch-actions .launch-button::before {
+    content: ""; position: absolute; inset: 2px 0; z-index: -1; pointer-events: none;
+    border-radius: inherit; background: transparent; transition: background-color 140ms var(--ep-ease-out);
+  }
+  .is-profile-failure .launch-actions .launch-button:hover::before { background: var(--ep-hover); }
+  .is-profile-failure .launch-actions .launch-button--primary::before { background: var(--ep-accent); }
+  .is-profile-failure .launch-actions .launch-button--primary:hover::before { background: var(--ep-accent-deep); }
+  .is-profile-failure .launch-error-meta { min-height: 0; margin-top: 11px; font-size: 12px; }
+  @media (620px <= height <= 680px) {
+    .ep-launch.is-profile-failure .launch-error h1 { margin-top: 30px; font-size: 26px; line-height: 32px; }
+    .ep-launch.is-profile-failure .launch-foot { bottom: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ep-launch.is-profile-failure :global(.failure-mark) { animation: none; }
+  }
+  :global(html[data-epigraph-reduced-motion="true"]) .ep-launch.is-profile-failure :global(.failure-mark) { animation: none; }
+
   .launch-settings { padding: 5px 4px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-accent); background: transparent; font: inherit; cursor: default; }
   .launch-settings:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
   .launch-foot { position: absolute; right: 24px; bottom: 28px; left: 24px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ep-ink-3); font-size: 12px; line-height: 1.4; }
