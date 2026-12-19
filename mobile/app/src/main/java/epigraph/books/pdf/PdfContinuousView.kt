@@ -112,6 +112,9 @@ class PdfContinuousView(
     private var currentPage = -1
 
     val isSettling: Boolean get() = recycler.scrollState == RecyclerView.SCROLL_STATE_SETTLING
+
+    /** A drag, fling or smooth scroll is moving the column; a jump to a page or a relayout is not. */
+    val isScrolling: Boolean get() = recycler.scrollState != RecyclerView.SCROLL_STATE_IDLE
     val isZoomed: Boolean get() = recycler.scaleX > 1.01f
 
     /** What is on screen, in the column's own units: zoom shows less of it. */
