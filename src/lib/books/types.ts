@@ -68,6 +68,8 @@ export interface BookProgress {
   pageIndex?: number | null;
   totalPages?: number | null;
   sectionLabel?: string | null;
+  /** How far into the current EPUB section the page starts, 0..1; the phone opens there. */
+  sectionProgression?: number | null;
   renderer?: BookSubtype | null;
 }
 

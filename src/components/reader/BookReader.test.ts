@@ -99,7 +99,7 @@ describe("BookReader EPUB resume", () => {
     expect(load.slice(theme, redisplay)).toContain("if (token !== loadToken || currentRendition !== rendition) return;");
   });
 
-  it("saves the position once, after opening settles on the saved spot", () => {
+  it("does not give an existing reading position a new clock when opened", () => {
     const load = source.slice(source.indexOf("async function loadEpub("), source.indexOf("async function renderPdfPage("));
     const restoring = load.indexOf("epubRestoring = true;");
     const relocated = load.indexOf('rendition.on("relocated"');
@@ -107,13 +107,24 @@ describe("BookReader EPUB resume", () => {
     const settled = load.indexOf("epubRestoring = false;");
     expect(restoring).toBeGreaterThan(-1);
     expect(relocated).toBeGreaterThan(restoring);
-    expect(load).toContain("updateEpubProgress(location, !epubRestoring);");
+    expect(load).toContain("epubAwaitingMovement = Boolean(savedProgress);");
+    expect(load).toContain("updateEpubProgress(location, !epubRestoring && !epubAwaitingMovement");
     expect(settled).toBeGreaterThan(lastDisplay);
-    expect(load.indexOf("persistEpubProgress();", settled)).toBeGreaterThan(settled);
+    expect(load.slice(lastDisplay, settled)).toContain("requestAnimationFrame");
+    expect(load.slice(settled)).toContain("if (!savedProgress && !activeProgress) persistEpubProgress();");
+  });
+
+  it("saves when the EPUB position moves, not when the layout or index is recalculated", () => {
+    const progress = source.slice(source.indexOf("function updateEpubProgress("), source.indexOf("function epubChapterMinutesLeft("));
+    expect(progress).toContain("const moved =");
+    expect(progress).toContain("nextLocation !== currentLocation || nextHref !== currentHref");
+    expect(progress).toContain("if (persist && moved) persistEpubProgress();");
+    const theme = source.slice(source.indexOf("async function applyEpubThemeKeepingPlace("), source.indexOf("function pdfZoomAnchorCandidates("));
+    expect(theme).not.toContain("persistEpubProgress(");
     const locations = source.slice(
       source.indexOf("async function generateEpubLocationsInBackground("),
       source.indexOf("async function loadEpub("),
     );
-    expect(locations).toContain("if (!epubRestoring && pageNumber !== shownPercent) persistEpubProgress();");
+    expect(locations).not.toContain("persistEpubProgress(");
   });
 });

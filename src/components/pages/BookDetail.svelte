@@ -23,7 +23,6 @@
     removeBook,
     replaceBookProgress,
     setActiveBookId,
-    setBookProgress,
     store,
     updateSettings,
     upsertBook,
@@ -35,10 +34,8 @@
     getBookSectionCount,
     getBookSectionsSummary,
     findBookSectionIndex,
-    resolveBookSectionLabel,
-    resolveBookSectionProgress,
   } from "../../lib/books/summary";
-  import type { BookEntry, BookProgress, BookSectionSummaryItem } from "../../lib/books/types";
+  import type { BookEntry, BookSectionSummaryItem } from "../../lib/books/types";
   import { createPdfPageHref, parsePdfPageHref } from "../../lib/books/pdf";
   import { BookAssetResolver } from "../../lib/books/assets";
   import { getBookProgressPrecision, resolveBookResumeTarget, resolveEpubDisplayTarget } from "../../lib/books/progress";
@@ -108,6 +105,7 @@
   }
   let showSectionSearch = $state(false);
   let sectionSearchInput: HTMLInputElement | undefined = $state(undefined);
+  let sectionSearchButton: HTMLButtonElement | undefined = $state(undefined);
 
   async function openSectionSearch() {
     showSectionSearch = true;
@@ -115,12 +113,20 @@
     sectionSearchInput?.focus();
   }
 
-  function closeSectionSearch(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
+  async function closeSectionSearch(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !showSectionSearch) return;
+    const restoreFocus = filteredSections.length === 0;
+    const closingBookId = activeBook?.id;
     event.stopPropagation();
     sectionQuery = "";
     sectionPage = 1;
     showSectionSearch = false;
+    if (!restoreFocus) return;
+
+    await tick();
+    if (!showSectionSearch && activeBook?.id === closingBookId && sectionSearchButton?.isConnected) {
+      sectionSearchButton.focus();
+    }
   }
   let folderPickerOpen = $state(false);
   let folderCreating = $state(false);
@@ -607,36 +613,11 @@
       currentBookRef = book;
       currentRendition = rendition;
 
-      rendition.on("relocated", (location: any) => {
-        if (!activeBook) return;
-        const start = location?.start ?? {};
-        const precisePercent =
-          typeof currentBookRef?.locations?.length === "function" &&
-          typeof currentBookRef?.locations?.percentageFromCfi === "function" &&
-          start.cfi
-            ? currentBookRef.locations.percentageFromCfi(start.cfi)
-            : null;
-        const progress: BookProgress = {
-          bookId: activeBook.id,
-          location: start.cfi ?? null,
-          href: start.href ?? null,
-          progressPercent:
-            typeof location?.percentage === "number"
-              ? Math.max(0, Math.min(1, location.percentage))
-              : typeof precisePercent === "number" && Number.isFinite(precisePercent)
-                ? Math.max(0, Math.min(1, precisePercent))
-                : resolveBookSectionProgress(detailSections, start.href ?? null),
-          lastReadAt: Date.now(),
-          sectionLabel: resolveBookSectionLabel(detailSections, start.href ?? null),
-          renderer: "epub",
-        };
-        setBookProgress(progress);
-      });
-
+      // The preview is read-only. Chapter seeks and the full reader own saved progress.
       await book.ready;
       setPreviewStage("epub.ready");
       tracePreview("books.preview.epub.ready");
-      const targetLocation = resolveEpubDisplayTarget(book.spine, resolveBookResumeTarget(activeProgress));
+      const targetLocation = resolveEpubDisplayTarget(book.spine, resolveBookResumeTarget(activeProgress, book.spine));
       await rendition.display(targetLocation);
       setPreviewStage("epub.displayed");
       tracePreview("books.preview.epub.displayed", {
@@ -913,7 +894,7 @@
                 aria-label={$_("ui_search")} placeholder={$_("ui_search")} onkeydown={closeSectionSearch} />
             </label>
           {:else}
-            <button class="series-toolbar-btn" type="button" onclick={openSectionSearch} aria-label={$_("shell_search")}><MagnifyingGlass size={13} /> <span class="chapter-control-label">{$_("shell_search")}</span></button>
+            <button class="series-toolbar-btn" type="button" bind:this={sectionSearchButton} onclick={openSectionSearch} aria-label={$_("shell_search")}><MagnifyingGlass size={13} /> <span class="chapter-control-label">{$_("shell_search")}</span></button>
           {/if}
           <button class="series-toolbar-btn" class:active={sectionFilter === "bookmarked"} type="button"
             aria-pressed={sectionFilter === "bookmarked"}

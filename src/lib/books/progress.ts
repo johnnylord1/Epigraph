@@ -43,8 +43,14 @@ export function normalizeBookProgress(progress: unknown): BookProgress {
     pageIndex: readOptionalNumber(entry?.pageIndex),
     totalPages: readOptionalNumber(entry?.totalPages),
     sectionLabel: readOptionalString(entry?.sectionLabel),
+    sectionProgression: readSectionProgression(entry?.sectionProgression),
     renderer: readRenderer(entry?.renderer),
   };
+}
+
+function readSectionProgression(value: unknown): number | null {
+  const progression = readOptionalNumber(value);
+  return progression === null ? null : Math.max(0, Math.min(1, progression));
 }
 
 export function normalizeBookBookmark(bookmark: unknown): BookBookmarkEntry {
@@ -116,27 +122,68 @@ export interface ReadiumLocatorPosition {
   progression: number | null;
 }
 
-/** The phone saves EPUB positions as Readium locators (JSON) instead of epub.js CFIs. */
-export function parseReadiumLocator(location: string | null | undefined): ReadiumLocatorPosition | null {
-  if (!location || !location.trimStart().startsWith("{")) return null;
+type StoredEpubPosition = {
+  href?: unknown;
+  cfi?: unknown;
+  locations?: unknown;
+};
+
+function parseStoredEpubPosition(location: string | null | undefined): StoredEpubPosition | null {
+  if (!location?.trimStart().startsWith("{")) return null;
   try {
-    const parsed = JSON.parse(location) as { href?: unknown; locations?: { progression?: unknown; fragments?: unknown } };
-    if (typeof parsed.href !== "string" || !parsed.href) return null;
-    const fragment = Array.isArray(parsed.locations?.fragments) && typeof parsed.locations.fragments[0] === "string"
-      ? parsed.locations.fragments[0]
-      : null;
-    const href = fragment && !parsed.href.includes("#") ? `${parsed.href}#${fragment}` : parsed.href;
-    const progression = readOptionalNumber(parsed.locations?.progression);
-    return { href, progression: progression === null ? null : Math.max(0, Math.min(1, progression)) };
+    return JSON.parse(location) as StoredEpubPosition;
   } catch {
     return null;
   }
 }
 
-export function resolveBookResumeTarget(progress: BookProgress | null | undefined): string | null {
+function epubPositionLocations(value: unknown): { epubcfi?: unknown; fragments?: unknown; progression?: unknown } | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+
+function readiumPosition(parsed: StoredEpubPosition | null): ReadiumLocatorPosition | null {
+  if (typeof parsed?.href !== "string" || !parsed.href) return null;
+  const locations = epubPositionLocations(parsed.locations);
+  const fragment = Array.isArray(locations?.fragments) && typeof locations.fragments[0] === "string"
+    ? locations.fragments[0]
+    : null;
+  const href = fragment && !parsed.href.includes("#") ? `${parsed.href}#${fragment}` : parsed.href;
+  const progression = readOptionalNumber(locations?.progression);
+  return { href, progression: progression === null ? null : Math.max(0, Math.min(1, progression)) };
+}
+
+/** The phone saves EPUB positions as Readium locators (JSON) instead of raw epub.js CFIs. */
+export function parseReadiumLocator(location: string | null | undefined): ReadiumLocatorPosition | null {
+  return readiumPosition(parseStoredEpubPosition(location));
+}
+
+export function resolveBookResumeTarget(
+  progress: BookProgress | null | undefined,
+  spine?: EpubSpineLike | null,
+): string | null {
   if (!progress) return null;
-  const readium = parseReadiumLocator(progress.location);
+  const parsed = parseStoredEpubPosition(progress.location);
+  const readium = readiumPosition(parsed);
+  const locations = epubPositionLocations(parsed?.locations);
+  // An explicit null nested CFI means "no exact point"; only fall back to root CFI when absent.
+  const cfi = locations && Object.hasOwn(locations, "epubcfi") ? locations.epubcfi : parsed?.cfi;
+  if (typeof cfi === "string" && cfi.startsWith("epubcfi(") && cfi.endsWith(")")) {
+    // Older desktop wrappers work even without href. Hybrid locators name the chapter too;
+    // don't let an incompatible/obsolete CFI select a different chapter.
+    if (!readium || !locations || !spine) return cfi;
+    const href = resolveEpubDisplayTarget(spine, readium.href);
+    if (href) {
+      try {
+        const section = spine.get(href);
+        if (section && spine.get(cfi) === section) return cfi;
+      } catch {
+        // Preserve the normal Readium href/fragment fallback if epub.js cannot parse the CFI.
+      }
+    }
+  }
   if (readium) return readium.href;
+  // A truncated locator is not an epub.js target. The independent chapter can still be valid.
+  if (progress.location?.trimStart().startsWith("{")) return progress.href ?? null;
   return progress.location ?? progress.href ?? null;
 }
 
@@ -175,6 +222,9 @@ export function mergeBookProgress(
     return next;
   }
 
+  // Keep the time of reading attached to its position; a late observation must not replace it.
+  if (next.lastReadAt < existing.lastReadAt) return existing;
+
   const existingPrecision = getBookProgressPrecision(existing);
   const nextPrecision = getBookProgressPrecision(next);
   const existingWeight = precisionWeight(existingPrecision);
@@ -188,7 +238,6 @@ export function mergeBookProgress(
       sectionLabel: next.sectionLabel ?? existing.sectionLabel,
       totalPages: next.totalPages ?? existing.totalPages,
       renderer: next.renderer ?? existing.renderer ?? inferProgressRenderer(next) ?? inferProgressRenderer(existing),
-      lastReadAt: Math.max(existing.lastReadAt, next.lastReadAt),
     });
   }
 
@@ -199,7 +248,6 @@ export function mergeBookProgress(
       sectionLabel: existing.sectionLabel ?? next.sectionLabel,
       totalPages: existing.totalPages ?? next.totalPages,
       renderer: existing.renderer ?? next.renderer ?? inferProgressRenderer(existing) ?? inferProgressRenderer(next),
-      lastReadAt: Math.max(existing.lastReadAt, next.lastReadAt),
     });
   }
 
@@ -212,6 +260,5 @@ export function mergeBookProgress(
     totalPages: next.totalPages ?? existing.totalPages,
     sectionLabel: next.sectionLabel ?? existing.sectionLabel,
     renderer: next.renderer ?? existing.renderer ?? inferProgressRenderer(next) ?? inferProgressRenderer(existing),
-    lastReadAt: Math.max(existing.lastReadAt, next.lastReadAt),
   });
 }

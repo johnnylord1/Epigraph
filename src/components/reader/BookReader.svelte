@@ -200,6 +200,7 @@
     const target = epubNextHref;
     const rendition = currentRendition;
     continueAtHref = target;
+    epubAwaitingMovement = false;
     void rendition.display(target).catch(() => {
       if (rendition === currentRendition && continueAtHref === target) continueAtHref = null;
     });
@@ -374,6 +375,7 @@
   let progressPercent = $state(0);
   let currentLocation: string | null = $state(null);
   let currentHref: string | null = $state(null);
+  let currentSectionProgression: number | null = null;
   let currentSectionLabel: string | null = $state(null);
   // The spine documents either side of the one on screen: the bar's arrows step a whole chapter, like the other readers.
   let epubPrevHref: string | null = $state(null);
@@ -397,8 +399,14 @@
   let reflowLoadingPages = $state<Set<number>>(new Set());
   let suspendReflowProgressUntil = 0;
   let lastProgressSignature: string | null = null;
-  // Opening an EPUB moves through a few pages before it settles on the saved spot; only the settled one is saved.
+  // Opening and reflow can move the viewport without the user changing their reading position.
   let epubRestoring = false;
+  // Layout-only viewport changes are not new reading until the reader moves again.
+  let epubAwaitingMovement = false;
+  let epubBackTurn: { rendition: any } | null = null;
+  let epubBackIntermediateCfi: string | null = null;
+  let epubBackTask: Promise<void> | null = null;
+  let epubBackCloseTimedOut = false;
   // Zoom and type changes reflow the EPUB; the spot shown before the change is shown again after it.
   let epubLayoutKey = "";
   let epubReflowAnchor: string | null = null;
@@ -500,7 +508,10 @@
 
   function openSearchMatch(match: BookFindMatch) {
     if (typeof match.location === "number") jumpToSliderValue(match.location);
-    else void currentRendition?.display(match.location).catch(console.error);
+    else {
+      epubAwaitingMovement = false;
+      void currentRendition?.display(match.location).catch(console.error);
+    }
     toolsOpen = false;
   }
 
@@ -560,6 +571,7 @@
     const section = sections.find((entry) => entry.id === String(id));
     if (!section) return;
     if (activeBook.subtype === "epub") {
+      epubAwaitingMovement = false;
       void currentRendition?.display?.(section.href);
       return;
     }
@@ -575,7 +587,10 @@
       const step = (href: string | null): BookChapterStep | null => {
         if (!href) return null;
         const index = findBookSectionIndex(epubSections, href);
-        return { label: index >= 0 ? epubSections[index].label : undefined, go: () => void currentRendition?.display?.(href) };
+        return { label: index >= 0 ? epubSections[index].label : undefined, go: () => {
+          epubAwaitingMovement = false;
+          void currentRendition?.display?.(href);
+        } };
       };
       return { prev: step(epubPrevHref), next: step(epubNextHref) };
     }
@@ -685,10 +700,14 @@
     return resolveBookSectionHrefFromProgress(epubSections, pct);
   }
 
-  function cfiAtSectionProgression(rendition: any, progression: number): string | null {
-    const contents = rendition.getContents?.()?.[0];
+  function cfiAtSectionProgression(rendition: any, progression: number, target: string, sectionIndex: number | undefined): string | null {
+    // Scrolled flow may keep earlier spine documents in the same rendition.
+    if (sectionIndex === undefined) return null;
+    const contents = rendition.getContents?.()?.find((entry: { sectionIndex: number }) => entry.sectionIndex === sectionIndex);
     const doc: Document | undefined = contents?.document;
     if (!contents || !doc?.body) return null;
+    const hash = target.indexOf("#");
+    if (hash !== -1 && doc.getElementById(target.slice(hash + 1))) return null;
     const blocks = [...doc.body.querySelectorAll("p, li, blockquote, h1, h2, h3, h4, h5, h6, pre, figure")];
     if (!blocks.length) return null;
     const element = blocks[Math.min(blocks.length - 1, Math.floor(progression * blocks.length))];
@@ -825,17 +844,19 @@
     const token = loadToken;
     const reflowToken = ++epubReflowToken;
     epubReflowAnchor = cfi;
+    epubAwaitingMovement = true;
     epubRestoring = true;
     await Promise.all((rendition.getContents?.() ?? []).map((contents: any) => contents.document?.fonts?.ready));
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     if (reflowToken !== epubReflowToken || token !== loadToken || currentRendition !== rendition) return;
     try {
       await rendition.display(cfi);
+      // epub.js reports relocation on an animation frame after display resolves.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     } catch {}
     if (reflowToken !== epubReflowToken || token !== loadToken || currentRendition !== rendition) return;
     epubReflowAnchor = null;
     epubRestoring = false;
-    persistEpubProgress();
   }
 
   function pdfZoomAnchorCandidates(viewer: HTMLElement): HTMLElement[] {
@@ -998,6 +1019,11 @@
     pendingPdfPage = null;
     lastProgressSignature = null;
     epubRestoring = false;
+    epubAwaitingMovement = false;
+    epubBackTurn = null;
+    epubBackIntermediateCfi = null;
+    epubBackTask = null;
+    epubBackCloseTimedOut = false;
     epubLayoutKey = "";
     epubReflowAnchor = null;
     epubReflowToken += 1;
@@ -1174,9 +1200,17 @@
   function updateEpubProgress(location: any, persist = true) {
     if (!activeBook) return;
     const start = location?.start ?? {};
-    currentLocation = start.cfi ?? null;
-    currentHref = start.href ?? null;
+    const nextLocation = start.cfi ?? null;
+    const nextHref = start.href ?? null;
+    const moved = (nextLocation !== null || nextHref !== null) &&
+      (nextLocation !== currentLocation || nextHref !== currentHref);
+    currentLocation = nextLocation;
+    currentHref = nextHref;
     currentSectionLabel = resolveBookSectionLabel(epubSections, currentHref);
+    const displayed = start.displayed;
+    currentSectionProgression = displayed?.total > 0
+      ? Math.max(0, Math.min(1, (Math.max(1, displayed.page) - 1) / displayed.total))
+      : null;
 
     // The last page counts as the end of the book, so it is marked read even when that page starts before 98%.
     const percentage = location?.atStart ? 0 : location?.atEnd ? 1 :
@@ -1193,7 +1227,7 @@
     epubPrevHref = spineItem?.prev?.()?.href ?? null;
     epubNextHref = spineItem?.next?.()?.href ?? null;
     epubMinutesLeft = epubChapterMinutesLeft(start);
-    if (persist) persistEpubProgress();
+    if (persist && moved) persistEpubProgress();
   }
 
   // What is left of the spine document on screen, from the page shown to its end.
@@ -1214,6 +1248,7 @@
       pageIndex: null,
       totalPages: null,
       sectionLabel: currentSectionLabel,
+      sectionProgression: currentSectionProgression,
       renderer: "epub",
     });
   }
@@ -1237,13 +1272,11 @@
         totalLocations: typeof book.locations?.length === "function" ? book.locations.length() : null,
       });
       if (currentLocation && typeof book.locations?.percentageFromCfi === "function") {
-        const shownPercent = pageNumber;
         const shown = currentRendition?.currentLocation?.();
         progressPercent = shown?.atStart ? 0 : shown?.atEnd ? 1
           : Math.max(0, Math.min(1, book.locations.percentageFromCfi(currentLocation) || 0));
+        // Update the display, not the time the user last moved through the book.
         pageNumber = Math.max(1, Math.min(100, Math.round(progressPercent * 100)));
-        // The exact percentage only replaces the estimate saved on open when the shown number changes.
-        if (!epubRestoring && pageNumber !== shownPercent) persistEpubProgress();
       }
     } catch (err) {
       if (token !== loadToken || currentBookRef !== book) return;
@@ -1319,6 +1352,12 @@
     rendition.hooks.content.register((contents: any) => {
       const doc = contents.document;
       doc.addEventListener("click", (e: MouseEvent) => {
+        if (!e.isTrusted || token !== loadToken || currentRendition !== rendition) return;
+        const link = (e.target as Element | null)?.closest?.("a[href]");
+        const href = link?.getAttribute("href");
+        if (href && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) epubAwaitingMovement = false;
+      }, true);
+      doc.addEventListener("click", (e: MouseEvent) => {
         if (token !== loadToken || currentRendition !== rendition) return;
         if ((e.target as HTMLElement).closest("a, button")) return;
         const width = doc.documentElement.clientWidth;
@@ -1335,6 +1374,11 @@
           showUi();
         }
       });
+      const noteViewScroll = (event: WheelEvent | TouchEvent) => {
+        if (token === loadToken && currentRendition === rendition) noteEpubScrollInput(event);
+      };
+      doc.addEventListener("wheel", noteViewScroll, { passive: true });
+      doc.addEventListener("touchmove", noteViewScroll, { passive: true });
       // The page is a document of its own: hand its mouse moves to the reader, so the bars come back from anywhere.
       doc.addEventListener("mousemove", (e: MouseEvent) => {
         const frame = doc.defaultView?.frameElement;
@@ -1352,15 +1396,36 @@
     currentRendition = rendition;
     applyEpubTheme();
     epubRestoring = true;
+    // epub.js redisplays its current anchor after a manager resize and reports it asynchronously.
+    rendition.on("resized", () => {
+      if (token === loadToken && currentRendition === rendition) epubAwaitingMovement = true;
+    });
     rendition.on("relocated", (location: any) => {
       if (token !== loadToken || currentRendition !== rendition) return;
-      updateEpubProgress(location, !epubRestoring);
+      // epub.js may echo the pre-settle page after the live viewport already moved.
+      if (epubBackIntermediateCfi && location.start?.cfi === epubBackIntermediateCfi) {
+        const liveCfi = rendition.currentLocation?.()?.start?.cfi;
+        if (liveCfi && liveCfi !== epubBackIntermediateCfi) return;
+        epubBackIntermediateCfi = null;
+      }
+      updateEpubProgress(location, !epubRestoring && !epubAwaitingMovement
+        && !epubBackCloseTimedOut && epubBackTurn?.rendition !== rendition);
       // Scrolled books preload neighbouring documents. Only bind speech to the visible chapter.
       const contents = rendition.getContents().find((item: { sectionIndex: number }) => item.sectionIndex === location.start.index);
       const doc = contents?.document;
       if (!doc?.body || doc === spokenDocument) return;
       spokenDocument = doc;
-      tts.setProvider(createDomTtsTextProvider(doc.body));
+      const provider = createDomTtsTextProvider(doc.body);
+      tts.setProvider({
+        ...provider,
+        highlightSegment(index, scroll = true) {
+          if (scroll && index >= 0 && index < provider.getSegmentCount()
+            && token === loadToken && rendition === currentRendition && !epubRestoring) {
+            epubAwaitingMovement = false;
+          }
+          provider.highlightSegment(index, scroll);
+        },
+      });
       const resume = continueAtHref && continueAtHref === currentHref;
       continueAtHref = null;
       if (resume) tts.play(0);
@@ -1373,15 +1438,16 @@
       stage: currentStage,
       sourceUrl,
     });
-    let target = resolveEpubDisplayTarget(book.spine, resolveBookResumeTarget(activeProgress));
+    const savedProgress = activeProgress;
+    epubAwaitingMovement = Boolean(savedProgress);
+    let target = resolveEpubDisplayTarget(book.spine, resolveBookResumeTarget(savedProgress, book.spine));
     if (target) await rendition.display(target);
     else await rendition.display();
     applyEpubTheme();
-    const phonePosition = parseReadiumLocator(activeProgress?.location);
-    if (target && phonePosition?.progression) {
-      // A position saved on the phone only knows its chapter and how far into it; point at the
-      // paragraph at that depth so the reader lands where the phone left off.
-      const cfi = cfiAtSectionProgression(rendition, phonePosition.progression);
+    const phonePosition = parseReadiumLocator(savedProgress?.location);
+    if (target && !target.startsWith("epubcfi(") && phonePosition?.progression) {
+      // Approximate only in the requested chapter, and only without a usable fragment.
+      const cfi = cfiAtSectionProgression(rendition, phonePosition.progression, target, book.spine.get(target)?.index);
       if (cfi) target = cfi;
     }
     if (target) {
@@ -1392,9 +1458,11 @@
       if (token !== loadToken || currentRendition !== rendition) return;
       await rendition.display(target);
     }
+    // Keep the relocation from opening or reflowing the saved position from looking like new reading.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     if (token !== loadToken || currentRendition !== rendition) return;
     epubRestoring = false;
-    persistEpubProgress();
+    if (!savedProgress && !activeProgress) persistEpubProgress();
     setStage("epub.displayed");
     auditReader("books.reader.epub.displayed", {
       stage: currentStage,
@@ -1624,6 +1692,7 @@
     currentLocation = null;
     currentHref = null;
     currentSectionLabel = null;
+    currentSectionProgression = null;
     epubPrevHref = null;
     epubNextHref = null;
     epubMinutesLeft = null;
@@ -1672,9 +1741,12 @@
     animateTurn();
     tts.stop();
     if (activeBook.subtype === "epub") {
-      const rendition = currentRendition;
-      const fromSection = rendition?.location?.start?.index;
-      void Promise.resolve(rendition?.prev?.()).then(() => settleAtSectionEnd(rendition, fromSection));
+      const previousTurn = epubBackTurn;
+      const task = turnEpubBack(currentRendition);
+      if (epubBackTurn !== previousTurn) epubBackTask = task;
+      void task.catch(console.error).finally(() => {
+        if (epubBackTask === task) epubBackTask = null;
+      });
       return;
     }
     const previousPage = resolveAdjacentPdfPage(pageNumber, totalPages, pdfTwoPages && !pdfReflowMode, -1);
@@ -1692,34 +1764,70 @@
     }
   }
 
-  // Paging back from a section's first page lands on the previous section's last page, but epub.js picks that page
-  // before the reader stylesheet reflows the text, which can leave the reader a page or more short of the end.
-  // Once the text has settled, show the page holding the section's last character.
-  async function settleAtSectionEnd(rendition: any, fromSection: number | undefined) {
-    if (!rendition || typeof fromSection !== "number" || store.settings.bookReaderFlow === "scrolled") return;
-    const twoFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    // epub.js reports the new location a frame after prev() resolves.
-    await twoFrames();
-    if (rendition !== currentRendition || rendition.location?.start?.index === fromSection) return;
-    const landedAt = rendition.location?.start?.cfi;
-    const contents = rendition.getContents?.()?.[0];
-    const doc: Document | undefined = contents?.document;
-    if (!doc?.body) return;
-    await doc.fonts?.ready;
-    await twoFrames();
-    // Leave it be when the reader has already turned again.
-    if (rendition !== currentRendition || rendition.location?.start?.cfi !== landedAt) return;
-    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-    let last: Text | null = null;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node.textContent?.trim()) last = node as Text;
+  // A paginated back turn can first land before reflow, then move to the previous chapter's last page.
+  // Keep both relocations visible, but commit only the settled page, once.
+  async function turnEpubBack(rendition: any) {
+    if (!rendition) return;
+    const origin = rendition.currentLocation?.()?.start ?? rendition.location?.start;
+    if (!origin?.cfi || typeof origin.index !== "number" || epubRestoring
+      || store.settings.bookReaderFlow === "scrolled") {
+      if (!epubRestoring) epubAwaitingMovement = false;
+      await rendition.prev();
+      return;
     }
-    if (!last) return;
-    const range = doc.createRange();
-    range.setStart(last, Math.max(0, last.length - 1));
-    range.setEnd(last, last.length);
-    const cfi = contents.cfiFromRange?.(range);
-    if (cfi) await rendition.display(cfi);
+    const turn = { rendition };
+    epubBackTurn = turn;
+    const token = loadToken;
+    const reflowToken = epubReflowToken;
+    const stillCurrent = () => epubBackTurn === turn && currentRendition === rendition
+      && token === loadToken && reflowToken === epubReflowToken && !epubRestoring && !epubBackCloseTimedOut;
+    const liveLocation = () => rendition.currentLocation?.() ?? rendition.location;
+    const twoFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    try {
+      const moved = await settleReaderOperation(Promise.resolve(rendition.prev()), 1500);
+      if (moved.status !== "fulfilled" || !stillCurrent()) return;
+      // With the paginated manager the live snapshot is updated before the RAF callback.
+      const landed = liveLocation()?.start;
+      if (landed?.cfi && landed.index < origin.index) {
+        const contents = rendition.getContents?.()?.find((item: { sectionIndex: number }) => item.sectionIndex === landed.index);
+        const doc: Document | undefined = contents?.document;
+        if (doc?.body) {
+          const fonts = await settleReaderOperation(Promise.resolve(doc.fonts?.ready), 1500);
+          await twoFrames();
+          if (!stillCurrent()) return;
+          // Another navigation superseded the turn. Use the live page instead of seeking back.
+          if (liveLocation()?.start?.cfi === landed.cfi) {
+            if (fonts.status !== "fulfilled") return;
+            const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+            let last: Text | null = null;
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (node.textContent?.trim()) last = node as Text;
+            }
+            if (last) {
+              const range = doc.createRange();
+              range.setStart(last, Math.max(0, last.length - 1));
+              range.setEnd(last, last.length);
+              const cfi = contents.cfiFromRange?.(range);
+              if (cfi) {
+                const result = await settleReaderOperation(rendition.display(cfi), 1500);
+                if (result.status !== "fulfilled") return;
+                await twoFrames();
+                if (!stillCurrent()) return;
+                if (liveLocation()?.start?.cfi !== landed.cfi) epubBackIntermediateCfi = landed.cfi;
+              }
+            }
+          }
+        }
+      }
+      const final = liveLocation();
+      if (final?.start?.cfi && (final.start.cfi !== origin.cfi || final.start.href !== origin.href)) {
+        epubAwaitingMovement = false;
+        updateEpubProgress(final, false);
+        persistEpubProgress();
+      }
+    } finally {
+      if (epubBackTurn === turn) epubBackTurn = null;
+    }
   }
 
   // [ and ] move between the book's contents entries, each opening at its start.
@@ -1734,6 +1842,7 @@
     animateTurn();
     tts.stop();
     if (activeBook.subtype === "epub") {
+      if (!currentRendition?.currentLocation?.()?.atEnd) epubAwaitingMovement = false;
       void currentRendition?.next?.();
       return;
     }
@@ -1759,11 +1868,15 @@
       const pct = Math.max(0, Math.min(1, value / 100));
       const cfi = currentBookRef?.locations?.length?.() ? currentBookRef?.locations?.cfiFromPercentage?.(pct) : null;
       if (cfi) {
+        epubAwaitingMovement = false;
         void currentRendition?.display?.(cfi);
         return;
       }
       const href = resolveEpubDisplayTarget(currentBookRef?.spine, resolveEpubHrefFromPercentage(pct));
-      if (href) void currentRendition?.display?.(href);
+      if (href) {
+        epubAwaitingMovement = false;
+        void currentRendition?.display?.(href);
+      }
       return;
     }
     pageNumber = Math.max(1, Math.min(totalPages, value));
@@ -1823,6 +1936,21 @@
     return flushBookLibraryPersistence();
   }
 
+  async function flushBookProgressAfterBackTurn() {
+    // Keep the rendition alive long enough to save the final page. If it never settles,
+    // keep the last saved spot, never a speculative pre-layout anchor.
+    const deadline = performance.now() + 1500;
+    for (let task = epubBackTask; task; task = epubBackTask) {
+      const result = await settleReaderOperation(task, Math.max(0, deadline - performance.now()));
+      if (result.status === "timeout") {
+        epubBackCloseTimedOut = true;
+        break;
+      }
+      if (epubBackTask === task) break;
+    }
+    await flushBookProgress();
+  }
+
   async function flushAndCloseBookReader() {
     if (inDetachedWindow) {
       const flushed = await settleReaderOperation(flushBookLibraryPersistence(), 1500);
@@ -1831,11 +1959,12 @@
       closeBookReader();
       return;
     }
-    await flushBookLibraryPersistence();
+    await flushBookProgressAfterBackTurn();
     closeBookReader();
   }
 
   function reportProgressSaveError(error: unknown) {
+    epubBackCloseTimedOut = false;
     console.error(error);
     addToast({
       kind: "error",
@@ -1897,8 +2026,10 @@
       distance += Math.min(now - last, 100) * ([12, 22, 35, 55, 85][speed] ?? 35) / 1000;
       last = now;
       if (distance >= 1) {
+        const before = viewer.scrollTop;
         if (isSidewaysPdf) viewer.scrollLeft += Math.floor(distance);
         else viewer.scrollTop += Math.floor(distance);
+        if (!isPdf && viewer.scrollTop !== before && !epubRestoring) epubAwaitingMovement = false;
         distance %= 1;
       }
       const reachedEnd = isSidewaysPdf
@@ -1918,6 +2049,7 @@
       return;
     }
     if (isReaderControlKeyboardTarget(event.target)) return;
+    noteEpubScrollInput(event);
     if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       if (!event.repeat) autoScrolling = !autoScrolling;
@@ -2106,7 +2238,7 @@
   onMount(() => {
     showUi();
     const unregisterCommands = registerReaderCommandHandler("book", onKey);
-    const unregisterCloseGuard = registerReaderCloseGuard(flushBookProgress, reportProgressSaveError);
+    const unregisterCloseGuard = registerReaderCloseGuard(flushBookProgressAfterBackTurn, reportProgressSaveError);
     window.addEventListener("pagehide", flushBookProgress);
     window.addEventListener("beforeunload", flushBookProgress);
     return () => {
@@ -2136,7 +2268,27 @@
     }
   }
 
+  function noteEpubScrollInput(event: WheelEvent | TouchEvent | KeyboardEvent) {
+    if (!event.isTrusted || epubRestoring || activeBook?.subtype !== "epub"
+      || store.settings.bookReaderFlow !== "scrolled") return;
+    if (event.type === "wheel") {
+      const wheel = event as WheelEvent;
+      if (wheel.ctrlKey || (!wheel.deltaX && !wheel.deltaY)) return;
+    } else if (event.type === "touchmove") {
+      if ((event as TouchEvent).touches.length !== 1) return;
+    } else {
+      const key = event as KeyboardEvent;
+      if (key.altKey || key.ctrlKey || key.metaKey
+        || !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(key.key)) return;
+    }
+    epubAwaitingMovement = false;
+  }
+
   function handleViewerWheel(event: WheelEvent) {
+    if (activeBook?.subtype === "epub") {
+      noteEpubScrollInput(event);
+      return;
+    }
     if (activeBook?.subtype !== "pdf") return;
     const viewer = event.currentTarget as HTMLElement;
     if (isSidewaysPdf) {
@@ -2624,6 +2776,7 @@
     style={`--book-indent:${indent ?? 0}em;--book-margin:${margin ?? 0}px;--prose-page-bg:${prosePalette.bg};--prose-bg:${prosePalette.surface};--prose-text:${prosePalette.text};--prose-content-width:${proseContentWidth}px;--prose-font-family:${proseFontFamily};--prose-font-size:${proseFontSize}px;--prose-line-height:${proseLineHeight};--prose-paragraph-spacing:${proseParagraphSpacing}em;--prose-text-align:${proseTextAlign};--pdf-reflow-image-scale:${pdfReflowIllustrationScale};`}
     onclick={handleViewerClick}
     onwheel={handleViewerWheel}
+    ontouchmove={noteEpubScrollInput}
     role="presentation"
   >
     {#if waitingForBookHydration}
