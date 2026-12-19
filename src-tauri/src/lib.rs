@@ -4253,6 +4253,10 @@ fn find_downloaded_chapter_archive(
     }
 
     let chapter_key = download_name_key(chapter_name);
+    if chapter_key.is_empty() {
+        return Ok(None);
+    }
+    let exact_stem = suwayomi_safe_filename(chapter_name).to_lowercase();
     let scanlator_key = scanlator
         .map(download_name_key)
         .filter(|value| !value.is_empty());
@@ -4275,17 +4279,36 @@ fn find_downloaded_chapter_archive(
             .and_then(|value| value.to_str())
             .unwrap_or_default();
         let stem_key = download_name_key(stem);
-        let score = if stem_key == chapter_key {
-            2
-        } else if stem_key.ends_with(&chapter_key)
-            && scanlator_key
-                .as_ref()
-                .map(|value| stem_key.starts_with(value))
-                .unwrap_or(true)
-        {
-            3
-        } else {
-            0
+        let Some(prefix) = stem_key.strip_suffix(&chapter_key) else {
+            continue;
+        };
+        let has_delimited_suffix = || {
+            stem.char_indices().any(|(index, separator)| {
+                if separator.is_alphanumeric() {
+                    return false;
+                }
+                let suffix = &stem[index + separator.len_utf8()..];
+                // A decimal separator in a chapter number does not introduce a new name.
+                if matches!(separator, '.' | ',')
+                    && stem[..index].ends_with(|ch: char| ch.is_ascii_digit())
+                    && suffix.starts_with(|ch: char| ch.is_ascii_digit())
+                {
+                    return false;
+                }
+                download_name_key(suffix) == chapter_key
+            })
+        };
+        // A requested scanlator identifies an edition; otherwise prefer the unprefixed name.
+        let score = match scanlator_key.as_deref() {
+            Some(group)
+                if prefix == group || (prefix.starts_with(group) && has_delimited_suffix()) =>
+            {
+                4
+            }
+            _ if stem.to_lowercase() == exact_stem => 3,
+            _ if prefix.is_empty() => 2,
+            None if has_delimited_suffix() => 1,
+            _ => 0,
         };
         if score > best_match.as_ref().map(|(best, _)| *best).unwrap_or(0) {
             best_match = Some((score, path));
@@ -5349,6 +5372,62 @@ mod download_folder_tests {
         let long = suwayomi_safe_filename(&"\u{00e9}".repeat(200));
         assert_eq!(long.len(), 240);
         assert_eq!(long.chars().count(), 120);
+    }
+
+    #[test]
+    fn offline_reader_prefers_the_exact_chapter_without_a_scanlator() {
+        let temp = tempfile::tempdir().unwrap();
+        let series = temp.path().join("mangas/Source/Series");
+        write(&series.join("1.cbz"), b"one");
+        write(&series.join("11.cbz"), b"eleven");
+        let root = temp.path().to_string_lossy();
+
+        let found = find_downloaded_chapter_archive(&root, "Source", "Series", "1", None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(found).unwrap(), b"one");
+
+        write(&series.join("1.1.cbz"), b"one point one");
+        let eleven = find_downloaded_chapter_archive(&root, "Source", "Series", "11", None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(eleven).unwrap(), b"eleven");
+
+        write(&series.join("Team_1.cbz"), b"group edition");
+        let unqualified =
+            find_downloaded_chapter_archive(&root, "Source", "Series", "1", None, None)
+                .unwrap()
+                .unwrap();
+        assert_eq!(fs::read(unqualified).unwrap(), b"one");
+        let qualified =
+            find_downloaded_chapter_archive(&root, "Source", "Series", "1", Some("Team"), None)
+                .unwrap()
+                .unwrap();
+        assert_eq!(fs::read(qualified).unwrap(), b"group edition");
+    }
+
+    #[test]
+    fn offline_reader_requires_a_boundary_for_a_prefixed_chapter() {
+        let temp = tempfile::tempdir().unwrap();
+        let series = temp.path().join("mangas/Source/Series");
+        write(&series.join("11.cbz"), b"eleven");
+        write(&series.join("Group_11.cbz"), b"group eleven");
+        write(&series.join("1.1.cbz"), b"one point one");
+        let root = temp.path().to_string_lossy();
+
+        for scanlator in [None, Some("Group")] {
+            assert_eq!(
+                find_downloaded_chapter_archive(&root, "Source", "Series", "1", scanlator, None)
+                    .unwrap(),
+                None,
+            );
+        }
+
+        write(&series.join("Edition - 1.cbz"), b"prefixed one");
+        let found = find_downloaded_chapter_archive(&root, "Source", "Series", "1", None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(found).unwrap(), b"prefixed one");
     }
 
     #[test]
