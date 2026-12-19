@@ -18,7 +18,6 @@
     ENQUEUE_DOWNLOAD,
     START_DOWNLOADER,
     STOP_DOWNLOADER,
-    CLEAR_DOWNLOADER,
     DEQUEUE_DOWNLOAD,
     REORDER_DOWNLOAD,
   } from "../../lib/queries";
@@ -40,12 +39,12 @@
   let status: DownloadStatus | null = $state(null);
   // downloads.html `.done em`: when each finished chapter landed ("2 min ago"), kept locally.
   let finishedAt = $state.raw(new Map<number, number>());
+  let hiddenFinishedChapterIds = $state.raw(new Set<number>());
   let failedCovers = $state(new Set<string>());
   let searchQuery = $state("");
   let downloadFilter = $state<DownloadFilter>("all");
   let filterPanelOpen = $state(false);
   let morePanelOpen = $state(false);
-  let clearingFinished = $state(false);
   let retryingFailed = $state(false);
   let openingFolder = $state(false);
   let pausingAll = $state(false);
@@ -159,6 +158,15 @@
     syncPausedItems(Array.from(nextPaused.values()));
 
     status = next;
+    if (hiddenFinishedChapterIds.size) {
+      const stillHidden = new Set<number>();
+      for (const item of next.queue) {
+        if (item.state === "FINISHED" && hiddenFinishedChapterIds.has(item.chapter.id)) {
+          stillHidden.add(item.chapter.id);
+        }
+      }
+      if (stillHidden.size !== hiddenFinishedChapterIds.size) hiddenFinishedChapterIds = stillHidden;
+    }
     finishedAt = trackFinishedAt(next.queue, {
       profileId: store.runtimeResolvedLocalProfileId,
       serverUrl: getServerUrl(),
@@ -313,20 +321,15 @@
     }
   }
 
-  async function clearFinished() {
-    if (clearingFinished || finishedCount === 0) return;
-    clearingFinished = true;
+  function hideFinished() {
+    if (finishedCount === 0) return;
     morePanelOpen = false;
-
-    try {
-      const data = await gql<{ clearDownloader: { downloadStatus: DownloadStatus } }>(CLEAR_DOWNLOADER);
-      applyStatus(data.clearDownloader.downloadStatus);
-    } catch (error) {
-      console.error(error);
-      await loadStatus();
-    } finally {
-      clearingFinished = false;
+    // Dismiss completed rows locally. The downloader and downloaded files are not changed.
+    const hidden = new Set(hiddenFinishedChapterIds);
+    for (const item of status?.queue ?? []) {
+      if (item.state === "FINISHED") hidden.add(item.chapter.id);
     }
+    hiddenFinishedChapterIds = hidden;
   }
 
   async function retryFailed() {
@@ -337,7 +340,10 @@
     try {
       const failedItems = queue.filter((item) => getVisualState(item) === "error");
       for (const item of failedItems) {
-        await resumeItem(item);
+        // An earlier retry can take time. A later row may already have been retried
+        // individually, or settled on the server, while this batch was waiting.
+        const current = queue.find((entry) => entry.chapter.id === item.chapter.id);
+        if (current && getVisualState(current) === "error") await resumeItem(current);
       }
       await loadStatus();
     } finally {
@@ -582,7 +588,10 @@
   let queue: DisplayDownloadItem[] = $derived.by((): DisplayDownloadItem[] => {
     const liveQueue = status?.queue ?? [];
     const merged = [
-      ...liveQueue.map((item) => ({ ...item, localOrder: itemOrder.get(item.chapter.id) ?? liveQueue.findIndex((entry) => entry.chapter.id === item.chapter.id) })),
+      ...liveQueue.flatMap((item, index) => {
+        if (item.state === "FINISHED" && hiddenFinishedChapterIds.has(item.chapter.id)) return [];
+        return [{ ...item, localOrder: itemOrder.get(item.chapter.id) ?? index }];
+      }),
       ...store.pausedDownloads.map(fromPausedDownloadItem),
     ];
 
@@ -773,10 +782,10 @@
               type="button"
               class="n-popover-item"
               role="menuitem"
-              disabled={finishedCount === 0 || clearingFinished}
-              onclick={clearFinished}
+              disabled={finishedCount === 0}
+              onclick={hideFinished}
             >
-              <span>{clearingFinished ? $_("downloads.actions.clearing") : $_("downloads.actions.clearFinished")}</span>
+              <span>{$_("downloads.actions.hideFinished")}</span>
               <small>{finishedCount}</small>
             </button>
             <button
@@ -940,7 +949,7 @@
           <header class="downloads-section__header">
             <h2 id="downloads-finished-heading">{$_("downloads.filter.finished")}</h2>
             <span>{finishedCount}</span>
-            <button class="ep-link downloads-section__clear" type="button" onclick={clearFinished} disabled={clearingFinished}>{$_("ui_clear")}</button>
+            <button class="ep-link downloads-section__clear" type="button" onclick={hideFinished}>{$_("downloads.actions.hideFinished")}</button>
           </header>
           <!-- downloads.html `.fin`: one small row per chapter, "Ch. 91 · The Lantern Keeper", three to a line. -->
           <div class="downloads-finished-grid">

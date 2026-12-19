@@ -66,12 +66,6 @@ function setUpQueues() {
     const url = fixture.store?.runtimeServerUrl;
     const status = url && fixture.queues.get(url);
     if (!status) throw Error("Unexpected target");
-    if (/mutation ClearDownloader/.test(query)) {
-      // Preserve the existing contract of the Downloads test fixture; the patch must not change
-      // the action, affected visible rows or name. This does not model a real server side effect.
-      status.queue = status.queue.filter(item => item.state !== "FINISHED");
-      return { clearDownloader: { downloadStatus: structuredClone(status) } };
-    }
     if (/query GetDownloadStatus/.test(query)) return { downloadStatus: structuredClone(status) };
     throw Error("Unexpected GraphQL call");
   });
@@ -110,18 +104,17 @@ async function start(profileId: string, server: string, clock: number, title: st
   return store;
 }
 
-async function assertClear() {
+async function assertLocalHide() {
   const panel = document.querySelector<HTMLElement>("[data-download-section=finished]")!;
-  const clear = within(panel).getByRole("button", { name: "Limpar" });
+  const clear = within(panel).getByRole("button", { name: "Ocultar concluídos" });
   expect(clear).toBeTruthy();
   const { translate } = await import("../../lib/i18n/runtime");
   screen.getByRole("button", { name: translate("downloads.more.title") }).click();
-  const menuClear = await screen.findByRole("menuitem", { name: /^Limpar finalizados\s+1$/ });
-  expect(within(menuClear).getByText("Limpar finalizados", { exact: true })).toBeTruthy();
+  await screen.findByRole("menuitem", { name: /^Ocultar concluídos\s+1$/ });
   clear.click();
   await waitFor(() => expect(document.querySelector("[data-download-finished-row]")).toBeNull());
   expect(document.querySelector("[data-download-chapter-id='33']")).toBeTruthy();
-  expect(fixture.request.mock.calls.filter(([query]) => String(query).trimStart().startsWith("mutation")).map(([query]) => query.trim().split(/\s+/).slice(0, 2).join(" "))).toEqual(["mutation ClearDownloader"]);
+  expect(fixture.request.mock.calls.filter(([query]) => String(query).trimStart().startsWith("mutation"))).toEqual([]);
 }
 
 test("isolates same-numbered completion times through a cold restart", async () => {
@@ -138,13 +131,13 @@ test("isolates same-numbered completion times through a cold restart", async () 
   expect(restarted).not.toBe(other);
   expect(localStorage.getItem(legacyKey)).toBe(JSON.stringify({ [commonId]: at - 45 * minute }));
 
-  await assertClear();
+  await assertLocalHide();
   await start("test", second, at + 16 * minute, "Fixture B", 11);
   expect(fixture.queues.get(second)?.queue.find(item => item.chapter.id === commonId)?.state).toBe("FINISHED");
 }, 100_000);
 
-test("keeps the Limpar and Limpar finalizados names and the existing clear action", async () => {
+test("hides finished rows without changing the server queue", async () => {
   setUpQueues();
   await start("main", first, at, "Fixture A");
-  await assertClear();
+  await assertLocalHide();
 }, 45_000);

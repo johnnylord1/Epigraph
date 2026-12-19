@@ -99,11 +99,6 @@ const { gqlMock, openPathMock, getFixture, resetFixture } = vi.hoisted(() => {
       return { dequeueChapterDownload: { downloadStatus: { state: fixture.state } } };
     }
 
-    if (normalized.includes("cleardownloader")) {
-      fixture.queue = fixture.queue.filter((item) => item.state !== "FINISHED");
-      return { clearDownloader: { downloadStatus: structuredClone(fixture) } };
-    }
-
     if (normalized.includes("enqueuechapterdownload")) {
       if (variables?.chapterId === 327) {
         fixture.queue.unshift({
@@ -487,10 +482,8 @@ describe("Downloads", () => {
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "More download options" }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: /Clear finished/ }));
-    expect(
-      gqlMock.mock.calls.some(([query]) => String(query).includes("mutation ClearDownloader")),
-    ).toBe(true);
+    await fireEvent.click(screen.getByRole("menuitem", { name: /Hide finished/ }));
+    expect(gqlMock.mock.calls.some(([query]) => query.trimStart().startsWith("mutation"))).toBe(false);
 
     await waitFor(() => {
       expect(screen.queryByText("Akira")).toBeNull();
@@ -506,6 +499,61 @@ describe("Downloads", () => {
     await fireEvent.click(screen.getByRole("button", { name: "More download options" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: /Open downloads folder/ }));
     expect(openPathMock).toHaveBeenCalledWith("C:/Downloads");
+  });
+
+  test("batch retry does not dequeue an already running chapter from a different work with the same labels", async () => {
+    const base = gqlMock.getMockImplementation()!;
+    const entry = getFixture().queue.find(item => item.state === "ERROR")!;
+    const chapter = (id: number, mangaId: number) => ({
+      ...structuredClone(entry),
+      chapter: { ...structuredClone(entry.chapter), id, mangaId, name: "Chapter 21",
+        manga: { id: mangaId, title: "Shared title", thumbnailUrl: "" } },
+    });
+    const a = 501, b = 601;
+    let status: DownloadStatus = { state: "STARTED", queue: [chapter(a, 11), chapter(b, 22)] };
+    let unblock!: () => void;
+    const waiting = new Promise<void>(resolve => { unblock = resolve; });
+    const actions: Array<[string, number]> = [];
+    let batchRefreshed = false;
+    gqlMock.mockImplementation(async (query, variables) => {
+      const id = variables?.chapterId;
+      if (query.includes("query GetDownloadStatus")) {
+        if (actions.some(([op, chapterId]) => op === "enqueue" && chapterId === a)) batchRefreshed = true;
+        return { downloadStatus: structuredClone(status) };
+      }
+      if (id !== a && id !== b) return base(query, variables);
+      if (query.includes("mutation DequeueDownload")) {
+        actions.push(["dequeue", id]);
+        if (id === a) await waiting;
+        status = { ...status, queue: status.queue.filter(item => item.chapter.id !== id) };
+        return { dequeueChapterDownload: { downloadStatus: structuredClone(status) } };
+      }
+      if (query.includes("mutation EnqueueDownload")) {
+        actions.push(["enqueue", id]);
+        status = { ...status, queue: [...status.queue, { ...chapter(id, id === a ? 11 : 22), state: "DOWNLOADING", progress: 0.4 }] };
+        return { enqueueChapterDownload: { downloadStatus: structuredClone(status) } };
+      }
+      return base(query, variables);
+    });
+    try {
+      const { container } = render(Downloads);
+      const row = (id: number) => container.querySelector<HTMLElement>('[data-download-chapter-id="' + id + '"]')!;
+      await waitFor(() => expect(row(b)?.dataset.downloadState).toBe("error"));
+      await fireEvent.click(screen.getByRole("button", { name: "More download options" }));
+      await fireEvent.click(screen.getByRole("menuitem", { name: /Retry failed/ }));
+      await waitFor(() => expect(actions).toEqual([["dequeue", a]]));
+      await fireEvent.click(within(row(b)).getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(row(b)?.dataset.downloadState).toBe("downloading"));
+      unblock();
+      await waitFor(() => expect(batchRefreshed).toBe(true));
+      expect(row(a)?.dataset.downloadState).toBe("downloading");
+      await fireEvent.click(screen.getByRole("button", { name: "More download options" }));
+      await waitFor(() => expect((screen.getByRole("menuitem", { name: /Retry failed/ }) as HTMLButtonElement).disabled).toBe(true));
+      expect(actions).toEqual([["dequeue", a], ["dequeue", b], ["enqueue", b], ["enqueue", a]]);
+    } finally {
+      unblock();
+      gqlMock.mockImplementation(base);
+    }
   });
 
   test("lists a novel being saved for offline reading next to the manga queue, and drops it once saved", async () => {
