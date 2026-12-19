@@ -1094,13 +1094,7 @@ pub fn export_desktop_books_to_v4(
             else {
                 continue;
             };
-            let locator = reader_locator_from_desktop(
-                progress,
-                book_id,
-                book.get("subtype")
-                    .and_then(Value::as_str)
-                    .unwrap_or("epub"),
-            );
+            let locator = reader_locator_from_desktop(progress, book_id, Some(book));
             items.push(V4IncomingItem {
                 client_mutation_id: None,
                 domain: "books".into(),
@@ -1220,13 +1214,7 @@ pub fn export_desktop_books_to_v4(
                 .into_iter()
                 .flatten()
                 .find(|book| book.get("id").and_then(Value::as_str) == Some(book_id));
-            let locator = reader_locator_from_desktop(
-                bm,
-                book_id,
-                book.and_then(|book| book.get("subtype"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("epub"),
-            );
+            let locator = reader_locator_from_desktop(bm, book_id, book);
             items.push(V4IncomingItem {
                 client_mutation_id: None,
                 domain: "books".to_string(),
@@ -1606,8 +1594,8 @@ pub fn reconcile_desktop_novel_category_assignment_ids(
             continue;
         };
         let mut union = Vec::new();
-        for alias in std::iter::once(&target_id)
-            .chain(aliases.iter().filter(|alias| *alias != &target_id))
+        for alias in
+            std::iter::once(&target_id).chain(aliases.iter().filter(|alias| *alias != &target_id))
         {
             if let Some(values) = assignments.get(alias).and_then(Value::as_array) {
                 for value in values.iter().filter(|value| value.is_string()) {
@@ -1898,15 +1886,25 @@ pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecor
                         let locator = rec.payload.get("locator").cloned().unwrap_or(Value::Null);
                         let fields = locator_to_local_fields(&locator, book_id);
                         let mut row = fields;
+                        // A position that names no chapter keeps the chapter already known, and a
+                        // chapter's title stays only while the position is still in that chapter.
                         if let Some(previous) = progress_map.get(book_id).and_then(Value::as_object)
                         {
-                            for field in ["href", "sectionLabel"] {
-                                if row.get(field).is_none_or(Value::is_null) {
-                                    if let Some(value) =
-                                        previous.get(field).filter(|value| !value.is_null())
-                                    {
-                                        row.insert(field.to_owned(), value.clone());
-                                    }
+                            if row.get("href").is_none_or(Value::is_null)
+                                && row.get("location").is_none_or(Value::is_null)
+                            {
+                                if let Some(value) =
+                                    previous.get("href").filter(|value| !value.is_null())
+                                {
+                                    row.insert("href".to_owned(), value.clone());
+                                }
+                            }
+                            if row.get("href") == previous.get("href") {
+                                if let Some(value) = previous
+                                    .get("sectionLabel")
+                                    .filter(|value| !value.is_null())
+                                {
+                                    row.insert("sectionLabel".to_owned(), value.clone());
                                 }
                             }
                         }
@@ -1918,13 +1916,15 @@ pub fn apply_v4_records_to_desktop_books(doc: &mut Value, records: &[V4WireRecor
                                 .cloned()
                                 .unwrap_or(json!(0.0)),
                         );
-                        row.insert(
-                            "lastReadAt".into(),
-                            rec.payload
-                                .get("lastReadAtMs")
-                                .cloned()
-                                .unwrap_or(json!(rec.updated_at_ms)),
-                        );
+                        // Zero is the desktop's unknown-reading-time sentinel.
+                        // The record's update time dates the sync, not the reading.
+                        let read_at = rec
+                            .payload
+                            .get("lastReadAtMs")
+                            .and_then(Value::as_i64)
+                            .filter(|ms| *ms > 0)
+                            .unwrap_or(0);
+                        row.insert("lastReadAt".into(), json!(read_at));
                         if let Some(value) = rec.payload.get("sectionLabel") {
                             row.insert("sectionLabel".into(), value.clone());
                         }
@@ -2253,7 +2253,11 @@ fn novel_bookmark_fallback_id(bookmark: &Value) -> String {
     .unwrap_or_default()
 }
 
-fn reader_locator_from_desktop(row: &Value, book_id: &str, subtype: &str) -> Value {
+fn reader_locator_from_desktop(row: &Value, book_id: &str, book: Option<&Value>) -> Value {
+    let subtype = book
+        .and_then(|book| book.get("subtype"))
+        .and_then(Value::as_str)
+        .unwrap_or("epub");
     let raw_location = row.get("location").and_then(Value::as_str);
     let parsed = raw_location.and_then(|raw| serde_json::from_str::<Value>(raw).ok());
     let object = parsed.as_ref().and_then(Value::as_object);
@@ -2310,11 +2314,15 @@ fn reader_locator_from_desktop(row: &Value, book_id: &str, subtype: &str) -> Val
             "characterOffset": character_offset, "totalPages": pages, "documentProgression": progress
         })
     } else {
+        // A position read on the phone is a Readium locator; send it back unchanged.
+        if object.is_some_and(is_readium_locator) && embedded_epub_cfi(object).is_none() {
+            let href = object
+                .and_then(|value| value.get("href"))
+                .and_then(Value::as_str);
+            return json!({ "type": "epub", "entityId": book_id, "cfi": raw_location, "href": href, "progression": progress });
+        }
         let raw_cfi = raw_location.filter(|value| value.starts_with("epubcfi("));
-        let cfi = object
-            .and_then(|value| value.get("cfi"))
-            .and_then(Value::as_str)
-            .or(raw_cfi);
+        let cfi = embedded_epub_cfi(object).or(raw_cfi);
         let href = row
             .get("href")
             .and_then(Value::as_str)
@@ -2323,14 +2331,87 @@ fn reader_locator_from_desktop(row: &Value, book_id: &str, subtype: &str) -> Val
                 object
                     .and_then(|value| value.get("href"))
                     .and_then(Value::as_str)
-            });
-        let mut locator =
-            json!({ "type": "epub", "entityId": book_id, "cfi": cfi, "progression": progress });
+            })
+            .map(|href| epub_package_href(book, href));
+        let href = href.as_deref();
+        let section_progression = row
+            .get("sectionProgression")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .map(|value| value.clamp(0.0, 1.0));
+        // The phone opens a Readium locator at the same spot inside the chapter. The desktop's
+        // own CFI travels inside it, so another desktop still lands on the exact page.
+        let wire_cfi = match (href, cfi) {
+            (Some(href), cfi) => {
+                let mut locations = json!({ "totalProgression": progress });
+                if let Some(cfi) = cfi {
+                    locations["epubcfi"] = json!(cfi);
+                }
+                if let Some(section) = section_progression {
+                    locations["progression"] = json!(section);
+                }
+                Some(json!({ "href": href, "type": "application/xhtml+xml", "locations": locations }).to_string())
+            }
+            (None, cfi) => cfi.map(str::to_owned),
+        };
+        let mut locator = json!({ "type": "epub", "entityId": book_id, "cfi": wire_cfi, "progression": progress });
         if let Some(href) = href {
             locator["href"] = json!(href);
         }
         locator
     }
+}
+
+/// The reader keeps a chapter as epub.js names it, relative to the package document
+/// (`c1.xhtml`); the phone names it by its path in the EPUB file (`OEBPS/c1.xhtml`), as the
+/// book's section list does.
+fn epub_package_href(book: Option<&Value>, href: &str) -> String {
+    let (path, fragment) = match href.find('#') {
+        Some(index) => href.split_at(index),
+        None => (href, ""),
+    };
+    let sections: Vec<&str> = book
+        .and_then(|book| book.get("sectionsSummary"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|section| section.get("href").and_then(Value::as_str))
+        .map(|section| section.split('#').next().unwrap_or(section))
+        .collect();
+    if sections.contains(&path) {
+        return href.to_owned();
+    }
+    let suffix = format!("/{}", path.trim_start_matches("./"));
+    let mut matches: Vec<&str> = sections
+        .into_iter()
+        .filter(|section| section.ends_with(&suffix))
+        .collect();
+    matches.dedup();
+    match matches.as_slice() {
+        [section] => format!("{section}{fragment}"),
+        _ => href.to_owned(),
+    }
+}
+
+/// A Readium locator, as the phone saves EPUB positions.
+fn is_readium_locator(value: &Map<String, Value>) -> bool {
+    value
+        .get("href")
+        .and_then(Value::as_str)
+        .is_some_and(|href| !href.is_empty())
+        && value.get("locations").is_some_and(Value::is_object)
+}
+
+/// The epub.js CFI kept in a stored position: inside a Readium locator the desktop sent, or in
+/// the older `{cfi, href, progression}` wrapper.
+fn embedded_epub_cfi(value: Option<&Map<String, Value>>) -> Option<&str> {
+    let value = value?;
+    value
+        .get("locations")
+        .and_then(|locations| locations.get("epubcfi"))
+        .or_else(|| value.get("cfi"))
+        .and_then(Value::as_str)
+        .filter(|cfi| cfi.starts_with("epubcfi("))
 }
 
 fn locator_to_local_fields(locator: &Value, book_id: &str) -> Map<String, Value> {
@@ -2344,25 +2425,46 @@ fn locator_to_local_fields(locator: &Value, book_id: &str) -> Map<String, Value>
     } else {
         None
     };
-    let location = epub_position
-        .filter(|position| position.starts_with("epubcfi("))
-        .map(|position| {
-            if let Some(href) = locator.get("href").and_then(Value::as_str) {
-                json!(json!({ "cfi": position, "href": href, "progression": locator.get("progression").and_then(Value::as_f64).unwrap_or(0.0) }).to_string())
-            } else {
-                json!(position)
-            }
-        })
-        .unwrap_or(Value::Null);
+    let parsed = epub_position
+        .filter(|position| position.trim_start().starts_with('{'))
+        .and_then(|position| serde_json::from_str::<Value>(position).ok());
+    let readium = parsed
+        .as_ref()
+        .and_then(Value::as_object)
+        .filter(|value| is_readium_locator(value));
+    // The desktop reader opens an epub.js CFI exactly and a phone's Readium locator at the
+    // same depth of its chapter; anything else only tells the chapter.
+    let location = match (epub_position, readium) {
+        (_, Some(readium)) => embedded_epub_cfi(Some(readium))
+            .map(|cfi| json!(cfi))
+            .unwrap_or_else(|| json!(epub_position)),
+        (Some(position), None) if position.starts_with("epubcfi(") => json!(position),
+        _ => embedded_epub_cfi(parsed.as_ref().and_then(Value::as_object))
+            .map(|cfi| json!(cfi))
+            .unwrap_or(Value::Null),
+    };
     let href = locator
         .get("href")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
+        .or_else(|| {
+            readium
+                .and_then(|value| value.get("href"))
+                .and_then(Value::as_str)
+        })
         .map(|value| json!(value))
         .unwrap_or(Value::Null);
     let mut row = Map::new();
     row.insert("location".into(), location);
     row.insert("href".into(), href);
+    if let Some(section) = readium
+        .and_then(|value| value.get("locations"))
+        .and_then(|locations| locations.get("progression"))
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
+    {
+        row.insert("sectionProgression".into(), json!(section));
+    }
     row.insert("renderer".into(), json!(kind));
     let progress = if kind == "pdf" {
         locator.get("documentProgression")
@@ -2787,7 +2889,11 @@ mod tests {
             progress.payload["locator"]["entityId"],
             json!("local-book-id")
         );
-        assert_eq!(progress.payload["locator"]["cfi"], json!("epubcfi(/6/2)"));
+        let readium: Value =
+            serde_json::from_str(progress.payload["locator"]["cfi"].as_str().unwrap()).unwrap();
+        assert_eq!(readium["href"], json!("OPS/chapter-1.xhtml"));
+        assert_eq!(readium["type"], json!("application/xhtml+xml"));
+        assert_eq!(readium["locations"]["epubcfi"], json!("epubcfi(/6/2)"));
         assert_eq!(
             progress.payload["locator"]["href"],
             json!("OPS/chapter-1.xhtml")
@@ -2825,11 +2931,10 @@ mod tests {
         assert_eq!(book["assetPath"], json!("assets/dune.epub"));
         assert_eq!(book["coverAssetSha256"], json!("b".repeat(64)));
         assert_eq!(target["bookProgress"][0]["bookId"], json!("local-book-id"));
-        let decoded_location: Value =
-            serde_json::from_str(target["bookProgress"][0]["location"].as_str().unwrap()).unwrap();
-        assert_eq!(decoded_location["cfi"], json!("epubcfi(/6/2)"));
-        assert_eq!(decoded_location["href"], json!("OPS/chapter-1.xhtml"));
-        assert_eq!(decoded_location["progression"], json!(0.42));
+        assert_eq!(
+            target["bookProgress"][0]["location"],
+            json!("epubcfi(/6/2)")
+        );
         assert_eq!(
             target["bookProgress"][0]["href"],
             json!("OPS/chapter-1.xhtml")
@@ -3307,17 +3412,145 @@ mod tests {
     }
 
     #[test]
+    fn book_recency_does_not_turn_transport_time_into_reading_time_on_round_trip() {
+        let sha = "f".repeat(64);
+        for timestamp in [
+            None,
+            Some(Value::Null),
+            Some(json!(0)),
+            Some(json!(-1)),
+            Some(json!(420)),
+        ] {
+            let expected = timestamp
+                .as_ref()
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .max(0);
+            let mut payload = json!({
+                "locator": {"type":"epub", "href":"ch.xhtml"},
+                "progressPercent": 0.25,
+            });
+            if let Some(timestamp) = timestamp {
+                payload["lastReadAtMs"] = timestamp;
+            }
+            let mut doc = json!({
+                "books": [{"id":"book", "assetFingerprint":sha, "subtype":"epub"}],
+                "bookProgress": [],
+            });
+            let wire = V4WireRecord {
+                server_seq: 1,
+                domain: "books".into(),
+                entity_type: "book.progress".into(),
+                entity_key: sha.clone(),
+                deleted: false,
+                hlc: Hlc::new(900, 0, "phone"),
+                origin_device_id: "phone".into(),
+                payload,
+                updated_at_ms: 900,
+            };
+            apply_v4_records_to_desktop_books(&mut doc, &[wire]);
+            assert_eq!(doc["bookProgress"][0]["lastReadAt"], json!(expected));
+            let exported = export_desktop_books_to_v4(&doc, "desktop", 1000);
+            let reexport = exported
+                .iter()
+                .find(|item| item.entity_type == "book.progress")
+                .unwrap();
+            assert_eq!(reexport.payload["lastReadAtMs"], json!(expected));
+        }
+    }
+
+    #[test]
     fn epub_reader_locator_href_round_trips_when_present() {
         let row = json!({
             "location": "{\"cfi\":\"epubcfi(/6/12)\",\"href\":\"OPS/chapter-1.xhtml\",\"progression\":0.25}",
             "progressPercent": 0.25
         });
-        let exported = reader_locator_from_desktop(&row, "book-id", "epub");
+        let exported = reader_locator_from_desktop(&row, "book-id", None);
         assert_eq!(exported["href"], json!("OPS/chapter-1.xhtml"));
         let local = locator_to_local_fields(&exported, "book-id");
-        let decoded: Value = serde_json::from_str(local["location"].as_str().unwrap()).unwrap();
-        assert_eq!(decoded["href"], json!("OPS/chapter-1.xhtml"));
-        assert_eq!(decoded["cfi"], json!("epubcfi(/6/12)"));
+        assert_eq!(local["location"], json!("epubcfi(/6/12)"));
+        assert_eq!(local["href"], json!("OPS/chapter-1.xhtml"));
+    }
+
+    #[test]
+    fn a_desktop_epub_position_reaches_the_phone_as_a_readium_locator() {
+        let row = json!({
+            "location": "epubcfi(/6/8!/4/2/10)",
+            "href": "OEBPS/c3.xhtml",
+            "sectionProgression": 0.4,
+            "progressPercent": 0.62
+        });
+        let exported = reader_locator_from_desktop(&row, "book-id", None);
+        assert_eq!(exported["href"], json!("OEBPS/c3.xhtml"));
+        assert_eq!(exported["progression"], json!(0.62));
+        let readium: Value = serde_json::from_str(exported["cfi"].as_str().unwrap()).unwrap();
+        assert_eq!(readium["href"], json!("OEBPS/c3.xhtml"));
+        assert_eq!(readium["type"], json!("application/xhtml+xml"));
+        assert_eq!(readium["locations"]["progression"], json!(0.4));
+        assert_eq!(readium["locations"]["totalProgression"], json!(0.62));
+
+        let back = locator_to_local_fields(&exported, "book-id");
+        assert_eq!(back["location"], json!("epubcfi(/6/8!/4/2/10)"));
+        assert_eq!(back["href"], json!("OEBPS/c3.xhtml"));
+        assert_eq!(back["sectionProgression"], json!(0.4));
+    }
+
+    #[test]
+    fn a_desktop_epub_chapter_is_named_by_its_path_in_the_book_file() {
+        let book = json!({
+            "subtype": "epub",
+            "sectionsSummary": [
+                { "href": "OEBPS/Text/c1.xhtml" },
+                { "href": "OEBPS/Text/c2.xhtml" }
+            ]
+        });
+        let row = json!({ "location": "epubcfi(/6/4!/4/2)", "href": "Text/c2.xhtml#n1", "progressPercent": 0.6 });
+        let exported = reader_locator_from_desktop(&row, "book-id", Some(&book));
+        assert_eq!(exported["href"], json!("OEBPS/Text/c2.xhtml#n1"));
+        let readium: Value = serde_json::from_str(exported["cfi"].as_str().unwrap()).unwrap();
+        assert_eq!(readium["href"], json!("OEBPS/Text/c2.xhtml#n1"));
+        assert_eq!(
+            epub_package_href(Some(&book), "OEBPS/Text/c1.xhtml"),
+            "OEBPS/Text/c1.xhtml"
+        );
+        assert_eq!(
+            epub_package_href(Some(&book), "missing.xhtml"),
+            "missing.xhtml"
+        );
+    }
+
+    #[test]
+    fn a_desktop_epub_chapter_without_an_exact_page_still_names_the_chapter_to_the_phone() {
+        let row = json!({ "location": null, "href": "OEBPS/c1.xhtml", "progressPercent": 0.9 });
+        let exported = reader_locator_from_desktop(&row, "book-id", None);
+        let readium: Value = serde_json::from_str(exported["cfi"].as_str().unwrap()).unwrap();
+        assert_eq!(readium["href"], json!("OEBPS/c1.xhtml"));
+        assert!(readium["locations"].get("epubcfi").is_none());
+        assert!(readium["locations"].get("progression").is_none());
+        let back = locator_to_local_fields(&exported, "book-id");
+        assert_eq!(back["href"], json!("OEBPS/c1.xhtml"));
+    }
+
+    #[test]
+    fn a_phone_epub_position_keeps_its_chapter_and_depth_on_the_desktop() {
+        let phone_locator = r#"{"href":"OEBPS/c2.xhtml","type":"application/xhtml+xml","locations":{"progression":0.5,"position":7,"totalProgression":0.41}}"#;
+        let incoming = json!({
+            "cfi": phone_locator,
+            "href": null,
+            "progression": 0.41,
+            "entityId": "epub:sha256:abc"
+        });
+        let local = locator_to_local_fields(&incoming, "book-id");
+        assert_eq!(local["location"], json!(phone_locator));
+        assert_eq!(local["href"], json!("OEBPS/c2.xhtml"));
+        assert_eq!(local["sectionProgression"], json!(0.5));
+
+        // Sending it back gives the phone the very locator it wrote.
+        let mut row = Value::Object(local.clone());
+        row["progressPercent"] = json!(0.41);
+        let exported = reader_locator_from_desktop(&row, "book-id", None);
+        assert_eq!(exported["cfi"], json!(phone_locator));
+        assert_eq!(exported["href"], json!("OEBPS/c2.xhtml"));
     }
 
     #[test]

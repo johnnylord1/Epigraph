@@ -372,6 +372,100 @@ fn delayed_chapter_reset_keeps_only_progress_written_after_the_reset() {
     assert_eq!(merged.payload["isBookmarked"], true);
 }
 
+fn book_position(stamp: i64, device: &str, read_at: i64, percent: f64) -> StoredRecordState {
+    StoredRecordState {
+        domain: "books".to_owned(),
+        entity_type: "book.progress".to_owned(),
+        entity_key: "a".repeat(64),
+        payload: json!({"progressPercent": percent, "lastReadAtMs": read_at, "locator": {"type": "epub", "progression": percent}}),
+        deleted: false,
+        hlc: Hlc::new(stamp, 0, device),
+        origin_device_id: device.to_owned(),
+    }
+}
+
+#[test]
+fn the_most_recent_book_position_wins_even_when_it_is_earlier_in_the_book() {
+    let pc_far = book_position(100, "pc", 100, 0.6);
+    let phone_back = book_position(200, "phone", 200, 0.2);
+    let merged = merge_record(Some(&pc_far), phone_back.clone()).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.2));
+    assert_eq!(merged.origin_device_id, "phone");
+    let reversed = merge_record(Some(&phone_back), pc_far).state;
+    assert_eq!(reversed.payload, merged.payload);
+    assert_eq!(reversed.hlc, merged.hlc);
+}
+
+#[test]
+fn a_resent_old_book_position_does_not_replace_newer_reading() {
+    // A device re-sending its library stamps an old position with a new clock.
+    let newer_reading = book_position(100, "pc", 500, 0.4);
+    let restamped_old = book_position(900, "phone", 300, 0.8);
+    let merged = merge_record(Some(&newer_reading), restamped_old.clone()).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.4));
+    let reversed = merge_record(Some(&restamped_old), newer_reading).state;
+    assert_eq!(reversed.payload, merged.payload);
+}
+
+#[test]
+fn book_recency_converges_with_an_undated_replay_in_any_order() {
+    let mut legacy = book_position(200, "legacy", 0, 0.8);
+    legacy
+        .payload
+        .as_object_mut()
+        .unwrap()
+        .remove("lastReadAtMs");
+    let records = [
+        book_position(100, "pc", 500, 0.2),
+        legacy,
+        book_position(300, "phone", 300, 0.7),
+    ];
+    let permutations = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    for [a, b, c] in permutations {
+        let ab = merge_record(Some(&records[a]), records[b].clone()).state;
+        let merged = merge_record(Some(&ab), records[c].clone()).state;
+        assert_eq!(merged.payload["progressPercent"], json!(0.2));
+        assert_eq!(merged.payload["lastReadAtMs"], json!(500));
+        assert_eq!(merged.origin_device_id, "pc");
+        assert_eq!(merged.hlc, records[2].hlc);
+    }
+}
+
+#[test]
+fn book_recency_breaks_ties_by_position_clock() {
+    for reading_time in [0, 500] {
+        let first = book_position(100, "first", reading_time, 0.8);
+        let second = book_position(200, "second", reading_time, 0.1);
+        for (left, right) in [(&first, &second), (&second, &first)] {
+            let merged = merge_record(Some(left), right.clone()).state;
+            assert_eq!(merged.origin_device_id, "second");
+            assert_eq!(merged.payload["progressPercent"], json!(0.1));
+        }
+    }
+}
+
+#[test]
+fn book_positions_after_a_reset_still_follow_the_most_recent_reading() {
+    let mut reset = book_position(300, "pc", 300, 0.0);
+    reset.payload["explicitResetHlc"] = json!({"tsMs": 300, "counter": 0, "deviceId": "pc"});
+    let before_reset = book_position(200, "phone", 200, 0.9);
+    let merged = merge_record(Some(&reset), before_reset).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.0));
+    let later = book_position(400, "phone", 400, 0.5);
+    let merged = merge_record(Some(&merged), later).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.5));
+    let back = book_position(500, "pc", 500, 0.1);
+    let merged = merge_record(Some(&merged), back).state;
+    assert_eq!(merged.payload["progressPercent"], json!(0.1));
+}
+
 #[tokio::test]
 async fn final_non_comic_chunk_releases_the_accumulated_comic_restore() {
     let (_temp, state, app, token, _) = build_v4_test_env().await;
