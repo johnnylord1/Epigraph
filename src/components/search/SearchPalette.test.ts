@@ -254,7 +254,8 @@ describe("SearchPalette contract", () => {
     expect(source).toContain(".search-palette__preview {\n      display: none;");
     expect(source).toContain(".search-palette.is-open {");
     // Reduced motion follows Settings › Appearance › Animations, then the system.
-    expect(source).toContain(':global(html[data-epigraph-reduced-motion="true"]) .search-palette.is-open,');
+    expect(source).toContain(':global(html[data-epigraph-reduced-motion="true"]) .search-palette-backdrop,');
+    expect(source).toContain(':global(html[data-epigraph-reduced-motion="true"]) .search-palette,');
     expect(source).toMatch(/data-epigraph-reduced-motion="true"\]\) \.search-palette__result\.is-work-card \{[^}]*animation: none;[^}]*transition: none;/);
   });
 
