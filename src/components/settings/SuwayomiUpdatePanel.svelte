@@ -424,6 +424,19 @@
     margin: var(--component-updater-summary-margin);
   }
 
+  .suwayomi-update-summary .settings-mini-row__label {
+    color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    line-height: 18px;
+  }
+
+  .suwayomi-update-summary .settings-mini-row__hint {
+    color: var(--ep-ink-3);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
   .suwayomi-update-next { color: var(--ep-warn); }
   .suwayomi-update-summary .suwayomi-update-pill {
     margin-left: auto;

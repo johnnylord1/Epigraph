@@ -18,6 +18,7 @@
   import type { SyncdPairedDeviceView } from "../../lib/syncdDesktop";
   import { resolvePerformanceSettings } from "../../lib/runtimeSettings";
   import { store } from "../../store/state.svelte";
+  import { countBooksForCategory, sortBooksCategories } from "../../lib/library/domainCategories";
   import Cover from "../ui/Cover.svelte";
   import { setupCovers } from "../firstRun/setupCovers";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
@@ -198,14 +199,19 @@
   };
   const keyWidth = (key: string, index: number) => (key === "Shift" && index > 0 ? 2.6 : KEY_WIDTHS[key] ?? 1);
 
-  // The user's own comics categories, as the Library sidebar names them; the sample shows until there are any.
+  // The user's own categories, as the Library sidebar names them: comics first, books when there are no
+  // comics categories (or Suwayomi has not answered yet); the sample shows only until there are any.
   const SHELF_TONES = ["accent", "ok", "warn"];
   const sidebarShelves = $derived.by(() => {
     // The sidebar leaves out categories hidden from Saved (Sidebar.svelte), so the preview does too.
     const hidden = store.settings.hiddenCategoryIds ?? [];
     const own = store.categories.filter((category) => category.id !== 0 && !hidden.includes(category.id)).sort((a, b) => a.order - b.order);
+    const hiddenBooks = store.settings.hiddenBooksCategoryIds ?? [];
+    const ownBooks = sortBooksCategories(store.settings.booksCategories).filter((category) => !hiddenBooks.includes(category.id));
     const shelves = own.length
       ? own.slice(0, 8).map((category) => ({ id: String(category.id), name: category.name, count: category.mangas?.nodes?.length ?? 0 }))
+      : ownBooks.length
+      ? ownBooks.slice(0, 8).map((category) => ({ id: `b${category.id}`, name: category.name, count: countBooksForCategory(category.id, store.settings.booksCategoryAssignments) }))
       : [
           { id: "1", name: $_("tracking_status_reading"), count: 11 },
           { id: "2", name: $_("tracking_status_completed"), count: 6 },
@@ -536,7 +542,6 @@
   }
 
   .ep-spv__wall--content {
-    padding: 14px;
     mask-image: none;
     -webkit-mask-image: none;
   }

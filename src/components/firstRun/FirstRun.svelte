@@ -17,7 +17,7 @@
   import { setupCovers } from "./setupCovers";
   import { getVersion } from "../../lib/bridge";
   import { BUILTIN_THEMES, BUILTIN_THEME_CONTRACTS } from "../../lib/theme/contract";
-  import { builtinThemeLabel } from "../../lib/theme/themeLabels";
+  import { builtinThemeDescription, builtinThemeLabel } from "../../lib/theme/themeLabels";
   import { prefersReducedMotion } from "../../lib/motion/firstRunMotion";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
   import { loadNovelLibraryState } from "../../lib/novels/libraryState";
@@ -427,9 +427,9 @@
   }
 
   function currentThemeDescription(): string {
-    if (systemThemeActive) return "Follows Windows: Light by day, Nocturne at night.";
+    if (systemThemeActive) return $_("firstRun.shell.themeSystem");
     const builtin = BUILTIN_THEMES.find((theme) => theme.id === store.settings.theme);
-    if (builtin?.description) return builtin.description;
+    if (builtin?.description) return builtinThemeDescription(builtin, $_);
     return $_("firstRun.shell.themeLede");
   }
 

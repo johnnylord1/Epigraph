@@ -828,9 +828,14 @@ describe("Settings", () => {
     });
     expect(trackerRequests).toBe(1);
     applyAppLanguage("pt-BR");
-    await waitFor(() => expect(screen.getByText(translate("firstRun.trackers.loadError"))).toBeTruthy());
-    expect(screen.queryByText("Tracker service unavailable")).toBeNull();
-    applyAppLanguage("en");
+    try {
+      // In Portuguese the failure sentence matches the title, so it is said once, not twice.
+      await waitFor(() => expect(screen.getByText(translate("settings.inline.couldNotLoadTrackers"))).toBeTruthy());
+      expect(screen.queryByText(translate("firstRun.trackers.loadError"))).toBeNull();
+      expect(screen.queryByText("Tracker service unavailable")).toBeNull();
+    } finally {
+      applyAppLanguage("en");
+    }
     await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy());
 
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));

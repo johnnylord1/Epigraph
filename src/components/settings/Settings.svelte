@@ -13,7 +13,7 @@
   import { migrateThemeDocument, resolveThemeDocument, serializeThemeDocument } from "../../lib/theme/document";
   import type { CustomTheme } from "../../lib/theme/contract";
   import { requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
-  import { currentAppLocale, formatAppDate, formatRelativeTime } from "../../lib/i18n/format";
+  import { currentAppLocale, formatAppDate, formatRelativeTime, formatRelativeTimeInline } from "../../lib/i18n/format";
   import { trackerLogoUrl } from "../../lib/tracking/trackerLogo";
   import { operationFailure, presentOperationFailure, restoreNote, restorePayloadSummary, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import "../../lib/i18n/runtime";
@@ -109,7 +109,7 @@
   import { BOOKS_FILTER_OPTIONS } from "../../lib/library/booksSection";
   import { setAskBeforeLibraryRefresh, shouldAskBeforeLibraryRefresh } from "../../lib/library/refreshPrompt";
   import { BUILTIN_THEMES } from "../../lib/theme/contract";
-  import { builtinThemeLabel } from "../../lib/theme/themeLabels";
+  import { builtinThemeDescription, builtinThemeLabel } from "../../lib/theme/themeLabels";
   import {
     countBooksForCategory,
     createBooksCategory,
@@ -762,12 +762,6 @@
     return custom?.name ?? "Nocturne";
   }
   // short card lines from the Appearance mockup; the long ones stay for first run
-  const THEME_SHORT_KEYS: Record<string, string> = {
-    nocturne: "theme_short_nocturne", dark: "theme_short_dark", amoled: "theme_short_amoled", midnight: "theme_short_midnight",
-    slate: "theme_short_slate", forest: "theme_short_forest", ocean: "theme_short_ocean", rosewood: "theme_short_rosewood",
-    dusk: "theme_short_dusk", warm: "theme_short_warm", "high-contrast": "theme_short_highContrast", light: "theme_short_light",
-    mist: "theme_short_mist", sepia: "theme_short_sepia", "light-contrast": "theme_short_lightContrast",
-  };
   let tab = $state<Tab>("general");
   let activeGroup: SettingsGroupId = $state("app");
   let askBeforeLibraryRefresh = $state(true);
@@ -823,6 +817,24 @@
     themeGalleryAtStart = scrollLeft <= 4;
     themeGalleryAtEnd = scrollLeft >= scrollWidth - clientWidth - 4;
   }
+  // Open the gallery on the theme in use, so a light or saved theme is not scrolled out of view.
+  $effect(() => {
+    const gallery = themeGalleryEl;
+    if (!gallery) return;
+    const frame = requestAnimationFrame(() => {
+      const picked = gallery.querySelector<HTMLElement>(".settings-theme-select.is-selected");
+      const card = picked?.closest<HTMLElement>(".settings-theme-choice") ?? picked;
+      if (card) {
+        const box = gallery.getBoundingClientRect();
+        const at = card.getBoundingClientRect();
+        if (at.left < box.left - 1 || at.right > box.right + 1) {
+          gallery.scrollTo({ left: gallery.scrollLeft + at.left - box.left, behavior: "instant" });
+        }
+      }
+      readThemeGalleryEnds();
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   function selectBuiltinTheme(id: string) {
     systemThemeChoice = false;
     previewThemeId = null;
@@ -5007,7 +5019,7 @@
                         <span class="pv-sb"></span><span class="pv-dt pv-dt--1"></span><span class="pv-dt pv-dt--2"></span><span class="pv-dt pv-dt--3"></span><span class="pv-ln pv-ln--1"></span><span class="pv-ln pv-ln--2"></span><span class="pv-ac"></span>
                       </span>
                       <span class="settings-theme-name">{themeName}{#if !systemThemeChoice && (store.settings.theme ?? "nocturne") === theme.id}<Check class="settings-theme-check" size={12} weight="bold" aria-hidden="true" />{/if}</span>
-                      <span class="settings-theme-description">{THEME_SHORT_KEYS[theme.id] ? $_(THEME_SHORT_KEYS[theme.id]) : theme.description}</span>
+                      <span class="settings-theme-description">{builtinThemeDescription(theme, $_)}</span>
                     </button>
                     <button class="settings-theme-preview-action" type="button" aria-label={`${$_("settings_inline_preview")} ${themeName}`} onclick={() => previewTheme(theme.id)}><Eye size={14} aria-hidden="true" />{$_("settings_inline_preview")}</button>
                   </article>
@@ -6247,7 +6259,7 @@
           <div class="settings-grid">
             <div class="settings-card settings-card--wide" data-preview-anchor="categories">
               <div class="settings-card__head">
-                <p class="settings-card__title">{$_("settings_inline_comicsCategories")} <span class="settings-card__meta">{store.categories.filter((c) => c.id !== 0).length}</span></p>
+                <p class="settings-card__title">{$_("settings_inline_comicsCategories")} {#if !catsLoading || store.categories.some((c) => c.id !== 0)}<span class="settings-card__meta">{store.categories.filter((c) => c.id !== 0).length}</span>{/if}</p>
               </div>
               <div class="settings-card__stack">
                 {#if catsError}
@@ -6287,14 +6299,16 @@
             <div class="settings-card" data-preview-anchor="trackers">
               <p class="settings-card__title">{$_("settings_inline_connectedServices")} <span class="settings-card__meta">{$_("shell_navigation_downloadsProgress", { done: connectedTrackerCount, total: trackers.length + 1 })}</span></p>
               {#if trackersError}
+                {@const trackersErrorTitle = $_("settings_inline_couldNotLoadTrackers")}
+                {@const trackersErrorBody = presentOperationFailure(trackersError, $_)}
                 <div class="settings-state">
                   <NocturneState
                     layout="compact"
                     tone="danger"
                     icon="warning"
                     eyebrow={$_("feedback.trackers")}
-                    title={$_("settings_inline_couldNotLoadTrackers")}
-                    body={presentOperationFailure(trackersError, $_)}
+                    title={trackersErrorTitle}
+                    body={trackersErrorBody.replace(/\.$/, "") === trackersErrorTitle.replace(/\.$/, "") ? undefined : trackersErrorBody}
                     actions={[{
                       label: $_("library_error_retry"),
                       onClick: () => void loadTrackers(),
@@ -7025,7 +7039,7 @@
                         {@const headline = releaseHeadline(desktopReleaseNotes(availableUpdateRelease.body))}
                         <span class="settings-about-new">{$_("settings_about_updateAvailable", { version: stripV(availableUpdateRelease.tag_name) })}</span>{headline ? ` \u00b7 ${headline}` : ""}
                       {:else if onLatestVersion}
-                        <span class="settings-about-ok">{$_("settings_inline_latestVersion")}</span>{updateCheckedAt ? ` \u00b7 ${$_("settings_about_checkedAt", { when: formatRelativeTime(updateCheckedAt) })}` : ""}
+                        <span class="settings-about-ok">{$_("settings_inline_latestVersion")}</span>{#if updateCheckedAt}{" \u00b7 "}<span class="settings-about-when">{$_("settings_about_checkedAt", { when: formatRelativeTimeInline(updateCheckedAt) })}</span>{/if}
                       {:else if updateCheckError}
                         <span class="settings-about-warn">{$_("feedback.signedUpdatesTitle")}</span>
                       {:else}
@@ -8155,7 +8169,13 @@
     white-space: nowrap;
     text-transform: none;
     letter-spacing: normal;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-none, 0);
+    text-align: right;
     font-size: 12px;
+    font-weight: 400;
     color: var(--ep-ink-2);
     font-variant-numeric: tabular-nums;
   }
@@ -8293,7 +8313,8 @@
     letter-spacing: var(--tracking-normal);
     text-transform: none;
   }
-  .settings-page:not(.settings-page--first-run) .settings-card__intro { color: var(--ep-ink-3); font-size: var(--text-xs); line-height: var(--leading-base); }
+  .settings-page:not(.settings-page--first-run) .settings-about-when { white-space: nowrap; }
+  .settings-page:not(.settings-page--first-run) .settings-card__intro { color: var(--ep-ink-3); font-size: 12px; font-weight: 400; line-height: 16px; }
   .settings-page:not(.settings-page--first-run) .settings-row,
   .settings-page:not(.settings-page--first-run) .settings-mini-row {
     min-height: 50px;
@@ -8372,11 +8393,13 @@
     width: 30px;
     height: 30px;
     border: 0;
-    border-radius: var(--radius-full);
-    background: var(--ep-hover);
-    color: var(--ep-ink-1);
+    border-radius: var(--ep-radius-md);
+    background: none;
+    color: var(--ep-ink-2);
     cursor: default;
+    transition: background-color 120ms var(--ep-ease-out), color 120ms var(--ep-ease-out);
   }
+  .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow:hover:not(.is-end) { background: var(--ep-hover); color: var(--ep-ink-1); }
   .settings-page:not(.settings-page--first-run) .settings-theme-gallery-arrow.is-end { background: none; color: var(--ep-ink-3); }
   .settings-page:not(.settings-page--first-run) .settings-appearance-action--import { margin: 0 18px 0 27px; }
   .settings-page:not(.settings-page--first-run) .settings-appearance-action--import > :global(svg) { color: var(--ep-ink-3); }
