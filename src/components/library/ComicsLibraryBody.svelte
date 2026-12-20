@@ -720,16 +720,19 @@
       };
     });
 
+    // Destructive items close the menu, as in every other menu; Add to library stays first.
     return [
-      {
-        label: manga.inLibrary ? translate("ui_removeFromLibrary") : translate("ui_addToLibrary"),
-        icon: Books,
-        danger: Boolean(manga.inLibrary),
-        onClick: () => {
-          if (manga.inLibrary) pendingRemoval = [manga];
-          else void onAddToLibrary(manga);
-        },
-      },
+      ...(manga.inLibrary
+        ? []
+        : ([
+            { label: translate("ui_addToLibrary"), icon: Books, onClick: () => void onAddToLibrary(manga) },
+            { separator: true },
+          ] as MenuEntry[])),
+      { label: translate("ui_selectThisWork"), icon: CheckSquare, onClick: () => enterSelectMode(manga.id) },
+      ...(categoryEntries.length ? ([{ separator: true } as MenuEntry, ...categoryEntries]) : []),
+      { separator: true },
+      { label: translate("ui_newFolder"), icon: FolderSimplePlus, onClick: () => onCreateAndAssign(manga) },
+      { separator: true },
       {
         label: translate("ui_deleteAllDownloads"),
         icon: Trash,
@@ -737,11 +740,9 @@
         disabled: !(manga.downloadCount && manga.downloadCount > 0),
         onClick: () => onDeleteAllDownloads(manga),
       },
-      { separator: true },
-      { label: translate("ui_selectThisWork"), icon: CheckSquare, onClick: () => enterSelectMode(manga.id) },
-      ...(categoryEntries.length ? ([{ separator: true } as MenuEntry, ...categoryEntries]) : []),
-      { separator: true },
-      { label: translate("ui_newFolder"), icon: FolderSimplePlus, onClick: () => onCreateAndAssign(manga) },
+      ...(manga.inLibrary
+        ? ([{ label: translate("ui_removeFromLibrary"), icon: Books, danger: true, onClick: () => { pendingRemoval = [manga]; } }] as MenuEntry[])
+        : []),
     ];
   }
 
@@ -1188,7 +1189,7 @@
         tone="info"
         icon="books"
         eyebrow={$_("library.eyebrow")}
-        title={$_("ui_nothingFoundForThisView")}
+        title={$_("ui_noComicsHereYet")}
         body={vm.emptyMessage}
       />
     </div>

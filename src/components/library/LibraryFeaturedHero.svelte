@@ -90,11 +90,14 @@
         {#snippet afterAction()}
           <div class="feature-links">
             <button type="button" class="feature-link" onclick={onDetails}>{$_("syncd_modal_details")}</button>
-            <button type="button" bind:this={moreTrigger} class="feature-more" aria-label={$_("library.hero.moreFor", { title })} title={$_("ui_more")} aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={toggleMore}>
-              <DotsThree size={17} weight="bold" aria-hidden="true" />
-            </button>
-            {#if moreAt}
-              <ContextMenu trigger={moreTrigger} label={$_("library.hero.moreActionsFor", { title })} x={moreAt.x} y={moreAt.y} items={moreItems} onClose={() => (moreAt = null)} />
+            <!-- Without Remove the menu would only repeat Details beside it. -->
+            {#if onRemove}
+              <button type="button" bind:this={moreTrigger} class="feature-more" aria-label={$_("library.hero.moreFor", { title })} title={$_("ui_more")} aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={toggleMore}>
+                <DotsThree size={17} weight="bold" aria-hidden="true" />
+              </button>
+              {#if moreAt}
+                <ContextMenu trigger={moreTrigger} label={$_("library.hero.moreActionsFor", { title })} x={moreAt.x} y={moreAt.y} items={moreItems} onClose={() => (moreAt = null)} />
+              {/if}
             {/if}
           </div>
         {/snippet}

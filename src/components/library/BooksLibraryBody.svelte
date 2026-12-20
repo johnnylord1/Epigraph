@@ -673,18 +673,8 @@
       };
     });
 
+    // Remove from library closes the menu, as in every other menu.
     return [
-      ...(book || novel
-        ? [
-            {
-              label: translate("ui_removeFromLibrary"),
-              icon: Books,
-              danger: true,
-              onClick: () => (pendingRemoval = { books: book ? [book] : [], novels: novel ? [novel] : [] }),
-            } as MenuEntry,
-            { separator: true } as MenuEntry,
-          ]
-        : []),
       {
         label: translate("ui_selectThisWork"),
         icon: CheckSquare,
@@ -702,6 +692,17 @@
         icon: FolderSimplePlus,
         onClick: () => createCategoryAndAssignEntity(entityId),
       },
+      ...(book || novel
+        ? [
+            { separator: true } as MenuEntry,
+            {
+              label: translate("ui_removeFromLibrary"),
+              icon: Books,
+              danger: true,
+              onClick: () => (pendingRemoval = { books: book ? [book] : [], novels: novel ? [novel] : [] }),
+            } as MenuEntry,
+          ]
+        : []),
     ];
   }
 

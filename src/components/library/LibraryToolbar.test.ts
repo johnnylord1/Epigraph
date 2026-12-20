@@ -251,6 +251,7 @@ describe("LibraryToolbar", () => {
         onResume,
         onDetails,
         onMore,
+        onRemove: vi.fn(),
       },
     });
 
@@ -260,6 +261,25 @@ describe("LibraryToolbar", () => {
     expect(onResume).toHaveBeenCalledTimes(1);
     expect(onDetails).toHaveBeenCalledTimes(1);
     expect(onMore).toHaveBeenCalledTimes(1);
+  });
+
+  test("drops More when the work cannot be removed, since its menu would only repeat Details", () => {
+    render(LibraryFeaturedHero, {
+      props: {
+        title: "Salt and Static",
+        author: "",
+        coverSrc: null,
+        eyebrow: "Where you stopped",
+        detail: "Chapter 1",
+        alsoReading: [],
+        onResume: vi.fn(),
+        onDetails: vi.fn(),
+        onMore: vi.fn(),
+      },
+    });
+
+    expect(screen.getByRole("button", { name: "Details" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "More for Salt and Static" })).toBeNull();
   });
 
   test("shows how many works the filters leave, with Reset and Downloaded only in the panel", async () => {

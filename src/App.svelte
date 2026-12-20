@@ -298,7 +298,12 @@
         finishProgressToast(toastId, {
           kind: "success",
           title: $_(titles.done),
-          body: $_("feedback.aniListLookupDoneBody", { matched: progress.matched, uncertain: progress.uncertain, missed: progress.missed }),
+          // Only the counts that are not zero, so the notice fits the title bar.
+          body: [
+            progress.matched > 0 ? $_("feedback_lookupRecognized", { count: progress.matched }) : "",
+            progress.uncertain > 0 ? $_("feedback_lookupToReview", { count: progress.uncertain }) : "",
+            progress.missed > 0 ? $_("feedback_lookupNotFound", { count: progress.missed }) : "",
+          ].filter(Boolean).join(" · ") || undefined,
           duration: 6000,
         });
         return;
