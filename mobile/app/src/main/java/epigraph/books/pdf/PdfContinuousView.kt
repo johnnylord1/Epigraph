@@ -85,14 +85,17 @@ class PdfContinuousView(
                 }
             },
         )
-        addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            // Slot heights follow the width, so a rotation sizes every page again.
+        addOnLayoutChangeListener { _, left, _, right, _, oldLeft, oldTop, oldRight, oldBottom ->
+            // Slot heights follow the width, so a rotation sizes every page again. The pages still
+            // have their old heights here, so the point under the old centre is read now and put
+            // back under the new centre once they are resized.
             if (right - left != oldRight - oldLeft && oldRight != oldLeft) {
+                val anchor = centerAnchor((oldBottom - oldTop) / 2f)
                 val page = currentPage
                 post {
                     adapter?.notifyDataSetChanged()
                     applyFitZoom()
-                    scrollToPage(page)
+                    if (anchor != null) restoreCenter(anchor.first, anchor.second) else scrollToPage(page)
                 }
             } else if (oldRight == oldLeft) {
                 post { applyFitZoom() }
@@ -144,6 +147,24 @@ class PdfContinuousView(
         recycler.width / 2f,
         recycler.height / 2f - recycler.translationY / recycler.scaleY,
     )
+
+    /** The page under the centre line, and how far down that page the line crosses it (0 to 1). */
+    private fun centerAnchor(halfHeight: Float): Pair<Int, Float>? {
+        val y = halfHeight - recycler.translationY / recycler.scaleY
+        val child = recycler.findChildViewUnder(recycler.width / 2f, y) ?: return null
+        val page = recycler.getChildAdapterPosition(child).takeIf { it != RecyclerView.NO_POSITION } ?: return null
+        if (child.height <= 0) return null
+        return page to ((y - child.top) / child.height).coerceIn(0f, 1f)
+    }
+
+    /** Puts [fraction] of [page] under the centre line, without counting it as a read. */
+    private fun restoreCenter(page: Int, fraction: Float) {
+        recycler.stopScroll()
+        currentPage = page
+        val y = recycler.height / 2f - recycler.translationY / recycler.scaleY
+        val gap = if (page > 0) PAGE_GAP_DP.dpToPx else 0
+        layoutManager.scrollToPositionWithOffset(page, (y - fraction * slotHeight(page)).roundToInt() - gap)
+    }
 
     private fun centerPage(): Int {
         val child = centerChild() ?: return currentPage
