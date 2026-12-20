@@ -60,6 +60,30 @@ export const DEFAULT_NOVEL_CUSTOMIZATION: NovelCustomization = {
   ],
 };
 
+const SHIPPED_NAMES = new Map(
+  [...DEFAULT_NOVEL_CUSTOMIZATION.presets, ...DEFAULT_NOVEL_CUSTOMIZATION.rules, ...DEFAULT_NOVEL_CUSTOMIZATION.snippets].map((item) => [item.id, item.name]),
+);
+const SHIPPED_NAME_KEYS: Record<string, string> = {
+  night: "settings_novelStyle_presetNight",
+  paper: "settings_novelStyle_presetPaper",
+  sepia: "settings_novelStyle_presetSepia",
+  compact: "settings_novelStyle_presetCompact",
+  "translator-notes": "settings_novelStyle_ruleNotes",
+  "spaced-honorifics": "settings_novelStyle_ruleHonorifics",
+  "patreon-lines": "settings_novelStyle_rulePatreon",
+  "read-on-source": "settings_novelStyle_ruleSite",
+  "discord-invites": "settings_novelStyle_ruleDiscord",
+  "split-words": "settings_novelStyle_ruleSplit",
+  "hide-comments": "settings_novelStyle_snipComments",
+  "drop-cap": "settings_novelStyle_snipCap",
+  "plain-dialogue": "settings_novelStyle_snipItalics",
+};
+
+/** What the app ships is stored in English; it reads in the app's language until someone renames it. */
+export function shippedNameKey(item: { id: string; name: string }): string | undefined {
+  return item.name === SHIPPED_NAMES.get(item.id) ? SHIPPED_NAME_KEYS[item.id] : undefined;
+}
+
 export function captureNovelLook(settings: Settings): NovelLook {
   return {
     ...Object.fromEntries(lookKeys.map((key) => [key, settings[key]])),

@@ -1379,7 +1379,7 @@
 
   .reader-more-state {
     color: var(--reader-accent-bright);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   /* Every item in the bar is one 28px row with its glyph or text centred, so arrows, track, page count and the

@@ -144,20 +144,6 @@
   white-space: nowrap;
 }
 
-.rp-panel .rp-num.az button:first-child {
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.rp-panel .rp-num.az button:last-child {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.rp-panel .rp-num.az b {
-  min-width: 34px;
-}
-
 .rp-panel .rp-wd {
   display: inline-flex;
   align-items: center;

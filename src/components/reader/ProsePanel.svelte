@@ -2,7 +2,7 @@
   import { CaretDown } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { store, type Settings, type ProseReaderTheme } from "../../store/state.svelte";
-  import { DEFAULT_NOVEL_CUSTOMIZATION, nightLook, novelLookMatches, type NovelLook } from "../../lib/reader/novelCustomization";
+  import { DEFAULT_NOVEL_CUSTOMIZATION, nightLook, novelLookMatches, shippedNameKey, type NovelLook } from "../../lib/reader/novelCustomization";
   import { PROSE_READER_FONTS } from "../../lib/reader/proseFonts";
   import { PROSE_READER_PALETTES, resolveProseReaderPalette } from "../../lib/reader/prosePalette";
   import { PROSE_THEME_LABEL_KEYS, readerValueLabel } from "../../lib/reader/readerLabels";
@@ -31,6 +31,10 @@
   const styles = $derived(store.settings.novelCustomization ?? DEFAULT_NOVEL_CUSTOMIZATION);
   const current = $derived(styles.presets.find(p => p.id === styles.activePreset && novelLookMatches(p.look, look))
     ?? styles.presets.find(p => novelLookMatches(p.look, look)));
+  function presetName(preset: { id: string; name: string }): string {
+    const key = shippedNameKey(preset);
+    return key ? $_(key) : preset.name;
+  }
   let colors = $state(false);
   let naming = $state(false);
   let name = $state("");
@@ -64,9 +68,9 @@
   }
 </script>
 
-{#snippet num(label: string, value: number, min: number, max: number, step: number, format: string, set: (n: number) => void, disabled = false, size = false)}
+{#snippet num(label: string, value: number, min: number, max: number, step: number, format: string, set: (n: number) => void, disabled = false)}
   {@const next = (delta: number) => set(Math.max(min, Math.min(max, Math.round((value + delta) * 100) / 100)))}
-  <div class="rp-num" class:az={size}>
+  <div class="rp-num">
     <button type="button" aria-label={label + " −"} disabled={disabled || value <= min} onclick={() => next(-step)}>−</button>
     <b>{format}</b>
     <button type="button" aria-label={label + " +"} disabled={disabled || value >= max} onclick={() => next(step)}>+</button>
@@ -106,11 +110,11 @@
     <div class="rp-row">
       <span class="rp-k">{$_("ui_style")}</span>
       <label class="rp-pick">
-        <span class="v">{current?.name ?? $_("reader_panel_custom")}</span><CaretDown size={12} />
+        <span class="v">{current ? presetName(current) : $_("reader_panel_custom")}</span><CaretDown size={12} />
         <select aria-label={$_("ui_style")} value={current?.id ?? ""} onchange={e => chooseStyle(e.currentTarget)}>
           <option value="" disabled>{$_("reader_panel_custom")}</option>
           {#each styles.presets as preset (preset.id)}
-            <option value={preset.id}>{preset.name}</option>
+            <option value={preset.id}>{presetName(preset)}</option>
           {/each}
           <option value=":save">{$_("reader_panel_saveStyle")}</option>
           {#if openSettings}<option value=":manage">{$_("reader_panel_manageStyles")}</option>{/if}
@@ -157,7 +161,7 @@
             {#each PROSE_READER_FONTS as [value, label] (value)}<option {value}>{label}</option>{/each}
           </select>
         </label>
-        {@render num($_("reader_panel_size"), look.proseReaderFontSize, 12, 32, 1, String(look.proseReaderFontSize), n => edit({ proseReaderFontSize: n }), false, true)}
+        {@render num($_("reader_panel_size"), look.proseReaderFontSize, 12, 32, 1, String(look.proseReaderFontSize), n => edit({ proseReaderFontSize: n }))}
       </div>
       {@render stepper($_("reader_panel_lineHeight"), look.proseReaderLineHeight, 1.2, 2.4, 0.05, String(look.proseReaderLineHeight), n => edit({ proseReaderLineHeight: n }))}
       {@render stepper($_("reader_panel_paragraphs"), look.proseReaderParagraphSpacing, 0, 3, 0.1, look.proseReaderParagraphSpacing + " em", n => edit({ proseReaderParagraphSpacing: n }), $_("reader_panel_paragraphsHint"))}
@@ -165,7 +169,7 @@
   {/if}
   {#if kind === "novel" || tab === "layout" || reflow}
     <div class="rp-rows">
-      <div class="rp-row">
+      <div class="rp-row rp-row--stack">
         <span class="rp-k">{$_("ui_align")}</span>
         <div class="rp-seg">
           {#each alignments as [value, label] (value)}
@@ -201,6 +205,9 @@
 <style>
   .rp-wd :global(.rp-row) { flex: 1; }
   .rp-wd { display: flex; align-items: center; gap: 14px; }
+  /* Four alignments do not fit beside the label in every language, so the choice always sits under it. */
+  .rp-row.rp-row--stack { flex-direction: column; align-items: flex-start; justify-content: center; padding-bottom: 4px; }
+  .rp-row.rp-row--stack .rp-seg { margin-left: 0; justify-content: flex-start; }
   .rp-row input:not([type="color"]) { min-width: 0; flex: 1; color: inherit; background: transparent; border: 0; }
   .rp-row input[type="color"] { width: 28px; height: 22px; border: 0; padding: 0; background: transparent; }
   option { background: var(--color-reader-panel-source); color: var(--ep-ink-1); }
