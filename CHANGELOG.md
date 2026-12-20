@@ -35,6 +35,12 @@ All notable user-facing changes to Epigraph are documented here.
 - The Library's Resume link on a cover is bare text again, and covers no longer lift on hover. The novel reader's Align option stacks its choices so they no longer crowd the row.
 - In Settings, the selected theme scrolls into view when Appearance opens, the theme row's arrows are no longer round, the Tracking page states a load failure once instead of twice, and the Content preview fills its column.
 - Context menus no longer highlight their first item when opened with the mouse; Up from no selection goes to the last item.
+- On a work or book page, a narrow window no longer shows a lone "No additional details" line under the continue ribbon. Home's continue ribbon names a book's chapter or PDF page, as the Library does, instead of "0 / 4 read".
+- Library: the Comics tab's empty state names comics, destructive menu items come last, the hero drops its More button when the menu would only repeat Details, and the library analysis notice lists only counts that are not zero.
+- While the comics server does not answer, the Repositories dialog shows it reconnecting with Retry, Discover shows the setup state instead of an empty grid, and Settings › Storage and Categories say the server is not responding, with Retry, instead of "0 B" or a bare error. Settings › About no longer calls a server that is not running "Update blocked".
+- In the search palette opened from the sidebar, Escape clears the query back to the palette and a second Escape closes it, instead of leaving the window dimmed with no palette. Settings and actions in its preview use the UI font; only works keep the serif.
+- Downloads shows its summary and Pause all only when something is queued or running, and an empty queue says so once.
+- The reader's "minutes left in chapter" line reads correctly for one minute in Portuguese and Spanish.
 
 ### Added
 
