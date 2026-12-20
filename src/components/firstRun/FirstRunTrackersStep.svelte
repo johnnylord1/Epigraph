@@ -294,6 +294,7 @@
         <p class="tracker-wait" role="status">{$_("firstRun.trackers.finishSignin", { name: provider.name })} <button class="fr-link" type="button" disabled={busy || opening} onclick={() => begin(provider)}>{$_("firstRun.trackers.openAgain")}</button></p>
       {/if}
       {#if takesToken}
+        <button class="fr-link tracker-key" type="button" onclick={() => openExternal("https://hardcover.app/account/api")}>{$_("firstRun.trackers.getApiKey")}</button>
         <form class="hardcover-token" onsubmit={(event) => { event.preventDefault(); void connectHardcover(provider); }}>
           <label class="fr-field"><LockSimple size={15} /><input type="password" bind:this={tokenInput} bind:value={token} aria-label={$_("firstRun.trackers.hardcoverToken")} placeholder={$_("firstRun.trackers.pasteToken")} disabled={busy || opening} /></label>
           <button class="fr-btn fr-btn--small" type="submit" disabled={busy || opening} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })}>{$_("firstRun.trackers.connect")}</button>
@@ -310,9 +311,7 @@
         <span class="tracker-state-label"><span class="fr-spinner"></span>{$_("firstRun.trackers.connecting")}</span>
         <button class="fr-link fr-link--quiet" type="button" disabled={busy || opening} onclick={close}>{$_("firstRun.sync.cancel")}</button>
       </span>
-    {:else if takesToken}
-      <button class="fr-link tracker-key" type="button" onclick={() => openExternal("https://hardcover.app/account/api")}>{$_("firstRun.trackers.getApiKey")}</button>
-    {:else}
+    {:else if !takesToken}
       <button class="fr-btn fr-btn--small" type="button" disabled={busy || opening} aria-label={$_("firstRun.trackers.connectNamed", { name: provider.name })} onclick={() => begin(provider)}>{$_("firstRun.trackers.connect")}</button>
     {/if}
   </div>
@@ -450,7 +449,8 @@
   .tracker-col-main { min-width: 0; max-width: 520px; }
   .tracker-row.is-tall { align-items: flex-start; padding-top: 9px; padding-bottom: 10px; }
   .tracker-row.is-tall .tracker-tile, .tracker-key { margin-top: 2px; }
-  .tracker-key, .tracker-state { flex: none; }
+  .tracker-key { align-self: flex-start; }
+  .tracker-state { flex: none; }
   .tracker-wait { margin: 0; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
   .tracker-wait .fr-link { display: inline; margin-left: 3px; font-size: 12px; line-height: 17px; }
   /* The state reads at rest; pointing at the row (or tabbing to it) offers the way out in its place. */

@@ -243,7 +243,7 @@
           </div>
           <div class="work-copy">
             <strong title={item.title}>{item.title}</strong>
-            <small>{item.status === "adding" ? $_("firstRun.discover.adding") : item.sourceName}</small>
+            <small title={item.sourceName}>{item.status === "adding" ? $_("firstRun.discover.adding") : item.sourceName}</small>
           </div>
         </article>
       {/each}

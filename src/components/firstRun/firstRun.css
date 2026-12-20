@@ -28,19 +28,20 @@
 .first-run-shell .first-run-sky { z-index: 0; overflow: hidden; }
 .first-run-shell .first-run-sky i {
   position: absolute;
-  left: calc(var(--x, 50) * 1%);
-  top: calc(var(--y, 40) * 1%);
-  width: calc(var(--s, 36) * 1%);
+  /* Keep the blurred layer at a stable size while moving it between steps. */
+  left: 0;
+  top: 0;
+  width: 36%;
   aspect-ratio: 1.15;
-  translate: -50% -50%;
+  translate: calc(var(--x, 50) * 1cqw - 50%) calc(var(--y, 40) * 1cqh - 50%);
+  scale: calc(var(--s, 36) / 36);
   border-radius: 50%;
   filter: blur(90px);
   opacity: 0.3;
   mix-blend-mode: screen;
   transition:
-    left 2.4s cubic-bezier(0.45, 0, 0.2, 1),
-    top 2.4s cubic-bezier(0.45, 0, 0.2, 1),
-    width 2.4s cubic-bezier(0.45, 0, 0.2, 1),
+    translate 2.4s cubic-bezier(0.45, 0, 0.2, 1),
+    scale 2.4s cubic-bezier(0.45, 0, 0.2, 1),
     background 0.9s ease,
     opacity 0.9s ease;
 }
@@ -191,6 +192,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .theme-heading-copy h1 { max-width: none; }
 .first-run-shell .theme-heading-copy .theme-lede { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 0; height: 23px; white-space: nowrap; }
 .first-run-shell .theme-lede span { color: var(--ep-ink-2); font-size: 15px; line-height: 22px; }
+/* Letters rise one after another; transform and opacity only, so the compositor carries them. */
 .first-run-shell .theme-lede-char {
   display: inline-block;
   white-space: pre;
@@ -220,7 +222,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 .first-run-shell .theme-row {
   position: relative;
   --th-gap: 22px;
-  --th-w: min(210px, calc((100cqw - 150px - 5 * var(--th-gap)) / 6), calc((100cqh - 380px) * 0.75));
+  --th-w: min(210px, calc((100cqw - 2 * var(--first-run-gutter) - 5 * var(--th-gap)) / 6), calc((100cqh - 380px) * 0.75));
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: var(--th-w);
@@ -272,7 +274,6 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   aspect-ratio: 3 / 4;
   box-shadow: 0 30px 50px -30px color-mix(in oklch, var(--ep-bg-base) 92%, transparent);
   filter: saturate(0.8) brightness(0.86);
-  -webkit-box-reflect: below 44px linear-gradient(transparent 72%, color-mix(in oklch, var(--ep-ink-1) 13%, transparent));
   transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.7s, filter 0.7s;
 }
 /* The hairline sits above the sample, which fills the slab. */
@@ -587,8 +588,9 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 @keyframes first-run-drift-1 { to { transform: translate(-6%, 5%) scale(1.1); } }
 @keyframes first-run-drift-2 { to { transform: translate(7%, -5%) scale(0.92); } }
 @keyframes first-run-drift-3 { to { transform: translate(-8%, -6%) scale(1.12); } }
-@keyframes first-run-th-deal { from { opacity: 0; transform: translateY(70px) rotateX(38deg) scale(0.92); filter: blur(10px); } }
-@keyframes first-run-th-char { from { opacity: 0; transform: translateY(0.5em); filter: blur(4px); } }
+/* The cards are dealt and the letters rise without a blur: a filter on each one stalled the first run. */
+@keyframes first-run-th-deal { from { opacity: 0; transform: translateY(70px) rotateX(38deg) scale(0.92); } }
+@keyframes first-run-th-char { from { opacity: 0; transform: translateY(0.5em); } }
 @keyframes first-run-bg-drop { from { opacity: 0; transform: translateY(-3em) rotate(-6deg) scale(0.9); filter: blur(0.6em); } }
 @keyframes first-run-bg-fly {
   0% { opacity: 0; transform: translate(0, 0) scale(0.85); }

@@ -12,8 +12,8 @@ export function enterScene(node: HTMLElement, { direction = 1 } = {}) {
     const order = Number(element.style.getPropertyValue("--enter-index") || index);
     element.animate(
       [
-        { opacity: 0, transform: direction < 0 ? "translateX(-24px)" : "translateY(16px)", filter: "blur(8px)" },
-        { opacity: 1, transform: "none", filter: "blur(0)" },
+        { opacity: 0, transform: direction < 0 ? "translateX(-24px)" : "translateY(16px)" },
+        { opacity: 1, transform: "none" },
       ],
       { duration: 850, delay: 450 + order * 70, easing: ENTER_EASING, fill: "backwards" },
     );
@@ -31,8 +31,7 @@ export function leaveScene(node: HTMLElement, { direction }: { direction: number
         : page === "sync" ? `scale(${1 - 0.06 * u})`
         : page === "theme" || page === "discover" ? `translateY(${-28 * u}px) scale(${1 - 0.02 * u})`
         : `translateX(${-48 * u * direction}px)`;
-      const blur = page === "welcome" || page === "sync" ? 14 : 10;
-      return `opacity:${t};transform:${transform};filter:blur(${blur * u}px);pointer-events:none`;
+      return `opacity:${t};transform:${transform};pointer-events:none`;
     },
   };
 }

@@ -14,7 +14,7 @@ vi.mock("../../lib/client", () => ({
   getServerAuthHeader: () => null,
   serverFileUrl: (url: string) => url,
   thumbUrl: (url: string) => url,
-  gql: vi.fn(async () => ({ sources: { nodes: [] }, trackers: { nodes: [] }, mangas: { nodes: [] }, trackRecords: { nodes: [] }, extensions: { nodes: [] }, settings: {} })),
+  gql: vi.fn(async () => ({ sources: { nodes: [] }, trackers: { nodes: [{ id: 1, name: "AniList", isLoggedIn: false }] }, mangas: { nodes: [] }, trackRecords: { nodes: [] }, extensions: { nodes: [] }, settings: {} })),
   gqlUpload: vi.fn(async () => ({})),
 }));
 vi.mock("../../lib/setup/firstRunDiscoveryWorkflow", async (importOriginal) => {
@@ -255,11 +255,16 @@ test.each(["theme", "backup", "sources", "trackers", "discover"] as const)(
 test("places tracker choices alongside the constellation and aligns the footer to both", async () => {
   await page.viewport(1280, 800);
   const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "trackers", path: "fresh" } } });
-  await screen.findByText("Hardcover");
+  await screen.findByRole("button", { name: "Connect Hardcover" });
   const inner = container.querySelector(".first-run-page-inner")!.getBoundingClientRect();
   const trackerColumn = container.querySelector<HTMLElement>(".tracker-col-main")!;
   const actions = container.querySelector<HTMLElement>(".fr-footer")!;
   const constellation = container.querySelector<HTMLElement>(".tracker-constellation")!;
+  const connect = [...trackerColumn.querySelectorAll<HTMLButtonElement>(".tracker-row .fr-btn--small")];
+  expect(connect.length).toBeGreaterThan(1);
+  for (const button of connect) {
+    expect(button.getBoundingClientRect().right).toBeCloseTo(trackerColumn.getBoundingClientRect().right, 0);
+  }
   expect(trackerColumn.getBoundingClientRect().left).toBeCloseTo(inner.left, 0);
   expect(trackerColumn.getBoundingClientRect().right).toBeLessThan(constellation.getBoundingClientRect().left);
   expect(actions.getBoundingClientRect().right).toBeCloseTo(inner.right, 0);

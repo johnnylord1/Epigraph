@@ -458,7 +458,7 @@
   .sources-left :is(.fr-notice, .fr-error) { margin-top: 14px; }
 
   .fr-row-copy b { color: var(--ep-ink-2); font-weight: 500; }
-  .repo-refresh { width: 26px; height: 26px; margin-right: -5.5px; justify-content: center; }
+  .repo-refresh { width: 30px; height: 30px; flex: none; justify-content: center; }
   .sources-nsfw-row { margin-top: 24px; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
   .sources-nsfw-row strong { display: block; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
   .sources-nsfw-row small { display: block; margin-top: 2px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
