@@ -8,10 +8,8 @@
     Compass,
     GearSix,
     House,
-    LockSimple,
-    LockSimpleOpen,
     MagnifyingGlass,
-    Plus,
+    Gear,
     PuzzlePiece,
     Warning,
   } from "phosphor-svelte";
@@ -41,6 +39,7 @@
     setNavPage,
     setSearchTabHint,
     setSettingsOpen,
+    setRuntimeSettingsTab,
     updateSettings,
   } from "../../store/state.svelte";
   import type { NavPage } from "../../store/state.svelte";
@@ -66,6 +65,7 @@
     { id: "downloads", labelKey: "shell.navigation.downloads", fallback: "Downloads" },
   ];
 
+  let showAllShelves = $state(false);
   let pendingNav = $state<NavPage | null>(null);
   let activeSearchView = $state<"browse" | "sources">("browse");
   const shownNav = $derived(pendingNav ?? store.navPage);
@@ -343,7 +343,8 @@
         class:is-ok={isDlBusy}
         class:is-bad={isDlErr || isLibErr}
         data-nav-id={tab.id}
-        aria-label={label}
+        title={tab.id === "search" && libraryAnalysis ? $_("browse_taste_analyzingLibrary") : undefined}
+        aria-label={tab.id === "search" && libraryAnalysis ? [label, $_("browse_taste_analyzingLibrary"), count].join(", ") : label}
         aria-current={isActive ? "page" : undefined}
         onclick={() => navigate(tab.id)}
       >
@@ -363,7 +364,7 @@
         {#if !rail}
           <span class="ep-side__label ep-trunc">{label}</span>
         {/if}
-        {#if count}
+        {#if count && !(rail && progress !== undefined)}
           <span class="ep-side__count" class:ep-side__count--fresh={tab.id === "sources"} class:is-corner={rail}>
             {#if (isLibErr || isDlErr) && !rail}
               <Warning size={13} weight="regular" aria-hidden="true" />
@@ -390,12 +391,6 @@
     {#if !rail}
       <div class="ep-side__sec ep-side__sec--head">
         <span>{$_("shell_recents")}</span>
-        <button type="button" class="ep-side__sec-btn" title={$_("sidebar.newRecent")} aria-label={$_("sidebar.newRecent")} onclick={() => showRecent("updates", false)}>
-          <Plus size={13} weight="bold" aria-hidden="true" />
-        </button>
-        <button type="button" class="ep-side__sec-btn" title={$_("sidebar.lockOrder")} aria-label={$_("sidebar.lockRecentsOrder")} onclick={() => {}}>
-          <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
-        </button>
       </div>
     {/if}
     <div class="ep-side__nav ep-side__shelf">
@@ -445,16 +440,13 @@
       {#if !rail}
         <div class="ep-side__sec ep-side__sec--head">
           <span>{$_("shell_shelves")}</span>
-          <button type="button" class="ep-side__sec-btn" title={$_("sidebar.manageShelves")} aria-label={$_("sidebar.newShelf")} onclick={() => setSettingsOpen(true)}>
-            <Plus size={13} weight="bold" aria-hidden="true" />
-          </button>
-          <button type="button" class="ep-side__sec-btn" title={$_("sidebar.lockShelfOrder")} aria-label={$_("sidebar.lockShelfOrder")} onclick={() => {}}>
-            <LockSimpleOpen size={13} weight="regular" aria-hidden="true" />
+          <button type="button" class="ep-side__sec-btn" title={$_("sidebar.manageShelves")} aria-label={$_("sidebar.manageShelves")} onclick={() => { setRuntimeSettingsTab("folders"); setSettingsOpen(true); }}>
+            <Gear size={14} weight="regular" aria-hidden="true" />
           </button>
         </div>
       {/if}
       <div class="ep-side__nav ep-side__shelf">
-        {#each shelves.slice(0, 5) as shelf, index (shelf.key)}
+        {#each (rail || showAllShelves ? shelves : shelves.slice(0, 4)) as shelf, index (shelf.key)}
           <button
             type="button"
             class="ep-side__item ep-side__item--sm"
@@ -476,6 +468,11 @@
             {/if}
           </button>
         {/each}
+        {#if !rail && shelves.length > 4}
+          <button type="button" class="ep-side__item ep-side__item--sm" aria-expanded={showAllShelves} onclick={() => (showAllShelves = !showAllShelves)}>
+            <span class="ep-side__label">{showAllShelves ? $_("ui_showLess") : $_("sources_actions_showMore", { count: shelves.length - 4 })}</span>
+          </button>
+        {/if}
       </div>
     {/if}
   {:else if !rail && shownNav !== "home" && recentlyRead.length > 0}

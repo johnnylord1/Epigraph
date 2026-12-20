@@ -276,7 +276,7 @@ describe("ComicsLibraryBody", () => {
     await fireEvent.click(screen.getByTitle(/Cancel \(Esc\)/i));
 
     await fireEvent.contextMenu(card);
-    expect(await screen.findByText(/Select this comic/i)).toBeTruthy();
+    expect(await screen.findByText(/Select this work/i)).toBeTruthy();
   });
 
   test("renders clickable cards from manga data when the section vm omits card VMs", async () => {

@@ -11,7 +11,8 @@
 
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
-  import { DotsThree } from "phosphor-svelte";
+  import { Trash, DotsThree, Info } from "phosphor-svelte";
+  import ContextMenu, { type MenuEntry } from "../shared/ContextMenu.svelte";
   import Cover from "../ui/Cover.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
   import ContinueRibbon from "../ui/ContinueRibbon.svelte";
@@ -21,6 +22,7 @@
     title: string;
     author: string;
     coverSrc: string | null;
+    started?: boolean;
     eyebrow: string;
     detail: string;
     alsoReading: LibraryAlsoReadingItem[];
@@ -30,8 +32,25 @@
     onRemove?: () => void;
   };
 
-  let { title, author, coverSrc, eyebrow, detail, alsoReading, onResume, onDetails, onMore, onRemove }: Props = $props();
-  let moreOpen = $state(false);
+  let { title, author, coverSrc, started = true, eyebrow, detail, alsoReading, onResume, onDetails, onMore, onRemove }: Props = $props();
+  const readLabel = $derived(started ? $_("home_continueReading") : $_("detail_actions_startReading"));
+  // The work's ⋯ opens the shared library menu, so it reads like the cover's own.
+  let moreTrigger = $state<HTMLButtonElement>();
+  let moreAt = $state<{ x: number; y: number } | null>(null);
+  const moreItems = $derived<MenuEntry[]>([
+    { label: $_("browse_preview_openDetails"), icon: Info, onClick: onDetails },
+    ...(onRemove ? [{ label: $_("ui_removeFromLibrary"), icon: Trash, danger: true, onClick: onRemove }] : []),
+  ]);
+
+  function toggleMore(event: MouseEvent) {
+    if (moreAt) {
+      moreAt = null;
+      return;
+    }
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    moreAt = { x: rect.left, y: rect.bottom + 6 };
+    onMore();
+  }
   let heroSectionEl = $state<HTMLElement | null>(null);
   let heroCoverEl = $state<HTMLDivElement | null>(null);
   let heroHue = $state<number>(293);
@@ -54,7 +73,7 @@
 
 <section
   class="feature ep-cover-lit"
-  aria-label={$_("home_continueReading")}
+  aria-label={readLabel}
   bind:this={heroSectionEl}
   style={`--ep-lit-hue: ${heroHue};`}
 >
@@ -67,18 +86,15 @@
     <h1>{title}</h1>
     {#if author}<p class="feature-author">{author}</p>{/if}
     <div class="feature-action-row">
-      <ContinueRibbon {eyebrow} {detail} actionLabel={$_("home_continueReading")} onAction={onResume}>
+      <ContinueRibbon {eyebrow} {detail} actionLabel={readLabel} onAction={onResume}>
         {#snippet afterAction()}
           <div class="feature-links">
             <button type="button" class="feature-link" onclick={onDetails}>{$_("syncd_modal_details")}</button>
-            <button type="button" class="feature-more" aria-label={$_("library.hero.moreFor", { title })} title={$_("ui_more")} aria-expanded={moreOpen} onclick={() => { moreOpen = !moreOpen; onMore(); }}>
+            <button type="button" bind:this={moreTrigger} class="feature-more" aria-label={$_("library.hero.moreFor", { title })} title={$_("ui_more")} aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={toggleMore}>
               <DotsThree size={17} weight="bold" aria-hidden="true" />
             </button>
-            {#if moreOpen}
-              <div class="feature-menu" role="menu" aria-label={$_("library.hero.moreActionsFor", { title })}>
-                <button type="button" role="menuitem" onclick={() => { moreOpen = false; onDetails(); }}>{$_("browse_preview_openDetails")}</button>
-                {#if onRemove}<button type="button" role="menuitem" class="feature-menu-remove" onclick={() => { moreOpen = false; onRemove?.(); }}>{$_("ui_removeFromLibrary")}</button>{/if}
-              </div>
+            {#if moreAt}
+              <ContextMenu trigger={moreTrigger} label={$_("library.hero.moreActionsFor", { title })} x={moreAt.x} y={moreAt.y} items={moreItems} onClose={() => (moreAt = null)} />
             {/if}
           </div>
         {/snippet}
@@ -209,32 +225,6 @@
 
   .feature-more { width: 30px; height: 30px; border-radius: var(--ep-radius-sm); }
 
-  .feature-menu {
-    position: absolute;
-    z-index: var(--component-library-dropdown-z-index);
-    top: calc(100% + 2px);
-    right: 0;
-    display: flex;
-    flex-direction: column;
-    width: 168px;
-    padding: 5px;
-    border: 1px solid var(--ep-line);
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-win-fill);
-    box-shadow: var(--ep-shadow-overlay);
-  }
-
-  .feature-menu button {
-    min-height: 30px;
-    padding: 0 8px;
-    color: var(--ep-ink-2);
-    text-align: left;
-    background: transparent;
-    font: 500 12px/18px var(--ep-font-ui);
-  }
-  .feature-menu button:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
-  .feature-menu .feature-menu-remove { color: var(--ep-danger, var(--ep-ink-2)); }
-
   .feature-link:hover,
   .feature-more:hover { color: var(--ep-ink-1); }
 
@@ -244,7 +234,7 @@
     outline-offset: 3px;
     border-radius: var(--ep-radius-sm);
   }
-  .feature-menu button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; border-radius: var(--ep-radius-sm); }
+
 
   .also-reading {
     display: flex;

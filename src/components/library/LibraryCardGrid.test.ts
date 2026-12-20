@@ -196,7 +196,7 @@ describe("LibraryCardGrid", () => {
     const menu = document.body.querySelector(".menu");
     expect(menu).toBeTruthy();
     expect(view.container.contains(menu)).toBe(false);
-    await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
 

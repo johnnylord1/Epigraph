@@ -814,6 +814,8 @@ export function createNoticeHost(o: NoticeHostOptions): NoticeHost {
   const onResize = () => fitRoom();
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(onResize) : null;
   ro?.observe(tb);
+  // Opening a detail view can widen the breadcrumb without resizing the window.
+  for (const element of o.left?.() ?? []) ro?.observe(element);
   window.addEventListener("resize", onResize);
 
   // ---------- reopen, close ----------

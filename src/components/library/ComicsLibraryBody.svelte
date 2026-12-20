@@ -724,6 +724,7 @@
       {
         label: manga.inLibrary ? translate("ui_removeFromLibrary") : translate("ui_addToLibrary"),
         icon: Books,
+        danger: Boolean(manga.inLibrary),
         onClick: () => {
           if (manga.inLibrary) pendingRemoval = [manga];
           else void onAddToLibrary(manga);
@@ -737,7 +738,7 @@
         onClick: () => onDeleteAllDownloads(manga),
       },
       { separator: true },
-      { label: translate("ui_selectThisManga"), icon: CheckSquare, onClick: () => enterSelectMode(manga.id) },
+      { label: translate("ui_selectThisWork"), icon: CheckSquare, onClick: () => enterSelectMode(manga.id) },
       ...(categoryEntries.length ? ([{ separator: true } as MenuEntry, ...categoryEntries]) : []),
       { separator: true },
       { label: translate("ui_newFolder"), icon: FolderSimplePlus, onClick: () => onCreateAndAssign(manga) },

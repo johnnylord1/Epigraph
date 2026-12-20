@@ -215,6 +215,27 @@ describe("LibraryToolbar", () => {
     expect(onSelect).toHaveBeenCalledWith("books");
   });
 
+  test("offers a single start action when the featured work has no reading history", async () => {
+    const onResume = vi.fn();
+    render(LibraryFeaturedHero, {
+      props: {
+        title: "New book",
+        author: "",
+        coverSrc: null,
+        eyebrow: "In your library",
+        detail: "",
+        started: false,
+        alsoReading: [],
+        onResume,
+        onDetails: vi.fn(),
+        onMore: vi.fn(),
+      },
+    });
+    expect(screen.queryByText("Continue reading")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Start reading" }));
+    expect(onResume).toHaveBeenCalledTimes(1);
+  });
+
   test("keeps Continue reading, Details, and More as separate hero actions", async () => {
     const onResume = vi.fn();
     const onDetails = vi.fn();

@@ -78,8 +78,8 @@ describe("base themed components", () => {
     });
 
     expect(screen.getByRole("menu")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Open" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
   });
 
   test("keeps migrated base components free of direct color functions", () => {

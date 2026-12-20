@@ -698,7 +698,7 @@
       ...(categoryItems.length ? ([{ separator: true } as MenuEntry, ...categoryItems]) : []),
       { separator: true },
       {
-        label: translate("ui_newCategory"),
+        label: translate("ui_newFolder"),
         icon: FolderSimplePlus,
         onClick: () => createCategoryAndAssignEntity(entityId),
       },

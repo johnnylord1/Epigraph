@@ -254,7 +254,7 @@
 
       {#if onImport}
         <button type="button" class="add-files" title={importLabel} aria-label={importLabel} onclick={onImport}>
-          <DownloadSimple size={14} weight="regular" aria-hidden="true" />{importLabel}
+          <DownloadSimple size={14} weight="regular" aria-hidden="true" /><span>{importLabel}</span>
         </button>
       {/if}
 
@@ -399,6 +399,19 @@
   .sort-label :global(svg) { transition: transform 200ms var(--ep-ease-out), color 120ms var(--ep-ease-out); }
   .sort-label.is-active :global(svg) { color: var(--ep-accent); transform: rotate(180deg); }
   .add-files { gap: 6px; }
+  .toolbar--actions-only .toolbar-cluster {
+    height: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  @container canvas (width < 900px) {
+    .toolbar--actions-only .refresh-button:not(.refresh-button--running, .refresh-button--success) span,
+    .toolbar--actions-only .add-files span { display: none; }
+    .toolbar--actions-only .refresh-button, .toolbar--actions-only .add-files {
+      min-width: 30px;
+      margin: 0;
+    }
+  }
   .tool-icon:focus-visible, .sort-label:focus-visible, .refresh-button:focus-visible, .add-files:focus-visible, .update-issues:focus-visible, .stop-refresh:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; border-radius: var(--ep-radius-sm); }
   .dropdown-panel { position: absolute; top: calc(100% + 10px); right: 0; z-index: var(--component-library-dropdown-z-index); max-width: calc(100vw - 32px); padding: 16px 18px 12px; }
   .sort-panel { width: min(240px, calc(100vw - 32px)); min-width: min(240px, calc(100vw - 32px)); }

@@ -297,12 +297,13 @@
   });
   const visualLibrarySection = $derived(settledLibrarySection);
   // The section being left fades out over the next one, which is already in place underneath.
-  const sectionPanels: Partial<Record<LibrarySectionKind, HTMLElement>> = {};
+  const sectionPanels: Partial<Record<LibrarySectionKind, HTMLElement>> = $state({});
   let shownPanelSection = untrack(() => visualLibrarySection);
   $effect.pre(() => {
     const section = visualLibrarySection;
     if (section === shownPanelSection) return;
-    fadeOutView(sectionPanels[shownPanelSection], sectionPanels[section]);
+    const from = shownPanelSection;
+    untrack(() => fadeOutView(sectionPanels[from], sectionPanels[section]));
     shownPanelSection = section;
   });
   const booksUi = $derived(store.settings.booksLibraryUi);
@@ -1483,7 +1484,8 @@
       author: manga.author ?? manga.artist ?? "",
       coverSrc: manga.thumbnailUrl || null,
       eyebrow: history ? stopped : $_("home.inYourLibrary"),
-      detail: history?.chapterName || $_("detail.actions.startReading"),
+      detail: history?.chapterName ?? "",
+      started: Boolean(history),
       alsoReading,
       onResume: () => void resumeComic(manga),
       onDetails: () => openMangaDetail(manga),
@@ -1503,7 +1505,9 @@
     if (book.subtype === "pdf" && progress?.pageIndex && progress.totalPages) {
       return $_("detail_progress_pageOf", { page: progress.pageIndex, total: progress.totalPages });
     }
-    return progress?.sectionLabel || book.subtype.toUpperCase();
+    if (progress?.sectionLabel) return progress.sectionLabel;
+    if (progress?.lastReadAt) return $_("books_percentRead", { percent: Math.round(progress.progressPercent * 100) + "%" });
+    return $_("detail_actions_startReading");
   }
 
   const featuredBook = $derived.by(() => {
@@ -1530,7 +1534,8 @@
         author: novel.author ?? "",
         coverSrc: novel.coverUrl,
         eyebrow: chapter ? $_("library.hero.whereStoppedChapter", { chapter: chapter.chapterNumber ?? chapter.order }) : $_("home.inYourLibrary"),
-        detail: chapter?.title ?? $_("detail.actions.startReading"),
+        detail: chapter?.title ?? "",
+        started: true,
         alsoReading,
         onResume: () => resumeNovel(novel.id),
         onDetails: () => openNovelCard(novel.id),
@@ -1556,8 +1561,9 @@
       title: local.title,
       author: local.author ?? "",
       coverSrc: BookAssetResolver.resolveCoverSrc(local),
-      eyebrow: progress?.lastReadAt ? $_("library.hero.whereStoppedPercent", { percent: Math.round(progress.progressPercent * 100) }) : $_("home.inYourLibrary"),
-      detail: bookPlaceLabel(local),
+      eyebrow: progress?.lastReadAt ? $_("home_whereYouStopped") : $_("home.inYourLibrary"),
+      detail: progress?.lastReadAt ? bookPlaceLabel(local) : "",
+      started: Boolean(progress?.lastReadAt),
       alsoReading,
       onResume: () => { setActiveBookId(local.id); store.openBookReader(local.id); },
       onDetails: () => { setActiveBookId(local.id); },
@@ -2656,6 +2662,7 @@
               coverSrc={featuredWork.coverSrc}
               eyebrow={featuredWork.eyebrow}
               detail={featuredWork.detail}
+              started={featuredWork.started}
               alsoReading={featuredWork.alsoReading}
               onResume={featuredWork.onResume}
               onDetails={featuredWork.onDetails}
@@ -2703,7 +2710,7 @@
             {newChaptersOnly}
             onNewChaptersOnlyChange={visualLibrarySection === "comics" ? (value) => { newChaptersOnly = value; } : undefined}
             onFilterReset={visualLibrarySection === "books" ? (booksFiltersActive ? clearBooksFilters : undefined) : comicsFiltersActive ? clearComicsFilters : undefined}
-            filterActive={visualLibrarySection === "books" ? booksFiltersActive : comicsFiltersActive || store.libraryFilter !== "library"}
+            filterActive={visualLibrarySection === "books" ? booksFiltersActive : comicsFiltersActive}
             onSearchChange={handleSearchChange}
             onSortModeChange={handleSortModeChange}
             onSortDirToggle={handleSortDirToggle}
@@ -2873,14 +2880,15 @@
     z-index: var(--component-library-header-z-index);
     display: flex;
     align-items: baseline;
-    gap: 28px;
+    flex-wrap: wrap;
+    gap: 8px 28px;
     min-width: 0;
     padding: 16px var(--library-shell-padding-x, 40px) 0;
   }
 
   .library-tools-row :global(.toolbar--actions-only) {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 1 1 max-content;
+    max-width: 100%;
   }
 
   .library-featured-wrap + .library-tools-row {
@@ -2990,7 +2998,6 @@
   }
 
   @container canvas (width < 620px) {
-    .library-tools-row { flex-wrap: wrap; row-gap: 8px; }
     .library-tools-row :global(.toolbar--actions-only) { flex-basis: 100%; justify-content: flex-start; }
   }
 

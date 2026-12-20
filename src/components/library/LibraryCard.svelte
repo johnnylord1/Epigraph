@@ -432,11 +432,11 @@
         {#if gridLead}<span class="n-library-card__lead">{gridLead}</span>{/if}
         {#if gridSubtitle}
           {#if gridLead}<span class="n-library-card__meta-separator" aria-hidden="true">·</span>{/if}
-          <span class="n-library-card__author">{gridSubtitle}</span>
+          <span class="n-library-card__author" title={gridSubtitle}>{gridSubtitle}</span>
         {/if}
         {#if gridSourceName && gridSourceName !== gridSubtitle}
           {#if gridSubtitle || gridLead}<span class="n-library-card__meta-separator" aria-hidden="true">·</span>{/if}
-          <span class="n-library-card__source">{gridSourceName}</span>
+          <span class="n-library-card__source" title={gridSourceName}>{gridSourceName}</span>
         {/if}
       </div>
     {:else if viewMode === "list"}
@@ -536,9 +536,10 @@
     align-items: center;
     gap: 5px;
     max-width: calc(100% - 20px);
-    padding: 0 0 4px;
+    padding: 4px 8px;
+    border-radius: var(--ep-radius-sm);
     color: var(--ep-ink-1);
-    background: transparent;
+    background: var(--ep-bg-canvas);
     font-family: var(--ep-font-ui);
     font-size: 12px;
     font-weight: 500;
@@ -1115,7 +1116,7 @@
   .n-library-card__author,
   .n-library-card__vol {
     font-family: var(--ep-font-ui, var(--font-ui));
-    font-size: var(--library-card-meta-font-size, 9px);
+    font-size: var(--library-card-meta-font-size, 12px);
     letter-spacing: 0;
     text-transform: none;
     color: var(--ep-ink-2, var(--component-library-card-meta-fg));
@@ -1127,14 +1128,14 @@
   .n-library-card__meta-separator {
     flex: 0 0 auto;
     color: var(--ep-ink-3);
-    font-size: var(--library-card-meta-font-size, 9px);
+    font-size: var(--library-card-meta-font-size, 12px);
   }
 
   .n-library-card__lead {
     flex: 0 0 auto;
     color: var(--ep-accent);
     font-family: var(--ep-font-ui);
-    font-size: var(--library-card-meta-font-size, 9px);
+    font-size: var(--library-card-meta-font-size, 12px);
     font-weight: var(--weight-medium);
     white-space: nowrap;
   }
@@ -1145,7 +1146,7 @@
     overflow: hidden;
     color: var(--ep-ink-3);
     font-family: var(--ep-font-ui);
-    font-size: var(--library-card-meta-font-size, 9px);
+    font-size: var(--library-card-meta-font-size, 12px);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

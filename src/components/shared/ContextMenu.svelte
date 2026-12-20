@@ -16,10 +16,12 @@
     x:       number;
     y:       number;
     items:   MenuEntry[];
+    trigger?: HTMLElement;
+    label?: string;
     onClose: () => void;
   }
 
-  let { x, y, items, onClose }: Props = $props();
+  let { x, y, items, trigger, label, onClose }: Props = $props();
 
   let focused = $state(-1);
   let el      = $state<HTMLDivElement | undefined>(undefined);
@@ -53,11 +55,12 @@
   });
 
   function onMouseDown(e: MouseEvent) {
-    if (el && !el.contains(e.target as Node)) onClose();
+    if (el && !el.contains(e.target as Node) && !trigger?.contains(e.target as Node)) onClose();
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+    if (e.key === "Escape") { e.stopPropagation(); onClose(); trigger?.focus(); return; }
+    if (e.key === "Tab") { onClose(); return; }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       const cur = actionable.indexOf(focused);
@@ -87,7 +90,7 @@
   });
 </script>
 
-<div use:portalToBody bind:this={el} class="menu" role="menu" tabindex="-1" style="left:{pos.left}px;top:{pos.top}px"
+<div use:portalToBody bind:this={el} class="menu" role="menu" aria-label={label} tabindex="-1" style="left:{pos.left}px;top:{pos.top}px"
   oncontextmenu={(e) => e.preventDefault()}>
   {#each items as item, i}
     {#if "separator" in item}
@@ -95,6 +98,7 @@
     {:else}
       {@const mi = item as MenuItem}
       <button
+        type="button" role="menuitem"
         class="item"
         class:danger={mi.danger}
         class:disabled={mi.disabled}
