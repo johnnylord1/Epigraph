@@ -1580,6 +1580,7 @@
   "suwayomi_update_remindLater": "稍后提醒",
   "suwayomi_update_runtimeBlocked": "此运行时已阻止 Suwayomi 更新。",
   "suwayomi_update_runtimeChecking": "正在检查",
+  "suwayomi_update_unavailableMessage": "服务器运行后 Epigraph 才会检查它。服务器响应后请点“刷新”。",
   "suwayomi_update_safeRollbackMessage": "Epigraph 无法验证已下载的 Suwayomi 更新，因此保留了当前运行时。",
   "suwayomi_update_state_blocked": "更新已阻止",
   "suwayomi_update_state_checking": "正在检查",

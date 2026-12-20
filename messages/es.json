@@ -1580,6 +1580,7 @@
   "suwayomi_update_remindLater": "Recordármelo más tarde",
   "suwayomi_update_runtimeBlocked": "La actualización de Suwayomi está bloqueada para esta instalación.",
   "suwayomi_update_runtimeChecking": "comprobando",
+  "suwayomi_update_unavailableMessage": "Epigraph comprueba este servidor cuando esté en marcha. Usa Actualizar cuando responda.",
   "suwayomi_update_safeRollbackMessage": "Epigraph no pudo verificar la actualización descargada de Suwayomi, por lo que mantuvo el entorno de ejecución actual.",
   "suwayomi_update_state_blocked": "Actualización bloqueada",
   "suwayomi_update_state_checking": "Comprobando…",

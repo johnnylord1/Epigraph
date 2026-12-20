@@ -1580,6 +1580,7 @@
   "suwayomi_update_remindLater": "後で通知",
   "suwayomi_update_runtimeBlocked": "このランタイムではSuwayomiの更新がブロックされています。",
   "suwayomi_update_runtimeChecking": "確認中",
+  "suwayomi_update_unavailableMessage": "Epigraph はこのサーバーが起動してから確認します。応答したら「更新」を押してください。",
   "suwayomi_update_safeRollbackMessage": "EpigraphはダウンロードしたSuwayomiアップデートを検証できなかったため、現在のランタイムを維持しました。",
   "suwayomi_update_state_blocked": "更新がブロックされています",
   "suwayomi_update_state_checking": "確認中…",

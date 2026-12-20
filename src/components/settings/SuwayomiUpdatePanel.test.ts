@@ -136,6 +136,26 @@ describe("SuwayomiUpdatePanel", () => {
     expect(checkSuwayomiRuntimeUpdateMock).not.toHaveBeenCalled();
   });
 
+  test("names a server that is not running as not responding, not as a blocked update", async () => {
+    getSuwayomiRuntimeStatusMock.mockResolvedValue(runtime({
+      mode: "unknown",
+      version: null,
+      jarPath: null,
+      updateAllowed: false,
+      blockReason: "Could not prove Epigraph owns the local server.",
+    }));
+
+    render(SuwayomiUpdatePanel);
+
+    await waitFor(() => expect(screen.getByText("Server not responding")).toBeTruthy());
+    expect(screen.queryByText("Update blocked")).toBeNull();
+    expect(screen.queryByText("checking")).toBeNull();
+    await openDetails();
+    expect(screen.getByText("Epigraph checks this server once it is running. Use Refresh when it answers.")).toBeTruthy();
+    expect(screen.queryByText("Could not prove Epigraph owns the local server.")).toBeNull();
+    await expectNoUpdateActions();
+  });
+
   test("keeps a blocked managed runtime blocked when a cached check reports an available update", async () => {
     const blockReason = "Suwayomi updates are temporarily disabled for this bundled runtime.";
     getSuwayomiRuntimeStatusMock.mockResolvedValue(runtime({

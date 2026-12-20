@@ -32,6 +32,7 @@
     | "failed"
     | "external"
     | "userManagedBinary"
+    | "unavailable"
     | "blocked";
 
   let runtime = $state<SuwayomiRuntimeStatus | null>(null);
@@ -66,6 +67,8 @@
       case "managed-runtime": return $_("suwayomi.update.modeManaged");
       case "managed-user-binary": return $_("suwayomi.update.modeUserBinary");
       case "external": return $_("suwayomi.update.state.external");
+      // Not running, so there is nothing to name yet: the status says why.
+      case "unknown": return "";
       default: return $_("suwayomi.update.runtimeChecking");
     }
   });
@@ -94,6 +97,14 @@
       staged = null;
       uiState = "userManagedBinary";
       message = status.blockReason ?? $_("suwayomi.update.userBinaryBlocked");
+      return;
+    }
+    // A server that is not running gives no version and no proof that Epigraph owns it.
+    // That is a wait, not a refusal, so it is not shown as a blocked update.
+    if (status.mode === "unknown" && !status.version) {
+      staged = null;
+      uiState = "unavailable";
+      message = $_("suwayomi_update_unavailableMessage");
       return;
     }
     if (!status.updateAllowed) {
@@ -281,6 +292,7 @@
       case "rollingBack": return $_("suwayomi.update.state.rollingBack");
       case "external": return $_("suwayomi.update.state.external");
       case "userManagedBinary": return $_("suwayomi.update.state.userManagedBinary");
+      case "unavailable": return $_("firstRun_shell_serverUnavailable");
       case "blocked": return $_("suwayomi.update.state.blocked");
       default: return $_("suwayomi.update.state.failed");
     }
@@ -307,7 +319,7 @@
   <div class="settings-row settings-mini-row suwayomi-update-summary">
     <div class="settings-mini-row__body">
       <p class="settings-mini-row__label">{$_("suwayomi.update.versionLabel", { version: currentVersion })}</p>
-      <p class="settings-mini-row__hint">{runtimeModeLabel}{#if uiState === "updateAvailable" && checkResult?.latestCompatibleVersion} · <span class="suwayomi-update-next">{$_("suwayomi.update.versionAvailable", { version: checkResult.latestCompatibleVersion })}</span>{/if}</p>
+      {#if runtimeModeLabel}<p class="settings-mini-row__hint">{runtimeModeLabel}{#if uiState === "updateAvailable" && checkResult?.latestCompatibleVersion} · <span class="suwayomi-update-next">{$_("suwayomi.update.versionAvailable", { version: checkResult.latestCompatibleVersion })}</span>{/if}</p>{/if}
     </div>
     <span class="suwayomi-update-pill" data-state={uiState}>{stateLabel(uiState)}</span>
     <button
@@ -406,7 +418,7 @@
         <dt>{$_("suwayomi.update.lastChecked")}</dt>
         <dd class="value">{lastCheckedLabel}</dd>
       </dl>
-      {#if statusTone === "danger"}<p class="reason" role="alert">{message}</p>{/if}
+      {#if statusTone === "danger"}<p class="reason" role="alert">{message}</p>{:else if uiState === "unavailable"}<p class="reason">{message}</p>{/if}
     {/if}
   </Dialog>
 {/if}
