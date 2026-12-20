@@ -20,12 +20,14 @@
   font-family: var(--ep-font-ui);
   transition: background 0.8s ease, color 0.8s ease;
 }
-.first-run-shell > .ep-sky { z-index: 0; opacity: 0.48; }
+/* Nothing in the sky draws with the inherited text color, so it holds its own: the shell's color
+   transition then stops here instead of fully restyling every twinkling star on each frame. */
+.first-run-shell > .ep-sky { z-index: 0; opacity: 0.48; color: var(--ep-ink-1); }
 .first-run-shell > .ep-sky .ep-sky__wash { opacity: 0; }
 .first-run-shell .first-run-sky,
 .first-run-shell .first-run-grain,
 .first-run-shell .first-run-vignette { position: absolute; inset: 0; pointer-events: none; }
-.first-run-shell .first-run-sky { z-index: 0; overflow: hidden; }
+.first-run-shell .first-run-sky { z-index: 0; overflow: hidden; color: var(--ep-ink-1); }
 .first-run-shell .first-run-sky i {
   position: absolute;
   /* Keep the blurred layer at a stable size while moving it between steps. */
@@ -190,7 +192,9 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
 }
 .first-run-shell .theme-heading-copy { flex: 1; min-width: 0; }
 .first-run-shell .theme-heading-copy h1 { max-width: none; }
-.first-run-shell .theme-heading-copy .theme-lede { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 0; height: 23px; white-space: nowrap; }
+/* The box never takes its size from the letters (its column is set by the carousel, wider than any
+   tagline in every language), so swapping them relays out only this line, not the whole page. */
+.first-run-shell .theme-heading-copy .theme-lede { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 0; height: 23px; white-space: nowrap; contain: size layout; }
 .first-run-shell .theme-lede span { color: var(--ep-ink-2); font-size: 15px; line-height: 22px; }
 /* Letters rise one after another; transform and opacity only, so the compositor carries them. */
 .first-run-shell .theme-lede-char {
