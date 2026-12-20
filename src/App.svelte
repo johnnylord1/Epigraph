@@ -3092,7 +3092,8 @@
   function startProbe() {
     const run = ++startupProbeRun;
     cancelProbe = false;
-    failed      = false;
+    // A managed start that just failed keeps its error screen (Retry resets it); the probe below
+    // still watches, so a server that comes up anyway leaves the error by itself.
     shellReadyAt = null;
     bootStartedAt = Date.now();
     stopSnapshotServerWatch();
@@ -3100,7 +3101,7 @@
     armStartupFailsafe();
 
     async function bootFromLibrarySnapshot() {
-      if (cancelProbe || run !== startupProbeRun || shellReady || !canBootFromLibrarySnapshot()) return false;
+      if (cancelProbe || run !== startupProbeRun || shellReady || failed || !canBootFromLibrarySnapshot()) return false;
       cancelProbe = true;
       await finishStartupAfterProbe(false);
       void preloadLibrarySnapshot();
@@ -3120,6 +3121,7 @@
       for (const base of getProbeBases()) {
         const healthy = await probeServerReady(base);
         if (healthy && !cancelProbe && run === startupProbeRun) {
+          failed = false;
           await finishStartupAfterProbe();
           return;
         }
