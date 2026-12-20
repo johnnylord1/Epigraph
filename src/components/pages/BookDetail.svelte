@@ -825,7 +825,7 @@
     {#snippet utilityActions()}
       <div class="fp-wrap" bind:this={folderPickerRef}>
         <button class="series-utility" class:active={hasFolders} type="button" onclick={() => folderPickerOpen = !folderPickerOpen} title={$_("detail.actions.folders")}>
-          <FolderSimplePlus size={14} weight={hasFolders ? "fill" : "light"} />
+          <FolderSimplePlus size={14} weight="regular" />
           {$_("detail.actions.folder")}
         </button>
         {#if folderPickerOpen}

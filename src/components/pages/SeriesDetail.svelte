@@ -1156,7 +1156,7 @@
 
     {#snippet utilityActions(closeMenu)}
       <div class="fp-wrap" bind:this={folderPickerRef}>
-        <button class="series-utility" class:active={hasFolders} onclick={() => folderPickerOpen = !folderPickerOpen} title={$_("detail.actions.folders")}><FolderSimplePlus size={14} weight={hasFolders ? "fill" : "light"} /> {$_("detail.actions.folder")}</button>
+        <button class="series-utility" class:active={hasFolders} onclick={() => folderPickerOpen = !folderPickerOpen} title={$_("detail.actions.folders")}><FolderSimplePlus size={14} weight="regular" /> {$_("detail.actions.folder")}</button>
         {#if folderPickerOpen}
           <div class="fp-menu">
             {#if catsLoading}

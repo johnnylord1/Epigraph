@@ -1741,7 +1741,7 @@
   }
   .focus-more-menu :global(:is(.series-utility, .series-icon, .series-action, a) svg) { flex: none; width: 15px; height: 15px; color: var(--ep-ink-3); }
   .focus-more-menu :global(.series-utility.active) { color: var(--ep-ink-1); background: transparent; }
-  .focus-more-menu :global(.series-utility.active svg) { color: var(--ep-accent); }
+  .focus-more-menu :global(.series-utility.active svg) { color: var(--ep-ink-3); }
   .focus-more-menu :global(:is(.series-utility, .series-icon, .series-action, a):hover:not(:disabled)) { color: var(--ep-ink-1); background: var(--ep-hover); transform: none; }
   .focus-more-menu :global(.series-danger), .focus-more-menu :global(.series-danger svg) { color: var(--ep-danger); }
   .focus-more-menu :global(.series-danger:hover:not(:disabled)) { color: var(--ep-danger); background: var(--ep-danger-soft); }

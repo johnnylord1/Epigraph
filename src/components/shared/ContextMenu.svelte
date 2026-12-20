@@ -41,7 +41,8 @@
       .filter((i) => !("separator" in items[i]) && !(items[i] as MenuItem).disabled)
   );
 
-  $effect(() => { if (actionable.length && focused === -1) focused = actionable[0]; });
+  // Nothing is highlighted when the menu opens, as in a native menu: a right-click should not light up
+  // the first item (often Remove). The arrow keys start from the first or the last item.
 
   const pos = $derived.by(() => {
     const zoom  = parseFloat(document.documentElement.style.zoom || "100") / 100 || 1;
@@ -70,7 +71,7 @@
     if (e.key === "ArrowUp") {
       e.preventDefault();
       const cur = actionable.indexOf(focused);
-      focused = actionable[(cur - 1 + actionable.length) % actionable.length] ?? actionable[0];
+      focused = cur < 0 ? actionable[actionable.length - 1] : actionable[(cur - 1 + actionable.length) % actionable.length] ?? actionable[0];
       return;
     }
     if (e.key === "Enter" && focused >= 0) {
@@ -157,7 +158,7 @@
   }
   .item:hover:not(.disabled), .item.focused:not(.disabled) { background: var(--component-menu-item-hover-bg); color: var(--component-menu-item-hover-fg); }
   .item.danger { color: var(--component-menu-item-danger-fg); }
-  .item.danger:hover:not(.disabled), .item.danger.focused:not(.disabled) { background: var(--component-menu-item-danger-hover-bg); }
+  .item.danger:hover:not(.disabled), .item.danger.focused:not(.disabled) { background: var(--component-menu-item-danger-hover-bg); color: var(--component-menu-item-danger-fg); }
   .item.disabled { opacity: 0.4; pointer-events: none; }
   .icon {
     display: flex; align-items: center; justify-content: center;
