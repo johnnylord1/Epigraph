@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixes
+- The PDF reader saves only the position you actually moved to. Rotating, pausing or reopening a
+  PDF no longer marks the page as newly read, so it cannot override a newer position from another
+  device.
+- Rotating the screen in the PDF reader's continuous mode keeps the same part of the page in the
+  centre. The page indicator no longer advances by one page.
+
 ## [1.10.5] - 2026-12-06
 
 ### Changes
