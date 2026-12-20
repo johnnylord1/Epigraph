@@ -1920,6 +1920,12 @@
     color: var(--ep-ink-3);
   }
 
+  .search-palette__input-shell:has(> input:focus-visible) {
+    border-radius: var(--ep-radius-md);
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 4px;
+  }
+
   .search-palette__input-icon {
     flex: none;
     font-size: 18px;

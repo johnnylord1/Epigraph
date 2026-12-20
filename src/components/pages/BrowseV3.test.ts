@@ -1114,6 +1114,7 @@ describe("BrowseV3", () => {
     const source = readFileSync(resolve(process.cwd(), "src/components/pages/BrowseV3.svelte"), "utf8");
     expect(source).not.toContain("openSearchPalette(");
     expect(source).not.toMatch(/\bengageSearch\(/);
+    expect(source).toMatch(/\.browseHeaderSearch:has\(> input:focus-visible\)\s*\{[^}]*outline: 2px solid var\(--ep-accent\)/);
   });
 
   test("keeps one independent horizontal result state per installed source", async () => {

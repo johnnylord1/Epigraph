@@ -11,6 +11,7 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Keyboard focus is visible in the Browse search field and the search palette.
 - Retrying a cancelled restore in first run or Settings resumes the remaining steps while the same restore screen and plan stay open.
 - Hiding finished downloads leaves the server queue running. Retrying failures skips chapters that have already restarted.
 - Desktop keeps the saved EPUB position across passive layout changes. Core uses the most recent reading time when reconciling book positions, including backward navigation.

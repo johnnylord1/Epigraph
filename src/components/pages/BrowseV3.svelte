@@ -9903,6 +9903,10 @@
     color: var(--ep-ink-3);
   }
   .browseHeaderSearch:focus-within { color: var(--ep-ink-1); }
+  .browseHeaderSearch:has(> input:focus-visible) {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 2px;
+  }
   .browseHeaderSearch > :global(svg) { flex: none; }
   .browseHeaderSearch input {
     width: 100%;

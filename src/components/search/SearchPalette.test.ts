@@ -260,6 +260,7 @@ describe("SearchPalette contract", () => {
   });
 
   test("renders a self-contained search field in the palette header", () => {
+    expect(source).toMatch(/\.search-palette__input-shell:has\(> input:focus-visible\)\s*\{[^}]*outline: 2px solid var\(--ep-accent\)/);
     expect(source).toContain('class="search-palette__input"');
     expect(source).toContain('placeholder={$_("commandPalette_searchInput")}');
     expect(source).toContain("value={store.searchQuery}");
