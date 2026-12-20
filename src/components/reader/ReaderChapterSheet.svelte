@@ -48,7 +48,7 @@
   async function centerCurrent() {
     await tick();
     const row = list?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!row) return;
+    if (!row || list.scrollHeight <= list.clientHeight || !row.offsetHeight) return;
     const rowsAbove = Math.floor((list.clientHeight / row.offsetHeight - 1) / 2);
     list.scrollTop = row.offsetTop - Math.max(0, rowsAbove) * row.offsetHeight;
   }
@@ -143,6 +143,8 @@
   .chapter-list.contents { padding-top: 8px; max-height: 380px; }
 
   .chapter-row {
+    content-visibility: auto;
+    contain-intrinsic-block-size: 36px;
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

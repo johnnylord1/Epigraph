@@ -435,6 +435,8 @@
   let manualHudVisible: boolean | null = $state(null);
   // The bars never leave while one of their panels is open.
   const effectiveHudVisible = $derived(manualHudVisible ?? (uiVisible || chaptersOpen || toolsOpen || moreOpen));
+  const comicsScrubberVisible = $derived(readerKind === "manga" && effectiveHudVisible && !bottomBarHidden && chrome.progress !== "off");
+  const showEdgeScrollbar = $derived(scrollable && chrome.scrollbar !== "off" && (scrollContainer || sliderMax > 1) && !comicsScrubberVisible);
   // Calm: the bars left by themselves. The cursor goes with them, and moving the mouse brings both back.
   const calm = $derived(manualHudVisible === null && !effectiveHudVisible);
   // An EPUB page is a document of its own, out of reach of the cursor rule below, so it is told.
@@ -451,6 +453,7 @@
   function handleMouseMove(event: MouseEvent) {
     if (pointerAt && Math.hypot(event.clientX - pointerAt.x, event.clientY - pointerAt.y) < POINTER_TRAVEL) return;
     pointerAt = { x: event.clientX, y: event.clientY };
+    if (readerKind === "manga" && event.target instanceof Element && event.target.closest(".reader-edge-scrollbar")) return;
     onMouseMove(event);
   }
 
@@ -564,7 +567,7 @@
     {@render children?.()}
   </div>
 
-  {#if !effectiveHudVisible && chrome.quietLine && chrome.progress !== "off"}
+  {#if !effectiveHudVisible && chrome.quietLine && chrome.progress !== "off" && !(readerKind === "manga" && showEdgeScrollbar)}
     <div class="reader-calm-line" aria-hidden="true">
       <span style:width={`${scrubPercent}%`}></span>
     </div>
@@ -811,7 +814,7 @@
         aria-label={$_("reader.edgeBrightness")} oninput={(event) => setBrightness(Number(event.currentTarget.value))} />
     </label>
   {/if}
-  {#if scrollable && chrome.scrollbar !== "off" && (scrollContainer || sliderMax > 1)}
+  {#if showEdgeScrollbar}
     <div class="reader-edge-scrollbar" data-edge={chrome.scrollbar} class:is-wide={chrome.scrollbarWidth === "wide"}>
       {#if chrome.chapterMarks}
         {#each chapterMarks as tick (tick)}
@@ -979,11 +982,11 @@
   @keyframes popoverIn {
     from {
       opacity: 0;
-      transform: translateY(6px) scale(0.98);
+      transform: translateY(6px);
     }
     to {
       opacity: 1;
-      transform: translateY(0) scale(1);
+      transform: translateY(0);
     }
   }
 
@@ -1163,6 +1166,9 @@
 
   /* reader-panels mockup, chapter inspector: the count sits beside the title, the sort button at the right */
   .reader-chapters-sheet {
+    background: var(--ep-bg-overlay);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     display: flex;
     flex-direction: column;
     width: min(348px, calc(100% - 32px - var(--cm-l) - var(--cm-r)));

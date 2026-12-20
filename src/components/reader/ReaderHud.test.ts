@@ -165,6 +165,14 @@ describe("ReaderHud", () => {
     }
   });
 
+  it("keeps the edge scrollbar available only outside the visible comics scrubber", async () => {
+    const { container, rerender } = render(ReaderHudFixture, { props: { domain: "comics", uiVisible: true } });
+    expect(container.querySelector(".reader-page-scrubber")).toBeTruthy();
+    expect(container.querySelector(".reader-edge-scrollbar")).toBeNull();
+    await rerender({ domain: "comics", uiVisible: false });
+    expect(container.querySelector(".reader-edge-scrollbar input")).toBeTruthy();
+  });
+
   it("puts chapter navigation around a page scrubber in the bottom bar", () => {
     const { container } = render(ReaderHudFixture, { props: { domain: "comics" } });
     const footer = container.querySelector(".reader-bottom-bar");

@@ -223,6 +223,11 @@ describe("novel reader progress lifecycle", () => {
     await fireEvent.change(select, { target: { value: cambria.value } });
 
     expect(store.settings.proseReaderFontFamily).toBe(cambria.value);
+    const font = container.querySelector(".rp-type .rp-pick")!.getBoundingClientRect();
+    const size = container.querySelector(".rp-type .rp-num")!.getBoundingClientRect();
+    expect(font.width).toBeGreaterThan(0);
+    expect(font.right).toBeLessThanOrEqual(size.left);
+    expect(Math.abs((font.top + font.bottom - size.top - size.bottom) / 2)).toBeLessThan(1);
     await waitFor(() => {
       const article = container.querySelector("article");
       expect(article && getComputedStyle(article).fontFamily).toContain("Cambria");

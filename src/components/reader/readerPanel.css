@@ -134,7 +134,7 @@
 }
 
 .rp-panel .rp-num b {
-  min-width: 46px;
+  min-width: 56px;
   text-align: center;
   font-size: 12.5px;
   line-height: 18px;
@@ -300,10 +300,12 @@
 
 /* the font row: the picker in its own face at the left, the size stepper at the right */
 .rp-panel .rp-type {
+  flex-wrap: nowrap;
   min-height: 40px;
 }
 
 .rp-panel .rp-type .rp-pick {
+  min-width: 0;
   margin-left: -9px;
   margin-right: 0;
   font-size: 15px;
