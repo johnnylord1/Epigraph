@@ -11,5 +11,5 @@ export function sortOrderLabelKeys(mode: string): { natural: string; reversed: s
   if (mode === "unreadCount" || mode === "totalChapters" || mode === "sectionCount") {
     return { natural: "library.sort.mostFirst", reversed: "library.sort.fewestFirst" };
   }
-  return { natural: "chapter_list_newest_first", reversed: "chapter_list_oldest_first" };
+  return { natural: "library.sort.newestFirst", reversed: "library.sort.oldestFirst" };
 }

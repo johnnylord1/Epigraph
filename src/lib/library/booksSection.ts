@@ -65,7 +65,7 @@ export const BOOKS_SORT_OPTIONS: LibrarySortOptionVM[] = [
   { id: "author", label: "Author" },
   { id: "recentlyAdded", label: "Recently added" },
   { id: "recentlyRead", label: "Recently read" },
-  { id: "sectionCount", label: "Book contents" },
+  { id: "sectionCount", label: "Chapter count" },
 ];
 
 export const BOOKS_FILTER_OPTIONS: LibraryFilterOptionVM[] = [

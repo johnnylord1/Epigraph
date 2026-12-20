@@ -1,5 +1,6 @@
 <script lang="ts">
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
+  import { capitalizeLabel } from "../../lib/i18n/languageFlags";
   import { CaretDown, CaretLeft, CaretRight, Pause, Play, SkipBack, SkipForward, SpeakerHigh, Stop } from "phosphor-svelte";
   import type { createTtsController, TtsParagraphMark } from "../../lib/reader/tts";
   import { applyTtsPreferences, saveTtsPreferences } from "../../lib/reader/ttsPreferences";
@@ -97,7 +98,8 @@
     : "Windows";
   function languageName(tag: string) {
     try {
-      return new Intl.DisplayNames([appliedAppLanguage() ?? "en"], { type: "language" }).of(tag) ?? tag;
+      const locale = appliedAppLanguage() ?? "en";
+      return capitalizeLabel(new Intl.DisplayNames([locale], { type: "language" }).of(tag) ?? tag, locale);
     } catch {
       return tag;
     }

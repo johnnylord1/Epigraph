@@ -1,7 +1,7 @@
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
-  import { currentAppLocale, formatRelativeTime } from "../../lib/i18n/format";
+  import { currentAppLocale, formatRelativeTimeInline } from "../../lib/i18n/format";
   import { languageFlagName } from "../../lib/i18n/languageFlags";
   import { CaretDown, Check, CircleNotch, Lock, Warning } from "phosphor-svelte";
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
@@ -342,7 +342,7 @@
     compatibilityBusy
       ? $_("extensionSettings_checkingNow")
       : compatibilityReport
-        ? $_("extensionSettings_checkedWhen", { when: formatRelativeTime(compatibilityReport.completedAt) })
+        ? $_("extensionSettings_checkedWhen", { when: formatRelativeTimeInline(compatibilityReport.completedAt) })
         : "",
   ].filter(Boolean).join(" · "));
 

@@ -64,12 +64,22 @@ export function languageFlag(lang: string | null | undefined): LanguageFlag | nu
   return country && Object.hasOwn(FLAG_ART, country) ? country : null;
 }
 
-/** The language's name in the app locale ("Japanese", "japonês"); "mul" reads "Multiple languages". */
+/** Starts a standalone label with a capital: Intl gives "português (Brasil)" in Portuguese. */
+export function capitalizeLabel(label: string, locale: string): string {
+  if (!label) return label;
+  try {
+    return label.charAt(0).toLocaleUpperCase(locale || "en") + label.slice(1);
+  } catch {
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+}
+
+/** The language's name in the app locale ("Japanese", "Japonês"); "mul" reads "Multiple languages". */
 export function languageFlagName(lang: string | null | undefined, locale: string): string {
   const tag = String(lang ?? "").trim().replaceAll("_", "-");
   const code = MULTI_LANGUAGE_TAGS.has(tag.toLowerCase()) ? "mul" : tag;
   try {
-    return new Intl.DisplayNames([locale || "en"], { type: "language" }).of(code) ?? tag;
+    return capitalizeLabel(new Intl.DisplayNames([locale || "en"], { type: "language" }).of(code) ?? tag, locale);
   } catch {
     return tag;
   }

@@ -31,6 +31,13 @@ export function formatRelativeTime(timestamp: number, now = Date.now()): string 
   return formatAppDate(timestamp, { month: "short", day: "numeric" });
 }
 
+/** The same, for the middle of a sentence ("checked just now"): "Just now" loses its capital. */
+export function formatRelativeTimeInline(timestamp: number, now = Date.now()): string {
+  const minutes = Math.floor((now - timestamp) / 60_000);
+  if (minutes < 1) return translate("time.justNow").toLocaleLowerCase(currentAppLocale());
+  return formatRelativeTime(timestamp, now);
+}
+
 /** "Today", "Yesterday" or a long weekday date in the app language. */
 export function formatDayLabel(timestamp: number, now = new Date()): string {
   const day = new Date(timestamp);

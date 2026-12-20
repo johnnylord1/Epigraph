@@ -50,8 +50,10 @@ function bookResult(book: BookEntry, progress?: BookProgress): SearchResult {
       status: !hasLocalAsset
         ? translate("bookDetail.fileMissing")
         : (progress?.progressPercent ?? 0) >= 0.98
-          ? translate("library.collections.finished")
-          : translate("library.status.completed"),
+          ? translate("library.status.finished")
+          : (progress?.progressPercent ?? 0) > 0
+            ? translate("library.status.inProgress")
+            : translate("library.status.notStarted"),
       sections: book.sectionCount ?? book.tocCount ?? book.spineCount,
     },
     action: { kind: "book", bookId: book.id },

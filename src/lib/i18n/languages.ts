@@ -1,3 +1,5 @@
+import { capitalizeLabel } from "./languageFlags";
+
 export const APP_LANGUAGE_SYSTEM = "system";
 
 export type AppLanguageCode = typeof APP_LANGUAGE_SYSTEM | string;
@@ -62,7 +64,7 @@ export function appLanguageLabel(code: AppLanguageCode, currentLocale: string, s
     const regionNames = new Intl.DisplayNames([currentLocale || "en"], { type: "region" });
     const language = displayNames.of(locale.language) ?? code;
     const region = locale.region ? regionNames.of(locale.region) : "";
-    return region ? `${language} (${region})` : language;
+    return capitalizeLabel(region ? `${language} (${region})` : language, currentLocale);
   } catch {
     return code;
   }
