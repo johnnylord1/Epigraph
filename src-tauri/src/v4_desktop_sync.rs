@@ -771,6 +771,8 @@ pub fn note_library_loaded(profile_id: Option<&str>, domain: &str) -> u64 {
 }
 
 /// True when a queued frontend document was read before a remote SQLite apply.
+/// Production callers pass a revision token; this tokenless form only backs the revision tests.
+#[cfg(test)]
 pub fn frontend_write_is_stale(profile_id: Option<&str>, domain: &str) -> bool {
     frontend_write_is_stale_for_revision(profile_id, domain, None)
 }
@@ -3536,6 +3538,10 @@ async fn push_v4_items(conn: &ActiveV4Connection, items: &[V4IncomingItem]) -> R
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "v4_native_sync_e2e_tests.rs"]
+mod native_sync_e2e_tests;
 
 #[cfg(test)]
 mod tests {
