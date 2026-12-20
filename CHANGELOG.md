@@ -31,6 +31,10 @@ All notable user-facing changes to Epigraph are documented here.
 - Offline reading prefers an exact archive name when chapter numbers share a suffix.
 - Novel and book edits made while sync is paused or the other computer is off are no longer lost; they are sent when sync connects again.
 - Books imported on Desktop can now be opened on a paired phone or computer: Desktop now records the book file's size, which the other device needs before it downloads the file. Books already in the library get their size the next time sync connects.
+- Language names in Settings and the read-aloud controls start with a capital letter, and the Library sort, book statuses, novel style presets and the first-run theme descriptions read in the app's language.
+- The Library's Resume link on a cover is bare text again, and covers no longer lift on hover. The novel reader's Align option stacks its choices so they no longer crowd the row.
+- In Settings, the selected theme scrolls into view when Appearance opens, the theme row's arrows are no longer round, the Tracking page states a load failure once instead of twice, and the Content preview fills its column.
+- Context menus no longer highlight their first item when opened with the mouse; Up from no selection goes to the last item.
 
 ### Added
 
