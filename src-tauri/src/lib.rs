@@ -5685,6 +5685,108 @@ mod download_folder_tests {
     }
 
     #[test]
+    fn download_move_refuses_the_switch_when_a_queued_chapter_finishes_mid_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        let series = Path::new("mangas").join("Source").join("Series");
+        let done_chapter = series.join("Chapter 1.cbz");
+        let in_progress = series.join("Chapter 2_tmp");
+        let finished = series.join("Chapter 2");
+        let cover = Path::new("thumbnails").join("1.jpg");
+        write(&src.join(&done_chapter), b"chapter one");
+        write(&src.join(&in_progress).join("001.jpg"), b"page one");
+        write(&src.join(&in_progress).join("002.jpg"), b"page two");
+        write(&src.join(&cover), b"cover");
+
+        // The download queue keeps running in the old folder and completes chapter 2 while the
+        // copy publishes: Suwayomi renames its `_tmp` folder to the final chapter folder.
+        let mut renamed = false;
+        let error = move_download_folders(&src, &dst, |done, _, _| {
+            if done >= 1 && !renamed {
+                fs::rename(src.join(&in_progress), src.join(&finished)).unwrap();
+                renamed = true;
+            }
+        })
+        .unwrap_err();
+        assert!(renamed);
+        let path = error.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+        assert!(Path::new(path).starts_with(&finished), "{error}");
+        // No switch can be confirmed, and the finished chapter is still whole in the old folder.
+        assert_eq!(fs::read(src.join(&finished).join("001.jpg")).unwrap(), b"page one");
+        assert_eq!(fs::read(src.join(&finished).join("002.jpg")).unwrap(), b"page two");
+        assert_eq!(fs::read(src.join(&done_chapter)).unwrap(), b"chapter one");
+        assert!(!dst.join(&finished).exists());
+
+        // Once the queue is idle, a retry resumes and the new folder holds every chapter.
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        for (relative, bytes) in [
+            (done_chapter.clone(), &b"chapter one"[..]),
+            (finished.join("001.jpg"), &b"page one"[..]),
+            (finished.join("002.jpg"), &b"page two"[..]),
+            (cover.clone(), &b"cover"[..]),
+        ] {
+            assert_eq!(fs::read(dst.join(&relative)).unwrap(), bytes, "{}", relative.display());
+            assert_eq!(fs::read(src.join(&relative)).unwrap(), bytes, "{}", relative.display());
+        }
+        // The first attempt's copy of the unfinished folder stays behind in the new folder.
+        assert!(dst.join(&in_progress).join("001.jpg").is_file());
+    }
+
+    #[test]
+    fn download_move_refuses_a_chapter_rewritten_after_staging_and_never_overwrites_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let src = temp.path().join("old");
+        let dst = temp.path().join("new");
+        write(&src.join("mangas/Source/Series/Chapter 1.cbz"), b"partial");
+        write(&src.join("mangas/Source/Series/Chapter 2.cbz"), b"two");
+
+        // The archive being written by the queue grows after its copy was staged and published.
+        let mut grown: Option<PathBuf> = None;
+        let error = move_download_folders(&src, &dst, |done, _, current| {
+            if done >= 1 && grown.is_none() {
+                let relative = PathBuf::from(current);
+                let mut file = fs::OpenOptions::new()
+                    .append(true)
+                    .open(src.join(&relative))
+                    .unwrap();
+                std::io::Write::write_all(&mut file, b" and the rest").unwrap();
+                grown = Some(relative);
+            }
+        })
+        .unwrap_err();
+        let grown = grown.unwrap();
+        let path = error.strip_prefix("DOWNLOADS_MOVE_CONFLICT: ").unwrap();
+        assert_eq!(Path::new(path), grown);
+        let full = [fs::read(dst.join(&grown)).unwrap(), b" and the rest".to_vec()].concat();
+        assert_eq!(fs::read(src.join(&grown)).unwrap(), full);
+
+        // The stale copy is never replaced automatically: a retry keeps refusing until it is removed.
+        let retry = move_download_folders(&src, &dst, |_, _, _| {}).unwrap_err();
+        assert_eq!(retry, error);
+        fs::remove_file(dst.join(&grown)).unwrap();
+        move_download_folders(&src, &dst, |_, _, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join(&grown)).unwrap(), full);
+        assert_eq!(fs::read(src.join(&grown)).unwrap(), full);
+    }
+
+    #[test]
+    fn download_staging_reports_a_vanished_chapter_without_a_partial_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let stage = temp.path().join("stage");
+        fs::create_dir_all(&stage).unwrap();
+        let relative = Path::new("mangas").join("Chapter 2_tmp").join("001.jpg");
+
+        let error = stage_download_file(&temp.path().join("old").join(&relative), &relative, &stage)
+            .unwrap_err();
+        assert!(
+            error.starts_with(&format!("DOWNLOADS_MOVE_IO: {}:", relative.display())),
+            "{error}"
+        );
+        assert_eq!(fs::read_dir(&stage).unwrap().count(), 0);
+    }
+
+    #[test]
     fn migration_to_the_same_folder_keeps_every_download() {
         let temp = tempfile::tempdir().unwrap();
         let src = temp.path().join("downloads");
