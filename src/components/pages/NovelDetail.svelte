@@ -4,7 +4,7 @@
   import { languageFlagName } from "../../lib/i18n/languageFlags";
   import { _ } from "../../lib/i18n/runtime";
   import { invoke } from "../../lib/bridge";
-  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, Link, Play, Target, Trash, X } from "phosphor-svelte";
+  import { ArrowSquareOut, ArrowsClockwise, ArrowsLeftRight, BookmarkSimple, Check, CheckCircle, Circle, CircleNotch, DownloadSimple, FolderSimplePlus, LinkSimpleHorizontalBreak, Play, Target, Trash, X } from "phosphor-svelte";
   import ChapterListOptions, { EMPTY_CHAPTER_FILTERS, type ChapterStatusFilters } from "../shared/ChapterListOptions.svelte";
   import {
     addToast,
@@ -166,6 +166,7 @@
   ));
   const totalPages = $derived(Math.max(1, Math.ceil(visibleNovelChapters.length / CHAPTERS_PER_PAGE)));
   const pageChapters = $derived(visibleNovelChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
+  const hasReadingProgress = $derived(Boolean(lastReadChapterId) || novelCounts.read > 0);
   const novelCounts = $derived.by(() => {
     const chapters = displayedNovel?.chapters ?? [];
     const summaryTotal = displayedNovel?.chapterCount ?? activeDetail?.novel.chapterCount ?? 0;
@@ -409,6 +410,7 @@
     if (number === null || !shouldShowChapterNumber(chapter)) return "";
     const raw = chapterTitle(chapter).trim();
     const escaped = String(number).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp('^(?:chapter|ch\\.?|cap[ií]tulo)\\s*' + escaped + '$', 'i').test(raw)) return "";
     const stripped = raw.replace(new RegExp(`^(?:chapter|ch\\.?)\\s*${escaped}\\s*[:·\\-–—]\\s*`, "i"), "").trim();
     return stripped || raw;
   }
@@ -825,14 +827,14 @@
       : null}
     continueEyebrow={peekNotInLibrary
       ? peekSourceName ? $_("detail.ribbon.notInLibrary", { source: peekSourceName }) : $_("detail.ribbon.notInLibraryPlain")
-      : lastReadChapterId ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
+      : hasReadingProgress ? $_("home_whereYouStopped") : $_("library_status_notStarted")}
     continueDetail={resumeChapter
       ? chapterSecondaryLabel(resumeChapter)
         ? `${chapterPrimaryLabel(resumeChapter)} · ${chapterSecondaryLabel(resumeChapter)}`
         : chapterPrimaryLabel(resumeChapter)
       : ""}
     continueActionLabel={resumeChapter
-      ? lastReadChapterId ? $_("home_continueReading") : $_("detail_actions_startReading")
+      ? hasReadingProgress ? $_("home_continueReading") : $_("detail_actions_startReading")
       : $_("detail_empty_noChapters")}
     onContinue={resumeChapter ? () => openChapter(resumeChapter.id, resumeChapter.path, resumeChapter.title) : undefined}
   >
@@ -854,7 +856,7 @@
     {#snippet primaryAction()}
       <button class="series-primary" disabled={!resumeChapter} onclick={() => resumeChapter && openChapter(resumeChapter.id, resumeChapter.path, resumeChapter.title)}>
         <Play size={13} weight="fill" />
-        {resumeChapter ? (lastReadChapterId && chapterNumberFor(resumeChapter) !== null ? $_("detail.continueNovelChapter", { number: chapterNumberFor(resumeChapter)! }) : $_("detail_actions_startReading")) : $_("detail_empty_noChapters")}
+        {resumeChapter ? (hasReadingProgress && chapterNumberFor(resumeChapter) !== null ? $_("detail.continueNovelChapter", { number: chapterNumberFor(resumeChapter)! }) : $_("detail_actions_startReading")) : $_("detail_empty_noChapters")}
       </button>
     {/snippet}
 
@@ -938,8 +940,8 @@
         {/if}
       </div>
       <button class="series-utility" class:active={linkedNovelIds.length > 0} type="button" onclick={openLinkPicker} title={$_("ui_linkAsSameNovel")}>
-        <Link size={13} weight={linkedNovelIds.length > 0 ? "fill" : "light"} />
-        {$_("ui_link")}{linkedNovelIds.length > 0 ? ` (${linkedNovelIds.length})` : ""}
+        <LinkSimpleHorizontalBreak size={13} weight={linkedNovelIds.length > 0 ? "fill" : "light"} />
+        {$_("ui_linkAsSameSeries")}{linkedNovelIds.length > 0 ? ` (${linkedNovelIds.length})` : ""}
       </button>
       {#if !migrationPeek}
         <button class="series-utility" disabled={!activeDetail.inLibrary || Boolean(migrationBlocker)} title={migrationBlocker ?? $_("novelDetail_migrateTitle")} aria-label={$_("ui_migrateThisNovelToAnotherSource")} onclick={openMigration}>

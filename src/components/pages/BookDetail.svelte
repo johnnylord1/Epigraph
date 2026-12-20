@@ -949,7 +949,11 @@
           </div>
         {/if}
       {:else if sectionViews.length > 0 && filteredSections.length === 0}
-        <NocturneState layout="compact" tone="info" icon="search" eyebrow={usesPagesLabel ? $_("bookDetail.pages") : $_("detail.stats.chapters")} title={usesPagesLabel ? $_("bookDetail.empty.noPagesMatch") : $_("bookDetail.empty.noChaptersMatch")} body={$_("bookDetail.empty.tryAnotherStatusFilter")} />
+        {#if sectionFilter === "bookmarked" && !sectionQuery.trim()}
+          <NocturneState layout="compact" tone="info" icon="info" eyebrow={$_("bookDetail.filter.bookmarks")} title={$_("bookDetail_empty_noBookmarks")} body={$_("bookDetail_empty_bookmarksHint")} />
+        {:else}
+          <NocturneState layout="compact" tone="info" icon="search" eyebrow={usesPagesLabel ? $_("bookDetail.pages") : $_("detail.stats.chapters")} title={usesPagesLabel ? $_("bookDetail.empty.noPagesMatch") : $_("bookDetail.empty.noChaptersMatch")} body={$_("bookDetail.empty.tryAnotherStatusFilter")} />
+        {/if}
       {:else if filteredSections.length > 0}
         <div class={viewMode === "grid" ? "ch-grid v3-ch-grid" : "ch-list v3-ch-list"}>
           {#if viewMode === "grid"}

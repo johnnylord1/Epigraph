@@ -124,7 +124,6 @@
         : null;
   });
   const chapterSummary = $derived(summaryLabel?.trim() ?? "");
-  const progressDetail = $derived(metrics[1] ?? null);
   const descriptionText = $derived(description?.trim() ?? "");
   let descriptionExpanded = $state(false);
   // The synopsis clamps at 4 lines beside the work and 8 in the wide About column, so measure it;
@@ -310,8 +309,6 @@
             <div class="focus-progress-track" aria-hidden="true"><span style={`width: ${clampedProgress}%`}></span></div>
             {#if progressCaption}
               <span class="focus-progress-percent">{progressCaption}</span>
-            {:else if progressCaption === undefined && progressDetail}
-              <span class="focus-progress-unread">{progressDetail.value} {progressDetail.label.toLocaleLowerCase()}</span>
             {/if}
           </div>
         {/if}
@@ -1778,7 +1775,6 @@
   .focus-progress-percent { color: var(--ep-ink-3); flex: none; }
   .focus-progress-track { flex: 1; height: 2px; overflow: hidden; border-radius: var(--ep-radius-sm); background: var(--ep-track); }
   .focus-progress-track span { display: block; height: 100%; background: var(--ep-accent); transition: width 240ms var(--ep-ease-out); }
-  .focus-progress-unread { color: var(--ep-accent); font-weight: 500; flex: none; }
   /* The button labels sit on the heading's baseline as in the mockup; left to baseline alignment, the leading icons would set it instead. */
   .focus-chapter-controls { display: flex; flex: none; align-self: flex-start; align-items: center; justify-content: flex-end; gap: 2px; margin: 2px -10px 0 0; min-width: 0; }
   .focus-chapter-controls :global(.list-header-left), .focus-chapter-controls :global(.list-header-right) { display: flex; align-items: center; gap: 2px; min-width: 0; }

@@ -188,7 +188,7 @@ describe("SeriesDetail deleting downloaded chapters", () => {
     render(SeriesDetail);
     for (const name of ["Arrival", "Departure"]) {
       await fireEvent.contextMenu((await screen.findByText(name, { selector: ".ch-name" })).closest(".ch-row")!);
-      await fireEvent.click(within(screen.getByRole("menu")).getByRole("button", { name: "Select" }));
+      await fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Select" }));
     }
     expect(screen.getByText("2 selected")).toBeTruthy();
 
@@ -517,7 +517,7 @@ describe("SeriesDetail linking the same series", () => {
     await fireEvent.click(screen.getByRole("button", { name: /link as same series/i }));
 
     const dialog = await screen.findByRole("dialog", { name: /link as same series/i });
-    expect((within(dialog).getByPlaceholderText("Search your library...") as HTMLInputElement).value).toBe("Offline series");
+    expect((within(dialog).getByPlaceholderText("Search your library…") as HTMLInputElement).value).toBe("Offline series");
   });
 
   test("keeps alternate editions visible while the current title is prefilled", async () => {
@@ -533,7 +533,11 @@ describe("SeriesDetail linking the same series", () => {
 
     const dialog = await screen.findByRole("dialog", { name: /link as same series/i });
     expect(await within(dialog).findByRole("button", { name: /Offline series/ })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "Other works in your library" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: /Same series elsewhere/ })).toBeTruthy();
+    await fireEvent.input(within(dialog).getByRole("searchbox"), { target: { value: "Offline" } });
+    expect(within(dialog).queryByText("Other works in your library")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /Same series elsewhere/ })).toBeNull();
   });
 
   test("links and unlinks another entry both ways", async () => {

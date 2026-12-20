@@ -38,7 +38,7 @@
     onclose,
   }: Props = $props();
 
-  // Until something is typed, the work's own title only shows what is being matched: every work stays listed.
+  // The initial title ranks editions. Editing it switches to an explicit search.
   let typed = $state<string | null>(null);
   let typedOrTitle = $derived(typed ?? work.title);
   // Links made while the window is open do not move their row.
@@ -46,6 +46,9 @@
   const linkedAtOpen = new Set(linkedIds);
 
   const rows = $derived(rankLinkCandidates(work, candidates, typed ?? "", linkedAtOpen));
+  const otherWorksStart = $derived(typed === null
+    ? rows.findIndex((row) => !linkedAtOpen.has(row.id) && row.likeness === 0)
+    : -1);
 
   function metaOf(row: LinkCandidate<Id>) {
     const parts = [row.source];
@@ -83,9 +86,12 @@
     <p class="note" role="status">{candidates.length === 0 ? emptyLabel : $_("detail_link_noMatch")}</p>
   {:else}
     <div class="rows" {@attach fadeWhileClipped}>
-      {#each rows as row (row.id)}
+      {#each rows as row, index (row.id)}
         {@const linked = linkedIds.includes(row.id)}
         {@const meta = metaOf(row)}
+        {#if index === otherWorksStart}
+          <h3 class="other-works">{$_("detail_link_otherWorks")}</h3>
+        {/if}
         <button type="button" class="row" aria-pressed={linked} onclick={() => ontoggle(row.id)}>
           <span class="cover"><Cover src={row.coverUrl} size="sm" /></span>
           <span class="copy">
@@ -110,6 +116,8 @@
 </Dialog>
 
 <style>
+  .other-works { margin: 12px 0 4px; color: var(--ep-ink-2); font: 500 12px/16px var(--ep-font-ui); }
+
   .search {
     display: flex;
     align-items: center;
