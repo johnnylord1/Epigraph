@@ -1864,7 +1864,8 @@
   .focus-about h2 { display: none; margin: 0; }
   .focus-description { display: -webkit-box; margin: 22px 0 0; overflow: hidden; color: var(--ep-ink-2); font-family: var(--ep-font-ui); font-size: 13px; line-height: 20px; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
   .focus-description.expanded { display: block; overflow: visible; }
-  .focus-description-empty { color: var(--ep-ink-3); }
+  /* Under the work, without the About heading, a line saying there is nothing to show is only noise. */
+  .focus-description-empty { display: none; color: var(--ep-ink-3); }
   .focus-description-more { display: inline-flex; margin-top: 4px; padding: 0; border: 0; color: var(--ep-ink-1); background: transparent; font: inherit; font-size: 12px; font-weight: 500; cursor: default; }
   .focus-tags { display: block; margin-top: 14px; color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
   .focus-tag { display: inline; padding: 0; border: 0; color: var(--ep-ink-3); background: transparent; font: inherit; font-size: inherit; line-height: inherit; text-align: left; cursor: default; }
@@ -1903,6 +1904,7 @@
     .detail-focus-grid { grid-template-columns: 300px minmax(0, 1fr) 300px; grid-template-rows: auto; grid-template-areas: "work chapters about"; }
     .focus-about { padding-top: 6px; }
     .focus-about h2 { display: block; }
+    .focus-description-empty { display: block; }
     .focus-description { line-clamp: 8; -webkit-line-clamp: 8; }
     .focus-about :global(.v3-details-stack) { display: grid; }
     .focus-chapters :global(.v3-ch-row:has(.ch-pages)) { grid-template-columns: minmax(0, 1fr) 180px 72px 72px 62px !important; }
