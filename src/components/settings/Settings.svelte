@@ -127,6 +127,7 @@
   import ActivityButton from "../layout/ActivityButton.svelte";
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
+  import { isTransientSuwayomiError } from "../../lib/suwayomiReadiness";
   import SyncdConnectionPanel from "./SyncdConnectionPanel.svelte";
   import ThemeDeleteDialog from "./ThemeDeleteDialog.svelte";
   import Dialog from "../ui/Dialog.svelte";
@@ -1451,6 +1452,12 @@
   }
   const storageLimitBytes = $derived.by(() =>
     store.settings.storageLimitGb === null ? null : store.settings.storageLimitGb * 1024 ** 3
+  );
+  // A failure the reading server causes by not answering reads as "away", not as a broken setting.
+  const serverAway = (failure: OperationFailure | null) => !!failure && isTransientSuwayomiError(failure.cause);
+  // The usage headline speaks only once a scan finished: a failed or running one has no number to give.
+  const storageHeadlineShown = $derived(
+    !storageError && !isExternalServer && !(storageLoading && !storageInfo && multiStorageInfos.length === 0),
   );
   const storageUsageSummary = $derived.by(() => {
     const infos = multiStorageInfos.length > 0
@@ -5809,8 +5816,10 @@
               <div class="settings-card__head">
                 <div class="settings-storage-headline">
                   <span class="sr-only">{$_("settings.storage.usage")}</span>
-                  <strong>{storageUsageSummary.usedBytes > 0 ? fmtBytes(storageUsageSummary.usedBytes) : "0 B"}</strong>
-                  <span>{storageUsageSummary.freeLabel ? $_("settings.storage.used", { free: storageUsageSummary.freeLabel }) : (storageUsageSummary.usageLabel === "No storage path configured." ? $_("settings.storage.noPath") : storageUsageSummary.usageLabel)}</span>
+                  {#if storageHeadlineShown}
+                    <strong>{storageUsageSummary.usedBytes > 0 ? fmtBytes(storageUsageSummary.usedBytes) : "0 B"}</strong>
+                    <span>{storageUsageSummary.freeLabel ? $_("settings.storage.used", { free: storageUsageSummary.freeLabel }) : (storageUsageSummary.usageLabel === "No storage path configured." ? $_("settings.storage.noPath") : storageUsageSummary.usageLabel)}</span>
+                  {/if}
                 </div>
                 <button class="n-btn n-btn--sm n-btn-ghost settings-storage-quiet-link" type="button" onclick={openStorageLimit}>
                   {advStorageOpen && storageAdvancedSource === "limit" ? $_("settings_about_hide") : store.settings.storageLimitGb === null ? $_("settings.storage.setLimit") : $_("settings.storage.editLimit")}
@@ -5818,7 +5827,11 @@
               </div>
               {#if storageError}
                 <div class="settings-state">
-                  <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("settings.nav.storage")} title={$_("settings.storage.loadError")} body={presentOperationFailure(storageError, $_)} />
+                  {#if serverAway(storageError)}
+                    <NocturneState layout="compact" tone="warning" icon="plug" title={$_("firstRun_shell_serverUnavailable")} body={$_("settings_storage_serverAwayBody")} actions={[{ label: $_("setup_retry"), onClick: () => void refreshStoragePaths() }]} />
+                  {:else}
+                    <NocturneState layout="compact" tone="danger" icon="warning" title={$_("settings.storage.loadError")} body={presentOperationFailure(storageError, $_)} actions={[{ label: $_("setup_retry"), onClick: () => void refreshStoragePaths() }]} />
+                  {/if}
                 </div>
               {:else if isExternalServer}
                 <div class="settings-state">
@@ -5916,7 +5929,7 @@
               {:else if pathsSaved}
                 <p class="settings-mini-row__hint settings-storage-path-status" style="color:var(--ep-accent)">{$_("settings.storage.pathsSaved")}</p>
               {/if}
-              {#if !pathsRead && !storageLoading}
+              {#if !pathsRead && !storageLoading && !storageError}
                 <button class="ep-link" type="button" onclick={refreshStoragePaths}>{$_("common_refresh")}</button>
               {/if}
               
@@ -6262,8 +6275,10 @@
                 <p class="settings-card__title">{$_("settings_inline_comicsCategories")} {#if !catsLoading || store.categories.some((c) => c.id !== 0)}<span class="settings-card__meta">{store.categories.filter((c) => c.id !== 0).length}</span>{/if}</p>
               </div>
               <div class="settings-card__stack">
-                {#if catsError}
-                  <p class="settings-card__intro" role="alert">{presentOperationFailure(catsError, $_)}</p>
+                {#if catsError && serverAway(catsError)}
+                  <NocturneState layout="compact" tone="warning" icon="plug" title={$_("firstRun_shell_serverUnavailable")} body={$_("settings_categories_serverAwayBody")} actions={[{ label: $_("setup_retry"), onClick: () => void loadCategories() }]} />
+                {:else if catsError}
+                  <NocturneState layout="compact" tone="danger" icon="warning" title={$_("settings_categories_loadError")} body={presentOperationFailure(catsError, $_)} actions={[{ label: $_("setup_retry"), onClick: () => void loadCategories() }]} />
                 {:else if catsLoading && !store.categories.some((c) => c.id !== 0)}
                   <p class="settings-card__intro" role="status">{$_("settings_inline_loadingCategories")}</p>
                 {/if}
