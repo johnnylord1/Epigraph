@@ -116,6 +116,8 @@
     if (!panelEl || !anchor) return;
     const rect = anchor.getBoundingClientRect();
     const room = 20;
+    const right = Math.min(window.innerWidth - 16, Math.max(panelEl.offsetWidth + 16, rect.right));
+    panelEl.style.right = `${rect.right - right}px`;
     const below = window.innerHeight - rect.bottom - room;
     const above = rect.top - room;
     const needed = panelEl.scrollHeight;
@@ -244,8 +246,8 @@
     top: calc(100% + 8px);
     right: 0;
     z-index: var(--component-detail-series-v3-root-dl-dropdown-z-index);
-    /* the app's one menu: window surface, 238px, 6px padding, 34px rows, 12px corner */
-    width: min(238px, calc(100vw - 32px));
+    box-sizing: border-box;
+    width: min(292px, calc(100vw - 32px));
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -271,9 +273,10 @@
 
   .ddm-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
+    gap: 2px 12px;
     padding: 8px 10px 4px;
     border-bottom: var(--component-detail-dl-pop-head-border-bottom);
   }
@@ -283,12 +286,10 @@
   }
   .ddm-head span {
     min-width: 0;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     color: var(--component-detail-dl-item-sub-color);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .ddm-head span.ddm-live { color: var(--component-detail-dl-item-primary-color); }
 
@@ -302,11 +303,10 @@
   }
   .ddm-label {
     min-width: 0;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     color: var(--ep-ink-2);
     font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 16px;
   }
   .ddm-chips { flex: none; display: flex; gap: 4px; }
   .ddm-chip {
@@ -337,7 +337,8 @@
   }
   .ddm-row {
     width: 100%;
-    height: 34px;
+    min-height: 34px;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -360,7 +361,7 @@
     display: inline-flex;
     align-items: center;
     color: var(--component-detail-dl-item-sub-color);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
   .ddm-row-primary { color: var(--component-detail-dl-item-primary-color); }

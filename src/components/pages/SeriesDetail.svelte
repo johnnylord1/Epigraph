@@ -1262,7 +1262,7 @@
               {#if scanlatorOptions.length > 1}
                 <p class="chapter-scanlator-label">{$_("preview_scanlator")}</p>
                 <details class="chapter-scanlators">
-                  <summary><span>{scanlatorButtonText}</span><CaretDown size={14} aria-hidden="true" /></summary>
+                  <summary title={scanlatorButtonText}><span>{scanlatorButtonText}</span><CaretDown size={14} aria-hidden="true" /></summary>
                   <div>
                     <button type="button" aria-pressed={mangaReaderPrefs.scanlatorFilter.length === 0}
                       onclick={() => updateScanlatorPrefs({ scanlatorFilter: [] })}>{$_("ui_anyScanlator")}</button>
@@ -1406,8 +1406,8 @@
   .chapter-scanlators { margin-bottom: 12px; }
   .chapter-scanlators summary {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px 0 10px;
-    border-radius: var(--ep-radius-md); background: var(--ep-hover); color: var(--ep-ink-1);
-    font-size: 12px; font-weight: 500; list-style: none; cursor: default;
+    border-radius: var(--ep-radius-md); background: transparent; color: var(--ep-ink-1);
+    font-size: 13px; font-weight: 500; list-style: none; cursor: default;
   }
   .chapter-scanlators summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chapter-scanlators summary :global(svg), .chapter-list-select :global(svg) { flex: none; color: var(--ep-ink-3); }
@@ -1418,12 +1418,12 @@
     background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; font-size: 12px; cursor: default;
   }
   .chapter-scanlators button[aria-pressed="true"] { color: var(--ep-accent); }
-  .chapter-scanlators button:hover { background: var(--ep-hover); }
+  .chapter-list-select select:hover:not(:disabled), .chapter-scanlators summary:hover, .chapter-scanlators button:hover { background: var(--ep-hover); }
   .chapter-list-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; color: var(--ep-ink-1); font-size: 13px; }
   .chapter-list-select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
   .chapter-list-select select {
     appearance: none; max-width: 150px; height: 30px; padding: 0 28px 0 10px; border: 0; border-radius: var(--ep-radius-md);
-    background: var(--ep-hover); color: var(--ep-ink-1); font: inherit; font-size: 12px; font-weight: 500; text-overflow: ellipsis; cursor: default;
+    background: transparent; color: var(--ep-ink-1); font: inherit; font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: default;
   }
   .chapter-list-select select:disabled { color: var(--ep-ink-3); }
   .chapter-list-select :global(svg) { position: absolute; right: 8px; pointer-events: none; }
