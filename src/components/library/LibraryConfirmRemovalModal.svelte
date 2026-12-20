@@ -136,5 +136,6 @@
   .is-pair .fan-cover.is-left { --turn: -8deg; --shift: -22px; }
   .is-pair .fan-cover.is-front { --turn: 8deg; --shift: 22px; }
   /* A 40px target in the place of an 18px line. */
-  .downloads { justify-content: center; width: auto; margin: 9px auto -11px; }
+  .downloads { justify-content: center; width: auto; margin: 9px auto 0; color: var(--ep-ink-1); }
+  .downloads:hover { background: var(--ep-hover); }
 </style>

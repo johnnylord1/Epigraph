@@ -1256,97 +1256,62 @@
     position: relative;
     z-index: var(--component-library-header-z-index);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-3);
     padding: var(--sp-2) var(--sp-6);
     background: var(--component-library-select-bar-bg);
-    border-bottom: 1px solid var(--component-library-accent-border);
+    border-bottom: 1px solid var(--component-library-border-dim);
     flex-shrink: 0;
     animation: fadeIn 0.1s ease both;
   }
 
+  .select-bar:focus-within { border-bottom-color: var(--component-library-border-strong); }
+
   .select-bar-left {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-3);
   }
 
   .select-bar-right {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-2);
     position: relative;
   }
 
   .sel-count {
-    font-family: var(--font-ui);
-    font-size: var(--text-xs);
-    color: var(--component-library-accent-fg);
-    letter-spacing: var(--tracking-wide);
+    font: 600 13px/18px var(--ep-font-ui);
+    color: var(--ep-ink-1);
   }
 
   .sel-btn {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-family: var(--font-ui);
-    font-size: var(--text-2xs);
-    letter-spacing: 0;
-    text-transform: none;
-    padding: 4px 10px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-dim);
-    background: var(--component-button-bg);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: color var(--t-base), border-color var(--t-base), background var(--t-base);
-    white-space: nowrap;
-  }
-
-  .sel-btn:hover:not(:disabled) {
-    color: var(--text-primary);
-    border-color: var(--component-library-border-strong);
-  }
-
-  .sel-btn:disabled {
-    opacity: var(--component-library-disabled-opacity);
-    cursor: not-allowed;
-  }
-
-  .sel-cancel {
-    border-color: transparent;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--ep-radius-sm);
     background: transparent;
+    color: var(--ep-ink-2);
+    font: 500 13px/18px var(--ep-font-ui);
+    cursor: default;
+    transition: background-color var(--t-base);
   }
 
-  .sel-cancel:hover {
-    background: var(--component-button-bg-hover);
-    border-color: var(--component-library-border-dim);
-  }
-
-  .sel-move {
-    color: var(--component-library-accent-fg);
-    border-color: var(--component-library-accent-border);
-    background: var(--component-library-accent-muted-bg);
-  }
-
-  .sel-move:hover:not(:disabled) {
-    background: var(--component-library-accent-border);
-  }
-
-  .sel-remove {
-    color: var(--component-library-danger-fg);
-    border-color: var(--component-library-danger-border);
-  }
-
-  .sel-remove:hover:not(:disabled) {
-    background: var(--component-library-danger-bg-hover);
-  }
-
-  .sel-all {
-    border-color: transparent;
-    background: transparent;
-  }
+  .sel-btn:hover:not(:disabled) { background: var(--component-button-bg); }
+  .sel-btn:active:not(:disabled) { background: var(--component-button-bg-hover); }
+  .sel-btn:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .sel-btn:disabled { opacity: var(--component-library-disabled-opacity); }
+  .sel-move { color: var(--ep-accent); }
+  .sel-remove { color: var(--component-library-danger-fg); }
+  .sel-remove:hover:not(:disabled) { background: var(--component-library-danger-bg-hover); }
+  .sel-remove:focus-visible { outline-color: var(--component-library-danger-fg); box-shadow: inset 0 0 0 1px var(--component-library-danger-border); }
 
   .bulk-move-wrap {
     position: relative;

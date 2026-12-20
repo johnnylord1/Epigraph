@@ -414,7 +414,7 @@
   <div class="card-copy" class:n-library-card__info={viewMode !== "list"}>
     {#if viewMode !== "list"}
       <div class="card-title-row">
-        <p class="title n-library-card__title">{vm.title}</p>
+        <p class="title n-library-card__title" title={vm.title}>{vm.title}</p>
         {#if gridUnreadCount > 0 || gridDownloadedCount > 0}
           <span class="card-counts" title={gridCountsTooltip} aria-label={gridCountsTooltip}>
             {#if gridUnreadCount > 0}<span class="card-counts__unread">{gridUnreadCount}</span>{/if}
@@ -1042,6 +1042,7 @@
   }
 
   .card-copy.n-library-card__info {
+    container-type: inline-size;
     gap: var(--library-card-meta-gap, 3px);
     margin-top: 0;
   }
@@ -1127,6 +1128,14 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  @container (width < 185px) {
+    .card-title-row { gap: 4px; }
+    .card-counts { gap: 4px; }
+    .n-library-card__meta { gap: 3px; }
+    .n-library-card__author { min-width: 0; flex-shrink: 1; }
+    .n-library-card__meta .n-library-card__source { flex-shrink: 2; }
   }
 
   .n-library-card__meta-separator {
