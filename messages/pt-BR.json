@@ -2621,7 +2621,7 @@
   "reader_seam_nextUnnumbered": "Próximo",
   "reader_seam_previous": "Anterior · Capítulo {number}",
   "reader_seam_previousUnnumbered": "Anterior",
-  "reader_minLeftInChapter": "{count} min restantes no capítulo",
+  "reader_minLeftInChapter": "{count} min para o fim do capítulo",
   "reader_more_bookmarkChapter": "Marcar capítulo",
   "reader_more_downloadChapters": "Baixar capítulos…",
   "reader_more_titleDetails": "Detalhes da obra",
