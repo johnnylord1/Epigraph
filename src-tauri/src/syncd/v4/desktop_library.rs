@@ -2302,9 +2302,11 @@ fn reader_locator_from_desktop(row: &Value, book_id: &str, book: Option<&Value>)
                     .and_then(Value::as_i64)
             })
             .filter(|value| *value > 0);
+        // Desktop stores the displayed page number. ReaderLocator.Pdf counts from zero.
         let mut page = row
             .get("pageIndex")
             .and_then(Value::as_i64)
+            .map(|number| number.saturating_sub(1))
             .or_else(|| {
                 object
                     .and_then(|value| value.get("pageIndex"))
@@ -2315,6 +2317,9 @@ fn reader_locator_from_desktop(row: &Value, book_id: &str, book: Option<&Value>)
         if let Some(total) = pages {
             page = page.min(total - 1);
         }
+        // A desktop page turn can leave the previous serialized locator on the row.
+        let object =
+            object.filter(|value| value.get("pageIndex").and_then(Value::as_i64) == Some(page));
         let page_offset = object
             .and_then(|value| value.get("pageOffset"))
             .and_then(Value::as_f64)
@@ -2451,6 +2456,7 @@ fn locator_to_local_fields(locator: &Value, book_id: &str) -> Map<String, Value>
     // same depth of its chapter, using a CFI inside it only when it lies in that chapter; so the
     // locator is kept whole. Anything else only tells the chapter.
     let location = match (epub_position, readium) {
+        _ if kind == "pdf" => json!(locator.to_string()),
         (_, Some(_)) => json!(epub_position),
         (Some(position), None) if position.starts_with("epubcfi(") => json!(position),
         _ => embedded_epub_cfi(parsed.as_ref().and_then(Value::as_object))
@@ -2491,9 +2497,12 @@ fn locator_to_local_fields(locator: &Value, book_id: &str) -> Map<String, Value>
         "progressPercent".into(),
         progress.map(|value| json!(value)).unwrap_or(json!(0.0)),
     );
-    for field in ["pageIndex", "totalPages"] {
-        if let Some(value) = locator.get(field) {
-            row.insert(field.into(), value.clone());
+    if kind == "pdf" {
+        if let Some(index) = locator.get("pageIndex").and_then(Value::as_i64) {
+            row.insert("pageIndex".into(), json!(index.max(0).saturating_add(1)));
+        }
+        if let Some(total) = locator.get("totalPages") {
+            row.insert("totalPages".into(), total.clone());
         }
     }
     row
@@ -3330,6 +3339,18 @@ mod tests {
     }
 
     #[test]
+    fn pdf_page_numbers_round_trip_between_desktop_and_android() {
+        let book = json!({"subtype":"pdf"});
+        for (number, index) in [(1, 0), (2, 1), (39, 38), (40, 39)] {
+            let row = json!({"pageIndex":number, "totalPages":40});
+            let locator = reader_locator_from_desktop(&row, "desktop", Some(&book));
+            assert_eq!(locator["pageIndex"], json!(index));
+            let local = locator_to_local_fields(&locator, "desktop");
+            assert_eq!(local["pageIndex"], json!(number));
+        }
+    }
+
+    #[test]
     fn desktop_book_export_omits_invalid_cover_metadata_and_emits_android_reader_locator_shapes() {
         let sha = "c".repeat(64);
         let invalid_cover_doc = json!({
@@ -3341,6 +3362,10 @@ mod tests {
                 "bookId":"pdf-local", "pageIndex":11, "totalPages":10, "progressPercent":0.75,
                 "location":"{\"type\":\"pdf\",\"entityId\":\"pdf-local\",\"pageIndex\":4,\"pageOffset\":0.25,\"characterOffset\":8,\"totalPages\":10,\"documentProgression\":0.5}",
                 "lastReadAt":100, "renderer":"pdf"
+            }],
+            "bookBookmarks": [{
+                "bookId":"pdf-local", "bookmarkId":"mark", "pageIndex":5, "savedAt":100,
+                "location":"{\"type\":\"pdf\",\"pageIndex\":4,\"pageOffset\":0.25,\"characterOffset\":8}"
             }]
         });
         let exported = export_desktop_books_to_v4(&invalid_cover_doc, "desktop-1", 10_000);
@@ -3362,7 +3387,17 @@ mod tests {
         assert_eq!(locator["totalPages"], json!(10));
         assert_eq!(locator["documentProgression"], json!(0.75));
         assert!(locator.get("progression").is_none());
-        assert_eq!(locator["pageOffset"], json!(0.25));
+        // The saved offsets were for index 4, not the current page.
+        assert_eq!(locator["pageOffset"], json!(0.0));
+        assert_eq!(locator["characterOffset"], Value::Null);
+        let bookmark = &exported
+            .iter()
+            .find(|item| item.entity_type == "book.bookmark")
+            .unwrap()
+            .payload["locator"];
+        assert_eq!(bookmark["pageIndex"], json!(4));
+        assert_eq!(bookmark["pageOffset"], json!(0.25));
+        assert_eq!(bookmark["characterOffset"], json!(8));
 
         let wire = exported
             .into_iter()
@@ -3381,9 +3416,12 @@ mod tests {
             .collect::<Vec<_>>();
         let mut applied = invalid_cover_doc;
         apply_v4_records_to_desktop_books(&mut applied, &wire);
-        assert_eq!(applied["bookProgress"][0]["location"], Value::Null);
+        let saved = &applied["bookProgress"][0];
+        assert_eq!(applied["bookBookmarks"][0]["pageIndex"], json!(5));
+        let position: Value = serde_json::from_str(saved["location"].as_str().unwrap()).unwrap();
+        assert_eq!(position["pageIndex"], json!(9));
         assert_eq!(applied["bookProgress"][0]["href"], Value::Null);
-        assert_eq!(applied["bookProgress"][0]["pageIndex"], json!(9));
+        assert_eq!(applied["bookProgress"][0]["pageIndex"], json!(10));
         assert_eq!(applied["bookProgress"][0]["totalPages"], json!(10));
         assert_eq!(applied["bookProgress"][0]["renderer"], json!("pdf"));
         assert_eq!(applied["bookProgress"][0]["progressPercent"], json!(0.75));
