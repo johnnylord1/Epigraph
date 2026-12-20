@@ -104,6 +104,7 @@
   let launchTitlebar = $state<HTMLElement | null>(null);
   let pinEntry = $state("");
   let pinShake = $state(false);
+  let pinIncorrect = $state(false);
   let pinUnlocked = $state(false);
   let pinVisible = $state(false);
   // An error-screen action taken while locked (Enter anyway, Server settings) waits for the PIN.
@@ -147,6 +148,7 @@
       else if (mode === "idle" || ringFull) triggerExit(mode === "idle" ? onDismiss : onReady);
       return;
     }
+    pinIncorrect = true;
     pinShake = true;
     pinEntry = "";
     clearPinShakeLater();
@@ -157,6 +159,7 @@
     if (event.key === "Escape" && pendingUnlockAction) {
       event.preventDefault();
       pendingUnlockAction = null;
+      pinIncorrect = false;
       pinEntry = "";
       return;
     }
@@ -172,6 +175,7 @@
     }
     if (/^\d$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
+      pinIncorrect = false;
       pinEntry = (pinEntry + event.key).slice(0, pinLength);
       if (pinEntry.length === pinLength) submitPin();
     }
@@ -324,7 +328,7 @@
           <span class="pin-cell" class:is-filled={index < pinEntry.length} class:is-current={index === pinEntry.length && !pinShake}><i></i></span>
         {/each}
       </div>
-      <span class="pin-feedback" aria-live="polite">{pinShake ? $_("startup_pinIncorrect") : ""}</span>
+      <span class="pin-feedback" aria-live="polite">{pinIncorrect ? $_("startup_pinIncorrect") : ""}</span>
       <button type="button" class="launch-button launch-button--primary" onclick={submitPin}>{$_("ui_unlock")}</button>
     </section>
   {:else}
@@ -479,7 +483,7 @@
     clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
   }
   .pin-cells.is-shaking .pin-cell { border-color: var(--ep-danger); }
-  .pin-feedback { min-height: 20px; margin-top: 8px; color: var(--ep-danger); font-size: 11px; }
+  .pin-feedback { min-height: 20px; margin-top: 8px; color: var(--ep-danger); font: 500 12px/16px var(--ep-font-ui); }
   .pin-cells.is-shaking { animation: pin-shake 360ms ease-in-out; }
   .launch-actions { margin-top: 22px; display: flex; align-items: center; justify-content: center; gap: 8px; }
   .launch-button { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: 500 12px/1 var(--ep-font-ui); cursor: default; transition: color 140ms var(--ep-ease-out), background-color 140ms var(--ep-ease-out); }
@@ -513,19 +517,19 @@
   @keyframes launch-failure-arrival { from { opacity: 0; transform: translateY(12px); filter: blur(6px); } }
 
   /* Keep the existing 36px hit target; the inset paints the board's 32px control and 26px gap. */
-  .is-profile-failure .launch-actions .launch-button {
+  .launch-error .launch-actions .launch-button {
     position: relative; isolation: isolate; padding-inline: 14px; border-radius: 8px;
     font-size: 13px; background: transparent;
   }
-  .is-profile-failure .launch-actions .launch-button--primary { font-weight: 600; }
-  .is-profile-failure .launch-actions .launch-button::before {
+  .launch-error .launch-actions .launch-button--primary { font-weight: 600; }
+  .launch-error .launch-actions .launch-button::before {
     content: ""; position: absolute; inset: 2px 0; z-index: -1; pointer-events: none;
     border-radius: inherit; background: transparent; transition: background-color 140ms var(--ep-ease-out);
   }
-  .is-profile-failure .launch-actions .launch-button:hover::before { background: var(--ep-hover); }
-  .is-profile-failure .launch-actions .launch-button--primary::before { background: var(--ep-accent); }
-  .is-profile-failure .launch-actions .launch-button--primary:hover::before { background: var(--ep-accent-deep); }
-  .is-profile-failure .launch-error-meta { min-height: 0; margin-top: 11px; font-size: 12px; }
+  .launch-error .launch-actions .launch-button:hover::before { background: var(--ep-hover); }
+  .launch-error .launch-actions .launch-button--primary::before { background: var(--ep-accent); }
+  .launch-error .launch-actions .launch-button--primary:hover::before { background: var(--ep-accent-deep); }
+  .launch-error .launch-error-meta { min-height: 0; margin-top: 11px; font-size: 12px; }
   @media (620px <= height <= 680px) {
     .ep-launch.is-profile-failure .launch-error h1 { margin-top: 30px; font-size: 26px; line-height: 32px; }
     .ep-launch.is-profile-failure .launch-foot { bottom: 28px; }

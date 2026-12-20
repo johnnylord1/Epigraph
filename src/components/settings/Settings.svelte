@@ -8136,9 +8136,12 @@
   .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-subgroup > .settings-row:first-child,
   .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-subgroup + .settings-row { border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) [data-settings-pane="security"] .settings-card__head .settings-inline-actions { gap: 14px; }
-  .settings-page:not(.settings-page--first-run) .settings-card__intro--quiet { margin: 2px 0 4px; max-width: 60ch; color: var(--ep-ink-3); font-size: 12px; line-height: 17px; }
+  .settings-page:not(.settings-page--first-run) .settings-card__intro--quiet { margin: 2px 0 4px; max-width: 60ch; color: var(--ep-ink-3); font-size: 12px; font-weight: 400; line-height: 16px; }
+  /* The label keeps one line; the rail gives way first. */
+  .settings-page:not(.settings-page--first-run) .settings-mini-row--density-inline .settings-mini-row__label { white-space: nowrap; }
   .settings-page:not(.settings-page--first-run) .settings-density-slider--inline {
-    width: 220px;
+    width: 200px;
+    flex: 0 1 200px;
     max-width: 100%;
     padding: 0;
     background: transparent;
@@ -8152,8 +8155,9 @@
     white-space: nowrap;
     text-transform: none;
     letter-spacing: normal;
-    font-size: 12.5px;
-    color: var(--ep-ink-1);
+    font-size: 12px;
+    color: var(--ep-ink-2);
+    font-variant-numeric: tabular-nums;
   }
   .settings-page:not(.settings-page--first-run) .settings-card__intro.settings-list-intro { margin: 0; font-size: 12px; font-weight: 400; line-height: 17px; }
   .settings-page:not(.settings-page--first-run) .settings-lang-row {
@@ -8311,10 +8315,10 @@
   .settings-page:not(.settings-page--first-run) .settings-reveal--tracker { padding-left: 0; }
   .settings-page:not(.settings-page--first-run) .settings-reveal--tracker .settings-reveal__field { max-width: none; }
   /* Fields in a reveal are a line, not a box: the mockups' accent-underline input. */
-  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input { height: 34px; padding: 0; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: var(--radius-none, 0); background: transparent; box-shadow: none; transition: border-color 140ms var(--ep-ease-out); }
-  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input:focus,
-  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input:focus-visible { border-bottom-color: var(--ep-accent); outline: none; box-shadow: none; }
-  .settings-page:not(.settings-page--first-run) .settings-reveal .settings-text-input.path-input-error { border-bottom-color: var(--ep-danger); }
+  .settings-page:not(.settings-page--first-run) .settings-text-input { height: 34px; padding: 0; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: var(--radius-none, 0); background: transparent; box-shadow: none; transition: border-color 140ms var(--ep-ease-out); }
+  .settings-page:not(.settings-page--first-run) .settings-text-input:focus,
+  .settings-page:not(.settings-page--first-run) .settings-text-input:focus-visible { border-bottom-color: var(--ep-accent); outline: none; box-shadow: none; }
+  .settings-page:not(.settings-page--first-run) .settings-text-input.path-input-error { border-bottom-color: var(--ep-danger); }
   .settings-page:not(.settings-page--first-run) .settings-reveal + .settings-row { border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-reveal__label { margin: 12px 0 6px; color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); }
   .settings-page:not(.settings-page--first-run) .settings-reveal__label:first-child { margin-top: 6px; }
@@ -8335,6 +8339,10 @@
   @keyframes settings-reveal-in { from { opacity: 0; transform: translateY(-4px); } }
   .settings-page:not(.settings-page--first-run) .settings-card__footer { padding: var(--sp-3) 0 0; border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-meta-card { display: grid; gap: var(--sp-1); }
+  /* Sentence-case labels in the three inks, never a tracked eyebrow (DESIGN: Case). */
+  .settings-page:not(.settings-page--first-run) .settings-meta-card__label { color: var(--ep-ink-3); font: 500 12px/16px var(--ep-font-ui); letter-spacing: normal; text-transform: none; }
+  .settings-page:not(.settings-page--first-run) .settings-meta-card__value { color: var(--ep-ink-1); font: 500 13px/18px var(--ep-font-ui); }
+  .settings-page:not(.settings-page--first-run) .settings-meta-card__hint { color: var(--ep-ink-3); font: 12px/16px var(--font-mono); }
   .settings-page:not(.settings-page--first-run) .tracker-status-pill,
   .settings-page:not(.settings-page--first-run) .sec-status-pill { padding: 0; border: 0; background: transparent; color: var(--ep-ink-3); }
   .settings-page:not(.settings-page--first-run) .tracker-status-pill.pill-on,

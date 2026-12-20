@@ -228,7 +228,8 @@ describe("FirstRunSyncStep", () => {
       sync.paired.mockResolvedValue([{ deviceId: "phone-1", deviceName: "Galaxy S23", platform: "android", profileId: "main", grantedScopes: [], inactive: false }]);
       render(FirstRunSyncStep, { props: { profileId: "main" } });
 
-      await waitFor(() => expect(screen.getByText("Galaxy S23")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("Syncing with Galaxy S23")).toBeTruthy());
+      expect(screen.queryByText("Galaxy S23")).toBeNull();
       await vi.advanceTimersByTimeAsync(2000);
       expect(document.querySelector('[data-scope="comics"]')?.getAttribute("data-state")).toBe("syncing");
       expect(document.querySelector('[data-scope="trackers"]')?.getAttribute("data-state")).toBe("syncing");
@@ -254,7 +255,8 @@ describe("FirstRunSyncStep", () => {
       sync.paired.mockResolvedValue([{ deviceId: "phone-1", deviceName: "Galaxy S23", platform: "android", profileId: "main", grantedScopes: [], inactive: false }]);
       render(FirstRunSyncStep, { props: { profileId: "main" } });
 
-      await waitFor(() => expect(screen.getByText("Galaxy S23")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("Syncing with Galaxy S23")).toBeTruthy());
+      expect(screen.queryByText("Galaxy S23")).toBeNull();
       await vi.advanceTimersByTimeAsync(2000);
       expect(continueReady()).toBe(false);
 

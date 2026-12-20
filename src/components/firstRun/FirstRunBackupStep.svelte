@@ -371,7 +371,7 @@
     top: 56%;
     width: 56%;
     aspect-ratio: 3 / 2.3;
-    padding: 22px 24px;
+    padding: clamp(10px, 2cqh, 18px) 18px;
     border-radius: var(--ep-radius-sheet);
     background: linear-gradient(160deg, var(--ep-bg-lift), var(--ep-bg-canvas));
     box-shadow: 0 -10px 40px -10px color-mix(in oklch, var(--ep-bg-base) 82%, transparent), inset 0 0 0 1px color-mix(in oklch, var(--ep-ink-1) 9%, transparent), var(--ep-shadow-cover);
@@ -382,10 +382,10 @@
   }
   .backup-sheet strong { color: var(--ep-ink-1); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
   .backup-sheet span { color: var(--ep-ink-3); font-size: 12px; line-height: 18px; }
-  .backup-sheet--zip { transform: translate(-72%, -96%) rotate(-6deg); }
-  .backup-sheet--tachibk { transform: translate(-50%, -66%) rotate(3deg); }
+  .backup-sheet--zip { transform: translate(-72%, -110%) rotate(-4deg); }
+  .backup-sheet--tachibk { transform: translate(-50%, -70%) rotate(2deg); }
   .backup-sheet--epb {
-    transform: translate(-28%, -34%) rotate(-1deg);
+    transform: translate(-28%, -30%) rotate(-1deg);
     background: linear-gradient(160deg, color-mix(in oklch, var(--ep-accent) 20%, var(--ep-bg-lift)), color-mix(in oklch, var(--ep-accent) 6%, var(--ep-bg-canvas)));
   }
   .backup-sheet--epb::after {
@@ -409,6 +409,7 @@
   .backup-fly-cover {
     position: absolute;
     width: 54px;
+    max-width: none;
     aspect-ratio: 2 / 3;
     border-radius: var(--ep-radius-control-thumb);
     object-fit: cover;

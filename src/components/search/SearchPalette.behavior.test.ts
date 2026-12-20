@@ -196,7 +196,7 @@ describe("SearchPalette behavior", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
-    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings…" });
     expect(store.searchOpen).toBe(false);
     expect(store.searchEngaged).toBe(true);
     expect(document.activeElement).toBe(input);
@@ -220,7 +220,7 @@ describe("SearchPalette behavior", () => {
     store.openSearchPalette("home", "moon");
     render(SearchPalette);
 
-    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings…" });
     expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
 
@@ -239,12 +239,19 @@ describe("SearchPalette behavior", () => {
     render(SearchPalette);
 
     expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
+    const firstScope = screen.getByRole("tab", { name: /^All/ });
+    firstScope.focus();
+    await fireEvent.keyDown(firstScope, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: /Library/ }));
+    expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(firstScope);
     await fireEvent.click(screen.getByRole("tab", { name: /Settings/ }));
     expect(screen.queryByRole("option", { name: /Moon Reader/i })).toBeNull();
     await fireEvent.click(screen.getByRole("tab", { name: /Library/ }));
     expect(screen.getByRole("option", { name: /Moon Reader/i })).toBeTruthy();
 
-    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings…" });
     await fireEvent.keyDown(input, { key: "Escape" });
     await fireEvent.keyDown(origin, { key: "Escape" });
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
@@ -312,7 +319,7 @@ describe("SearchPalette behavior", () => {
     render(SearchPalette);
 
     await screen.findByRole("dialog");
-    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings..." });
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings…" });
     await fireEvent.keyDown(input, { key: "Escape" });
 
     await waitFor(() => {
@@ -742,7 +749,7 @@ describe("SearchPalette behavior", () => {
       expect(screen.queryByText("Browse search")).toBeNull();
       expect(store.searchQuery).toBe("moon");
       expect(store.searchOpen).toBe(true);
-      expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Search library, downloads, settings..." }));
+      expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Search library, downloads, settings…" }));
     });
   });
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { QrCode } from "phosphor-svelte";
   import { onMount, tick, untrack, type Component } from "svelte";
-  import { CaretLeft, ArrowsClockwise, BookOpenText, Books, CaretRight, Check, Desktop, DeviceMobile, Key, Laptop, WifiHigh, WarningCircle, X } from "phosphor-svelte";
+  import { CaretLeft, ArrowsClockwise, Book, BookOpenText, Books, CaretRight, Check, Desktop, DeviceMobile, Key, Laptop, WifiHigh, WarningCircle, X } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
   import { arrive, enterElements, findByData, motionFade, motionFly, pulse, prefersReducedMotion, spring } from "../../lib/motion/firstRunMotion";
   import { firstRunSyncReadinessKey, refreshFirstRunSyncLibrary } from "../../lib/setup/firstRunSyncReadiness";
@@ -132,7 +132,7 @@
   }
   const scopes = $derived([
     { id: "comics", icon: Books, label: $_("firstRun.sync.scopeComics"), state: comicsState() },
-    { id: "books", icon: BookOpenText, label: $_("firstRun.sync.scopeBooks"), state: scopeState(snapshot?.booksScopeCheckpoint) },
+    { id: "books", icon: Book, label: $_("firstRun.sync.scopeBooks"), state: scopeState(snapshot?.booksScopeCheckpoint) },
     { id: "novels", icon: BookOpenText, label: $_("firstRun.sync.scopeNovels"), state: scopeState(snapshot?.novelsScopeCheckpoint) },
     { id: "trackers", icon: Key, label: $_("firstRun.sync.scopeTrackers"), state: trackersState() },
   ]);
@@ -567,7 +567,7 @@
   </div>
 
   <div class="sync-panel">
-    {#if peerIsPhone}<p class="sync-peer-name">{targetName}</p>{/if}
+    {#if peerIsPhone && stage !== "syncing"}<p class="sync-peer-name">{targetName}</p>{/if}
     {#if remotePairing && stage === "scan" && phoneScene.code}
       <FirstRunTitle text={$_("firstRun.sync.matchTitle")} effect="glide" />
     {:else if remotePairing && stage === "scan"}

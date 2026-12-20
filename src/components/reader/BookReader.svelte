@@ -2872,6 +2872,7 @@
           eyebrow={$_("ui_reader")}
           title={$_("bookDetail_errors_couldNotOpen")}
           body={error}
+          actions={[{ label: $_("downloads_actions_retry"), kind: "primary", onClick: loadActiveBook }]}
         />
       </div>
     {/if}
@@ -2985,6 +2986,7 @@
   }
 
   .error-stack {
+    pointer-events: auto;
     flex-direction: column;
     gap: var(--sp-3);
     background: var(--component-reader-core-error-overlay-bg);

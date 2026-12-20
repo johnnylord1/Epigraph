@@ -1166,10 +1166,21 @@
       return;
     }
     if (!paletteOpen) return;
+    const scopeButton = event.target instanceof HTMLElement && event.target.matches(".search-palette__scope");
+    if (scopeButton && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const index = SEARCH_SCOPES.findIndex((scope) => scope.id === activeScope);
+      const delta = event.key === "ArrowLeft" ? -1 : 1;
+      const next = (index + delta + SEARCH_SCOPES.length) % SEARCH_SCOPES.length;
+      setScope(SEARCH_SCOPES[next].id);
+      paletteRoot?.querySelectorAll<HTMLButtonElement>(".search-palette__scope")[next]?.focus();
+      return;
+    }
     if (event.key === "Tab") {
       const focusable = [...(paletteRoot?.querySelectorAll<HTMLElement>(
         'input, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ) ?? [])].filter((element) => !element.hidden && element.getClientRects().length > 0);
+      ) ?? [])].filter((element) => element.tabIndex >= 0 && !element.hidden && element.getClientRects().length > 0);
       if (focusable.length === 0) {
         event.preventDefault();
         return;
@@ -1816,7 +1827,7 @@
     <footer class="search-palette__shortcuts" aria-label={$_("commandPalette_keyboardShortcuts")}>
       <span><kbd>↑↓</kbd>{$_("commandPalette_move")}</span>
       <span><kbd>Enter</kbd>{$_("ui_open")}</span>
-      <span><kbd>Tab</kbd>{$_("commandPalette_changeScope")}</span>
+      {#if paletteView !== "browse" && renderedQuery.trim()}<span><kbd>← →</kbd>{$_("commandPalette_changeScope")}</span>{/if}
       <span><kbd>Ctrl Enter</kbd>{$_("commandPalette_searchBrowse")}</span>
     </footer>
 </div>
@@ -2173,6 +2184,7 @@
   }
 
   .search-palette__result.is-active {
+    box-shadow: inset 2px 0 var(--ep-accent);
     background: var(--ep-accent-soft);
     color: var(--ep-ink-1);
   }

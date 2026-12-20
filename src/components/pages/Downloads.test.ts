@@ -237,7 +237,7 @@ describe("Downloads", () => {
       expect(screen.getByText("Vagabond")).toBeTruthy();
     });
 
-    const input = screen.getByPlaceholderText("Search downloads...");
+    const input = screen.getByPlaceholderText("Search downloads…");
     await fireEvent.input(input, { target: { value: "vinland" } });
 
     expect(screen.queryByText("Vagabond")).toBeNull();
@@ -592,7 +592,7 @@ describe("Downloads", () => {
       const novelRow = () => container.querySelector('[data-download-novel-id="novel-1"]');
       expect(novelRow()).toBeTruthy();
 
-      const input = screen.getByPlaceholderText("Search downloads...");
+      const input = screen.getByPlaceholderText("Search downloads…");
       await fireEvent.input(input, { target: { value: "vinland" } });
       expect(novelRow()).toBeNull();
       expect(screen.getByText("Vinland Saga")).toBeTruthy();

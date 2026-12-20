@@ -389,8 +389,7 @@
       <img src={setupCovers.frieren.src} alt="" />
       <span class="hub-tick">
         <span class="hub-pulse"></span>
-        {$_("detail.table.chapter")}
-        <b class="hub-roll"><i>88<br />89</i></b>
+        <span>{$_("detail.table.chapter")} <b class="hub-roll"><i>88<br />89</i></b></span>
       </span>
     </div>
   </div>
@@ -552,6 +551,7 @@
     gap: 8px;
     animation: tr-node-in 0.9s calc(0.45s + var(--d) * 0.12s) cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
+  .constellation-node span { background: var(--ep-bg-base); padding-inline: 4px; }
   .constellation-node b {
     width: 52px;
     height: 52px;

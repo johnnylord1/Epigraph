@@ -1174,6 +1174,12 @@
     transition: color var(--motion-duration-normal);
   }
 
+  .downloads-item:hover,
+  .downloads-item:focus-within {
+    background: var(--ep-hover);
+    border-radius: var(--ep-radius-sm);
+  }
+
   .downloads-item.is-now,
   .downloads-item:hover {
     color: var(--ep-ink-1);

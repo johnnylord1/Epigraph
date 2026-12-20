@@ -56,7 +56,7 @@
   function row(label: string, left: number | null, busyDetail: string, { warning = "", ring = 0 } = {}) {
     const waiting = left === null || left > 0;
     if (inactive) return { label, state: "wait" as RowState, detail: $_("syncd_live_resumes"), value: $_("syncd_live_waiting"), warning: "", ring: 0 };
-    if (!progress) return { label, state: "wait" as RowState, detail: $_("syncd_live_unavailable"), value: "", warning: "", ring: 0 };
+    if (!progress) return { label, state: "wait" as RowState, detail: "", value: "", warning: "", ring: 0 };
     if (!waiting) return { label, state: "ok" as RowState, detail: $_("syncd_live_upToDate"), value: "", warning, ring: 0 };
     return {
       label,
@@ -102,7 +102,7 @@
         </span>
         <span class="sync-live__text">
           <span class="sync-live__name">{item.label}</span>
-          <span class="sync-live__detail">{item.detail}{#if item.warning}<em>{item.detail ? " · " : ""}{item.warning}</em>{/if}</span>
+          {#if item.detail || item.warning}<span class="sync-live__detail">{item.detail}{#if item.warning}<em>{item.detail ? " · " : ""}{item.warning}</em>{/if}</span>{/if}
         </span>
         <span class="sync-live__value">{item.value}</span>
       </li>
