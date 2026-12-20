@@ -9936,7 +9936,7 @@
   .browseHeaderSearchClear:hover,
   .browseHeaderSearchClear:focus-visible { color: var(--ep-ink-1); }
   @container canvas (width < 900px) {
-    .browseHeaderSearch { width: min(200px, 32vw); }
+    .browseHeaderSearch { width: min(240px, 32vw); }
   }
   .catalogSidebar {
     width: var(--component-browse-catalogsidebar-width);

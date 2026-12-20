@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { portalToBody } from "../../lib/ui/portalToBody";
   import { translate } from "../../lib/i18n/runtime";
   import { readableErrorText } from "../../lib/i18n/networkErrorText";
   import { onMount, untrack } from "svelte";
@@ -214,12 +215,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     selectedPkgName ? extensions.find((extension) => extension.pkgName === selectedPkgName) ?? null : null,
   );
 
-  $effect(() => {
-    if (typeof document === "undefined") return;
-    document.body.classList.toggle("epigraph-sources-modal-open", utilityPanel !== null);
-    return () => document.body.classList.remove("epigraph-sources-modal-open");
-  });
-
   function matchesExtensionSearch(extension: ManagedExtension, query: string) {
     return (
       !query ||
@@ -361,8 +356,11 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     });
   }
 
-  function extensionErrorMessage(error: unknown) {
-    return error instanceof Error ? error.message : String(error || translate("ui_extensionActionFailed"));
+  function extensionErrorMessage(error: unknown, fallback = translate("ui_extensionActionFailed")) {
+    const message = typeof error === "string" ? error
+      : error && typeof error === "object" && "message" in error ? error.message : null;
+    if (typeof message !== "string" || !message.trim() || message.trim() === "[object Object]") return fallback;
+    return readableErrorText(message);
   }
 
   function preferenceKey(sourceId: string, position: number): string {
@@ -698,7 +696,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     } catch (error) {
       console.error(error);
       if (isCurrentExtensionLoad(run, "manga")) {
-        extensionLoadError = extensionErrorMessage(error);
+        extensionLoadError = extensionErrorMessage(error, translate("sources_runtime_sourcesReadFailed"));
         if (lastMangaExtensions.length > 0) extensions = lastMangaExtensions;
       }
     } finally {
@@ -1736,16 +1734,16 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
           {#if refreshing}<CircleNotch size={13} weight="bold" class="anim-spin" />{:else}<ArrowsClockwise size={13} weight="bold" />{/if}
         </button>
         {#if isNovelMode}
-          <button class="headerAction sourceActionLink" class:active={utilityPanel === "novelRepos"} type="button" title={$_("sources.repositories.manageNovel")} onclick={() => openUtilityPanel("novelRepos")}>
+          <button class="headerAction sourceActionLink" class:active={utilityPanel === "novelRepos"} type="button" aria-label={$_("sources.repositories.title")} title={$_("sources.repositories.manageNovel")} onclick={() => openUtilityPanel("novelRepos")}>
             <LinkSimple size={15} weight="bold" />
             <span>{$_("sources.repositories.title")}</span>
           </button>
         {:else}
-          <button class="headerAction sourceActionLink" class:active={utilityPanel === "repos"} type="button" title={$_("sources.repositories.manageManga")} onclick={() => openUtilityPanel("repos")}>
+          <button class="headerAction sourceActionLink" class:active={utilityPanel === "repos"} type="button" aria-label={$_("sources.repositories.title")} title={$_("sources.repositories.manageManga")} onclick={() => openUtilityPanel("repos")}>
             <LinkSimple size={15} weight="bold" />
             <span>{$_("sources.repositories.title")}</span>
           </button>
-          <button class="headerAction sourceActionLink" class:active={utilityPanel === "apk"} type="button" title={$_("sources.apk.title")} onclick={() => openUtilityPanel("apk")}>
+          <button class="headerAction sourceActionLink" class:active={utilityPanel === "apk"} type="button" aria-label={$_("sources.apk.action")} title={$_("sources.apk.title")} onclick={() => openUtilityPanel("apk")}>
             <DownloadSimple size={15} weight="bold" />
             <span>{$_("sources.apk.action")}</span>
           </button>
@@ -1756,7 +1754,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     <div class="sourcesSurface">
 
     {#if isNovelMode && utilityPanel === "novelRepos"}
-      <div class="repoOverlay" role="presentation">
+      <div {@attach portalToBody} class="repoOverlay" role="presentation">
         <button class="repoOverlayBackdrop" type="button" aria-label={$_("sources.repositories.closePanel")} onclick={() => (utilityPanel = null)}></button>
         <div class="utilityPanel repoWindow novelRepoPanel" role="dialog" aria-modal="true" aria-label={$_("sources.repositories.novelTitle")}>
         <div class="utilityHeader">
@@ -1764,7 +1762,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
             <strong>{$_("sources.repositories.novelTitle")}</strong>
             <span>{novelRepositorySummary}</span>
           </div>
-          <button class="closeUtility" type="button" onclick={() => (utilityPanel = null)}><X size={14} weight="bold" /></button>
+          <button class="closeUtility" type="button" aria-label={$_("sources.repositories.closePanel")} onclick={() => (utilityPanel = null)}><X size={14} weight="bold" /></button>
         </div>
 
         {#if novelRepositoryState}
@@ -1829,7 +1827,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     {/if}
 
     {#if !isNovelMode && utilityPanel === "apk"}
-      <div class="repoOverlay" role="presentation">
+      <div {@attach portalToBody} class="repoOverlay" role="presentation">
         <button class="repoOverlayBackdrop" type="button" aria-label={$_("sources.apk.closePanel")} onclick={() => openUtilityPanel("apk")}></button>
         <div class="utilityPanel repoWindow repoWindowNarrow apkInstallDialog" role="dialog" aria-modal="true" aria-label={$_("sources.apk.title")}>
           <div class="utilityHeader">
@@ -1878,7 +1876,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     {/if}
 
     {#if !isNovelMode && utilityPanel === "repos"}
-      <div class="repoOverlay" role="presentation">
+      <div {@attach portalToBody} class="repoOverlay" role="presentation">
         <button class="repoOverlayBackdrop" type="button" aria-label={$_("sources.repositories.closePanel")} onclick={() => (utilityPanel = null)}></button>
         <div class="utilityPanel repoWindow novelRepoPanel" role="dialog" aria-modal="true" aria-label={$_("sources.repositories.mangaTitle")}>
           <div class="utilityHeader">
@@ -1886,7 +1884,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
               <strong>{$_("sources.repositories.mangaTitle")}</strong>
               <span>{$_("sources.repositories.mangaSummary", { count: repos.length })}</span>
             </div>
-            <button class="closeUtility" type="button" onclick={() => (utilityPanel = null)}><X size={14} weight="bold" /></button>
+            <button class="closeUtility" type="button" aria-label={$_("sources.repositories.closePanel")} onclick={() => (utilityPanel = null)}><X size={14} weight="bold" /></button>
           </div>
         {#if reposLoading}
           <div class="loadingInline"><CircleNotch size={15} weight="bold" class="anim-spin" /></div>
@@ -2040,6 +2038,13 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                   <button class="actionBtn" type="button" disabled={isExtensionWorking(extension.pkgName)} onclick={(event) => updateExtension(event, extension)}>
                     {$_("sources.actions.update")}
                   </button>
+                  <Switch
+                    className="extensionSwitch"
+                    checked
+                    disabled={isExtensionWorking(extension.pkgName)}
+                    label={$_("sources.card.installed", { name: baseName(extension.name) })}
+                    onchange={() => void removeExtension(extension)}
+                  />
                 </div>
                 {#if operationErrors.get(extension.pkgName)}
                   <p class="extensionOperationError">{readableErrorText(operationErrors.get(extension.pkgName) ?? "")}</p>
@@ -2382,7 +2387,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     top: 0;
     right: 0;
     bottom: 0;
-    left: calc(-1 * var(--component-sources-sidebar-width));
+    left: 0;
     z-index: var(--component-sources-overlay-z-index);
     display: grid;
     place-items: center;
@@ -2399,17 +2404,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     backdrop-filter: var(--component-sources-overlay-blur);
   }
 
-  :global(body.epigraph-sources-modal-open .n-sidebar::after) {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    z-index: var(--component-sources-sidebar-scrim-z-index);
-    pointer-events: none;
-    border-radius: inherit;
-    background: var(--component-sources-sidebar-scrim-bg);
-    backdrop-filter: var(--component-sources-sidebar-scrim-blur);
-  }
-
   .repoWindow {
     position: relative;
     z-index: var(--component-sources-window-z-index);
@@ -2420,9 +2414,13 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     border-color: var(--component-sources-window-border);
     background: var(--component-sources-window-bg);
     box-shadow: var(--component-sources-window-shadow);
-    animation: repoWindowIn 150ms ease both;
+    animation: repoWindowIn 160ms var(--ep-ease-out) both;
   }
 
+  :global(html[data-epigraph-reduced-motion="true"]) .repoWindow { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .repoWindow { animation: none; }
+  }
   .repoWindowNarrow {
     width: min(500px, 100%);
   }
@@ -2463,8 +2461,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   .utilityHeaderCopy span {
     color: var(--component-sources-subtle-fg);
-    font-size: 11px;
-    font-weight: 700;
+    font: 400 12px/16px var(--ep-font-ui);
   }
 
   .apkInstallDialog {
@@ -2627,14 +2624,17 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .inlineForm input {
     flex: 1;
     min-width: 0;
-    min-height: 33px;
-    padding: 0 12px;
+    min-height: 34px;
+    padding: 0;
     border-radius: var(--component-sources-field-radius);
-    border: 1px solid var(--component-sources-field-border);
+    border: 0;
+    border-bottom: 1px solid var(--component-sources-field-border);
     background: var(--component-sources-field-bg);
     color: var(--component-sources-field-fg);
     outline: 0;
   }
+
+  .inlineForm input:focus { border-bottom-color: var(--ep-accent); }
 
   .inlineForm input.error {
     border-color: var(--component-sources-field-error-border);
@@ -2734,12 +2734,24 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   .novelRepoPanel {
-    gap: 10px;
+    width: min(560px, 100%);
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+    padding: 22px 24px;
+    gap: 16px;
+    background: var(--ep-win-hair), var(--ep-win-fill), var(--ep-bg-canvas);
+    border: 0;
+  }
+  .novelRepoPanel .utilityHeader { padding: 0; border: 0; }
+  .novelRepoPanel .utilityHeaderCopy span, .novelRepoPanel .novelRepoCopy span { color: var(--ep-ink-2); }
+  .novelRepoPanel .inlineForm button {
+    min-height: 32px;
+    font: 500 13px/18px var(--ep-font-ui);
   }
 
   .novelRepoRow {
     min-height: 46px;
-    padding: 7px 8px 7px 10px;
+    padding: 6px 0;
   }
 
   /* Beats `.repoRow span`, which would stretch the glyph box. */
@@ -2773,18 +2785,17 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   .novelRepoCopy strong {
     color: var(--component-sources-cell-fg);
-    font-size: 11.5px;
-    font-weight: 850;
+    font: 500 13px/18px var(--ep-font-ui);
   }
 
   .novelRepoCopy span {
     color: var(--component-sources-muted-fg);
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .novelRepoCopy small {
     color: var(--component-sources-error-fg);
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .novelRepoActions {
@@ -2799,12 +2810,12 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     display: inline-flex;
     width: auto;
     min-width: 58px;
-    height: 25px;
+    height: 32px;
     padding: 0 8px;
     border-radius: var(--component-sources-novel-repo-action-radius);
-    font-size: 9.5px;
-    font-weight: 900;
-    background: var(--component-sources-repo-action-bg);
+    font: 500 12px/16px var(--ep-font-ui);
+    color: var(--ep-ink-2);
+    background: transparent;
   }
 
   @keyframes repoWindowIn {
@@ -3240,7 +3251,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .pendingUpdatesHeading .updateAllPending:hover:not(:disabled),
   .extensionRowActions .actionBtn:hover:not(:disabled) { background: var(--ep-accent); color: var(--ep-on-accent); }
   .extensionCard {
-    grid-template-columns: 34px minmax(0, 1fr) 130px 150px 150px;
+    grid-template-columns: 34px minmax(0, 1fr) 184px 96px 150px;
     align-items: center;
     column-gap: 14px;
     height: 54px;
@@ -3288,7 +3299,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .extensionRowActions > :global(.extensionSwitch) { margin-left: 8px; }
 
   @media (max-width: 900px) {
-    .extensionCard { grid-template-columns: 34px minmax(0, 1fr) 110px 150px; }
+    .extensionCard { grid-template-columns: 34px minmax(0, 1fr) 172px 150px; }
     .extensionVersion { display: none; }
   }
   @media (max-width: 760px) {

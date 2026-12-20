@@ -1531,7 +1531,9 @@ describe("BrowseV3", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Install APK file" });
     expect(dialog).toBeTruthy();
-    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement | null;
+    // The dialog moves to <body> so its scrim covers the sidebar too.
+    expect(container.contains(dialog)).toBe(false);
+    const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement | null;
     expect(fileInput).toBeTruthy();
     expect(fileInput?.classList.contains("apkFileInput")).toBe(true);
     expect(within(dialog).getByRole("button", { name: "Choose file" })).toBeTruthy();

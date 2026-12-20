@@ -59,14 +59,14 @@ describe("Sources theme token contract", () => {
     expect(unused).toEqual([]);
   });
 
-  it("uses the mockup extension row proportions and a name-based initial badge", () => {
+  it("uses extension row proportions that fit long language names and a name-based initial badge", () => {
     const source = read("src/components/pages/SourcesView.svelte");
     const rowRule = Array.from(source.matchAll(/\.extensionCard\s*\{([^}]*)\}/g), (match) => match[1] ?? "")
-      .find((rule) => rule.includes("130px 150px 150px")) ?? "";
+      .find((rule) => rule.includes("184px 96px 150px")) ?? "";
     const initialRule = lastStyleRule(source, ".extensionInitial");
     const iconRule = lastStyleRule(source, ".extensionCardIcon");
 
-    expect(rowRule).toContain("grid-template-columns: 34px minmax(0, 1fr) 130px 150px 150px;");
+    expect(rowRule).toContain("grid-template-columns: 34px minmax(0, 1fr) 184px 96px 150px;");
     expect(rowRule).toContain("height: 54px;");
     expect(rowRule).toContain("padding: 0 10px;");
     expect(rowRule).toContain("margin: 0 -10px;");

@@ -238,7 +238,6 @@
   --color-sources-danger-source: var(--color-danger);
   --color-sources-control-surface-source: var(--color-background-void);
   --color-sources-window-base-source: var(--color-elevated);
-  --color-sources-repo-row-source: var(--color-elevated);
   --color-sources-field-error-source: var(--color-danger);
   --color-sources-card-hover-source: var(--color-elevated);
   --color-sources-primary-ink-source: var(--color-on-accent-strong);
@@ -1828,10 +1827,6 @@
   --component-sources-overlay-z-index: var(--z-modal);
   --component-sources-overlay-bg: var(--component-overlay-bg);
   --component-sources-overlay-blur: var(--blur-backdrop);
-  --component-sources-sidebar-width: var(--shell-sidebar-width, 76px);
-  --component-sources-sidebar-scrim-z-index: 3;
-  --component-sources-sidebar-scrim-bg: var(--component-overlay-bg);
-  --component-sources-sidebar-scrim-blur: var(--blur-backdrop);
   --component-sources-window-z-index: 1;
   --component-sources-window-bg: var(--component-modal-bg);
   --component-sources-window-border: var(--component-modal-border);
@@ -1841,9 +1836,9 @@
   --component-sources-panel-border: transparent;
   --component-sources-panel-divider: var(--color-divider);
   --component-sources-hint-fg: var(--text-secondary);
-  --component-sources-field-radius: var(--radius-lg);
-  --component-sources-field-bg: var(--component-input-bg);
-  --component-sources-field-border: var(--component-input-border);
+  --component-sources-field-radius: 0;
+  --component-sources-field-bg: transparent;
+  --component-sources-field-border: var(--component-sources-panel-divider);
   --component-sources-field-fg: var(--component-input-fg);
   --component-sources-field-error-border: var(--color-danger);
   --component-sources-apk-picker-radius: var(--radius-lg);
@@ -1879,10 +1874,10 @@
   --component-sources-error-fg: var(--color-danger);
   --component-sources-scrollbar-thumb: var(--color-border);
   --component-sources-repo-row-radius: var(--radius-md);
-  --component-sources-repo-row-bg: var(--component-card-bg);
-  --component-sources-repo-row-border: var(--component-card-border);
+  --component-sources-repo-row-bg: transparent;
+  --component-sources-repo-row-border: transparent;
   --component-sources-repo-action-radius: var(--radius-md);
-  --component-sources-novel-repo-action-radius: 7px;
+  --component-sources-novel-repo-action-radius: var(--ep-radius-sm);
   --component-sources-repo-action-bg: var(--component-button-bg);
   --component-sources-card-border: transparent;
   --component-sources-card-hover-bg: var(--component-button-bg-hover);

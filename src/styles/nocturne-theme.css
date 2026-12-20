@@ -1228,12 +1228,6 @@
     radial-gradient(circle at 50% -8%, color-mix(in srgb, var(--accent-bright) 10%, transparent), transparent 34%),
     color-mix(in srgb, var(--color-deep-scrim-source) 70%, transparent);
   --component-sources-overlay-blur: blur(8px) saturate(0.82);
-  --component-sources-sidebar-width: var(--shell-sidebar-width, 76px);
-  --component-sources-sidebar-scrim-z-index: 3;
-  --component-sources-sidebar-scrim-bg:
-    radial-gradient(circle at 50% 7%, color-mix(in srgb, var(--accent-bright) 8%, transparent), transparent 44%),
-    color-mix(in srgb, var(--color-deep-scrim-source) 58%, transparent);
-  --component-sources-sidebar-scrim-blur: blur(5px) saturate(0.86);
   --component-sources-window-z-index: 1;
   --component-sources-window-bg:
     linear-gradient(180deg, color-mix(in srgb, var(--color-deep-panel-source) 98%, transparent), color-mix(in srgb, var(--color-deep-panel-raised-source) 98.5%, transparent)),
@@ -1248,9 +1242,9 @@
   --component-sources-panel-border: transparent;
   --component-sources-panel-divider: color-mix(in srgb, var(--color-highlight-source) 5.5%, transparent);
   --component-sources-hint-fg: color-mix(in srgb, var(--text-secondary) 62%, transparent);
-  --component-sources-field-radius: 13px;
-  --component-sources-field-bg: color-mix(in srgb, var(--color-sources-field-surface-source) 82%, transparent);
-  --component-sources-field-border: color-mix(in srgb, var(--color-highlight-source) 7%, transparent);
+  --component-sources-field-radius: 0;
+  --component-sources-field-bg: transparent;
+  --component-sources-field-border: var(--component-sources-panel-divider);
   --component-sources-field-fg: color-mix(in srgb, var(--color-sources-text-bright-source) 86%, transparent);
   --component-sources-field-error-border: color-mix(in srgb, var(--color-sources-field-error-source) 45%, transparent);
   --component-sources-apk-picker-radius: 12px;
@@ -1286,8 +1280,8 @@
   --component-sources-error-fg: color-mix(in srgb, var(--color-sources-danger-source) 72%, transparent);
   --component-sources-scrollbar-thumb: color-mix(in srgb, var(--accent-bright) 18%, transparent);
   --component-sources-repo-row-radius: 11px;
-  --component-sources-repo-row-bg: color-mix(in srgb, var(--color-sources-repo-row-source) 92%, transparent);
-  --component-sources-repo-row-border: color-mix(in srgb, var(--color-highlight-source) 7%, transparent);
+  --component-sources-repo-row-bg: transparent;
+  --component-sources-repo-row-border: transparent;
   --component-sources-repo-action-radius: 9px;
   --component-sources-repo-action-bg: color-mix(in srgb, var(--color-highlight-source) 4%, transparent);
   --component-sources-card-border: transparent;
@@ -1630,7 +1624,6 @@
   --color-sources-danger-source: #ff9494;
   --color-sources-control-surface-source: #0c0c11;
   --color-sources-window-base-source: #111116;
-  --color-sources-repo-row-source: #19181f;
   --color-sources-field-error-source: #ff7070;
   --color-sources-card-hover-source: #1a1822;
   --color-sources-primary-ink-source: #221a33;
