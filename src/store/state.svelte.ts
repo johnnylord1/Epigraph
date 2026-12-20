@@ -2028,7 +2028,9 @@ class Store {
   // Settings. Library owns fetching; Settings reads and mutates in-place.
   // No pub/sub or guard flags needed — both components share this $state ref.
   categories: Category[] = $state([]);
-  libraryMangaSnapshot: Manga[] = $state([]);
+  // Library updates replace the snapshot. Avoid creating reactive proxies for every
+  // field of every comic when Home and the sidebar read a large catalog.
+  libraryMangaSnapshot: Manga[] = $state.raw([]);
   searchNovelLibraryEntries: PersistedNovelLibraryEntry[] = $state([]);
   searchNovelLibraryChapters: PersistedNovelChapterEntry[] = $state([]);
   libraryBootstrapStatus: LibraryBootstrapStatus = $state("idle");

@@ -273,6 +273,12 @@
   });
 
   const allManga = $derived(store.libraryMangaSnapshot);
+  // Layout keeps Library mounted behind Home. Defer filtering and rebuilding the
+  // hidden grid until we return, but keep mutations and background jobs on live data.
+  const gridManga = $derived.by(() => {
+    void libraryBootstrapScopeKey;
+    return store.navPage === "library" ? allManga : untrack(() => allManga);
+  });
   // Once per session, after startup settles (and the built-in Cloudflare solver is enabled),
   // every library cover is cached so paired phones get covers for titles never shown here.
   let coverWarmTimer: ReturnType<typeof setTimeout> | null = null;
@@ -999,7 +1005,7 @@
       librarySection: "comics",
       libraryFilter: store.libraryFilter,
       profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? null,
-      mangas: allManga,
+      mangas: gridManga,
       categories: store.categories,
       defaultCategoryId: store.settings.defaultLibraryCategoryId ?? null,
       hiddenCategoryIds: store.settings.hiddenCategoryIds ?? [],
@@ -1064,7 +1070,7 @@
   );
 
   $effect(() => {
-    if (recoveredEmptyStartupCategory) return;
+    if (store.navPage !== "library" || recoveredEmptyStartupCategory) return;
     if (store.librarySection !== "comics") return;
     if (loading || comicsSearch.trim() || activeLibraryGenre) return;
     const filter = store.libraryFilter;
@@ -1255,7 +1261,7 @@
   }
 
   const comicsGenreChips = $derived(
-    genreChipsFromCounts(collectGenreCounts(allManga.flatMap((manga) => manga.genre ?? []))),
+    genreChipsFromCounts(collectGenreCounts(gridManga.flatMap((manga) => manga.genre ?? []))),
   );
   const booksGenreChips = $derived(
     genreChipsFromCounts(collectGenreCounts([
@@ -1706,7 +1712,7 @@
     setLibraryFilter("library");
   }
 
-  const comicsByCardId = $derived(new Map(allManga.map((manga) => [createComicLibraryCardId(manga.id), manga])));
+  const comicsByCardId = $derived(new Map(gridManga.map((manga) => [createComicLibraryCardId(manga.id), manga])));
   const booksByCardId = $derived(new Map(store.books.map((book) => [createBookLibraryCardId(book.id), book])));
 
   const comicsActions = $derived(createComicsLibraryActions({

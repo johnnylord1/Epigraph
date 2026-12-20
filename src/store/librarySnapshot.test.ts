@@ -10,6 +10,16 @@ describe("library snapshot writes", () => {
     expect(sameSnapshotData({ at: new Date(1) }, { at: new Date(1) })).toBe(false);
   });
 
+  test("publishes the catalog without wrapping every comic and replaces changed detail rows", () => {
+    const rows = [{ id: 7, title: "Original", thumbnailUrl: "", inLibrary: true }];
+    store.setLibraryMangaSnapshot(rows);
+    expect(store.libraryMangaSnapshot[0]).toBe(rows[0]);
+    store.syncLibraryMangaFromDetail({ ...rows[0], title: "Updated" });
+    expect(store.libraryMangaSnapshot).not.toBe(rows);
+    expect(rows[0].title).toBe("Original");
+    expect(store.libraryMangaSnapshot[0]?.title).toBe("Updated");
+  });
+
   test("keeps the current snapshot when a reload brings back the same manga", () => {
     store.setLibraryMangaSnapshot([{ id: 7, title: "Same", thumbnailUrl: "" } as never]);
     const current = store.libraryMangaSnapshot;

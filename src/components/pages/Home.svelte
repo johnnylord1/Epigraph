@@ -163,6 +163,7 @@
     }
   }
   const libraryManga = $derived(store.libraryMangaSnapshot);
+  const mangaById = $derived(new Map(libraryManga.map((m) => [m.id, m] as const)));
   const libraryBooks = $derived(store.books);
   const bookProgressById = $derived(new Map(store.bookProgress.map((p) => [p.bookId, p] as const)));
 
@@ -485,7 +486,7 @@
     for (const entry of store.history ?? []) {
       if (seenManga.has(entry.mangaId)) continue;
       seenManga.add(entry.mangaId);
-      const manga = libraryManga.find((m) => m.id === entry.mangaId);
+      const manga = mangaById.get(entry.mangaId);
       if (!manga) continue;
       const total = manga.chapterCount ?? manga.chapters?.totalCount ?? 0;
       const read = total > 0 ? Math.max(0, total - (manga.unreadCount ?? 0)) : 0;
@@ -731,7 +732,7 @@
 
     for (const notif of updateNotifications) {
       if (notif.mangaId) seen.add(notif.mangaId);
-      const manga = notif.mangaId ? libraryManga.find((m) => m.id === notif.mangaId) : undefined;
+      const manga = notif.mangaId ? mangaById.get(notif.mangaId) : undefined;
       out.push({
         key: `u:${notif.id}`,
         title: notif.mangaTitle,
@@ -794,7 +795,7 @@
     for (const entry of store.history ?? []) {
       if (seenManga.has(entry.mangaId)) continue;
       seenManga.add(entry.mangaId);
-      const manga = libraryManga.find((m) => m.id === entry.mangaId);
+      const manga = mangaById.get(entry.mangaId);
       if (!manga) continue;
       if (featuredWork?.kind === "manga" && featuredWork.manga?.id === manga.id && libraryManga.length > 4) continue;
       const unread = manga.unreadCount ?? 0;
@@ -871,7 +872,7 @@
       const pct = Math.round(Math.max(0, Math.min(1, Number(item.progress) || 0)) * 100);
       const isError = item.state === "ERROR";
       const isDownloading = item.state === "DOWNLOADING";
-      const manga = libraryManga.find((m) => m.id === item.mangaId);
+      const manga = mangaById.get(item.mangaId);
       const title = manga?.title || "Chapter download";
       const subtitle = isError
         ? $_("home_downloadFailedDetail")
