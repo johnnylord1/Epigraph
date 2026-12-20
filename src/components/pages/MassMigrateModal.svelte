@@ -173,6 +173,7 @@
     name: source.displayName,
     iconSrc: resolveServiceIconUrl(source, { kind: "source" }),
   })));
+  const emptyOrigin = $derived(!loading && !buildingPreview && !preview && step === "target" && sourceItems.length === 0);
   const originName = $derived(originSource?.displayName ?? extension.name);
   const targetName = $derived(targetSource?.displayName ?? "");
   // The title says the whole move once the works are known: "Migrate 24 works from MangaDex".
@@ -1015,7 +1016,7 @@
           {#if error}
             <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("massMigration.targetSource")} title={$_("ui_searchFailed")} body={error} />
           {:else}
-            <p class="mgd-empty">{$_("massMigration.noWorks", { source: originName })}</p>
+            <p class="mgm-lede">{$_("massMigration.noWorks", { source: originName })}</p>
           {/if}
         {:else}
           <p class="mgm-lede">{$_("massMigration.targetLede")}</p>
@@ -1178,7 +1179,7 @@
         {#if step === "target" && !loading && !buildingPreview && originSources.length > 1}
           <button class="mgd-btn" type="button" onclick={() => step = "origin"}><ArrowLeft size={15} weight="bold" />{$_("ui_back")}</button>
         {/if}
-        <button bind:this={closeButtonEl} class="mgd-btn" type="button" onclick={onClose} disabled={applying} aria-keyshortcuts="Escape">{$_("ui_cancel")}<span class="mgd-key" aria-hidden="true">Esc</span></button>
+        <button bind:this={closeButtonEl} class="mgd-btn" type="button" onclick={onClose} disabled={applying} aria-keyshortcuts="Escape">{$_(emptyOrigin ? "ui_close" : "ui_cancel")}<span class="mgd-key" aria-hidden="true">Esc</span></button>
         {#if preview || buildingPreview}
           <button class="mgd-btn mgd-btn--primary" type="button" onclick={() => applySelected()} disabled={!canMigrate} aria-keyshortcuts="Enter">
             {#if applying}<CircleNotch size={15} weight="bold" class="anim-spin" /> {$_("ui_migrating")}{:else}{$_("massMigration.migrateCount", { count: selectedMigratableCount })}<span class="mgd-key" aria-hidden="true">Enter</span>{/if}

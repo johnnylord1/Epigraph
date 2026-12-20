@@ -148,6 +148,18 @@ describe("MigrateModal", () => {
     expect(document.querySelectorAll("[data-migration-result]")).toHaveLength(1);
   });
 
+  test("skips the original source even before its metadata loads and rejects the original comic", async () => {
+    gqlMock.mockResolvedValueOnce({ sources: { nodes: [source("current-src", "Current Source"), source("asura-src", "Asura Scans")] } });
+    searchMock.mockResolvedValue([result(manga.id, manga.title, "current-src"), result(77, manga.title, "asura-src")]);
+    render(MigrateModal, { props: {
+      manga: { ...manga, source: undefined, sourceId: "current-src" }, currentChapters: [], onClose: vi.fn(), onMigrated: vi.fn(),
+    } });
+
+    await waitFor(() => expect(screen.getByText("1 of 1 searched")).toBeTruthy());
+    expect(searchMock.mock.calls.map(([input]) => input.sourceId)).toEqual(["asura-src"]);
+    expect(document.querySelector('[data-migration-result="asura-src:77"]')).toBeTruthy();
+  });
+
   test("keeps each source's closest title, and lists all of one source's results when it is chosen", async () => {
     const titles = ["Dangerous Dungeon Escape", "Dungeon Escape Side Story", "Escape Plan", "Dangerous Love"];
     searchMock.mockImplementation(async ({ sourceId }: { sourceId: string }) => titles.map((title, index) =>

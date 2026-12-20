@@ -112,7 +112,7 @@ export const MOCK_MANGAS: Manga[] = COMIC_SPECS.map((spec, index) => ({
     })),
   },
   source: {
-    id: "mock-source-1",
+    id: "1",
     name: "Epigraph Mock Press",
     lang: "en",
     displayName: "Epigraph Mock Press",

@@ -34,6 +34,15 @@ describe("browser development GraphQL mocks", () => {
     }
   });
 
+  it("identifies each comic's source consistently in the migration picker", async () => {
+    const { sources } = await mockGraphql<{ sources: { nodes: { id: string; displayName: string }[] } }>(
+      "query Sources { sources { nodes { id displayName } } }", {},
+    );
+    for (const manga of MOCK_MANGAS) {
+      expect(sources.nodes.find((node) => node.id === manga.source?.id)?.displayName).toBe(manga.source?.displayName);
+    }
+  });
+
   it("matches downloads to their catalog artwork and chapter list", async () => {
     for (const { chapter } of MOCK_DOWNLOAD_QUEUE) {
       const work = MOCK_MANGAS.find((item) => item.id === chapter.mangaId)!;

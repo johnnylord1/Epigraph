@@ -229,7 +229,7 @@
       const ready = await waitForSuwayomiGraphqlReady("sources", { attempts: 8, delayMs: 800, timeoutMs: 5000 });
       if (!ready) throw new Error(translate("sources_runtime_suwayomiStarting"));
       const d = await gql<{ sources: { nodes: Source[] } }>(GET_SOURCES);
-      sources = d.sources.nodes.filter((s) => s.id !== "0" && s.id !== manga.source?.id);
+      sources = d.sources.nodes.filter((s) => s.id !== "0" && s.id !== manga.source?.id && s.id !== manga.sourceId);
     } catch (loadError) {
       console.error(loadError);
       sourceLoadError = loadError instanceof Error ? loadError.message : String(loadError);
@@ -328,7 +328,7 @@
       signal: controller.signal,
       onSourceDone: (sourceId, outcome) => {
         groups = groups.map((group) => group.source.id === sourceId
-          ? { ...group, status: outcome.error ? "failed" : "done", results: outcome.results }
+          ? { ...group, status: outcome.error ? "failed" : "done", results: outcome.results.filter((result) => result.manga.id !== manga.id) }
           : group);
         const group = groups.find((candidate) => candidate.source.id === sourceId);
         if (!group) return;
