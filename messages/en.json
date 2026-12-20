@@ -431,6 +431,7 @@
   "sources_repositories_novelRepository": "Novel repository",
   "sources_repositories_errorEyebrow": "Repository error",
   "sources_repositories_errorTitle": "Could not update repositories",
+  "sources_repositories_unavailableBody": "Repositories show up once the server answers.",
   "sources_apk_title": "Install APK file",
   "sources_apk_action": "Install APK",
   "sources_apk_subtitle": "Install a trusted extension package manually",

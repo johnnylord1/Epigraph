@@ -16,7 +16,6 @@
     GearSix,
     LinkSimple,
     Trash,
-    X,
   } from "phosphor-svelte";
   import { gqlUpload } from "../../lib/client";
 import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
@@ -141,6 +140,8 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   let installSuccess = $state(false);
   let repos: string[] = $state([]);
   let reposLoading = $state(false);
+  // The server did not answer, so the list is unknown rather than empty.
+  let reposUnavailable = $state(false);
   let newRepoUrl = $state("");
   let repoError = $state<string | null>(null);
   let savingRepos = $state(false);
@@ -875,15 +876,17 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   async function loadRepos() {
     reposLoading = true;
+    reposUnavailable = false;
     try {
       if (!(await ensureMangaServerAwake())) {
-        repos = [];
+        reposUnavailable = true;
         return;
       }
       const runtime = await getManagedSourceRuntime();
       repos = (await runtime.listStores()).map((store) => store.indexUrl);
     } catch (error) {
       console.error(error);
+      reposUnavailable = true;
     } finally {
       reposLoading = false;
       await refreshSetupState();
@@ -1762,7 +1765,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
             <strong>{$_("sources.repositories.novelTitle")}</strong>
             <span>{novelRepositorySummary}</span>
           </div>
-          <button class="closeUtility" type="button" aria-label={$_("sources.repositories.closePanel")} onclick={() => (utilityPanel = null)}><X size={14} weight="bold" /></button>
         </div>
 
         {#if novelRepositoryState}
@@ -1835,7 +1837,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
               <strong>{$_("sources.apk.title")}</strong>
               <span>{$_("sources.apk.subtitle")}</span>
             </div>
-            <button class="closeUtility" type="button" aria-label={$_("sources.apk.closePanel")} onclick={() => openUtilityPanel("apk")}><X size={14} weight="bold" /></button>
           </div>
           <p class="apkInstallHint">{$_("sources.apk.hint")}</p>
           <div class="apkFilePicker" class:error={installError}>
@@ -1882,12 +1883,20 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
           <div class="utilityHeader">
             <div class="utilityHeaderCopy">
               <strong>{$_("sources.repositories.mangaTitle")}</strong>
-              <span>{$_("sources.repositories.mangaSummary", { count: repos.length })}</span>
+              {#if !reposLoading && !reposUnavailable}<span>{$_("sources.repositories.mangaSummary", { count: repos.length })}</span>{/if}
             </div>
-            <button class="closeUtility" type="button" aria-label={$_("sources.repositories.closePanel")} onclick={() => (utilityPanel = null)}><X size={14} weight="bold" /></button>
           </div>
         {#if reposLoading}
           <div class="loadingInline"><CircleNotch size={15} weight="bold" class="anim-spin" /></div>
+        {:else if reposUnavailable}
+          <NocturneState
+            layout="compact"
+            tone="warning"
+            icon="plug"
+            title={$_("sources_runtime_sourcesReconnecting")}
+            body={$_("sources_repositories_unavailableBody")}
+            actions={[{ label: $_("setup_retry"), kind: "secondary", onClick: () => void loadRepos() }]}
+          />
         {:else}
           {#if repos.length === 0}
             <NocturneState
@@ -2358,7 +2367,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     opacity: 0.72;
   }
 
-  .closeUtility,
   .repoRow button {
     display: grid;
     place-items: center;
@@ -2371,7 +2379,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
   }
 
-  .closeUtility:hover,
   .repoRow button:hover:not(:disabled) {
     color: var(--component-sources-control-hover-fg);
     border-color: var(--component-sources-control-hover-border);

@@ -431,6 +431,7 @@
   "sources_repositories_novelRepository": "Repositorio de novelas",
   "sources_repositories_errorEyebrow": "Error de repositorio",
   "sources_repositories_errorTitle": "No se pudieron actualizar los repositorios",
+  "sources_repositories_unavailableBody": "Los repositorios aparecen cuando el servidor responda.",
   "sources_apk_title": "Instalar archivo APK",
   "sources_apk_action": "Instalar APK",
   "sources_apk_subtitle": "Instala manualmente un paquete de extensión de confianza",

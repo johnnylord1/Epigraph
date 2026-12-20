@@ -431,6 +431,7 @@
   "sources_repositories_novelRepository": "小说仓库",
   "sources_repositories_errorEyebrow": "仓库错误",
   "sources_repositories_errorTitle": "无法更新仓库",
+  "sources_repositories_unavailableBody": "服务器响应后会显示仓库。",
   "sources_apk_title": "安装 APK 文件",
   "sources_apk_action": "安装 APK",
   "sources_apk_subtitle": "手动安装受信任的扩展包",
