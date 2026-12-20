@@ -156,7 +156,10 @@ export function createBackupWorkflow(dependencies: BackupWorkflowDependencies) {
     await coordinator.run(units);
   }
 
-  return { inspectFiles, summarize, restoreFiles, observe: coordinator.observe, detach: coordinator.detach, requestCancel: coordinator.cancel, snapshot: coordinator.snapshot };
+  return {
+    inspectFiles, summarize, restoreFiles, observe: coordinator.observe, detach: coordinator.detach,
+    requestCancel: coordinator.cancel, resumeCancelled: coordinator.resumeCancelled, snapshot: coordinator.snapshot,
+  };
 }
 
 export type BackupWorkflow = ReturnType<typeof createBackupWorkflow>;

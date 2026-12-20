@@ -117,6 +117,10 @@ describe("FirstRunBackupStep", () => {
     await waitFor(() => expect(Object.values(workflow.snapshot().units)).toEqual(["succeeded", "cancelled"]));
     expect(onRestored).not.toHaveBeenCalled();
     expect(calls).toEqual(["a.epigraphbk"]);
+    await restoreAllWhenReady();
+    await waitFor(() => expect(onRestored).toHaveBeenCalledOnce());
+    expect(calls).toEqual(["a.epigraphbk", "b.epigraphbk"]);
+    expect(workflow.snapshot().cancelled).toBe(false);
   });
   it.each([false, true])("distinguishes blocked readiness from cancellation before any writes (cancel: %s)", async cancel => {
     const preflight = Promise.withResolvers<boolean>();
@@ -148,12 +152,11 @@ describe("FirstRunBackupStep", () => {
       expect(Object.values(workflow.snapshot().units)).toEqual(["cancelled"]);
       expect(screen.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(false);
       expect(ready).toHaveBeenCalledTimes(1);
-    } else {
-      await restoreAllWhenReady();
-      await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
-      expect(write).toHaveBeenCalledTimes(1);
-      expect(ready).toHaveBeenCalledTimes(2);
     }
+    await restoreAllWhenReady();
+    await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(ready).toHaveBeenCalledTimes(2);
   });
   it("moves from focused selection to review and reports real restore progress", async () => {
     const onRestored = vi.fn();

@@ -2953,6 +2953,7 @@
     const entries = [backupInspectedEntry ?? await inspectBackupEntry(file)];
     const key = JSON.stringify([entries.map(entry => entry.key), currentRuntimeProfileId, store.runtimeServerUrl, backupUnifiedSelection, backupReviewSelections]);
     const workflow = restoreWorkflows.get(key) ?? candidate;
+    workflow.resumeCancelled();
     restoreWorkflows.set(key, workflow);
     activeRestoreWorkflow = workflow;
     restoreCancellationRequested = workflow.snapshot().cancelled;

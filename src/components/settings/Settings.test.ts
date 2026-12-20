@@ -122,7 +122,7 @@ const {
     parseEpigraphNovelsPayload: vi.fn(async () => ({ snapshot: { entries: [], chapters: [], repositories: [], plugins: [] } })),
     restoreEpigraphNovelsPayload: vi.fn(async () => ({ entries: [], chapters: [], repositories: [], plugins: [], summary: { totalEntries: 0, restoredMetadataOnlyCount: 0, restoredUsableCount: 0 } })),
     buildLnReaderNovelsBackupZip: vi.fn(async () => new Uint8Array()),
-    restoreLnReaderNovelsBackup: vi.fn(async () => ({ summary: { totalEntries: 0, restoredMetadataOnlyCount: 0, restoredUsableCount: 0, restoredNeedsRepositoryCount: 0, restoredNeedsPluginCount: 0 } })),
+    restoreLnReaderNovelsBackup: vi.fn(async () => ({ entries: [], repositories: [], plugins: [], summary: { totalEntries: 0, restoredMetadataOnlyCount: 0, restoredUsableCount: 0, restoredNeedsRepositoryCount: 0, restoredNeedsPluginCount: 0 } })),
     parseLnReaderNovelsBackup: vi.fn(async () => ({
       entries: [] as Array<{ id: string }>,
       chapters: [] as Array<{ id: string }>,
@@ -344,6 +344,8 @@ describe("Settings", () => {
     saveDialogMock.mockClear();
     tauriFetchMock.mockClear();
     gqlMock.mockClear();
+    restoreProductionNovelsMock.mockReset();
+    productionWorkflowMock.mockClear();
   });
 
   afterEach(() => {
@@ -1230,12 +1232,19 @@ describe("Settings", () => {
     expect(mainRestoreButton.hasAttribute("disabled")).toBe(true);
     await waitFor(() => expect(restoreProductionNovelsMock).toHaveBeenCalled());
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(productionWorkflowMock.mock.results.at(-1)?.value.snapshot().cancelled).toBe(true);
+    const cancelledWorkflow = productionWorkflowMock.mock.results.at(-1)?.value;
+    expect(cancelledWorkflow.snapshot().cancelled).toBe(true);
     rejectRestore(new Error("Repository is temporarily unavailable. Please retry."));
     await waitFor(() => expect(screen.getByText(translate("firstRun.backup.restoreError"))).toBeTruthy());
     expect(document.querySelector(".backup-progress")).toBeNull();
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ }).hasAttribute("disabled")).toBe(false);
-    // About ten role queries over the whole Settings page take 3-4 s alone and more under full-suite load.
+    restoreProductionNovelsMock.mockResolvedValueOnce({ summary: {} });
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ }));
+    await screen.findByText("Repositories from the backup will also be added.");
+    await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Restore/ }));
+    await waitFor(() => expect(restoreProductionNovelsMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.querySelector("[data-backup-results]")).toBeTruthy());
+    expect(cancelledWorkflow.snapshot().cancelled).toBe(false);
   }, 30_000);
 
   async function renderLnReaderSourcesRow(installed: boolean) {

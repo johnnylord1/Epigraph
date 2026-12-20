@@ -124,6 +124,8 @@
     working = true;
     restoreError = null;
     try {
+      workflow.resumeCancelled();
+      cancellationRequested = false;
       installingDependencies = true;
       await dependencies?.installAll();
       installingDependencies = false;
