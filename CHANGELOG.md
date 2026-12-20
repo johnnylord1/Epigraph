@@ -11,6 +11,15 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Sources shows a readable message when the extension service is unavailable instead of `[object Object]`, and its repository and APK dialogs now cover the whole window.
+- The shelves button in the sidebar opens the Folders settings, and long shelf lists collapse behind "Show N more".
+- The search palette's shortcut bar names the keys it really uses: Left and Right change the scope.
+- A book's empty Bookmarks filter explains how to add a bookmark instead of suggesting another chapter filter.
+- "Link as same series" lists the other works of the library under their own heading, after the matching editions.
+- A book that has never been opened shows "Start reading" on the Library hero, not "Continue reading".
+- At small window sizes the Library toolbar wraps its actions instead of covering the Books tab; in the collapsed sidebar, the Search tab no longer draws its count over the library analysis progress.
+- The book reader's error screen offers Retry.
+- Context menus announce their items as menu items, return focus to their button on Escape, and close on Tab.
 - With the app lock on, the PIN screen now blocks the app until the PIN is entered: clicks, keyboard shortcuts and Tab no longer reach the library under it, and Enter anyway or Server settings on the startup error screen ask for the PIN first.
 - An EPUB that can no longer be opened (moved, renamed or damaged) now shows "Could not open this book" with the reason instead of a spinner that never ends.
 - When the managed profile fails to start, the startup screen stays on the error with Retry instead of returning to "Initializing" on the next health check.
