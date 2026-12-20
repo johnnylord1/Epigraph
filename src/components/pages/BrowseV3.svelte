@@ -10803,7 +10803,7 @@
   /* browse-foryou.html sections: 40px apart, a 15px title with its reason beside it. */
   .searchMainColumn > .searchRecommendationSection + .searchRecommendationSection { margin-top: 40px; }
   .searchRecommendationSkeleton { gap: 40px; }
-  .searchRecommendationHeader { margin-bottom: 14px; }
+  .searchRecommendationHeader { min-height: var(--component-browse-searchrailcontrols-height); align-items: center; margin-bottom: 14px; }
   .searchRecommendationHeader h3 { font-size: 15px; white-space: nowrap; }
   /* Rails (.row, .days) and Strong matches (.lead): whole covers across the section, a wider section adds one. */
   .searchRecommendationRow {
@@ -11201,6 +11201,8 @@
     font: 500 13px/18px var(--ep-font-ui);
     cursor: default;
   }
+  .tasteLink:focus:not(:focus-visible) { outline: none; }
+  .tasteLink:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
   .tasteLink:hover { text-decoration: underline; text-underline-offset: 3px; }
   .tasteFoot {
     display: flex;

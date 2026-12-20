@@ -7832,6 +7832,13 @@
     gap: var(--sp-6) var(--settings-group-gap);
     align-items: start;
   }
+  /* In the two-column layout, stack Notifications and Discord beside Startup.
+     Keep the DOM order and let narrow panes return to the normal single column. */
+  .settings-pane[data-settings-pane="general"] { container: general-pane / inline-size; }
+  @container general-pane (min-width: 752px) and (max-width: 1099px) {
+    .settings-grid > [data-preview-anchor="startup"] { grid-row: span 2; }
+  }
+
   /* The old wide cards are ordinary groups in that grid; only the theme row and Storage's lists span it. */
   .settings-page:not(.settings-page--first-run) .settings-pane:not([data-settings-pane="appearance"]) .settings-grid:not(.settings-storage-grid) > .settings-card--wide { grid-column: auto; }
   .settings-page:not(.settings-page--first-run) .settings-subtabs {

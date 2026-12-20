@@ -150,7 +150,7 @@
       box-sizing: border-box;
       width: 24px;
       height: 24px;
-      max-width: 560px;
+      max-width: 100%;
       margin-top: -12px;
       translate: -50% 0;
       display: flex;

@@ -76,7 +76,6 @@ export interface NoticeHost {
 // ---------- timing (ms). Unhurried on purpose: the eye should be able to follow the notice to where it goes ----------
 const T = { pop: 220, unfurl: 280, textIn: 220, textOut: 160, fold: 260, wind: 120, fly: 440, back: 420, land: 340, slot: 300, absorb: 420 };
 const MAX_DOCK = 3;
-const MAX_WIDTH = 560;
 
 interface KindSpec { ic: IconName; tone: Tone; hold: number; stay: number; ring?: boolean }
 /** Tone, how long the notice holds, how long its icon stays docked before it slips into the bell (0: until handled). */
@@ -270,6 +269,7 @@ export function createNoticeHost(o: NoticeHostOptions): NoticeHost {
       q.textContent = ` · ${n.q}`;
       tx.append(q);
     }
+    tx.title = tx.textContent ?? n.text;
     const parts: HTMLElement[] = [tx];
     if (n.act) {
       const b = document.createElement("button");
@@ -791,7 +791,7 @@ export function createNoticeHost(o: NoticeHostOptions): NoticeHost {
   function place(el: HTMLElement) {
     if (!tb.offsetWidth) return 0; // not laid out (hidden, or a test without layout)
     const { L, R, mid } = span();
-    el.style.maxWidth = `${Math.max(24, Math.min(MAX_WIDTH, R - L))}px`;
+    el.style.maxWidth = `${Math.max(24, R - L)}px`;
     const w = natural(el), x = Math.max(L + w / 2, Math.min(mid, R - w / 2));
     return (R - L < w ? (L + R) / 2 : x) - mid;
   }

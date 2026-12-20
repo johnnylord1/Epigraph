@@ -463,6 +463,9 @@ describe("Settings (browser)", () => {
     await waitFor(() => {
       expect(notices.offsetLeft).toBeGreaterThan(startup.offsetLeft);
       expect(notices.offsetTop).toBe(startup.offsetTop);
+      const discord = document.querySelector<HTMLElement>('[data-preview-anchor="discord"]')!;
+      expect(discord.offsetLeft).toBe(notices.offsetLeft);
+      expect(discord.offsetTop).toBeLessThan(startup.offsetTop + startup.offsetHeight);
       expect(preview.getBoundingClientRect().top).toBeGreaterThan(notices.getBoundingClientRect().top);
     });
     document.getElementById("app-shell")!.style.width = "1280px";
