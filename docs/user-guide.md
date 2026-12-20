@@ -228,6 +228,11 @@ preserva somente metadados e estado de leitura.
    perfil atual.
 4. Inicie o restore e acompanhe o indicador de progresso.
 
+Se a restauração falhar, tente novamente na mesma sessão para pular as etapas
+já concluídas. Se você fechar o aplicativo e selecionar o mesmo backup de novo,
+o Epigraph poderá reaplicar os livros e as novels. Confira as alterações feitas
+desde a interrupção antes de confirmar.
+
 Quando o backup declara dependências, o Epigraph primeiro mostra os
 repositórios e extensões encontrados. Somente depois da aprovação explícita ele
 adiciona os repositórios ausentes, atualiza os catálogos e instala os
