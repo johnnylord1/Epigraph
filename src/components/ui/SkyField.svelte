@@ -131,8 +131,9 @@
     width: var(--s);
     height: var(--s);
     border-radius: 50%;
-    background: var(--ep-star);
-    opacity: var(--o);
+    /* The star's own strength lives in its color, so the twinkle keyframes hold only plain numbers:
+       keyframes that read a custom property run on the main thread and restyle every star each frame. */
+    background: color-mix(in srgb, var(--ep-star) calc(var(--o) * 100%), transparent);
     animation: ep-star-twinkle var(--t) var(--w) ease-in-out infinite alternate;
   }
 
@@ -154,9 +155,9 @@
   }
 
   @keyframes ep-star-twinkle {
-    0% { opacity: var(--o); }
-    60% { opacity: calc(var(--o) * 0.25); }
-    100% { opacity: var(--o); transform: scale(1.25); }
+    0% { opacity: 1; }
+    60% { opacity: 0.25; }
+    100% { opacity: 1; transform: scale(1.25); }
   }
 
   @keyframes ep-star-spark {
