@@ -36,6 +36,35 @@ describe("custom theme provider", () => {
     expect(getBuiltinExactThemePropertyNames({} as HTMLElement)).toEqual([]);
   });
 
+  test("reuses the stylesheet scan until the set of sheets changes", () => {
+    const themeRule = (properties: string[]) =>
+      ({ selectorText: '[data-theme="nocturne"]:not([data-custom-theme])', style: properties }) as unknown as CSSRule;
+    const firstRules = [themeRule(["--ep-bg-base", "color"])];
+    const firstSheet = { cssRules: firstRules } as unknown as CSSStyleSheet;
+    const styleSheets: CSSStyleSheet[] = [firstSheet];
+    const element = { ownerDocument: { styleSheets } } as unknown as HTMLElement;
+
+    expect(getBuiltinExactThemePropertyNames(element)).toEqual(["--ep-bg-base"]);
+
+    // Same sheets and rule counts: the cached answer stands, and callers get their own copy.
+    const cached = getBuiltinExactThemePropertyNames(element);
+    cached.push("--mutated");
+    expect(getBuiltinExactThemePropertyNames(element)).toEqual(["--ep-bg-base"]);
+
+    // A rule inserted into a known sheet invalidates the cache.
+    firstRules.push(themeRule(["--ep-accent"]));
+    expect(getBuiltinExactThemePropertyNames(element)).toEqual(["--ep-accent", "--ep-bg-base"]);
+
+    // So does a new sheet, including one that hides its rules.
+    styleSheets.push({ cssRules: [themeRule(["--ep-ink-1"])] } as unknown as CSSStyleSheet);
+    styleSheets.push({
+      get cssRules(): CSSRuleList {
+        throw new DOMException("cross-origin", "SecurityError");
+      },
+    } as unknown as CSSStyleSheet);
+    expect(getBuiltinExactThemePropertyNames(element)).toEqual(["--ep-accent", "--ep-bg-base", "--ep-ink-1"]);
+  });
+
   test("applies only allowlisted properties through setProperty", () => {
     const style = {
       setProperty: vi.fn(),
