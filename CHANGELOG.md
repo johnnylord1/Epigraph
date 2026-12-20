@@ -12,6 +12,10 @@ All notable user-facing changes to Epigraph are documented here.
 ### Fixed
 
 - Returning to Home no longer flashes the previous page behind the reading summary.
+- Comic migration skips the original source even when its details have not loaded yet.
+- The chapter download menu stays inside the window, and the comic reader shows one progress control at a time.
+- First-run controls, compact library cards and the General settings layout now adapt to the available space.
+- The first run changes steps and deals its theme cards without stalling: its scene motion no longer blurs each element.
 - Sources shows a readable message when the extension service is unavailable instead of `[object Object]`, and its repository and APK dialogs now cover the whole window.
 - The shelves button in the sidebar opens the Folders settings, and long shelf lists collapse behind "Show N more".
 - The search palette's shortcut bar names the keys it really uses: Left and Right change the scope.
