@@ -522,6 +522,11 @@
     contain: layout style;
   }
 
+  /* No hover lift (DESIGN: covers never rise); overrides the legacy port's translateY. */
+  .card.n-library-card:hover {
+    transform: none;
+  }
+
   .card.n-library-card:active {
     transform: scale(0.975);
     transition-duration: 90ms;
@@ -536,10 +541,9 @@
     align-items: center;
     gap: 5px;
     max-width: calc(100% - 20px);
-    padding: 4px 8px;
-    border-radius: var(--ep-radius-sm);
+    padding: 0 0 4px;
     color: var(--ep-ink-1);
-    background: var(--ep-bg-canvas);
+    background: transparent;
     font-family: var(--ep-font-ui);
     font-size: 12px;
     font-weight: 500;
