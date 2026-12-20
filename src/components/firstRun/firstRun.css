@@ -18,8 +18,7 @@
   color: var(--ep-ink-1);
   background: var(--ep-bg-base);
   font-family: var(--ep-font-ui);
-  /* No color transition here: the theme washes in through the reveal from the click point, and an
-     inherited color fading on the shell restyles every element under it on each frame. */
+  transition: background 0.8s ease, color 0.8s ease;
 }
 .first-run-shell > .ep-sky { z-index: 0; opacity: 0.48; }
 .first-run-shell > .ep-sky .ep-sky__wash { opacity: 0; }
@@ -273,10 +272,7 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   border-radius: 12px;
   background: var(--slab-canvas);
   aspect-ratio: 3 / 4;
-  /* The scrim color is one value across the dark themes, unlike the page base it replaces: a shadow
-     mixed from the base faded on all sixteen slabs with every theme switch, repainting their wide
-     blurs each frame of the reveal. */
-  box-shadow: 0 30px 50px -30px var(--ep-scrim);
+  box-shadow: 0 30px 50px -30px color-mix(in oklch, var(--ep-bg-base) 92%, transparent);
   filter: saturate(0.8) brightness(0.86);
   transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.7s, filter 0.7s;
 }
@@ -290,8 +286,6 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   pointer-events: none;
 }
 .first-run-shell .theme-option.is-selected .theme-slab::after { opacity: 0; }
-/* On a light page the dark shadow would read as a smudge; light themes rest flat, as before. */
-html:is([data-theme="light"], [data-theme="mist"], [data-theme="sepia"], [data-theme="light-contrast"]) .first-run-shell .theme-option:not(.is-selected) .theme-slab { box-shadow: none; }
 .first-run-shell .theme-option:hover .theme-slab { filter: none; }
 .first-run-shell .theme-option.is-selected .theme-slab {
   transform: none;
