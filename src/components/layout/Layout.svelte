@@ -557,7 +557,10 @@
 
     // Both views can share a canvas only when the shell doesn't change its column geometry.
     // The outgoing page is presentation only; the new route (including keyboard input) is live now.
-    const shareCanvas = routeSharesCanvas && oldSurface && isKeepAlivePage(previous) && page !== "settings";
+    // Home has a transparent background. A departing grid can already be showing
+    // loading placeholders, so let Home arrive on its own.
+    const shareCanvas = routeSharesCanvas && oldSurface && isKeepAlivePage(previous)
+      && page !== "settings" && page !== "home";
     const translate = (x: number) => "translate3d(" + (x * direction) + "px, 0, 0)";
     if (shareCanvas) {
       leavingRoute = oldSurface;

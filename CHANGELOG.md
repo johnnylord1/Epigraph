@@ -11,6 +11,7 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- Returning to Home no longer flashes the previous page behind the reading summary.
 - Sources shows a readable message when the extension service is unavailable instead of `[object Object]`, and its repository and APK dialogs now cover the whole window.
 - The shelves button in the sidebar opens the Folders settings, and long shelf lists collapse behind "Show N more".
 - The search palette's shortcut bar names the keys it really uses: Left and Right change the scope.

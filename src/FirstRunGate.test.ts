@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Layout from "./components/layout/Layout.svelte";
+import * as motion from "./lib/motion/motion";
 import { createFirstRunState, FIRST_RUN_REOPENED_EVENT, FIRST_RUN_STORAGE_KEY } from "./lib/firstRun";
 import { FIRST_RUN_CONTENT_PROFILES_KEY, reopenFirstRun } from "./lib/firstRunCleanInstall";
 import { DEFAULT_SETTINGS, store } from "./store/state.svelte";
@@ -129,6 +130,28 @@ describe("first-run startup gate", () => {
     render(Layout);
     expect(document.querySelector(".first-run-shell")).toBeNull();
     expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
+  });
+
+  it("keeps the inactive library hidden as the user returns to Home", async () => {
+    localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), status: "complete", step: "complete" }));
+    const { container } = render(Layout);
+    const front = (page: string) => container.querySelector<HTMLElement>(`.is-front[data-keepalive-page="${page}"]`);
+    await waitFor(() => expect(front("home")).toBeTruthy());
+    store.navPage = "library";
+    await waitFor(() => expect(front("library")).toBeTruthy());
+    const library = front("library")!;
+    library.animate = vi.fn(() => ({ cancel: vi.fn() } as unknown as Animation));
+    const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+    const arrival = vi.spyOn(motion, "playRouteArrival").mockReturnValue(null);
+    try {
+      store.navPage = "home";
+      await waitFor(() => expect(arrival).toHaveBeenCalledWith(front("home"), expect.anything()));
+      expect(library.getAttribute("aria-hidden")).toBe("true");
+      expect(library.animate).not.toHaveBeenCalled();
+    } finally {
+      reduced.mockRestore();
+      arrival.mockRestore();
+    }
   });
 
   it("keeps the existing manga detail reachable during first-run discovery", async () => {
