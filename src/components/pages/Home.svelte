@@ -522,7 +522,10 @@
         author: presented.authorLabel || "",
         coverUrl: presented.coverSrc ?? "",
         eyebrow: `${$_("home_whereYouStopped")} · ${Math.round(presented.readPercent * 100)}%`,
-        chapterLabel: presented.progressSummary || presented.title,
+        // The same place the Library hero names: the page of a PDF, else the section the reader is in.
+        chapterLabel: book.subtype === "pdf" && progress.pageIndex && progress.totalPages
+          ? $_("detail_progress_pageOf", { page: progress.pageIndex, total: progress.totalPages })
+          : progress.sectionLabel || presented.progressSummary || presented.title,
         actionLabel: $_("home_continueReading"),
         ts: progress.lastReadAt || book.updatedAt || book.createdAt,
         book,
