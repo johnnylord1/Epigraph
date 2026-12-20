@@ -1805,7 +1805,7 @@
           {:else}
             <span class="search-palette__preview-icon" aria-hidden="true">{@render glyph(selectedResult, 24)}</span>
           {/if}
-          <h2>{selectedResult.title}</h2>
+          <h2 class:is-work={isWorkResult(selectedResult)}>{selectedResult.title}</h2>
           <p class="search-palette__preview-meta" class:is-work={isWorkResult(selectedResult)}>{author || selectedResult.description || selectedResult.breadcrumb || selectedResult.groupLabel}</p>
           {#if progress}
             <div class="search-palette__preview-progress">
@@ -2351,6 +2351,13 @@
   .search-palette__preview h2 {
     margin: 16px 0 0;
     color: var(--ep-ink-1);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  /* Serif belongs to works only: a setting or an action keeps the UI face. */
+  .search-palette__preview h2.is-work {
     font-family: var(--ep-font-display);
     font-size: 19px;
     font-weight: 500;
