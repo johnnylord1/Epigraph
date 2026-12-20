@@ -9674,6 +9674,17 @@
             {@render discoverMangaTile(m, !discoverFocusedSource)}
           {/each}
         </div>
+      {:else if activeContentType === "manga" && setupState && setupState.kind !== "ready"}
+        <!-- An empty grid while the server is away is not "nothing found": say what Search says. -->
+        <div class="dstate">
+          <SetupStatusCard
+            state={setupState}
+            surface="search"
+            onAddManually={openRepoManagerFlow}
+            onOpenExtensions={() => selectBrowseTab("source")}
+            onRetry={refreshSetupState}
+          />
+        </div>
       {:else}
         {@render discoverState("search_off", $_("ui_nothingFoundForThisView"), $_("browse.discover.noResultsBody"))}
       {/if}
