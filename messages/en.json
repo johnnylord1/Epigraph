@@ -2594,6 +2594,7 @@
   "reader_retryChapter": "Retry chapter",
   "reader_dismissResume": "Dismiss bookmark resume notice for page {page}",
   "reader_openBookFailed": "Could not open this book.",
+  "reader_bookFileUnreadable": "The file may have been moved, renamed or damaged. Import it again to read it.",
   "reader_illustrationFromPage": "Illustration from page {page}",
   "reader_chapterFallback": "Chapter",
   "reader_end_finished": "End of chapter {number}",

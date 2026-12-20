@@ -1338,6 +1338,11 @@
       }
     }
     const book = ePub(sourceUrl, ePubOptions);
+    // epub.js swallows a failed open and only emits openFailed, so book.ready alone would never settle.
+    const openFailed = new Promise<never>((_, reject) => {
+      book.on("openFailed", () => reject(new Error(translate("reader_bookFileUnreadable"))));
+    });
+    openFailed.catch(() => {});
     const rendition = book.renderTo(hostEl, {
       width: "100%",
       height: "100%",
@@ -1432,7 +1437,7 @@
     });
     rendition.on("rendered", applyEpubTheme);
 
-    await book.ready;
+    await Promise.race([book.ready, openFailed]);
     setStage("epub.ready");
     auditReader("books.reader.epub.ready", {
       stage: currentStage,

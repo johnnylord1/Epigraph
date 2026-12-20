@@ -2594,6 +2594,7 @@
   "reader_retryChapter": "章を再試行",
   "reader_dismissResume": "{page}ページからの再開通知を閉じる",
   "reader_openBookFailed": "この書籍を開けませんでした。",
+  "reader_bookFileUnreadable": "ファイルが移動、名前変更、または破損している可能性があります。読むにはもう一度インポートしてください。",
   "reader_illustrationFromPage": "{page}ページの挿絵",
   "reader_chapterFallback": "章",
   "reader_end_finished": "第{number}章の終わり",

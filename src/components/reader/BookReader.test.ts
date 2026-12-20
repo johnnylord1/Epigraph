@@ -87,6 +87,14 @@ describe("BookReader PDF initialization", () => {
 });
 
 describe("BookReader EPUB resume", () => {
+  it("shows an error instead of a lasting spinner when epub.js cannot open the file", () => {
+    const load = source.slice(source.indexOf("async function loadEpub("), source.indexOf("setStage(\"epub.ready\")"));
+    expect(load).toContain("book.on(\"openFailed\"");
+    expect(load).toContain("translate(\"reader_bookFileUnreadable\")");
+    expect(load).toContain("await Promise.race([book.ready, openFailed]);");
+    expect(load).not.toMatch(/await book\.ready;/);
+  });
+
   it("shows the saved spot again after the reader stylesheet reflows the text", () => {
     const load = source.slice(source.indexOf("async function loadEpub("), source.indexOf("async function renderPdfPage("));
     const firstDisplay = load.indexOf("if (target) await rendition.display(target);");

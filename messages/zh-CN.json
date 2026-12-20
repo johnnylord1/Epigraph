@@ -2594,6 +2594,7 @@
   "reader_retryChapter": "重新加载章节",
   "reader_dismissResume": "关闭第 {page} 页的继续阅读提示",
   "reader_openBookFailed": "无法打开这本书",
+  "reader_bookFileUnreadable": "文件可能已被移动、重命名或损坏。请重新导入后再阅读。",
   "reader_illustrationFromPage": "第 {page} 页的插图",
   "reader_chapterFallback": "章节",
   "reader_end_finished": "第 {number} 章结束",

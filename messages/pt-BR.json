@@ -2594,6 +2594,7 @@
   "reader_retryChapter": "Tentar o capítulo de novo",
   "reader_dismissResume": "Dispensar o aviso de retomada na página {page}",
   "reader_openBookFailed": "Não foi possível abrir este livro.",
+  "reader_bookFileUnreadable": "O arquivo pode ter sido movido, renomeado ou estar danificado. Importe-o de novo para ler.",
   "reader_illustrationFromPage": "Ilustração da página {page}",
   "reader_chapterFallback": "Capítulo",
   "reader_end_finished": "Fim do capítulo {number}",
