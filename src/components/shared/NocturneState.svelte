@@ -4,6 +4,7 @@
   import {
     Books,
     CheckCircle,
+    DownloadSimple,
     FolderOpen,
     FunnelSimple,
     Info,
@@ -14,7 +15,7 @@
   } from "phosphor-svelte";
 
   type Tone = "neutral" | "info" | "warning" | "danger" | "success";
-  type IconName = "info" | "warning" | "plug" | "puzzle" | "search" | "books" | "folder" | "check";
+  type IconName = "info" | "warning" | "plug" | "puzzle" | "search" | "books" | "folder" | "check" | "download";
   /** "page" sits at the start of an empty page area, "center" floats over a full-screen surface,
       "compact" is the one-line form for rows, dialogs and lists. */
   type Layout = "page" | "center" | "compact";
@@ -63,6 +64,7 @@
     books: Books,
     folder: FolderOpen,
     check: CheckCircle,
+    download: DownloadSimple,
   };
 
   const StateIcon = $derived(ICONS[icon]);

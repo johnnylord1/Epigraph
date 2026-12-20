@@ -702,7 +702,7 @@
   "downloads_actions_moveTop": "Mover al principio",
   "downloads_load_slow": "El estado de descarga está tardando más de lo habitual. La página todavía es utilizable.",
   "downloads_load_loading": "Cargando cola de descarga…",
-  "downloads_empty_none": "No hay descargas de cómics en cola. Los capítulos de novelas se guardan desde la página de cada novela.",
+  "downloads_empty_none": "Los capítulos de novelas se guardan desde la página de cada novela.",
   "downloads_empty_noSearchMatch": "Ninguna descarga coincide con esta búsqueda.",
   "home_searchPlaceholder": "Buscar en todo…",
   "home_activity_backToHome": "Volver a Inicio",

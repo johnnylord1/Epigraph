@@ -702,7 +702,7 @@
   "downloads_actions_moveTop": "Move to top",
   "downloads_load_slow": "Download status is taking longer than usual. The page is still usable.",
   "downloads_load_loading": "Loading download queue…",
-  "downloads_empty_none": "No comic downloads queued. Novel chapters are saved from each novel's page.",
+  "downloads_empty_none": "Novel chapters are saved from each novel's page.",
   "downloads_empty_noSearchMatch": "No downloads match this search.",
   "home_searchPlaceholder": "Search everything…",
   "home_activity_backToHome": "Back to Home",

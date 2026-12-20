@@ -579,6 +579,11 @@ describe("Downloads", () => {
       setNovelDownload("novel-1", null);
       await waitFor(() => expect(container.querySelector('[data-download-novel-id="novel-1"]')).toBeNull());
       expect(container.querySelector(".downloads-empty")).toBeTruthy();
+      // An empty queue says so once: no "0 chapters" line and no Pause all with nothing to pause.
+      expect(screen.getByRole("heading", { name: "No downloads queued" })).toBeTruthy();
+      expect(screen.getByText("Novel chapters are saved from each novel's page.")).toBeTruthy();
+      expect(container.querySelector(".downloads-page__summary")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Pause all" })).toBeNull();
     } finally {
       setNovelDownload("novel-1", null);
       gqlMock.mockImplementation(base);

@@ -702,7 +702,7 @@
   "downloads_actions_moveTop": "先頭に移動",
   "downloads_load_slow": "ダウンロード状況は通常よりも時間がかかっています。ページはまだ使用できます。",
   "downloads_load_loading": "ダウンロードキューを読み込んでいます…",
-  "downloads_empty_none": "待機中のコミックのダウンロードはありません。小説の章は各小説のページから保存できます。",
+  "downloads_empty_none": "小説の章は各小説のページから保存できます。",
   "downloads_empty_noSearchMatch": "この検索に一致するダウンロードはありません。",
   "home_searchPlaceholder": "すべてを検索…",
   "home_activity_backToHome": "ホームに戻る",

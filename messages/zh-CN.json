@@ -702,7 +702,7 @@
   "downloads_actions_moveTop": "移至顶部",
   "downloads_load_slow": "下载状态花费的时间比平时要长。该页面仍然可以使用。",
   "downloads_load_loading": "正在加载下载队列…",
-  "downloads_empty_none": "没有排队中的漫画下载。小说章节可在各小说页面中保存。",
+  "downloads_empty_none": "小说章节可在各小说页面中保存。",
   "downloads_empty_noSearchMatch": "没有与此搜索匹配的下载。",
   "home_searchPlaceholder": "搜索所有内容…",
   "home_activity_backToHome": "返回主页",

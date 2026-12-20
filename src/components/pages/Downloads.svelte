@@ -12,6 +12,7 @@
   import AppTopbar from "../layout/AppTopbar.svelte";
   import ActivityButton from "../layout/ActivityButton.svelte";
   import WindowControlsInline from "../layout/WindowControlsInline.svelte";
+  import NocturneState from "../shared/NocturneState.svelte";
   import {
     GET_DOWNLOAD_STATUS,
     GET_DOWNLOADS_PATH,
@@ -821,7 +822,10 @@
       <header class="downloads-page__header">
         <div>
           <h1 class="ep-h1">{$_("shell.navigation.downloads")}</h1>
-          <p class="downloads-page__summary"><strong>{queueSize}</strong> {queueSize === 1 ? $_("downloads.chapterUnitOne") : $_("ui_chapters")} · {summaryStatus}</p>
+          <!-- An empty queue says so once, in the page below; the header line only counts a real queue. -->
+          {#if queueSize > 0}
+            <p class="downloads-page__summary"><strong>{queueSize}</strong> {queueSize === 1 ? $_("downloads.chapterUnitOne") : $_("ui_chapters")} · {summaryStatus}</p>
+          {/if}
         </div>
         <div class="downloads-page__header-actions">
           {#if pausedCount > 0}
@@ -830,10 +834,12 @@
               {$_("downloads.actions.resumeAll")}
             </button>
           {/if}
-          <button class="ep-link" type="button" onclick={pauseAll} disabled={activeCount === 0 || pausingAll}>
-            {#if pausingAll}<CircleNotch size={15} class="anim-spin" />{:else}<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" /></svg>{/if}
-            {$_("downloads.actions.pauseAll")}
-          </button>
+          {#if activeCount > 0 || pausingAll}
+            <button class="ep-link" type="button" onclick={pauseAll} disabled={pausingAll}>
+              {#if pausingAll}<CircleNotch size={15} class="anim-spin" />{:else}<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" /></svg>{/if}
+              {$_("downloads.actions.pauseAll")}
+            </button>
+          {/if}
         </div>
       </header>
 
@@ -980,8 +986,12 @@
       {/if}
 
       {#if activeWorkGroups.length === 0 && filteredNovelDownloads.length === 0 && finishedWorkGroups.length === 0}
-        <div class="downloads-empty" role="status">
-          {queueSize === 0 && store.novelDownloads.length === 0 ? $_("downloads.empty.none") : $_("downloads.empty.noSearchMatch")}
+        <div class="downloads-empty">
+          {#if queueSize === 0 && store.novelDownloads.length === 0}
+            <NocturneState icon="download" title={$_("downloads.summary.noneQueued")} body={$_("downloads.empty.none")} />
+          {:else}
+            <NocturneState icon="search" title={$_("downloads.empty.noSearchMatch")} />
+          {/if}
         </div>
       {/if}
       <div class="downloads-bottom-spacer"></div>
@@ -1388,11 +1398,14 @@
     opacity: 1;
   }
 
-  .downloads-load-note,
-  .downloads-empty {
+  .downloads-load-note {
     padding: 18px 0;
     color: var(--ep-ink-3);
     font-size: 13px;
+  }
+
+  .downloads-empty {
+    padding-top: 28px;
   }
 
   .downloads-bottom-spacer {

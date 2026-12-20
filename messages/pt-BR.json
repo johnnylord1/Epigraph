@@ -702,7 +702,7 @@
   "downloads_actions_moveTop": "Mover para o topo",
   "downloads_load_slow": "O status de downloads está demorando mais que o normal. A página ainda pode ser usada.",
   "downloads_load_loading": "Carregando fila de downloads…",
-  "downloads_empty_none": "Nenhum download de quadrinho na fila. Os capítulos de novels são salvos na página de cada novel.",
+  "downloads_empty_none": "Os capítulos de novels são salvos na página de cada novel.",
   "downloads_empty_noSearchMatch": "Nenhum download corresponde a esta busca.",
   "home_searchPlaceholder": "Buscar em tudo…",
   "home_activity_backToHome": "Voltar ao Início",
