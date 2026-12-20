@@ -340,6 +340,34 @@ describe("SearchPalette behavior", () => {
     });
   });
 
+  test("opened from a button, Escape clears the query back to the open palette, then closes it", async () => {
+    const opener = document.createElement("button");
+    opener.className = "ep-side__search";
+    document.body.append(opener);
+    opener.focus();
+    store.openSearchPalette("home", "moon");
+    render(SearchPalette);
+
+    await screen.findByRole("dialog");
+    const input = screen.getByRole("combobox", { name: "Search library, downloads, settings…" });
+    await fireEvent.keyDown(input, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(store.searchQuery).toBe("");
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      expect(document.activeElement).toBe(input);
+    });
+
+    await fireEvent.keyDown(input, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(store.searchEngaged).toBe(false);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.body.classList.contains("epigraph-search-engaged")).toBe(false);
+    });
+    opener.remove();
+  });
+
   test("leaves Escape to a modal open over the page instead of clearing the engaged search", async () => {
     originInput();
     store.searchContext = "library";

@@ -1038,6 +1038,14 @@
 
   function clearFocusedQuery() {
     const restoreTarget = previousFocus;
+    if (!(restoreTarget instanceof HTMLInputElement && restoreTarget.matches(".n-search__input"))) {
+      // Opened from a button (the sidebar's Search, Ctrl K), there is no field to keep typing in:
+      // a cleared query goes back to the just-opened palette instead of a dim with nothing on it.
+      store.clearSearchPaletteQuery();
+      paletteRequested = true;
+      void tick().then(() => paletteInput?.focus({ preventScroll: true }));
+      return;
+    }
     store.clearSearchPaletteQuery();
     if (restoreTarget && canRestoreSearchFocus(restoreTarget)) restoreTarget.focus({ preventScroll: true });
   }
