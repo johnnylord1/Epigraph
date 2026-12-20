@@ -12,6 +12,7 @@ import {
 } from "./libraryState";
 import { loadCachedNovelChapter, saveCachedNovelChapter } from "./offlineChapters";
 import type { NovelRepositoryScopeInput } from "./repositoryState";
+import { shouldUseMocks } from "../bridge/runtime";
 import { readInstalledNovelChapter } from "./sources";
 
 export type NovelReaderChange =
@@ -66,6 +67,11 @@ export async function loadNovelChapterContent(scope: NovelRepositoryScopeInput, 
     const content = await relay.loadChapter(scope, reader);
     if (typeof content !== "string") throw new Error("Novel chapter did not return readable content.");
     return content;
+  }
+  if (import.meta.env.DEV && shouldUseMocks() && reader.sourceId === "mock") {
+    const { sampleNovelChapter } = await import("../bridge/mocks/fixtures");
+    const sample = sampleNovelChapter(reader.chapterPath);
+    if (sample) return sample;
   }
   const cached = await loadCachedNovelChapter(scope, reader.sourceId, reader.chapterPath);
   if (cached) return cached.content;

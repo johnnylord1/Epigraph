@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { CompatibilityProfileV21 } from "../../manga/runtime/compatibility";
 import { evaluateRuntimeContract, INTROSPECTION_OPERATION } from "../../manga/runtime/schema";
-import { MOCK_BOOKS, MOCK_DOWNLOAD_QUEUE, MOCK_MANGAS, MOCK_NOVELS } from "./fixtures";
+import { MOCK_BOOKS, MOCK_DOWNLOAD_QUEUE, MOCK_MANGAS, MOCK_NOVELS, sampleNovelChapter } from "./fixtures";
 import { mockGraphql } from "./graphql";
 
 describe("browser development GraphQL mocks", () => {
-  it("uses bundled artwork across all three demo catalogs", () => {
+  it("uses distinct generated covers across all three demo catalogs", () => {
     const covers = [
       ...MOCK_MANGAS.map((work) => work.thumbnailUrl),
       ...MOCK_NOVELS.map((work) => work.coverUrl),
       ...MOCK_BOOKS.map((work) => work.coverUrl),
     ];
-    for (const cover of covers) expect(new URL(cover).pathname).toMatch(/[/]first-run-covers[/].+[.]jpg$/);
+    expect(new Set(covers).size).toBe(covers.length);
+    for (const cover of covers) expect(cover).toMatch(/^data:image\/svg\+xml;utf8,/);
+  });
+
+  it("reserves offline sample prose for existing demo chapters", () => {
+    expect(sampleNovelChapter("/novel/novel-1/21")).toContain("<p>");
+    expect(sampleNovelChapter("/novel/novel-1/24")).toBeNull();
+    expect(sampleNovelChapter("/novel/other/0")).toBeNull();
   });
 
   it("keeps chapter totals, progress and reader images consistent with the selected series", async () => {
@@ -71,7 +78,7 @@ describe("browser development GraphQL mocks", () => {
       expect.arrayContaining([expect.objectContaining({ packageName: expect.any(String), name: expect.any(String) })]),
     );
     expect(profile.operations.search.decode(discoverPayload).items).toEqual(
-      expect.arrayContaining([expect.objectContaining({ title: "Chainsaw Man", sourceId: "1" })]),
+      expect.arrayContaining([expect.objectContaining({ title: "The Lamplighter's Debt", sourceId: "1" })]),
     );
   });
 });

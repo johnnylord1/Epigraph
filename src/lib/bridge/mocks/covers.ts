@@ -116,7 +116,7 @@ export function generateMockCoverDataUri(
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <defs>
-      <linearGradient id="bg" x1="0" y1="0" x2="0.18" y2="1">
+      <linearGradient id="bg" x1="0" y1="0" x2="${(15 + (hash >>> 8) % 65) / 100}" y2="1">
         <stop offset="0%" stop-color="${palette.top}"/>
         <stop offset="52%" stop-color="${palette.mid}"/>
         <stop offset="100%" stop-color="${palette.deep}"/>

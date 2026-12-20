@@ -10,7 +10,8 @@ function buildMockReadingSeed() {
 
   function recentChapter(index: number, readAt: number) {
     const manga = MOCK_MANGAS[index];
-    const number = (manga.chapters?.totalCount ?? 0) - (manga.unreadCount ?? 0);
+    const total = manga.chapters?.totalCount ?? 0;
+    const number = Math.min(total, total - (manga.unreadCount ?? 0) + 1);
     const chapter = mockChapter(manga.id, number);
     return {
       mangaId: manga.id,
@@ -149,6 +150,10 @@ function seedBooks(now: number) {
     location: "",
     href: "",
     progressPercent: book.progress,
+    ...(book.format === "pdf" ? {
+      totalPages: 180 + MOCK_BOOKS.indexOf(book) * 12,
+      pageIndex: Math.ceil(book.progress * (180 + MOCK_BOOKS.indexOf(book) * 12)),
+    } : { sectionLabel: "Chapter " + Math.ceil(book.progress * (9 + MOCK_BOOKS.indexOf(book))) }),
     lastReadAt: now - (index * 2 + 1) * 3_600_000,
   }));
   const assign = (ids: string[], categoryId: string): Array<[string, string[]]> => ids.map((id) => [id, [categoryId]]);
@@ -161,7 +166,7 @@ function seedBooks(now: number) {
       { id: "books-reading", name: "Reading", order: 0 },
       { id: "books-next", name: "Next up", order: 1 },
       { id: "books-web-novels", name: "Web novels", order: 2 },
-      { id: "books-finished", name: "Finished", order: 3, includeInUpdate: "EXCLUDE" },
+      { id: "books-finished", name: "Completed", order: 3, includeInUpdate: "EXCLUDE" },
     ],
     booksCategoryAssignments: Object.fromEntries([
       ...assign(["book-1", "book-3", "book-5", "book-8"], "books-reading"),

@@ -1,10 +1,10 @@
 import type { Category, DownloadQueueItem, Manga } from "../../types";
-import { setupCovers } from "../../../components/firstRun/setupCovers";
+import { generateMockCoverDataUri } from "./covers";
 
-// Keep the demo catalog offline. Absolute URLs bypass the server's thumbnail prefix.
-function sampleWork(key: keyof typeof setupCovers, author: string) {
-  const { title, src } = setupCovers[key];
-  return { title, author, coverUrl: new URL(src, import.meta.url).href };
+// Invented works with generated covers: the demo catalog stays offline and never ships
+// copyrighted art (AGENTS.md, Tauri bridge). Data URIs bypass the server's thumbnail prefix.
+function sampleWork(id: string | number, title: string, author: string, kind: "comic" | "novel" | "book" = "comic") {
+  return { title, author, coverUrl: generateMockCoverDataUri(id, title, kind) };
 }
 
 const category = (id: number, name: string, order: number, includeInUpdate: Category["includeInUpdate"] = "UNSET"): Category => ({
@@ -38,30 +38,30 @@ const COMIC_SPECS: Array<{
   total: number;
   categoryIds: number[];
 }> = [
-  { id: 101, ...sampleWork("chainsaw", "Tatsuki Fujimoto"), unread: 4, downloaded: 12, total: 48, categoryIds: [1] },
-  { id: 102, ...sampleWork("sololeveling", "Chugong"), unread: 0, downloaded: 24, total: 24, categoryIds: [2] },
-  { id: 103, ...sampleWork("hunterxhunter", "Yoshihiro Togashi"), unread: 11, downloaded: 5, total: 63, categoryIds: [1] },
-  { id: 104, ...sampleWork("jujutsu", "Gege Akutami"), unread: 2, downloaded: 8, total: 19, categoryIds: [1, 4] },
-  { id: 105, ...sampleWork("naruto", "Masashi Kishimoto"), unread: 0, downloaded: 0, total: 35, categoryIds: [3] },
-  { id: 106, ...sampleWork("frieren", "Kanehito Yamada"), unread: 7, downloaded: 14, total: 42, categoryIds: [1] },
-  { id: 107, ...sampleWork("towerofgod", "SIU"), unread: 1, downloaded: 10, total: 28, categoryIds: [1, 4] },
-  { id: 108, ...sampleWork("bleach", "Tite Kubo"), unread: 0, downloaded: 30, total: 30, categoryIds: [2] },
-  { id: 109, ...sampleWork("onepiece", "Eiichiro Oda"), unread: 15, downloaded: 0, total: 54, categoryIds: [3] },
-  { id: 110, ...sampleWork("bastard", "Carnby Kim"), unread: 3, downloaded: 6, total: 22, categoryIds: [5] },
-  { id: 111, ...sampleWork("monster", "Naoki Urasawa"), unread: 0, downloaded: 18, total: 18, categoryIds: [2, 6] },
-  { id: 112, ...sampleWork("spyfamily", "Tatsuya Endo"), unread: 9, downloaded: 3, total: 41, categoryIds: [1] },
-  { id: 113, ...sampleWork("tokyoghoul", "Sui Ishida"), unread: 0, downloaded: 0, total: 16, categoryIds: [3] },
-  { id: 114, ...sampleWork("vinland", "Makoto Yukimura"), unread: 6, downloaded: 20, total: 50, categoryIds: [1] },
-  { id: 115, ...sampleWork("vagabond", "Takehiko Inoue"), unread: 0, downloaded: 40, total: 40, categoryIds: [2] },
-  { id: 116, ...sampleWork("dandadan", "Yukinobu Tatsu"), unread: 12, downloaded: 0, total: 37, categoryIds: [3] },
-  { id: 117, ...sampleWork("sweethome", "Carnby Kim"), unread: 2, downloaded: 11, total: 29, categoryIds: [1, 4] },
-  { id: 118, ...sampleWork("neverland", "Kaiu Shirai"), unread: 0, downloaded: 25, total: 25, categoryIds: [2] },
-  { id: 119, ...sampleWork("berserk", "Kentaro Miura"), unread: 8, downloaded: 4, total: 33, categoryIds: [5] },
-  { id: 120, ...sampleWork("godofhighschool", "Yongje Park"), unread: 0, downloaded: 0, total: 14, categoryIds: [3] },
-  { id: 121, ...sampleWork("heroacademia", "Kohei Horikoshi"), unread: 5, downloaded: 9, total: 44, categoryIds: [1, 4] },
-  { id: 122, ...sampleWork("aot", "Hajime Isayama"), unread: 0, downloaded: 32, total: 32, categoryIds: [2, 6] },
-  { id: 123, ...sampleWork("hellsparadise", "Yuji Kaku"), unread: 19, downloaded: 0, total: 61, categoryIds: [3] },
-  { id: 124, ...sampleWork("demonslayer", "Koyoharu Gotouge"), unread: 0, downloaded: 0, total: 21, categoryIds: [3] },
+  { id: 101, ...sampleWork(101, "The Lamplighter's Debt", "Ren Aoki"), unread: 4, downloaded: 12, total: 48, categoryIds: [1] },
+  { id: 102, ...sampleWork(102, "Glass Harbor", "Mina Seo"), unread: 0, downloaded: 24, total: 24, categoryIds: [2] },
+  { id: 103, ...sampleWork(103, "Ninefold Lantern", "Haru Ishikawa"), unread: 11, downloaded: 5, total: 63, categoryIds: [1] },
+  { id: 104, ...sampleWork(104, "Ashfall Academy", "Kaito Mori"), unread: 2, downloaded: 8, total: 19, categoryIds: [1, 4] },
+  { id: 105, ...sampleWork(105, "Paper Moon Courier", "Sora Yagi"), unread: 0, downloaded: 0, total: 35, categoryIds: [3] },
+  { id: 106, ...sampleWork(106, "After the Last Spell", "Yuna Kade"), unread: 7, downloaded: 14, total: 42, categoryIds: [1] },
+  { id: 107, ...sampleWork(107, "Tower of Quiet Stairs", "Jiwon Han"), unread: 1, downloaded: 10, total: 28, categoryIds: [1, 4] },
+  { id: 108, ...sampleWork(108, "Saltwind", "Daichi Kuro"), unread: 0, downloaded: 30, total: 30, categoryIds: [2] },
+  { id: 109, ...sampleWork(109, "The Long Voyage of the Kestrel Crew", "Toma Ise"), unread: 15, downloaded: 0, total: 54, categoryIds: [3] },
+  { id: 110, ...sampleWork(110, "Hollow Crown", "Seojun Park"), unread: 3, downloaded: 6, total: 22, categoryIds: [5] },
+  { id: 111, ...sampleWork(111, "Monolith", "Akira Nanase"), unread: 0, downloaded: 18, total: 18, categoryIds: [2, 6] },
+  { id: 112, ...sampleWork(112, "The Fox Who Kept House", "Tae Endo"), unread: 9, downloaded: 3, total: 41, categoryIds: [1] },
+  { id: 113, ...sampleWork(113, "Lower Ward", "Shin Oda"), unread: 0, downloaded: 0, total: 16, categoryIds: [3] },
+  { id: 114, ...sampleWork(114, "Northbound Oars", "Makoto Hayase"), unread: 6, downloaded: 20, total: 50, categoryIds: [1] },
+  { id: 115, ...sampleWork(115, "The Wandering Blade", "Ken Inaba"), unread: 0, downloaded: 40, total: 40, categoryIds: [2] },
+  { id: 116, ...sampleWork(116, "Static Spirits", "Yuki Tamura"), unread: 12, downloaded: 0, total: 37, categoryIds: [3] },
+  { id: 117, ...sampleWork(117, "Room 1408 Is Still Open", "Minho Kang"), unread: 2, downloaded: 11, total: 29, categoryIds: [1, 4] },
+  { id: 118, ...sampleWork(118, "The Promised Orchard", "Kai Shiraishi"), unread: 0, downloaded: 25, total: 25, categoryIds: [2] },
+  { id: 119, ...sampleWork(119, "Iron Eclipse", "Ren Miura"), unread: 8, downloaded: 4, total: 33, categoryIds: [5] },
+  { id: 120, ...sampleWork(120, "Seventh Dan", "Jae Yoon"), unread: 0, downloaded: 0, total: 14, categoryIds: [3] },
+  { id: 121, ...sampleWork(121, "Hero Licence Pending", "Kou Hori"), unread: 5, downloaded: 9, total: 44, categoryIds: [1, 4] },
+  { id: 122, ...sampleWork(122, "Behind the Walls of Sorrel", "Hana Isa"), unread: 0, downloaded: 32, total: 32, categoryIds: [2, 6] },
+  { id: 123, ...sampleWork(123, "Paradise of Thorns", "Yu Kaga"), unread: 19, downloaded: 0, total: 61, categoryIds: [3] },
+  { id: 124, ...sampleWork(124, "Blades of the Ember Moon", "Koyo Gai"), unread: 0, downloaded: 0, total: 21, categoryIds: [3] },
 ];
 
 const GENRE_SETS = [
@@ -78,6 +78,15 @@ const GENRE_SETS = [
   ["Comedy", "Romance", "Slice of Life"],
   ["Horror", "Psychological", "Thriller"],
 ];
+// Invented blurbs of varied length, so the preview's "Show more" and clamps get exercised.
+const SYNOPSES = [
+  "A lamplighter who owes the city one light for every life he saved walks the canals at night, counting.",
+  "When the harbor freezes for the first time in a century, a ferry girl finds a door under the ice and a debt older than the town.",
+  "Nine lanterns keep the dead from the valley. One has gone out, and the boy sent to relight it has never left his village.",
+  "Students of the last academy on the ash plains learn to fight fires that think. Most of them do not graduate. This year, one of them is the fire.",
+  "A courier who delivers only on moonless nights takes a parcel addressed to herself.",
+  "The war is over and the mage who ended it has nothing left to do but learn how ordinary people live, one season at a time.",
+];
 const DAY_MS = 86_400_000;
 const MOCK_NOW = Date.now();
 
@@ -90,7 +99,7 @@ export const MOCK_MANGAS: Manga[] = COMIC_SPECS.map((spec, index) => ({
   downloadCount: spec.downloaded,
   author: spec.author,
   status: spec.unread === 0 ? "COMPLETED" : "ONGOING",
-  description: `Mock synopsis for ${spec.title} by ${spec.author}.`,
+  description: SYNOPSES[index % SYNOPSES.length],
   genre: GENRE_SETS[index % GENRE_SETS.length],
   chapters: { totalCount: spec.total },
   // Seconds, as the server sends them: added over the last year, newest first.
@@ -111,25 +120,38 @@ export const MOCK_MANGAS: Manga[] = COMIC_SPECS.map((spec, index) => ({
 }));
 
 export const MOCK_NOVELS = [
-  { id: "novel-1", ...sampleWork("omniscient", "singNsong"), unreadCount: 3, totalChapters: 24 },
-  { id: "novel-2", ...sampleWork("estatedev", "BK_Moon"), unreadCount: 0, totalChapters: 18 },
-  { id: "novel-3", ...sampleWork("sssclass", "Sinnoa"), unreadCount: 7, totalChapters: 42 },
-  { id: "novel-4", ...sampleWork("nanomachine", "Hanjung Wolya"), unreadCount: 1, totalChapters: 15 },
-  { id: "novel-5", ...sampleWork("pickmeup", "Hermod"), unreadCount: 12, totalChapters: 36 },
-  { id: "novel-6", ...sampleWork("blossomingblade", "Biga"), unreadCount: 0, totalChapters: 20 },
-  { id: "novel-7", ...sampleWork("villains", "Gwon Gyeoeul"), unreadCount: 5, totalChapters: 29 },
-  { id: "novel-8", ...sampleWork("princess", "Plutus"), unreadCount: 2, totalChapters: 31 },
+  { id: "novel-1", ...sampleWork("novel-1", "The Reader at the World's End", "Sena Lark", "novel"), unreadCount: 3, totalChapters: 24 },
+  { id: "novel-2", ...sampleWork("novel-2", "Estate of the Last Heir", "Bo Kyung", "novel"), unreadCount: 0, totalChapters: 18 },
+  { id: "novel-3", ...sampleWork("novel-3", "Sixfold Regression", "Ino Sarr", "novel"), unreadCount: 7, totalChapters: 42 },
+  { id: "novel-4", ...sampleWork("novel-4", "The Nanoscribe", "Wol Hanjung", "novel"), unreadCount: 1, totalChapters: 15 },
+  { id: "novel-5", ...sampleWork("novel-5", "Pick the Gentle Hero", "Hedda Moor", "novel"), unreadCount: 12, totalChapters: 36 },
+  { id: "novel-6", ...sampleWork("novel-6", "Blossoming Edge", "Bi Gaon", "novel"), unreadCount: 0, totalChapters: 20 },
+  { id: "novel-7", ...sampleWork("novel-7", "Villains Keep Ledgers", "Gyeoul Kwon", "novel"), unreadCount: 5, totalChapters: 29 },
+  { id: "novel-8", ...sampleWork("novel-8", "The Princess of Coin", "Ploa Tus", "novel"), unreadCount: 2, totalChapters: 31 },
 ];
 
+export function sampleNovelChapter(path: string): string | null {
+  const match = /^\/novel\/(novel-\d+)\/(\d+)$/.exec(path);
+  if (!match) return null;
+  const work = MOCK_NOVELS.find((novel) => novel.id === match[1]);
+  if (!work || Number(match[2]) >= work.totalChapters) return null;
+  return [
+    "The ferry had stopped running in October. Still, every morning, someone set a fresh timetable under the glass.",
+    "I was waiting there when the first light reached the other bank. From this distance the houses looked like folded letters, each with a red stamp for a door.",
+    "An old woman climbed the steps beside me. She carried a small brass bell and two paper tickets.",
+    "“I thought you might come,” she said, holding one out. Across the river, a door opened.",
+  ].map((paragraph) => "<p>" + paragraph + "</p>").join("");
+}
+
 export const MOCK_BOOKS = [
-  { id: "book-1", ...sampleWork("silentvoice", "Yoshitoki Oima"), format: "epub", progress: 0.42 },
-  { id: "book-2", ...sampleWork("deathnote", "Tsugumi Ohba"), format: "pdf", progress: 0.15 },
-  { id: "book-3", ...sampleWork("komi", "Tomohito Oda"), format: "epub", progress: 0.88 },
-  { id: "book-4", ...sampleWork("kaguya", "Aka Akasaka"), format: "pdf", progress: 0.0 },
-  { id: "book-5", ...sampleWork("bluelock", "Muneyuki Kaneshiro"), format: "epub", progress: 0.65 },
-  { id: "book-6", ...sampleWork("haikyu", "Haruichi Furudate"), format: "epub", progress: 1.0 },
-  { id: "book-7", ...sampleWork("kaiju8", "Naoya Matsumoto"), format: "pdf", progress: 0.27 },
-  { id: "book-8", ...sampleWork("sakamoto", "Yuto Suzuki"), format: "epub", progress: 0.51 },
+  { id: "book-1", ...sampleWork("book-1", "The Silent Lantern", "Yoko Oima", "book"), format: "epub", progress: 0.42 },
+  { id: "book-2", ...sampleWork("book-2", "A Ledger of Names", "Tsugu Oba", "book"), format: "pdf", progress: 0.15 },
+  { id: "book-3", ...sampleWork("book-3", "Letters to Nobody", "Tomo Oda", "book"), format: "epub", progress: 0.88 },
+  { id: "book-4", ...sampleWork("book-4", "The Moon Court", "Aki Saka", "book"), format: "pdf", progress: 0.0 },
+  { id: "book-5", ...sampleWork("book-5", "Offside Blue", "Mune Kane", "book"), format: "epub", progress: 0.65 },
+  { id: "book-6", ...sampleWork("book-6", "Volley at Dusk", "Haru Furu", "book"), format: "epub", progress: 1.0 },
+  { id: "book-7", ...sampleWork("book-7", "Kaiju Season", "Nao Matsu", "book"), format: "pdf", progress: 0.27 },
+  { id: "book-8", ...sampleWork("book-8", "The Retired Courier", "Yuto Suzu", "book"), format: "epub", progress: 0.51 },
 ];
 
 const chapterTitles = [
