@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { tick } from "svelte";
 import { applyAppLanguage, translate } from "../../lib/i18n/runtime";
 import SplashScreen from "./SplashScreen.svelte";
+import { installLaunchLockGuard, isLaunchLocked } from "../../lib/launchLockGuard";
 import { store } from "../../store/state.svelte";
 
 describe("SplashScreen", () => {
@@ -138,5 +139,91 @@ describe("SplashScreen", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: translate("startup_enterAnyway") })).toBeTruthy();
+  });
+
+  describe("app lock over a ready shell", () => {
+    const lock = () => { store.settings = { ...store.settings, appLockEnabled: true, appLockPin: "1234" }; };
+    const press = (key: string, init: KeyboardEventInit = {}) =>
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+    const typePin = (pin: string) => { for (const digit of pin) press(digit); };
+
+    test("keeps keys from the app under it until the PIN is entered", async () => {
+      installLaunchLockGuard();
+      const appKeys = vi.fn();
+      window.addEventListener("keydown", appKeys, true);
+      try {
+        lock();
+        const onReady = vi.fn();
+        const { container } = render(SplashScreen, { props: { interactive: false, ringFull: true, showCards: false, onReady } });
+        await tick();
+        expect(isLaunchLocked()).toBe(true);
+        expect(container.querySelector<HTMLElement>(".ep-launch")?.style.pointerEvents).toBe("auto");
+
+        press(",", { ctrlKey: true });
+        press("k", { ctrlKey: true });
+        press("Tab");
+        expect(appKeys).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(400);
+        typePin("1234");
+        await vi.advanceTimersByTimeAsync(620);
+        expect(onReady).toHaveBeenCalledOnce();
+        expect(isLaunchLocked()).toBe(false);
+        press("k", { ctrlKey: true });
+        expect(appKeys).toHaveBeenCalledOnce();
+      } finally {
+        window.removeEventListener("keydown", appKeys, true);
+      }
+    });
+
+    test("lets the shell take input when no lock is set", async () => {
+      const { container } = render(SplashScreen, { props: { interactive: false, ringFull: true, showCards: false } });
+      await tick();
+      expect(isLaunchLocked()).toBe(false);
+      expect(container.querySelector<HTMLElement>(".ep-launch")?.style.pointerEvents).toBe("none");
+    });
+
+    test("Enter anyway asks for the PIN, then enters; Esc goes back to the error", async () => {
+      lock();
+      const onBypass = vi.fn();
+      const onReady = vi.fn();
+      const { container } = render(SplashScreen, { props: { failed: true, showCards: false, onBypass, onReady } });
+      const enterAnyway = () => screen.getByRole("button", { name: translate("startup_enterAnyway") });
+
+      enterAnyway().click();
+      await tick();
+      expect(onBypass).not.toHaveBeenCalled();
+      expect(container.querySelectorAll(".pin-cell")).toHaveLength(4);
+
+      press("Escape");
+      await tick();
+      expect(container.querySelector(".pin-cell")).toBeNull();
+      expect(screen.getByRole("alert")).toBeTruthy();
+
+      enterAnyway().click();
+      await tick();
+      typePin("1234");
+      await vi.advanceTimersByTimeAsync(620);
+      expect(onBypass).toHaveBeenCalledOnce();
+      expect(onReady).not.toHaveBeenCalled();
+    });
+
+    test("Server settings asks for the PIN first", async () => {
+      lock();
+      const onOpenServerSettings = vi.fn();
+      const { container } = render(SplashScreen, { props: { failed: true, showCards: false, onOpenServerSettings } });
+
+      screen.getByRole("button", { name: translate("startup_serverSettings") }).click();
+      await tick();
+      expect(onOpenServerSettings).not.toHaveBeenCalled();
+      typePin("9999");
+      await tick();
+      expect(onOpenServerSettings).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(600);
+      typePin("1234");
+      await tick();
+      expect(onOpenServerSettings).toHaveBeenCalledOnce();
+      expect(container.querySelector(".pin-cell")).toBeNull();
+    });
   });
 });

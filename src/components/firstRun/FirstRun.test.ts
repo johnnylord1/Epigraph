@@ -116,6 +116,7 @@ vi.mock("../../lib/backup/firstRunBackupWorkflow", () => ({
     restoreFiles: async (files: any[]) => { for (const file of files) file.restoreProgress = 1; },
     detach: vi.fn(),
     requestCancel: vi.fn(),
+    resumeCancelled: vi.fn(),
   })),
 }));
 

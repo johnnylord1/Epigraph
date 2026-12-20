@@ -9,6 +9,7 @@
   import LaunchFailureMark from "./LaunchFailureMark.svelte";
   import WindowControlsInline from "./WindowControlsInline.svelte";
   import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
+  import { holdLaunchLock } from "../../lib/launchLockGuard";
 
   interface Props {
     mode?: "loading" | "idle";
@@ -63,14 +64,18 @@
       (mode === "idle" ? !!onDismiss : ringFull && !!onReady),
   );
   const profileFailed = $derived(failed && !notConfigured);
+  // While the PIN is owed, the lock owns the window: it takes every click and key, even once the
+  // shell under it is ready and the splash would otherwise let input through.
+  const locked = $derived(lockEnabled && !pinUnlocked);
+  // The PIN shows once the server is ready, or as soon as the shell is (a library snapshot), so a
+  // locked app never sits on the loading screen while it could be unlocked.
+  const pinDue = $derived(locked && (mode === "idle" || ringFull || !interactive || pendingUnlockAction !== null));
   const visualState = $derived.by(() => {
+    if (pendingUnlockAction) return "pin";
     if (failed || notConfigured) return "error";
-    if (mode === "idle") return lockEnabled && !pinUnlocked ? "pin" : "idle";
-    if (ringFull) {
-      if (lockEnabled && !pinUnlocked) return pinVisible ? "pin" : "loading";
-      return "idle";
-    }
-    return "loading";
+    if (mode === "idle") return locked ? "pin" : "idle";
+    if (pinDue) return pinVisible ? "pin" : "loading";
+    return ringFull ? "idle" : "loading";
   });
   const loadingLabel = $derived(visualState === "idle" || ringFull ? $_("ui_ready") : (statusText || $_("startup_initializing")));
   const failureLabel = $derived(
@@ -96,10 +101,13 @@
   );
 
   let splashRoot = $state<HTMLElement | null>(null);
+  let launchTitlebar = $state<HTMLElement | null>(null);
   let pinEntry = $state("");
   let pinShake = $state(false);
   let pinUnlocked = $state(false);
   let pinVisible = $state(false);
+  // An error-screen action taken while locked (Enter anyway, Server settings) waits for the PIN.
+  let pendingUnlockAction = $state<"bypass" | "settings" | null>(null);
   let exiting = $state(false);
   let retryAnnouncement = $state(false);
   let retryCountdown = $state<number | null>(null);
@@ -132,7 +140,11 @@
     if (pinEntry === store.settings.appLockPin) {
       pinUnlocked = true;
       pinEntry = "";
-      triggerExit(mode === "idle" ? onDismiss : onReady);
+      const action = pendingUnlockAction;
+      pendingUnlockAction = null;
+      if (action === "bypass") triggerExit(onBypass);
+      else if (action === "settings") openServerSettings();
+      else if (mode === "idle" || ringFull) triggerExit(mode === "idle" ? onDismiss : onReady);
       return;
     }
     pinShake = true;
@@ -142,6 +154,12 @@
 
   function handlePinKeydown(event: KeyboardEvent) {
     if (event.target instanceof Element && event.target.closest(".launch-titlebar")) return;
+    if (event.key === "Escape" && pendingUnlockAction) {
+      event.preventDefault();
+      pendingUnlockAction = null;
+      pinEntry = "";
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
       submitPin();
@@ -165,7 +183,21 @@
     onRetry?.();
   }
 
-  function handleBypass() { onBypass?.(); }
+  function handleBypass() {
+    if (locked) {
+      pendingUnlockAction = "bypass";
+      return;
+    }
+    onBypass?.();
+  }
+
+  function handleServerSettings() {
+    if (locked) {
+      pendingUnlockAction = "settings";
+      return;
+    }
+    openServerSettings();
+  }
 
   function openServerSettings() {
     if (onOpenServerSettings) {
@@ -189,12 +221,11 @@
   }
 
   $effect(() => {
-    const needsPin = (mode === "idle" && lockEnabled && !pinUnlocked) || (mode === "loading" && lockEnabled && ringFull && !pinUnlocked);
-    if (!needsPin) {
+    if (!pinDue) {
       pinVisible = false;
       return;
     }
-    if (mode === "idle") {
+    if (mode === "idle" || pendingUnlockAction) {
       pinVisible = true;
       return;
     }
@@ -203,9 +234,11 @@
   });
 
   $effect(() => {
-    if (visualState !== "pin") return;
-    window.addEventListener("keydown", handlePinKeydown);
-    return () => window.removeEventListener("keydown", handlePinKeydown);
+    if (!locked || exiting) return;
+    return holdLaunchLock({
+      onKeydown: (event) => { if (visualState === "pin") handlePinKeydown(event); },
+      roots: () => [launchTitlebar, splashRoot],
+    });
   });
 
   $effect(() => {
@@ -315,7 +348,7 @@
         </div>
         <div class="launch-error-meta">
           {#if retryCountdown !== null}<span role="status">{$_("startup_retryingIn", { seconds: retryCountdown })}</span>{/if}
-          <button type="button" class="launch-settings" onclick={openServerSettings}>{$_("startup_serverSettings")}</button>
+          <button type="button" class="launch-settings" onclick={handleServerSettings}>{$_("startup_serverSettings")}</button>
         </div>
       </div>
     </section>
@@ -327,10 +360,10 @@
   </footer>
 {/snippet}
 
-{#if interactive && !exiting && (mode === "loading" || onDismiss)}
+{#if (interactive || locked) && !exiting && (mode === "loading" || onDismiss)}
   <!-- Keep native controls outside the dismiss button and its keyboard handlers. -->
   <!-- svelte-ignore a11y_no_static_element_interactions: native window drag region -->
-  <header class="launch-titlebar" data-theme="nocturne" data-tauri-drag-region
+  <header class="launch-titlebar" data-theme="nocturne" data-tauri-drag-region bind:this={launchTitlebar}
     onmousedown={(event) => handleWindowDragMouseDown(event, "button, [data-no-window-drag]")}>
     <WindowControlsInline variant="titlebar" />
   </header>
@@ -344,7 +377,7 @@
     data-theme="nocturne"
     class:is-exiting={exiting}
     data-state={visualState}
-    style:pointer-events={interactive ? "auto" : "none"}
+    style:pointer-events={interactive || locked ? "auto" : "none"}
     bind:this={splashRoot}
     aria-label={$_("ui_dismissSplashScreen")}
     onclick={handleRootClick}
@@ -359,7 +392,7 @@
     class:is-exiting={exiting}
     class:is-profile-failure={profileFailed}
     data-state={visualState}
-    style:pointer-events={interactive ? "auto" : "none"}
+    style:pointer-events={interactive || locked ? "auto" : "none"}
     bind:this={splashRoot}
     aria-label={$_("ui_epigraphSplashScreen")}
   >

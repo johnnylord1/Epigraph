@@ -11,6 +11,8 @@ All notable user-facing changes to Epigraph are documented here.
 
 ### Fixed
 
+- With the app lock on, the PIN screen now blocks the app until the PIN is entered: clicks, keyboard shortcuts and Tab no longer reach the library under it, and Enter anyway or Server settings on the startup error screen ask for the PIN first.
+- When the managed profile fails to start, the startup screen stays on the error with Retry instead of returning to "Initializing" on the next health check.
 - Keyboard focus is visible in the Browse search field and the search palette.
 - Retrying a cancelled restore in first run or Settings resumes the remaining steps while the same restore screen and plan stay open.
 - Hiding finished downloads leaves the server queue running. Retrying failures skips chapters that have already restarted.
