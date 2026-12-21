@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { createSubscriber } from "svelte/reactivity";
   import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
   import { Check, WarningCircle } from "phosphor-svelte";
   import EpigraphMark from "../ui/EpigraphMark.svelte";
@@ -51,6 +52,35 @@
   let windowHeight = $state(typeof window === "undefined" ? 850 : window.innerHeight);
   const scale = $derived(Math.min(1.6, Math.max(0.85, Math.min(windowWidth / 1360, windowHeight / 850))));
 
+  // The welcome is always drawn in Nocturne. When the app itself already wears plain Nocturne,
+  // the shell's own data-theme adds nothing, and dropping it on "Get started" made the browser
+  // recompute every theme token for the whole flow inside that click's frame.
+  const WELCOME_THEME = "nocturne";
+  function appWearsWelcomeTheme() {
+    if (typeof document === "undefined") return false;
+    const root = document.documentElement;
+    if (root.dataset.theme !== WELCOME_THEME || root.hasAttribute("data-custom-theme")) return false;
+    // Appearance overrides (accent, title font) live inline on the root; the shell must hide them.
+    for (let index = 0; index < root.style.length; index += 1) {
+      if (root.style[index].startsWith("--ep-")) return false;
+    }
+    return true;
+  }
+  // Re-read when the root's theme or inline overrides change (theme pick, Back to the welcome).
+  const subscribeRootTheme = createSubscriber((update) => {
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-custom-theme", "style"],
+    });
+    return () => observer.disconnect();
+  });
+  const appThemeIsWelcome = $derived.by(() => {
+    if (!welcome) return false;
+    subscribeRootTheme();
+    return appWearsWelcomeTheme();
+  });
+
   const skyCoords = $derived(FR_SKY[welcome ? "welcome" : step] ?? FR_SKY.entry);
   const progressPercent = $derived(
     complete
@@ -65,7 +95,7 @@
   <main
     class="first-run-shell ep-shell"
     class:is-welcome={welcome}
-    data-theme={welcome ? "nocturne" : undefined}
+    data-theme={welcome && !appThemeIsWelcome ? WELCOME_THEME : undefined}
     data-fr-step={welcome ? "welcome" : step}
     style:--first-run-scale={scale}
   >

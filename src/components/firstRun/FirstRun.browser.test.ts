@@ -435,3 +435,23 @@ test("a click during the theme reveal still reaches the theme under the pointer"
     setAnimationPreference(null);
   }
 });
+
+test("draws the welcome in Nocturne and drops the shell's own theme only when the app already wears plain Nocturne", async () => {
+  const root = document.documentElement;
+  const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+  const shell = container.querySelector<HTMLElement>(".first-run-shell")!;
+  expect(root.dataset.theme).toBe("light");
+  expect(shell.dataset.theme).toBe("nocturne");
+
+  root.dataset.theme = "nocturne";
+  await waitFor(() => expect(shell.hasAttribute("data-theme")).toBe(false));
+
+  root.style.setProperty("--ep-accent", "oklch(0.8 0.1 150)");
+  await waitFor(() => expect(shell.dataset.theme).toBe("nocturne"));
+  root.style.removeProperty("--ep-accent");
+  await waitFor(() => expect(shell.hasAttribute("data-theme")).toBe(false));
+
+  root.setAttribute("data-custom-theme", "mine");
+  await waitFor(() => expect(shell.dataset.theme).toBe("nocturne"));
+  root.removeAttribute("data-custom-theme");
+});
