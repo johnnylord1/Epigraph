@@ -614,7 +614,10 @@ vi.mock("../../lib/manga/runtime/extensionUpdateCoordinator", async () => {
 });
 
 vi.mock("../../lib/cache", () => ({
-  cache: { get: vi.fn(async (_key: string, load: () => Promise<unknown>) => load()) },
+  cache: {
+    get: vi.fn(async (_key: string, load: () => Promise<unknown>) => load()),
+    settled: vi.fn(() => false),
+  },
   CACHE_GROUPS: { LIBRARY: "group:library" },
   CACHE_KEYS: { LIBRARY: "library", sourceMangaPage: vi.fn(() => "page-key") },
   DEFAULT_TTL_MS: 300_000,
@@ -646,7 +649,7 @@ vi.mock("../../store/state.svelte", async () => {
     setSearchVisibilityDismissed: vi.fn(),
     store: {
       ...actual.store,
-      setLibraryMangaSnapshot: vi.fn(),
+      setLibraryMangaSnapshot: vi.fn((next: unknown[]) => next),
       settings: {
         ...actual.store.settings,
         showNsfw: true,

@@ -255,10 +255,10 @@ async function ensureResolvedBlobEntry(url: string): Promise<CacheEntry> {
 }
 
 export function requiresAuthenticatedMediaFetch(url: string | null | undefined): boolean {
-  if (!url || !isHttpUrl(url)) return false;
+  if (!url) return false;
 
-  const authHeader = getServerAuthHeader();
-  if (!authHeader) return false;
+  // Asked once per cover on screen: without server auth the address never needs parsing.
+  if (!getServerAuthHeader() || !isHttpUrl(url)) return false;
 
   try {
     const mediaUrl = new URL(url);

@@ -56,24 +56,11 @@ export interface SearchRecommendationResult {
   seeds: TasteProfileSeedItem[];
 }
 
-export function buildSearchRecommendations(
-  input: SearchRecommendationInput,
-  options: BuildRecommendationSectionsOptions = {},
-): SearchRecommendationResult {
-  const trackerNameById = new Map((input.trackers ?? []).map((tracker) => [tracker.id, tracker.name]));
-  const trackerIconById = new Map((input.trackers ?? []).map((tracker) => [tracker.id, tracker.icon || tracker.name]));
+function buildSearchSeeds(input: SearchRecommendationInput): TasteProfileSeedItem[] {
   const trackerStatusNamesById = new Map((input.trackers ?? []).map((tracker) => [
     tracker.id,
     new Map((tracker.statuses ?? []).map((status) => [status.value, status.name])),
   ]));
-  const mangaCandidateOptions = {
-    trackRecordsByMangaId: input.trackRecordsByMangaId,
-    trackerNameById,
-    trackerIconById,
-    nowMs: options.nowMs,
-    comicOrigins: input.comicOrigins,
-    aniListByMangaId: input.aniListByMangaId,
-  };
 
   const withOpinion = (seed: TasteProfileSeedItem): TasteProfileSeedItem => {
     const opinion = input.trackedOpinions?.get(seed.id);
@@ -84,7 +71,7 @@ export function buildSearchRecommendations(
       ...(opinion.status && opinion.status !== "unknown" ? { status: opinion.status } : {}),
     };
   };
-  const seeds = [
+  return [
     ...(input.libraryManga ?? []).map((manga) =>
       mangaToTasteProfileSeed(manga, {
         trackRecordsByMangaId: input.trackRecordsByMangaId,
@@ -102,7 +89,29 @@ export function buildSearchRecommendations(
     ),
     ...(input.extraSeeds ?? []),
   ];
+}
 
+/** The reader's taste alone, without looking for anything to recommend. */
+export function buildSearchTasteProfile(input: SearchRecommendationInput): TasteProfile {
+  return buildTasteProfile(buildSearchSeeds(input));
+}
+
+export function buildSearchRecommendations(
+  input: SearchRecommendationInput,
+  options: BuildRecommendationSectionsOptions = {},
+): SearchRecommendationResult {
+  const trackerNameById = new Map((input.trackers ?? []).map((tracker) => [tracker.id, tracker.name]));
+  const trackerIconById = new Map((input.trackers ?? []).map((tracker) => [tracker.id, tracker.icon || tracker.name]));
+  const mangaCandidateOptions = {
+    trackRecordsByMangaId: input.trackRecordsByMangaId,
+    trackerNameById,
+    trackerIconById,
+    nowMs: options.nowMs,
+    comicOrigins: input.comicOrigins,
+    aniListByMangaId: input.aniListByMangaId,
+  };
+
+  const seeds = buildSearchSeeds(input);
   const profile = buildTasteProfile(seeds);
   const candidates = mergeRecommendationCandidates([
     ...(input.sourceResults ?? []).map((manga) => mangaToRecommendationCandidate(manga, mangaCandidateOptions)),

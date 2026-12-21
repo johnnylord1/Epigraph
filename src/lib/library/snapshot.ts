@@ -1,3 +1,4 @@
+import { sameData } from "../sameData";
 import type { Category, Manga } from "../types";
 import {
   LIBRARY_SNAPSHOT_KEY,
@@ -297,10 +298,10 @@ export function saveLibrarySnapshot(
   if (
     saved
     && snapshot.updatedAt === undefined
-    && saved.mangas === nextSnapshot.mangas
-    && saved.trackingSummary === nextSnapshot.trackingSummary
     && sameJson(saved.categories, nextSnapshot.categories)
     && sameJson(saved.categoryMembers, nextSnapshot.categoryMembers)
+    && sameData(saved.trackingSummary, nextSnapshot.trackingSummary)
+    && sameData(saved.mangas, nextSnapshot.mangas)
   ) {
     return saved;
   }

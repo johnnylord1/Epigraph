@@ -8,6 +8,7 @@ import type {
   SearchOpenOptions,
 } from "../lib/search/types";
 import { cache, CACHE_GROUPS, CACHE_KEYS } from "../lib/cache";
+import { sameData } from "../lib/sameData";
 import { isDetachedReaderWindow } from "../lib/reader/detachedChannel";
 import { normalizeComicReaderTitlePreferences, type ComicReaderTitlePreferences } from "../lib/reader/comicReaderSettings";
 import { PROSE_READER_SETTING_KEYS, seedSplitReaderSettings, syncSharedProseReaderSettings } from "../lib/reader/readerSettingsScope";
@@ -1876,31 +1877,6 @@ export function sameSnapshotData(a: unknown, b: unknown): boolean {
   return untrack(() => sameData(a, b));
 }
 
-function isPlainRecord(value: object) {
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-function sameData(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false;
-    for (let index = 0; index < a.length; index += 1) {
-      if (!sameData(a[index], b[index])) return false;
-    }
-    return true;
-  }
-  if (Array.isArray(b) || !isPlainRecord(a) || !isPlainRecord(b)) return false;
-  const aKeys = Object.keys(a);
-  if (aKeys.length !== Object.keys(b).length) return false;
-  for (const key of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!sameData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
-  }
-  return true;
-}
-
 class Store {
   private navigationListeners = new Set<() => void>();
   navPage:           NavPage          = $state(normalizeNavPage(saved?.navPage));
@@ -2820,8 +2796,10 @@ class Store {
     if (!sameSnapshotData(this.categories, cats)) this.categories = cats;
     cache.set(CACHE_KEYS.CATEGORIES, cats, CACHE_GROUPS.LIBRARY);
   }
-  setLibraryMangaSnapshot(next: Manga[])       {
+  /** Returns the snapshot in use: the one already there when `next` holds the same data. */
+  setLibraryMangaSnapshot(next: Manga[]): Manga[] {
     if (!sameSnapshotData(this.libraryMangaSnapshot, next)) this.libraryMangaSnapshot = next;
+    return untrack(() => this.libraryMangaSnapshot);
   }
   setSearchNovelLibrarySnapshot(
     entries: PersistedNovelLibraryEntry[],

@@ -74,6 +74,7 @@
   import type { TrackedOpinion } from "../../lib/recommendations/engine";
   import {
     buildSearchRecommendations,
+    buildSearchTasteProfile,
     comicOriginKey,
     comicTypeFromCountry,
     dedupeRecommendationItems,
@@ -849,24 +850,26 @@
   /** The sort the running feed asked for; later pages keep it. */
   let discoverRunSort: CatalogFeed = "popular";
 
-  let installedMangaSources: Source[] = $state([]);
+  // Lists read here are only ever replaced whole, so they stay plain: a deep proxy would make every
+  // read of a large library pay for reactivity nothing uses.
+  let installedMangaSources: Source[] = $state.raw([]);
   const allSources = $derived(filterBrowseLanguages(installedMangaSources, store.settings.contentSourceLanguages));
-  let allNovelSources: InstalledNovelSourceDescriptor[] = $state([]);
-  let allTrackers: BrowseTrackerEntry[] = $state([]);
+  let allNovelSources: InstalledNovelSourceDescriptor[] = $state.raw([]);
+  let allTrackers: BrowseTrackerEntry[] = $state.raw([]);
   let loadingSources         = $state(false);
   let sourcesRefreshCompleted = $state(false);
   let loadingTrackers        = $state(false);
-  let trackerCatalogResults = $state<TrackSearch[]>([]);
+  let trackerCatalogResults = $state.raw<TrackSearch[]>([]);
   let trackerCatalogLoading = $state(false);
   let trackerCatalogLoadingMore = $state(false);
   let trackerCatalogPage = $state(1);
   let trackerCatalogLoadedKey = $state("");
   let trackerCatalogError = $state("");
-  let searchTrackerScoreResults = $state<TrackSearch[]>([]);
-  let searchTrackerTrendingResults = $state<TrackSearch[]>([]);
+  let searchTrackerScoreResults = $state.raw<TrackSearch[]>([]);
+  let searchTrackerTrendingResults = $state.raw<TrackSearch[]>([]);
   let searchTrackerTrendingLoading = $state(false);
   let searchTrackerTrendingKey = $state("");
-  let searchTrackerExploreResults = $state<TrackSearch[]>([]);
+  let searchTrackerExploreResults = $state.raw<TrackSearch[]>([]);
   let searchTrackerExploreKey = $state("");
   const searchTrackerExploreCache = new Map<string, TrackSearch[]>();
   let searchTrackerExploreAbortCtrl: AbortController | null = null;
@@ -881,7 +884,7 @@
     loading: boolean;
   } | null = null;
   const searchTrackerExploreRetries = new Map<string, number>();
-  let searchTrackerTasteResults = $state<TrackSearch[]>([]);
+  let searchTrackerTasteResults = $state.raw<TrackSearch[]>([]);
   let searchTrackerTasteKey = $state("");
   const searchTrackerTasteCache = new Map<string, TrackSearch[]>();
   let searchTrackerTasteAbortCtrl: AbortController | null = null;
@@ -891,13 +894,13 @@
   let searchTrackerScoreKey = $state("");
   let searchTrackerScoreAbortCtrl: AbortController | null = null;
   let pendingPrefill         = $state("");
-  let novelLibraryState = $state(safePeekNovelLibraryState());
-  let searchLibraryManga: Manga[] = $state([]);
+  let novelLibraryState = $state.raw(safePeekNovelLibraryState());
+  let searchLibraryManga: Manga[] = $state.raw([]);
   let searchProfileLibraryFetched = $state(false);
   let searchTrackRecordsByMangaId: Map<number, TrackRecord[]> = $state(new Map());
-  let searchTrackRecords: TrackRecord[] = $state([]);
+  let searchTrackRecords: TrackRecord[] = $state.raw([]);
   // libraryMangaId: set when the tracked work is in the library, which already seeds the profile.
-  let searchTrackerSeedItems: Array<TasteProfileSeedItem & { libraryMangaId?: number }> = $state([]);
+  let searchTrackerSeedItems: Array<TasteProfileSeedItem & { libraryMangaId?: number }> = $state.raw([]);
   let searchTrackRecordsLoading = $state(false);
   // Country-of-origin format per tracker entry ("trackerId:remoteId"), from AniList.
   let searchComicOrigins: Map<string, ComicContentType> = $state(new Map());
@@ -907,11 +910,11 @@
   // Library works with no AniList entry, matched to AniList by title (manga id -> profile).
   let searchAniListTitleMatches: Map<number, AniListMediaProfile> = $state(new Map());
   let searchTitleMatchLoadedKey = "";
-  let searchTrackerRecordCandidates: RecommendationCandidate[] = $state([]);
-  let searchSourceSeedResults: Manga[] = $state([]);
-  let searchFreshSourceSeedResults: Manga[] = $state([]);
+  let searchTrackerRecordCandidates: RecommendationCandidate[] = $state.raw([]);
+  let searchSourceSeedResults: Manga[] = $state.raw([]);
+  let searchFreshSourceSeedResults: Manga[] = $state.raw([]);
   // Works an extension listed under one of the reader's genres, and those genres per manga id.
-  let searchGenreSourceResults: Manga[] = $state([]);
+  let searchGenreSourceResults: Manga[] = $state.raw([]);
   let searchGenreSourceTags: Map<number, string[]> = $state(new Map());
   let searchGenreSourceKey = $state("");
   let searchGenreSourceAbortCtrl: AbortController | null = null;
@@ -939,7 +942,7 @@
   let searchGenreSourceCursors: SearchGenreSourceFeed | null = null;
   let searchGenreSourceReadyKey = $state("");
   // The trackers' entries under the title an extension gives the same work, so the two are one.
-  let searchTrackerSourceLinks: TrackSearch[] = $state([]);
+  let searchTrackerSourceLinks: TrackSearch[] = $state.raw([]);
   let searchGenreSourceScrollInFlight = false;
   // The same for novels: works a novel source listed under one of the reader's genres, with those
   // genres per result, and Kitsu's entry for the works found in a source by their Kitsu title.
@@ -969,7 +972,7 @@
     lookingUp: Set<"taste" | "explore">;
     lookedUpCount: { taste: number; explore: number };
   }
-  let searchNovelGenreSourceResults: NovelSourceSearchResult[] = $state([]);
+  let searchNovelGenreSourceResults: NovelSourceSearchResult[] = $state.raw([]);
   let searchNovelGenreSourceTags: Map<string, string[]> = $state(new Map());
   let searchNovelGenreSourceKey = $state("");
   let searchNovelGenreSourceReadyKey = $state("");
@@ -981,9 +984,9 @@
   const searchNovelSourceFilterCache = new Map<string, Promise<Record<string, unknown>>>();
   const searchSourceFilterCache = new Map<string, Promise<readonly SourceFilter[]>>();
   let searchSourceSeedFetchedAt: number | null = $state(null);
-  let searchNovelSourceSeedResults: NovelSourceSearchResult[] = $state([]);
-  let searchHardcoverRecords: HardcoverNovelTrackRecord[] = $state([]);
-  let searchHardcoverDiscoveryResults: RecommendationCandidate[] = $state([]);
+  let searchNovelSourceSeedResults: NovelSourceSearchResult[] = $state.raw([]);
+  let searchHardcoverRecords: HardcoverNovelTrackRecord[] = $state.raw([]);
+  let searchHardcoverDiscoveryResults: RecommendationCandidate[] = $state.raw([]);
   let searchHardcoverDiscoveryLoading = $state(false);
   let searchHardcoverDiscoveryKey = $state("");
   let searchHardcoverDiscoveryRun = 0;
@@ -995,7 +998,7 @@
   // Genres of the source novels Kitsu recognised, by title key: the catalogue's genres stand in for the
   // ones a source does not list, the way AniList's do for comics.
   let searchKitsuNovelTagsByTitleKey: Map<string, string[]> = $state(new Map());
-  let searchKitsuNovelDiscoveryResults: RecommendationCandidate[] = $state([]);
+  let searchKitsuNovelDiscoveryResults: RecommendationCandidate[] = $state.raw([]);
   let searchKitsuNovelLoading = $state(false);
   let searchKitsuNovelKey = $state("");
   let searchKitsuNovelRun = 0;
@@ -1596,11 +1599,9 @@
     };
     const persistedSnapshot = loadLibrarySnapshot(scope);
     const snapshot = persistedSnapshot?.mangas ?? [];
-    if (snapshot.length > 0) {
-      searchLibraryManga = snapshot;
-    } else {
-      searchLibraryManga = [];
-    }
+    // The saved copy stands in while the server is asked. When the library is already in memory it
+    // would only make every recommendation be worked out twice.
+    if (!cache.settled(CACHE_KEYS.LIBRARY)) searchLibraryManga = snapshot;
 
     try {
       const nodes = await cache.get(
@@ -1615,11 +1616,11 @@
         CACHE_GROUPS.LIBRARY,
       );
       const previousChapterCountById = new Map(snapshot.map((manga) => [manga.id, manga.chapterCount]));
-      searchLibraryManga = nodes.map((manga) => ({
+      // Unchanged data keeps the list everyone already holds, so nothing is recomputed for it.
+      searchLibraryManga = store.setLibraryMangaSnapshot(nodes.map((manga) => ({
         ...manga,
         chapterCount: manga.chapters?.totalCount ?? manga.chapterCount ?? previousChapterCountById.get(manga.id) ?? 0,
-      }));
-      store.setLibraryMangaSnapshot(searchLibraryManga);
+      })));
     } catch (error) {
       if (!isSuwayomiSchemaInitializingError(error)) console.error(error);
       searchLibraryManga = snapshot;
@@ -1844,8 +1845,8 @@
 
   let kw_query        = $state("");
   let kw_submitted    = $state("");
-  let kw_results:     SourceResult[] = $state([]);
-  let kw_novelResults: NovelSourceResult[] = $state([]);
+  let kw_results:     SourceResult[] = $state.raw([]);
+  let kw_novelResults: NovelSourceResult[] = $state.raw([]);
   let kw_selectedLangs: Set<string>  = $state(new Set());
   let kw_abortCtrl:   AbortController | null  = null;
   // browse-search.html: the source filter line narrows the results to one source (its full grid).
@@ -2345,7 +2346,7 @@
   let tag_tagMode:          TagMode  = $state("AND");
   let tag_tagFilter                  = $state("");
 
-  let tag_localResults:     Manga[]  = $state([]);
+  let tag_localResults:     Manga[]  = $state.raw([]);
   let tag_totalCount                 = $state(0);
   let tag_loadingLocal               = $state(false);
   let tag_loadingMoreLocal           = $state(false);
@@ -2354,7 +2355,7 @@
   let tag_abortLocal:       AbortController | null = null;
 
   let tag_searchSources              = $state(false);
-  let tag_sourceResults:    Manga[]  = $state([]);
+  let tag_sourceResults:    Manga[]  = $state.raw([]);
   let tag_loadingSourceSearch        = $state(false);
   let tag_loadingMoreSource          = $state(false);
   let tag_srcNextPage: Map<string, number> = $state(new Map());
@@ -2613,18 +2614,13 @@
     ...searchRecognisedNovels.books.map(({ profile }) => profile),
   ].filter((profile): profile is NonNullable<typeof profile> => Boolean(profile)));
 
-  const searchNovelProfileOnly = $derived.by(() => buildSearchRecommendations({
+  const searchNovelProfileOnly = $derived.by(() => buildSearchTasteProfile({
     libraryNovels: searchLibraryNovelsWithGenres,
     libraryBooks: searchLibraryBooksWithGenres,
     progressByBookId: searchBookProgressById,
     trackedOpinions: searchTrackedOpinions,
     extraSeeds: searchHardcoverSeedItems,
-  }, {
-    includeInLibrary: true,
-    includeNsfw: includeNsfwSources,
-    blockedTags: store.settings.filterBlockedTags ? store.settings.nsfwFilteredTags ?? [] : [],
-    limitPerSection: SEARCH_RECOMMENDATION_MAX_LIMIT,
-  }).profile);
+  }));
 
   const searchHardcoverDiscoveryQueries = $derived.by(() => {
     if (activeContentType !== "novels") return [];
@@ -5127,8 +5123,8 @@
   let src_selectedLang  = $state("all");
   let src_activeSource: Source | null = $state(null);
   let src_activeNovelSource: InstalledNovelSourceDescriptor | null = $state(null);
-  let src_browseResults: Manga[]       = $state([]);
-  let src_novelBrowseResults: NovelSourceSearchResult[] = $state([]);
+  let src_browseResults: Manga[]       = $state.raw([]);
+  let src_novelBrowseResults: NovelSourceSearchResult[] = $state.raw([]);
   let src_loadingBrowse                = $state(false);
   let src_browseError: string | null   = $state(null);
   let src_browseQuery                  = $state("");

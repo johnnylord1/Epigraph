@@ -22,6 +22,8 @@ interface Entry<T> {
   promise:   Promise<T>;
   fetchedAt: number;
   ttl:       number;
+  /** The promise has resolved, so awaiting it costs no round trip. */
+  settled?:  boolean;
 }
 
 export type CacheStats = {
@@ -108,7 +110,9 @@ export const cache = {
       return Promise.reject(err);
     }) as Promise<T>;
 
-    writeEntry(key, { promise, fetchedAt: now, ttl });
+    const entry: Entry<T> = { promise, fetchedAt: now, ttl };
+    writeEntry(key, entry);
+    promise.then(() => { entry.settled = true; }, () => {});
 
     // Register in invalidation groups
     if (group) {
@@ -131,7 +135,7 @@ export const cache = {
    */
   set<T>(key: string, value: T, group?: string | string[]) {
     const promise = Promise.resolve(value);
-    writeEntry(key, { promise, fetchedAt: Date.now(), ttl: Infinity });
+    writeEntry(key, { promise, fetchedAt: Date.now(), ttl: Infinity, settled: true });
 
     if (group) {
       const tags = Array.isArray(group) ? group : [group];
@@ -152,11 +156,19 @@ export const cache = {
     const existing = store.get(key) as Entry<T> | undefined;
     if (!existing) return;
     const next = existing.promise.then(fn);
-    writeEntry(key, { promise: next, fetchedAt: Date.now(), ttl: existing.ttl });
+    const entry: Entry<T> = { promise: next, fetchedAt: Date.now(), ttl: existing.ttl };
+    writeEntry(key, entry);
+    next.then(() => { entry.settled = true; }, () => {});
     next.then(() => notify(key)).catch(() => {});
   },
 
   has(key: string): boolean { return store.has(key); },
+
+  /** Whether `get` would answer from memory right away, with nothing still loading. */
+  settled(key: string): boolean {
+    const entry = store.get(key);
+    return Boolean(entry?.settled) && !isExpired(entry!);
+  },
 
   ageOf(key: string): number | undefined {
     const e = store.get(key);

@@ -1,13 +1,38 @@
+<script module lang="ts">
+  import type { LibraryCardBadgeVM } from "../../lib/library/contracts";
+
+  // Library view models keep canonical status tokens (they are also sort/filter inputs);
+  // they are translated here so labels follow the selected app language.
+  const CARD_LABEL_KEYS: Record<string, string> = {
+    Ongoing: "library.status.ongoing",
+    Completed: "library.status.completed",
+    Cancelled: "library.status.cancelled",
+    Hiatus: "library.status.hiatus",
+    Unknown: "library.status.unknown",
+    Finished: "library.status.finished",
+    "Not started": "library.status.notStarted",
+    "In progress": "library.status.inProgress",
+    Local: "library.card.local",
+    "Missing file": "library.card.missingFile",
+    "Metadata only": "library.card.metadataOnly",
+  };
+
+  function isNotCount(badge: LibraryCardBadgeVM): boolean {
+    return badge.kind !== "unread" && badge.kind !== "download";
+  }
+</script>
+
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
   import { BookOpen, Books, CheckSquare, Play, Stack } from "phosphor-svelte";
   import { requiresAuthenticatedMediaFetch, resolvedImage } from "../../lib/imageCache";
-  import type { LibraryCardBadgeVM, LibraryCardVM } from "../../lib/library/contracts";
+  import type { LibraryCardVM } from "../../lib/library/contracts";
   import {
     canRunLibraryMotion,
     DEFAULT_LIBRARY_MOTION_ENVIRONMENT,
     type LibraryMotionEnvironment,
   } from "../../lib/library/motionGate";
+  import { hasLanguageFlag } from "../../lib/library/languageFlag";
   import { observeLibraryCardVisibility } from "../../lib/library/visibilityRegistry";
 
   type Props = {
@@ -115,8 +140,7 @@
   );
   const hasFlag = $derived(
     vm.sourceMetricBanner
-      ? Boolean(getCountryCode(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName)) ||
-        getLanguageFlag(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName) !== "🌐"
+      ? hasLanguageFlag(vm.sourceMetricBanner.flagLabel, vm.sourceMetricBanner.sourceName)
       : false
   );
   const topLeftBadges = $derived(
@@ -136,26 +160,6 @@
   );
   const displayedGridBadge = $derived(primaryGridBadge);
 
-  // Library view models keep canonical status tokens (they are also sort/filter inputs);
-  // they are translated here so labels follow the selected app language.
-  const CARD_LABEL_KEYS: Record<string, string> = {
-    Ongoing: "library.status.ongoing",
-    Completed: "library.status.completed",
-    Cancelled: "library.status.cancelled",
-    Hiatus: "library.status.hiatus",
-    Unknown: "library.status.unknown",
-    Finished: "library.status.finished",
-    "Not started": "library.status.notStarted",
-    "In progress": "library.status.inProgress",
-    Local: "library.card.local",
-    "Missing file": "library.card.missingFile",
-    "Metadata only": "library.card.metadataOnly",
-  };
-
-  function isNotCount(badge: LibraryCardBadgeVM): boolean {
-    return badge.kind !== "unread" && badge.kind !== "download";
-  }
-
   function localizeCardLabel(label: string): string {
     const chapterMatch = /^CH (\d+)$/i.exec(label);
     if (chapterMatch) return $_("library.card.chapterBadge", { count: chapterMatch[1] });
@@ -170,107 +174,6 @@
   function toCoverProgressWidth(percent: number | null | undefined): number {
     if (typeof percent !== "number" || !Number.isFinite(percent)) return 0;
     return Math.max(0, Math.min(100, percent * 100));
-  }
-
-  function getLanguageFlag(lang: string | null | undefined, sourceName?: string | null): string {
-    let normalized = (lang ?? "").trim().toLowerCase();
-
-    // Defensive fallback using sourceName keywords (e.g. Asura Scans (EN), Union Mangas)
-    if (!normalized && sourceName) {
-      const nameLower = sourceName.toLowerCase();
-      if (nameLower.includes("(en)") || nameLower.includes("english")) {
-        normalized = "en";
-      } else if (nameLower.includes("(pt") || nameLower.includes("portugue") || nameLower.includes("union") || nameLower.includes("mangaschan")) {
-        normalized = "pt";
-      } else if (nameLower.includes("(ja)") || nameLower.includes("japanese")) {
-        normalized = "ja";
-      } else if (nameLower.includes("(ko)") || nameLower.includes("korean")) {
-        normalized = "ko";
-      } else if (nameLower.includes("(es)") || nameLower.includes("spanish")) {
-        normalized = "es";
-      } else if (nameLower.includes("(zh)") || nameLower.includes("chinese")) {
-        normalized = "zh";
-      }
-    }
-
-    if (!normalized) return "🌐";
-
-    if (normalized.startsWith("pt") || normalized.includes("portug") || normalized === "po" || normalized === "por") {
-      return "🇧🇷";
-    }
-    if (normalized.startsWith("en") || normalized.includes("english") || normalized === "gb") {
-      return "🇬🇧";
-    }
-    if (normalized.startsWith("ja") || normalized.includes("japan") || normalized.includes("日本語")) {
-      return "🇯🇵";
-    }
-    if (normalized.startsWith("ko") || normalized.includes("korean") || normalized.includes("한국어")) {
-      return "🇰🇷";
-    }
-    if (normalized.startsWith("es") || normalized.includes("spani") || normalized.includes("españ") || normalized.includes("espan")) {
-      return "🇪🇸";
-    }
-    if (normalized.startsWith("zh") || normalized.includes("chin") || normalized.includes("中文")) {
-      return "🇨🇳";
-    }
-    if (normalized.startsWith("fr") || normalized.includes("frenc") || normalized.includes("franç") || normalized.includes("franc")) {
-      return "🇫🇷";
-    }
-
-    // Split regional subtags (e.g., pt-br -> pt, en-us -> en)
-    const baseLang = normalized.split(/[-_]/)[0];
-    return baseLang ? baseLang.substring(0, 2).toUpperCase() : "🌐";
-  }
-
-  function getCountryCode(lang: string | null | undefined, sourceName?: string | null): string | null {
-    let normalized = (lang ?? "").trim().toLowerCase();
-
-    // Defensive fallback using sourceName keywords (e.g. Asura Scans (EN), Union Mangas)
-    if (!normalized && sourceName) {
-      const nameLower = sourceName.toLowerCase();
-      if (nameLower.includes("(en)") || nameLower.includes("english")) {
-        normalized = "en";
-      } else if (nameLower.includes("(pt") || nameLower.includes("portugue") || nameLower.includes("union") || nameLower.includes("mangaschan")) {
-        normalized = "pt";
-      } else if (nameLower.includes("(ja)") || nameLower.includes("japanese")) {
-        normalized = "ja";
-      } else if (nameLower.includes("(ko)") || nameLower.includes("korean")) {
-        normalized = "ko";
-      } else if (nameLower.includes("(es)") || nameLower.includes("spanish")) {
-        normalized = "es";
-      } else if (nameLower.includes("(zh)") || nameLower.includes("chinese")) {
-        normalized = "zh";
-      }
-    }
-
-    if (!normalized) return null;
-
-    if (normalized.startsWith("pt") || normalized.includes("portug") || normalized === "po" || normalized === "por") {
-      return "br";
-    }
-    if (normalized.startsWith("en") || normalized.includes("english") || normalized === "gb") {
-      return "gb";
-    }
-    if (normalized.startsWith("ja") || normalized.includes("japan") || normalized.includes("日本語")) {
-      return "jp";
-    }
-    if (normalized.startsWith("ko") || normalized.includes("korean") || normalized.includes("한국어")) {
-      return "kr";
-    }
-    if (normalized.startsWith("es") || normalized.includes("spani") || normalized.includes("españ") || normalized.includes("espan")) {
-      return "es";
-    }
-    if (normalized.startsWith("zh") || normalized.includes("chin") || normalized.includes("中文")) {
-      return "cn";
-    }
-    if (normalized.startsWith("fr") || normalized.includes("frenc") || normalized.includes("franç") || normalized.includes("franc")) {
-      return "fr";
-    }
-
-    // Split regional subtags (e.g., pt-br -> pt, en-us -> en)
-    const baseLang = normalized.split(/[-_]/)[0];
-    // If the base language is a 2-character code, use it. Otherwise return null.
-    return baseLang.length === 2 ? baseLang : null;
   }
 </script>
 
