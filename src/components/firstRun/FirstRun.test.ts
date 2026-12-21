@@ -234,6 +234,14 @@ describe("FirstRun", () => {
     expect(preview?.querySelectorAll(".mini-library-cover-grid .mini-library-cover")).toHaveLength(6);
   });
 
+  it("defers the theme previews only until the first paint", async () => {
+    const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+    const rail = container.querySelector(".theme-row");
+
+    expect(rail?.classList.contains("defer-previews")).toBe(true);
+    await waitFor(() => expect(rail?.classList.contains("defer-previews")).toBe(false));
+  });
+
   it("rotates the chosen entry scene to the center and updates its primary action", async () => {
     const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), step: "entry" } } });
     const syncChoice = container.querySelector<HTMLButtonElement>('[data-entry-choice="sync"]');

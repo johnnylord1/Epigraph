@@ -316,6 +316,8 @@ html[data-theme="light-contrast"] .first-run-shell .first-run-grain { opacity: 0
   border-radius: inherit;
   background: var(--slab-canvas);
 }
+/* The previews skip style and layout until the theme step's first paint (see FirstRun.svelte). */
+.first-run-shell .theme-row.defer-previews .mini-library-preview { content-visibility: hidden; }
 .first-run-shell .mini-library-preview--light-half {
   clip-path: polygon(0 0, 100% 0, 0 100%);
 }

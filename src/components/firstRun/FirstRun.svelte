@@ -207,6 +207,25 @@
     themesAtEnd = themeRail.scrollLeft + themeRail.clientWidth >= themeRail.scrollWidth - 2;
   }
 
+  // The rail mounts in the task of the click that opens the theme step, and styling all 17
+  // previews there delayed the first frame. The rail starts with `defer-previews`, which skips
+  // the previews; the class goes after the first paint, while every card is still at opacity 0
+  // in its deal-in delay, so no frame shows a card without its preview.
+  function releaseDeferredPreviews(rail: HTMLElement) {
+    if (typeof requestAnimationFrame !== "function") {
+      rail.classList.remove("defer-previews");
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => rail.classList.remove("defer-previews"));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }
+
   function scrollThemes(direction: -1 | 1) {
     if (!themeRail) return;
     themeRail.scrollBy({
@@ -560,7 +579,7 @@
             </div>
           </div>
           <div class="theme-carousel" data-enter>
-            <div class="theme-row" bind:this={themeRail} onscroll={updateThemeEnds} role="radiogroup" aria-label={$_("firstRun.theme.label")}>
+            <div class="theme-row defer-previews" bind:this={themeRail} {@attach releaseDeferredPreviews} onscroll={updateThemeEnds} role="radiogroup" aria-label={$_("firstRun.theme.label")}>
             {#each BUILTIN_THEMES as theme, idx (theme.id)}
               {@const tokens = BUILTIN_THEME_CONTRACTS[theme.id].ep}
               <button
