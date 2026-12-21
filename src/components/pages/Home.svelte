@@ -21,7 +21,7 @@
     collectTrackedMangaIds,
     type TrackerCompletionTracker,
   } from "../../lib/library/completion";
-  import { isCompletedCategory, normalizeCategories } from "../../lib/library/categories";
+  import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
   import { presentBook } from "../../lib/books/presentation";
   import { isBookFinished, isBookInProgress } from "../../lib/books/progress";
@@ -369,7 +369,7 @@
       .then((rest) => {
         if (!componentActive || !rest || !appliedMangas) return;
         const [categories, trackingSummary] = rest;
-        setCategories(normalizeCategories(categories));
+        setCategories(keepKnownCategoryMembers(normalizeCategories(categories), store.categories));
         if (appliedLibrary?.trackingSummary !== trackingSummary) {
           trackedCompletedIds = collectTrackedCompletedMangaIds(trackingSummary);
           trackedMangaIds = collectTrackedMangaIds(trackingSummary);

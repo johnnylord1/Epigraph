@@ -932,6 +932,9 @@
     const { loadLibrarySnapshot, saveLibrarySnapshot } = await import("./lib/library/snapshot");
 
     const scopeKey = `${store.runtimeResolvedLocalProfileId}::${store.runtimeServerUrl}`;
+    if (libraryBootstrapScopeKey === scopeKey && libraryBootstrapInFlight && store.libraryMangaSnapshot.length > 0) {
+      return libraryBootstrapInFlight;
+    }
     const persistedSnapshot = loadLibrarySnapshot({
       profileId: store.runtimeResolvedLocalProfileId,
       serverUrl: store.runtimeServerUrl,

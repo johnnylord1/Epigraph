@@ -2,6 +2,7 @@ import type { Category, Manga } from "../types";
 import {
   LIBRARY_SNAPSHOT_KEY,
   librarySnapshotScopeKey,
+  pendingLibrarySnapshots,
   type LibrarySnapshotScope,
 } from "./snapshotPresence";
 
@@ -179,31 +180,99 @@ export function normalizeLibrarySnapshot(
   };
 }
 
-function readSnapshotMap(storage = storageOrNull()): Record<string, PersistedLibrarySnapshot> {
-  if (!storage) return {};
-  const raw = storage.getItem(LIBRARY_SNAPSHOT_KEY);
-  if (!raw) return {};
+type SnapshotMap = Record<string, PersistedLibrarySnapshot>;
+
+/** The parsed form of the stored text, reused for as long as that exact text is what storage holds. */
+let storedCache: { raw: string; map: SnapshotMap } | null = null;
+let cancelScheduledWrite: (() => void) | null = null;
+
+const WRITE_DELAY_MS = 1_000;
+const WRITE_IDLE_TIMEOUT_MS = 5_000;
+
+function readStoredMap(storage: StorageLike | null): SnapshotMap {
+  const raw = storage?.getItem(LIBRARY_SNAPSHOT_KEY);
+  if (!raw) {
+    storedCache = null;
+    return {};
+  }
+  if (storedCache?.raw === raw) return storedCache.map;
+  let map: SnapshotMap = {};
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object") return {};
-    return Object.fromEntries(
-      Object.entries(parsed)
-        .map(([scopeKey, snapshot]) => [scopeKey, normalizeLibrarySnapshot(snapshot, {})])
-        .filter((entry): entry is [string, PersistedLibrarySnapshot] => Boolean(entry[1])),
-    );
-  } catch {
-    return {};
+    if (parsed && typeof parsed === "object") {
+      map = Object.fromEntries(
+        Object.entries(parsed)
+          .map(([scopeKey, snapshot]) => [scopeKey, normalizeLibrarySnapshot(snapshot, {})])
+          .filter((entry): entry is [string, PersistedLibrarySnapshot] => Boolean(entry[1])),
+      );
+    }
+  } catch { /* An unreadable snapshot is only a missing warm start. */ }
+  storedCache = { raw, map };
+  return map;
+}
+
+/** Writes any snapshot still waiting for a quiet moment (window close, tests). */
+export function flushLibrarySnapshots() {
+  cancelScheduledWrite?.();
+  cancelScheduledWrite = null;
+  if (pendingLibrarySnapshots.size === 0) return;
+  const storage = storageOrNull();
+  if (!storage) return;
+  const map = {
+    ...readStoredMap(storage),
+    ...Object.fromEntries(pendingLibrarySnapshots) as SnapshotMap,
+  };
+  pendingLibrarySnapshots.clear();
+  const raw = JSON.stringify(map);
+  try {
+    storage.setItem(LIBRARY_SNAPSHOT_KEY, raw);
+    storedCache = { raw, map };
+  } catch (error) {
+    storedCache = null;
+    console.warn("Could not save the library snapshot:", error);
   }
 }
 
-function writeSnapshotMap(next: Record<string, PersistedLibrarySnapshot>, storage = storageOrNull()) {
-  if (!storage) return;
-  storage.setItem(LIBRARY_SNAPSHOT_KEY, JSON.stringify(next));
+/**
+ * Serializing a whole library blocks the page for a noticeable moment, and saves come while a page is
+ * opening. Nothing on screen waits for the write, so it is left for when the window is idle.
+ */
+function scheduleWrite() {
+  if (cancelScheduledWrite) return;
+  const timer = setTimeout(() => {
+    if (typeof requestIdleCallback !== "function") {
+      flushLibrarySnapshots();
+      return;
+    }
+    const idle = requestIdleCallback(() => flushLibrarySnapshots(), { timeout: WRITE_IDLE_TIMEOUT_MS });
+    cancelScheduledWrite = () => cancelIdleCallback(idle);
+  }, WRITE_DELAY_MS);
+  cancelScheduledWrite = () => clearTimeout(timer);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushLibrarySnapshots);
+  window.addEventListener("beforeunload", flushLibrarySnapshots);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushLibrarySnapshots();
+  });
 }
 
 export function loadLibrarySnapshot(scope: LibrarySnapshotScope = {}): PersistedLibrarySnapshot | null {
   const scopeKey = librarySnapshotScopeKey(scope);
-  return readSnapshotMap()[scopeKey] ?? null;
+  const pending = pendingLibrarySnapshots.get(scopeKey) as PersistedLibrarySnapshot | undefined;
+  return pending ?? readStoredMap(storageOrNull())[scopeKey] ?? null;
+}
+
+/** Membership is kept as ids in categoryMembers; the works themselves are already in `mangas`. */
+function withoutMembers(category: Category): Category {
+  if (!category.mangas) return category;
+  const { mangas: _mangas, ...summary } = category;
+  return summary;
+}
+
+function sameJson(a: unknown, b: unknown) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
 export function saveLibrarySnapshot(
@@ -218,15 +287,24 @@ export function saveLibrarySnapshot(
     version: LIBRARY_SNAPSHOT_VERSION,
     scopeKey,
     mangas: snapshot.mangas,
-    categories: snapshot.categories,
+    categories: snapshot.categories.map(withoutMembers),
     categoryMembers: snapshot.categoryMembers ?? buildCategoryMembers(snapshot.categories),
     trackingSummary: snapshot.trackingSummary,
     updatedAt: snapshot.updatedAt ?? Date.now(),
   };
-  const next = {
-    ...readSnapshotMap(),
-    [scopeKey]: nextSnapshot,
-  };
-  writeSnapshotMap(next);
+  // Every visit to the Library saves; most bring back the lists already saved.
+  const saved = loadLibrarySnapshot(scope);
+  if (
+    saved
+    && snapshot.updatedAt === undefined
+    && saved.mangas === nextSnapshot.mangas
+    && saved.trackingSummary === nextSnapshot.trackingSummary
+    && sameJson(saved.categories, nextSnapshot.categories)
+    && sameJson(saved.categoryMembers, nextSnapshot.categoryMembers)
+  ) {
+    return saved;
+  }
+  pendingLibrarySnapshots.set(scopeKey, nextSnapshot);
+  scheduleWrite();
   return nextSnapshot;
 }

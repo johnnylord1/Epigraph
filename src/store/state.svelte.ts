@@ -2025,9 +2025,10 @@ class Store {
 
   // ── Shared category list ──────────────────────────────────────────────────
   // Single source of truth for the category list, shared between Library and
-  // Settings. Library owns fetching; Settings reads and mutates in-place.
-  // No pub/sub or guard flags needed — both components share this $state ref.
-  categories: Category[] = $state([]);
+  // Settings. Library owns fetching; every change replaces the list through setCategories().
+  // Raw for the same reason as the snapshot below: each category lists its works, and comparing or
+  // filtering thousands of proxied entries is what made pages slow to open.
+  categories: Category[] = $state.raw([]);
   // Library updates replace the snapshot. Avoid creating reactive proxies for every
   // field of every comic when Home and the sidebar read a large catalog.
   libraryMangaSnapshot: Manga[] = $state.raw([]);
@@ -2035,7 +2036,7 @@ class Store {
   searchNovelLibraryChapters: PersistedNovelChapterEntry[] = $state([]);
   libraryBootstrapStatus: LibraryBootstrapStatus = $state("idle");
   libraryBootstrapScopeKey: string | null = $state(null);
-  libraryTrackingSummarySnapshot: TrackerCompletionTracker[] = $state([]);
+  libraryTrackingSummarySnapshot: TrackerCompletionTracker[] = $state.raw([]);
 
   // ── Discover session cache ────────────────────────────────────────────────
   // Survives navigation within a session but is never persisted to localStorage.
@@ -2865,7 +2866,9 @@ class Store {
   setLibraryBootstrap(status: LibraryBootstrapStatus, scopeKey: string | null, trackingSummary: TrackerCompletionTracker[] | null = null) {
     this.libraryBootstrapStatus = status;
     this.libraryBootstrapScopeKey = scopeKey;
-    if (trackingSummary !== null) this.libraryTrackingSummarySnapshot = trackingSummary;
+    if (trackingSummary !== null && !sameSnapshotData(this.libraryTrackingSummarySnapshot, trackingSummary)) {
+      this.libraryTrackingSummarySnapshot = trackingSummary;
+    }
   }
   setLibraryTrackingSummarySnapshot(next: TrackerCompletionTracker[]) {
     if (!sameSnapshotData(this.libraryTrackingSummarySnapshot, next)) this.libraryTrackingSummarySnapshot = next;

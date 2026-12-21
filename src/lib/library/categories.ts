@@ -27,6 +27,15 @@ export function normalizeCategories<T extends Category>(cats: T[]): T[] {
   });
 }
 
+/** A summary list carries no works; the ones already known stay until the members are read again. */
+export function keepKnownCategoryMembers(next: Category[], current: Category[]): Category[] {
+  const known = new Map(current.map((category) => [category.id, category.mangas]));
+  return next.map((category) => {
+    const mangas = category.mangas ?? known.get(category.id);
+    return !mangas || category.mangas ? category : { ...category, mangas };
+  });
+}
+
 export function completedCategoryCleanupPlan<T extends Category>(
   cats: T[],
 ): { keep: T | null; duplicates: T[] } {

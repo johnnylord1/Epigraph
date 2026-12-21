@@ -36,6 +36,7 @@
     completedCategoryCleanupPlan,
     getCategoryDisplayName,
     isCompletedCategory,
+    keepKnownCategoryMembers,
     loadCategoriesWithMembers,
     normalizeCategories,
   } from "../../lib/library/categories";
@@ -278,6 +279,10 @@
   const gridManga = $derived.by(() => {
     void libraryBootstrapScopeKey;
     return store.navPage === "library" ? allManga : untrack(() => allManga);
+  });
+  const gridCategories = $derived.by(() => {
+    void libraryBootstrapScopeKey;
+    return store.navPage === "library" ? store.categories : untrack(() => store.categories);
   });
   // Once per session, after startup settles (and the built-in Cloudflare solver is enabled),
   // every library cover is cached so paired phones get covers for titles never shown here.
@@ -581,7 +586,7 @@
       if (force) cache.clear(CATEGORY_MEMBERS_CACHE_KEY);
       cache.clear(LEGACY_CATEGORIES_WITH_MANGA_CACHE_KEY);
       const categories = await loadCategoriesSnapshot();
-      setCategories(categories);
+      setCategories(keepKnownCategoryMembers(categories, store.categories));
       if (!categoriesHaveMangaMembers(categories)) {
         const hydrated = await hydrateCategoryMembers(force);
         categoryLoadRetryCount = 0;
@@ -744,14 +749,15 @@
 
       allSources = sources;
       setLibraryMangaSnapshot(normalizeLoadedLibrary(nodes));
-      setCategories(normalizeCategories(categories));
+      const nextCategories = keepKnownCategoryMembers(normalizeCategories(categories), store.categories);
+      setCategories(nextCategories);
       if (categoriesLoadFailed) {
         scheduleCategoryLoadRetry();
       } else {
         clearCategoryLoadRetry();
       }
       store.setLibraryTrackingSummarySnapshot(trackingSummary);
-      persistCurrentLibrarySnapshot(normalizeCategories(categories), {
+      persistCurrentLibrarySnapshot(nextCategories, {
         allowEmptyCategories: !categoriesLoadFailed,
       });
       if (nodes.some((manga: any) => typeof manga.chapters?.totalCount !== "number" && typeof manga.chapterCount !== "number")) {
@@ -1006,7 +1012,7 @@
       libraryFilter: store.libraryFilter,
       profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? null,
       mangas: gridManga,
-      categories: store.categories,
+      categories: gridCategories,
       defaultCategoryId: store.settings.defaultLibraryCategoryId ?? null,
       hiddenCategoryIds: store.settings.hiddenCategoryIds ?? [],
       search: comicsSearch,
