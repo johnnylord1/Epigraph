@@ -291,8 +291,8 @@ const FIELD = ".fr-field, .n-field, .n-search";
 const handledEvents = new WeakSet<Event>();
 
 /**
- * Pointer effects delegated from a root: press ripples, tilt on `[data-tilt]` tiles, a spotlight on `[data-spotlight]` surfaces and field underlines that
- * grow from the click position. One set of listeners serves the whole subtree.
+ * Pointer effects delegated from a root: press ripples and field underlines that grow from the click position.
+ * One listener serves the whole subtree, and nothing listens to pointer movement.
  */
 export function pointerEffects(root: HTMLElement) {
   const reduced = prefersReducedMotion();
@@ -333,42 +333,10 @@ export function pointerEffects(root: HTMLElement) {
     if (animation) animation.onfinish = remove;
     setTimeout(remove, 900);
   };
-  const onMove = (event: PointerEvent) => {
-    if (reduced || handledEvents.has(event)) return;
-    handledEvents.add(event);
-    const target = event.target as Element | null;
-    const tilt = target?.closest<HTMLElement>("[data-tilt]");
-    if (tilt) {
-      const rect = tilt.getBoundingClientRect();
-      const x = (event.clientX - rect.left) / rect.width;
-      const y = (event.clientY - rect.top) / rect.height;
-      tilt.style.setProperty("--fr-tilt-y", `${(x - 0.5) * 14}deg`);
-      tilt.style.setProperty("--fr-tilt-x", `${(0.5 - y) * 12}deg`);
-      tilt.style.setProperty("--fr-glare-x", `${x * 100}%`);
-      tilt.style.setProperty("--fr-glare-y", `${y * 100}%`);
-    }
-    const spot = target?.closest<HTMLElement>("[data-spotlight]");
-    if (spot) {
-      const rect = spot.getBoundingClientRect();
-      spot.style.setProperty("--fr-spot-x", `${event.clientX - rect.left}px`);
-      spot.style.setProperty("--fr-spot-y", `${event.clientY - rect.top}px`);
-    }
-  };
-  const onOut = (event: PointerEvent) => {
-    const tilt = (event.target as Element | null)?.closest<HTMLElement>("[data-tilt]");
-    if (tilt && !tilt.contains(event.relatedTarget as Node | null)) {
-      tilt.style.setProperty("--fr-tilt-x", "0deg");
-      tilt.style.setProperty("--fr-tilt-y", "0deg");
-    }
-  };
   root.addEventListener("pointerdown", onDown);
-  root.addEventListener("pointermove", onMove);
-  root.addEventListener("pointerout", onOut);
   return {
     destroy() {
       root.removeEventListener("pointerdown", onDown);
-      root.removeEventListener("pointermove", onMove);
-      root.removeEventListener("pointerout", onOut);
     },
   };
 }
