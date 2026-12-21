@@ -1,0 +1,62 @@
+# Desempenho do first run
+
+Medições e decisões de desempenho das telas do first run (dezembro de 2026). A regra: otimizar sem mudar nada visível. Cada mudança abaixo foi comprovada idêntica pixel a pixel antes de entrar. Uma troca que mude o visual precisa de aprovação antes.
+
+## Como medir
+
+- Servidor de desenvolvimento com o bridge simulado (`pnpm dev`, ou `node node_modules/vite/bin/vite.js --port <porta>`). Chromium headless via Playwright com GPU: `channel: "chromium"`, `--use-angle=d3d11 --enable-gpu --ignore-gpu-blocklist`. Sem GPU, o Chromium rasteriza em software e os números de pintura não valem.
+- Para abrir uma etapa direto, grave antes de carregar a página `localStorage["epigraph-first-run"] = {"version":1,"status":"pending","step":"<etapa>","path":<null|"sync"|"backup"|"fresh">,"cancellable":true}`. Faça isso uma vez por sessão (marque em `sessionStorage`), senão o recarregamento volta para a etapa gravada.
+- Trace com `devtools.timeline`, `disabled-by-default-devtools.timeline`, `disabled-by-default-devtools.timeline.invalidationTracking` e `cc`. Some `UpdateLayoutTree`, `Layout`, `Paint` e conte `ProxyMain::BeginMainFrame`. Os eventos `StyleInvalidatorInvalidationTracking`/`LayoutInvalidationTracking` dizem qual elemento invalidou e por quê.
+- Prova de identidade visual: pause todas as animações no mesmo instante (`document.getAnimations()` com `currentTime` fixo e `pause()`, mais `pauseAnimations()`/`setCurrentTime()` nos SVG), capture antes e depois da mudança e compare os pixels. O critério é 0 pixel diferente em todos os quadros.
+- Repita com `Emulation.setCPUThrottlingRate` 4 para simular uma máquina fraca.
+
+## O que foi corrigido
+
+| Mudança | Onde vale | Efeito medido |
+|---|---|---|
+| Estrelas do `SkyField`: a intensidade de cada estrela entra num `color-mix` e os keyframes usam números simples (`dd215f715`) | Todas as telas do first run, splash e fundo do app | As estrelas param de recalcular o estilo da tela inteira a cada piscada |
+| Cache da leitura das folhas de estilo pelo provider de tema (`840d41ce3`) | Toda troca de tema no app | A troca de tema não varre mais todas as regras CSS |
+| `color` próprio no céu do first run (`.ep-sky` e `.first-run-sky`) (`c618ecf4d`) | Todas as telas; só pesa quando o tema muda | A troca de tema não invalida mais as ~220 estrelas por herança |
+| Contenção do texto de apoio da etapa de tema (`.theme-lede`: altura fixa de 23 px, `contain: size layout`) (`c618ecf4d`) | Etapa de tema | Cada clique de tema deixa de refazer o layout da página |
+| Mock de desenvolvimento semeia a biblioteca de novels com `progress`, `bookmarks` e `history` (`96aebbb55`) | Só no navegador de desenvolvimento | Some o aviso `RESTORE_DESTINATION_CORRUPT` na etapa de sync |
+
+Etapa de tema, por clique num tema (máquina rápida, GPU):
+
+| | Antes | Depois |
+|---|---|---|
+| Layout | 23–29 ms | 2 ms |
+| Recálculo de estilo | 560 ms (somado na sequência medida) | 408 ms |
+| Quadros lentos | 29–32 | 6–13 |
+| Layout com CPU 4x mais lenta | 171–256 ms | 9–13 ms |
+
+O que sobra no clique (cerca de 500 ms com CPU 4x mais lenta) é o recálculo de estilo da página inteira (~1.284 elementos), porque o tema troca variáveis CSS na raiz. Reduzir isso exigiria mudar o efeito visual da troca de tema.
+
+## Estado de cada etapa
+
+Repouso de 2 s, 1280×800, GPU, após a troca de tema. Nenhuma etapa tem quadro acima de 17 ms.
+
+| Etapa | Trabalho em repouso | Observações |
+|---|---|---|
+| Tema | ~12 quadros/s de estilo (ver abaixo) | Corrigida acima |
+| Entrada | estilo ~122 ms em 2 s | 34 capas, 33 maiores que o tamanho exibido (ver abaixo) |
+| Sync | estilo ~154 ms, layout ~18 ms, pintura ~12 ms | Animações `sync-wp-*`, `fr-spin`, `sync-indeterminate` |
+| Backup | estilo ~164 ms, layout ~18 ms, pintura ~13 ms | `backup-scan` e 8× `backup-fly` |
+| Fontes | estilo ~131 ms | — |
+| Trackers | layout ~1,2 ms em todo quadro (~73 ms/s) | Ver abaixo |
+| Descobrir | estilo ~134 ms | 672 elementos |
+| Concluído | estilo ~133 ms | `complete-breathe` |
+
+Transições (clique no botão principal, 2 s de trace): nenhum quadro acima de 50 ms em máquina rápida. A pior é o "Começar" da boas-vindas: uma tarefa de ~40 ms com recálculo forçado de ~1.350 elementos, vindo da transição de saída do Svelte. Com CPU 4x mais lenta, os piores quadros ficam entre 133 e 300 ms.
+
+## Custos conhecidos que ficaram
+
+- **Quadros de repouso a ~12 por segundo.** Em todas as etapas, o Chromium roda um quadro principal cerca de 12 vezes por segundo e recalcula o estilo das ~220 estrelas (~1,3 ms por quadro, ~1,5% de um núcleo). Só acontece com as luzes que derivam (`.first-run-sky i`) e as estrelas do `SkyField` animando juntas: pausar qualquer um dos dois zera os quadros. Não reproduz numa página isolada com os mesmos elementos. Testados sem efeito: `transition: none`, `filter: none`, `contain: strict`, `will-change`, `isolation` e keyframes só de opacidade. A causa é interna do Chromium.
+- **Ponto da constelação na etapa de trackers.** O `<animateMotion>` SMIL que leva o ponto pela curva marca o círculo para layout em todo quadro ("SVG resource invalidated"), ~1,2 ms por quadro. Testados: contenção de layout no SVG e no contêiner (sem efeito) e CSS `offset-path` com `offset-distance` (troca o layout por um recálculo de estilo do mesmo tamanho, porque toda animação CSS no thread principal arrasta o estilo das estrelas). Fica como está.
+- **Capas grandes na etapa de entrada.** As capas do mock têm 400×600 e aparecem a 33×49 px; os ícones de 84×133 aparecem a 15×24 px. Usar miniaturas economizaria memória e decodificação, mas muda a reamostragem dos pixels. Precisa de aprovação antes.
+- **404 de `favicon.ico`.** Só no servidor de desenvolvimento; o WebView do Tauri não pede esse arquivo.
+- **`RESTORE_BOOKS_STORAGE_UNAVAILABLE` na etapa de sync.** Esperado fora do Tauri: os livros só existem no armazenamento do desktop.
+- **Avisos do mock.** `get_suwayomi_update_lock_status` sem handler e a consulta GraphQL `EpigraphSourceDetails` aparecem em todas as etapas no navegador de desenvolvimento. Não afetam o app real.
+
+## Servidor de desenvolvimento travado
+
+Uma vez, depois de `pnpm build`, o Vite ficou preso na inicialização (CPU alta, porta nunca aberta, log vazio). O perfil mostrou o chokidar varrendo `src/paraglide` (~235 mil `stat`; são 3.558 arquivos de mensagens em 5 idiomas). Depois de uma execução que recriou `node_modules/.vite/deps`, a inicialização normal voltou a levar 9–12 s. Se acontecer de novo, apague `node_modules/.vite` e inicie outra vez. A configuração do Vite não foi alterada.
