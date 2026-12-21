@@ -210,24 +210,49 @@
   // The rail mounts in the task of the click that opens the theme step, and styling all 17
   // previews there delayed the first frame. The rail starts with `defer-previews`, which skips
   // the previews; the class goes after the first paint, while every card is still at opacity 0
-  // in its deal-in delay, so no frame shows a card without its preview.
+  // in its deal-in delay, so no frame shows a card without its preview. Only the cards in view
+  // (and one past each edge) are released then: painting every preview at once kept the GPU
+  // busy for the whole Welcome exit on a cold start. The cards out of view, which nobody can
+  // see yet, follow once the deal-in has settled, or as soon as the rail is touched.
+  const OFFSCREEN_PREVIEW_DELAY_MS = 1800;
+
   function releaseDeferredPreviews(rail: HTMLElement) {
     if (typeof requestAnimationFrame !== "function") {
       rail.classList.remove("defer-previews");
       return;
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let near: ReturnType<typeof setTimeout> | undefined;
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const interactions = ["pointerdown", "wheel", "focusin"] as const;
+    const releaseAll = () => {
+      clearTimeout(rest);
+      for (const type of interactions) rail.removeEventListener(type, releaseAll);
+      rail.classList.remove("defer-previews", "defer-offscreen");
+    };
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => rail.classList.remove("defer-previews"));
+      near = setTimeout(() => {
+        const box = rail.getBoundingClientRect();
+        const reach = box.width / 6;
+        for (const option of rail.querySelectorAll<HTMLElement>(".theme-option")) {
+          const card = option.getBoundingClientRect();
+          option.classList.toggle("is-near", card.right > box.left - reach && card.left < box.right + reach);
+        }
+        rail.classList.replace("defer-previews", "defer-offscreen");
+        rest = setTimeout(releaseAll, OFFSCREEN_PREVIEW_DELAY_MS);
+      });
     });
+    for (const type of interactions) rail.addEventListener(type, releaseAll, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      clearTimeout(timer);
+      clearTimeout(near);
+      clearTimeout(rest);
+      for (const type of interactions) rail.removeEventListener(type, releaseAll);
     };
   }
 
   function scrollThemes(direction: -1 | 1) {
     if (!themeRail) return;
+    themeRail.classList.remove("defer-previews", "defer-offscreen");
     themeRail.scrollBy({
       left: direction * Math.max(themeRail.clientWidth * 0.82, 240),
       behavior: prefersReducedMotion() ? "auto" : "smooth",
@@ -834,7 +859,11 @@
     }
   }
 
+  /* Fixed to the scaled shell (its transform makes it the containing block),
+     so the exiting welcome keeps the whole window while the theme step's
+     top bar and stepper come in, instead of being pushed down and shrunk. */
   .first-run-page--welcome {
+    position: fixed;
     padding: 0;
     background: transparent;
     overflow: hidden;

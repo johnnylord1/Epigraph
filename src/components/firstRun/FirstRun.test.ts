@@ -234,12 +234,31 @@ describe("FirstRun", () => {
     expect(preview?.querySelectorAll(".mini-library-cover-grid .mini-library-cover")).toHaveLength(6);
   });
 
-  it("defers the theme previews only until the first paint", async () => {
+  it("defers the theme previews until the first paint, and the ones out of view until the rail is used", async () => {
     const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
     const rail = container.querySelector(".theme-row");
+    if (!rail) throw new Error("theme rail missing");
 
-    expect(rail?.classList.contains("defer-previews")).toBe(true);
-    await waitFor(() => expect(rail?.classList.contains("defer-previews")).toBe(false));
+    expect(rail.classList.contains("defer-previews")).toBe(true);
+    await waitFor(() => expect(rail.classList.contains("defer-offscreen")).toBe(true));
+    expect(rail.classList.contains("defer-previews")).toBe(false);
+
+    await fireEvent.wheel(rail);
+    expect(rail.classList.contains("defer-offscreen")).toBe(false);
+  });
+
+  it("shows every theme preview once the deal-in has settled", async () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(FirstRun, { props: { initialState: createFirstRunState() } });
+      const rail = container.querySelector(".theme-row");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rail?.classList.contains("defer-offscreen")).toBe(true);
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(rail?.className).not.toMatch(/defer-/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rotates the chosen entry scene to the center and updates its primary action", async () => {
