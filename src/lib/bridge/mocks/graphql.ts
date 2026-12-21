@@ -280,6 +280,28 @@ export async function mockGraphql<T>(
     return { updateExtension: { extension: null } } as unknown as T;
   }
 
+  if (opName === "EpigraphSourceDetails") {
+    const mangaId = Number(variables?.id ?? 0);
+    const manga = MOCK_MANGAS.find((work) => work.id === mangaId) ?? MOCK_MANGAS[0];
+    return {
+      fetchManga: {
+        manga: {
+          id: manga.id,
+          title: manga.title,
+          thumbnailUrl: manga.thumbnailUrl ?? null,
+          inLibrary: manga.inLibrary ?? false,
+          status: manga.status ?? null,
+          description: manga.description ?? null,
+          author: manga.author ?? null,
+          artist: manga.artist ?? null,
+          genre: manga.genre ?? [],
+          realUrl: manga.realUrl ?? null,
+          source: mockSource(manga.sourceId ?? 1),
+        },
+      },
+    } as unknown as T;
+  }
+
   const result: Record<string, unknown> = {};
 
   if (query.includes("manga(") && !query.includes("mangas(")) {

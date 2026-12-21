@@ -216,6 +216,8 @@ export async function mockInvoke<T>(cmd: string, _args?: InvokeArgs): Promise<T>
         updateAllowed: true,
         blockReason: null,
       } as unknown as T;
+    case "get_suwayomi_update_lock_status":
+      return { inProgress: false, owner: null, startedAtMs: null } as unknown as T;
     case "is_flaresolverr_enabled":
       return true as unknown as T;
     case "get_background_notifications_enabled":
