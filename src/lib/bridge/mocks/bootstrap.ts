@@ -204,7 +204,8 @@ function seedNovels(now: number) {
       unread: order >= novel.totalChapters - novel.unreadCount,
     })),
   );
-  return { [scopeKey]: { version: 1, scopeKey, entries, chapters } };
+  // Every array the real file carries, so strict readers (first-run sync restore) accept the demo library.
+  return { [scopeKey]: { version: 1, scopeKey, entries, chapters, progress: [], bookmarks: [], history: [] } };
 }
 
 function seedIfAbsent(key: string, value: () => unknown) {
