@@ -69,7 +69,6 @@
       const want = target.getBoundingClientRect().top - stage.getBoundingClientRect().top;
       topBarOffset = Math.max(30, want - first.offsetHeight);
     };
-    align();
     const observer = new ResizeObserver(align);
     observer.observe(groups);
     const first = stage.querySelector<HTMLElement>(".stb");

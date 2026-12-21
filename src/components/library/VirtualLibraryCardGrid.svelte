@@ -333,9 +333,14 @@
       });
     };
 
-    syncViewport();
+    // The first callback comes after layout and before paint: reading here instead would lay out
+    // every card just created, synchronously. It also follows the window's height.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(syncViewport);
+    if (observer) observer.observe(el);
+    else syncViewport();
     el.addEventListener("scroll", scheduleViewportSync, { passive: true });
     return () => {
+      observer?.disconnect();
       el.removeEventListener("scroll", scheduleViewportSync);
       if (syncFrame !== null) cancelAnimationFrame(syncFrame);
     };

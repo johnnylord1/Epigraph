@@ -343,6 +343,9 @@ export function pointerEffects(root: HTMLElement) {
 
 type RouteSurfaceOptions = { direction?: -1 | 1; opacity?: number; distance?: number; middleOpacity?: number };
 
+/** Arrivals still on screen. Asking each ancestor with `getAnimations()` would flush style mid-navigation. */
+const routeArrivals = new Map<Animation, Element>();
+
 /** The approved desktop page arrival. It does not gate input or move persistent shell chrome. */
 export function playRouteArrival(
   node: Element | null | undefined,
@@ -351,9 +354,11 @@ export function playRouteArrival(
   if (!node || prefersReducedMotion()) return null;
   // Rapid navigation from a shell route into its own subpage uses the new intent's motion,
   // not two inherited transforms/opacity curves applied at once.
-  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-    for (const ancestorMotion of parent.getAnimations()) {
-      if (ancestorMotion.id === "epigraph-route-arrive" && ancestorMotion.playState === "running") ancestorMotion.cancel();
+  for (const [arrival, element] of [...routeArrivals]) {
+    if (arrival.playState !== "running") routeArrivals.delete(arrival);
+    else if (element !== node && element.contains(node)) {
+      routeArrivals.delete(arrival);
+      arrival.cancel();
     }
   }
   const translate = (x: number) => "translate3d(" + (x * direction) + "px, 0, 0)";
@@ -362,7 +367,13 @@ export function playRouteArrival(
     { opacity: middleOpacity, transform: translate(7), offset: 0.48, easing: "cubic-bezier(.15,.60,.35,1)" },
     { opacity: 1, transform: "none" },
   ], { duration: 300 });
-  if (animation) animation.id = "epigraph-route-arrive";
+  if (animation) {
+    animation.id = "epigraph-route-arrive";
+    routeArrivals.set(animation, node);
+    const forget = () => routeArrivals.delete(animation);
+    animation.addEventListener?.("finish", forget);
+    animation.addEventListener?.("cancel", forget);
+  }
   return animation;
 }
 

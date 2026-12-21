@@ -950,7 +950,6 @@
       previousActive = false;
       return;
     }
-    syncContentWidth();
     if (previousActive) return;
     previousActive = true;
 
@@ -972,14 +971,16 @@
     const el = contentEl;
     if (!active || !el) return;
 
+    // The observer reports once on start, after layout and before paint, so nothing is read here.
+    if (typeof ResizeObserver !== "undefined") {
+      const resizeObserver = new ResizeObserver(syncContentWidth);
+      resizeObserver.observe(el);
+      return () => resizeObserver.disconnect();
+    }
+
     let firstFrame: number | null = null;
     let secondFrame: number | null = null;
-    const resizeObserver = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(syncContentWidth);
-
     syncContentWidth();
-    resizeObserver?.observe(el);
     window.addEventListener("resize", syncContentWidth, { passive: true });
     window.visualViewport?.addEventListener("resize", syncContentWidth, { passive: true });
     firstFrame = requestAnimationFrame(() => {
@@ -992,7 +993,6 @@
     });
 
     return () => {
-      resizeObserver?.disconnect();
       window.removeEventListener("resize", syncContentWidth);
       window.visualViewport?.removeEventListener("resize", syncContentWidth);
       if (firstFrame !== null) cancelAnimationFrame(firstFrame);
@@ -1014,11 +1014,7 @@
       }
     }
 
-    syncContentWidth();
     queueMicrotask(() => {
-      if (contentEl) {
-        syncContentWidth();
-      }
       if (store.libraryScrollTop > 0) {
         pendingScrollRestore = true;
       } else if (sessionComicsScrollTop > 0) {

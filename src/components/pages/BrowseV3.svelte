@@ -4328,10 +4328,14 @@
       const check = () => {
         searchPicksOverflowing = filterCount > 0 && node.scrollWidth > node.clientWidth + 1;
       };
-      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
-      observer?.observe(node);
-      check();
-      return () => observer?.disconnect();
+      if (typeof ResizeObserver === "undefined") {
+        check();
+        return;
+      }
+      // Its first callback comes after layout and before paint.
+      const observer = new ResizeObserver(check);
+      observer.observe(node);
+      return () => observer.disconnect();
     };
   }
 
