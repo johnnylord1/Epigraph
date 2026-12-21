@@ -20,6 +20,8 @@ All notable user-facing changes to Epigraph are documented here.
 - The first run opens its theme step from Welcome faster on slower computers, with the same animation.
 - Get started on the first-run welcome no longer stutters when the app already uses Nocturne.
 - Picking themes quickly during setup plays the color wash for each choice instead of switching without it.
+- Get started on the first-run welcome answers sooner: the next step builds a frame after the click while Welcome leaves.
+- The first-run sky and the window's stars stop animating while the window is minimized or in the tray, and pick up where they stopped when it comes back.
 - The first-run purple buttons no longer drift toward the cursor.
 - With reduced motion on, the first-run Trackers step no longer sends dots along its constellation lines.
 - Switching themes no longer rescans the app's styles each time, the twinkling stars no longer slow the screen behind them, and picking a theme during setup no longer stutters.
