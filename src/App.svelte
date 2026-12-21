@@ -724,6 +724,10 @@
   let syncdListenersPromise: Promise<void> | null = null;
   const syncdAppliedMarks = new Map<string, number>();
   let pageHidden = $state(false);
+  // Minimized or hidden in the tray. WebView2 keeps `document.hidden` false for both, so this asks the
+  // window itself. Only decorations nobody can see pause on it; a window that only lost focus is still on screen.
+  let windowOutOfSight = $state(false);
+  let windowOutOfSightCheck = 0;
   let appWindowFocused = true;
   let bootStartedAt = Date.now();
   let shellReadyAt = $state<number | null>(null);
@@ -3176,7 +3180,23 @@
         console.error("Migration recovery inspection failed:", error);
       });
 
+    const refreshWindowOutOfSight = () => {
+      const check = ++windowOutOfSightCheck;
+      if (document.hidden || !win) {
+        windowOutOfSight = document.hidden;
+        return;
+      }
+      void Promise.all([win.isMinimized(), win.isVisible()])
+        .then(([minimized, visible]) => {
+          if (check === windowOutOfSightCheck) windowOutOfSight = minimized || !visible;
+        })
+        .catch(() => {
+          if (check === windowOutOfSightCheck) windowOutOfSight = false;
+        });
+    };
+
     const updatePageBackgroundState = () => {
+      refreshWindowOutOfSight();
       const webviewFocused = document.hasFocus();
       pageHidden = document.hidden || !(appWindowFocused || webviewFocused);
       uiMotionActive = !pageHidden;
@@ -3258,6 +3278,7 @@
 
       const resizeUnlisten = win
         ? await win.onResized(async () => {
+            refreshWindowOutOfSight();
             store.isFullscreen = win ? await win.isFullscreen().catch(() => store.isFullscreen) : store.isFullscreen;
             scheduleViewportMetrics();
           }).catch((error) => {
@@ -3784,6 +3805,7 @@
     document.documentElement.dataset.epigraphIdle = idle ? "true" : "false";
     document.body.dataset.epigraphIdle = idle ? "true" : "false";
     document.documentElement.dataset.epigraphBackground = pageHidden ? "true" : "false";
+    document.documentElement.dataset.epigraphOutOfSight = windowOutOfSight ? "true" : "false";
   });
 
   $effect(() => {

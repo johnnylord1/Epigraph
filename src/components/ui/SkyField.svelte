@@ -165,6 +165,13 @@
     50% { opacity: 0.9; transform: scale(1) rotate(45deg); }
   }
 
+  /* Minimized or in the tray (the app sets this from the window, since WebView2 keeps the page
+     visible): nobody sees the stars, so they hold and pick up where they stopped. */
+  :global(html[data-epigraph-out-of-sight="true"]) .ep-sky__dot,
+  :global(html[data-epigraph-out-of-sight="true"]) .ep-sky__spark {
+    animation-play-state: paused;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     :global(html:not([data-epigraph-reduced-motion="false"])) .ep-sky__dot,
     :global(html:not([data-epigraph-reduced-motion="false"])) .ep-sky__spark {

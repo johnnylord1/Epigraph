@@ -442,6 +442,32 @@ test("with motion on, leaving Welcome mounts the next step a frame later and foc
   }
 });
 
+test("the sky lights and stars hold still only while the window is out of sight", () => {
+  const { container } = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+  const animated = [
+    ...container.querySelectorAll<HTMLElement>(".first-run-sky i"),
+    ...container.querySelectorAll<HTMLElement>(".ep-sky__dot, .ep-sky__spark"),
+  ];
+  expect(animated.length).toBeGreaterThan(3);
+  const playStates = () => new Set(animated.map((element) => getComputedStyle(element).animationPlayState));
+  const root = document.documentElement;
+  // As App sets it with animations on; with them off the sky has no animation to hold.
+  root.dataset.epigraphReducedMotion = "false";
+  try {
+    // Blurred or idle but on screen: the sky keeps moving.
+    root.dataset.epigraphOutOfSight = "false";
+    expect(playStates()).toEqual(new Set(["running"]));
+    // Minimized or in the tray.
+    root.dataset.epigraphOutOfSight = "true";
+    expect(playStates()).toEqual(new Set(["paused"]));
+    delete root.dataset.epigraphOutOfSight;
+    expect(playStates()).toEqual(new Set(["running"]));
+  } finally {
+    delete root.dataset.epigraphOutOfSight;
+    delete root.dataset.epigraphReducedMotion;
+  }
+});
+
 test("a click during the theme reveal still reaches the theme under the pointer", async () => {
   setAnimationPreference(true);
   try {

@@ -37,6 +37,7 @@ function createMockWindow(): TauriWindow {
     isMaximized: async () => false,
     isFullscreen: async () => false,
     isFocused: async () => true,
+    isMinimized: async () => false,
     isVisible: async () => true,
     onResized: unlisten,
     onMoved: unlisten,
