@@ -92,6 +92,8 @@
 
   const win = getCurrentWindow();
   let contentEl: HTMLDivElement | null = $state(null);
+  // The list's real position, kept from its scroll events.
+  let contentScrollTop = 0;
   let dropActive = $state(false);
   let importingDrop = $state(false);
   let brokenCoverKeys = $state(new Set<string>());
@@ -335,7 +337,8 @@
 
     if (active) {
       setLibraryScrollTop(0);
-      if (contentEl) contentEl.scrollTo({ top: 0 });
+      // Scrolling lays out the whole new list on the spot, so skip it when already at the top.
+      if (contentScrollTop !== 0 && contentEl) contentEl.scrollTo({ top: 0 });
     }
   });
 
@@ -874,9 +877,11 @@
   }
 
   function handleContentScroll() {
-    if (!active || !contentEl) return;
+    if (!contentEl) return;
+    contentScrollTop = contentEl.scrollTop;
+    if (!active) return;
     isScrolling = true;
-    pendingScrollTop = contentEl.scrollTop;
+    pendingScrollTop = contentScrollTop;
 
     if (scrollIdleTimer !== null) clearTimeout(scrollIdleTimer);
     scrollIdleTimer = setTimeout(() => {

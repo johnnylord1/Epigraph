@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Source } from "./types";
-import { filterBrowseLanguages, dedupeSources, preferredSourceLanguage } from "./util";
+import { createNsfwFilter, filterBrowseLanguages, dedupeSources, preferredSourceLanguage, shouldHideNsfw, visibleManga } from "./util";
 
 const source = (id: string, name: string, lang: string): Source => ({
   id,
@@ -46,5 +46,40 @@ describe("preferredSourceLanguage", () => {
 
   it("keeps a language the reader picked", () => {
     expect(preferredSourceLanguage("ja", "pt-BR")).toBe("ja");
+  });
+});
+
+describe("createNsfwFilter", () => {
+  const settings = {
+    showNsfw: false,
+    adultContentTags: ["hentai", "adult"],
+    filterBlockedTags: true,
+    nsfwFilteredTags: ["gore"],
+    nsfwAllowedSourceIds: ["allowed"],
+    nsfwBlockedSourceIds: ["blocked"],
+  };
+  const works = [
+    { genre: ["Drama"], source: { id: "plain", isNsfw: false } },
+    { genre: [" Adult Cast "], source: { id: "plain", isNsfw: false } },
+    { genre: ["Drama"], source: { id: "plain", isNsfw: true } },
+    { genre: ["Drama"], source: { id: "allowed", isNsfw: true } },
+    { genre: ["Hentai"], source: { id: "allowed", isNsfw: true } },
+    { genre: ["Drama"], source: { id: "blocked", isNsfw: false } },
+    { genre: ["Extreme Gore"], source: { id: "allowed", isNsfw: false } },
+    { genre: null, source: null },
+  ] as unknown as Parameters<typeof shouldHideNsfw>[0][];
+
+  it("gives a list the same verdicts as the single check", () => {
+    const hidden = createNsfwFilter(settings);
+    expect(works.map(hidden)).toEqual([false, true, true, false, true, true, true, false]);
+    expect(works.map(hidden)).toEqual(works.map((work) => shouldHideNsfw(work, settings)));
+    expect(works.filter(visibleManga(settings))).toEqual([works[0], works[3], works[7]]);
+  });
+
+  it("keeps source blocks and personal tags when adult works are shown", () => {
+    const hidden = createNsfwFilter({ ...settings, showNsfw: true });
+    expect(works.map(hidden)).toEqual([false, false, false, false, false, true, true, false]);
+    const withoutTags = createNsfwFilter({ ...settings, showNsfw: true, filterBlockedTags: false });
+    expect(withoutTags(works[6])).toBe(false);
   });
 });

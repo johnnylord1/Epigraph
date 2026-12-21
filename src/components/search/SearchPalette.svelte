@@ -9,7 +9,7 @@
   import { resolveMangaCoverUrl, type MangaCoverContext } from "../../lib/manga/coverResolver";
   import { BookAssetResolver } from "../../lib/books/assets";
   import { getSessionLibraryCoverUrl } from "../../lib/library/coverCache";
-  import { shouldHideNsfw, shouldHideSource } from "../../lib/util";
+  import { visibleManga, shouldHideSource } from "../../lib/util";
   import { isConfirmedAntibotChallengeMessage, isSourceChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import {
     loadTrustedInstalledNovelSources,
@@ -97,8 +97,8 @@
   const sidebarCollapsed = $derived(Boolean(store.settings.compactSidebar) || (innerWidth.current ?? 1280) < 1180);
   let activeResultId = $state<string | null>(null);
   let keyboardNavigationStarted = $state(false);
-  let localResults = $state<SearchResult[]>([]);
-  let remoteResults = $state<SearchResult[]>([]);
+  let localResults = $state.raw<SearchResult[]>([]);
+  let remoteResults = $state.raw<SearchResult[]>([]);
   let loading = $state(false);
   let error = $state<string | null>(null);
   let previousFocus: HTMLElement | null = null;
@@ -126,7 +126,7 @@
   let browseCanGoBack = $state(false);
   let browseQuery = $state("");
   let browseContentType = $state<SearchBrowseContentType>("manga");
-  let browseGroups = $state<BrowseSourceGroup[]>([]);
+  let browseGroups = $state.raw<BrowseSourceGroup[]>([]);
   let browseLoadingSources = $state(false);
   let browseLoadError = $state<string | null>(null);
   let browseAbortController: AbortController | null = null;
@@ -381,7 +381,7 @@
         });
         if (controller.signal.aborted) return;
         const results = mangas
-          .filter((manga) => !shouldHideNsfw(manga, store.settings))
+          .filter(visibleManga(store.settings))
           .map((manga) => createBrowseResult(withMangaSource(manga, source)));
         updateBrowseGroup(source.id, { results, loading: false }, requestId);
       } catch (cause) {

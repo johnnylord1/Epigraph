@@ -26,7 +26,7 @@
   import { setNavigationPresence, setSearchingPresence } from "../../lib/discord";
   import { cache, CACHE_GROUPS, CACHE_KEYS, DEFAULT_TTL_MS, getPageSet } from "../../lib/cache";
   import { loadLibrarySnapshot } from "../../lib/library/snapshot";
-  import { filterBrowseLanguages, dedupeSources, dedupeMangaById, dedupeMangaByTitle, normalizeTitle, shouldHideNsfw, shouldHideSource } from "../../lib/util";
+  import { filterBrowseLanguages, dedupeSources, dedupeMangaById, dedupeMangaByTitle, normalizeTitle, visibleManga, shouldHideSource } from "../../lib/util";
   import { store, updateSettings, setSearchPrefill, disengageSearch, setExtensionsPanelHint, addToast, setSearchTabHint, setSearchBrowseHint, setSearchSourcesPaneHint, setActiveNovelDetail, setActiveBookId, setActiveManga, openMangaDetail, openReader, setNavPage, setSettingsOpen, setRuntimeSettingsTab, showProgressToast, finishProgressToast, clearProgressToast } from "../../store/state.svelte";
   import type { Chapter, Manga, Source, Tracker, TrackRecord, TrackSearch } from "../../lib/types";
   import NocturneState from "../shared/NocturneState.svelte";
@@ -1914,7 +1914,7 @@
         });
         if (ctrl.signal.aborted) return;
         const visibleMangas = withMangaSourceMetadata(
-          mangas.filter((m) => !shouldHideNsfw(m, store.settings)),
+          mangas.filter(visibleManga(store.settings)),
           src,
         );
         kw_results = kw_results.map((r) =>
@@ -4593,7 +4593,7 @@
               { source: entry.mangaSource.id, type: fetchType, page: attemptRequest.sourcePage, query: null },
             );
             return withMangaSourceMetadata(
-              data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+              data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
               entry,
             );
           }));
@@ -4675,7 +4675,7 @@
           { source: entry.mangaSource.id, type: "POPULAR", page: request.sourcePage, query: null },
         );
         return withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
           entry,
         );
       }));
@@ -4876,7 +4876,7 @@
       ctrl.signal,
     ).then((d) => {
       if (ctrl.signal.aborted) return;
-      const nsfwFilter = (m: Manga) => !shouldHideNsfw(m, store.settings);
+      const nsfwFilter = visibleManga(store.settings);
       tag_localResults  = d.mangas.nodes.filter(nsfwFilter);
       tag_totalCount    = d.mangas.totalCount;
       tag_localHasNext  = d.mangas.pageInfo.hasNextPage;
@@ -4916,7 +4916,7 @@
       const matching = withMangaSourceMetadata((activeTags.length > 1
         ? result.mangas.filter((m) => matchesAllTags(m, activeTags))
         : result.mangas
-      ).filter((m) => !shouldHideNsfw(m, store.settings)), src);
+      ).filter(visibleManga(store.settings)), src);
       if (matching.length > 0) {
         tag_sourceResults = dedupeMangaByTitle(dedupeMangaById([...tag_sourceResults, ...matching]), store.settings.mangaLinks);
         tag_loadingSourceSearch = false;
@@ -4939,7 +4939,7 @@
         ctrl.signal,
       );
       if (ctrl.signal.aborted) return;
-      const nsfwFilter = (m: Manga) => !shouldHideNsfw(m, store.settings);
+      const nsfwFilter = visibleManga(store.settings);
       tag_localResults = dedupeMangaByTitle(
         dedupeMangaById([...tag_localResults, ...d.mangas.nodes.filter(nsfwFilter)]),
         store.settings.mangaLinks,
@@ -4982,7 +4982,7 @@
         const matching = withMangaSourceMetadata((tag_activeTags.length > 1
           ? result.mangas.filter((m) => matchesAllTags(m, tag_activeTags))
           : result.mangas
-        ).filter((m) => !shouldHideNsfw(m, store.settings)), src);
+        ).filter(visibleManga(store.settings)), src);
         if (matching.length > 0) {
           tag_sourceResults = dedupeMangaByTitle(dedupeMangaById([...tag_sourceResults, ...matching]), store.settings.mangaLinks);
         }
@@ -5323,7 +5323,7 @@
             ctrl.signal,
           );
           const popular = withMangaSourceMetadata(
-            data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+            data.fetchSourceManga.mangas.filter(visibleManga(visibilitySettings)),
             entry,
           );
           if (popular.length > 0) {
@@ -5343,7 +5343,7 @@
             signal: ctrl.signal,
           });
           const visible = withMangaSourceMetadata(
-            fallback.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+            fallback.filter(visibleManga(visibilitySettings)),
             entry,
           );
           if (visible.length > 0) {
@@ -5373,7 +5373,7 @@
           ctrl.signal,
         );
         return withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(visibilitySettings)),
           entry,
         );
       }));
@@ -5443,7 +5443,7 @@
           { source: entry.mangaSource.id, type, page: request.sourcePage, query: null },
         );
         const visible = withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, visibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(visibilitySettings)),
           entry,
         );
         if (visible.length > 0 || type === "LATEST") return visible;
@@ -7407,7 +7407,7 @@
         );
         if (!data.fetchSourceManga.hasNextPage || data.fetchSourceManga.mangas.length === 0) cursor.done = true;
         return withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
           cursor.source,
         ).map((manga) => ({ manga, genre: cursor.genre }));
       }));
@@ -7603,7 +7603,7 @@
           signal,
         );
         const mangas = withMangaSourceMetadata(
-          data.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+          data.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
           source,
         );
         const match = bestTrackerTitleMatch(item.title, mangas);
@@ -8060,7 +8060,7 @@
     const source = entry.mangaSource;
     if (!source) return { works: [] as DiscoverWork[], hasNext: false };
     const visible = (mangas: Manga[]) => withMangaSourceMetadata(
-      mangas.filter((manga) => !shouldHideNsfw(manga, browseVisibilitySettings)),
+      mangas.filter(visibleManga(browseVisibilitySettings)),
       entry,
     ) as DiscoverWork[];
     let failure: unknown = null;
@@ -8369,7 +8369,7 @@
       );
       if (ctrl.signal.aborted) return;
       const incoming = withMangaSourceMetadata(
-        d.fetchSourceManga.mangas.filter((m) => !shouldHideNsfw(m, browseVisibilitySettings)),
+        d.fetchSourceManga.mangas.filter(visibleManga(browseVisibilitySettings)),
         src,
       );
       src_browseResults = page === 1 ? incoming : [...src_browseResults, ...incoming];

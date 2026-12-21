@@ -1,3 +1,4 @@
+import { compareTitles } from "./titleOrder";
 import { createBookLibraryCardId } from "./cardIdentity";
 import { translate } from "../i18n/runtime";
 import type {
@@ -194,12 +195,12 @@ function sortBooks(
 
     switch (sortMode) {
       case "az":
-        cmp = left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+        cmp = compareTitles(left.title, right.title);
         break;
       case "author":
-        cmp = (left.author ?? "").localeCompare(right.author ?? "", undefined, { sensitivity: "base" });
+        cmp = compareTitles(left.author ?? "", right.author ?? "");
         if (cmp === 0) {
-          cmp = left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+          cmp = compareTitles(left.title, right.title);
         }
         break;
       case "recentlyAdded":

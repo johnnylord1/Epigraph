@@ -22,7 +22,7 @@ import {
   store,
 } from "../../store/state.svelte";
 import type { Source } from "../types";
-import { shouldHideNsfw, shouldHideSource } from "../util";
+import { visibleManga, shouldHideSource } from "../util";
 import { appliedAppLanguage, translate } from "../i18n/runtime";
 import { extensionLanguageMatchesLocale, isMultiLanguageExtension } from "./firstRunSourcesWorkflow";
 
@@ -380,7 +380,8 @@ export function createProductionFirstRunDiscoveryWorkflow(): FirstRunDiscoveryWo
         query,
       });
       checkedScope(source);
-      return response.fetchSourceManga.mangas.filter((manga) => !shouldHideNsfw({ ...manga, source: { ...manga.source, id: source.id } }, store.settings)).map((manga) => ({
+      const visible = visibleManga(store.settings);
+      return response.fetchSourceManga.mangas.filter((manga) => visible({ ...manga, source: { ...manga.source, id: source.id } })).map((manga) => ({
         id: manga.id,
         title: manga.title,
         coverUrl: manga.thumbnailUrl || null,

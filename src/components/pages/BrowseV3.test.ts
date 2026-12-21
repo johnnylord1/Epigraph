@@ -627,7 +627,7 @@ vi.mock("../../lib/util", async (importOriginal) => ({
   dedupeMangaById: vi.fn((items: unknown[]) => items),
   dedupeMangaByTitle: vi.fn((items: unknown[]) => items),
   normalizeTitle: vi.fn((title: string) => title.trim().toLowerCase()),
-  shouldHideNsfw: vi.fn(() => false),
+  visibleManga: vi.fn(() => () => true),
   shouldHideSource: vi.fn(() => false),
 }));
 

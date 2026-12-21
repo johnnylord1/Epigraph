@@ -57,6 +57,7 @@
   } from "../../lib/library/updateRuntime";
   import {
     buildComicsSectionState,
+    buildComicsShelves,
     createComicsLibraryActions,
     isComicsBaseLibraryFilter,
   } from "../../lib/library/comicsSection";
@@ -1006,6 +1007,16 @@
     });
   });
 
+  const comicsShelves = $derived(
+    buildComicsShelves({
+      mangas: gridManga,
+      categories: gridCategories,
+      defaultCategoryId: store.settings.defaultLibraryCategoryId ?? null,
+      hiddenCategoryIds: store.settings.hiddenCategoryIds ?? [],
+      trackedCompletedIds,
+      trackedChapterTotalsByMangaId,
+    }),
+  );
   const comicsSectionState = $derived(
     buildComicsSectionState({
       librarySection: "comics",
@@ -1029,10 +1040,11 @@
         nsfwBlockedSourceIds: store.settings.nsfwBlockedSourceIds,
         libraryCropCovers: store.settings.libraryCropCovers,
       },
-      loading,
-      error,
+      // The view model gets these below: a load starting or ending must not refilter the library.
+      loading: false,
+      error: null,
       buildCards: false,
-    }),
+    }, comicsShelves),
   );
 
   const novelEntriesForActiveCategory = $derived(
@@ -1199,7 +1211,7 @@
   }
 
   const localizedBooksSectionVm = $derived(localizeSectionVm(booksSectionState.vm));
-  const localizedComicsSectionVm = $derived(localizeSectionVm(comicsSectionState.vm));
+  const localizedComicsSectionVm = $derived(localizeSectionVm({ ...comicsSectionState.vm, loading, error }));
   const displaySectionVm = $derived(
     visualLibrarySection === "books"
       ? localizedBooksSectionVm

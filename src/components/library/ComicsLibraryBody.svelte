@@ -121,6 +121,8 @@
   }: Props = $props();
 
   let contentEl: HTMLDivElement | null = $state(null);
+  // The list's real position, kept from its scroll events.
+  let contentScrollTop = 0;
   let contentWidth = $state(0);
   let contentHeight = $state(0);
   let ctx: { x: number; y: number; manga: Manga } | null = $state(null);
@@ -614,8 +616,10 @@
   }
 
   function handleContentScroll() {
-    if (!active || !contentEl) return;
-    scheduleScrollTopPersistence(contentEl.scrollTop);
+    if (!contentEl) return;
+    contentScrollTop = contentEl.scrollTop;
+    if (!active) return;
+    scheduleScrollTopPersistence(contentScrollTop);
   }
 
   function scheduleScrollTopPersistence(scrollTop: number) {
@@ -889,7 +893,8 @@
     sessionComicsScrollTop = 0;
     if (active) {
       setLibraryScrollTop(0);
-      if (typeof contentEl?.scrollTo === "function") contentEl.scrollTo({ top: 0 });
+      // Scrolling lays out the whole new list on the spot, so skip it when already at the top.
+      if (contentScrollTop !== 0 && typeof contentEl?.scrollTo === "function") contentEl.scrollTo({ top: 0 });
     }
   });
 

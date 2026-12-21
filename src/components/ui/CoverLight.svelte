@@ -67,8 +67,20 @@
       });
     };
 
-    updatePlacement();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+    // The observer's first callback lands after layout and before paint, so placing the light there
+    // costs no extra layout. Later changes are batched per frame.
+    let placed = false;
+    const ro = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          if (placed) {
+            schedule();
+            return;
+          }
+          placed = true;
+          updatePlacement();
+        })
+      : null;
+    if (!ro) updatePlacement();
     ro?.observe(cv);
     ro?.observe(tg);
     sc?.addEventListener("scroll", schedule, { passive: true });
