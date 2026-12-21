@@ -18,6 +18,9 @@ All notable user-facing changes to Epigraph are documented here.
 - First-run controls, compact library cards and the General settings layout now adapt to the available space.
 - The first run changes steps and deals its theme cards without stalling: its scene motion no longer blurs each element.
 - The first run opens its theme step from Welcome faster on slower computers, with the same animation.
+- Get started on the first-run welcome no longer stutters when the app already uses Nocturne.
+- Picking themes quickly during setup plays the color wash for each choice instead of switching without it.
+- The first-run purple buttons no longer drift toward the cursor.
 - With reduced motion on, the first-run Trackers step no longer sends dots along its constellation lines.
 - Switching themes no longer rescans the app's styles each time, the twinkling stars no longer slow the screen behind them, and picking a theme during setup no longer stutters.
 - Sources shows a readable message when the extension service is unavailable instead of `[object Object]`, and its repository and APK dialogs now cover the whole window.
