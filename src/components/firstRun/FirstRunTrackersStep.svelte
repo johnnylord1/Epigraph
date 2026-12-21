@@ -2,7 +2,7 @@
   import { onMount, tick } from "svelte";
   import { invoke, listen, openExternal as openUrl, type UnlistenFn } from "../../lib/bridge";
   import { ArrowClockwise, CaretLeft, Check, Key, Link, LockSimple, User, WarningCircle } from "phosphor-svelte";
-  import { findByData, flash, motionFade, motionFly, spring } from "../../lib/motion/firstRunMotion";
+  import { findByData, flash, motionFade, motionFly, prefersReducedMotion, spring } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";
 
   import { applyServiceIconFallback, resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
@@ -75,6 +75,24 @@
     } catch {
       // The visible retry keeps owning load errors.
     }
+  }
+
+  /* The CSS reduced-motion rule cannot reach SMIL, so the dots travelling the lines are held here
+     instead: the timeline parks at its start, which leaves every dot under the cover at the centre. */
+  function holdDotsWhenReduced(svg: SVGSVGElement) {
+    if (typeof svg.pauseAnimations !== "function") return;
+    const media = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const sync = () => {
+      if (prefersReducedMotion()) {
+        svg.pauseAnimations();
+        svg.setCurrentTime(0);
+      } else if (svg.animationsPaused()) {
+        svg.unpauseAnimations();
+      }
+    };
+    sync();
+    media?.addEventListener("change", sync);
+    return () => media?.removeEventListener("change", sync);
   }
 
   onMount(() => {
@@ -350,7 +368,7 @@
   </div>
 
   <div class="tracker-constellation" aria-hidden="true" data-enter>
-    <svg class="constellation-lines" viewBox="0 0 100 100">
+    <svg class="constellation-lines" viewBox="0 0 100 100" {@attach holdDotsWhenReduced}>
       {#each CONSTELLATION_NODES as node, idx (node.id)}
         {@const on = trackerConnected(node.match)}
         <path
