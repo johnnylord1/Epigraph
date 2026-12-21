@@ -19,6 +19,8 @@ Medições e decisões de desempenho das telas do first run (dezembro de 2026). 
 | `color` próprio no céu do first run (`.ep-sky` e `.first-run-sky`) (`c618ecf4d`) | Todas as telas; só pesa quando o tema muda | A troca de tema não invalida mais as ~220 estrelas por herança |
 | Contenção do texto de apoio da etapa de tema (`.theme-lede`: altura fixa de 23 px, `contain: size layout`) (`c618ecf4d`) | Etapa de tema | Cada clique de tema deixa de refazer o layout da página |
 | Mock de desenvolvimento semeia a biblioteca de novels com `progress`, `bookmarks` e `history` (`96aebbb55`) | Só no navegador de desenvolvimento | Some o aviso `RESTORE_DESTINATION_CORRUPT` na etapa de sync |
+| Pontos SMIL da constelação param com movimento reduzido: `svg.pauseAnimations()` e `setCurrentTime(0)` deixam cada ponto no início da linha, sob a capa central (`d1ec39311`) | Etapa de trackers, só com movimento reduzido (sistema ou ajuste do app) | A regra CSS de movimento reduzido não alcança SMIL; agora nenhum ponto se move nem aparece. Com movimento normal nada muda |
+| Mock responde `get_suwayomi_update_lock_status` e a consulta `EpigraphSourceDetails`; `index.html` declara um ícone vazio (`data:,`) (`5a7557353`) | Só no navegador de desenvolvimento e nos testes | Somem os avisos do mock e o 404 de `favicon.ico` em todas as etapas |
 
 Etapa de tema, por clique num tema (máquina rápida, GPU):
 
@@ -46,16 +48,15 @@ Repouso de 2 s, 1280×800, GPU, após a troca de tema. Nenhuma etapa tem quadro 
 | Descobrir | estilo ~134 ms | 672 elementos |
 | Concluído | estilo ~133 ms | `complete-breathe` |
 
-Transições (clique no botão principal, 2 s de trace): nenhum quadro acima de 50 ms em máquina rápida. A pior é o "Começar" da boas-vindas: uma tarefa de ~40 ms com recálculo forçado de ~1.350 elementos, vindo da transição de saída do Svelte. Com CPU 4x mais lenta, os piores quadros ficam entre 133 e 300 ms.
+Transições (clique no botão principal, 2 s de trace): nenhum quadro acima de 50 ms em máquina rápida. A pior é o "Começar" da boas-vindas: uma tarefa de ~49 ms que monta a etapa de tema (ver abaixo). Com CPU 4x mais lenta, os piores quadros ficam entre 133 e 300 ms.
 
 ## Custos conhecidos que ficaram
 
 - **Quadros de repouso a ~12 por segundo.** Em todas as etapas, o Chromium roda um quadro principal cerca de 12 vezes por segundo e recalcula o estilo das ~220 estrelas (~1,3 ms por quadro, ~1,5% de um núcleo). Só acontece com as luzes que derivam (`.first-run-sky i`) e as estrelas do `SkyField` animando juntas: pausar qualquer um dos dois zera os quadros. Não reproduz numa página isolada com os mesmos elementos. Testados sem efeito: `transition: none`, `filter: none`, `contain: strict`, `will-change`, `isolation` e keyframes só de opacidade. A causa é interna do Chromium.
 - **Ponto da constelação na etapa de trackers.** O `<animateMotion>` SMIL que leva o ponto pela curva marca o círculo para layout em todo quadro ("SVG resource invalidated"), ~1,2 ms por quadro. Testados: contenção de layout no SVG e no contêiner (sem efeito) e CSS `offset-path` com `offset-distance` (troca o layout por um recálculo de estilo do mesmo tamanho, porque toda animação CSS no thread principal arrasta o estilo das estrelas). Fica como está.
 - **Capas grandes na etapa de entrada.** As capas do mock têm 400×600 e aparecem a 33×49 px; os ícones de 84×133 aparecem a 15×24 px. Usar miniaturas economizaria memória e decodificação, mas muda a reamostragem dos pixels. Precisa de aprovação antes.
-- **404 de `favicon.ico`.** Só no servidor de desenvolvimento; o WebView do Tauri não pede esse arquivo.
 - **`RESTORE_BOOKS_STORAGE_UNAVAILABLE` na etapa de sync.** Esperado fora do Tauri: os livros só existem no armazenamento do desktop.
-- **Avisos do mock.** `get_suwayomi_update_lock_status` sem handler e a consulta GraphQL `EpigraphSourceDetails` aparecem em todas as etapas no navegador de desenvolvimento. Não afetam o app real.
+- **"Começar" da boas-vindas.** O clique monta a etapa de tema inteira na mesma tarefa: ~13 ms criando o DOM, ~23 ms de estilo em 1.347 elementos e ~8 ms de layout. O efeito que centraliza o tema escolhido (`offsetLeft`) só antecipa esse estilo e layout; o quadro seguinte não repete o trabalho (~1 ms). Dividir a tarefa faria a etapa de tema aparecer um quadro depois da saída da boas-vindas, o que muda a experiência. Fica como está.
 
 ## Servidor de desenvolvimento travado
 

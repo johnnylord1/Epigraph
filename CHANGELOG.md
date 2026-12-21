@@ -16,6 +16,7 @@ All notable user-facing changes to Epigraph are documented here.
 - The chapter download menu stays inside the window, and the comic reader shows one progress control at a time.
 - First-run controls, compact library cards and the General settings layout now adapt to the available space.
 - The first run changes steps and deals its theme cards without stalling: its scene motion no longer blurs each element.
+- With reduced motion on, the first-run Trackers step no longer sends dots along its constellation lines.
 - Switching themes no longer rescans the app's styles each time, the twinkling stars no longer slow the screen behind them, and picking a theme during setup no longer stutters.
 - Sources shows a readable message when the extension service is unavailable instead of `[object Object]`, and its repository and APK dialogs now cover the whole window.
 - The shelves button in the sidebar opens the Folders settings, and long shelf lists collapse behind "Show N more".
