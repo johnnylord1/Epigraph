@@ -21,6 +21,7 @@ Medições e decisões de desempenho das telas do first run (dezembro de 2026). 
 | Mock de desenvolvimento semeia a biblioteca de novels com `progress`, `bookmarks` e `history` (`96aebbb55`) | Só no navegador de desenvolvimento | Some o aviso `RESTORE_DESTINATION_CORRUPT` na etapa de sync |
 | Pontos SMIL da constelação param com movimento reduzido: `svg.pauseAnimations()` e `setCurrentTime(0)` deixam cada ponto no início da linha, sob a capa central (`d1ec39311`) | Etapa de trackers, só com movimento reduzido (sistema ou ajuste do app) | A regra CSS de movimento reduzido não alcança SMIL; agora nenhum ponto se move nem aparece. Com movimento normal nada muda |
 | Mock responde `get_suwayomi_update_lock_status` e a consulta `EpigraphSourceDetails`; `index.html` declara um ícone vazio (`data:,`) (`5a7557353`) | Só no navegador de desenvolvimento e nos testes | Somem os avisos do mock e o 404 de `favicon.ico` em todas as etapas |
+| As 17 miniaturas da etapa de tema começam com `content-visibility: hidden` (classe `defer-previews` no trilho) e são liberadas depois do primeiro quadro, enquanto todos os cartões ainda estão com opacidade 0 no atraso da entrada (`aea16e9c7`) | "Começar" da boas-vindas para a etapa de tema | O clique chega ao primeiro quadro em ~342–396 ms com CPU 4x mais lenta, antes ~485–708 ms. Mesmos quadros e mesma animação: nenhum quadro mostra cartão sem miniatura, nem pulando 6 cartões no trilho |
 
 Etapa de tema, por clique num tema (máquina rápida, GPU):
 
@@ -48,7 +49,7 @@ Repouso de 2 s, 1280×800, GPU, após a troca de tema. Nenhuma etapa tem quadro 
 | Descobrir | estilo ~134 ms | 672 elementos |
 | Concluído | estilo ~133 ms | `complete-breathe` |
 
-Transições (clique no botão principal, 2 s de trace): nenhum quadro acima de 50 ms em máquina rápida. A pior é o "Começar" da boas-vindas: uma tarefa de ~49 ms que monta a etapa de tema (ver abaixo). Com CPU 4x mais lenta, os piores quadros ficam entre 133 e 300 ms.
+Transições (clique no botão principal, 2 s de trace): nenhum quadro acima de 50 ms em máquina rápida. A pior era o "Começar" da boas-vindas, que monta a etapa de tema (ver abaixo). Com CPU 4x mais lenta, os piores quadros ficam entre 133 e 300 ms.
 
 ## Custos conhecidos que ficaram
 
@@ -56,7 +57,7 @@ Transições (clique no botão principal, 2 s de trace): nenhum quadro acima de 
 - **Ponto da constelação na etapa de trackers.** O `<animateMotion>` SMIL que leva o ponto pela curva marca o círculo para layout em todo quadro ("SVG resource invalidated"), ~1,2 ms por quadro. Testados: contenção de layout no SVG e no contêiner (sem efeito) e CSS `offset-path` com `offset-distance` (troca o layout por um recálculo de estilo do mesmo tamanho, porque toda animação CSS no thread principal arrasta o estilo das estrelas). Fica como está.
 - **Capas grandes na etapa de entrada.** As capas do mock têm 400×600 e aparecem a 33×49 px; os ícones de 84×133 aparecem a 15×24 px. Usar miniaturas economizaria memória e decodificação, mas muda a reamostragem dos pixels. Precisa de aprovação antes.
 - **`RESTORE_BOOKS_STORAGE_UNAVAILABLE` na etapa de sync.** Esperado fora do Tauri: os livros só existem no armazenamento do desktop.
-- **"Começar" da boas-vindas.** O clique monta a etapa de tema inteira na mesma tarefa: ~13 ms criando o DOM, ~23 ms de estilo em 1.347 elementos e ~8 ms de layout. O efeito que centraliza o tema escolhido (`offsetLeft`) só antecipa esse estilo e layout; o quadro seguinte não repete o trabalho (~1 ms). Dividir a tarefa faria a etapa de tema aparecer um quadro depois da saída da boas-vindas, o que muda a experiência. Fica como está.
+- **"Começar" da boas-vindas.** O clique monta a etapa de tema inteira na mesma tarefa (~13 ms de DOM, ~23 ms de estilo em 1.347 elementos, ~8 ms de layout em máquina rápida). Dividir a montagem faria a etapa aparecer um quadro depois, então ela segue numa tarefa só; o que saiu dela foi o estilo das miniaturas, adiado até o primeiro quadro (tabela acima). Com CPU 4x mais lenta, a tarefa do clique caiu de 375–552 ms para 265–315 ms, e a liberação das miniaturas (130–181 ms) roda depois do primeiro quadro, antes de qualquer cartão aparecer aos 350 ms. `content-visibility: auto` permanente foi descartado: deixava miniaturas em branco por alguns quadros ao pular vários cartões no trilho.
 
 ## Servidor de desenvolvimento travado
 
