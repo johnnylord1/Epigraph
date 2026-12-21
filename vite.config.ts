@@ -72,6 +72,8 @@ export default defineConfig({
     target: ["es2021", "chrome100", "safari13"],
     minify: !process.env.TAURI_DEBUG ? "esbuild" : false,
     sourcemap: !!process.env.TAURI_DEBUG,
+    // Font subsets stay files: inlined, the small ones would load with the CSS even when no text needs them.
+    assetsInlineLimit: (filePath) => (filePath.endsWith(".woff2") ? false : undefined),
     rollupOptions: {
       onwarn(warning, defaultHandler) {
         if (isKnownReleaseWarning(warning)) return;

@@ -2,3 +2,5 @@
 src-tauri/migrations-syncd/*.sql text eol=lf
 # Byte-compared with the TypeScript generator by builtinCss.test.ts; a CRLF checkout would fail that check.
 src/styles/builtin-themes.generated.css text eol=lf
+# Written with LF by scripts/fetch-fonts.mjs.
+src/styles/fonts.generated.css text eol=lf
