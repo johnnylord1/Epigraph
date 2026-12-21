@@ -285,32 +285,17 @@ const PRESSABLE = [
   ".n-popover-item", ".n-sidebar-btn", "[data-ripple]",
   ".series-primary", ".series-action", ".series-utility", ".series-icon", ".series-toolbar-btn",
 ].join(", ");
-/**
- * First-run primary actions that lean slightly toward the pointer. App buttons stay put: the pull grows
- * with the button's size, so wide in-app actions (Home's "Resume") visibly chased the cursor.
- */
-const MAGNETIC = ".fr-btn--primary";
-/** Farthest a magnetic button moves, in pixels, with the pointer at its edge. */
-const MAGNETIC_PULL_X = 3;
-const MAGNETIC_PULL_Y = 2;
-const clampUnit = (value: number) => Math.max(-1, Math.min(1, value));
 /** Fields whose focus underline grows from the click position. */
 const FIELD = ".fr-field, .n-field, .n-search";
 /** Nested roots (the first run inside the app shell) handle each pointer event once, innermost first. */
 const handledEvents = new WeakSet<Event>();
 
 /**
- * Pointer effects delegated from a root: press ripples, a slight magnetic pull on first-run primary actions,
- * tilt on `[data-tilt]` tiles, a spotlight on `[data-spotlight]` surfaces and field underlines that
+ * Pointer effects delegated from a root: press ripples, tilt on `[data-tilt]` tiles, a spotlight on `[data-spotlight]` surfaces and field underlines that
  * grow from the click position. One set of listeners serves the whole subtree.
  */
 export function pointerEffects(root: HTMLElement) {
   const reduced = prefersReducedMotion();
-  let magnetized: HTMLElement | null = null;
-  const release = () => {
-    if (magnetized) magnetized.style.translate = "";
-    magnetized = null;
-  };
   const onDown = (event: PointerEvent) => {
     if (handledEvents.has(event)) return;
     handledEvents.add(event);
@@ -352,17 +337,6 @@ export function pointerEffects(root: HTMLElement) {
     if (reduced || handledEvents.has(event)) return;
     handledEvents.add(event);
     const target = event.target as Element | null;
-    const primary = target?.closest<HTMLElement>(MAGNETIC);
-    if (primary !== magnetized) release();
-    if (primary && !(primary as HTMLButtonElement).disabled) {
-      // The pull follows where the pointer sits on the button, not its size, so a wide button
-      // drifts no further than a small one.
-      const rect = primary.getBoundingClientRect();
-      const x = clampUnit((event.clientX - rect.left) / rect.width * 2 - 1);
-      const y = clampUnit((event.clientY - rect.top) / rect.height * 2 - 1);
-      primary.style.translate = `${(x * MAGNETIC_PULL_X).toFixed(2)}px ${(y * MAGNETIC_PULL_Y).toFixed(2)}px`;
-      magnetized = primary;
-    }
     const tilt = target?.closest<HTMLElement>("[data-tilt]");
     if (tilt) {
       const rect = tilt.getBoundingClientRect();
@@ -386,7 +360,6 @@ export function pointerEffects(root: HTMLElement) {
       tilt.style.setProperty("--fr-tilt-x", "0deg");
       tilt.style.setProperty("--fr-tilt-y", "0deg");
     }
-    if (magnetized && !magnetized.contains(event.relatedTarget as Node | null)) release();
   };
   root.addEventListener("pointerdown", onDown);
   root.addEventListener("pointermove", onMove);
@@ -396,7 +369,6 @@ export function pointerEffects(root: HTMLElement) {
       root.removeEventListener("pointerdown", onDown);
       root.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerout", onOut);
-      release();
     },
   };
 }
@@ -676,43 +648,64 @@ function forwardClicksDuring(transition: ViewTransition) {
 }
 
 const THEME_REVEAL_MS = 900;
+type ThemeChoice = { apply: () => void | Promise<void>; origin: { x: number; y: number } };
 let themeReveal: { transition: ViewTransition; apply: () => void | Promise<void> } | null = null;
-let themeRevealStartedAt = -Infinity;
+let nextThemeReveal: ThemeChoice | null = null;
+
+/** Plays one reveal; when it ends, early or not, the choice that arrived meanwhile plays from its own click. */
+function playThemeReveal(doc: ViewTransitionDocument & { startViewTransition: NonNullable<ViewTransitionDocument["startViewTransition"]> }, { apply, origin }: ThemeChoice) {
+  const reveal = { transition: null as unknown as ViewTransition, apply };
+  try {
+    reveal.transition = doc.startViewTransition(() => reveal.apply());
+  } catch {
+    themeReveal = null;
+    void apply();
+    return;
+  }
+  const { transition } = reveal;
+  themeReveal = reveal;
+  const settle = () => {
+    if (themeReveal !== reveal) return;
+    themeReveal = null;
+    const next = nextThemeReveal;
+    nextThemeReveal = null;
+    if (next) playThemeReveal(doc, next);
+  };
+  transition.finished.then(settle, settle);
+  forwardClicksDuring(transition);
+  const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
+  transition.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0 at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
+      { duration: THEME_REVEAL_MS, easing: OUT_EASING, pseudoElement: "::view-transition-new(root)" },
+    );
+  }).catch(() => {});
+}
 
 /**
  * Applies a theme change as a circle that grows from the pointer; falls back to an instant swap.
- * Choices made within a reveal of the last one swap at once: view transitions started at click
- * speed pile up, and a burst of them crashed the WebView2 renderer.
+ * A choice made during a reveal ends that reveal at once (its theme lands whole) and grows from its own
+ * click. Only one view transition runs at a time: transitions started on top of each other at click
+ * speed piled up, and a burst of them crashed the WebView2 renderer.
  */
 export function revealThemeChange(apply: () => void | Promise<void>, origin?: { x: number; y: number }) {
   const doc = document as ViewTransitionDocument;
-  const revealing = performance.now() - themeRevealStartedAt < THEME_REVEAL_MS;
-  if (!doc.startViewTransition || prefersReducedMotion() || !origin || revealing) {
-    // A skipped reveal still runs its update; it must not put the older choice back afterwards.
+  if (!doc.startViewTransition || prefersReducedMotion() || !origin) {
+    nextThemeReveal = null;
     if (themeReveal) {
+      // The skipped reveal still runs its update; it must not put its older choice back afterwards.
       themeReveal.apply = () => {};
       themeReveal.transition.skipTransition();
     }
     void apply();
     return;
   }
-  try {
-    const reveal = { transition: null as unknown as ViewTransition, apply };
-    reveal.transition = doc.startViewTransition(() => reveal.apply());
-    themeReveal = reveal;
-    themeRevealStartedAt = performance.now();
-    const clear = () => { if (themeReveal === reveal) themeReveal = null; };
-    reveal.transition.finished.then(clear, clear);
-    forwardClicksDuring(reveal.transition);
-    const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
-    reveal.transition.ready.then(() => {
-      document.documentElement.animate(
-        { clipPath: [`circle(0 at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
-        { duration: THEME_REVEAL_MS, easing: OUT_EASING, pseudoElement: "::view-transition-new(root)" },
-      );
-    }).catch(() => {});
-  } catch {
-    themeReveal = null;
-    void apply();
+  const choice = { apply, origin };
+  if (themeReveal) {
+    // A later choice replaces one still waiting, so a burst plays at most the current reveal and the last.
+    nextThemeReveal = choice;
+    themeReveal.transition.skipTransition();
+    return;
   }
+  playThemeReveal(doc as Parameters<typeof playThemeReveal>[0], choice);
 }
