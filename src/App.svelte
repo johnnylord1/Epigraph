@@ -436,6 +436,14 @@
     if (next === previousReaderSurface) return;
     returningFromReader = next === null;
     previousReaderSurface = next;
+    // The covered shell leaves the Tab order; the control that opened the reader must not keep the keys.
+    const focused = document.activeElement;
+    if (next && focused instanceof HTMLElement && focused.closest(".shell-host")) focused.blur();
+  });
+  // Launching straight into a reader leaves the shell for when it is first needed.
+  let shellMounted = $state(false);
+  $effect.pre(() => {
+    if (readerSurface === null) shellMounted = true;
   });
   let enteredReaderSurface: "comics" | "book" | "novel" | null = null;
   $effect(() => {
@@ -4133,48 +4141,31 @@
           {:else}
             <div class="page-loading" aria-busy="true" aria-live="polite">{$_("ui_loadingNovel")}</div>
           {/if}
-        {:else if store.navPage === "settings" || store.navPage === "home" || store.navPage === "library" || store.navPage === "search" || store.navPage === "downloads"}
-          {#if LayoutComponent}
-            {@const LayoutView = LayoutComponent}
-            <LayoutView
-              {returningFromReader}
-              onOpenThemeEditor={openThemeEditor}
-              themeEditor={themeEditorOpen && !themeEditorModal ? renderThemeEditor : undefined}
-              onCloseThemeEditor={closeThemeEditor}
-              onPreviewTheme={openThemePreview}
-              onSelectSystemTheme={selectSystemTheme}
-              themePreview={themePreviewId ? themePreviewNotice : undefined}
-              onCloseThemePreview={closeThemePreview}
-              onCheckUpdates={checkLibraryUpdatesFromHome}
-              onStopUpdates={stopLibraryUpdatesFromHome}
-              onRetrySource={retryLibrarySourceFromActivity}
-              {backupAuditPlan}
-              {backupRestoreLaunchIntent}
-            />
-          {:else}
-            <div class="page-loading" aria-busy="true" aria-live="polite">{$_("ui_loading")}</div>
-          {/if}
-        {:else}
-          {#if LayoutComponent}
-            {@const LayoutView = LayoutComponent}
-            <LayoutView
-              {returningFromReader}
-              onOpenThemeEditor={openThemeEditor}
-              themeEditor={themeEditorOpen && !themeEditorModal ? renderThemeEditor : undefined}
-              onCloseThemeEditor={closeThemeEditor}
-              onPreviewTheme={openThemePreview}
-              onSelectSystemTheme={selectSystemTheme}
-              themePreview={themePreviewId ? themePreviewNotice : undefined}
-              onCloseThemePreview={closeThemePreview}
-              onCheckUpdates={checkLibraryUpdatesFromHome}
-              onStopUpdates={stopLibraryUpdatesFromHome}
-              onRetrySource={retryLibrarySourceFromActivity}
-              {backupAuditPlan}
-              {backupRestoreLaunchIntent}
-            />
-          {:else}
-            <div class="page-loading" aria-busy="true" aria-live="polite">{$_("ui_loading")}</div>
-          {/if}
+        {/if}
+        {#if shellMounted}
+          <!-- The shell stays mounted while a reader covers it: closing the reader shows it as it was. -->
+          <div class="shell-host" class:is-covered={!!readerSurface}>
+            {#if LayoutComponent}
+              {@const LayoutView = LayoutComponent}
+              <LayoutView
+                {returningFromReader}
+                onOpenThemeEditor={openThemeEditor}
+                themeEditor={themeEditorOpen && !themeEditorModal ? renderThemeEditor : undefined}
+                onCloseThemeEditor={closeThemeEditor}
+                onPreviewTheme={openThemePreview}
+                onSelectSystemTheme={selectSystemTheme}
+                themePreview={themePreviewId ? themePreviewNotice : undefined}
+                onCloseThemePreview={closeThemePreview}
+                onCheckUpdates={checkLibraryUpdatesFromHome}
+                onStopUpdates={stopLibraryUpdatesFromHome}
+                onRetrySource={retryLibrarySourceFromActivity}
+                {backupAuditPlan}
+                {backupRestoreLaunchIntent}
+              />
+            {:else}
+              <div class="page-loading" aria-busy="true" aria-live="polite">{$_("ui_loading")}</div>
+            {/if}
+          </div>
         {/if}
       </div>
       <button
@@ -4319,10 +4310,27 @@
   }
 
   .content {
+    position: relative;
     min-width: 0;
     min-height: 0;
     height: 100%;
     overflow: hidden;
+  }
+
+  .shell-host {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Skips style, layout, paint and CSS animations inside, but keeps every scroll position. */
+  .shell-host.is-covered {
+    content-visibility: hidden;
+  }
+
+  @supports not (content-visibility: hidden) {
+    .shell-host.is-covered {
+      visibility: hidden;
+    }
   }
 
   .page-loading {

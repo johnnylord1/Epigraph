@@ -115,7 +115,7 @@
   let scheduledHomeMetaLoad: number | null = null;
 
   function isHomeForeground(): boolean {
-    if (store.navPage !== "home") return false;
+    if (store.frontPage !== "home") return false;
     if (typeof document !== "undefined" && document.hidden) return false;
     // When the user is reading in a detached reader window, yield background Home refetches until focus returns.
     if (store.openDetachedReaderCount > 0 && typeof document !== "undefined" && !document.hasFocus()) return false;
@@ -215,7 +215,7 @@
   });
 
   $effect(() => {
-    if (store.navPage !== "home") return;
+    if (store.frontPage !== "home") return;
     store.contentSetupVersion;
     store.runtimeServerUrl;
     untrack(() => {
@@ -236,9 +236,12 @@
     });
   });
 
+  // Reading changes progress and history. Home refreshes once it is in front again, not behind the reader.
+  let refreshedReaderSession = 0;
   $effect(() => {
     const sessionId = store.readerSessionId;
-    if (sessionId === 0) return;
+    if (store.frontPage !== "home" || sessionId === refreshedReaderSession) return;
+    refreshedReaderSession = sessionId;
     cache.clear(CACHE_KEYS.LIBRARY);
     void loadLibrary();
   });
@@ -246,7 +249,7 @@
   $effect(() => {
     const scope = { profileId: store.runtimeResolvedLocalProfileId, serverUrl: store.runtimeServerUrl };
     store.contentSetupVersion;
-    store.activeNovelReader;
+    if (store.activeNovelReader) return;
     void loadNovelLibraryState(scope).then((state) => { novelLibraryState = state; }).catch(() => {});
     void loadNovelRepositoryState(scope)
       .then((state) => { novelSourceCount = novelRestoreRuntimeState(state).installedPluginIds.length; })
@@ -276,7 +279,7 @@
   }
 
   function scheduleHomeMetaLoad() {
-    if (loadHomeMetaRequest || scheduledHomeMetaLoad !== null || store.navPage !== "home") return;
+    if (loadHomeMetaRequest || scheduledHomeMetaLoad !== null || store.frontPage !== "home") return;
     const run = () => {
       scheduledHomeMetaLoad = null;
       void loadHomeMeta();

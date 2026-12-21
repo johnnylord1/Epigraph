@@ -116,7 +116,7 @@
     const sources = activeBrowseTab === "source";
     const view = (sources ? "source" : activeBrowseTab) + ":" + activeContentType;
     const previous = enteredBrowseView;
-    if (presentation === "page" && store.navPage !== "search") {
+    if (presentation === "page" && store.frontPage !== "search") {
       enteredBrowseView = view;
       sourcePageMotion?.cancel();
       sourcePageMotion = null;

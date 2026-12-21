@@ -279,11 +279,11 @@
   // hidden grid until we return, but keep mutations and background jobs on live data.
   const gridManga = $derived.by(() => {
     void libraryBootstrapScopeKey;
-    return store.navPage === "library" ? allManga : untrack(() => allManga);
+    return store.frontPage === "library" ? allManga : untrack(() => allManga);
   });
   const gridCategories = $derived.by(() => {
     void libraryBootstrapScopeKey;
-    return store.navPage === "library" ? store.categories : untrack(() => store.categories);
+    return store.frontPage === "library" ? store.categories : untrack(() => store.categories);
   });
   // Once per session, after startup settles (and the built-in Cloudflare solver is enabled),
   // every library cover is cached so paired phones get covers for titles never shown here.
@@ -611,13 +611,13 @@
 
   function scheduleCategoryLoadRetry() {
     if (categoryLoadRetryTimer || categoryLoadRetryCount >= categoryLoadRetryLimit) return;
-    if (store.navPage !== "library" || (typeof document !== "undefined" && document.hidden)) return;
+    if (store.frontPage !== "library" || (typeof document !== "undefined" && document.hidden)) return;
     categoryLoadRetryCount += 1;
     const delayMs = Math.min(60_000, 2000 * (2 ** (categoryLoadRetryCount - 1)));
     categoryLoadRetryTimer = setTimeout(() => {
       categoryLoadRetryTimer = null;
       if (!store.runtimeResolvedLocalProfileId || !store.runtimeServerUrl) return;
-      if (store.navPage !== "library" || (typeof document !== "undefined" && document.hidden)) return;
+      if (store.frontPage !== "library" || (typeof document !== "undefined" && document.hidden)) return;
       void reloadCategories(true).then((categories) => {
         if (categories.length > 0) {
           clearCategoryLoadRetry();
@@ -775,7 +775,7 @@
       } else if (
         libraryLoadRetryCount < libraryLoadRetryLimit
         && !libraryLoadRetryTimer
-        && store.navPage === "library"
+        && store.frontPage === "library"
         && !isLibraryBackgroundBlocked()
       ) {
         libraryLoadRetryCount += 1;
@@ -783,7 +783,7 @@
         libraryLoadRetryTimer = setTimeout(() => {
           libraryLoadRetryTimer = null;
           if (!store.runtimeResolvedLocalProfileId || !store.runtimeServerUrl) return;
-          if (store.navPage !== "library" || isLibraryBackgroundBlocked()) return;
+          if (store.frontPage !== "library" || isLibraryBackgroundBlocked()) return;
           cache.clearGroup(CACHE_GROUPS.LIBRARY);
           void loadData();
         }, delayMs);
@@ -803,14 +803,14 @@
         && store.runtimeServerUrl
         && libraryLoadRetryCount < libraryLoadRetryLimit
         && !libraryLoadRetryTimer
-        && store.navPage === "library"
+        && store.frontPage === "library"
         && !isLibraryBackgroundBlocked()
       ) {
         libraryLoadRetryCount += 1;
         const delayMs = Math.min(30_000, 1000 * (2 ** Math.min(libraryLoadRetryCount - 1, 5)));
         libraryLoadRetryTimer = setTimeout(() => {
           libraryLoadRetryTimer = null;
-          if (store.navPage !== "library" || isLibraryBackgroundBlocked()) return;
+          if (store.frontPage !== "library" || isLibraryBackgroundBlocked()) return;
           cache.clearGroup(CACHE_GROUPS.LIBRARY);
           void loadData();
         }, delayMs);
@@ -994,7 +994,8 @@
     store.runtimeResolvedLocalProfileId;
     store.runtimeServerUrl;
     store.contentSetupVersion;
-    if (store.librarySection !== "books") return;
+    // Runs again when a novel closes: the reader saved new progress.
+    if (store.librarySection !== "books" || store.activeNovelReader) return;
 
     untrack(() => {
       void refreshHardcoverTrackingRecords();
@@ -1088,7 +1089,7 @@
   );
 
   $effect(() => {
-    if (store.navPage !== "library" || recoveredEmptyStartupCategory) return;
+    if (store.frontPage !== "library" || recoveredEmptyStartupCategory) return;
     if (store.librarySection !== "comics") return;
     if (loading || comicsSearch.trim() || activeLibraryGenre) return;
     const filter = store.libraryFilter;
@@ -2081,7 +2082,7 @@
 
   function handleLibraryRefreshKey(event: KeyboardEvent) {
     if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.key.toLowerCase() !== "r") return;
-    if (store.navPage !== "library" || store.settingsOpen || refreshDialogOpen || error) return;
+    if (store.frontPage !== "library" || store.settingsOpen || refreshDialogOpen || error) return;
     if (store.activeChapter || store.activeBookReaderId || store.activeNovelReader) return;
     if (document.querySelector('[aria-modal="true"]')) return;
     if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
@@ -2771,7 +2772,7 @@
       <BooksLibraryBody
         bind:this={booksLibraryBody}
         vm={localizedBooksSectionVm}
-        active={store.navPage === "library" && visualLibrarySection === "books"}
+        active={store.frontPage === "library" && visualLibrarySection === "books"}
         books={genreFilteredBooks}
         totalBooks={genreFilteredBooksTotal}
         timeline={booksTimeline}
@@ -2798,7 +2799,7 @@
     >
       <ComicsLibraryBody
         vm={localizedComicsSectionVm}
-        active={store.navPage === "library" && visualLibrarySection === "comics"}
+        active={store.frontPage === "library" && visualLibrarySection === "comics"}
         mangas={wallComicsManga}
         timeline={comicsTimeline}
         categories={comicsSectionState?.visibleCategories ?? []}

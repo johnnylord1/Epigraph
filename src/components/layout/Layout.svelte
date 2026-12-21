@@ -99,6 +99,11 @@
     syncDetailsReplication = replication;
   }
 
+  // A reader takes the whole window, dialogs included.
+  $effect(() => {
+    if (store.readerOpen) syncDetailsOpen = false;
+  });
+
   // The dialog shows live progress, so it keeps asking while it is open.
   $effect(() => {
     if (!syncDetailsOpen) return;
@@ -288,7 +293,8 @@
     ),
   );
   const navPage = $derived(store.navPage);
-  const readerActive = $derived(!!store.activeChapter || !!store.activeBookReaderId || !!store.activeNovelReader);
+  // The shell stays mounted while a reader covers it, so closing the reader shows it instead of rebuilding it.
+  const readerActive = $derived(store.readerOpen);
 
   // Responsive sidebar rail: remembers explicit user choice; defaults collapsed below 1180px.
   let viewportNarrow = $state(typeof window !== "undefined" ? window.innerWidth < 1180 : false);
@@ -321,12 +327,13 @@
     navHistoryIndex = navHistory.length - 1;
   });
 
-  const hasDetailLayer = $derived(
+  // The chrome keeps this shape under a reader, so opening or closing one never swaps the sky or the sidebar.
+  const detailChrome = $derived(
     navPage !== "settings"
       && navPage !== "downloads"
-      && !readerActive
       && (Boolean(store.activeManga) || Boolean(store.activeNovelDetail) || hasActiveBook),
   );
+  const hasDetailLayer = $derived(detailChrome && !readerActive);
   const canGoBack = $derived(Boolean(themeEditor) || hasDetailLayer || Boolean(subpageBack.handler) || navHistoryIndex > 0);
   const canGoForward = $derived(!themeEditor && !hasDetailLayer && navHistoryIndex < navHistory.length - 1);
   const settingsFullscreen = $derived(navPage === "settings" && !hasDetailLayer);
@@ -533,7 +540,15 @@
   $effect(() => {
     const page = navPage;
     const canvas = mainElement;
-    const allowRouteMotion = !hasDetailLayer && !readerActive;
+    if (readerActive) {
+      // Coming back from the reader arrives like a first page.
+      cancelRouteMotion();
+      routeMotionPage = null;
+      routeMotionRequest = null;
+      routeMotionDirection = null;
+      return;
+    }
+    const allowRouteMotion = !hasDetailLayer;
     const previous = routeMotionPage;
     const oldSurface = canvas && previous && previous !== page ? routeSurface(canvas, previous) : null;
     // An interrupted arrival should leave from its current pose, not flash back to full strength.
@@ -601,12 +616,14 @@
   let enteredDetail = "";
   let detailMotion: Animation | null = null;
   let lastDetailPage: PageKey | null = null;
-  let playedDetail = false;
+  // The work page a reader returns to arrives backwards; every other one arrives forwards.
+  let detailReturns = untrack(() => returningFromReader);
   onDestroy(() => detailMotion?.cancel());
 
   // Focus screens use the same arrival without moving the shell titlebar or reviving an outgoing view.
   const detailIdentity = $derived(
-    detailLoadedKey === "series" && store.activeManga ? `series:${store.activeManga.id}`
+    readerActive ? ""
+      : detailLoadedKey === "series" && store.activeManga ? `series:${store.activeManga.id}`
       : detailLoadedKey === "novel" && store.activeNovelDetail ? `novel:${store.activeNovelDetail.novel.id}`
       : detailLoadedKey === "book" && hasActiveBook ? `book:${store.activeBookId}`
       : "",
@@ -616,18 +633,21 @@
     const page = navPage;
     const canvas = mainElement;
     const hasLayer = hasDetailLayer;
+    const reading = readerActive;
     const priorPage = lastDetailPage;
     lastDetailPage = page;
+    if (reading) detailReturns = true;
+    else if (!hasLayer) detailReturns = false;
     if (identity === enteredDetail) return;
     enteredDetail = identity;
     detailMotion?.cancel();
     detailMotion = null;
     // A module can finish loading after Back or another item was chosen; never animate that stale node.
     if (identity) {
-      const direction = !playedDetail && returningFromReader ? -1 : 1;
-      playedDetail = true;
+      const direction = detailReturns ? -1 : 1;
+      detailReturns = false;
       detailMotion = playRouteArrival(canvas?.querySelector(":scope > .detail-layer > *"), { direction });
-    } else if (!hasLayer && page === priorPage && !readerActive) {
+    } else if (!hasLayer && page === priorPage && !reading) {
       detailMotion = playRouteArrival(canvas?.querySelector(":scope > .page-keepalive.is-front"), { direction: -1 });
     }
   });
@@ -898,30 +918,32 @@
 <div
   class="root epigraph-app-shell ep-shell"
   class:is-rail={sidebarRail}
-  class:is-full={hasDetailLayer || settingsFullscreen}
+  class:is-full={detailChrome || settingsFullscreen}
   class:has-pane={paneOpen}
   class:pane-glide={shellPane.gliding}
   use:arriveAfterFirstRun
 >
-  {#if !hasDetailLayer}
+  {#if !detailChrome}
     <SkyField count={70} seed={21} />
   {/if}
-  <ShellTitleBar
-    rail={sidebarRail}
-    fullScreen={hasDetailLayer}
-    breadcrumb={detailBreadcrumb}
-    crumbTrail={detailCrumbTrail}
-    {canGoBack}
-    {canGoForward}
-    {syncDetailsOpen}
-    {themePreview}
-    onToggleRail={toggleSidebarRail}
-    onBack={handleNavBack}
-    onForward={handleNavForward}
-    onBellOpen={handleBellOpen}
-    onToggleSyncDetails={toggleSyncDetails}
-  />
-  {#if !hasDetailLayer && !settingsFullscreen}
+  {#if !readerActive}
+    <ShellTitleBar
+      rail={sidebarRail}
+      fullScreen={hasDetailLayer}
+      breadcrumb={detailBreadcrumb}
+      crumbTrail={detailCrumbTrail}
+      {canGoBack}
+      {canGoForward}
+      {syncDetailsOpen}
+      {themePreview}
+      onToggleRail={toggleSidebarRail}
+      onBack={handleNavBack}
+      onForward={handleNavForward}
+      onBellOpen={handleBellOpen}
+      onToggleSyncDetails={toggleSyncDetails}
+    />
+  {/if}
+  {#if !detailChrome && !settingsFullscreen}
     <Sidebar rail={sidebarRail} />
   {/if}
   <div class="main ep-canvas" class:main--settings={navPage === "settings"} data-selected-route={navPage} bind:this={mainElement}>
@@ -974,7 +996,7 @@
           />
         </div>
       {/if}
-    {:else if !isKeepAlivePage(navPage)}
+    {:else if !isKeepAlivePage(navPage) && !readerActive}
       {#key navPage}
         {#if pageError}
           <div class="page-state">
@@ -1073,7 +1095,9 @@
     />
   {/if}
 
-  <MigrationDialogLayer />
+  {#if !readerActive}
+    <MigrationDialogLayer />
+  {/if}
 </div>
 {/if}
 

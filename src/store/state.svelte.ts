@@ -1979,6 +1979,13 @@ class Store {
   libraryCoverCacheGeneration: number = $state(0);
   activeChapter:     Chapter | null   = $state(null);
   activeChapterList: Chapter[]        = $state([]);
+  /** A comic, book or novel reader covers the whole window. */
+  readerOpen:        boolean          = $derived(!!this.activeChapter || !!this.activeBookReaderId || !!this.activeNovelReader);
+  /**
+   * The page the user can see, or null while a reader covers it. Pages stay mounted behind the reader, so page
+   * work that should wait for the user reads this instead of `navPage`.
+   */
+  frontPage:         NavPage | null   = $derived(this.readerOpen ? null : this.navPage);
   // UI-only: synced from Tauri window events in App.svelte. Not persisted.
   isFullscreen:      boolean          = $state(false);
   runtimeResolvedLocalProfileId: LocalProfileId | null = $state(null);

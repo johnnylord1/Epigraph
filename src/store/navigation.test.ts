@@ -401,4 +401,26 @@ describe("navigation subscriptions", () => {
       store.runtimeResolvedLocalProfileId = previousRuntimeProfileId;
     }
   });
+
+  test("has no front page while a comic, book or novel reader covers the shell", () => {
+    setNavPage("library");
+    expect(store.readerOpen).toBe(false);
+    expect(store.frontPage).toBe("library");
+
+    store.activeBookReaderId = "book-1";
+    expect(store.readerOpen).toBe(true);
+    expect(store.frontPage).toBeNull();
+    expect(store.navPage).toBe("library");
+
+    store.activeBookReaderId = null;
+    store.activeChapter = { id: 1 } as NonNullable<typeof store.activeChapter>;
+    expect(store.frontPage).toBeNull();
+
+    store.activeChapter = null;
+    store.activeNovelReader = {} as NonNullable<typeof store.activeNovelReader>;
+    expect(store.frontPage).toBeNull();
+
+    store.activeNovelReader = null;
+    expect(store.frontPage).toBe("library");
+  });
 });
