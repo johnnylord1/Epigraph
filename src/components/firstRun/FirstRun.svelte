@@ -161,13 +161,50 @@
     persistFirstRun();
   }
 
+  /* Leaving Welcome, the click frame only starts the welcome's exit, which the compositor plays on
+     its own; the next step mounts in the task after that frame is drawn. Its entrance already waits
+     450 ms, so starting one frame later moves nothing the user can see, and the heavy mount no longer
+     sits in the frame that answers the click. Without motion the welcome leaves at once, so the step
+     mounts right away rather than leaving an empty frame. */
+  let stepMountReady = $state(true);
+  let stepMountFrame = 0;
+  let stepMountTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function cancelStepMount() {
+    if (stepMountFrame) cancelAnimationFrame(stepMountFrame);
+    if (stepMountTimer !== undefined) clearTimeout(stepMountTimer);
+    stepMountFrame = 0;
+    stepMountTimer = undefined;
+  }
+
+  function mountStepAfterWelcomeExit() {
+    cancelStepMount();
+    if (prefersReducedMotion() || typeof requestAnimationFrame !== "function") {
+      stepMountReady = true;
+      return;
+    }
+    stepMountReady = false;
+    stepMountFrame = requestAnimationFrame(() => {
+      stepMountFrame = 0;
+      stepMountTimer = setTimeout(() => {
+        stepMountTimer = undefined;
+        stepMountReady = true;
+      }, 0);
+    });
+  }
+
+  $effect(() => cancelStepMount);
+
   function startWelcome() {
+    mountStepAfterWelcomeExit();
     welcomeVisible = false;
     firstRun = updateFirstRunState(firstRun, { welcomePending: false });
     persistFirstRun();
   }
 
   function showWelcome() {
+    cancelStepMount();
+    stepMountReady = true;
     welcomeVisible = true;
     firstRun = updateFirstRunState(firstRun, { welcomePending: true });
     persistFirstRun();
@@ -180,6 +217,7 @@
   }
 
   function startBackupFromWelcome() {
+    mountStepAfterWelcomeExit();
     welcomeVisible = false;
     setFirstRunPath("backup", "backup");
   }
@@ -381,12 +419,30 @@
     return () => { cancelled = true; };
   });
 
-  $effect(() => {
-    const step = firstRun.step;
-    backupWorkflow;
+  function focusStepHeading(step: FirstRunStep) {
     void tick().then(() => {
       if (firstRun.step === step) stepRoot?.querySelector<HTMLHeadingElement>("h1")?.focus();
     });
+  }
+
+  /* A step reached from Welcome mounts a frame late; its heading takes focus once it is there. */
+  let headingFocusWaiting: FirstRunStep | null = null;
+
+  $effect(() => {
+    const step = firstRun.step;
+    backupWorkflow;
+    if (!untrack(() => stepMountReady)) {
+      headingFocusWaiting = step;
+      return;
+    }
+    focusStepHeading(step);
+  });
+
+  $effect(() => {
+    if (!stepMountReady || headingFocusWaiting === null) return;
+    const step = headingFocusWaiting;
+    headingFocusWaiting = null;
+    focusStepHeading(step);
   });
 
   function goBack() {
@@ -583,7 +639,7 @@
         </footer>
       </div>
     </article>
-  {:else}
+  {:else if stepMountReady}
   {#key firstRun.step}
   <article class="first-run-page" data-page={firstRun.step} out:leaveScene={{ direction }}>
     <div class="first-run-page-inner" bind:this={stepRoot} use:enterScene={{ direction }} class:is-complete={firstRun.step === "complete"}>

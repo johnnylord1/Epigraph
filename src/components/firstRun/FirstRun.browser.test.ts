@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "@vitest/browser/context";
+import { tick } from "svelte";
 import { createFirstRunState } from "../../lib/firstRun";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 import { applyAppLanguage, translate } from "../../lib/i18n/runtime";
@@ -419,6 +420,27 @@ test.each([{ width: 1280, height: 800 }, { width: 1920, height: 1080 }])(
     }
   },
 );
+
+test("with motion on, leaving Welcome mounts the next step a frame later and focuses its heading", async () => {
+  setAnimationPreference(true);
+  try {
+    const first = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+    screen.getByRole<HTMLButtonElement>("button", { name: "Get started" }).click();
+    await tick();
+    // The click frame only plays Welcome's exit; the theme step joins after that frame is drawn.
+    expect(first.container.querySelector("[data-page='theme']")).toBeNull();
+    await waitFor(() => expect(first.container.querySelector("[data-page='theme'] .theme-option")).not.toBeNull());
+    first.unmount();
+
+    const second = render(FirstRun, { props: { initialState: { ...createFirstRunState(), welcomePending: true } } });
+    await userEvent.click(screen.getByRole("button", { name: "I have a backup" }));
+    const heading = await screen.findByRole("heading", { name: "Restore your backups" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    second.unmount();
+  } finally {
+    setAnimationPreference(null);
+  }
+});
 
 test("a click during the theme reveal still reaches the theme under the pointer", async () => {
   setAnimationPreference(true);
