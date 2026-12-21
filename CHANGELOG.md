@@ -12,6 +12,7 @@ All notable user-facing changes to Epigraph are documented here.
 ### Fixed
 
 - Returning to Home no longer flashes the previous page behind the reading summary.
+- In the first run, the welcome screen no longer slides down while Get started opens the theme step.
 - Comic migration skips the original source even when its details have not loaded yet.
 - The chapter download menu stays inside the window, and the comic reader shows one progress control at a time.
 - First-run controls, compact library cards and the General settings layout now adapt to the available space.
