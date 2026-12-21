@@ -1,9 +1,11 @@
 import { fetch as tauriNativeFetch } from "@tauri-apps/plugin-http";
 import { shouldUseMocks } from "./runtime";
 
+let mockHttp: Promise<typeof import("./mocks/http")> | null = null;
+
 export async function tauriFetch(input: URL | Request | string, init?: RequestInit): Promise<Response> {
   if (shouldUseMocks()) {
-    const { mockFetch } = await import("./mocks/http");
+    const { mockFetch } = await (mockHttp ??= import("./mocks/http"));
     return mockFetch(input, init);
   }
   // Static import: a per-call dynamic import adds a module-loader hop that fake timers cannot flush.
@@ -12,7 +14,7 @@ export async function tauriFetch(input: URL | Request | string, init?: RequestIn
 
 export async function serverFetch(input: URL | Request | string, init?: RequestInit): Promise<Response> {
   if (shouldUseMocks()) {
-    const { mockFetch } = await import("./mocks/http");
+    const { mockFetch } = await (mockHttp ??= import("./mocks/http"));
     return mockFetch(input, init);
   }
   return fetch(input, init);

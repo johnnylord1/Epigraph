@@ -19,6 +19,7 @@ export function convertFileSrc(filePath: string, protocol?: string): string {
 export type InvokeRelay = (cmd: string, args: InvokeArgs | undefined) => Promise<unknown> | null;
 
 let relay: InvokeRelay | null = null;
+let mockCommands: Promise<typeof import("./mocks/commands")> | null = null;
 
 export function setInvokeRelay(next: InvokeRelay | null) {
   relay = next;
@@ -28,7 +29,8 @@ export function invoke<T>(cmd: string, ...rest: [args?: InvokeArgs, options?: In
   const relayed = relay?.(cmd, rest[0]);
   if (relayed) return relayed as Promise<T>;
   if (shouldUseMocks()) {
-    return import("./mocks/commands").then(({ mockInvoke }) => mockInvoke<T>(cmd, rest[0]));
+    mockCommands ??= import("./mocks/commands");
+    return mockCommands.then(({ mockInvoke }) => mockInvoke<T>(cmd, rest[0]));
   }
   return tauriInvoke<T>(cmd, ...rest);
 }

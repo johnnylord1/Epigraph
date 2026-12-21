@@ -94,6 +94,7 @@ export const MOCK_MANGAS: Manga[] = COMIC_SPECS.map((spec, index) => ({
   id: spec.id,
   title: spec.title,
   thumbnailUrl: spec.coverUrl,
+  initialized: true,
   inLibrary: true,
   unreadCount: spec.unread,
   downloadCount: spec.downloaded,
