@@ -14,6 +14,7 @@
   import { createComicLibraryCardId } from "../../lib/library/cardIdentity";
   import {
     cacheLibraryCoverFromServer,
+    findUncachedLibraryCovers,
     cacheSyncedComicCover,
     clearSessionLibraryCoverUrl,
     getCachedLibraryCoverUrl,
@@ -157,6 +158,8 @@
   const pendingCheckedCoverKeys = new Set<string>();
   let coverCacheFlushTimer: ReturnType<typeof setTimeout> | null = null;
   let coverPrewarmQueue: Manga[] = [];
+  const coverLookupMissedKeys = new Set<string>();
+  let coverPrewarmRequest = 0;
   let coverPrewarmHandle: ReturnType<typeof setTimeout> | number | null = null;
   let coverPrewarmUsesIdleCallback = false;
   let lastCoverRecoveryVersions = new Map<number, number>();
@@ -491,14 +494,14 @@
     return `${store.runtimeResolvedLocalProfileId ?? ""}::${store.runtimeServerUrl ?? ""}::${coverCacheGeneration}`;
   }
 
-  async function loadCachedCoverForManga(manga: Manga) {
+  async function loadCachedCoverForManga(manga: Manga, knownMissing = false) {
     const scope = coverCacheScope();
     const key = libraryCoverCacheKey(scope, manga);
     const coverKey = getCoverStateKey(manga);
     if (coverCacheInflight.has(key)) return;
     coverCacheInflight.add(key);
     try {
-      const cached = await getCachedLibraryCoverUrl(scope, manga)
+      const cached = (knownMissing ? null : await getCachedLibraryCoverUrl(scope, manga))
         ?? await cacheLibraryCoverFromServer(scope, manga);
       if (coverKey !== getCoverStateKey(manga)) return;
       if (cached) {
@@ -565,6 +568,7 @@
   }
 
   function clearCoverPrewarmSchedule() {
+    coverPrewarmRequest += 1;
     if (coverPrewarmHandle === null) return;
     if (
       coverPrewarmUsesIdleCallback
@@ -591,7 +595,7 @@
       }
       const batch = coverPrewarmQueue.splice(0, 4);
       for (const manga of batch) {
-        void loadCachedCoverForManga(manga);
+        void loadCachedCoverForManga(manga, coverLookupMissedKeys.has(getCoverStateKey(manga)));
       }
       scheduleNextCoverPrewarmBatch();
     };
@@ -610,9 +614,26 @@
   }
 
   function scheduleCoverPrewarm(mangasToPrewarm: Manga[]) {
-    coverPrewarmQueue = mangasToPrewarm;
     clearCoverPrewarmSchedule();
-    scheduleNextCoverPrewarmBatch();
+    coverPrewarmQueue = [];
+    if (!mangasToPrewarm.length) return;
+    const start = () => {
+      coverPrewarmQueue = mangasToPrewarm;
+      scheduleNextCoverPrewarmBatch();
+    };
+    // One native lookup answers for the whole window, once per cover; the covers it finds are then
+    // decoded in small idle batches, and only the missing ones go to the server.
+    const unasked = mangasToPrewarm.filter((manga) => !coverLookupMissedKeys.has(getCoverStateKey(manga)));
+    if (!unasked.length) {
+      start();
+      return;
+    }
+    const request = coverPrewarmRequest;
+    void findUncachedLibraryCovers(coverCacheScope(), unasked).then((missing) => {
+      if (request !== coverPrewarmRequest) return;
+      for (const manga of missing) coverLookupMissedKeys.add(getCoverStateKey(manga));
+      start();
+    });
   }
 
   function handleContentScroll() {
@@ -777,6 +798,7 @@
       coverRetryCounts = new Map();
       coverWakeAttemptedKeys = new Set();
       coverCacheInflight.clear();
+      coverLookupMissedKeys.clear();
       pendingCachedCoverUrls.clear();
       pendingCheckedCoverKeys.clear();
       if (coverCacheFlushTimer !== null) {
@@ -903,7 +925,8 @@
 
     if (active && activeMangaId !== null && contentEl) {
       clearLongPress();
-      setLibraryScrollTop(contentEl.scrollTop);
+      // The scroll handler already tracked this; asking the element would lay out the opening page twice.
+      setLibraryScrollTop(contentScrollTop);
       setLibraryReturnToMangaId(activeMangaId);
     }
 
@@ -1006,7 +1029,7 @@
 
     function onKeyDown(event: KeyboardEvent) {
       // The Share dialog handles its own keys while it is open.
-      if (shareMangas) return;
+      if (!active || shareMangas) return;
       if (event.key === "Escape" && selectMode && !pendingRemoval && !shareMangas) exitSelectMode();
       if ((event.key === "a" && (event.metaKey || event.ctrlKey)) && selectMode) {
         event.preventDefault();

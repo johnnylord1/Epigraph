@@ -73,6 +73,20 @@ describe("SeriesDetail while Suwayomi is unreachable", () => {
     store.activeManga = null;
   });
 
+  test("opening a work keeps the covers the Library already has", async () => {
+    // GET_MANGA only reads Suwayomi's database, so an open must not make every cover load again.
+    gqlMock.mockImplementation((query: string) => query === "GET_MANGA"
+      ? Promise.resolve({ manga: { ...MANGA, thumbnailUrl: "/api/v1/manga/7/thumbnail" } })
+      : answer(query));
+    const generation = store.libraryCoverCacheGeneration;
+    render(SeriesDetail);
+    await screen.findByText("Arrival", { selector: ".ch-name" });
+    cleanup();
+    render(SeriesDetail);
+    await screen.findByText("Arrival", { selector: ".ch-name" });
+    expect(store.libraryCoverCacheGeneration).toBe(generation);
+  });
+
   test("coming back from the reader keeps the last known chapters and reloads them once Suwayomi answers", async () => {
     render(SeriesDetail);
     await screen.findByText("Arrival", { selector: ".ch-name" });

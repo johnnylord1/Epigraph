@@ -559,14 +559,12 @@
     const cached = mangaStore.get(id);
     if (cached) {
       manga = cached.data; loadingManga = false;
-      if (cached.data.thumbnailUrl) store.bumpLibraryCoverCacheGeneration();
       syncLibraryMangaFromDetail(cached.data, chapters.length > 0 ? chapters : undefined);
       if (Date.now() - cached.fetchedAt < MANGA_TTL_MS) return;
       gql<{ manga: Manga }>(GET_MANGA, { id }, ctrl.signal).then(d => {
         if (ctrl.signal.aborted || loadingFor !== id) return;
         mangaStore.set(id, { data: d.manga, fetchedAt: Date.now() });
         manga = d.manga;
-        if (d.manga.thumbnailUrl) store.bumpLibraryCoverCacheGeneration();
         syncLibraryMangaFromDetail(d.manga, chapters.length > 0 ? chapters : undefined);
         if (d.manga.source?.id) recordSourceAccess(d.manga.source.id);
       }).catch(() => {});
@@ -577,7 +575,6 @@
       if (ctrl.signal.aborted || loadingFor !== id) return;
       mangaStore.set(id, { data: d.manga, fetchedAt: Date.now() });
       manga = d.manga;
-      if (d.manga.thumbnailUrl) store.bumpLibraryCoverCacheGeneration();
       syncLibraryMangaFromDetail(d.manga, chapters.length > 0 ? chapters : undefined);
       if (d.manga.source?.id) recordSourceAccess(d.manga.source.id);
     }).catch(() => {}).finally(() => { if (!ctrl.signal.aborted && loadingFor === id) loadingManga = false; });
