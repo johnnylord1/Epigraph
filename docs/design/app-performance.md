@@ -4,7 +4,7 @@ Medições e decisões de desempenho fora do first run (dezembro de 2026). O fir
 
 ## Condições
 
-Os tempos de interface vêm do build de produção no Chromium headless, com o bridge simulado, uma biblioteca grande e a CPU 4x mais lenta. Os tempos dos cálculos de novels vêm do Node. As medições foram feitas numa máquina com outros processos rodando: servem para comparar antes e depois, não como valores absolutos. Nada aqui foi medido no executável nativo.
+Os tempos de interface vêm do build de produção no Chromium headless, com o bridge simulado e uma biblioteca grande. Os tempos de layout forçado foram medidos com a CPU 4x mais lenta; a CPU por fluxo, a primeira pintura e a contagem de chamadas, com a CPU normal. Os tempos dos cálculos de novels vêm do Node. As medições foram feitas numa máquina com outros processos rodando: servem para comparar antes e depois, não como valores absolutos. Nada aqui foi medido no executável nativo.
 
 ## O que foi corrigido
 
@@ -20,7 +20,7 @@ Os tempos de interface vêm do build de produção no Chromium headless, com o b
 | Comandos lentos fora da thread da janela | `5cb286084` | Gravar bibliotecas, importar livros e consultar o Docker não bloqueiam mais a thread que pinta a janela |
 | Novels: buscas por índice no lugar de comparar todos os pares | `171be9ab4` | Ver a tabela de novels |
 
-CPU por fluxo:
+CPU da thread principal por fluxo, com a CPU normal:
 
 | Fluxo | Antes | Depois |
 |---|---|---|
