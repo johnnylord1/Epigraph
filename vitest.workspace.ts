@@ -97,6 +97,7 @@ export default defineWorkspace([
         "src/components/settings/SuwayomiUpdatePanel.test.ts",
         "src/components/settings/SuwayomiUpdateThemeTokens.test.ts",
         "src/components/settings/Settings.test.ts",
+        "src/components/settings/NovelCustomizationSettings.test.ts",
           "src/components/settings/RestoreNovelDependencies.test.ts",
           "src/components/settings/RestoreMangaDependencies.test.ts",
         "src/components/firstRun/FirstRun.test.ts",

@@ -166,7 +166,6 @@
   ));
   const totalPages = $derived(Math.max(1, Math.ceil(visibleNovelChapters.length / CHAPTERS_PER_PAGE)));
   const pageChapters = $derived(visibleNovelChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
-  const hasReadingProgress = $derived(Boolean(lastReadChapterId) || novelCounts.read > 0);
   const novelCounts = $derived.by(() => {
     const chapters = displayedNovel?.chapters ?? [];
     const summaryTotal = displayedNovel?.chapterCount ?? activeDetail?.novel.chapterCount ?? 0;
@@ -180,6 +179,7 @@
       progressPercent: total > 0 ? read / total : 0,
     };
   });
+  const hasReadingProgress = $derived(Boolean(lastReadChapterId) || novelCounts.read > 0);
   const downloadedCount = $derived(sortedNovelChapters.filter(isChapterDownloaded).length);
   const sourceName = $derived(activeDetail?.novel.source.sourceName ?? activeDetail?.novel.source.pluginName ?? null);
   // Opened from a migration dialog: a match on another extension, shown as that extension has it

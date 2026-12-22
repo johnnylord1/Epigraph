@@ -8,6 +8,7 @@
   import { store, updateSettings } from "../../store/state.svelte";
   import {
     captureNovelLook, customizeNovelHtml, DEFAULT_NOVEL_CUSTOMIZATION, novelLookMatches, scopedNovelCss, shippedNameKey,
+    storedCustomizationName,
     type NovelCustomization, type NovelLook, type NovelPreset, type NovelRule, type NovelSnippet,
   } from "../../lib/reader/novelCustomization";
   import Switch from "../ui/Switch.svelte";
@@ -39,10 +40,8 @@
     const key = shippedNameKey(item);
     return key ? $_(key) : item.name;
   }
-  /** a shipped name saved untouched keeps following the app's language. */
   function storedName(id: string, name: string): string {
-    const key = SHIPPED_NAME_KEYS[id];
-    return key && name.trim() === $_(key) ? SHIPPED_NAMES[id] : name.trim();
+    return storedCustomizationName(id, name, $_);
   }
 
   let previewHtml = $state("");

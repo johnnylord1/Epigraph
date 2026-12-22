@@ -1,4 +1,5 @@
 /// <reference types="@vitest/browser/matchers" />
+/// <reference types="@vitest/browser/providers/playwright" />
 
 import { cdp, page } from "@vitest/browser/context";
 import { render } from "@testing-library/svelte";

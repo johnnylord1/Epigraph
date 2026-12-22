@@ -35,6 +35,7 @@ All notable user-facing changes to Epigraph are documented here.
 - The book reader's error screen offers Retry.
 - The window no longer freezes while the app saves or loads a novel or book library, imports a book, writes a cover, or checks Docker and FlareSolverr; saves keep their order and finish before the app closes.
 - Adding a novel with hundreds of chapters, saving the reading position with a large novel library, and restoring a novel backup no longer freeze the window for seconds.
+- Saving a novel text rule or code snippet, or renaming a preset, in Settings works again.
 - Turning pages on a book that failed to open no longer raises an internal error.
 - The app opens without an internet connection: its interface fonts now ship with it instead of loading from Google.
 - Opening the Library, a work's page or Home, scrolling the Library and closing a reader take less work, with fewer repeated requests and no new download of covers already saved.

@@ -70,7 +70,7 @@
     runtimeStatuses: Array<[number, RuntimeStatus]>;
   }
 
-  let step: Step = $state("origin");
+  let step = $state<Step>("origin");
   let loading = $state(true);
   let error: string | null = $state(null);
   let sources: Source[] = $state([]);

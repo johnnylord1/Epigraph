@@ -64,6 +64,9 @@
       (mode === "idle" ? !!onDismiss : ringFull && !!onReady),
   );
   const profileFailed = $derived(failed && !notConfigured);
+  let pinUnlocked = $state(false);
+  // An error-screen action taken while locked (Enter anyway, Server settings) waits for the PIN.
+  let pendingUnlockAction = $state<"bypass" | "settings" | null>(null);
   // While the PIN is owed, the lock owns the window: it takes every click and key, even once the
   // shell under it is ready and the splash would otherwise let input through.
   const locked = $derived(lockEnabled && !pinUnlocked);
@@ -105,10 +108,7 @@
   let pinEntry = $state("");
   let pinShake = $state(false);
   let pinIncorrect = $state(false);
-  let pinUnlocked = $state(false);
   let pinVisible = $state(false);
-  // An error-screen action taken while locked (Enter anyway, Server settings) waits for the PIN.
-  let pendingUnlockAction = $state<"bypass" | "settings" | null>(null);
   let exiting = $state(false);
   let retryAnnouncement = $state(false);
   let retryCountdown = $state<number | null>(null);

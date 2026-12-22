@@ -84,6 +84,13 @@ export function shippedNameKey(item: { id: string; name: string }): string | und
   return item.name === SHIPPED_NAMES.get(item.id) ? SHIPPED_NAME_KEYS[item.id] : undefined;
 }
 
+/** The name to save: a shipped name left as shown goes back to its stored form, so it keeps following the app's language. */
+export function storedCustomizationName(id: string, shown: string, translate: (key: string) => string): string {
+  const name = shown.trim();
+  const key = SHIPPED_NAME_KEYS[id];
+  return key && name === translate(key) ? SHIPPED_NAMES.get(id) ?? name : name;
+}
+
 export function captureNovelLook(settings: Settings): NovelLook {
   return {
     ...Object.fromEntries(lookKeys.map((key) => [key, settings[key]])),
