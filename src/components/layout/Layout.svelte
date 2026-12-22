@@ -43,6 +43,8 @@
   import FirstRun from "../firstRun/FirstRun.svelte";
   import { announceServerWhenReady } from "../../lib/serverLifecycle";
   import { hasDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
+  import { cubicIn } from "svelte/easing";
+  import type { TransitionConfig } from "svelte/transition";
   import { handOver, playRouteArrival, playShellEntrance, prefersReducedMotion } from "../../lib/motion/motion";
 
   interface Props {
@@ -646,11 +648,33 @@
     if (identity) {
       const direction = detailReturns ? -1 : 1;
       detailReturns = false;
-      detailMotion = playRouteArrival(canvas?.querySelector(":scope > .detail-layer > *"), { direction });
+      detailMotion = playRouteArrival(canvas?.querySelector(":scope > .detail-layer:not([data-detail-leaving])"), {
+        direction,
+        distance: 32,
+        duration: 280,
+      });
     } else if (!hasLayer && page === priorPage && !reading) {
-      detailMotion = playRouteArrival(canvas?.querySelector(":scope > .page-keepalive.is-front"), { direction: -1 });
+      detailMotion = playRouteArrival(canvas?.querySelector(":scope > .page-keepalive.is-front"), {
+        direction: -1,
+        distance: 24,
+        duration: 280,
+      });
     }
   });
+
+  function detailExit(node: HTMLElement): TransitionConfig {
+    if (readerActive || navPage === "settings" || navPage === "downloads" || prefersReducedMotion()) {
+      return { duration: 0 };
+    }
+    node.setAttribute("data-detail-leaving", "");
+    node.style.pointerEvents = "none";
+    node.style.zIndex = "calc(var(--z-reader) + 9)";
+    return {
+      duration: 180,
+      easing: cubicIn,
+      css: (t, u) => `opacity:${t};transform:translate3d(${(u * 28).toFixed(2)}px, 0, 0)`,
+    };
+  }
   let detailError = $state<string | null>(null);
   let detailLoadRequestId = 0;
 
@@ -892,7 +916,7 @@
   {#if navPage !== "settings" && navPage !== "downloads" && !readerActive}
     {#if detailComponent && detailLoadedKey && detailActive(detailLoadedKey)}
       {@const DetailPage = detailComponent}
-      <div class="detail-layer">
+      <div class="detail-layer" out:detailExit>
         <DetailPage />
       </div>
     {:else if detailKey && detailActive(detailKey)}
