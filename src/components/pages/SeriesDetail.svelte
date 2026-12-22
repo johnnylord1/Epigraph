@@ -36,6 +36,9 @@
   import { listenSyncdComicLibraryChanged } from "../../lib/syncdDesktop";
   import { normalizeLocalProfileId } from "../../lib/localProfiles";
   import { afterChaptersRead } from "../../lib/reader/afterChaptersRead";
+  import { LOCAL_COMIC_SOURCE_ID } from "../../lib/library/comicFilters";
+  import { chapterLabel, chapterLabelParts } from "../../lib/library/chapterLabel";
+  import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
 
   type MenuEntry = any;
 
@@ -173,29 +176,19 @@
     return String(mangaChapterNumericValue(chapter, fallbackOrder));
   }
 
-  function mangaChapterNumberLabel(chapter: Chapter): string {
-    const value = mangaChapterNumericValue(chapter);
-    return $_("detail.chapterNumber", { value });
-  }
-
   function mangaChapterTitle(chapter: Chapter): string {
-    return chapter.name?.trim() || mangaChapterNumberLabel(chapter);
+    return chapterLabel(chapter.name, mangaChapterNumericValue(chapter));
   }
 
-  function mangaChapterHasDistinctTitle(chapter: Chapter): boolean {
-    return mangaChapterTitle(chapter).trim().toLowerCase() !== mangaChapterNumberLabel(chapter).toLowerCase();
-  }
-
+  // A name that only repeats the number has no title of its own.
   function mangaChapterPrimaryLabel(chapter: Chapter): string {
-    return mangaChapterHasDistinctTitle(chapter) ? mangaChapterNumberLabel(chapter) : mangaChapterTitle(chapter);
+    const { eyebrow, title } = chapterLabelParts(chapter.name, mangaChapterNumericValue(chapter));
+    return eyebrow || title;
   }
 
   function mangaChapterSecondaryLabel(chapter: Chapter): string {
-    if (!mangaChapterHasDistinctTitle(chapter)) return "";
-    const raw = mangaChapterTitle(chapter).trim();
-    const num = mangaChapterDisplayNumber(chapter).replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
-    const stripped = raw.replace(new RegExp(`^(?:chapter|ch\\.?)\\s*${num}\\s*[:·\\-–—]\\s*`, "i"), "").trim();
-    return stripped || raw;
+    const { eyebrow, title } = chapterLabelParts(chapter.name, mangaChapterNumericValue(chapter));
+    return eyebrow ? title : "";
   }
 
   function updateScanlatorPrefs(next: Partial<{ preferredScanlator: string; scanlatorFilter: string[] }>) {
@@ -385,7 +378,7 @@
   }
 
   const displayedManga = $derived(resolveDisplayedManga(manga, store.activeManga));
-  const sourceScanlatorFallback = $derived(displayedManga?.source?.displayName ?? "");
+  const sourceScanlatorFallback = $derived(displayedManga?.source && displayedManga.source.id !== LOCAL_COMIC_SOURCE_ID ? displayedManga.source.displayName : "");
   const scanlatorOptions = $derived(listScanlators(chapters, sourceScanlatorFallback));
   const mangaReaderPrefs = $derived.by(() => {
     const activeMangaId = store.activeManga?.id;
@@ -488,6 +481,12 @@
     if (!chaptersAsc.length) return null;
     const asc        = chaptersAsc;
     const anyRead    = asc.some(c => c.isRead);
+    // The chapter Home and the Library send you back to; the list's own state only decides without history.
+    const lastRead   = store.activeManga ? latestHistoryEntry(store.history, store.activeManga.id) : null;
+    if (lastRead && asc.some(c => c.id === lastRead.chapterId)) {
+      const chapter = resumeChapterInReadingOrder(asc, lastRead.chapterId);
+      if (chapter && !chapter.isRead) return { chapter, type: "continue" as const };
+    }
     const inProgress = asc.find(c => !c.isRead && (c.lastPageRead ?? 0) > 0);
     if (inProgress) return { chapter: inProgress, type: "continue" as const };
     // Continue after the furthest read chapter; an unread prologue/extra before it is not "next".
@@ -505,7 +504,7 @@
   const resumeEyebrow = $derived.by(() => {
     const ch = continueChapter?.chapter;
     const lastPage = ch?.lastPageRead ?? 0;
-    if (!ch || lastPage <= 0 || mangaChapterHasDistinctTitle(ch)) return $_("home_whereYouStopped");
+    if (!ch || lastPage <= 0 || mangaChapterSecondaryLabel(ch)) return $_("home_whereYouStopped");
     const where = ch.pageCount > 0
       ? $_("detail_ribbon_pageOf", { page: lastPage + 1, total: ch.pageCount })
       : $_("detail_ribbon_page", { page: lastPage + 1 });
@@ -1071,7 +1070,7 @@
     continueEyebrow={peekNotInLibrary
       ? peekSourceName ? $_("detail.ribbon.notInLibrary", { source: peekSourceName }) : $_("detail.ribbon.notInLibraryPlain")
       : continueChapter?.type === "continue" ? resumeEyebrow : continueChapter?.type === "reread" ? $_("detail.actions.readAgain") : $_("library_status_notStarted")}
-    continueDetail={continueChapter ? (mangaChapterHasDistinctTitle(continueChapter.chapter) ? `${mangaChapterNumberLabel(continueChapter.chapter)} · ${mangaChapterSecondaryLabel(continueChapter.chapter)}` : mangaChapterNumberLabel(continueChapter.chapter)) : ""}
+    continueDetail={continueChapter ? mangaChapterTitle(continueChapter.chapter) : ""}
     continueActionLabel={continueChapter
       ? continueChapter.type === "continue"
         ? $_("home_continueReading")

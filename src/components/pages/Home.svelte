@@ -22,6 +22,8 @@
     collectTrackedMangaIds,
     type TrackerCompletionTracker,
   } from "../../lib/library/completion";
+  import { chapterLabel } from "../../lib/library/chapterLabel";
+  import { resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { isCompletedCategory, keepKnownCategoryMembers, normalizeCategories } from "../../lib/library/categories";
   import { dedupeSources, preferredSourceLanguage, shouldHideSource } from "../../lib/util";
   import { presentBook } from "../../lib/books/presentation";
@@ -507,7 +509,7 @@
         eyebrow: total > 0
           ? $_("home_whereYouStoppedProgress", { values: { read, total } })
           : $_("home_whereYouStopped"),
-        chapterLabel: entry.chapterName || "",
+        chapterLabel: chapterLabel(entry.chapterName),
         actionLabel: $_("home_continueReading"),
         ts: entry.readAt,
         manga,
@@ -556,7 +558,7 @@
         eyebrow: chapters.length > 0
           ? $_("home_whereYouStoppedProgress", { values: { read, total: chapters.length } })
           : $_("home_whereYouStopped"),
-        chapterLabel: item.entry.chapterTitle || "",
+        chapterLabel: chapterLabel(item.entry.chapterTitle),
         actionLabel: $_("home_continueReading"),
         ts: item.entry.readAt,
         novelId: item.novel.id,
@@ -725,6 +727,8 @@
     title: string;
     subtitle: string;
     delta: number;
+    /** Came in with an update; otherwise these are just chapters left to read. */
+    arrived: boolean;
     coverUrl: string;
     manga?: Manga;
     mangaId?: number;
@@ -740,8 +744,9 @@
       out.push({
         key: `u:${notif.id}`,
         title: notif.mangaTitle,
-        subtitle: `${notif.chapterTitles?.[0] || notif.sourceName || $_("library_refresh_updated")} · ${formatRelativeTime(notif.createdAt)}`,
+        subtitle: `${chapterLabel(notif.chapterTitles?.[0]) || notif.sourceName || $_("library_refresh_updated")} · ${formatRelativeTime(notif.createdAt)}`,
         delta: Math.max(1, notif.chapterDelta),
+        arrived: true,
         coverUrl: resolveMangaCoverUrl(notif.thumbnailUrl || manga?.thumbnailUrl || "", {
           context: "home",
           persistence: "persistent",
@@ -766,6 +771,7 @@
           ? $_("home.chapterAtSource", { chapter: total, source: manga.source?.displayName || manga.source?.name || $_("shell.navigation.library") })
           : manga.unreadCount === 1 ? $_("commandPalette.unreadOne") : $_("commandPalette.unreadMany", { count: manga.unreadCount }),
         delta: manga.unreadCount ?? 0,
+        arrived: false,
         coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
           context: "home",
           persistence: "persistent",
@@ -807,7 +813,7 @@
         key: `hm:${manga.id}`,
         kind: "manga",
         title: manga.title,
-        subtitle: entry.chapterName || "In progress",
+        subtitle: chapterLabel(entry.chapterName) || $_("home_inProgress"),
         remaining: unread > 0 ? String(unread) : "0",
         remainingUnit: $_("home_leftUnit"),
         coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
@@ -827,14 +833,14 @@
         if (!progress || !isBookInProgress(progress)) continue;
         if (featuredWork?.kind === "book" && featuredWork.book?.id === book.id) continue;
         const presented = presentBook(book, progress);
-        const pctLeft = Math.max(1, 100 - Math.round(presented.readPercent * 100));
+        const percentRead = Math.round(presented.readPercent * 100);
         rows.push({
           key: `hb:${book.id}`,
           kind: "book",
           title: presented.title,
-          subtitle: presented.authorLabel || "Book",
-          remaining: `${pctLeft}%`,
-          remainingUnit: $_("home_leftUnit"),
+          subtitle: presented.authorLabel || $_("ui_book"),
+          remaining: `${percentRead}%`,
+          remainingUnit: $_("home_readUnit"),
           coverUrl: presented.coverSrc ?? "",
           book,
         });
@@ -877,7 +883,7 @@
       const isError = item.state === "ERROR";
       const isDownloading = item.state === "DOWNLOADING";
       const manga = mangaById.get(item.mangaId);
-      const title = manga?.title || "Chapter download";
+      const title = manga?.title || $_("home_downloadingChapter");
       const subtitle = isError
         ? $_("home_downloadFailedDetail")
         : isDownloading
@@ -954,11 +960,7 @@
         { mangaId: entry.mangaId },
       );
       const chapters = [...data.chapters.nodes].sort((a, b) => a.sourceOrder - b.sourceOrder);
-      const lastIndex = chapters.findIndex((c) => c.id === entry.chapterId);
-      const last = chapters[lastIndex] ?? chapters[0];
-      const target = last?.isRead
-        ? chapters.slice(lastIndex + 1).find((c) => !c.isRead) ?? last
-        : last;
+      const target = resumeChapterInReadingOrder(chapters, entry.chapterId);
       if (target) {
         openReader(target, chapters as any, (manga ?? {
           id: entry.mangaId,
@@ -1269,7 +1271,11 @@
                     <div class="ep-item__t ep-trunc">{row.title}</div>
                     <div class="ep-item__m ep-trunc">{row.subtitle}</div>
                   </div>
-                  <span class="ep-item__plus">+{row.delta}</span>
+                  {#if row.arrived}
+                    <span class="ep-item__plus">+{row.delta}</span>
+                  {:else}
+                    <span class="ep-item__left">{row.delta}</span>
+                  {/if}
                 </button>
               {/each}
             </div>

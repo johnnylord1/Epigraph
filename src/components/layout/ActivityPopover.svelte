@@ -9,6 +9,7 @@
   import { groupReadingSessions } from "../../lib/history/sessions";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
+  import { chapterLabel } from "../../lib/library/chapterLabel";
   import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import {
     buildNovelDetailRecordFromLibrary,
@@ -164,7 +165,7 @@
         key: `comic:${latest.chapterId}`,
         kind: "comic",
         title: latest.mangaTitle,
-        subtitle: `${latest.chapterName}${countText}`,
+        subtitle: `${chapterLabel(latest.chapterName)}${countText}`,
         coverUrl: resolveMangaCoverUrl(latest.thumbnailUrl, {
           context: "activity",
           persistence: "persistent",
@@ -188,7 +189,7 @@
         key: `novel:${latest.novel.id}:${latest.entry.readAt}`,
         kind: "novel",
         title: latest.novel.title,
-        subtitle: latest.entry.chapterTitle ?? "",
+        subtitle: chapterLabel(latest.entry.chapterTitle),
         coverUrl: latest.novel.coverUrl
           ? resolveMangaCoverUrl(latest.novel.coverUrl, {
               context: "activity",

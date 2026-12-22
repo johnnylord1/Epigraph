@@ -23,6 +23,7 @@
     toggleLibraryRecent,
   } from "../../lib/library/openRecent.svelte";
   import type { LibraryRecentId } from "../../lib/library/recents";
+  import { comicHasNewChapters, lastReadByManga } from "../../lib/library/comicFilters";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
   import { presentBook } from "../../lib/books/presentation";
@@ -97,17 +98,23 @@
     (store.libraryUpdateIssues ?? []).filter((entry) => store.matchesRuntimeProfile(entry)),
   );
   const libraryUpdateIssueCount = $derived(libraryUpdateIssues.length);
-  // Works with new chapters, not notices: two checks that found chapters for one work count it once.
-  const libraryUnreadUpdateCount = $derived(
-    new Set(
+  // Works with new chapters, not notices: two checks that found chapters for one work count it once. Comics that
+  // got chapters since the last read count too, so the number is the works Updates lists.
+  const libraryUnreadUpdateCount = $derived.by(() => {
+    const books = store.librarySection === "books";
+    const works = new Set(
       (store.libraryUpdateNotifications ?? [])
-        .filter((entry) =>
-          store.matchesRuntimeProfile(entry) &&
-          (store.librarySection === "books" ? entry.kind === "novels" : entry.kind !== "novels"),
-        )
+        .filter((entry) => store.matchesRuntimeProfile(entry) && (entry.kind === "novels") === books)
         .map((entry) => (entry.kind === "novels" ? `novel:${entry.novelId ?? entry.id}` : `comic:${entry.mangaId ?? entry.id}`)),
-    ).size,
-  );
+    );
+    if (!books) {
+      const lastRead = lastReadByManga(store.history ?? []);
+      for (const manga of store.libraryMangaSnapshot ?? []) {
+        if (comicHasNewChapters(manga, lastRead.get(manga.id))) works.add(`comic:${manga.id}`);
+      }
+    }
+    return works.size;
+  });
 
   const categories = $derived(
     normalizeCategories(store.categories).filter((cat) => cat.id !== 0 && !store.settings.hiddenCategoryIds?.includes(cat.id)),
@@ -135,6 +142,11 @@
       open: () => openShelf(cat.id),
     }));
   });
+
+  // A recent or shelf open in the Library is where the reader is, so only that row reads as current.
+  const libraryPlaceOpen = $derived(
+    activeTabId === "library" && (libraryRecent.id !== null || shelves.some((shelf) => shelf.active)),
+  );
 
   interface RecentSidebarItem {
     key: string;
@@ -232,7 +244,19 @@
       });
       return;
     }
-    commitNav(id, () => setNavPage(id));
+    commitNav(id, () => {
+      if (id === "library") showWholeLibrary();
+      setNavPage(id);
+    });
+  }
+
+  /** Library in the nav is the whole library: it leaves the recent or shelf that was open. */
+  function showWholeLibrary() {
+    closeLibraryRecent();
+    if (categories.some((category) => String(category.id) === store.libraryFilter)) setLibraryFilter("library");
+    if (store.settings.booksLibraryUi?.activeCategoryId != null) {
+      updateSettings({ booksLibraryUi: { ...store.settings.booksLibraryUi, activeCategoryId: null } });
+    }
   }
 
   function openRecent(item: RecentSidebarItem) {
@@ -338,7 +362,7 @@
       <button
         type="button"
         class="ep-side__item"
-        class:is-active={isActive}
+        class:is-active={isActive && !(tab.id === "library" && libraryPlaceOpen)}
         class:is-busy={progress !== undefined}
         class:is-ok={isDlBusy}
         class:is-bad={isDlErr || isLibErr}
@@ -542,24 +566,23 @@
     align-items: center;
   }
 
+  /* The same hairline field as the Settings finder, so both sidebars open on one line. */
   .ep-side__search {
-    height: 38px;
-    border-radius: var(--ep-radius-lg);
-    background: var(--ep-hover);
+    height: 30px;
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 0 12px 0 13px;
+    margin: 2px 12px 22px;
+    padding: 0 0 0 1px;
     white-space: nowrap;
     color: var(--ep-ink-3);
-    margin-bottom: 24px;
+    box-shadow: inset 0 -1px 0 var(--ep-line);
     flex: none;
-    transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+    transition: color 140ms var(--ep-ease-out);
   }
 
   .ep-side__search:hover {
-    background: var(--ep-pressed);
-    color: var(--ep-ink-2);
+    color: var(--ep-ink-1);
   }
 
   .ep-side__search kbd {
@@ -575,9 +598,10 @@
   .ep-side.is-rail .ep-side__search {
     width: var(--ep-rail-item);
     height: calc(var(--ep-rail-item) - 4px);
+    margin: 0 0 14px;
     padding: 0;
+    box-shadow: none;
     justify-content: center;
-    margin-bottom: 14px;
   }
 
   .ep-side__nav {
@@ -603,16 +627,11 @@
     font-weight: 500;
     white-space: nowrap;
     text-align: left;
-    transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+    transition: color 140ms var(--ep-ease-out);
   }
 
-  .ep-side__item:hover {
-    background: var(--ep-hover);
-    color: var(--ep-ink-1);
-  }
-
+  .ep-side__item:hover,
   .ep-side__item.is-active {
-    background: var(--ep-hover);
     color: var(--ep-ink-1);
   }
 
@@ -776,7 +795,6 @@
   }
 
   .ep-side__sec-btn:hover {
-    background: var(--ep-hover);
     color: var(--ep-ink-1);
   }
 
@@ -827,11 +845,11 @@
     min-width: 0;
     letter-spacing: inherit;
     text-align: left;
-    transition: background-color 140ms var(--ep-ease-out);
   }
 
-  .ep-side__recent-row:hover {
-    background: var(--ep-hover);
+  .ep-side__recent-row:hover .ep-side__recent-t,
+  .ep-side__recent-row:focus-visible .ep-side__recent-t {
+    color: var(--ep-accent);
   }
 
   /* shell.css .recent .cover: 24×36, pulled 3px left so the art lines up with the nav icons. */

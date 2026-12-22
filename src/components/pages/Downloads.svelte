@@ -22,6 +22,7 @@
     DEQUEUE_DOWNLOAD,
     REORDER_DOWNLOAD,
   } from "../../lib/queries";
+  import { chapterLabel } from "../../lib/library/chapterLabel";
   import type { DownloadQueueItem, DownloadStatus } from "../../lib/types";
   import { store, openHomeDashboard, engageSearch, disengageSearch, openSearchPalette, setActiveDownloads, setPausedDownloads, setSearchDownloads, setSearchQuery } from "../../store/state.svelte";
   import type { ActiveDownload, PausedDownloadItem } from "../../store/state.svelte";
@@ -677,8 +678,7 @@
     const match = trimmed.match(/^(?:chapter|ch\.?|ep\.?|episode)\s*(\d+(?:\.\d+)?)\s*(?:[:\-–—·]\s*(.+))?$/i);
     if (!match) return { num: "", title: trimmed };
     const num = match[1];
-    const title = match[2]?.trim() || trimmed;
-    return { num, title };
+    return { num, title: match[2]?.trim() ?? "" };
   }
 
   function formatObservedSpeed(value: number): string {
@@ -917,8 +917,8 @@
                        The row's actions take the status's place while it is hovered or focused. -->
                   <div class="downloads-item" class:is-now={showsLine} class:is-failed={visualState === "error"} class:is-paused={visualState === "paused"} data-download-chapter-id={item.chapter.id} data-download-state={visualState}>
                     <div class="downloads-item__detail">
-                      {#if chapterParts.num}<span class="downloads-item__num">{chapterParts.num}</span>{/if}
-                      <span class="downloads-item__chapter" title={item.chapter.name}>{chapterParts.title}</span>
+                      {#if chapterParts.num && chapterParts.title}<span class="downloads-item__num">{chapterParts.num}</span>{/if}
+                      <span class="downloads-item__chapter" title={item.chapter.name}>{chapterParts.title || chapterLabel(item.chapter.name)}</span>
                       <span class="downloads-item__status" class:is-failed={visualState === "error"}>
                         {getStatusText(item)}
                       </span>
@@ -971,7 +971,7 @@
                   {:else}
                     <span class="downloads-work__cover downloads-finished-row__cover" aria-hidden="true"></span>
                   {/if}
-                  <span class="downloads-finished-row__title" title={`${item.chapter.name} · ${group.title}`}>{chapterParts.num ? $_("downloads.chapterShort", { number: chapterParts.num }) : item.chapter.name} <span>·</span> <span>{group.title}</span></span>
+                  <span class="downloads-finished-row__title" title={`${item.chapter.name} · ${group.title}`}>{chapterParts.num ? $_("downloads.chapterShort", { number: String(Number(chapterParts.num)) }) : item.chapter.name} <span>·</span> <span>{group.title}</span></span>
                   <span class="downloads-finished-row__end">
                     {#if doneAt}<em class="downloads-finished-row__time">{formatRelativeTime(doneAt)}</em>{/if}
                     <button class="ep-ib downloads-icon-action" type="button" aria-label={$_("downloads.actions.remove")} title={$_("downloads.actions.remove")} onclick={() => dequeue(item.chapter.id)} disabled={dequeueing.has(item.chapter.id)}>

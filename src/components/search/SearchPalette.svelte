@@ -25,6 +25,7 @@
   import { normalizeSearchText } from "../../lib/search/normalize";
   import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
   import { getCategoryDisplayName } from "../../lib/library/categories";
+  import { chapterLabel } from "../../lib/library/chapterLabel";
   import { knownSources } from "../../lib/ui/navActivity.svelte";
   import { rankSearchResults } from "../../lib/search/ranking";
   import {
@@ -577,7 +578,7 @@
         id: `jump:manga:${manga.id}`,
         type: "comic",
         title: manga.title,
-        description: entry.chapterName || "",
+        description: chapterLabel(entry.chapterName),
         group: "jump",
         groupLabel: $_("commandPalette_jumpBackIn"),
         metadata: {
@@ -714,9 +715,12 @@
     return typeof source === "string" && source.trim() ? source : $_("ui_source");
   }
 
+  /** Empty when the source does not say: "Unknown" under a title tells the reader nothing. */
   function resultWorkStatus(result: SearchResult): string {
     const status = result.metadata?.status;
-    return typeof status === "string" && status.trim() ? formatWorkStatus(status) : $_("library.status.unknown");
+    if (typeof status !== "string" || !status.trim()) return "";
+    const label = formatWorkStatus(status);
+    return label === $_("library.status.unknown") ? "" : label;
   }
 
   function sourceLabelAlreadyIncludesLanguage(label: string, language: string): boolean {
@@ -1590,7 +1594,7 @@
                         <strong>{#each highlightParts(result.title, renderedQuery) as part}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</strong>
                         <small class="search-palette__result-work-meta">
                           <span title={resultWorkSource(result)}>{resultWorkSource(result)}</span>
-                          <span title={resultWorkStatus(result)}>{resultWorkStatus(result)}</span>
+                          {#if resultWorkStatus(result)}<span title={resultWorkStatus(result)}>{resultWorkStatus(result)}</span>{/if}
                         </small>
                       </span>
                     </button>
@@ -1745,7 +1749,7 @@
                           <span title={standing}>{standing}</span>
                         {:else}
                           <span title={resultWorkSource(result)}>{resultWorkSource(result)}</span>
-                          <span title={resultWorkStatus(result)}>{resultWorkStatus(result)}</span>
+                          {#if resultWorkStatus(result)}<span title={resultWorkStatus(result)}>{resultWorkStatus(result)}</span>{/if}
                         {/if}
                       </small>
                     {:else if result.type === "setting"}

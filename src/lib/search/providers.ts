@@ -15,7 +15,7 @@ function mangaResult(manga: Manga): SearchResult {
     id: `manga:${manga.id}`,
     type: "comic",
     title: manga.title,
-    description: manga.author ?? manga.status ?? undefined,
+    description: manga.author ?? undefined,
     group: "library",
     groupLabel: libraryLabel,
     breadcrumb: `${libraryLabel} > ${translate("common.comics")}`,

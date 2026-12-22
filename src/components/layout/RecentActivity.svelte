@@ -10,6 +10,7 @@
   import { getServerUrl } from "../../lib/client";
   import { startLocalFlareSolverrAndEnable } from "../../lib/flaresolverr";
   import { finishLibraryUpdateToast, retryComicsLibrarySourceUpdate } from "../../lib/library/updateRuntime";
+  import { chapterLabel } from "../../lib/library/chapterLabel";
   import { presentLibraryUpdateIssueMessage } from "../../lib/library/updateIssuePresentation";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { presentBook } from "../../lib/books/presentation";
@@ -170,8 +171,8 @@
         mangaTitle:        latest.mangaTitle,
         thumbnailUrl:      latest.thumbnailUrl,
         latestChapterId:   latest.chapterId,
-        latestChapterName: latest.chapterName,
-        firstChapterName:  oldest.chapterName,
+        latestChapterName: chapterLabel(latest.chapterName),
+        firstChapterName:  chapterLabel(oldest.chapterName),
         chapterCount:      group.length,
         readAt:            latest.readAt,
       };
@@ -190,8 +191,8 @@
         mangaTitle:        anchor.novel.title,
         thumbnailUrl:      anchor.novel.coverUrl ?? "",
         latestChapterId:   0,
-        latestChapterName: anchor.entry.chapterTitle ?? "",
-        firstChapterName:  oldest.entry.chapterTitle ?? "",
+        latestChapterName: chapterLabel(anchor.entry.chapterTitle),
+        firstChapterName:  chapterLabel(oldest.entry.chapterTitle),
         chapterCount:      group.length,
         readAt:            anchor.entry.readAt,
       };
@@ -731,7 +732,7 @@
                         <span class="item-subtitle">
                           {#if session.chapterCount > 1}
                             {session.firstChapterName}
-                            <span class="chapter-arrow">-&gt;</span>
+                            <span class="chapter-arrow">–</span>
                             {session.latestChapterName}
                           {:else}
                             {session.latestChapterName}

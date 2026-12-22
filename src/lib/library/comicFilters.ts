@@ -27,6 +27,13 @@ export function comicSourceOptions(mangas: readonly Pick<Manga, "sourceId" | "so
   return [...byId.values()].sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
 }
 
+/** When each work was last read on this computer, from its history. */
+export function lastReadByManga(history: readonly { mangaId: number; readAt: number }[]): Map<number, number> {
+  const byManga = new Map<number, number>();
+  for (const entry of history) byManga.set(entry.mangaId, Math.max(byManga.get(entry.mangaId) ?? 0, entry.readAt));
+  return byManga;
+}
+
 /**
  * New chapters arrived after the reader last opened the work: it has unread chapters and the newest one was fetched
  * after the last read, here or on any device Suwayomi knows of. A work never opened has nothing "new" yet.

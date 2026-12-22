@@ -125,6 +125,9 @@ describe("chapter migration mapping", () => {
     expect(extractedChapterNumber("12 - Orphan of War")).toBe("12");
     expect(extractedChapterNumber("3.5. Interlude")).toBe("3.5");
     expect(extractedChapterNumber("Chapter 2: Orphan of War")).toBe("2");
+    expect(extractedChapterNumber("Chapter 12.5")).toBe("12.5");
+    expect(extractedChapterNumber("Ch. 12,5 - Rain")).toBe("12.5");
+    expect(extractedChapterNumber("Capítulo #7")).toBe("7");
     expect(extractedChapterNumber("1984")).toBe("1984");
     expect(extractedChapterNumber("1984 Revisited")).toBeNull();
     expect(extractedChapterNumber("Side Story: Rain")).toBeNull();

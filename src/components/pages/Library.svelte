@@ -145,7 +145,7 @@
   import BooksLibraryBody from "../library/BooksLibraryBody.svelte";
   import ComicsLibraryBody from "../library/ComicsLibraryBody.svelte";
   import LibraryToolbar from "../library/LibraryToolbar.svelte";
-  import { comicHasNewChapters, comicSourceId, comicSourceOptions } from "../../lib/library/comicFilters";
+  import { comicHasNewChapters, comicSourceId, comicSourceOptions, lastReadByManga } from "../../lib/library/comicFilters";
   import LibraryShell from "../library/LibraryShell.svelte";
   import { fadeOutView } from "../../lib/motion/motion";
   import LibraryRefreshModal from "../library/LibraryRefreshModal.svelte";
@@ -165,6 +165,8 @@
   } from "../../lib/library/recents";
   import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
+  import { chapterLabel } from "../../lib/library/chapterLabel";
+  import { latestHistoryEntry, resumeChapterInReadingOrder } from "../../lib/library/resumeChapter";
   import { naturalSortDir } from "../../lib/library/sortOrder";
   import LibraryEmptyState from "../library/LibraryEmptyState.svelte";
   import LibraryConfirmRemovalModal from "../library/LibraryConfirmRemovalModal.svelte";
@@ -1326,11 +1328,7 @@
     return () => observer?.disconnect();
   });
   // Reads on this computer count before Suwayomi hears of them.
-  const localLastReadByManga = $derived.by(() => {
-    const byManga = new Map<number, number>();
-    for (const entry of store.history) byManga.set(entry.mangaId, Math.max(byManga.get(entry.mangaId) ?? 0, entry.readAt));
-    return byManga;
-  });
+  const localLastReadByManga = $derived(lastReadByManga(store.history));
   const genreFilteredComicsManga = $derived.by(() => {
     let mangas = comicsSectionState?.filteredManga ?? [];
     if (activeComicSource) mangas = mangas.filter((manga) => comicSourceId(manga) === activeComicSource);
@@ -1522,7 +1520,7 @@
           id: `comic:${candidate.id}`,
           title: candidate.title,
           coverSrc: featuredCoverSrc(candidate),
-          chapterLabel: entry?.chapterName || $_("home_continueReading"),
+          chapterLabel: chapterLabel(entry?.chapterName) || $_("home_continueReading"),
           unreadLabel: candidate.unreadCount ? $_("activity_newCount", { values: { count: candidate.unreadCount } }) : undefined,
           onOpen: () => openMangaDetail(candidate),
         };
@@ -1537,7 +1535,7 @@
       author: manga.author ?? manga.artist ?? "",
       coverSrc: featuredCoverSrc(manga),
       eyebrow: history ? stopped : $_("home.inYourLibrary"),
-      detail: history?.chapterName ?? "",
+      detail: chapterLabel(history?.chapterName),
       started: Boolean(history),
       alsoReading,
       onResume: () => void resumeComic(manga),
@@ -1649,11 +1647,11 @@
     if (visualLibrarySection === "books") {
       const category = store.settings.booksCategories.find((item) => item.id === bookActiveCategoryId);
       if (category) return category.name;
-      return activeBooksStandardFilter === "saved" ? "" : activeBooksStandardFilter === "downloaded" ? "Downloaded" : "Finished";
+      return activeBooksStandardFilter === "saved" ? "" : activeBooksStandardFilter === "downloaded" ? $_("detail_stats_downloaded") : $_("library_collections_finished");
     }
     if (store.libraryFilter === "library") return "";
-    if (store.libraryFilter === "downloaded") return "Downloaded";
-    if (store.libraryFilter === "finished") return "Finished";
+    if (store.libraryFilter === "downloaded") return $_("detail_stats_downloaded");
+    if (store.libraryFilter === "finished") return $_("library_collections_finished");
     return store.categories.find((category) => String(category.id) === store.libraryFilter)?.name ?? "";
   });
   // The sidebar recents keep this wall: they filter it to the works they are about and order it by time.
@@ -1679,7 +1677,10 @@
       return buildLibraryTimeline("updates", genreFilteredComicsManga.flatMap((manga): LibraryRecentCandidate[] => {
         const cardId = createComicLibraryCardId(manga.id);
         const update = updates.get(cardId);
-        return update ? [{ cardId, at: update.at, newCount: update.newCount }] : [];
+        if (update) return [{ cardId, at: update.at, newCount: update.newCount }];
+        // A cleared Activity list, or chapters fetched by another device, still leave new chapters to read.
+        if (!comicHasNewChapters(manga, localLastReadByManga.get(manga.id))) return [];
+        return [{ cardId, at: mangaLibraryTimes(manga).latestFetchedAt, newCount: manga.unreadCount ?? 0 }];
       }), now);
     }
     const latestByMangaId = new Map<number, HistoryEntry>();
@@ -1848,17 +1849,11 @@
   }
 
   async function resumeComic(manga: Manga) {
-    const recent = store.history
-      .filter((entry) => entry.mangaId === manga.id)
-      .sort((left, right) => right.readAt - left.readAt)[0];
+    const recent = latestHistoryEntry(store.history, manga.id);
     try {
       const data = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: manga.id });
       const chapters = [...data.chapters.nodes].sort((left, right) => left.sourceOrder - right.sourceOrder);
-      const lastIndex = recent ? chapters.findIndex((chapter) => chapter.id === recent.chapterId) : -1;
-      const lastRead = lastIndex >= 0 ? chapters[lastIndex] : null;
-      const nextUnread = chapters.find((chapter, index) => index > lastIndex && !chapter.isRead)
-        ?? chapters.find((chapter) => !chapter.isRead);
-      const target = lastRead && !lastRead.isRead ? lastRead : nextUnread ?? lastRead;
+      const target = resumeChapterInReadingOrder(chapters, recent?.chapterId);
       if (target) openReader(target, chapters, manga);
       else openMangaDetail(manga);
     } catch (resumeError) {
@@ -2355,7 +2350,7 @@
       setLibraryUpdateInFlight(false);
       const newChapters = Math.max(0, store.libraryUpdateNotifications.reduce((total, entry) => total + entry.chapterDelta, 0) - previousChapterTotal);
       if (!stopSignal.aborted && newChapters > 0) {
-        refreshResultLabel = `+${newChapters} new chapters`;
+        refreshResultLabel = `+${translate("activity.newCount", { count: newChapters })}`;
         if (refreshResultTimer) clearTimeout(refreshResultTimer);
         refreshResultTimer = setTimeout(() => {
           refreshResultLabel = "";

@@ -629,9 +629,10 @@
     return chapterHeadingLine(chapterParts(chapter.name, chapter.chapterNumber));
   }
 
-  /** The seam already numbers both chapters, so a name that repeats its number gives only its title. */
+  /** The seam already numbers both chapters, so it only adds a title; a name that is just its number adds nothing. */
   function seamTitle(name: string, number: number | null) {
-    return chapterParts(name, number).title;
+    const { title } = chapterParts(name, number);
+    return number !== null && title === $_("detail_chapterNumber", { value: number }) ? "" : title;
   }
 
   /** A chapter's display name, falling back to its number. */
@@ -1986,7 +1987,7 @@
       y: e.clientY,
       source,
       page: Number(image.dataset.localPage ?? image.dataset.page ?? store.pageNumber),
-      chapter: chapter ? chapterTitle(chapter) : "",
+      chapter: chapter ? chapterHeadingOf(chapter) : "",
     };
   }
 
@@ -2119,7 +2120,7 @@
           {aboveNumber === null ? $_("reader_seam_finishedUnnumbered") : $_("reader_seam_finished", { number: aboveNumber })}
         {/if}
       </span>
-      <span class="strip-seam-t">{seamTitle(aboveName, aboveNumber)}</span>
+      {#if seamTitle(aboveName, aboveNumber)}<span class="strip-seam-t">{seamTitle(aboveName, aboveNumber)}</span>{/if}
     </div>
     <span class="strip-seam-ar" aria-hidden="true">
       {#if stripScrollingUp}<CaretUp size={11} weight="bold" />{:else}<CaretDown size={11} weight="bold" />{/if}
@@ -2132,7 +2133,7 @@
           {belowNumber === null ? $_("reader_seam_nextUnnumbered") : $_("reader_seam_next", { number: belowNumber })}
         {/if}
       </span>
-      <span class="strip-seam-t">{seamTitle(belowName, belowNumber)}</span>
+      {#if seamTitle(belowName, belowNumber)}<span class="strip-seam-t">{seamTitle(belowName, belowNumber)}</span>{/if}
     </div>
   </div>
 {/snippet}
@@ -2453,7 +2454,7 @@
           <!-- The strip's first chapter: what comes before it, or that there is nothing before. -->
           <div class="strip-chapter-edge strip-chapter-edge--start" aria-label={chapterStartLabel(first.chapterId)}>
             <span class="strip-seam-n">{chapterStartLabel(first.chapterId)}</span>
-            <span class="strip-seam-t">{stripEdges.before ? chapterTitle(stripEdges.before) : $_("reader_start_noPrev")}</span>
+            <span class="strip-seam-t">{stripEdges.before ? chapterHeadingOf(stripEdges.before) : $_("reader_start_noPrev")}</span>
             {#if stripEdges.before}
               <button class="ep-btn ep-btn--ghost strip-edge-go" type="button" onclick={openPreviousAtEnd}>
                 <ArrowLeft size={14} weight="bold" aria-hidden="true" />{$_("reader_start_previous")}
@@ -2489,7 +2490,7 @@
           <!-- The strip's last chapter: the next one waits for a click, or there is none yet. -->
           <div class="strip-chapter-edge strip-chapter-edge--end" aria-label={chapterEndLabel(last.chapterId)}>
             <span class="strip-seam-n">{chapterEndLabel(last.chapterId)}</span>
-            <span class="strip-seam-t">{stripEdges.after ? chapterTitle(stripEdges.after) : $_("reader_end_noNext")}</span>
+            <span class="strip-seam-t">{stripEdges.after ? chapterHeadingOf(stripEdges.after) : $_("reader_end_noNext")}</span>
             {#if stripEdges.after}
               <button class="ep-btn ep-btn--ghost strip-edge-go" type="button" onclick={goToNextChapter}>
                 {$_("reader_end_continue")}<ArrowRight size={14} weight="bold" aria-hidden="true" />
