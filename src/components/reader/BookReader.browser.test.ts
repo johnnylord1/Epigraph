@@ -1,19 +1,19 @@
 import { cleanup, render, waitFor } from "@testing-library/svelte";
 import { page, userEvent } from "@vitest/browser/context";
 import JSZip from "jszip";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { normalizeLoadedBook } from "../../lib/books/libraryState";
 import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 
 // The reader's own epub.js opens a real book; only where its bytes come from is replaced.
-const { file } = vi.hoisted(() => ({ file: { bytes: null as ArrayBuffer | null } }));
+const { file } = vi.hoisted(() => ({ file: { bytes: null as ArrayBuffer | null, pdfUrl: "" } }));
 vi.mock("epubjs", async (importOriginal) => {
   const original = (await importOriginal<typeof import("epubjs")>()).default as any;
   return { default: (_url: string, options: any) => original(file.bytes!.slice(0), options) };
 });
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...await importOriginal<typeof import("@tauri-apps/api/core")>(),
-  convertFileSrc: (path: string) => path,
+  convertFileSrc: (path: string) => path.endsWith(".pdf") ? file.pdfUrl : path,
 }));
 vi.mock("../../lib/discord", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/discord")>(),
@@ -40,6 +40,32 @@ async function buildEpub() {
   return zip.generateAsync({ type: "arraybuffer" });
 }
 
+/** Letter-size pages, each with its own number on it. */
+function buildPdf(pages: number) {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Count ${pages} /Kids [${Array.from({ length: pages }, (_, index) => `${4 + index * 2} 0 R`).join(" ")}] >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  for (let index = 0; index < pages; index += 1) {
+    const text = `BT /F1 48 Tf 72 700 Td (Page ${index + 1}) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
+      `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    );
+  }
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((body, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  const start = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
+  // The reader adds "?v=" to the address; after a "#" it leaves the blob's own address alone.
+  return `${URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }))}#`;
+}
+
 const scroller = () => document.querySelector<HTMLElement>(".epub-container")!;
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -61,31 +87,24 @@ function topParagraph(): [number, number] | null {
 
 let previousBooks: typeof store.books;
 
-beforeEach(async () => {
-  await page.viewport(1280, 800);
-  // The shared screenshot setup otherwise keeps a 1280 × 800 canvas.
-  document.body.style.minWidth = "0";
-  document.body.style.minHeight = "0";
-  file.bytes ??= await buildEpub();
-  previousBooks = store.books;
-  store.settings = { ...DEFAULT_SETTINGS, discordRpc: false, bookReaderFlow: "scrolled" };
+function openReader(book: Record<string, unknown>, settings: Partial<typeof store.settings> = {}) {
+  store.settings = { ...DEFAULT_SETTINGS, discordRpc: false, bookReaderFlow: "scrolled", ...settings };
   store.booksLibraryHydrated = true;
-  store.books = [normalizeLoadedBook({
-    id: "fixture-book", title: "Fixture", subtype: "epub", assetPath: "fixture.epub",
-    sectionCount: CHAPTERS, tocCount: CHAPTERS, spineCount: CHAPTERS,
-    // The library keeps section paths from the root of the archive.
-    sectionsSummary: Array.from({ length: CHAPTERS }, (_, index) => ({
-      id: `section-${index + 1}`, label: `Chapter ${index + 1}`, href: `OEBPS/c${index + 1}.xhtml`, depth: 0,
-    })),
-  })];
+  store.books = [normalizeLoadedBook({ id: "fixture-book", title: "Fixture", ...book })];
   store.bookProgress = [];
   store.activeBookReaderId = "fixture-book";
   const host = document.createElement("div");
   host.style.cssText = "position: fixed; inset: 0";
   document.body.append(host);
   render(BookReader, { target: host });
-  await waitFor(() => expect(topParagraph()).toEqual([1, 0]), { timeout: 6_000 });
-  await settle(400);
+}
+
+beforeEach(async () => {
+  await page.viewport(1280, 800);
+  // The shared screenshot setup otherwise keeps a 1280 × 800 canvas.
+  document.body.style.minWidth = "0";
+  document.body.style.minHeight = "0";
+  previousBooks = store.books;
 });
 
 afterEach(() => {
@@ -95,39 +114,122 @@ afterEach(() => {
   store.bookProgress = [];
 });
 
-test("opens another chapter when the book's files sit in a folder", async () => {
-  await userEvent.keyboard("]");
-  await waitFor(() => expect(topParagraph()?.[0]).toBe(2), { timeout: 5_000 });
+describe("EPUB", () => {
+  beforeEach(async () => {
+    file.bytes ??= await buildEpub();
+    openReader({
+      subtype: "epub", assetPath: "fixture.epub",
+      sectionCount: CHAPTERS, tocCount: CHAPTERS, spineCount: CHAPTERS,
+      // The library keeps section paths from the root of the archive.
+      sectionsSummary: Array.from({ length: CHAPTERS }, (_, index) => ({
+        id: `section-${index + 1}`, label: `Chapter ${index + 1}`, href: `OEBPS/c${index + 1}.xhtml`, depth: 0,
+      })),
+    });
+    await waitFor(() => expect(topParagraph()).toEqual([1, 0]), { timeout: 6_000 });
+    await settle(400);
+  });
+
+  test("opens another chapter when the book's files sit in a folder", async () => {
+    await userEvent.keyboard("]");
+    await waitFor(() => expect(topParagraph()?.[0]).toBe(2), { timeout: 5_000 });
+  });
+
+  test("scrolls with the page and arrow keys, also after a click on the text", async () => {
+    await userEvent.keyboard("{PageDown}");
+    await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(400));
+    await settle(300);
+    const afterPage = scroller().scrollTop;
+
+    const frame = scroller().querySelector("iframe")!;
+    frame.focus();
+    frame.contentWindow!.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(afterPage + 20));
+  });
+
+  test("stays on the passage being read through a run of window sizes", async () => {
+    // Several scroll events, as the wheel sends: epub.js skips the first one after placing the page itself.
+    for (let top = 300; top <= 1800; top += 300) {
+      scroller().scrollTop = top;
+      await settle(40);
+    }
+    await settle(700);
+    const reading = topParagraph()!;
+    expect(reading[1]).toBeGreaterThan(3);
+
+    for (const [width, height] of [[1000, 700], [320, 240], [1280, 800], [900, 640], [1280, 800]]) {
+      await page.viewport(width, height);
+      await settle(900);
+    }
+    const [chapter, paragraph] = topParagraph()!;
+    expect(chapter).toBe(reading[0]);
+    expect(Math.abs(paragraph - reading[1])).toBeLessThanOrEqual(1);
+  });
 });
 
-test("scrolls with the page and arrow keys, also after a click on the text", async () => {
-  await userEvent.keyboard("{PageDown}");
-  await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(400));
-  await settle(300);
-  const afterPage = scroller().scrollTop;
+describe("PDF", () => {
+  const viewer = () => document.querySelector<HTMLElement>(".book-viewer")!;
+  const drawn = () => [...viewer().querySelectorAll("canvas")].filter((canvas) => {
+    const box = canvas.getBoundingClientRect();
+    return box.bottom > 0 && box.top < window.innerHeight;
+  });
 
-  const frame = scroller().querySelector("iframe")!;
-  frame.focus();
-  frame.contentWindow!.focus();
-  await userEvent.keyboard("{ArrowDown}");
-  await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(afterPage + 20));
-});
-
-test("stays on the passage being read through a run of window sizes", async () => {
-  // Several scroll events, as the wheel sends: epub.js skips the first one after placing the page itself.
-  for (let top = 300; top <= 1800; top += 300) {
-    scroller().scrollTop = top;
-    await settle(40);
+  /** Where the page under the reading line is, as [page, how far down it]. */
+  function readingPlace(): [number, number] {
+    const line = viewer().getBoundingClientRect().top + 96;
+    for (const wrapper of viewer().querySelectorAll<HTMLElement>(".pdf-page-wrapper")) {
+      const box = wrapper.getBoundingClientRect();
+      if (box.bottom > line) return [Number(wrapper.dataset.page), (line - box.top) / box.height];
+    }
+    throw new Error("no page on screen");
   }
-  await settle(700);
-  const reading = topParagraph()!;
-  expect(reading[1]).toBeGreaterThan(3);
 
-  for (const [width, height] of [[1000, 700], [320, 240], [1280, 800], [900, 640], [1280, 800]]) {
-    await page.viewport(width, height);
-    await settle(900);
+  async function openPdf(settings: Partial<typeof store.settings> = {}) {
+    file.pdfUrl ||= buildPdf(12);
+    openReader({ subtype: "pdf", assetPath: "fixture.pdf", pageCount: 12 }, settings);
+    await waitFor(() => {
+      expect(drawn().length).toBeGreaterThan(0);
+      expect(drawn()[0].getBoundingClientRect().width).toBeGreaterThan(400);
+    }, { timeout: 8_000 });
+    await settle(400);
   }
-  const [chapter, paragraph] = topParagraph()!;
-  expect(chapter).toBe(reading[0]);
-  expect(Math.abs(paragraph - reading[1])).toBeLessThanOrEqual(1);
+
+  test("scrolls with the page and arrow keys", async () => {
+    await openPdf();
+    await userEvent.keyboard("{PageDown}");
+    await waitFor(() => expect(viewer().scrollTop).toBeGreaterThan(400));
+    await settle(300);
+    const afterPage = viewer().scrollTop;
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(viewer().scrollTop).toBeGreaterThan(afterPage + 20));
+  });
+
+  test("fits scrolled pages to a new window size, on the same passage", async () => {
+    await openPdf();
+    viewer().scrollTop = viewer().scrollHeight * 0.4;
+    await settle(500);
+    const [pageBefore, ratioBefore] = readingPlace();
+
+    for (const [width, height] of [[1000, 700], [320, 100], [1000, 700], [1280, 800], [900, 640]]) {
+      await page.viewport(width, height);
+      await settle(700);
+    }
+    await waitFor(() => expect(drawn().length).toBeGreaterThan(0));
+    for (const canvas of drawn()) {
+      const box = canvas.getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(900);
+      expect(box.width).toBeGreaterThan(700);
+    }
+    const [pageAfter, ratioAfter] = readingPlace();
+    expect(pageAfter).toBe(pageBefore);
+    expect(Math.abs(ratioAfter - ratioBefore)).toBeLessThan(0.03);
+  });
+
+  test("fits a single page to a new window size", async () => {
+    await openPdf({ pdfFlowMode: "page", pdfFitMode: "page" });
+    const before = drawn()[0].getBoundingClientRect().height;
+    await page.viewport(1000, 560);
+    await waitFor(() => expect(drawn()[0].getBoundingClientRect().height).toBeLessThan(before - 150), { timeout: 3_000 });
+  });
 });

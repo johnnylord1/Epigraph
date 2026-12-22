@@ -417,6 +417,8 @@
   let pdfZoomAnchor: ScrollAnchor | null = null;
   let pdfZoomAnchorUntil = 0;
   let pdfLayoutKey = "";
+  // Counts the window sizes the pages were fitted to; a new one draws them again.
+  let pdfViewportGeneration = $state(0);
   let visiblePdfPages = new Map<number, VisibleReaderPage>();
   let visiblePdfProgressRafId: number | null = null;
   let reflowAnchorRafId: number | null = null;
@@ -2082,7 +2084,7 @@
     }
     if (isReaderControlKeyboardTarget(event.target)) return;
     noteEpubScrollInput(event);
-    focusEpubScroller(event);
+    focusBookScroller(event);
     if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       if (!event.repeat) autoScrolling = !autoScrolling;
@@ -2301,10 +2303,12 @@
     }
   }
 
-  /** Keys scroll whatever has focus, and epub.js scrolls a box that never gets it. Hand it over before the browser acts on the key. */
-  function focusEpubScroller(event: KeyboardEvent) {
-    if (activeBook?.subtype !== "epub" || !isScrolled || event.shiftKey || !isPlainScrollKey(event)) return;
-    const scroller = hostEl?.querySelector<HTMLElement>(".epub-container");
+  /** Keys scroll whatever has focus, and the book's scrolling box never gets it by itself. Hand it over before the browser acts on the key. */
+  function focusBookScroller(event: KeyboardEvent) {
+    if (!isScrolled || event.shiftKey || !isPlainScrollKey(event)) return;
+    const scroller = isPdf
+      ? document.querySelector<HTMLElement>(".book-viewer")
+      : hostEl?.querySelector<HTMLElement>(".epub-container");
     if (!scroller || document.activeElement === scroller) return;
     scroller.tabIndex = -1;
     scroller.focus({ preventScroll: true });
@@ -2399,9 +2403,58 @@
     scheduleDominantPdfProgress();
   }
 
+  type PdfPageParams = {
+    pageNum: number;
+    zoom: number;
+    pdfFitMode: PdfFitMode;
+    pdfFlowMode: PdfFlowMode;
+    viewportGeneration: number;
+    documentGeneration: number;
+  };
+
+  /** Fits the PDF pages to the reader again once it has settled on a new size, on the passage being read. */
+  function refitPdfOnResize(node: HTMLElement) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // The outer width: a scrollbar that comes and goes with the page size must not start another fit.
+    const measure = () => ({ width: node.offsetWidth, height: window.innerHeight });
+    let fitted = measure();
+
+    const observer = new ResizeObserver(() => {
+      const size = measure();
+      // A minimized window reports a sliver; the pages keep the size they come back to.
+      if (size.width < 240 || size.height < 160) return;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const refit = activeBook?.subtype === "pdf" && !pdfReflowMode && (
+        (pdfFitMode !== "actual" && pdfFitMode !== "height" && size.width !== fitted.width)
+        || ((pdfFitMode === "page" || pdfFitMode === "height") && size.height !== fitted.height)
+      );
+      if (!refit) {
+        fitted = size;
+        return;
+      }
+      capturePdfZoomAnchor();
+      timer = setTimeout(() => {
+        timer = null;
+        fitted = measure();
+        capturePdfZoomAnchor();
+        pdfViewportGeneration += 1;
+        if (pdfFlowMode === "page") void renderPdfPage(pageNumber);
+        else void tick().then(reapplyPdfZoomAnchor);
+      }, 140);
+    });
+    observer.observe(node);
+    return {
+      destroy() {
+        observer.disconnect();
+        if (timer) clearTimeout(timer);
+      },
+    };
+  }
+
   function lazyRenderPdfPage(
     node: HTMLElement,
-    params: { pageNum: number; zoom: number; pdfFitMode: PdfFitMode; pdfFlowMode: PdfFlowMode; documentGeneration: number },
+    params: PdfPageParams,
   ) {
     let observer: IntersectionObserver | null = null;
     let localRenderTask: any = null;
@@ -2517,7 +2570,7 @@
     observer.observe(node);
 
     return {
-      update(nextParams: { pageNum: number; zoom: number; pdfFitMode: PdfFitMode; pdfFlowMode: PdfFlowMode; documentGeneration: number }) {
+      update(nextParams: PdfPageParams) {
         forgetPdfPageVisibility(pageNum);
         params = nextParams;
         pageNum = nextParams.pageNum;
@@ -2820,6 +2873,7 @@
     onclick={handleViewerClick}
     onwheel={handleViewerWheel}
     ontouchmove={noteEpubScrollInput}
+    use:refitPdfOnResize
     role="presentation"
   >
     {#if waitingForBookHydration}
@@ -2872,7 +2926,7 @@
             {#each pdfPageGroups as pages (pages[0])}
               <div class="pdf-page-spread">
                 {#each pages as pageNum (pageNum)}
-                  <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, pdfFlowMode, documentGeneration: pdfDocumentGeneration }}>
+                  <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, pdfFlowMode, viewportGeneration: pdfViewportGeneration, documentGeneration: pdfDocumentGeneration }}>
                     <!-- Canvas is dynamically appended in the lazyRenderPdfPage action -->
                   </div>
                 {/each}
@@ -2880,7 +2934,7 @@
             {/each}
           {:else}
             {#each Array.from({ length: totalPages }, (_, i) => i + 1) as pageNum (pageNum)}
-              <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, pdfFlowMode, documentGeneration: pdfDocumentGeneration }}>
+              <div class="pdf-page-wrapper" data-page={pageNum} use:lazyRenderPdfPage={{ pageNum, zoom, pdfFitMode, pdfFlowMode, viewportGeneration: pdfViewportGeneration, documentGeneration: pdfDocumentGeneration }}>
                 <!-- Canvas is dynamically appended in the lazyRenderPdfPage action -->
               </div>
             {/each}
@@ -2949,6 +3003,7 @@
     position: relative;
     background: var(--component-reader-core-prose-panel-bg);
     color: var(--component-reader-core-book-viewer-fg);
+    outline: none; /* focused only so the arrow and page keys scroll it */
   }
 
   /* The page changes with the ink, as in the novel reader; the tint stays put over it. */
