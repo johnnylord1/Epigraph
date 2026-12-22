@@ -9898,7 +9898,7 @@
     background: var(--ep-accent);
     content: "";
   }
-  /* The window's search, one size down (Sidebar .ep-side__search): the same fill, glyph and inks. */
+  /* The window's search, one size down (Sidebar .ep-side__search): the same hairline, glyph and inks. */
   .browseHeaderSearch {
     grid-column: 2;
     grid-row: 1;
@@ -9909,16 +9909,11 @@
     width: min(260px, 36vw);
     min-width: 0;
     height: 28px;
-    padding: 0 10px;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-hover);
+    box-shadow: var(--ep-field-line);
     color: var(--ep-ink-3);
+    transition: box-shadow 140ms var(--ep-ease-out);
   }
-  .browseHeaderSearch:focus-within { color: var(--ep-ink-1); }
-  .browseHeaderSearch:has(> input:focus-visible) {
-    outline: 2px solid var(--ep-accent);
-    outline-offset: 2px;
-  }
+  .browseHeaderSearch:focus-within { box-shadow: var(--ep-field-line-focus); color: var(--ep-ink-1); }
   .browseHeaderSearch > :global(svg) { flex: none; }
   .browseHeaderSearch input {
     width: 100%;
@@ -10903,18 +10898,16 @@
     align-items: center;
     column-gap: 14px;
     min-width: 0;
-    margin: 0 -8px;
-    padding: 0 10px 0 4px;
+    padding: 0;
     border: 0;
-    border-radius: var(--ep-radius-md);
+    border-radius: var(--ep-radius-sm);
     background: none;
     color: var(--ep-ink-1);
     font: inherit;
     text-align: left;
     cursor: default;
-    transition: background-color var(--t-fast);
   }
-  .searchRankRow:hover { background: var(--ep-hover); }
+  .searchRankRow:hover .searchRankTitle { color: var(--ep-accent); }
   .searchRankNumber {
     color: var(--ep-ink-3);
     font: 600 15px/20px var(--ep-font-ui);
@@ -11108,14 +11101,14 @@
   }
   .tasteSeedScore :global(svg) { flex: none; color: var(--ep-ink-3); }
   /* Genres: a meter list on a track scaled to the top genre; a row steers the page to that genre. */
-  .tasteGenres { display: grid; margin: 0 -8px; }
+  .tasteGenres { display: grid; }
   .tasteGenre {
     display: grid;
     grid-template-columns: 78px minmax(0, 1fr) 28px;
     align-items: center;
     column-gap: 10px;
     height: 28px;
-    padding: 0 8px;
+    padding: 0;
     border: 0;
     border-radius: var(--component-browse-seed-radius);
     background: none;
@@ -11123,10 +11116,10 @@
     font: inherit;
     text-align: left;
     cursor: default;
-    transition: background-color var(--t-fast), color var(--t-fast);
+    transition: color var(--t-fast);
   }
-  .tasteGenre:hover { background: var(--ep-hover); }
-  .tasteGenre.is-on { background: var(--ep-pressed); font-weight: 500; }
+  .tasteGenre:hover { color: var(--ep-accent); }
+  .tasteGenre.is-on { color: var(--ep-accent); font-weight: 500; }
   .tasteGenreName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tasteGenreBar { height: 4px; border-radius: var(--component-browse-taste-bar-radius); background: var(--ep-track); }
   .tasteGenreBar i {
@@ -11243,13 +11236,13 @@
   .tasteNeedLink.is-accent { color: var(--ep-accent); }
   .tasteNeedLink.is-accent:hover { text-decoration: underline; text-underline-offset: 3px; }
   .tasteNeedLink:disabled { color: var(--ep-ink-3); text-decoration: none; }
-  .tasteSeeds { display: flex; flex-wrap: wrap; gap: 4px 2px; margin-left: -10px; }
+  .tasteSeeds { display: flex; flex-wrap: wrap; gap: 4px 18px; }
   .tasteSeed {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     height: 28px;
-    padding: 0 10px;
+    padding: 0;
     border: 0;
     border-radius: var(--component-browse-seed-radius);
     background: none;
@@ -11258,7 +11251,7 @@
     cursor: default;
   }
   .tasteSeed:hover { color: var(--ep-ink-1); }
-  .tasteSeed.is-on { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .tasteSeed.is-on { color: var(--ep-ink-1); }
   .tasteSeed :global(svg) { color: var(--ep-accent); }
 
   .browseShell{ color: var(--ep-ink-1); }
@@ -11284,7 +11277,7 @@
   .browseSelectRow,
   .browseResetButton { color: var(--ep-ink-2); }
   .browseSelectRow { border: 0; }
-  .browseSelectRow:hover{ background: var(--ep-hover); }
+  .browseSelectRow:hover{ color: var(--ep-ink-1); }
 
   .n-library-card { border: 0; border-radius: var(--ep-radius-cover); background: transparent; box-shadow: none; padding: 0; }
   /* DESIGN.md: covers do not lift on hover. */
@@ -11500,16 +11493,14 @@
     gap: 7px;
     height: 28px;
     margin-bottom: 4px;
-    padding: 0 9px;
-    border-radius: var(--component-browse-discover-field-radius);
-    background: var(--ep-hover);
+    box-shadow: var(--ep-field-line);
     color: var(--ep-ink-3);
     font-size: 12.5px;
   }
   .field > :global(svg) { flex: none; width: 13px; height: 13px; }
   .field input { all: unset; flex: 1; min-width: 0; color: var(--ep-ink-1); }
   .field input::placeholder { color: var(--ep-ink-3); }
-  .field:focus-within { box-shadow: 0 0 0 1.5px var(--ep-accent); }
+  .field:focus-within { box-shadow: var(--ep-field-line-focus); }
   .fl { display: flex; flex-direction: column; margin: 0 0 14px; }
   .fl > button {
     display: flex;

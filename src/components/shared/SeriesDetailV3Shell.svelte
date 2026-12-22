@@ -1735,7 +1735,7 @@
   /* The 30px target overhangs by its padding so the dots sit where the mockup's 14px icon does. */
   .focus-more-wrap { position: relative; z-index: var(--ep-z-canvas); flex: none; margin: 0 -8px; }
   .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: default; }
-  .focus-more-trigger:hover, .focus-more-trigger[aria-expanded="true"] { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .focus-more-trigger:hover, .focus-more-trigger[aria-expanded="true"] { color: var(--ep-ink-1); }
   .focus-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--ep-z-overlay); display: flex; flex-direction: column; align-items: stretch; width: min(238px, calc(100vw - 32px)); padding: 6px; border: 0; border-radius: var(--ep-radius-layer); color: var(--ep-ink-1); background: var(--ep-win-hair), var(--ep-win-fill); box-shadow: var(--ep-win-shadow); }
   /* The menus here are the app menu (ContextMenu, DetailDownloadMenu): 34px rows across the whole width, 13px ink-1 labels,
      15px ink-3 icons, a hover tint, rose for danger, accent for the chosen option, 11px ink-3 section heads. */
@@ -1779,18 +1779,18 @@
   .focus-progress-track { flex: 1; height: 2px; overflow: hidden; border-radius: var(--ep-radius-sm); background: var(--ep-track); }
   .focus-progress-track span { display: block; height: 100%; background: var(--ep-accent); transition: width 240ms var(--ep-ease-out); }
   /* The button labels sit on the heading's baseline as in the mockup; left to baseline alignment, the leading icons would set it instead. */
-  .focus-chapter-controls { display: flex; flex: none; align-self: flex-start; align-items: center; justify-content: flex-end; gap: 2px; margin: 2px -10px 0 0; min-width: 0; }
-  .focus-chapter-controls :global(.list-header-left), .focus-chapter-controls :global(.list-header-right) { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .focus-chapter-controls { display: flex; flex: none; align-self: flex-start; align-items: center; justify-content: flex-end; gap: 20px; margin: 2px 0 0; min-width: 0; }
+  .focus-chapter-controls :global(.list-header-left), .focus-chapter-controls :global(.list-header-right) { display: flex; align-items: center; gap: 20px; min-width: 0; }
   .focus-chapter-controls :global(.list-header-left) { flex-wrap: nowrap; }
   .focus-chapter-controls :global(.list-header-right) { flex: none; justify-content: flex-end; width: auto; margin: 0; }
   .focus-chapter-controls :global(.list-header-right:empty) { display: none; }
   .focus-chapter-controls :global(.series-toolbar-btn), .focus-chapter-controls :global(.series-select-btn), .focus-chapter-controls :global(.series-icon), .focus-chapter-controls :global(.series-page-btn) {
-    display: inline-flex; align-items: center; gap: 7px; height: 30px; min-height: 30px; padding: 0 10px; border: 0; border-radius: var(--ep-radius-md); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; letter-spacing: -0.003em; text-transform: none; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; letter-spacing: -0.003em; text-transform: none; white-space: nowrap;
   }
   .focus-chapter-controls :global(.series-toolbar-btn > svg) { flex: none; color: var(--ep-ink-3); }
   .focus-chapter-controls :global(.series-toolbar-btn > .chapter-control-caret) { margin-left: -2px; }
-  .focus-chapter-controls :global(.series-toolbar-btn:hover), .focus-chapter-controls :global(.series-select-btn:hover), .focus-chapter-controls :global(.series-icon:hover), .focus-chapter-controls :global(.series-page-btn:hover) { color: var(--ep-ink-1); background: var(--ep-hover); }
-  .focus-chapter-controls :global(.series-toolbar-btn.active), .focus-chapter-controls :global(.series-icon.active) { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .focus-chapter-controls :global(.series-toolbar-btn:hover), .focus-chapter-controls :global(.series-select-btn:hover), .focus-chapter-controls :global(.series-icon:hover), .focus-chapter-controls :global(.series-page-btn:hover) { color: var(--ep-ink-1); background: transparent; }
+  .focus-chapter-controls :global(.series-toolbar-btn.active), .focus-chapter-controls :global(.series-icon.active) { color: var(--ep-accent); background: transparent; }
   .focus-chapter-controls :global(.series-select-btn) { justify-content: center; min-width: 30px; padding: 0; }
   /* 12px under the progress line, or under the header before anything is read. */
   .focus-chapters :global(.chapter-body) { min-width: 0; margin-top: 12px; }
@@ -1812,9 +1812,7 @@
     box-shadow: none !important;
     opacity: 1 !important;
   }
-  .focus-chapters :global(.v3-ch-row:hover), .focus-chapters :global(.v3-ch-row.ch-selected) { background: var(--ep-hover) !important; }
-  .focus-chapters :global(.v3-ch-row.is-current) { background: var(--ep-accent-soft) !important; }
-  .focus-chapters :global(.v3-ch-row.is-current:hover) { background: var(--ep-accent-soft) !important; }
+  /* No row fills: the pointer and a selection turn the title accent, the current row keeps its accent number and progress line. */
   .focus-chapters :global(.ch-left) { display: flex; align-items: center; gap: 16px; min-width: 0; }
   .focus-chapters :global(.ch-number) { flex: none; width: 48px; overflow: hidden; color: var(--ep-ink-2); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
   .focus-chapters :global(.v3-ch-row.read .ch-number) { color: var(--ep-ink-3); }
@@ -1824,6 +1822,8 @@
   .focus-chapters :global(.v3-ch-row .ch-title .ch-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ep-ink-1); font-size: 14px; font-weight: 400; letter-spacing: -0.003em; line-height: 1.3; }
   .focus-chapters :global(.v3-ch-row.is-current .ch-title .ch-name) { color: var(--ep-ink-1); font-weight: 500; }
   .focus-chapters :global(.v3-ch-row.read .ch-title .ch-name) { color: var(--ep-ink-3); font-weight: 400; }
+  .focus-chapters :global(:is(.v3-ch-row:hover, .v3-ch-row.ch-selected) .ch-title .ch-name),
+  .focus-chapters :global(.v3-ch-list.is-untitled .v3-ch-row:hover .ch-name) { color: var(--ep-accent); }
   .focus-chapters :global(.v3-ch-row .ch-provider) { color: var(--ep-ink-3); font-size: 12px; }
   .focus-chapters :global(.v3-ch-row .ch-provider.is-page) { color: var(--ep-accent); font-weight: 500; }
   .focus-chapters :global(.v3-ch-row .ch-date) { margin-right: -8px; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -1849,8 +1849,8 @@
   }
   .focus-chapters :global(.v3-ch-row .ch-dl-pct) { color: var(--ep-ok); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .focus-chapters :global(.v3-ch-row .dl-btn) { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; }
-  .focus-chapters :global(.v3-ch-row .dl-btn:hover) { color: var(--ep-ink-1); background: var(--ep-hover); }
-  .focus-chapters :global(.v3-ch-row .dl-btn-delete:hover) { color: var(--ep-danger); background: var(--ep-danger-soft); }
+  .focus-chapters :global(.v3-ch-row .dl-btn:hover) { color: var(--ep-ink-1); }
+  .focus-chapters :global(.v3-ch-row .dl-btn-delete:hover) { color: var(--ep-danger); }
   .focus-chapters :global(.ch-bookmark) { display: inline-flex; align-items: center; flex: none; color: var(--ep-accent); }
   .focus-chapters :global(.ch-check) { margin-right: 8px; color: var(--ep-ink-3); }
   .focus-chapters :global(.v3-ch-row.ch-selected .ch-check) { color: var(--ep-accent); }
@@ -1862,7 +1862,7 @@
   .focus-chapters :global(.ch-meta-item), .focus-chapters :global(.ch-date), .focus-chapters :global(.ch-provider) { color: var(--ep-ink-3); }
   .focus-chapters :global(.ch-unread-dot) { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: var(--ep-radius-cover); background: var(--ep-accent); }
   .focus-chapters :global(.grid-cell) { border: 0; border-bottom: 1px solid var(--ep-line); border-radius: inherit; color: var(--ep-ink-1); background: transparent; text-align: left; }
-  .focus-chapters :global(.grid-cell:hover) { background: var(--ep-hover); }
+  .focus-chapters :global(.grid-cell:hover) { color: var(--ep-accent); }
   .focus-about { grid-area: about; padding: 0; border: 0; }
   .focus-about h2 { display: none; margin: 0; }
   .focus-description { display: -webkit-box; margin: 22px 0 0; overflow: hidden; color: var(--ep-ink-2); font-family: var(--ep-font-ui); font-size: 13px; line-height: 20px; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }

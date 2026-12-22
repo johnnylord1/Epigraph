@@ -1127,7 +1127,6 @@
     border-radius: 9px;
     font-size: 13px;
     overflow: hidden;
-    transition: background-color 120ms ease-out;
   }
 
   .ep-actp__row.is-dismissing,
@@ -1138,10 +1137,6 @@
 
   .ep-actp__row.is-clearing {
     animation-delay: calc(var(--clear-index, 0) * 28ms);
-  }
-
-  .ep-actp__row:hover {
-    background: var(--ep-hover);
   }
 
   .ep-actp__row :global(.ep-actp__cover) {

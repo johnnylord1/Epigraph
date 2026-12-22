@@ -1062,7 +1062,7 @@
     transition: color var(--component-reader-transition-fast), background var(--component-reader-transition-fast);
   }
 
-  .reader-back-link:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .reader-back-link:hover { color: var(--ep-ink-1); }
 
   .reader-metadata-title {
     position: static;
@@ -1149,11 +1149,8 @@
     transition: color var(--component-reader-transition-fast), background var(--component-reader-transition-fast);
   }
 
-  .reader-top-action:hover,
-  .reader-top-action.active {
-    background: var(--ep-hover);
-    color: var(--ep-ink-1);
-  }
+  .reader-top-action:hover { color: var(--ep-ink-1); }
+  .reader-top-action.active { color: var(--reader-accent-bright, var(--ep-accent)); }
 
   .reader-top-action:focus-visible,
   .reader-more-menu button:focus-visible,
@@ -1248,7 +1245,7 @@
     color: var(--ep-ink-2);
     cursor: default;
   }
-  .reader-sheet-sort:hover { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .reader-sheet-sort:hover { color: var(--ep-ink-1); }
   .reader-sheet-sort:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
 
   .reader-settings-popover {

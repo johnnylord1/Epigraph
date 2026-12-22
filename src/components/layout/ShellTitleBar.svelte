@@ -527,8 +527,7 @@
     font-size: 10px;
     font-weight: 600;
     line-height: 1;
-    color: var(--ep-ink-1);
-    background: var(--ep-pressed);
+    color: var(--ep-ink-2);
   }
 
   .ep-tb__sync-hl {

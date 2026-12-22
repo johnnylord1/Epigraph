@@ -152,6 +152,6 @@ describe("Home theme tokens", () => {
     expect(home).toMatch(/\.ep-num__val\s*\{[^}]*font-size:\s*24px;\s*line-height:\s*30px;/s);
     expect(home).toContain("width: clamp(9px, 1.1vh, 12px);");
     expect(home).toContain("height: clamp(60px, 7.4vh, 78px);");
-    expect(home).toContain("width: calc(100% + 16px);");
+    expect(home).not.toContain("width: calc(100% + 16px);");
   });
 });

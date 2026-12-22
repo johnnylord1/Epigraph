@@ -396,7 +396,6 @@
   }
 
   .cm-tools button:hover {
-    background: var(--ep-hover);
     color: var(--ep-ink-1);
   }
 

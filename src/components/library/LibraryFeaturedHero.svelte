@@ -269,11 +269,6 @@
     color: var(--ep-ink-1);
     text-align: left;
     background: transparent;
-    transition: background-color 140ms var(--ep-ease-out);
-  }
-
-  .also-row:hover {
-    background: var(--ep-hover);
   }
 
   :global(.ep-cover.also-cover) {

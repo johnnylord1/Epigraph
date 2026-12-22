@@ -117,26 +117,21 @@
 .mg-toolbar { display: flex; align-items: center; gap: 8px; }
 .mg-toolbar > .mg-field { flex: 1; min-width: 0; }
 
-/* Filled field with the growing accent underline. */
+/* A line to write on, with the accent growing along it. */
 .mg-field {
   position: relative;
   min-height: 40px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 6px 0 12px;
-  border-radius: var(--component-migration-field-radius);
   color: var(--component-migration-muted-fg);
-  background: var(--component-migration-surface);
-  transition: background var(--component-migration-transition-normal);
+  box-shadow: var(--ep-field-line);
 }
-.mg-field:hover { background: var(--component-migration-surface-strong); }
-.mg-field:focus-within { background: var(--component-migration-field-focus-bg); }
 .mg-field::after {
   content: "";
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: 0;
+  right: 0;
   bottom: 0;
   height: 2px;
   background: var(--component-migration-field-underline);
@@ -182,7 +177,7 @@
   cursor: pointer;
   transition: background var(--component-migration-transition-fast);
 }
-.mg-row:hover:not(:disabled) { background: var(--component-migration-surface); }
+.mg-row:hover:not(:disabled) .mg-row-copy strong { color: var(--component-migration-accent-fg); }
 .mg-row:disabled { cursor: default; }
 .mg-row.is-selected .mg-row-copy strong,
 .mg-row.is-best .mg-row-copy strong { color: var(--component-migration-accent-fg); }
@@ -780,8 +775,6 @@ button.mgd-ent:focus-visible .mgd-ent-cover,
   height: 30px;
   display: grid;
   place-items: center;
-  border-radius: var(--component-migration-pill-radius);
-  background: var(--ep-hover);
   color: var(--ep-accent);
 }
 
@@ -793,13 +786,12 @@ button.mgd-ent:focus-visible .mgd-ent-cover,
   gap: 12px;
   height: 40px;
   margin: 30px 0 0;
-  padding: 0 12px 0 14px;
-  border-radius: var(--ep-radius-md);
-  background: var(--ep-hover);
+  padding: 0;
+  box-shadow: var(--ep-field-line);
   color: var(--ep-ink-3);
   transition: box-shadow 140ms var(--ep-ease-out);
 }
-.mgd-find:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--ep-accent); }
+.mgd-find:has(input:focus-visible) { box-shadow: var(--ep-field-line-focus); }
 .mgd-field { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; cursor: text; }
 .mgd-field > svg { flex: none; }
 .mgd-field > input {
@@ -983,13 +975,13 @@ button.mgd-radio:not(:disabled):is(:hover, :focus-visible) > svg,
   text-align: center;
 }
 
-/* Footer: a note on the left, then the actions; the filled one is the Enter action. */
+/* Footer: a note on the left, then the actions; the accent one is the Enter action. */
 .mgd-foot {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 24px;
   margin-top: 20px;
 }
 .mgd-note {
@@ -1009,22 +1001,20 @@ button.mgd-radio:not(:disabled):is(:hover, :focus-visible) > svg,
   align-items: center;
   gap: 8px;
   height: 36px;
-  padding: 0 18px;
+  padding: 0;
   border: 0;
-  border-radius: var(--ep-radius-md);
+  border-radius: var(--ep-radius-sm);
   background: transparent;
   color: var(--ep-ink-2);
   font: 500 14px var(--ep-font-ui);
   white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+  cursor: default;
+  transition: color 140ms var(--ep-ease-out);
 }
-.mgd-btn:hover:not(:disabled) { background: var(--ep-hover); color: var(--ep-ink-1); }
-.mgd-btn--primary { background: var(--ep-accent); color: var(--ep-on-accent); font-weight: 600; }
-.mgd-btn--primary:hover:not(:disabled) { background: var(--ep-accent-deep); color: var(--ep-on-accent); }
+.mgd-btn:hover:not(:disabled) { color: var(--ep-ink-1); }
+.mgd-btn--primary { color: var(--ep-accent); font-weight: 600; }
+.mgd-btn--primary:hover:not(:disabled) { color: var(--ep-accent-hover); }
 .mgd-btn:disabled { cursor: default; opacity: var(--component-migration-disabled-opacity); }
-/* A plain button closing the row keeps its label on the content edge, as in the mockups. */
-.mgd-foot > .mgd-btn:not(.mgd-btn--primary):last-child { margin-right: -18px; }
 .mgd-key { margin-left: 4px; font: 500 11px/1 var(--ep-font-ui); opacity: var(--component-migration-item-muted-opacity); }
 
 .mgd :is(button, select, a):focus-visible { outline: 1.5px solid var(--ep-accent); outline-offset: 2px; }
@@ -1067,10 +1057,10 @@ button.mgd-card:not(:disabled):is(:hover, :focus-visible) .mgd-radio > svg { vis
 .mgm-pick { flex: 0 1 auto; min-height: 0; margin: 18px -18px 0; padding: 0 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* Rows reach 10px past the content edges so their mark and arrow line up with the title and the footer. */
 .mgm-pick > .mg-toolbar, .mgm-pick > .mg-field, .mgm-pick > .mg-empty { margin-inline: 10px; }
-.mgm-pick .mg-field { margin-bottom: 10px; border-radius: var(--ep-radius-md); background: var(--ep-hover); color: var(--ep-ink-3); }
+.mgm-pick .mg-field { margin-bottom: 10px; color: var(--ep-ink-3); }
 .mgm-pick .mg-field > input { color: var(--ep-ink-1); font: 400 14px var(--ep-font-ui); }
 .mgm-pick .mg-row { padding: 8px 10px; border-radius: var(--ep-radius-md); color: var(--ep-ink-1); }
-.mgm-pick .mg-row:hover:not(:disabled) { background: var(--ep-hover); }
+.mgm-pick .mg-row:hover:not(:disabled) strong { color: var(--ep-accent); }
 .mgm-pick .mg-row-copy strong { color: var(--ep-ink-1); font: 500 15px/20px var(--ep-font-ui); }
 .mgm-pick .mg-row-copy small { color: var(--ep-ink-3); font-size: 13px; }
 .mgm-pick .mg-mark { width: 30px; height: 30px; border-radius: var(--ep-radius-sm); background: var(--ep-hover); color: var(--ep-ink-3); }
@@ -1111,7 +1101,7 @@ button.mgd-card:not(:disabled):is(:hover, :focus-visible) .mgd-radio > svg { vis
 /* The row's menu: quiet until its row is under the pointer. */
 .mgm-row .mg-icon-btn { border-radius: var(--ep-radius-md); color: var(--ep-ink-3); background: transparent; }
 .mgm-row:hover .mg-icon-btn:not(:disabled),
-.mgm-row .mg-icon-btn[aria-expanded="true"] { color: var(--ep-ink-1); background: var(--ep-hover); }
+.mgm-row .mg-icon-btn[aria-expanded="true"] { color: var(--ep-ink-1); }
 .mgm-row .mg-icon-btn:disabled { cursor: default; opacity: var(--component-migration-disabled-opacity); }
 .mgm .mg-menu { min-width: 232px; }
 .mgm .mg-menu button { min-height: 36px; gap: 12px; padding: 0 12px; border-radius: var(--ep-radius-md); font-size: 14px; }

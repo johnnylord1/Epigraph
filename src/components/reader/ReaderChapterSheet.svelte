@@ -163,7 +163,6 @@
     cursor: default;
   }
   .chapter-row.numbered { grid-template-columns: 32px minmax(0, 1fr) auto; }
-  .chapter-row:hover:not(.current) { background: var(--ep-hover); }
   .chapter-number, .chapter-meta, .chapter-sheet-footer {
     color: var(--ep-ink-3);
     font-size: 12px;
@@ -173,6 +172,7 @@
   .chapter-meta { display: inline-flex; align-items: center; gap: 5px; }
   .chapter-downloaded { display: inline-flex; color: var(--ep-ok); }
   .chapter-row.read .chapter-title { color: var(--ep-ink-3); }
+  .chapter-row:hover .chapter-title, .chapter-row.read:hover .chapter-title { color: var(--ep-accent); }
 
   /* Contents: no number column; chapters sit under their part */
   .chapter-row.part .chapter-title { font-weight: 500; }
@@ -180,7 +180,6 @@
   .chapter-row.level-1 .chapter-title { padding-left: 14px; }
   .chapter-row.level-2 .chapter-title { padding-left: 28px; }
 
-  .chapter-row.current { background: var(--ep-accent-soft); }
   .chapter-row.current::before {
     content: "";
     position: absolute;
@@ -192,7 +191,7 @@
     background: var(--ep-accent);
   }
   .current .chapter-number { color: var(--ep-accent); font-weight: 600; }
-  .current .chapter-title { font-weight: 500; }
+  .chapter-row.current .chapter-title { color: var(--ep-ink-1); font-weight: 500; }
   .current .chapter-meta { color: var(--ep-accent); font-weight: 500; }
   .chapter-empty { margin: 0; padding: 12px 10px; color: var(--ep-ink-2); font-size: 13px; }
 

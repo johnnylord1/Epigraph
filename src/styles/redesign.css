@@ -130,34 +130,40 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   color: var(--ep-ink-1);
 }
 
-/* Controls: quiet rectangles with soft corners, never pills or circles */
+/* Controls are text: ink at rest, accent when pointed at. No fill, frame or pill marks a button; the height stays as its
+   hit area. */
 .ep-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   height: 32px;
-  padding: 0 14px;
-  border-radius: var(--ep-radius-md);
+  padding: 0;
+  border-radius: var(--ep-radius-sm);
   font-family: var(--ep-font-ui);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
   color: var(--ep-ink-1);
-  background: var(--ep-hover);
+  background: transparent;
   white-space: nowrap;
   flex: none;
-  transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+  transition: color 140ms var(--ep-ease-out);
 }
 
 .ep-btn:hover {
-  background: var(--ep-pressed);
+  color: var(--ep-accent);
 }
 
-/* controls.html: pressed is a step past hover; keyboard focus is a 2px ring 2px out; disabled sits at 38%.
+/* Two text buttons in a row read apart without a frame around either. */
+.ep-btn + .ep-btn {
+  margin-left: 12px;
+}
+
+/* controls.html: pressed is a step past hover; keyboard focus is a 2px ring outside the label; disabled sits at 38%.
    A control that is disabled because it is busy (aria-busy) keeps full strength so its progress stays readable. */
 .ep-btn:active {
-  background: color-mix(in oklch, var(--ep-ink-1) 12%, transparent);
+  color: var(--ep-accent-deep);
 }
 
 .ep-btn:focus-visible,
@@ -167,6 +173,10 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   outline-offset: 2px;
 }
 
+.ep-btn:focus-visible {
+  outline-offset: 4px;
+}
+
 .ep-btn:disabled:not([aria-busy="true"]),
 .ep-link:disabled:not([aria-busy="true"]) {
   opacity: 0.38;
@@ -174,44 +184,40 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
 }
 
 .ep-btn--primary {
-  background: var(--ep-accent);
-  color: var(--ep-on-accent);
+  color: var(--ep-accent);
   font-weight: 600;
 }
 
 .ep-btn--primary:hover {
-  background: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
+  color: var(--ep-accent-hover);
 }
 
 .ep-btn--primary:active {
-  background: var(--ep-accent-deep);
+  color: var(--ep-accent-deep);
 }
 
 .ep-btn--ghost {
-  background: transparent;
   color: var(--ep-ink-2);
 }
 
-.ep-btn--ghost:hover {
-  background: var(--ep-hover);
+.ep-btn--ghost:hover,
+.ep-btn--ghost:active {
   color: var(--ep-ink-1);
 }
 
-.ep-btn--ghost:active {
-  background: var(--ep-pressed);
+.ep-btn--danger {
+  color: var(--ep-danger);
 }
 
-.ep-btn--danger {
-  background: var(--ep-danger-soft);
-  color: var(--ep-danger);
+.ep-btn--danger:hover,
+.ep-btn--danger:active {
+  color: color-mix(in oklch, var(--ep-danger) 75%, var(--ep-ink-1));
 }
 
 .ep-btn--lg {
   height: 38px;
-  padding: 0 18px 0 16px;
   font-size: 13.5px;
   gap: 10px;
-  border-radius: 9px;
 }
 
 .ep-ib {
@@ -224,17 +230,16 @@ html[data-epigraph-blur-dialogs="false"] .ep-layer--frost {
   color: var(--ep-ink-2);
   background: transparent;
   flex: none;
-  transition: background-color 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+  transition: color 140ms var(--ep-ease-out);
 }
 
-.ep-ib:hover,
-.ep-ib.is-active {
-  background: var(--ep-hover);
+.ep-ib:hover {
   color: var(--ep-ink-1);
 }
 
+.ep-ib.is-active,
 .ep-ib:active {
-  background: var(--ep-pressed);
+  color: var(--ep-accent);
 }
 
 .ep-ib--sm {
@@ -484,19 +489,17 @@ html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
   flex: none;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 30px;
+  gap: 24px;
+  margin-top: 26px;
 }
 
 .ep-dlg__foot .ep-btn {
   height: 36px;
-  padding: 0 18px;
-  border-radius: 9px;
+  margin-left: 0;
   font-size: 14px;
 }
 
-.ep-dlg__foot .ep-btn--ghost:last-child { margin-right: -18px; }
-.ep-dlg__foot .ep-btn--ghost:first-child:not(:last-child).is-start { margin-left: -18px; margin-right: auto; }
+.ep-dlg__foot .ep-btn--ghost:first-child:not(:last-child).is-start { margin-right: auto; }
 
 .ep-dlg__note {
   margin: 0 auto 0 0;
@@ -512,19 +515,12 @@ html[data-epigraph-blur-dialogs="false"] .ep-dlg-backdrop {
   opacity: 0.5;
 }
 
-.ep-dlg .ep-btn--danger {
-  background: var(--ep-danger);
-  color: var(--ep-on-danger);
-  font-weight: 600;
-}
-
-.ep-dlg .ep-btn--danger:hover { background: color-mix(in oklch, var(--ep-danger) 80%, var(--ep-ink-1)); }
+.ep-dlg .ep-btn--danger { font-weight: 600; }
 
 /* ask: a centred question, with the faint light behind the covers above it */
 .ep-dlg.is-ask { text-align: center; }
 .ep-dlg.is-ask.is-lit::before { left: 50%; top: -70px; margin-left: -130px; }
 .ep-dlg.is-ask .ep-dlg__foot { justify-content: center; }
-.ep-dlg.is-ask .ep-dlg__foot .ep-btn { min-width: 128px; margin-right: 0; }
 
 /* A choice with its box: the whole row is the target. */
 .ep-dlg-check {

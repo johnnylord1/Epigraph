@@ -4265,9 +4265,6 @@
     align-items: center;
     gap: 10px;
     height: 30px;
-    padding: 0 4px 0 12px;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-hover);
     color: var(--ep-ink-1);
     font: 400 13px/18px var(--ep-font-ui);
     white-space: nowrap;
@@ -4288,8 +4285,8 @@
     cursor: default;
   }
   .epigraph-theme-preview-notice__steps button { width: 24px; padding: 0; }
-  .epigraph-theme-preview-notice button:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
-  .epigraph-theme-preview-notice button.is-accent { color: var(--ep-accent); }
+  .epigraph-theme-preview-notice button:hover { color: var(--ep-ink-1); }
+  .epigraph-theme-preview-notice button.is-accent { color: var(--ep-accent); font-weight: 600; }
   .epigraph-theme-preview-notice kbd { color: var(--ep-ink-3); font: 500 11px/14px var(--ep-font-ui); }
   /* Too narrow to center beside the back and forward buttons: follow them instead. */
   @media (max-width: 1120px) {

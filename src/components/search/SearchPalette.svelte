@@ -1943,11 +1943,8 @@
     color: var(--ep-ink-3);
   }
 
-  .search-palette__input-shell:has(> input:focus-visible) {
-    border-radius: var(--ep-radius-md);
-    outline: 2px solid var(--ep-accent);
-    outline-offset: 4px;
-  }
+  /* The palette is open to be typed in: the lit glass says the field has the keyboard, with no ring around it. */
+  .search-palette__input-shell:has(> input:focus-visible) .search-palette__input-icon { color: var(--ep-accent); }
 
   .search-palette__input-icon {
     flex: none;
@@ -1986,7 +1983,7 @@
   }
 
   .search-palette__input-clear:hover,
-  .search-palette__close:hover { color: var(--ep-ink-1); background: var(--ep-hover); }
+  .search-palette__close:hover { color: var(--ep-ink-1); }
 
   .search-palette__close {
     gap: 8px;
@@ -2188,21 +2185,12 @@
     background: transparent;
     color: var(--ep-ink-1);
     text-align: left;
-    transition: background 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out);
+    transition: color 140ms var(--ep-ease-out);
   }
 
-  .search-palette__result:hover {
-    background: var(--ep-hover);
-  }
-
+  /* One lit row: the one Enter opens. The pointer only brightens the row under it. */
   .search-palette__result.is-active {
     box-shadow: inset 2px 0 var(--ep-accent);
-    background: var(--ep-accent-soft);
-    color: var(--ep-ink-1);
-  }
-
-  .search-palette__result.is-active:hover {
-    background: var(--ep-accent-soft);
   }
 
   .search-palette__result-media {
@@ -2432,7 +2420,7 @@
   .search-palette__preview-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 22px;
     margin-top: 18px;
   }
 
@@ -2444,9 +2432,10 @@
     align-items: center;
     justify-content: center;
     height: 32px;
-    padding: 0 14px;
+    padding: 0;
     border: 0;
-    border-radius: var(--ep-radius-md);
+    border-radius: var(--ep-radius-sm);
+    background: transparent;
     font-family: var(--ep-font-ui);
     font-size: 13px;
     font-weight: 600;
@@ -2455,23 +2444,18 @@
 
   .search-palette__preview-actions .search-palette__preview-open {
     gap: 8px;
-    background: var(--ep-accent);
-    color: var(--ep-on-accent);
+    color: var(--ep-accent);
   }
 
-  .search-palette__preview-details {
-    background: var(--ep-hover);
-    color: var(--ep-ink-1);
-  }
-
-  .search-palette__preview-details:hover { color: var(--ep-ink-1); }
+  .search-palette__preview-actions .search-palette__preview-details { color: var(--ep-ink-2); font-weight: 500; }
+  .search-palette__preview-actions .search-palette__preview-details:hover { color: var(--ep-ink-1); }
 
   .search-palette__preview-open:hover {
     color: var(--ep-ink-1);
   }
 
   .search-palette__preview-actions .search-palette__preview-open:hover {
-    color: var(--ep-on-accent);
+    color: var(--ep-accent-hover);
   }
 
   .search-palette__browse-loading {

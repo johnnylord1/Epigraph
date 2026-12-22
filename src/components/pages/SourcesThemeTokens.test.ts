@@ -68,8 +68,8 @@ describe("Sources theme token contract", () => {
 
     expect(rowRule).toContain("grid-template-columns: 34px minmax(0, 1fr) 184px 96px 150px;");
     expect(rowRule).toContain("height: 54px;");
-    expect(rowRule).toContain("padding: 0 10px;");
-    expect(rowRule).toContain("margin: 0 -10px;");
+    expect(rowRule).toContain("padding: 0;");
+    expect(rowRule).toContain("margin: 0;");
     expect(rowRule).toContain("border-radius: var(--ep-radius-md);");
     expect(source).toContain('<span class="extensionIconWrap">');
     expect(source).toContain('class="extensionCardIcon extensionInitial ep-mono" style:--h={fallbackCoverHue(primary.name)}');

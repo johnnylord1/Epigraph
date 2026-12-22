@@ -269,7 +269,7 @@
   }
 
   .tts-inline .tts-btn:hover:not(:disabled) {
-    background: var(--ep-hover);
+    color: var(--ep-ink-1);
   }
 
   .tts-inline .tts-btn--primary {

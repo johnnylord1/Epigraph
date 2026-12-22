@@ -139,7 +139,7 @@ describe("detail surfaces theme tokens", () => {
     expect(activeStyle).toContain("height: 42px");
     expect(activeStyle).toContain("padding: 0 10px");
     expect(activeStyle).toContain("border-radius: var(--ep-radius-md)");
-    expect(activeStyle).toContain("background: var(--ep-accent-soft)");
+    expect(activeStyle).not.toContain("background: var(--ep-accent-soft)");
     expect(activeStyle).toContain(".rp");
   });
 

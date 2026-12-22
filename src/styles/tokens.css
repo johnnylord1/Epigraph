@@ -240,7 +240,6 @@
   --color-sources-window-base-source: var(--color-elevated);
   --color-sources-field-error-source: var(--color-danger);
   --color-sources-card-hover-source: var(--color-elevated);
-  --color-sources-primary-ink-source: var(--color-on-accent-strong);
   --color-sources-field-surface-source: var(--color-background-void);
   --color-detail-panel-surface-source: var(--color-background-void);
   --color-detail-control-surface-source: var(--color-background-void);
@@ -1459,7 +1458,6 @@
   --component-browse-discover-button-radius: 8px;
   --component-browse-discover-dot-radius: 2px;
   --component-browse-discover-dot-ring: 0 0 0 2px var(--ep-bg-canvas, var(--bg-base));
-  --component-browse-discover-field-radius: 7px;
   --component-browse-discover-mark-radius: 50%;
   --component-browse-discover-mark-ring: inset 0 0 0 1.5px currentColor;
   --component-browse-discover-fade-end: linear-gradient(to bottom, var(--ep-bg-base, var(--bg-base)) calc(100% - 32px), transparent);
@@ -1815,8 +1813,6 @@
   --component-sources-subtle-fg: var(--text-tertiary);
   --component-sources-body-fg: var(--text-secondary);
   --component-sources-strong-fg: var(--text-primary);
-  --component-sources-tab-radius: var(--radius-md);
-  --component-sources-primary-ink: var(--text-inverse);
   --component-sources-control-radius: var(--radius-md);
   --component-sources-control-bg: var(--component-button-bg);
   --component-sources-control-border: transparent;
@@ -1869,7 +1865,6 @@
   --component-sources-apk-install-success-border: var(--color-success);
   --component-sources-apk-install-success-fg: var(--color-success);
   --component-sources-action-radius: var(--radius-md);
-  --component-sources-primary-bg: var(--color-accent);
   --component-sources-danger-fg: var(--color-danger);
   --component-sources-error-fg: var(--color-danger);
   --component-sources-scrollbar-thumb: var(--color-border);
@@ -1954,7 +1949,6 @@
   --component-migration-queue-cover-width: clamp(40px, calc(((var(--component-migration-mass-height) - 280px) / 4.5 - 18px) * 2 / 3), 96px);
   --component-migration-surface: color-mix(in srgb, var(--text-primary) 4%, transparent);
   --component-migration-surface-strong: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  --component-migration-field-focus-bg: color-mix(in srgb, var(--component-migration-accent-fg) 7%, var(--component-migration-surface));
   --component-migration-field-underline: var(--component-migration-accent-fg);
   --component-migration-button-radius: var(--radius-md);
   --component-migration-field-radius: var(--radius-lg);
@@ -2350,6 +2344,10 @@
   --ep-ink-2: oklch(0.95 0.012 300 / 0.68);
   --ep-ink-3: oklch(0.95 0.012 300 / 0.5);
   --ep-line: oklch(0.95 0.012 300 / 0.07);
+  /* A field is its value over a line; the line lights up while you type. */
+  --ep-field-line: inset 0 -1px 0 var(--ep-line);
+  --ep-field-line-focus: inset 0 -1.5px 0 var(--ep-accent);
+  --ep-accent-hover: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
   --ep-hover: oklch(0.95 0.012 300 / 0.055);
   --ep-pressed: oklch(0.95 0.012 300 / 0.09);
   --ep-track: oklch(1 0 0 / 0.09);
@@ -2364,18 +2362,12 @@
   --ep-danger-soft: color-mix(in oklch, oklch(0.74 0.11 0) 16%, transparent);
   --ep-on-danger: oklch(0.20 0.05 0);
   /* Title bar notice: its pill, and per tone the docked circle, its hover, the ring track and the arrival glow */
-  --ep-notice-bg: color-mix(in oklch, var(--ep-bg-overlay) 50%, var(--ep-bg-canvas));
-  --ep-notice-rim: inset 0 0 0 1px color-mix(in oklch, var(--ep-ink-1) 4%, transparent);
-  --ep-notice-ok-chip: color-mix(in oklch, var(--ep-ok) 16%, var(--ep-bg-base));
-  --ep-notice-ok-chip-hover: color-mix(in oklch, var(--ep-ok) 24%, var(--ep-bg-base));
+  --ep-notice-bg: var(--ep-bg-base);
+  --ep-notice-rim: inset 0 0 0 0 transparent;
   --ep-notice-ok-soft: color-mix(in oklch, var(--ep-ok) 22%, transparent);
   --ep-notice-ok-glow: color-mix(in oklch, var(--ep-ok) 28%, transparent);
-  --ep-notice-danger-chip: color-mix(in oklch, var(--ep-danger) 16%, var(--ep-bg-base));
-  --ep-notice-danger-chip-hover: color-mix(in oklch, var(--ep-danger) 24%, var(--ep-bg-base));
   --ep-notice-danger-soft: color-mix(in oklch, var(--ep-danger) 22%, transparent);
   --ep-notice-danger-glow: color-mix(in oklch, var(--ep-danger) 28%, transparent);
-  --ep-notice-accent-chip: color-mix(in oklch, var(--ep-accent) 16%, var(--ep-bg-base));
-  --ep-notice-accent-chip-hover: color-mix(in oklch, var(--ep-accent) 24%, var(--ep-bg-base));
   --ep-notice-accent-soft: color-mix(in oklch, var(--ep-accent) 22%, transparent);
   --ep-notice-accent-glow: color-mix(in oklch, var(--ep-accent) 28%, transparent);
   --ep-shadow-cover: 0 1px 2px oklch(0 0 0 / 0.35), 0 8px 24px -6px oklch(0 0 0 / 0.55);

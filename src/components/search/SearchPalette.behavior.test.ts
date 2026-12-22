@@ -544,7 +544,7 @@ describe("SearchPalette behavior", () => {
     expect(first.getAttribute("aria-selected")).toBe("true");
     expect(first.classList.contains("is-active")).toBe(true);
     const metadata = first.querySelectorAll(".search-palette__result-work-meta span");
-    expect([...metadata].map((entry) => entry.textContent)).toEqual(["Source", "Unknown"]);
+    expect([...metadata].map((entry) => entry.textContent)).toEqual(["Source"]);
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 

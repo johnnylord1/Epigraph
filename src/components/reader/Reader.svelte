@@ -2970,7 +2970,6 @@
   }
 
   .rp-mode:hover {
-    background: var(--ep-hover);
     color: var(--ep-ink-1);
   }
 
@@ -2979,7 +2978,6 @@
   }
 
   .rp-mode.on {
-    background: var(--ep-accent-soft);
     color: var(--ep-ink-1);
   }
 

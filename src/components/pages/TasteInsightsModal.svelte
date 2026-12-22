@@ -515,14 +515,6 @@
     height: 100%;
   }
 
-  .column.is-hovered::before {
-    position: absolute;
-    inset: 0 3px;
-    border-radius: var(--ep-radius-sm);
-    background: var(--ep-hover);
-    content: "";
-  }
-
   .column i {
     position: relative;
     width: 22px;

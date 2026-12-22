@@ -1416,15 +1416,15 @@
     background: transparent; color: var(--ep-ink-2); text-align: start; font: inherit; font-size: 12px; cursor: default;
   }
   .chapter-scanlators button[aria-pressed="true"] { color: var(--ep-accent); }
-  .chapter-list-select select:hover:not(:disabled), .chapter-scanlators summary:hover, .chapter-scanlators button:hover { background: var(--ep-hover); }
+  .chapter-list-select select:hover:not(:disabled), .chapter-scanlators summary:hover, .chapter-scanlators button:hover { color: var(--ep-accent); }
   .chapter-list-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; color: var(--ep-ink-1); font-size: 13px; }
   .chapter-list-select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
   .chapter-list-select select {
-    appearance: none; max-width: 150px; height: 30px; padding: 0 28px 0 10px; border: 0; border-radius: var(--ep-radius-md);
+    appearance: none; max-width: 150px; height: 30px; padding: 0 20px 0 0; border: 0; border-radius: var(--ep-radius-md);
     background: transparent; color: var(--ep-ink-1); font: inherit; font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: default;
   }
   .chapter-list-select select:disabled { color: var(--ep-ink-3); }
-  .chapter-list-select :global(svg) { position: absolute; right: 8px; pointer-events: none; }
+  .chapter-list-select :global(svg) { position: absolute; right: 0; pointer-events: none; }
   .chapter-list-select select option { color: var(--ep-ink-1); background: var(--ep-bg-overlay); }
   .chapter-list-select select:focus-visible, .chapter-scanlators summary:focus-visible, .chapter-scanlators button:focus-visible {
     outline: 2px solid var(--ep-accent); outline-offset: 2px;
@@ -1507,16 +1507,15 @@
 
   :global(.series-v3-root.detail-focus .series-primary) {
     min-height: 38px;
-    padding: 0 16px;
+    padding: 0;
     border: 0;
-    border-radius: var(--ep-radius-md);
-    color: var(--ep-on-accent);
-    background: var(--ep-accent);
+    color: var(--ep-accent);
+    background: transparent;
     font-family: var(--ep-font-ui);
     font-weight: 600;
   }
-  :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { background: var(--ep-accent-deep); }
-  :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: var(--ep-hover); }
+  :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { color: var(--ep-accent-hover); background: transparent; }
+  :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: transparent; }
 </style>
 <script module lang="ts">
   import type { Chapter as CachedChapter, Manga as CachedManga } from "../../lib/types";

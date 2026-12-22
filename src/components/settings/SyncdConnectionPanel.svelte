@@ -2385,15 +2385,16 @@
   .syncd-peer b { display: block; overflow: hidden; color: var(--ep-ink-1); font-size: 14px; font-weight: 500; line-height: 19px; text-overflow: ellipsis; white-space: nowrap; }
   .syncd-peer small { display: block; margin-top: 2px; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
   .syncd-peer > :global(svg:last-child) { opacity: 0; transform: translateX(-4px); transition: opacity .15s var(--ep-ease-out), transform .15s var(--ep-ease-out); }
-  .syncd-peer:hover, .syncd-peer:focus-visible { background: var(--ep-hover); }
+  .syncd-peer:hover b { color: var(--ep-accent); }
+  .syncd-peer:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
   .syncd-peer:hover > :global(svg:last-child), .syncd-peer:focus-visible > :global(svg:last-child) { opacity: 1; transform: none; }
   .pair__look { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 12px 0; color: var(--ep-ink-3); font-size: 12.5px; line-height: 18px; }
 
   .pair__fields { display: grid; gap: 14px; margin-top: 22px; text-align: left; }
   .pair__fields label { display: grid; gap: 6px; color: var(--ep-ink-3); font-size: 12.5px; }
-  .pair__fields textarea, .pair__fields input { width: 100%; padding: 9px 12px; border: 0; border-radius: var(--ep-radius-sm); outline: none; background: var(--ep-hover); color: var(--ep-ink-1); font: 400 13px/18px var(--ep-font-ui); }
+  .pair__fields textarea, .pair__fields input { width: 100%; padding: 8px 0; border: 0; border-radius: 0; outline: none; background: transparent; box-shadow: var(--ep-field-line); color: var(--ep-ink-1); font: 400 13px/18px var(--ep-font-ui); }
   .pair__fields textarea { height: 92px; resize: none; }
-  .pair__fields :is(textarea, input):focus-visible { box-shadow: inset 0 -1.5px 0 var(--ep-accent); }
+  .pair__fields :is(textarea, input):focus-visible { box-shadow: var(--ep-field-line-focus); }
 
   .pair__pin { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 10px; margin-top: 30px; }
   .pair__pin input { position: absolute; inset: 0; width: 100%; border: 0; opacity: 0; cursor: text; }
@@ -2407,13 +2408,11 @@
 
   .pair__foot { display: flex; align-items: center; justify-content: flex-start; gap: 18px; min-height: 36px; margin-top: 28px; }
   .pair__foot > .pair__status { margin-right: auto; text-align: left; }
-  .pair__foot:not(.is-centred) > .pair__btn:last-child:not(:first-child) { margin-right: -18px; }
   .pair__foot:not(.is-centred) { min-height: 18px; }
   .pair__foot:not(.is-centred) > .pair__btn { margin-block: -9px; }
-  .pair__foot.is-centred { justify-content: center; gap: 10px; }
-  .pair__foot.is-centred > .pair__btn { min-width: 112px; }
-  .pair__btn { height: 36px; padding: 0 18px; border: 0; border-radius: 9px; background: transparent; color: var(--ep-ink-2); font: 500 14px/20px var(--ep-font-ui); white-space: nowrap; cursor: pointer; }
-  .pair__btn:hover:not(:disabled) { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .pair__foot.is-centred { justify-content: center; gap: 32px; }
+  .pair__btn { height: 36px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); background: transparent; color: var(--ep-ink-2); font: 500 14px/20px var(--ep-font-ui); white-space: nowrap; cursor: pointer; }
+  .pair__btn:hover:not(:disabled) { color: var(--ep-ink-1); }
   .pair__btn--accent { color: var(--ep-accent); font-weight: 600; }
   .pair__btn--accent:hover:not(:disabled) { color: var(--ep-accent); }
   .pair__btn--danger, .pair__btn--danger:hover:not(:disabled) { color: var(--ep-danger); }

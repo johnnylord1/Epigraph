@@ -702,7 +702,7 @@
   .select :global(svg) {
     position: absolute;
     top: 10px;
-    right: 8px;
+    right: 0;
     pointer-events: none;
   }
 
@@ -711,17 +711,17 @@
   .text {
     height: 34px;
     border: 0;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-hover);
+    background: transparent;
+    box-shadow: var(--ep-field-line);
     color: var(--ep-ink-1);
     font: inherit;
     font-weight: 500;
-    transition: background-color 140ms var(--ep-ease-out);
+    transition: color 140ms var(--ep-ease-out);
   }
 
   select {
     max-width: 100%;
-    padding: 0 28px 0 10px;
+    padding: 0 22px 0 0;
     appearance: none;
     cursor: default;
     field-sizing: content;
@@ -738,18 +738,17 @@
     align-items: center;
     gap: 6px;
     max-width: 240px;
-    padding: 0 8px 0 10px;
+    padding: 0;
   }
 
   .text {
     width: 200px;
-    padding: 0 10px;
+    padding: 0;
     font-weight: 400;
   }
 
   select:hover,
-  .pick:hover,
-  .text:hover { background: var(--ep-pressed); }
+  .pick:hover { color: var(--ep-accent); }
 
   select:focus-visible,
   .pick:focus-visible,

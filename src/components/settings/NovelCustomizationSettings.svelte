@@ -490,21 +490,21 @@
   .kind { min-width: 35px; margin-right: 3px; font-size: 12px; color: var(--ep-ink-3); }
   .ask { display: flex; align-items: center; justify-content: flex-end; gap: 14px; font-size: 12px; color: var(--ep-ink-2); }
 
-  .add { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); min-height: 40px; margin: 4px -8px 0; padding: 0 8px; border: 0; background: none; box-shadow: inset 0 -1px 0 var(--ep-line); font: inherit; color: var(--ep-ink-3); text-align: left; cursor: pointer; transition: color 150ms; }
+  .add { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); min-height: 40px; margin: 4px -8px 0; padding: 0 8px; border: 0; background: none; box-shadow: var(--ep-field-line); font: inherit; color: var(--ep-ink-3); text-align: left; cursor: pointer; transition: color 150ms; }
   .add:hover { color: var(--ep-ink-1); }
 
   .edit { display: grid; gap: 10px; margin: 0 0 14px 2px; padding: 4px 0 0 18px; box-shadow: inset 1.5px 0 0 color-mix(in oklab, var(--ep-accent) 45%, transparent); }
   .edit label, .field { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 12px; color: var(--ep-ink-3); }
-  .edit input { width: 100%; height: 36px; padding: 0; border: 0; border-radius: 0; outline: 0; background: none; box-shadow: inset 0 -1px 0 var(--ep-line); font: 400 12px/16px var(--ep-font-ui); color: var(--ep-ink-1); }
+  .edit input { width: 100%; height: 36px; padding: 0; border: 0; border-radius: 0; outline: 0; background: none; box-shadow: var(--ep-field-line); font: 400 12px/16px var(--ep-font-ui); color: var(--ep-ink-1); }
   .edit input.mono { font-family: var(--ep-font-mono); }
   .edit input::placeholder { color: var(--ep-ink-3); }
-  .edit input:focus { box-shadow: inset 0 -1.5px 0 var(--ep-accent); }
+  .edit input:focus { box-shadow: var(--ep-field-line-focus); }
   .edit__acts { display: flex; align-items: center; gap: 18px; padding-top: 2px; }
   .edit__acts .is-end { margin-left: auto; }
 
   /* a quiet editor: it grows with the code, so the numbers never scroll apart from the lines */
-  .code { display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 10px; border-radius: 8px; background: var(--ep-hover); font: 400 12px/20px var(--ep-font-mono); }
-  .code:focus-within { box-shadow: 0 0 0 1.5px var(--ep-accent); }
+  .code { display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 10px; box-shadow: inset 1px 0 0 var(--ep-line); font: 400 12px/20px var(--ep-font-mono); }
+  .code:focus-within { box-shadow: inset 1.5px 0 0 var(--ep-accent); }
   .gutter { padding: 12px 10px 12px 14px; color: var(--ep-ink-3); opacity: 0.7; text-align: right; white-space: pre; user-select: none; }
   .code textarea { width: 100%; min-width: 0; min-height: 0; padding: 12px 14px 12px 6px; overflow-y: hidden; border: 0; border-radius: 0; outline: 0; resize: none; background: none; box-shadow: none; font: inherit; color: var(--ep-ink-1); white-space: pre; scrollbar-width: none; }
   .code textarea::placeholder { color: var(--ep-ink-2); opacity: 1; }

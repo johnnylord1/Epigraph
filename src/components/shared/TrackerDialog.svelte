@@ -522,9 +522,8 @@
     width: 36px;
     height: 36px;
     border-radius: 9px;
-    background: var(--ep-hover);
     color: var(--ep-ink-2);
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 600;
   }
 
@@ -588,10 +587,11 @@
     font: 500 14px/20px var(--ep-font-ui);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    transition: background-color 140ms var(--ep-ease-out), opacity 140ms var(--ep-ease-out);
+    transition: color 140ms var(--ep-ease-out), opacity 140ms var(--ep-ease-out);
   }
 
-  .val:hover, .val[aria-expanded="true"], .val.is-editing { background: var(--ep-hover); }
+  .val:hover, .val[aria-expanded="true"] { color: var(--ep-accent); }
+  .val.is-editing { box-shadow: var(--ep-field-line-focus); }
   .val:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
   .val:disabled { opacity: 0.5; }
   .val small { color: var(--ep-ink-3); font-size: inherit; font-weight: 400; }
@@ -630,13 +630,11 @@
     gap: 10px;
     height: 36px;
     margin-top: 22px;
-    padding: 0 12px;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-hover);
+    box-shadow: var(--ep-field-line);
     color: var(--ep-ink-3);
   }
 
-  .search:focus-within { box-shadow: 0 0 0 2px var(--ep-accent); }
+  .search:focus-within { box-shadow: var(--ep-field-line-focus); }
 
   .search input {
     flex: 1;
@@ -669,10 +667,10 @@
     border-radius: 8px;
     color: var(--ep-accent);
     text-align: left;
-    transition: background-color 140ms var(--ep-ease-out), opacity 140ms var(--ep-ease-out);
+    transition: opacity 140ms var(--ep-ease-out);
   }
 
-  .match:not(.is-wait):hover { background: var(--ep-hover); }
+  .match:not(.is-wait):hover b { color: var(--ep-accent); }
   .match:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
   .match:disabled:not(:has(.spin)) { opacity: 0.5; }
 

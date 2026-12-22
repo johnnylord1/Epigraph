@@ -124,13 +124,11 @@
     gap: 10px;
     height: 34px;
     margin-top: 20px;
-    padding: 0 12px;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-hover);
+    box-shadow: var(--ep-field-line);
     color: var(--ep-ink-3);
   }
 
-  .search:focus-within { box-shadow: 0 0 0 2px var(--ep-accent); }
+  .search:focus-within { box-shadow: var(--ep-field-line-focus); }
 
   .search input {
     flex: 1;
@@ -163,10 +161,9 @@
     padding: 8px 10px;
     border-radius: 10px;
     text-align: left;
-    transition: background-color 140ms var(--ep-ease-out);
   }
 
-  .row:hover { background: var(--ep-hover); }
+  .row:hover .copy b { color: var(--ep-accent); }
   .row:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: -2px; }
 
   .cover { width: 34px; height: 51px; }

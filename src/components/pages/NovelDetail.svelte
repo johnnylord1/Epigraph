@@ -1197,14 +1197,13 @@
 
   :global(.series-v3-root.detail-focus .series-primary) {
     min-height: 38px;
-    padding: 0 16px;
+    padding: 0;
     border: 0;
-    border-radius: var(--ep-radius-md);
-    color: var(--ep-on-accent);
-    background: var(--ep-accent);
+    color: var(--ep-accent);
+    background: transparent;
     font-family: var(--ep-font-ui);
     font-weight: 600;
   }
-  :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { background: var(--ep-accent-deep); }
-  :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: var(--ep-hover); }
+  :global(.series-v3-root.detail-focus .series-primary:hover:not(:disabled)) { color: var(--ep-accent-hover); background: transparent; }
+  :global(.series-v3-root.detail-focus .series-primary:disabled) { color: var(--ep-ink-3); background: transparent; }
 </style>

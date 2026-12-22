@@ -611,13 +611,11 @@
     gap: 10px;
     height: 36px;
     margin: 20px 0 6px;
-    padding: 0 12px;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-hover);
+    box-shadow: var(--ep-field-line);
     color: var(--ep-ink-3);
   }
 
-  .filter:focus-within { box-shadow: 0 0 0 2px var(--ep-accent); }
+  .filter:focus-within { box-shadow: var(--ep-field-line-focus); }
 
   .filter input {
     flex: 1;

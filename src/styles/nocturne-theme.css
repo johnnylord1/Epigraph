@@ -856,7 +856,6 @@
   --component-browse-discover-button-radius: 8px;
   --component-browse-discover-dot-radius: 2px;
   --component-browse-discover-dot-ring: 0 0 0 2px var(--ep-bg-canvas, var(--bg-base));
-  --component-browse-discover-field-radius: 7px;
   --component-browse-discover-mark-radius: 50%;
   --component-browse-discover-mark-ring: inset 0 0 0 1.5px currentColor;
   --component-browse-discover-fade-end: linear-gradient(to bottom, var(--ep-bg-base, var(--bg-base)) calc(100% - 32px), transparent);
@@ -1214,8 +1213,6 @@
   --component-sources-subtle-fg: color-mix(in srgb, var(--text-secondary) 50%, transparent);
   --component-sources-body-fg: color-mix(in srgb, var(--text-secondary) 62%, transparent);
   --component-sources-strong-fg: color-mix(in srgb, var(--color-sources-text-bright-source) 94%, transparent);
-  --component-sources-tab-radius: 9px;
-  --component-sources-primary-ink: var(--color-sources-primary-ink-source);
   --component-sources-control-radius: 10px;
   --component-sources-control-bg: color-mix(in srgb, var(--color-sources-control-surface-source) 55%, transparent);
   --component-sources-control-border: transparent;
@@ -1275,7 +1272,6 @@
   --component-sources-apk-install-success-border: color-mix(in srgb, var(--color-success) 26%, transparent);
   --component-sources-apk-install-success-fg: var(--color-success);
   --component-sources-action-radius: 8px;
-  --component-sources-primary-bg: color-mix(in srgb, var(--accent-bright) 78%, transparent);
   --component-sources-danger-fg: color-mix(in srgb, var(--color-sources-danger-source) 82%, transparent);
   --component-sources-error-fg: color-mix(in srgb, var(--color-sources-danger-source) 72%, transparent);
   --component-sources-scrollbar-thumb: color-mix(in srgb, var(--accent-bright) 18%, transparent);
@@ -1626,7 +1622,6 @@
   --color-sources-window-base-source: #111116;
   --color-sources-field-error-source: #ff7070;
   --color-sources-card-hover-source: #1a1822;
-  --color-sources-primary-ink-source: #221a33;
   --color-sources-field-surface-source: #07070b;
   --color-detail-panel-surface-source: #0d0d0f;
   --color-detail-control-surface-source: #0d0d10;

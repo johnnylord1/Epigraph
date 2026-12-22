@@ -3002,7 +3002,6 @@
 
   .library-filter-chip button:hover {
     color: var(--ep-ink-1);
-    background: var(--ep-hover);
   }
 
   .library-filter-chip button:focus-visible {

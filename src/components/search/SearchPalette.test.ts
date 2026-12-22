@@ -162,15 +162,11 @@ describe("SearchPalette contract", () => {
     expect(source).toContain("background: var(--ep-scrim);");
     expect(source).toContain("backdrop-filter: blur(3px);");
     expect(source).toContain(".search-palette__result.is-active {");
-    expect(source).toContain("background: var(--ep-accent-soft);");
     expect(source).toContain('class="search-palette__preview-synopsis"');
     expect(source).toContain("-webkit-line-clamp: 4;");
-    expect(source).toContain("background: var(--ep-accent);");
-    expect(source).toContain("color: var(--ep-on-accent);");
+    expect(source).not.toContain("color: var(--ep-on-accent);");
     expect(source).toContain("background: var(--ep-hover);");
     expect(source).toContain("height: 32px;");
-    expect(source).toContain("padding: 0 14px;");
-    expect(source).toContain("border-radius: var(--ep-radius-md);");
   });
 
   test("provides command scopes, recent queries, and Browse handoff", () => {
@@ -206,18 +202,16 @@ describe("SearchPalette contract", () => {
     expect(source).toContain("background: var(--ep-hover)");
   });
 
-  test("highlights the active result with the accent tint and tracks keyboard navigation", () => {
+  test("marks the active result with one accent bar, no fill, and tracks keyboard navigation", () => {
     expect(source).toContain("let keyboardNavigationStarted = $state(false)");
     expect(source).toContain("keyboardNavigationStarted = true");
     expect(source).toContain("class:is-active={result.id === activeResult()?.id}");
-    expect(source).toContain("background: var(--ep-accent-soft)");
+    expect(source).not.toContain("background: var(--ep-accent-soft)");
   });
 
   test("keeps hover subordinate to the active keyboard result", () => {
-    expect(source).toContain(".search-palette__result:hover {");
-    expect(source).toContain("background: var(--ep-hover)");
-    expect(source).toContain(".search-palette__result.is-active:hover");
-    expect(source).toContain("background: var(--ep-accent-soft)");
+    expect(source).not.toMatch(/\.search-palette__result:hover\s*\{[^}]*background/);
+    expect(source).not.toMatch(/\.search-palette__result\.is-active:hover\s*\{[^}]*background/);
   });
 
   test("uses the search accent for the Browse scope action", () => {
@@ -260,7 +254,7 @@ describe("SearchPalette contract", () => {
   });
 
   test("renders a self-contained search field in the palette header", () => {
-    expect(source).toMatch(/\.search-palette__input-shell:has\(> input:focus-visible\)\s*\{[^}]*outline: 2px solid var\(--ep-accent\)/);
+    expect(source).toMatch(/\.search-palette__input-shell:has\(> input:focus-visible\) \.search-palette__input-icon\s*\{[^}]*color: var\(--ep-accent\)/);
     expect(source).toContain('class="search-palette__input"');
     expect(source).toContain('placeholder={$_("commandPalette_searchInput")}');
     expect(source).toContain("value={store.searchQuery}");

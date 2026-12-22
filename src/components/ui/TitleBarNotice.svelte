@@ -119,24 +119,18 @@
   :global {
     :is(.ep-notice, .ep-nc, .ep-ngh).tone-ok {
       --ep-n-tone: var(--ep-ok);
-      --ep-n-chip: var(--ep-notice-ok-chip);
-      --ep-n-chip-hover: var(--ep-notice-ok-chip-hover);
       --ep-n-soft: var(--ep-notice-ok-soft);
       --ep-n-glow: var(--ep-notice-ok-glow);
     }
 
     :is(.ep-notice, .ep-nc, .ep-ngh).tone-danger {
       --ep-n-tone: var(--ep-danger);
-      --ep-n-chip: var(--ep-notice-danger-chip);
-      --ep-n-chip-hover: var(--ep-notice-danger-chip-hover);
       --ep-n-soft: var(--ep-notice-danger-soft);
       --ep-n-glow: var(--ep-notice-danger-glow);
     }
 
     :is(.ep-notice, .ep-nc, .ep-ngh).tone-accent {
       --ep-n-tone: var(--ep-accent);
-      --ep-n-chip: var(--ep-notice-accent-chip);
-      --ep-n-chip-hover: var(--ep-notice-accent-chip-hover);
       --ep-n-soft: var(--ep-notice-accent-soft);
       --ep-n-glow: var(--ep-notice-accent-glow);
     }
@@ -167,10 +161,6 @@
       cursor: default;
       pointer-events: auto;
       will-change: transform, width;
-    }
-
-    .ep-notice.is-cmp {
-      background: var(--ep-n-chip);
     }
 
     .ep-nic {
@@ -219,11 +209,11 @@
       font-weight: 500;
       color: var(--ep-accent);
       cursor: pointer;
-      transition: background-color 140ms var(--ep-ease-out);
+      transition: color 140ms var(--ep-ease-out);
     }
 
     .ep-notice__act:hover:not(:disabled) {
-      background: var(--ep-hover);
+      color: var(--ep-ink-1);
     }
 
     .ep-notice__act:disabled {
@@ -251,7 +241,6 @@
     }
 
     .ep-notice__x:hover {
-      background: var(--ep-hover);
       color: var(--ep-ink-1);
     }
 
@@ -362,17 +351,10 @@
       place-items: center;
       width: 24px;
       height: 24px;
-      border-radius: 50%;
-      background: var(--ep-n-chip);
-      transition: background-color 150ms var(--ep-ease-out);
     }
 
     .ep-nchip.is-wait .ep-nc {
       visibility: hidden;
-    }
-
-    .ep-nchip:hover .ep-nc {
-      background: var(--ep-n-chip-hover);
     }
 
     .ep-nc::after {
