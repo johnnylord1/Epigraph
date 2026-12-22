@@ -53,9 +53,51 @@ export function peekCoverHue(url: string | null | undefined, seed?: string | num
   return fallbackCoverHue(seed ?? url);
 }
 
+/** The dominant chromatic hue of a picture, or null when it has none (or the page may not read its pixels). */
+function sampleHue(source: CanvasImageSource): number | null {
+  const w = 24;
+  const h = 36;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(source, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+
+  let sinSum = 0;
+  let cosSum = 0;
+  let weightSum = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+    const { l, c, h: pxHue } = channelsToPerceptualHue(data[i], data[i + 1], data[i + 2]);
+    if (c < 0.035 || l < 0.12 || l > 0.94) continue;
+    const weight = c * c * (1 - Math.abs(l - 0.56));
+    const rad = (pxHue * Math.PI) / 180;
+    sinSum += Math.sin(rad) * weight;
+    cosSum += Math.cos(rad) * weight;
+    weightSum += weight;
+  }
+
+  if (weightSum <= 0.001) return null;
+  return (Math.atan2(sinSum, cosSum) * 180) / Math.PI;
+}
+
+/**
+ * Reads the cover again past the browser's cache. The local server only allows reading pixels when the request says
+ * who asks, and a cover already on screen was cached without that: every later readable request gets that copy and fails.
+ */
+async function fetchCover(url: string): Promise<ImageBitmap> {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Cover answered ${response.status}`);
+  return createImageBitmap(await response.blob(), { resizeWidth: 24, resizeHeight: 36, resizeQuality: "medium" });
+}
+
 /**
  * Samples a downscaled copy of `url` and returns its dominant chromatic OKLCH hue.
- * Safe in SSR/jsdom/CORS-restricted environments (resolves cleanly to fallback).
+ * Safe in SSR/jsdom/CORS-restricted environments (resolves cleanly to fallback). A cover that could not be read is
+ * not remembered, so the next surface that shows it tries again.
  */
 export function resolveCoverHue(url: string | null | undefined, seed?: string | number): Promise<number> {
   const fallback = fallbackCoverHue(seed ?? url);
@@ -72,49 +114,30 @@ export function resolveCoverHue(url: string | null | undefined, seed?: string | 
     img.crossOrigin = "anonymous";
     img.decoding = "async";
 
-    const finish = (hue: number) => {
-      const normalized = Math.round(((hue % 360) + 360) % 360);
-      hueCache.set(url, normalized);
+    const settle = (hue: number | null, read: boolean) => {
+      const normalized = Math.round((((hue ?? fallback) % 360) + 360) % 360);
+      if (read) hueCache.set(url, normalized);
       pending.delete(url);
       resolve(normalized);
     };
 
     img.onload = () => {
       try {
-        const w = 24;
-        const h = 36;
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) return finish(fallback);
-        ctx.drawImage(img, 0, 0, w, h);
-        const data = ctx.getImageData(0, 0, w, h).data;
-
-        let sinSum = 0;
-        let cosSum = 0;
-        let weightSum = 0;
-
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i + 3] < 128) continue;
-          const { l, c, h: pxHue } = channelsToPerceptualHue(data[i], data[i + 1], data[i + 2]);
-          if (c < 0.035 || l < 0.12 || l > 0.94) continue;
-          const weight = c * c * (1 - Math.abs(l - 0.56));
-          const rad = (pxHue * Math.PI) / 180;
-          sinSum += Math.sin(rad) * weight;
-          cosSum += Math.cos(rad) * weight;
-          weightSum += weight;
-        }
-
-        if (weightSum <= 0.001) return finish(fallback);
-        const angle = (Math.atan2(sinSum, cosSum) * 180) / Math.PI;
-        finish(angle);
+        settle(sampleHue(img), true);
       } catch {
-        finish(fallback);
+        settle(null, true);
       }
     };
 
-    img.onerror = () => finish(fallback);
+    img.onerror = () => {
+      void fetchCover(url)
+        .then((bitmap) => {
+          const hue = sampleHue(bitmap);
+          bitmap.close();
+          settle(hue, true);
+        })
+        .catch(() => settle(null, false));
+    };
     img.src = url;
   });
 
