@@ -3120,9 +3120,9 @@
 
   .pdf-reflow-stage {
     width: min(var(--prose-content-width, 760px), calc(100% - 32px));
-    padding-inline: var(--book-margin);
     margin: 0 auto;
-    padding: clamp(24px, 5vw, 64px) 0;
+    padding-block: clamp(64px, 7vw, 84px) clamp(48px, 6vw, 72px);
+    padding-inline: var(--book-margin);
     color: var(--component-reader-core-pdf-reflow-fg);
     font-family: var(--prose-font-family, Georgia, serif);
   }
@@ -3130,6 +3130,7 @@
   .pdf-reflow-page {
     min-height: 48px;
     padding: 0;
+    scroll-margin-top: 72px;
   }
 
   .pdf-reflow-page + .pdf-reflow-page {

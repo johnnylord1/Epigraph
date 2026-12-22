@@ -158,6 +158,7 @@ export default defineWorkspace([
         "src/lib/theme/builtinThemeMatrix.browser.test.ts",
         "src/lib/theme/nocturnePortCompatibility.browser.test.ts",
         "src/components/shared/DetailDownloadMenu.browser.test.ts",
+        "src/components/shared/SeriesDetailV3Shell.browser.test.ts",
       ],
       browser: {
         enabled: true,

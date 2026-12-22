@@ -1695,7 +1695,7 @@
   .detail-focus .scroll-surface { position: relative; z-index: var(--ep-z-canvas); flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; background: transparent; }
   .detail-focus-grid {
     display: grid;
-    grid-template-columns: clamp(272px, 23cqw, 340px) minmax(0, 1fr);
+    grid-template-columns: clamp(284px, 24cqw, 340px) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     grid-template-areas: "work chapters" "about chapters";
     column-gap: clamp(40px, 4.5cqw, 80px);
@@ -1715,14 +1715,14 @@
   .focus-subtitle { margin: 4px 0 0; color: var(--ep-ink-2); font-size: 15px; line-height: 20px; }
   .focus-source { margin: 12px 0 0; color: var(--ep-ink-2); font-size: 12px; line-height: 18px; white-space: pre-line; }
   /* The 30px hit targets centre their icons; pulled up 4px so the icons sit where the mockup's 18px links put them. */
-  .focus-action-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin: 12px 0 0; }
+  .focus-action-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin: 12px 0 0; }
   .focus-work-copy :global(.focus-ribbon) { --ep-rib-pad: 20px; --ep-rib-go-gap: 11px; --ep-rib-go-size: 17.5px; min-width: 0; margin-top: 38px; }
   /* As in the mockup, a long "Chapter 243 · title" wraps to a second line instead of trailing off. */
   .focus-work-copy :global(.focus-ribbon .ep-rib__at) { display: -webkit-box; overflow: hidden; white-space: normal; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-  /* At the narrowest column the row runs a little into the column gap, as in the mockup; longer labels wrap instead of running under More. */
-  .focus-secondary-actions { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: 4px 18px; max-width: calc(100% - 6px); min-width: 0; }
+  /* Keep actions on one row at 1280px across locales; longer labels still wrap cleanly without colliding with More. */
+  .focus-secondary-actions { display: flex; flex: 1 1 auto; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
   .focus-secondary-actions :global(.series-action), .focus-secondary-actions :global(.series-icon) {
-    display: inline-flex; flex: none; align-items: center; gap: 7px; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;
+    display: inline-flex; flex: none; align-items: center; gap: 5px; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;
   }
   .focus-secondary-actions :global(.series-action > svg) { flex: none; }
   .focus-secondary-actions :global(.series-action:hover), .focus-secondary-actions :global(.series-icon:hover) { color: var(--ep-ink-1); }
@@ -1935,7 +1935,6 @@
     .focus-chapters { padding: 28px 24px; }
     .focus-chapters-head { align-items: flex-start; flex-direction: column; gap: 8px; height: auto; }
     .focus-chapter-controls { justify-content: flex-start; width: 100%; margin-top: 0; }
-    .focus-secondary-actions { max-width: calc(100% - 40px); }
   }
   @media (max-width: 560px) {
     .focus-work, .focus-about, .focus-chapters { padding-right: 16px; padding-left: 16px; }
