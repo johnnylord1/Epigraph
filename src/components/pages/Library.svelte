@@ -163,6 +163,7 @@
     type LibraryRecentCandidate,
     type LibraryTimeline,
   } from "../../lib/library/recents";
+  import { resolveMangaCoverUrl } from "../../lib/manga/coverResolver";
   import { mangaLibraryTimes } from "../../lib/library/sortTimes";
   import { naturalSortDir } from "../../lib/library/sortOrder";
   import LibraryEmptyState from "../library/LibraryEmptyState.svelte";
@@ -1474,6 +1475,15 @@
     visualLibrarySection === "books" ? localizeBookTypeOptions(booksSectionState?.vm?.typeOptions ?? []) : [],
   );
 
+  /** The server answers with a path of its own, so it needs the host the wall's covers already use. */
+  function featuredCoverSrc(manga: Manga): string | null {
+    return resolveMangaCoverUrl(manga.thumbnailUrl, {
+      context: "library",
+      persistence: "persistent",
+      cacheGeneration: store.libraryCoverCacheGeneration,
+    }) || null;
+  }
+
   const featuredComic = $derived.by(() => {
     const latestHistory = [...store.history].sort((left, right) => right.readAt - left.readAt);
     const comicById = new Map(genreFilteredComicsManga.map((manga) => [manga.id, manga]));
@@ -1493,7 +1503,7 @@
         return {
           id: `comic:${candidate.id}`,
           title: candidate.title,
-          coverSrc: candidate.thumbnailUrl,
+          coverSrc: featuredCoverSrc(candidate),
           chapterLabel: entry?.chapterName || $_("home_continueReading"),
           unreadLabel: candidate.unreadCount ? $_("activity_newCount", { values: { count: candidate.unreadCount } }) : undefined,
           onOpen: () => openMangaDetail(candidate),
@@ -1507,7 +1517,7 @@
       id: manga.id,
       title: manga.title,
       author: manga.author ?? manga.artist ?? "",
-      coverSrc: manga.thumbnailUrl || null,
+      coverSrc: featuredCoverSrc(manga),
       eyebrow: history ? stopped : $_("home.inYourLibrary"),
       detail: history?.chapterName ?? "",
       started: Boolean(history),
@@ -2862,7 +2872,7 @@
   {/if}
   {#if featuredRemovalManga}
     <LibraryConfirmRemovalModal
-      works={[{ title: featuredRemovalManga.title, coverSrc: featuredRemovalManga.thumbnailUrl }]}
+      works={[{ title: featuredRemovalManga.title, coverSrc: featuredCoverSrc(featuredRemovalManga) }]}
       downloadedChapters={featuredRemovalManga.downloadCount ?? 0}
       onConfirm={(options) => {
         const manga = featuredRemovalManga;
