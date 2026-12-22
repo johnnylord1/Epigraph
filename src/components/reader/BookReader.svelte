@@ -1793,6 +1793,9 @@
       } else if (pdfFlowMode !== "page") {
         scrollToPdfPage(pageNumber);
       } else {
+        pdfZoomAnchor = null;
+        const viewer = document.querySelector<HTMLElement>(".book-viewer");
+        if (viewer) viewer.scrollTop = 0;
         void renderPdfPage(pageNumber);
       }
     }
@@ -1890,6 +1893,9 @@
       } else if (pdfFlowMode !== "page") {
         scrollToPdfPage(pageNumber);
       } else {
+        pdfZoomAnchor = null;
+        const viewer = document.querySelector<HTMLElement>(".book-viewer");
+        if (viewer) viewer.scrollTop = 0;
         void renderPdfPage(pageNumber);
       }
     }
@@ -2092,6 +2098,16 @@
     }
     const keybinds = store.settings.keybinds ?? DEFAULT_KEYBINDS;
     showUi();
+    if (!isScrolled && isPlainScrollKey(event) && event.key.startsWith("Page")) {
+      // A PDF page taller than the window is read to its end before the next one.
+      const page = isPdf ? document.querySelector<HTMLElement>(".book-viewer") : null;
+      const unread = !page ? 0 : event.key === "PageDown" ? page.scrollHeight - page.clientHeight - page.scrollTop : page.scrollTop;
+      if (unread > 1) return;
+      event.preventDefault();
+      if (event.key === "PageDown") goNext();
+      else goPrev();
+      return;
+    }
     if (event.key === "Backspace") {
       event.preventDefault();
       requestClose("keyboard");
@@ -2305,7 +2321,7 @@
 
   /** Keys scroll whatever has focus, and the book's scrolling box never gets it by itself. Hand it over before the browser acts on the key. */
   function focusBookScroller(event: KeyboardEvent) {
-    if (!isScrolled || event.shiftKey || !isPlainScrollKey(event)) return;
+    if (!(isScrolled || isPdf) || event.shiftKey || !isPlainScrollKey(event)) return;
     const scroller = isPdf
       ? document.querySelector<HTMLElement>(".book-viewer")
       : hostEl?.querySelector<HTMLElement>(".epub-container");

@@ -172,6 +172,18 @@ describe("EPUB", () => {
     await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(afterPage + 20));
   });
 
+  test("turns pages with the page keys when the book is laid out in pages", async () => {
+    store.settings = { ...store.settings, bookReaderFlow: "paginated" };
+    await waitFor(() => expect(scroller()?.scrollWidth).toBeGreaterThan(scroller().clientWidth * 3), { timeout: 5_000 });
+    await settle(500);
+    const start = scroller().scrollLeft;
+    await userEvent.keyboard("{PageDown}");
+    await waitFor(() => expect(scroller().scrollLeft).toBeGreaterThan(start + 200));
+    await settle(300);
+    await userEvent.keyboard("{PageUp}");
+    await waitFor(() => expect(scroller().scrollLeft).toBe(start));
+  });
+
   test("stays on the passage being read through a run of window sizes", async () => {
     // Several scroll events, as the wheel sends: epub.js skips the first one after placing the page itself.
     for (let top = 300; top <= 1800; top += 300) {
@@ -249,6 +261,22 @@ describe("PDF", () => {
     const [pageAfter, ratioAfter] = readingPlace();
     expect(pageAfter).toBe(pageBefore);
     expect(Math.abs(ratioAfter - ratioBefore)).toBeLessThan(0.03);
+  });
+
+  test("reads a tall single page to its end before the page keys turn it", async () => {
+    await openPdf({ pdfFlowMode: "page", pdfFitMode: "width" });
+    const label = () => store.bookProgress[0]?.pageIndex ?? 1;
+    const room = viewer().scrollHeight - viewer().clientHeight;
+    expect(room).toBeGreaterThan(300);
+    await userEvent.keyboard("{PageDown}");
+    await waitFor(() => expect(viewer().scrollTop).toBeGreaterThan(200));
+    expect(label()).toBe(1);
+    await userEvent.keyboard("{End}");
+    await waitFor(() => expect(viewer().scrollTop).toBeGreaterThan(room - 2));
+    await settle(200);
+    await userEvent.keyboard("{PageDown}");
+    await waitFor(() => expect(label()).toBe(2), { timeout: 3_000 });
+    expect(viewer().scrollTop).toBe(0);
   });
 
   test("fits a single page to a new window size", async () => {
