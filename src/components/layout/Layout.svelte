@@ -575,10 +575,8 @@
 
     // Both views can share a canvas only when the shell doesn't change its column geometry.
     // The outgoing page is presentation only; the new route (including keyboard input) is live now.
-    // Home has a transparent background. A departing grid can already be showing
-    // loading placeholders, so let Home arrive on its own.
     const shareCanvas = routeSharesCanvas && oldSurface && isKeepAlivePage(previous)
-      && page !== "settings" && page !== "home";
+      && page !== "settings";
     const translate = (x: number) => "translate3d(" + (x * direction) + "px, 0, 0)";
     if (shareCanvas) {
       leavingRoute = oldSurface;
@@ -586,9 +584,8 @@
       if (oldSurface.classList.contains("page-keepalive")) oldSurface.inert = true;
       const exit = oldSurface.animate([
         { opacity: oldOpacity, transform: oldTransform },
-        { opacity: oldOpacity * 0.14, transform: translate(-5), offset: 0.52 },
-        { opacity: 0, transform: translate(-13) },
-      ], { duration: 105, fill: "both" });
+        { opacity: 0, transform: translate(-18) },
+      ], { duration: 180, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "both" });
       routeFade = exit;
       exit.id = "epigraph-route-exit";
       exit.onfinish = () => { if (routeFade === exit) clearLeavingRoute(); };
@@ -598,9 +595,9 @@
     routeBody.setAttribute("data-route-arriving", "");
     const entrance = playRouteArrival(routeBody, {
       direction: previous ? direction : -1,
-      opacity: shareCanvas ? Math.max(0.38, 0.65 - oldOpacity) : 0.53,
-      distance: shareCanvas ? 22 : 16,
-      middleOpacity: shareCanvas ? 0.83 : 0.88,
+      opacity: 0,
+      distance: shareCanvas ? 30 : 24,
+      duration: 280,
     });
     if (!entrance) {
       cancelRouteMotion();

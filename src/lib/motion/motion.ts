@@ -341,7 +341,7 @@ export function pointerEffects(root: HTMLElement) {
   };
 }
 
-type RouteSurfaceOptions = { direction?: -1 | 1; opacity?: number; distance?: number; middleOpacity?: number };
+type RouteSurfaceOptions = { direction?: -1 | 1; axis?: "x" | "y"; opacity?: number; distance?: number; duration?: number };
 
 /** Arrivals still on screen. Asking each ancestor with `getAnimations()` would flush style mid-navigation. */
 const routeArrivals = new Map<Animation, Element>();
@@ -349,7 +349,7 @@ const routeArrivals = new Map<Animation, Element>();
 /** The approved desktop page arrival. It does not gate input or move persistent shell chrome. */
 export function playRouteArrival(
   node: Element | null | undefined,
-  { direction = 1, opacity = 0.53, distance = 16, middleOpacity = 0.88 }: RouteSurfaceOptions = {},
+  { direction = 1, axis = "x", opacity = 0, distance = 28, duration = 280 }: RouteSurfaceOptions = {},
 ): Animation | null {
   if (!node || prefersReducedMotion()) return null;
   // Rapid navigation from a shell route into its own subpage uses the new intent's motion,
@@ -361,12 +361,14 @@ export function playRouteArrival(
       arrival.cancel();
     }
   }
-  const translate = (x: number) => "translate3d(" + (x * direction) + "px, 0, 0)";
+  const offset = distance * direction;
+  const fromTransform = axis === "y"
+    ? `translate3d(0, ${offset}px, 0)`
+    : `translate3d(${offset}px, 0, 0)`;
   const animation = animate(node, [
-    { opacity, transform: translate(distance), easing: "cubic-bezier(.25,.12,.28,1)" },
-    { opacity: middleOpacity, transform: translate(7), offset: 0.48, easing: "cubic-bezier(.15,.60,.35,1)" },
+    { opacity, transform: fromTransform },
     { opacity: 1, transform: "none" },
-  ], { duration: 300 });
+  ], { duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" });
   if (animation) {
     animation.id = "epigraph-route-arrive";
     routeArrivals.set(animation, node);
@@ -389,8 +391,16 @@ export function routeArrivalOnChange(node: HTMLElement, initial: RouteSurfaceKey
       before = next;
       if (previous.key === next.key && previous.enabled === next.enabled) return;
       animation?.cancel();
+      const subpage = previous.key.startsWith(next.key + "/") || next.key.startsWith(previous.key + "/");
       const reverse = previous.key.startsWith(next.key + "/") || next.order < previous.order;
-      animation = previous.enabled && next.enabled ? playRouteArrival(node, { direction: reverse ? -1 : 1 }) : null;
+      animation = previous.enabled && next.enabled
+        ? playRouteArrival(node, {
+            direction: reverse ? -1 : 1,
+            axis: subpage ? "x" : "y",
+            distance: subpage ? 24 : 16,
+            duration: 240,
+          })
+        : null;
     },
     destroy() { animation?.cancel(); },
   };
