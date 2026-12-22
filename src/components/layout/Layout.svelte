@@ -312,8 +312,11 @@
   }
 
   // Lightweight navigation history for TitleBar Back / Forward controls.
-  let navHistory = $state<NavPage[]>([untrack(() => store.navPage)]);
-  let navHistoryIndex = $state(0);
+  // The app reopens on the page it closed on. Settings replaces the sidebar, so there Back needs somewhere to go.
+  let navHistory = $state<NavPage[]>(
+    untrack(() => (store.navPage === "settings" ? [store.lastPrimaryNavPage, "settings"] : [store.navPage])),
+  );
+  let navHistoryIndex = $state(untrack(() => navHistory.length - 1));
   let navigatingFromHistory = false;
 
   $effect(() => {
