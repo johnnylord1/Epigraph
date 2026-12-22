@@ -502,12 +502,30 @@
   let detailComponent = $state<any>(null);
   let detailKey = $state<DetailKey | null>(null);
   let detailLoadedKey = $state<DetailKey | null>(null);
+  let detailCacheVersion = $state(0);
+  let detailPendingVisible = $state(false);
   let mainElement = $state<HTMLDivElement>();
   // A page that was loaded before renders in the same frame as the switch, so no loading state
   // flashes between two cached pages (the load effect only runs after that first render).
   const cachedPageForNav = $derived.by(() => {
     const page = navPage;
     return pageLoadedKey === page || pageComponentCache.has(page) ? pageComponentCache.get(page) ?? null : null;
+  });
+  const activeDetailKey = $derived<DetailKey | null>(
+    navPage === "settings" || navPage === "downloads" || readerActive
+      ? null
+      : store.activeManga ? "series"
+      : store.activeNovelDetail ? "novel"
+      : hasActiveBook ? "book"
+      : null,
+  );
+  // Mirror cachedPageForNav for work details so a preloaded or visited detail opens in the same frame as the click.
+  const resolvedDetailComponent = $derived.by(() => {
+    detailCacheVersion;
+    const key = activeDetailKey;
+    if (!key) return null;
+    if (detailComponent && detailLoadedKey === key) return detailComponent;
+    return detailComponentCache.get(key) ?? null;
   });
   let routeMotionPage: PageKey | null = null;
   let routeMotionRequest: PageKey | null = null;
@@ -624,12 +642,20 @@
 
   // Focus screens use the same arrival without moving the shell titlebar or reviving an outgoing view.
   const detailIdentity = $derived(
-    readerActive ? ""
-      : detailLoadedKey === "series" && store.activeManga ? `series:${store.activeManga.id}`
-      : detailLoadedKey === "novel" && store.activeNovelDetail ? `novel:${store.activeNovelDetail.novel.id}`
-      : detailLoadedKey === "book" && hasActiveBook ? `book:${store.activeBookId}`
+    !resolvedDetailComponent || !activeDetailKey ? ""
+      : activeDetailKey === "series" && store.activeManga ? `series:${store.activeManga.id}`
+      : activeDetailKey === "novel" && store.activeNovelDetail ? `novel:${store.activeNovelDetail.novel.id}`
+      : activeDetailKey === "book" && hasActiveBook ? `book:${store.activeBookId}`
       : "",
   );
+  $effect(() => {
+    if (!activeDetailKey || resolvedDetailComponent || detailError) {
+      detailPendingVisible = false;
+      return;
+    }
+    const timer = window.setTimeout(() => { detailPendingVisible = true; }, 180);
+    return () => window.clearTimeout(timer);
+  });
   $effect(() => {
     const identity = detailIdentity;
     const page = navPage;
@@ -728,12 +754,6 @@
     }
   }
 
-  function detailActive(key: DetailKey) {
-    if (key === "series") return !!store.activeManga;
-    if (key === "novel") return !!store.activeNovelDetail;
-    return hasActiveBook;
-  }
-
   async function loadDetail(nextKey: DetailKey) {
     const requestId = ++detailLoadRequestId;
     detailKey = nextKey;
@@ -753,6 +773,7 @@
       const component = await getCachedComponent(detailComponentPromises, nextKey, detailLoaders[nextKey]);
       if (requestId !== detailLoadRequestId) return;
       detailComponentCache.set(nextKey, component);
+      detailCacheVersion += 1;
       detailComponent = component;
       detailLoadedKey = nextKey;
     } catch (error) {
@@ -888,24 +909,39 @@
           console.warn("Home preload did not complete; navigation will retry it.", error);
         });
     });
-    // Downloads and Settings unmount, so their first visit used to wait on the chunk with no topbar on
-    // screen. Loading them once the app is idle lets that visit render in the same frame as the click.
-    const preloadTimer = window.setTimeout(() => {
+    // Downloads, Settings and work details unmount, so their first visit would wait on the chunk.
+    // Preloading them as soon as the shell goes idle lets that visit render in the same frame as the click.
+    const runIdlePreload = () => {
+      for (const key of ["series", "novel", "book"] as const) {
+        void getCachedComponent(detailComponentPromises, key, detailLoaders[key])
+          .then((component) => {
+            detailComponentCache.set(key, component);
+            detailCacheVersion += 1;
+          })
+          .catch(() => {});
+      }
       for (const key of ["downloads", "settings"] as const) {
         void getCachedComponent(pageComponentPromises, key, pageLoaders[key])
           .then((component) => { pageComponentCache.set(key, component); })
           .catch(() => {});
       }
-      for (const key of ["series", "novel", "book"] as const) {
-        void getCachedComponent(detailComponentPromises, key, detailLoaders[key])
-          .then((component) => { detailComponentCache.set(key, component); })
-          .catch(() => {});
-      }
-    }, 2500);
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let preloadIdleId: number | null = null;
+    let preloadTimer: number | null = null;
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      preloadIdleId = idleWindow.requestIdleCallback(runIdlePreload, { timeout: 1200 });
+    } else {
+      preloadTimer = window.setTimeout(runIdlePreload, 700);
+    }
     return () => {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown);
-      window.clearTimeout(preloadTimer);
+      if (preloadIdleId !== null) idleWindow.cancelIdleCallback?.(preloadIdleId);
+      if (preloadTimer !== null) window.clearTimeout(preloadTimer);
       window.removeEventListener(FIRST_RUN_COMPLETED_EVENT, syncFirstRunPending);
       window.removeEventListener(FIRST_RUN_REOPENED_EVENT, syncFirstRunPending);
     };
@@ -914,21 +950,10 @@
 
 {#snippet detailSurface()}
   {#if navPage !== "settings" && navPage !== "downloads" && !readerActive}
-    {#if detailComponent && detailLoadedKey && detailActive(detailLoadedKey)}
-      {@const DetailPage = detailComponent}
+    {#if resolvedDetailComponent && activeDetailKey}
+      {@const DetailPage = resolvedDetailComponent}
       <div class="detail-layer" out:detailExit>
         <DetailPage />
-      </div>
-    {:else if detailKey && detailActive(detailKey)}
-      <div class="detail-layer detail-layer--state">
-        <NocturneState
-          layout="center"
-          busy
-          tone="info"
-          eyebrow={$_("shell.detailState.status")}
-          title={$_("shell.detailState.openingTitle")}
-          body={$_("shell.detailState.openingBody")}
-        />
       </div>
     {:else if detailError}
       <div class="detail-layer detail-layer--state">
@@ -944,6 +969,17 @@
             kind: "primary",
             onClick: () => detailKey && void loadDetail(detailKey),
           }]}
+        />
+      </div>
+    {:else if activeDetailKey && detailPendingVisible}
+      <div class="detail-layer detail-layer--state">
+        <NocturneState
+          layout="center"
+          busy
+          tone="info"
+          eyebrow={$_("shell.detailState.status")}
+          title={$_("shell.detailState.openingTitle")}
+          body={$_("shell.detailState.openingBody")}
         />
       </div>
     {/if}
@@ -1346,7 +1382,7 @@
     position: absolute;
     inset: 0;
     z-index: calc(var(--z-reader) + 10);
-    background: var(--component-detail-layer-bg);
+    background: var(--ep-bg-base, var(--component-detail-layer-bg));
   }
 
   .detail-layer > :global(.series-v3-root.detail-focus) {
