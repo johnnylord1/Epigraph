@@ -51,6 +51,7 @@
   let saving = $state(false);
   let error = $state<{ cause: unknown; fallback: string } | null>(null);
   let failedSources = $state<readonly string[]>([]);
+  let sourceCounts = $state<Readonly<Record<FirstRunDiscoveryKind, number>>>({ manga: 0, novel: 0 });
   let mounted = false;
   let addedItems = $derived(items.filter((item) => item.inLibrary));
   let addedCount = $derived(addedItems.length);
@@ -98,6 +99,7 @@
     saving = workflow.saving;
     error = workflow.error ? { cause: workflow.error, fallback: "firstRun.discover.loadError" } : null;
     failedSources = [...workflow.failedSources];
+    sourceCounts = { ...workflow.sourceCounts };
   }
 
   /* A failed source is named, so a single broken site is not mistaken for the whole step failing. */
@@ -210,7 +212,7 @@
     <span class="visually-hidden">{$_("firstRun.discover.loading")}</span>
   </div>
 {:else if visibleItems.length === 0 && !error}
-  <div class="fr-empty">{submittedQuery ? $_("firstRun.discover.noResults") : $_("firstRun.discover.empty")}</div>
+  <div class="fr-empty">{submittedQuery ? $_("firstRun.discover.noResults") : sourceCounts[shownKind] === 0 ? $_("firstRun.discover.noExtensions") : $_("firstRun.discover.empty")}</div>
 {:else}
   <div class="cover-wall">
     <div class="work-grid" aria-live="polite">

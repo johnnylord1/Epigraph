@@ -139,3 +139,29 @@ it("takes a title picked here back off the shelf on a second click, never one th
   expect(container.querySelector(".counter-number")?.textContent).toBe("1");
   expect(onLibraryChange).toHaveBeenLastCalledWith(true);
 });
+
+it("explains when no extensions are installed instead of claiming installed ones returned nothing", async () => {
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [],
+    loadNovelSources: async () => [],
+    findManga: async () => [],
+    findNovels: async () => [],
+    addManga: async () => {},
+    addNovel: async () => {},
+  });
+  render(FirstRunDiscoverStep, { props: { workflow } });
+  expect(await screen.findByText(translate("firstRun.discover.noExtensions"))).toBeTruthy();
+});
+
+it("keeps the installed-extensions empty copy when sources exist but return no titles", async () => {
+  const workflow = createFirstRunDiscoveryWorkflow({
+    loadMangaSources: async () => [{ id: "source", name: "MangaDex" }],
+    loadNovelSources: async () => [],
+    findManga: async () => [],
+    findNovels: async () => [],
+    addManga: async () => {},
+    addNovel: async () => {},
+  });
+  render(FirstRunDiscoverStep, { props: { workflow } });
+  expect(await screen.findByText(translate("firstRun.discover.empty"))).toBeTruthy();
+});

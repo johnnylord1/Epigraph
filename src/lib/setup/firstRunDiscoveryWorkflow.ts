@@ -79,6 +79,8 @@ export interface FirstRunDiscoveryWorkflow {
   readonly error: string | null;
   /** Names of the sources that failed during the last load, so the step can say which one is down. */
   readonly failedSources: readonly string[];
+  /** Number of installed sources discovered per media kind during the last load. */
+  readonly sourceCounts: Readonly<Record<FirstRunDiscoveryKind, number>>;
   loadPopular(): Promise<void>;
   search(query: string): Promise<void>;
   addToLibrary(id: string): Promise<boolean>;
@@ -156,6 +158,7 @@ export function createFirstRunDiscoveryWorkflow(
   let loading = false;
   let error: string | null = null;
   let failedSources: string[] = [];
+  let sourceCounts: Record<FirstRunDiscoveryKind, number> = { manga: 0, novel: 0 };
   let generation = 0;
   let disposed = false;
   let disposal: Promise<void> | null = null;
@@ -192,6 +195,7 @@ export function createFirstRunDiscoveryWorkflow(
       const novelSources = novelSourcesResult.status === "fulfilled"
         ? novelSourcesResult.value.slice(0, MAX_SOURCES_PER_KIND)
         : [];
+      sourceCounts = { manga: mangaSources.length, novel: novelSources.length };
       const taskSources = [...mangaSources, ...novelSources];
       const tasks: Array<() => Promise<{ source: FirstRunDiscoverySource; kind: FirstRunDiscoveryKind; results: FirstRunDiscoveryResult[] }>> = [
         ...mangaSources.map((source) => async () => ({ source, kind: "manga" as const, results: await dependencies.findManga(source, query) })),
@@ -261,6 +265,7 @@ export function createFirstRunDiscoveryWorkflow(
     get saving() { return pendingAdds.size > 0; },
     get error() { return error; },
     get failedSources() { return failedSources; },
+    get sourceCounts() { return sourceCounts; },
     loadPopular: () => trackedLoad(null),
     search: (query) => trackedLoad(query.trim() || null),
     addToLibrary(id) {
