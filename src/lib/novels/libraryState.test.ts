@@ -146,6 +146,29 @@ describe("re-adding a novel the source no longer serves", () => {
     expect(next.progress[0]?.chapterId).toBe(chapterId);
   });
 
+  it("matches a long chapter list to its saved chapters without comparing every pair", () => {
+    const saved = createState();
+    const count = 400;
+    const path = (index: number) => `https://archiveofourown.org/works/1/chapters/${index}`;
+    saved.chapters = Array.from({ length: count }, (_, index) => ({ ...saved.chapters[0]!, id: `saved:${index}`, path: path(index), order: index }));
+    saved.history = [{ novelId: saved.entries[0]!.id, chapterId: "incoming:7", chapterTitle: "Chapter 7", locator: null, readAt: 2 }];
+    const NativeURL = globalThis.URL;
+    let parsed = 0;
+    vi.stubGlobal("URL", class extends NativeURL {
+      constructor(value: string | URL, base?: string | URL) { super(value, base); parsed += 1; }
+    });
+    const next = upsertNovelInLibrary(saved, {
+      ...saved.entries[0]!,
+      sourceId: "archiveofourown",
+      chapters: saved.chapters.map((chapter, index) => ({ ...chapter, id: `incoming:${index}` })),
+    });
+    vi.unstubAllGlobals();
+
+    expect(next.chapters.map((chapter) => chapter.id)).toEqual(saved.chapters.map((chapter) => chapter.id));
+    expect(next.history[0]?.chapterId).toBe("saved:7");
+    expect(parsed).toBeLessThan(count * 20);
+  });
+
   it("normalizes already-orphaned canonical chapter references on load", () => {
     const saved = createState();
     const currentChapterId = "plugin-chapter-id";

@@ -288,13 +288,36 @@ export function normalizeNovelLibraryState(
   return repairNovelProgressFromHistory(repairOrphanedNovelChapterReferences(normalized));
 }
 
+/** One pass over every chapter; filtering them again for each novel took seconds in a large library. */
+function groupChaptersByNovel(chapters: readonly PersistedNovelChapterEntry[]): Map<string, PersistedNovelChapterEntry[]> {
+  const groups = new Map<string, PersistedNovelChapterEntry[]>();
+  for (const chapter of chapters) {
+    const group = groups.get(chapter.novelId);
+    if (group) group.push(chapter);
+    else groups.set(chapter.novelId, [chapter]);
+  }
+  return groups;
+}
+
 function repairOrphanedNovelChapterReferences(state: PersistedNovelLibraryState): PersistedNovelLibraryState {
   const chapterIdsByNovelAndPath = new Map<string, string>();
   const chapterIdsByCanonicalKey = new Map<string, string>();
+  const referencedNovelIds = new Set<string>();
+  const referencedWorkKeys = new Set<string>();
+  for (const rows of [state.progress, state.bookmarks, state.history]) {
+    for (const { novelId, chapterId } of rows) {
+      if (!chapterId) continue;
+      referencedNovelIds.add(novelId);
+      const separator = chapterId.indexOf("|");
+      if (separator > 0) referencedWorkKeys.add(chapterId.slice(0, separator));
+    }
+  }
+  const chaptersByNovel = groupChaptersByNovel(state.chapters);
   for (const novel of state.entries) {
     const pluginId = novel.source.pluginId ?? novel.source.sourceId;
     const workKey = novelWorkIdentity(pluginId, novel.path);
-    for (const chapter of state.chapters.filter((candidate) => candidate.novelId === novel.id)) {
+    if (!referencedNovelIds.has(novel.id) && !(workKey && referencedWorkKeys.has(workKey))) continue;
+    for (const chapter of chaptersByNovel.get(novel.id) ?? []) {
       const path = normalizeNovelPath(chapter.path);
       chapterIdsByNovelAndPath.set(`${novel.id}\u0000${path}`, chapter.id);
       if (workKey) chapterIdsByCanonicalKey.set(`${workKey}|${path}`, chapter.id);
@@ -323,13 +346,22 @@ function repairOrphanedNovelChapterReferences(state: PersistedNovelLibraryState)
 function repairNovelProgressFromHistory(state: PersistedNovelLibraryState): PersistedNovelLibraryState {
   let progressEntries = state.progress;
   let changed = false;
+  const novelIds = new Set(state.entries.map((entry) => entry.id));
+  const latestHistoryByNovel = new Map<string, EpigraphNovelHistoryEntry>();
+  for (const row of state.history) {
+    const novelId = resolveHistoryNovelId(novelIds, row);
+    if (!novelId) continue;
+    const latest = latestHistoryByNovel.get(novelId);
+    if (!latest || row.readAt > latest.readAt) latestHistoryByNovel.set(novelId, row);
+  }
+  const chaptersByNovel = groupChaptersByNovel(state.chapters);
   for (const entry of state.entries) {
     const progress = progressEntries.find((candidate) => candidate.novelId === entry.id) ?? null;
-    const latestHistory = getNovelHistoryEntries(state, entry.id)[0];
+    const latestHistory = latestHistoryByNovel.get(entry.id);
     if (!latestHistory?.chapterId) continue;
     if (progress?.locator?.trim() && progress.updatedAt >= latestHistory.readAt) continue;
 
-    const chapters = getNovelLibraryChapters(state, entry.id);
+    const chapters = sortNovelChaptersInReadingOrder(chaptersByNovel.get(entry.id) ?? []);
     const chapterIndex = chapters.findIndex((chapter) => chapter.id === latestHistory.chapterId);
     if (chapterIndex < 0 || chapters.length === 0) continue;
     const chapterFraction = chapters[chapterIndex].progress;
@@ -375,15 +407,13 @@ export function resetNovelLibraryStateCacheForTests() {
   novelLibraryStateLoads.clear();
 }
 
+/** Writes a state that is already normalized. */
 async function persistNovelLibraryStateToDesktop(
   state: PersistedNovelLibraryState,
   scopeInput: NovelRepositoryScopeInput = {},
   publishToV4 = true,
 ): Promise<PersistedNovelLibraryState> {
-  const normalized = normalizeNovelLibraryState({
-    ...state,
-    updatedAtMs: Date.now(),
-  }, scopeInput);
+  const normalized = { ...state, updatedAtMs: Date.now() };
   const scope = normalizeScopeInput(scopeInput);
   const expectedRevision = novelLibraryStateRevisions.get(normalized.scopeKey) ?? null;
 
@@ -564,9 +594,14 @@ export function upsertNovelInLibrary(
     } satisfies PersistedNovelChapterEntry;
   });
   const incomingChapterIds = new Map<string, string>();
+  const stableIdByPath = new Map<string, string>();
+  for (const chapter of nextChapters) {
+    const path = normalizeNovelPath(chapter.path);
+    if (!stableIdByPath.has(path)) stableIdByPath.set(path, chapter.id);
+  }
   for (const chapter of detail.chapters) {
-    const stableChapter = nextChapters.find((candidate) => normalizeNovelPath(candidate.path) === normalizeNovelPath(chapter.path));
-    if (stableChapter && stableChapter.id !== chapter.id) incomingChapterIds.set(chapter.id, stableChapter.id);
+    const stableId = stableIdByPath.get(normalizeNovelPath(chapter.path));
+    if (stableId !== undefined && stableId !== chapter.id) incomingChapterIds.set(chapter.id, stableId);
   }
 
   return {
@@ -686,8 +721,9 @@ export function getNovelHistoryEntries(
   state: PersistedNovelLibraryState,
   novelId: string,
 ): EpigraphNovelHistoryEntry[] {
+  const novelIds = new Set(state.entries.map((entry) => entry.id));
   return state.history
-    .filter((entry) => entry.novelId === novelId || resolveNovelHistoryNovelId(state, entry) === novelId)
+    .filter((entry) => entry.novelId === novelId || resolveHistoryNovelId(novelIds, entry) === novelId)
     .sort((left, right) => right.readAt - left.readAt);
 }
 
@@ -696,12 +732,16 @@ export function resolveNovelHistoryNovelId(
   state: PersistedNovelLibraryState,
   entry: EpigraphNovelHistoryEntry,
 ): string | null {
-  if (state.entries.some((candidate) => candidate.id === entry.novelId)) return entry.novelId;
+  return resolveHistoryNovelId(new Set(state.entries.map((candidate) => candidate.id)), entry);
+}
+
+function resolveHistoryNovelId(novelIds: ReadonlySet<string>, entry: EpigraphNovelHistoryEntry): string | null {
+  if (novelIds.has(entry.novelId)) return entry.novelId;
   const chapterId = entry.chapterId ?? "";
   const separator = chapterId.lastIndexOf(":");
   if (!chapterId.startsWith("chapter:") || separator <= "chapter:".length) return null;
   const novelId = chapterId.slice("chapter:".length, separator);
-  return state.entries.some((candidate) => candidate.id === novelId) ? novelId : null;
+  return novelIds.has(novelId) ? novelId : null;
 }
 
 export interface NovelReadingHistoryItem {
@@ -712,11 +752,12 @@ export interface NovelReadingHistoryItem {
 /** Newest first, one row per chapter; rows without a read time or a library work are left out. */
 export function getNovelReadingHistory(state: PersistedNovelLibraryState): NovelReadingHistoryItem[] {
   const novels = new Map(state.entries.map((entry) => [entry.id, entry] as const));
+  const novelIds = new Set(novels.keys());
   const seen = new Set<string>();
   const items: NovelReadingHistoryItem[] = [];
   for (const entry of [...state.history].sort((left, right) => right.readAt - left.readAt)) {
     if (!(entry.readAt > 0)) continue;
-    const novelId = resolveNovelHistoryNovelId(state, entry);
+    const novelId = resolveHistoryNovelId(novelIds, entry);
     const novel = novelId ? novels.get(novelId) : undefined;
     if (!novel) continue;
     const key = `${novel.id}::${entry.chapterId ?? entry.chapterTitle ?? ""}`;

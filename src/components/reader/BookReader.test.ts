@@ -95,6 +95,13 @@ describe("BookReader EPUB resume", () => {
     expect(load).not.toMatch(/await book\.ready;/);
   });
 
+  it("ignores page turns while the error is on screen", () => {
+    for (const name of ["goPrev()", "goNext()", "jumpToSliderValue(value: number)"]) {
+      const start = source.indexOf(`function ${name}`);
+      expect(source.slice(start, start + 140)).toContain("if (!activeBook || loading || error) return;");
+    }
+  });
+
   it("shows the saved spot again after the reader stylesheet reflows the text", () => {
     const load = source.slice(source.indexOf("async function loadEpub("), source.indexOf("async function renderPdfPage("));
     const firstDisplay = load.indexOf("if (target) await rendition.display(target);");

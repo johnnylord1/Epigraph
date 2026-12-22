@@ -151,11 +151,16 @@ export async function hydrateSyncedNovelChapters(scope: NovelRepositoryScopeInpu
   const state = await loadNovelLibraryState(scope);
   const repositories = await loadNovelRepositoryState(scope);
   const now = Date.now();
+  const chapterCounts = new Map(state.entries.map((entry) => [entry.id, 0]));
+  for (const { novelId } of state.chapters) {
+    const count = chapterCounts.get(novelId);
+    if (count !== undefined) chapterCounts.set(novelId, count + 1);
+  }
   const ids = novelsAwaitingChapterList(
     state.entries,
     recentSyncedDependencyAttempts(chapterListAttempts, now),
     new Set(repositories.installedPlugins.map((plugin) => plugin.pluginId)),
-    new Map(state.entries.map((entry) => [entry.id, state.chapters.filter((chapter) => chapter.novelId === entry.id).length])),
+    chapterCounts,
   );
   if (ids.length === 0) return;
   for (const id of ids) chapterListAttempts.set(id, now);
