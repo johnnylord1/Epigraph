@@ -411,6 +411,8 @@
   let epubLayoutKey = "";
   let epubReflowAnchor: string | null = null;
   let epubReflowToken = 0;
+  // Layout changes in a row all go back to the spot last read; taking it from each new layout would drift.
+  let epubHeldPlace: string | null = null;
   // Zooming a PDF resizes its pages; the passage that was on screen is put back as they are redrawn.
   let pdfZoomAnchor: ScrollAnchor | null = null;
   let pdfZoomAnchorUntil = 0;
@@ -483,6 +485,10 @@
       } else if (book) {
         await book.ready;
         const request = book.load.bind(book);
+        const sectionLabel = (index: number) => epubSections.find((item) => {
+          const target = resolveEpubDisplayTarget(book.spine, item.href);
+          return target !== undefined && book.spine.get(target)?.index === index;
+        })?.label ?? `Section ${index + 1}`;
         for (const section of book.spine.spineItems) {
           if (!active() || results.length >= 50) break;
           const wasLoaded = Boolean(section.contents);
@@ -491,7 +497,7 @@
             for (const match of section.find(query).slice(0, 50 - results.length)) {
               results.push({
                 location: match.cfi,
-                label: epubSections.find((item) => book.canonical(item.href) === section.canonical)?.label ?? `Section ${section.index + 1}`,
+                label: sectionLabel(section.index),
                 excerpt: match.excerpt,
               });
             }
@@ -572,7 +578,8 @@
     if (!section) return;
     if (activeBook.subtype === "epub") {
       epubAwaitingMovement = false;
-      void currentRendition?.display?.(section.href);
+      const target = resolveEpubDisplayTarget(currentBookRef?.spine, section.href);
+      if (target) void currentRendition?.display?.(target);
       return;
     }
     const match = /^page:(\d+)$/i.exec(section.href);
@@ -838,14 +845,28 @@
     epubLayoutKey = layoutKey;
     // While the book is opening it settles on the saved spot by itself.
     const opening = epubRestoring && epubReflowAnchor === null;
-    const cfi = epubReflowAnchor ?? rendition.currentLocation?.()?.start?.cfi ?? currentLocation;
+    const cfi = keptEpubPlace() ?? rendition.currentLocation?.()?.start?.cfi ?? currentLocation;
     applyEpubTheme();
     if (!layoutChanged || opening || !cfi) return;
+    await showEpubPlaceAgain(rendition, cfi);
+  }
+
+  function keptEpubPlace(): string | null {
+    return epubReflowAnchor ?? (epubAwaitingMovement ? epubHeldPlace : null);
+  }
+
+  /** Shows a spot again once the text has settled into a changed layout; the latest call wins. */
+  async function showEpubPlaceAgain(rendition: any, cfi: string, settleMs = 0) {
     const token = loadToken;
+    epubHeldPlace = cfi;
     const reflowToken = ++epubReflowToken;
     epubReflowAnchor = cfi;
     epubAwaitingMovement = true;
     epubRestoring = true;
+    if (settleMs) {
+      await new Promise((resolve) => setTimeout(resolve, settleMs));
+      if (reflowToken !== epubReflowToken || token !== loadToken || currentRendition !== rendition) return;
+    }
     await Promise.all((rendition.getContents?.() ?? []).map((contents: any) => contents.document?.fonts?.ready));
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     if (reflowToken !== epubReflowToken || token !== loadToken || currentRendition !== rendition) return;
@@ -1026,6 +1047,7 @@
     epubBackCloseTimedOut = false;
     epubLayoutKey = "";
     epubReflowAnchor = null;
+    epubHeldPlace = null;
     epubReflowToken += 1;
     pdfZoomAnchor = null;
     pdfLayoutKey = "";
@@ -1401,9 +1423,14 @@
     currentRendition = rendition;
     applyEpubTheme();
     epubRestoring = true;
-    // epub.js redisplays its current anchor after a manager resize and reports it asynchronously.
+    // epub.js redisplays its own anchor after each resize, before the text settles, so the page walks away
+    // from the spot being read. Show that spot again when the window stops changing size.
     rendition.on("resized", () => {
-      if (token === loadToken && currentRendition === rendition) epubAwaitingMovement = true;
+      if (token !== loadToken || currentRendition !== rendition) return;
+      const opening = epubRestoring && epubReflowAnchor === null;
+      const cfi = keptEpubPlace() ?? currentLocation;
+      epubAwaitingMovement = true;
+      if (!opening && cfi) void showEpubPlaceAgain(rendition, cfi, 120);
     });
     rendition.on("relocated", (location: any) => {
       if (token !== loadToken || currentRendition !== rendition) return;
@@ -2055,6 +2082,7 @@
     }
     if (isReaderControlKeyboardTarget(event.target)) return;
     noteEpubScrollInput(event);
+    focusEpubScroller(event);
     if (event.key === " " && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       if (!event.repeat) autoScrolling = !autoScrolling;
@@ -2273,6 +2301,20 @@
     }
   }
 
+  /** Keys scroll whatever has focus, and epub.js scrolls a box that never gets it. Hand it over before the browser acts on the key. */
+  function focusEpubScroller(event: KeyboardEvent) {
+    if (activeBook?.subtype !== "epub" || !isScrolled || event.shiftKey || !isPlainScrollKey(event)) return;
+    const scroller = hostEl?.querySelector<HTMLElement>(".epub-container");
+    if (!scroller || document.activeElement === scroller) return;
+    scroller.tabIndex = -1;
+    scroller.focus({ preventScroll: true });
+  }
+
+  function isPlainScrollKey(event: KeyboardEvent): boolean {
+    return !event.altKey && !event.ctrlKey && !event.metaKey
+      && ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key);
+  }
+
   function noteEpubScrollInput(event: WheelEvent | TouchEvent | KeyboardEvent) {
     if (!event.isTrusted || epubRestoring || activeBook?.subtype !== "epub"
       || store.settings.bookReaderFlow !== "scrolled") return;
@@ -2281,11 +2323,7 @@
       if (wheel.ctrlKey || (!wheel.deltaX && !wheel.deltaY)) return;
     } else if (event.type === "touchmove") {
       if ((event as TouchEvent).touches.length !== 1) return;
-    } else {
-      const key = event as KeyboardEvent;
-      if (key.altKey || key.ctrlKey || key.metaKey
-        || !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(key.key)) return;
-    }
+    } else if (!isPlainScrollKey(event as KeyboardEvent)) return;
     epubAwaitingMovement = false;
   }
 
@@ -2951,6 +2989,7 @@
   /* epub.js scrolls its own container; the reader's rail already shows where you are */
   .epub-host :global(.epub-container) {
     scrollbar-width: none;
+    outline: none; /* focused only so the arrow and page keys scroll it */
   }
 
   .pdf-stage {

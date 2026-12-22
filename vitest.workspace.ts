@@ -144,6 +144,7 @@ export default defineWorkspace([
         "src/components/pages/BookDetail.browser.test.ts",
         "src/components/firstRun/FirstRun.browser.test.ts",
         "src/components/reader/Reader.browser.test.ts",
+        "src/components/reader/BookReader.browser.test.ts",
         "src/components/reader/NovelReader.browser.test.ts",
         "src/components/settings/Settings.browser.test.ts",
         "src/components/settings/SyncdLocalization.browser.test.ts",
