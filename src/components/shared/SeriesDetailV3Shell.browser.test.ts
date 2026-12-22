@@ -21,7 +21,7 @@ test("keeps pt-BR detail actions and More on one line at 1280×800", async () =>
     render: () => `<div style="display:contents">
       <button class="series-action active" type="button"><svg width="14" height="14" aria-hidden="true"></svg>${translate("detail.status.inLibrary")}</button>
       <button class="series-action" type="button"><svg width="14" height="14" aria-hidden="true"></svg>${translate("detail.actions.tracking")}</button>
-      <div class="dl-wrap"><button class="series-action dl-unified-btn" type="button"><svg width="14" height="14" aria-hidden="true"></svg>${translate("detail.actions.download")}</button></div>
+      <div class="dl-wrap"><button class="series-action dl-unified-btn" type="button"><svg width="14" height="14" aria-hidden="true"></svg>${translate("detail.actions.download")}<span class="dl-unified-count">12</span></button></div>
     </div>`,
   }));
 
@@ -40,7 +40,7 @@ test("keeps pt-BR detail actions and More on one line at 1280×800", async () =>
 
   const inLibrary = within(host).getByRole("button", { name: translate("detail.status.inLibrary") });
   const tracking = within(host).getByRole("button", { name: translate("detail.actions.tracking") });
-  const download = within(host).getByRole("button", { name: translate("detail.actions.download") });
+  const download = within(host).getByRole("button", { name: new RegExp(translate("detail.actions.download")) });
   const more = within(host).getByRole("button", { name: translate("ui_more") });
 
   const boxes = [inLibrary, tracking, download, more].map((el) => el.getBoundingClientRect());

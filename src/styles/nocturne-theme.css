@@ -526,9 +526,6 @@
   --component-settings-danger-fg-hover: var(--color-settings-danger-text-hover);
   --component-settings-danger-bg-hover: color-mix(in srgb, var(--color-settings-danger-surface) 18%, transparent);
   --component-settings-danger-border-hover: color-mix(in srgb, var(--color-settings-danger-border) 24%, transparent);
-  --component-settings-toggle-shadow: none;
-  --component-settings-toggle-hover-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-highlight-source) 4%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--accent-bright) 8%, transparent);
   --component-settings-chip-bg: var(--ui-surface);
   --component-settings-chip-border: transparent;
   --component-settings-chip-fg: color-mix(in srgb, var(--text-primary) 86%, transparent);

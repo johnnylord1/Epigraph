@@ -1413,7 +1413,7 @@
     inset: 0;
     container: canvas / inline-size;
     overflow: hidden;
-    z-index: 20;
+    z-index: calc(var(--ep-z-canvas) + 18);
     background: var(--ep-bg-base, var(--component-detail-layer-bg));
   }
 

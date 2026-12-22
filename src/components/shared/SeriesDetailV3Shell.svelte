@@ -1695,7 +1695,7 @@
   .detail-focus .scroll-surface { position: relative; z-index: var(--ep-z-canvas); flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; background: transparent; }
   .detail-focus-grid {
     display: grid;
-    grid-template-columns: clamp(284px, 24cqw, 340px) minmax(0, 1fr);
+    grid-template-columns: clamp(304px, 25cqw, 344px) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     grid-template-areas: "work chapters" "about chapters";
     column-gap: clamp(40px, 4.5cqw, 80px);
@@ -1720,7 +1720,7 @@
   /* As in the mockup, a long "Chapter 243 · title" wraps to a second line instead of trailing off. */
   .focus-work-copy :global(.focus-ribbon .ep-rib__at) { display: -webkit-box; overflow: hidden; white-space: normal; text-wrap: pretty; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   /* Keep actions on one row at 1280px across locales; longer labels still wrap cleanly without colliding with More. */
-  .focus-secondary-actions { display: flex; flex: 1 1 auto; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+  .focus-secondary-actions { display: flex; flex: 1 1 auto; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
   .focus-secondary-actions :global(.series-action), .focus-secondary-actions :global(.series-icon) {
     display: inline-flex; flex: none; align-items: center; gap: 5px; min-width: 0; min-height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;
   }
@@ -1731,7 +1731,7 @@
   .focus-secondary-actions :global(.series-action:hover:not(:disabled)) { background: transparent; }
   .focus-secondary-actions :global(.series-action:focus-visible), .focus-more-trigger:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
   .focus-secondary-actions :global(.dl-wrap) { position: relative; }
-  .focus-secondary-actions :global(.dl-unified-count) { margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }
+  .focus-secondary-actions :global(.dl-unified-count) { min-width: 0; margin-left: 0; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-3); background: transparent; font-size: 11px; }
   /* The 30px target overhangs by its padding so the dots sit where the mockup's 14px icon does. */
   .focus-more-wrap { position: relative; z-index: var(--ep-z-canvas); flex: none; margin: 0 -8px; }
   .focus-more-trigger { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ep-radius-sm); color: var(--ep-ink-2); background: transparent; cursor: default; }

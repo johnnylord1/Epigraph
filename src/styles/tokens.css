@@ -990,8 +990,6 @@
   --component-settings-danger-fg-hover: var(--color-danger);
   --component-settings-danger-bg-hover: var(--color-danger-bg);
   --component-settings-danger-border-hover: var(--color-danger);
-  --component-settings-toggle-shadow: none;
-  --component-settings-toggle-hover-shadow: var(--component-focus-ring);
   --component-settings-chip-bg: var(--ui-surface);
   --component-settings-chip-border: transparent;
   --component-settings-chip-fg: var(--text-secondary);

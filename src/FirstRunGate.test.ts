@@ -132,7 +132,7 @@ describe("first-run startup gate", () => {
     expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
   });
 
-  it("keeps the inactive library hidden as the user returns to Home", async () => {
+  it("keeps the inactive library inert while exiting and hidden once Home settles", async () => {
     localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), status: "complete", step: "complete" }));
     const { container } = render(Layout);
     const front = (page: string) => container.querySelector<HTMLElement>(`.is-front[data-keepalive-page="${page}"]`);
@@ -140,14 +140,28 @@ describe("first-run startup gate", () => {
     store.navPage = "library";
     await waitFor(() => expect(front("library")).toBeTruthy());
     const library = front("library")!;
-    library.animate = vi.fn(() => ({ cancel: vi.fn() } as unknown as Animation));
+    let finishExit: (() => void) | null = null;
+    const exitAnim = {
+      cancel: vi.fn(),
+      set onfinish(cb: (() => void) | null) { finishExit = cb; },
+    } as unknown as Animation;
+    library.animate = vi.fn(() => exitAnim);
     const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
-    const arrival = vi.spyOn(motion, "playRouteArrival").mockReturnValue(null);
+    const arrival = vi.spyOn(motion, "playRouteArrival").mockReturnValue({
+      cancel: vi.fn(),
+      onfinish: null,
+      oncancel: null,
+    } as unknown as Animation);
     try {
       store.navPage = "home";
       await waitFor(() => expect(arrival).toHaveBeenCalledWith(front("home"), expect.anything()));
       expect(library.getAttribute("aria-hidden")).toBe("true");
-      expect(library.animate).not.toHaveBeenCalled();
+      expect(library.inert).toBe(true);
+      expect(library.hasAttribute("data-route-outgoing")).toBe(true);
+      expect(library.animate).toHaveBeenCalledTimes(1);
+      finishExit?.();
+      expect(library.hasAttribute("data-route-outgoing")).toBe(false);
+      expect(library.inert).toBe(false);
     } finally {
       reduced.mockRestore();
       arrival.mockRestore();
