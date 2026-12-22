@@ -37,6 +37,7 @@
   import Switch from "../ui/Switch.svelte";
   import SegmentTrack from "../ui/SegmentTrack.svelte";
   import LangFlag from "../ui/LangFlag.svelte";
+  import { numberFormatter } from "../../lib/i18n/intlCache";
   import { languageFlagName } from "../../lib/i18n/languageFlags";
   import { detectSetupState, isSuwayomiSchemaInitializingError, type SetupState } from "../../lib/setupState";
   import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
@@ -3713,7 +3714,7 @@
   // browse-foryou.html .tp .seeds: the works that weigh most in the profile, the reader's highest rated, with
   // their score out of 10.
   const searchTasteSeeds = $derived.by(() => {
-    const format = new Intl.NumberFormat(currentAppLocale(), { maximumFractionDigits: 1 });
+    const format = numberFormatter(currentAppLocale(), { maximumFractionDigits: 1 });
     return searchRecommendationResult.seeds
       .filter((seed) => (seed.userRating ?? 0) > 0 && searchSeedCovers.has(seed.id))
       .map((seed) => ({
@@ -3802,7 +3803,7 @@
     const count = activeContentType === "novels"
       ? searchRecognisedNovels.novels.length + searchRecognisedNovels.books.length
       : searchLibraryManga.length;
-    const countLabel = new Intl.NumberFormat(currentAppLocale()).format(count);
+    const countLabel = numberFormatter(currentAppLocale()).format(count);
     const works = count === 0 ? ""
       : activeContentType === "novels"
         ? (count === 1 ? $_("browse.taste.worksBooksOne") : $_("browse.taste.worksBooks", { values: { count: countLabel } }))

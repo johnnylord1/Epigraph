@@ -1,3 +1,5 @@
+import { displayNames } from "./intlCache";
+
 // Generated artwork: simplified national flags drawn on a 24x24 square, shown as 12px discs beside a
 // source's name (browse-search.html and sources.html). Small on purpose: at that size only the colours and
 // the main shape read, so emblems are reduced to a mark or left out.
@@ -79,7 +81,7 @@ export function languageFlagName(lang: string | null | undefined, locale: string
   const tag = String(lang ?? "").trim().replaceAll("_", "-");
   const code = MULTI_LANGUAGE_TAGS.has(tag.toLowerCase()) ? "mul" : tag;
   try {
-    return capitalizeLabel(new Intl.DisplayNames([locale || "en"], { type: "language" }).of(code) ?? tag, locale);
+    return capitalizeLabel(displayNames(locale || "en", "language").of(code) ?? tag, locale);
   } catch {
     return tag;
   }

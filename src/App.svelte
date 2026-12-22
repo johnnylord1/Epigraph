@@ -3776,6 +3776,16 @@
     }
   });
 
+  // The first chapter opened in a session should not wait for the reader's code. The book reader
+  // stays on demand: it brings the EPUB and PDF engines with it.
+  $effect(() => {
+    if (!shellReady || isNovelRuntimeHostWindow) return;
+    const timer = setTimeout(() => {
+      void ensureLazyComponent("mangaReader").then(() => ensureLazyComponent("novelReader"));
+    }, 3_500);
+    return () => clearTimeout(timer);
+  });
+
   $effect(() => {
     if (!shellReady || isNovelRuntimeHostWindow) return;
     const timer = setTimeout(() => {

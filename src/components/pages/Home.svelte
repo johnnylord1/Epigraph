@@ -3,6 +3,7 @@
   import { ArrowsClockwise, Check, Warning, X } from "phosphor-svelte";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { formatRelativeTime } from "../../lib/i18n/format";
+  import { dateFormatter, numberFormatter } from "../../lib/i18n/intlCache";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import {
     GET_CATEGORIES_SUMMARY,
@@ -390,7 +391,7 @@
   const formattedDate = $derived.by(() => {
     const locale = appliedAppLanguage() || undefined;
     try {
-      const raw = new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
+      const raw = dateFormatter(locale, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
       return raw.charAt(0).toUpperCase() + raw.slice(1);
     } catch {
       return new Date().toDateString();
@@ -446,8 +447,8 @@
       return { before: $_("home_checkingUpdates"), count: "", after: "" };
     }
     const language = (appliedAppLanguage() || "en").toLowerCase().split("-")[0];
-    const formattedCurrent = new Intl.NumberFormat(appliedAppLanguage() || undefined).format(current);
-    const formattedTotal = new Intl.NumberFormat(appliedAppLanguage() || undefined).format(total);
+    const formattedCurrent = numberFormatter(appliedAppLanguage() || undefined).format(current);
+    const formattedTotal = numberFormatter(appliedAppLanguage() || undefined).format(total);
     if (language === "pt") return { before: "Verificando ", count: `${formattedCurrent} de ${formattedTotal}`, after: "" };
     if (language === "es") return { before: "Comprobando ", count: `${formattedCurrent} de ${formattedTotal}`, after: "" };
     if (language === "ja") return { before: "", count: `${formattedCurrent}/${formattedTotal}`, after: " 件を確認中" };
@@ -681,7 +682,7 @@
       if (d !== 0 && d !== 2 && d !== 4) return "";
       const refMonday = new Date(2024, 0, 1 + d); // 2024-01-01 is Monday
       try {
-        return new Intl.DateTimeFormat(locale, { weekday: "narrow" }).format(refMonday).toUpperCase();
+        return dateFormatter(locale, { weekday: "narrow" }).format(refMonday).toUpperCase();
       } catch {
         return d === 0 ? "M" : d === 2 ? "W" : "F";
       }
@@ -708,7 +709,7 @@
       const dt = new Date(startMonday);
       dt.setDate(startMonday.getDate() + w * 7);
       try {
-        const name = new Intl.DateTimeFormat(locale, { month: "long" }).format(dt);
+        const name = dateFormatter(locale, { month: "long" }).format(dt);
         return name.charAt(0).toUpperCase() + name.slice(1);
       } catch {
         return "";

@@ -756,6 +756,20 @@
     if (focused instanceof HTMLElement && focused.closest(`[data-keepalive-page="${previous}"]`)) focused.blur();
   });
 
+  // The browser drops focus from a page it stops rendering; give it back when the work page over it closes.
+  let coveredFocus: HTMLElement | null = null;
+  $effect(() => {
+    if (detailChrome) {
+      const focused = document.activeElement;
+      coveredFocus = focused instanceof HTMLElement && focused.closest(".page-keepalive.is-front") ? focused : null;
+      return;
+    }
+    if (coveredFocus?.isConnected && (!document.activeElement || document.activeElement === document.body)) {
+      coveredFocus.focus({ preventScroll: true });
+    }
+    coveredFocus = null;
+  });
+
   $effect(() => {
     if (navPage === "settings" || navPage === "downloads") {
       detailKey = null;
@@ -858,6 +872,11 @@
           .then((component) => { pageComponentCache.set(key, component); })
           .catch(() => {});
       }
+      for (const key of ["series", "novel", "book"] as const) {
+        void getCachedComponent(detailComponentPromises, key, detailLoaders[key])
+          .then((component) => { detailComponentCache.set(key, component); })
+          .catch(() => {});
+      }
     }, 2500);
     return () => {
       window.removeEventListener("resize", onResize);
@@ -953,6 +972,7 @@
         <div
           class="page-keepalive"
           class:is-front={navPage === key}
+          class:is-covered={detailChrome}
           data-keepalive-page={key}
           aria-hidden={navPage !== key}
         >
@@ -1281,6 +1301,12 @@
     pointer-events: none;
     overflow: hidden;
     contain: layout paint style;
+  }
+
+  /* A work page covers the whole canvas and takes the sidebar's width. Left rendered, the page under it was
+     laid out again at both widths, every card included, once on the way in and once on the way out. */
+  .page-keepalive.is-covered {
+    content-visibility: hidden;
   }
 
   .page-keepalive:not(.is-front):global([data-route-outgoing]) {

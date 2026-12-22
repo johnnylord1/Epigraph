@@ -137,8 +137,11 @@
       if (node.classList.contains("expanded") || node.clientHeight === 0) return;
       measuredClamp = node.scrollHeight > node.clientHeight + 1;
     };
-    check();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") {
+      check();
+      return;
+    }
+    // Reports once before the first paint, when the layout is ready; measuring here would force one.
     const observer = new ResizeObserver(check);
     observer.observe(node);
     return () => observer.disconnect();

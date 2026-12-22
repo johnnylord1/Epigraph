@@ -4,6 +4,7 @@
   import { operationError, restoreNote } from "../../lib/i18n/operationPresentation";
   import { CaretDown, CaretLeft, CaretRight, ArrowClockwise, Check, DownloadSimple, GitBranch, Info, Link, MagnifyingGlass, Plus, WarningCircle } from "phosphor-svelte";
   import { currentAppLocale } from "../../lib/i18n/format";
+  import { displayNames } from "../../lib/i18n/intlCache";
   import { arrive, findByData, flash, pulse } from "../../lib/motion/firstRunMotion";
   import FirstRunTitle from "./FirstRunTitle.svelte";
   import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
@@ -225,7 +226,7 @@
     if (!/^[a-z]{2,3}([-_][a-z0-9]{2,4})?$/i.test(lang)) return lang;
     try {
       const locale = appliedAppLanguage() ?? "en";
-      const label = new Intl.DisplayNames([locale], { type: "language" }).of(lang.replace("_", "-")) ?? lang;
+      const label = displayNames(locale, "language").of(lang.replace("_", "-")) ?? lang;
       return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
     } catch {
       return lang;

@@ -258,18 +258,27 @@
         ? [...new Set(starts.map((node) => Math.max(0, Math.min(100, (node.getBoundingClientRect().top - top) / max * 100))))]
         : [0];
     };
-    const observer = new MutationObserver(updateMarks);
+    // Pages arrive one by one while a chapter opens: measure once per frame, not once per page.
+    let frame = 0;
+    const scheduleMarks = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        updateMarks();
+      });
+    };
+    const observer = new MutationObserver(scheduleMarks);
     observer.observe(target, { subtree: true, childList: true });
+    // Reports once before the first paint, which is also the first measure.
     const resize = new ResizeObserver(updateMarks);
     resize.observe(target);
     target.addEventListener("scroll", measure, { passive: true });
-    target.addEventListener("load", updateMarks, true);
-    updateMarks();
+    target.addEventListener("load", scheduleMarks, true);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       resize.disconnect();
       target.removeEventListener("scroll", measure);
-      target.removeEventListener("load", updateMarks, true);
+      target.removeEventListener("load", scheduleMarks, true);
     };
   });
 
@@ -390,11 +399,12 @@
       areaWidth = root.clientWidth;
       areaHeight = root.clientHeight;
     };
-    measureArea();
     if (typeof ResizeObserver === "undefined") {
+      measureArea();
       window.addEventListener("resize", measureArea);
       return () => window.removeEventListener("resize", measureArea);
     }
+    // Reports once before the first paint, when the layout is ready; measuring here would force one.
     const observer = new ResizeObserver(measureArea);
     observer.observe(root);
     return () => observer.disconnect();

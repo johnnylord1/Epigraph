@@ -429,6 +429,7 @@
     (!chapterFilters.downloaded || chapter.isDownloaded) &&
     (!chapterFilters.bookmarked || chapter.isBookmarked || bookmarkedChapterIds.has(chapter.id)),
   ));
+  const sortedIndexById = $derived(new Map(sortedChapters.map((chapter, index) => [chapter.id, index])));
   const totalPages = $derived(Math.ceil(visibleChapters.length / CHAPTERS_PER_PAGE));
   const pageChapters = $derived(visibleChapters.slice((chapterPage - 1) * CHAPTERS_PER_PAGE, chapterPage * CHAPTERS_PER_PAGE));
   // Chapters named only by number: the title already says it, so the list drops its number column.
@@ -1302,12 +1303,13 @@
           <NocturneState layout="compact" tone="info" icon="search" eyebrow={$_("detail.stats.chapters")} title={$_("detail.empty.noChaptersMatch")} body={$_("detail.empty.tryAnotherScanlator")} />
         {:else if viewMode === "grid"}
           {#each visibleChapters as ch (ch.id)}
-            {@const i = sortedChapters.indexOf(ch)}
+            {@const i = sortedIndexById.get(ch.id) ?? -1}
+            {@const secondaryLabel = mangaChapterSecondaryLabel(ch)}
             {@const inProgress = !ch.isRead && (ch.lastPageRead ?? 0) > 0}
             {@const gridProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}
             <button class="grid-cell" class:read={ch.isRead} class:in-progress={inProgress} onclick={() => openChapterReader(ch)} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: i }; }} title={mangaChapterTitle(ch)}>
               <span class="grid-cell-title">{mangaChapterPrimaryLabel(ch)}</span>
-              {#if mangaChapterSecondaryLabel(ch)}<span class="grid-cell-sub">{mangaChapterSecondaryLabel(ch)}</span>{/if}
+              {#if secondaryLabel}<span class="grid-cell-sub">{secondaryLabel}</span>{/if}
               <span class="chapter-progress" class:is-empty={gridProgress <= 0}><span class="chapter-progress__fill" style={`width: ${gridProgress}%`}></span></span>
               {#if ch.isDownloaded}<span class="grid-cell-dl" title={$_("detail.stats.downloaded")}></span>{/if}
               {#if ch.isRead}<span class="grid-cell-dot"></span>{/if}
@@ -1316,13 +1318,13 @@
           {/each}
         {:else}
           {#each pageChapters as ch (ch.id)}
-            {@const idxInSorted = sortedChapters.indexOf(ch)}{@const isSelected = selectedIds.has(ch.id)}{@const rowProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}{@const hasDistinctTitle = Boolean(mangaChapterSecondaryLabel(ch))}{@const isResumeChapter = continueChapter?.type === "continue" && continueChapter.chapter.id === ch.id}{@const activeDownload = downloadQueueByChapterId.get(ch.id)}{@const isDownloading = Boolean(activeDownload && activeDownload.state !== "ERROR" && activeDownload.state !== "FINISHED") || enqueueing.has(ch.id)}{@const downloadPct = activeDownload && activeDownload.state === "DOWNLOADING" && activeDownload.progress > 0 ? Math.min(99, Math.max(1, Math.round(activeDownload.progress * 100))) : null}
+            {@const idxInSorted = sortedIndexById.get(ch.id) ?? -1}{@const isSelected = selectedIds.has(ch.id)}{@const rowProgress = ch.isRead ? 100 : (ch.pageCount > 0 ? Math.min(100, ((ch.lastPageRead ?? 0) / ch.pageCount) * 100) : 0)}{@const secondaryLabel = mangaChapterSecondaryLabel(ch)}{@const hasDistinctTitle = Boolean(secondaryLabel)}{@const isResumeChapter = continueChapter?.type === "continue" && continueChapter.chapter.id === ch.id}{@const activeDownload = downloadQueueByChapterId.get(ch.id)}{@const isDownloading = Boolean(activeDownload && activeDownload.state !== "ERROR" && activeDownload.state !== "FINISHED") || enqueueing.has(ch.id)}{@const downloadPct = activeDownload && activeDownload.state === "DOWNLOADING" && activeDownload.progress > 0 ? Math.min(99, Math.max(1, Math.round(activeDownload.progress * 100))) : null}
             <div role="button" tabindex="0" class="ch-row v3-ch-row" class:read={ch.isRead} class:ch-selected={isSelected} class:has-chapter-title={hasDistinctTitle} class:is-current={isResumeChapter} onclick={(e) => hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch)} onkeydown={(e) => e.key === "Enter" && (hasSelection ? toggleSelect(ch.id, e) : openChapterReader(ch))} oncontextmenu={(e) => { e.preventDefault(); ctx = { x: e.clientX, y: e.clientY, chapter: ch, idx: idxInSorted }; }}>
               <div class="ch-left">
                 <button class="ch-check" class:ch-check-visible={hasSelection} onclick={(e) => toggleSelect(ch.id, e)} title={$_("detail.selection.select")}>{#if isSelected}<CheckCircle size={15} weight="fill" />{:else}<Circle size={15} weight="light" />{/if}</button>
                 <span class="ch-number">{mangaChapterDisplayNumber(ch, idxInSorted + 1)}</span>
                 <span class="ch-title">
-                  <span class="ch-name">{hasDistinctTitle ? mangaChapterSecondaryLabel(ch) : mangaChapterPrimaryLabel(ch)}</span>
+                  <span class="ch-name">{hasDistinctTitle ? secondaryLabel : mangaChapterPrimaryLabel(ch)}</span>
                   {#if !ch.isRead && !peekNotInLibrary}<span class="ch-unread-dot" title={$_("ui_markAsUnread")}></span>{/if}
                   {#if ch.isBookmarked || bookmarkedChapterIds.has(ch.id)}<span class="ch-bookmark" role="img" title={$_("bookDetail_filter_bookmarked")} aria-label={$_("bookDetail_filter_bookmarked")}><BookmarkSimple size={12} weight="fill" /></span>{/if}
                 </span>

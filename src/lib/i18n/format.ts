@@ -1,3 +1,4 @@
+import { dateFormatter, listFormatter, relativeTimeFormatter } from "./intlCache";
 import { appliedAppLanguage, translate } from "./runtime";
 
 /** The locale applied by `applyAppLanguage`, so dates follow the selected app language. */
@@ -10,19 +11,19 @@ export function currentAppLocale(): string {
 }
 
 export function formatAppDate(value: number | Date, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(currentAppLocale(), options).format(value);
+  return dateFormatter(currentAppLocale(), options).format(value);
 }
 
 /** "action and sci fi" with the conjunction of the app language. */
 export function formatAppList(items: readonly string[]): string {
-  return new Intl.ListFormat(currentAppLocale(), { style: "long", type: "conjunction" }).format(items);
+  return listFormatter(currentAppLocale(), { style: "long", type: "conjunction" }).format(items);
 }
 
 /** "just now", "5 minutes ago", "yesterday"… in the app language; older dates fall back to a short date. */
 export function formatRelativeTime(timestamp: number, now = Date.now()): string {
   const minutes = Math.floor((now - timestamp) / 60_000);
   if (minutes < 1) return translate("time.justNow");
-  const relative = new Intl.RelativeTimeFormat(currentAppLocale(), { numeric: "auto", style: "short" });
+  const relative = relativeTimeFormatter(currentAppLocale(), { numeric: "auto", style: "short" });
   if (minutes < 60) return relative.format(-minutes, "minute");
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return relative.format(-hours, "hour");

@@ -1,4 +1,5 @@
 import { currentAppLocale, formatAppDate } from "../i18n/format";
+import { relativeTimeFormatter } from "../i18n/intlCache";
 import { translate } from "../i18n/runtime";
 import { extractedChapterNumber } from "../migration/chapterMapping";
 
@@ -77,14 +78,14 @@ export function formatLibraryRecentWhen(at: number, now = Date.now()): string {
   if (minutes < 1) return translate("time.justNow");
   const locale = currentAppLocale();
   if (minutes < 60) {
-    return capitalized(new Intl.RelativeTimeFormat(locale, { style: "narrow" }).format(-minutes, "minute"), locale);
+    return capitalized(relativeTimeFormatter(locale, { style: "narrow" }).format(-minutes, "minute"), locale);
   }
   const hours = Math.floor(minutes / 60);
   const daysAgo = calendarDayNumber(now) - calendarDayNumber(time);
   if (hours < 24 && daysAgo <= 0) {
-    return capitalized(new Intl.RelativeTimeFormat(locale, { style: "narrow" }).format(-hours, "hour"), locale);
+    return capitalized(relativeTimeFormatter(locale, { style: "narrow" }).format(-hours, "hour"), locale);
   }
-  const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "long" });
+  const relative = relativeTimeFormatter(locale, { numeric: "auto", style: "long" });
   if (daysAgo < 7) return capitalized(relative.format(-Math.max(1, daysAgo), "day"), locale);
   const weeksAgo = Math.floor(daysAgo / 7);
   if (weeksAgo < 5) return capitalized(relative.format(-weeksAgo, "week"), locale);
