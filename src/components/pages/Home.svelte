@@ -707,14 +707,22 @@
       rows.push({ label: dayLabels[d], cells });
     }
 
-    const monthMarks = [0, 10, 21].map((w) => {
+    // Each month is named under the first week that starts in it. A month too
+    // short to hold its name (a cut one at either end) goes unnamed.
+    const monthStarts: Array<{ week: number; month: number; date: Date }> = [];
+    for (let w = 0; w < totalWeeks; w += 1) {
       const dt = new Date(startMonday);
       dt.setDate(startMonday.getDate() + w * 7);
+      if (monthStarts.at(-1)?.month !== dt.getMonth()) monthStarts.push({ week: w, month: dt.getMonth(), date: dt });
+    }
+    const monthMarks = monthStarts.flatMap(({ week, date }, index) => {
+      const span = (monthStarts[index + 1]?.week ?? totalWeeks) - week;
+      if (span < 2) return [];
       try {
-        const name = dateFormatter(locale, { month: "long" }).format(dt);
-        return name.charAt(0).toUpperCase() + name.slice(1);
+        const name = dateFormatter(locale, { month: "short" }).format(date).replace(/\.$/, "");
+        return [{ week, span, name: name.charAt(0).toUpperCase() + name.slice(1) }];
       } catch {
-        return "";
+        return [];
       }
     });
 
@@ -1238,17 +1246,9 @@
               {/each}
             </div>
             <div class="ep-calfoot">
-              {#each calendarGrid.monthMarks as month}
-                <span>{month}</span>
+              {#each calendarGrid.monthMarks as month (month.week)}
+                <span style:grid-column={`${month.week + 2} / span ${month.span}`}>{month.name}</span>
               {/each}
-              <span class="ep-calfoot__scale">
-                {$_("home_calendarLess")}
-                <i class="ep-cal__dot ep-cal__dot--0"></i>
-                <i class="ep-cal__dot ep-cal__dot--1"></i>
-                <i class="ep-cal__dot ep-cal__dot--2"></i>
-                <i class="ep-cal__dot ep-cal__dot--3"></i>
-                {$_("home_calendarMore")}
-              </span>
             </div>
           </div>
         </div>
@@ -1286,33 +1286,6 @@
 
         <div class="ep-col ep-col--2">
           <div class="ep-col__head">
-            <h3 class="ep-h3">{$_("home_inProgress")}</h3>
-            <button type="button" class="ep-col__more" onclick={() => setNavPage("library")}>
-              {$_("shell.navigation.library")}
-            </button>
-          </div>
-          {#if inProgressRows.length > 0}
-            <div class="ep-items ep-items--th">
-              {#each inProgressRows as row (row.key)}
-                <button type="button" class="ep-item" onclick={() => openInProgressRow(row)}>
-                  <Cover src={row.coverUrl} alt={row.title} size="sm" className="ep-item__cover" />
-                  <div class="ep-item__tx">
-                    <div class="ep-item__t ep-trunc">{row.title}</div>
-                    <div class="ep-item__m ep-trunc">{row.subtitle}</div>
-                  </div>
-                  <span class="ep-item__left">
-                    {row.remaining}<small>{row.remainingUnit}</small>
-                  </span>
-                </button>
-              {/each}
-            </div>
-          {:else}
-            <p class="ep-empty-note">{$_("home_nothingInProgress")}</p>
-          {/if}
-        </div>
-
-        <div class="ep-col ep-col--3">
-          <div class="ep-col__head">
             <h3 class="ep-h3">{$_("shell.navigation.downloads")}</h3>
             <button type="button" class="ep-col__more" onclick={() => setNavPage("downloads")}>
               {$_("home_queue")}
@@ -1337,6 +1310,33 @@
             </div>
           {:else}
             <p class="ep-empty-note">{$_("home_noActiveDownloads")}</p>
+          {/if}
+        </div>
+
+        <div class="ep-col ep-col--3">
+          <div class="ep-col__head">
+            <h3 class="ep-h3">{$_("home_inProgress")}</h3>
+            <button type="button" class="ep-col__more" onclick={() => setNavPage("library")}>
+              {$_("shell.navigation.library")}
+            </button>
+          </div>
+          {#if inProgressRows.length > 0}
+            <div class="ep-items ep-items--th">
+              {#each inProgressRows as row (row.key)}
+                <button type="button" class="ep-item" onclick={() => openInProgressRow(row)}>
+                  <Cover src={row.coverUrl} alt={row.title} size="sm" className="ep-item__cover" />
+                  <div class="ep-item__tx">
+                    <div class="ep-item__t ep-trunc">{row.title}</div>
+                    <div class="ep-item__m ep-trunc">{row.subtitle}</div>
+                  </div>
+                  <span class="ep-item__left">
+                    {row.remaining}<small>{row.remainingUnit}</small>
+                  </span>
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <p class="ep-empty-note">{$_("home_nothingInProgress")}</p>
           {/if}
         </div>
       </section>
@@ -1365,7 +1365,7 @@
                 {$_("home_updateAction")}
               </button>
             {:else}
-              <button type="button" class="ep-link" onclick={() => openSearchSources("browse")}>
+              <button type="button" class="ep-link ep-link--accent" onclick={() => openSearchSources("browse")}>
                 {$_("home_browseSources")}
               </button>
             {/if}
@@ -1556,7 +1556,6 @@
 
   .ep-head__stop:hover {
     color: var(--ep-ink-1);
-    background: var(--ep-hover);
   }
 
   .ep-head__stop:focus-visible {
@@ -1758,7 +1757,7 @@
 
   .ep-cal {
     display: grid;
-    grid-template-columns: 14px repeat(22, 1fr);
+    grid-template-columns: 14px repeat(22, minmax(0, 1fr));
     grid-template-rows: repeat(7, 1fr);
     row-gap: clamp(5px, 0.9vh, 10px);
     align-items: center;
@@ -1789,26 +1788,18 @@
   }
 
   .ep-calfoot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    display: grid;
+    grid-template-columns: 14px repeat(22, minmax(0, 1fr));
     margin-top: 10px;
     margin-bottom: -3px;
-    padding-left: 14px;
     font-size: 11px;
     line-height: 14px;
     color: var(--ep-ink-3);
   }
 
-  .ep-calfoot__scale {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .ep-calfoot__scale .ep-cal__dot {
-    width: 7px;
-    height: 7px;
+  .ep-calfoot span {
+    padding-left: 25%;
+    white-space: nowrap;
   }
 
   /* Band 2: 3 boxless columns */
@@ -1850,21 +1841,18 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    width: calc(100% + 16px);
+    width: 100%;
     height: clamp(52px, 6.6vh, 70px);
-    padding: 0 8px;
-    margin: 0 -8px;
-    border-radius: var(--ep-radius-md);
+    border-radius: var(--ep-radius-sm);
     text-align: left;
-    transition: background-color 140ms var(--ep-ease-out);
   }
 
   .ep-items--th .ep-item {
     height: clamp(60px, 7.4vh, 78px);
   }
 
-  .ep-item:hover {
-    background: var(--ep-hover);
+  .ep-item:hover .ep-item__t {
+    color: var(--ep-accent);
   }
 
   .ep-item:focus-visible {

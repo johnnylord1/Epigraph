@@ -199,16 +199,11 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     return isMultiLanguage(lang) ? $_("sources.card.multi") : languageFlagName(lang, appliedAppLanguage() ?? "en");
   }
 
-  const novelRepositoryCount = $derived.by<number>(() => {
-    const state = novelRepositoryState;
-    return state ? state.repositories.length : 0;
-  });
   const novelCatalogCount = $derived.by<number>(() => {
     const state = novelRepositoryState;
     return state ? state.catalogEntries.length : 0;
   });
   const novelRepositorySummary = $derived($_("sources.repositories.novelSummary", {
-    feeds: novelRepositoryCount,
     plugins: novelCatalogCount,
   }));
 
@@ -231,6 +226,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   });
   const installedCount = $derived(extensions.filter((extension) => extension.isInstalled).length);
   const availableCount = $derived(extensions.filter((extension) => !extension.isInstalled).length);
+  const nothingInstalledYet = $derived(filter === "installed" && installedCount === 0 && availableCount > 0);
 
   $effect(() => {
     const repositoryCount = isNovelMode
@@ -1779,14 +1775,14 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                 body={$_("sources.repositories.emptyNovelBody")}
               />
             {:else}
-              {#each novelRepositoryState.repositories as repo}
+              {#each novelRepositoryState.repositories as repo (repo.id)}
                 {@const repoState = deriveNovelRepositoryUiState(repo)}
                 {@const repoPluginCount = novelRepositoryState.catalogEntries.filter((entry) => entry.repositoryId === repo.id).length}
                 <div class="repoRow novelRepoRow" title={repo.normalizedUrl}>
                   {@render repoIcon(repo.normalizedUrl)}
                   <div class="novelRepoCopy">
                     <strong>{repo.recommendedSeed ? $_("sources.repositories.officialLnreader") : repositoryLabel(repo.normalizedUrl)}</strong>
-                    <span>{$_("sources.repositories.pluginSummary", { count: repoPluginCount, state: repoState })}</span>
+                    <span>{$_("sources.repositories.pluginSummary", { count: repoPluginCount, state: $_(`sources.repositories.state.${repoState}`) })}</span>
                     {#if repo.lastError}<small>{repo.lastError}</small>{/if}
                   </div>
                   <div class="novelRepoActions">
@@ -1988,8 +1984,9 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
             tone="info"
             icon="search"
             eyebrow={$_("sources.eyebrow")}
-            title={isNovelMode ? $_("sources.empty.noNovelSources") : $_("sources.empty.noExtensions")}
-            body={isNovelMode ? $_("sources.empty.novelBody") : $_("sources.empty.mangaBody")}
+            title={nothingInstalledYet ? $_("sources.empty.nothingInstalled") : isNovelMode ? $_("sources.empty.noNovelSources") : $_("sources.empty.noExtensions")}
+            body={nothingInstalledYet ? $_("sources.empty.nothingInstalledBody") : isNovelMode ? $_("sources.empty.novelBody") : $_("sources.empty.mangaBody")}
+            actions={nothingInstalledYet ? [{ label: $_("sources.empty.seeAvailable", { count: availableCount }), kind: "link", onClick: browseAvailableExtensions }] : []}
           />
         {/if}
       </div>
@@ -2651,11 +2648,10 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .toolbarActionBtn,
   .actionBtn,
   .variantAction {
-    min-height: 26px;
-    border-radius: var(--component-sources-action-radius);
-    padding: 0 10px;
-    font-size: 10px;
-    font-weight: 900;
+    min-height: 28px;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
   }
 
   .inlineForm button,
@@ -2666,8 +2662,8 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     align-items: center;
     justify-content: center;
     gap: 6px;
-    background: var(--component-sources-primary-bg);
-    color: var(--component-sources-primary-ink);
+    background: transparent;
+    color: var(--ep-accent);
   }
 
   .inlineForm button:disabled,
@@ -2679,8 +2675,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   .toolbarActionBtn {
     min-height: 29px;
-    border-radius: var(--component-sources-tab-radius);
-    padding: 0 12px;
     white-space: nowrap;
   }
 
@@ -3183,8 +3177,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .headerAction.sourceActionLink.active { border: 0; background: transparent; color: var(--ep-accent); }
 
   .sourcesSurface { min-height: 0; flex: 1; overflow: auto; }
-  /* A row's hover fill runs 10px past its text on each side; the scrolling box has to hold it. */
-  .sourcesSurface { margin: 0 -10px; padding: 0 10px; }
   .extensionList { display: grid; gap: 0; padding: 0 0 12px; }
   .extensionCard {
     grid-template-columns: 34px minmax(180px, 1fr) minmax(90px, 130px) minmax(84px, 110px) minmax(130px, auto);
@@ -3198,7 +3190,9 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   .extensionCard:hover,
-  .extensionCard.selected { border: 0; background: var(--ep-hover); }
+  .extensionCard.selected { border: 0; background: transparent; }
+  .extensionCard:hover h3,
+  .extensionCard.selected h3 { color: var(--ep-accent); }
   .extensionCard:last-of-type { border-bottom: 0; }
   .extensionCardIcon { width: 30px; height: 30px; border: 0; border-radius: var(--ep-radius-sm); }
   .extensionCardCopy { gap: 3px; }
@@ -3223,7 +3217,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   .extensionRowAction:hover,
-  .extensionRowAction:focus-visible { background: var(--ep-hover); color: var(--ep-ink-1); }
+  .extensionRowAction:focus-visible { color: var(--ep-ink-1); }
 
   @media (max-width: 760px) {
     .sourcesRoot { padding: 0 14px 12px; }
@@ -3247,28 +3241,25 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .pendingUpdatesHeading .updateAllPending {
     gap: 7px;
     min-height: 28px;
-    padding: 0 12px;
+    padding: 0;
     border: 0;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-accent);
-    color: var(--ep-on-accent);
-    font-size: 12px;
+    background: transparent;
+    color: var(--ep-accent);
+    font-size: 13px;
     font-weight: 600;
   }
   .pendingUpdatesHeading .updateAllPending:hover:not(:disabled),
-  .extensionRowActions .actionBtn:hover:not(:disabled) { background: var(--ep-accent); color: var(--ep-on-accent); }
+  .extensionRowActions .actionBtn:hover:not(:disabled) { background: transparent; color: var(--ep-accent-hover); }
   .extensionCard {
     grid-template-columns: 34px minmax(0, 1fr) 184px 96px 150px;
     align-items: center;
     column-gap: 14px;
     height: 54px;
     min-height: 54px;
-    padding: 0 10px;
-    margin: 0 -10px;
+    padding: 0;
+    margin: 0;
     border-radius: var(--ep-radius-md);
   }
-  .extensionCard:hover,
-  .extensionCard.selected { background: var(--ep-hover); }
   .extensionIconWrap { position: relative; display: grid; place-items: center; width: 34px; height: 34px; }
   .extensionCardIcon {
     display: grid;
@@ -3288,19 +3279,18 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .extensionLanguage { display: flex; align-items: center; gap: 7px; color: var(--ep-ink-2); font-size: 12px; text-align: left; }
   .extensionFlag { display: grid; flex: none; }
   .extensionVersion { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .extensionRowActions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; opacity: 1; }
+  .extensionRowActions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; opacity: 1; }
   .extensionRowAction { width: 26px; height: 26px; opacity: 0; transition: opacity 140ms var(--ep-ease-out), background 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out); }
   .extensionCard:hover .extensionRowAction,
   .extensionCard:focus-within .extensionRowAction { opacity: 1; }
   .extensionRowActions .actionBtn {
     min-height: 28px;
-    padding: 0 12px;
+    padding: 0;
     border: 0;
-    border-radius: var(--ep-radius-md);
-    background: var(--ep-hover);
-    color: var(--ep-ink-1);
-    font-size: 12px;
-    font-weight: 500;
+    background: transparent;
+    color: var(--ep-accent);
+    font-size: 13px;
+    font-weight: 600;
   }
   .extensionRowAction:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
   .extensionRowActions > :global(.extensionSwitch) { margin-left: 8px; }

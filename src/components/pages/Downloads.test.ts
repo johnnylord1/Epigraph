@@ -581,7 +581,7 @@ describe("Downloads", () => {
       expect(container.querySelector(".downloads-empty")).toBeTruthy();
       // An empty queue says so once: no "0 chapters" line and no Pause all with nothing to pause.
       expect(screen.getByRole("heading", { name: "No downloads queued" })).toBeTruthy();
-      expect(screen.getByText("Novel chapters are saved from each novel's page.")).toBeTruthy();
+      expect(screen.getByText("Open a work and use Download on its page. Comics and novels both show up here.")).toBeTruthy();
       expect(container.querySelector(".downloads-page__summary")).toBeNull();
       expect(screen.queryByRole("button", { name: "Pause all" })).toBeNull();
     } finally {

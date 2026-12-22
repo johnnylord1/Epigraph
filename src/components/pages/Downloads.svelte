@@ -24,7 +24,7 @@
   } from "../../lib/queries";
   import { chapterLabel } from "../../lib/library/chapterLabel";
   import type { DownloadQueueItem, DownloadStatus } from "../../lib/types";
-  import { store, openHomeDashboard, engageSearch, disengageSearch, openSearchPalette, setActiveDownloads, setPausedDownloads, setSearchDownloads, setSearchQuery } from "../../store/state.svelte";
+  import { store, openHomeDashboard, engageSearch, disengageSearch, openSearchPalette, setActiveDownloads, setPausedDownloads, setNavPage, setSearchDownloads, setSearchQuery } from "../../store/state.svelte";
   import type { ActiveDownload, PausedDownloadItem } from "../../store/state.svelte";
 
   type DownloadVisualState = "downloading" | "paused" | "queued" | "error" | "finished";
@@ -988,7 +988,7 @@
       {#if activeWorkGroups.length === 0 && filteredNovelDownloads.length === 0 && finishedWorkGroups.length === 0}
         <div class="downloads-empty">
           {#if queueSize === 0 && store.novelDownloads.length === 0}
-            <NocturneState icon="download" title={$_("downloads.summary.noneQueued")} body={$_("downloads.empty.none")} />
+            <NocturneState icon="download" title={$_("downloads.summary.noneQueued")} body={$_("downloads.empty.none")} actions={[{ label: $_("downloads.empty.openLibrary"), kind: "link", onClick: () => setNavPage("library") }]} />
           {:else}
             <NocturneState icon="search" title={$_("downloads.empty.noSearchMatch")} />
           {/if}
@@ -1182,12 +1182,6 @@
     height: 32px;
     color: var(--ep-ink-2);
     transition: color var(--motion-duration-normal);
-  }
-
-  .downloads-item:hover,
-  .downloads-item:focus-within {
-    background: var(--ep-hover);
-    border-radius: var(--ep-radius-sm);
   }
 
   .downloads-item.is-now,

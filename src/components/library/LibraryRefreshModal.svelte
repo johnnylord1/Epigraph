@@ -64,10 +64,12 @@
         {kind.label}
         <span class="ep-dlg-check__n">{worksLabel(kind.info.count)}</span>
       </button>
-      <dl class="categories" class:is-off={!selected[kind.id]}>
-        <div><dt>{$_("library_refresh_updated")}</dt><dd>{kind.info.updated.join(" · ") || $_("library_refresh_noCategories")}</dd></div>
-        <div><dt>{$_("library_refresh_skipped")}</dt><dd class="skipped">{kind.info.skipped.join(" · ") || $_("library_refresh_noCategories")}</dd></div>
-      </dl>
+      {#if kind.info.updated.length > 0 || kind.info.skipped.length > 0}
+        <dl class="categories" class:is-off={!selected[kind.id]}>
+          {#if kind.info.updated.length > 0}<div><dt>{$_("library_refresh_updated")}</dt><dd>{kind.info.updated.join(" · ")}</dd></div>{/if}
+          {#if kind.info.skipped.length > 0}<div><dt>{$_("library_refresh_skipped")}</dt><dd class="skipped">{kind.info.skipped.join(" · ")}</dd></div>{/if}
+        </dl>
+      {/if}
     {/each}
   </div>
 
