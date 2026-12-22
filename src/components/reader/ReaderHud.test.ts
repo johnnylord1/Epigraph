@@ -422,6 +422,32 @@ describe("ReaderHud", () => {
     expect(commentsBridge.open).not.toHaveBeenCalled();
   });
 
+  it("hands the keyboard back to the page after a mouse click on the bars, and keeps it for keyboard users", async () => {
+    const { container } = render(ReaderHudFixture, { props: { domain: "comics", isBookmarked: true } });
+    const page = container.querySelector<HTMLElement>("[data-reader-surface]")!;
+    const settings = container.querySelector<HTMLElement>('.reader-top-bar [data-reader-action="settings"]')!;
+    const press = async (control: HTMLElement, detail: number) => { control.focus(); await fireEvent.click(control, { detail }); };
+    const sheet = () => container.querySelector(".reader-settings-popover");
+    const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+    await press(settings, 1);
+    expect(sheet()).not.toBeNull();
+    // While the sheet is open its controls keep the keyboard.
+    expect(document.activeElement).toBe(settings);
+    await escape();
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(page);
+
+    await press(settings, 1);
+    await press(settings, 1);
+    await waitFor(() => expect(document.activeElement).toBe(page));
+
+    await press(settings, 0);
+    await escape();
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(settings);
+  });
+
   it("closes a reader sheet before the comments, and the comments on the next Escape", async () => {
     render(ReaderHudFixture, { props: { domain: "comics", comments: commentsTarget() } });
     const toggle = screen.getByRole("button", { name: /^Comments/ });

@@ -368,6 +368,29 @@
     toolsOpen = false;
   }
 
+  // A control pressed with the mouse is a quick stop, so the keys go back to the page. Pressed with the keyboard, it keeps them.
+  const BAR_CONTROLS = ".reader-hud-overlay, .reader-edge-brightness, .reader-edge-scrollbar, .reader-speech-bar";
+  let pointerLed = false;
+  let barButton: HTMLElement | null = null;
+
+  /** Puts the keyboard on the page, so the arrows and Page Down move it at once. */
+  function focusPage() {
+    (scrollContainer ?? rootElement?.querySelector<HTMLElement>("[data-reader-surface]"))?.focus({ preventScroll: true });
+  }
+
+  async function settleKeyboard(event: MouseEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest("[data-reader-surface]")) return;
+    pointerLed = event.detail > 0;
+    barButton = target.closest<HTMLElement>(".reader-top-bar button, .reader-bottom-bar button") ?? barButton;
+    if (!pointerLed || !target.closest(BAR_CONTROLS)) return;
+    await tick();
+    if (chaptersOpen || toolsOpen || moreOpen) return;
+    const active = document.activeElement;
+    // Whatever the control opened may have taken the keyboard already.
+    if (active === document.body || active?.closest(BAR_CONTROLS)) focusPage();
+  }
+
   function closeHudSheets() {
     chaptersOpen = false;
     toolsOpen = false;
@@ -384,13 +407,14 @@
     closeHudSheets();
   }
 
-  /** Closes the sheet and hands the keyboard back to its button, or to the page when the bar is away. */
+  /** Closes the sheet and hands the keyboard back: to its button when it was opened from the keyboard, else to the page. */
   async function closeComments() {
     if (!commentsOpen) return;
     commentsOpen = false;
     await tick();
-    const toggle = effectiveHudVisible ? rootElement?.querySelector<HTMLElement>('[data-reader-action="comments"]') : null;
-    (toggle ?? rootElement?.querySelector<HTMLElement>("[data-reader-surface]"))?.focus({ preventScroll: true });
+    const toggle = effectiveHudVisible && !pointerLed ? rootElement?.querySelector<HTMLElement>('[data-reader-action="comments"]') : null;
+    if (toggle) toggle.focus({ preventScroll: true });
+    else focusPage();
   }
 
   /** The reader area the comments sheet is clamped to, in the page's own CSS pixels (zoom included). */
@@ -504,6 +528,8 @@
       if (chaptersOpen || toolsOpen || moreOpen) {
         event.stopPropagation();
         closeHudSheets();
+        if (!pointerLed && barButton?.isConnected) barButton.focus({ preventScroll: true });
+        else focusPage();
         return;
       }
       // A reader dialog over the page closes before the sheet beside it.
@@ -559,7 +585,7 @@
   </button>
 {/snippet}
 
-<div class="root" class:calm role="presentation" onmousemove={handleMouseMove} bind:this={rootElement} {@attach trackArea}
+<div class="root" class:calm role="presentation" onmousemove={handleMouseMove} onclick={settleKeyboard} bind:this={rootElement} {@attach trackArea}
   style:--cm-l={commentsDock === "left" ? commentsRoom : "0px"}
   style:--cm-r={commentsDock === "right" ? commentsRoom : "0px"}
   style:--cm-b={commentsDock === "bottom" ? commentsRoom : "0px"}
@@ -948,6 +974,7 @@
     --ep-track: var(--ep-reader-track);
   }
 
+  .reader-viewport-wrapper:focus { outline: none; }
   .reader-viewport-wrapper {
     flex: 1;
     min-height: 0;
