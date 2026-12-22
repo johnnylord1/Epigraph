@@ -304,6 +304,11 @@ describe("Settings (browser)", () => {
     } as (typeof store.libraryMangaSnapshot)[number]];
     renderSettings();
     const stage = screen.getByTestId("settings-preview-stage");
+    expect(stage.querySelector(".ep-spv__home img")?.getAttribute("src")).toBe(setupCovers.chainsaw.src);
+    expect(stage.textContent).not.toContain("Private library title");
+    expect(stage.querySelector('img[src*="private-cover"]')).toBeNull();
+    store.settings.launchIntoLibrary = true;
+    await tick();
     const wall = Array.from(stage.querySelectorAll<HTMLImageElement>(".ep-spv__wall img"));
     expect(new Set(wall.map(image => image.src)).size).toBe(8);
     expect(stage.querySelector(".ep-spv__ntf-cov img")?.getAttribute("src")).toBe(setupCovers.sololeveling.src);

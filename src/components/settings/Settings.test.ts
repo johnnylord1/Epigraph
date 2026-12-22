@@ -487,16 +487,20 @@ describe("Settings", () => {
     expect(container.querySelector(".settings-appearance-heading")).toBeNull();
 
     const source = readFileSync("src/components/settings/Settings.svelte", "utf8");
+    const switchSource = readFileSync("src/components/ui/Switch.svelte", "utf8");
+    const portSource = readFileSync("src/styles/nocturne-port.css", "utf8");
     expect(source).toContain("--per: 6");
     expect(source).toContain("@container settings-appearance (width < 1100px)");
     expect(source).toContain("@container settings-appearance (width < 900px)");
     expect(source).toContain("flex: 0 0 calc((100% - (var(--per) - 1) * 16px) / var(--per))");
-    expect(source).toContain("width: 30px");
-    expect(source).toContain("height: 18px");
-    expect(source).toContain("width: 12px");
-    expect(source).toContain("height: 12px");
-    expect(source).toContain("border-radius: var(--ep-radius-cover)");
-    expect(source).toContain("border-radius: var(--ep-radius-control-thumb)");
+    for (const css of [switchSource, portSource]) {
+      expect(css).toContain("width: 30px");
+      expect(css).toContain("height: 18px");
+      expect(css).toContain("height: 2px");
+      expect(css).toContain("width: 10px");
+      expect(css).toContain("height: 10px");
+      expect(css).toContain("border-radius: 50%");
+    }
   });
 
   test("updates the live Reader preview when the reading direction changes", async () => {
@@ -880,7 +884,7 @@ describe("Settings", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tracking" }));
     const aniListRow = (await screen.findByAltText("AniList")).closest<HTMLElement>(".settings-row")!;
-    await fireEvent.click(within(aniListRow).getByRole("button", { name: "Login" }));
+    await fireEvent.click(within(aniListRow).getByRole("button", { name: "Connect" }));
 
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("open_tracker_oauth_window", { url: "https://anilist.test/oauth?response_type=token", sessionId: expect.any(String) }));
     const sessionId = invokeMock.mock.calls.find(([command]) => command === "open_tracker_oauth_window")![1]!.sessionId;
@@ -1351,14 +1355,14 @@ describe("Settings", () => {
     expect(store.settings.discordRpc).toBe(true);
 
     // The row asks first; Cancel changes nothing.
-    await fireEvent.click(screen.getByRole("button", { name: "Reset all settings" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(screen.getByText("Return every setting to its default?")).toBeTruthy();
     expect(store.settings.discordRpc).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(store.settings.discordRpc).toBe(true);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Reset all settings" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Reset all settings" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
     expect(store.settings.discordRpc).toBe(DEFAULT_SETTINGS.discordRpc);
     expect(store.settings.theme).toBe("nocturne");

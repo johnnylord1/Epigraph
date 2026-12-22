@@ -660,13 +660,20 @@
   let queuedCount: number = $derived(queue.filter((item: DownloadQueueItem) => getVisualState(item) === "queued").length);
   let failedCount: number = $derived(queue.filter((item: DownloadQueueItem) => getVisualState(item) === "error").length);
   let finishedCount: number = $derived(queue.filter((item: DownloadQueueItem) => getVisualState(item) === "finished").length);
+  let unfinishedCount: number = $derived(queueSize - finishedCount);
   let speedSummary: string = $derived(
     activeCount === 0 ? $_("downloads.summary.idle") : observedSpeedPerSecond === null ? $_("downloads.summary.measuring") : `${formatObservedSpeed(observedSpeedPerSecond)}/s`,
   );
   let summaryStatus: string = $derived(
     queueSize === 0
       ? $_("downloads.summary.noneQueued")
-      : $_("downloads.summary.counts", { values: { active: activeCount, paused: pausedCount } }),
+      : activeCount > 0 && pausedCount > 0
+        ? $_("downloads.summary.counts", { values: { active: activeCount, paused: pausedCount } })
+        : activeCount > 0
+          ? $_("downloads.summary.activeOnly", { values: { active: activeCount } })
+          : pausedCount > 0
+            ? $_("downloads.summary.pausedOnly", { values: { paused: pausedCount } })
+            : "",
   );
 
   function formatChapterCount(count: number): string {
@@ -823,8 +830,8 @@
         <div>
           <h1 class="ep-h1">{$_("shell.navigation.downloads")}</h1>
           <!-- An empty queue says so once, in the page below; the header line only counts a real queue. -->
-          {#if queueSize > 0}
-            <p class="downloads-page__summary"><strong>{queueSize}</strong> {queueSize === 1 ? $_("downloads.chapterUnitOne") : $_("ui_chapters")} · {summaryStatus}</p>
+          {#if unfinishedCount > 0}
+            <p class="downloads-page__summary"><strong>{unfinishedCount}</strong> {unfinishedCount === 1 ? $_("downloads.chapterUnitOne") : $_("ui_chapters")}{summaryStatus ? ` · ${summaryStatus}` : ""}</p>
           {/if}
         </div>
         <div class="downloads-page__header-actions">
@@ -1023,8 +1030,8 @@
   .downloads-page {
     width: min(100%, 1280px);
     margin: 0 auto;
-    /* downloads.html: the page sits 48px in from the canvas edges, its title 32px down. */
-    padding: 32px 48px 44px;
+    /* The same fluid gutter as the Library and Settings, so titles share one left edge. */
+    padding: 32px clamp(28px, 3.4cqw, 56px) 44px;
   }
 
   .downloads-page__header,

@@ -1922,8 +1922,8 @@
 
   .ep-item__line {
     position: absolute;
-    left: 8px;
-    right: 8px;
+    left: 0;
+    right: 0;
     bottom: 2px;
   }
 

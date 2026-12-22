@@ -83,6 +83,7 @@
   const flareEnabled = $derived(Boolean(store.settings.flareSolverrEnabled));
   const proxyEnabled = $derived(Boolean(store.settings.socksProxyEnabled));
   const serverAuthUser = $derived((store.settings.serverAuthEnabled && store.settings.serverAuthUser?.trim()) || "");
+  const serverHost = $derived((store.runtimeServerUrl || store.settings.serverUrl || "127.0.0.1:4567").replace(/^https?:\/\//i, "").replace(/\/+$/, ""));
   const serverSignIn = $derived(Boolean(store.settings.serverAuthEnabled));
   const proxyAddress = $derived([store.settings.socksProxyHost?.trim(), store.settings.socksProxyPort?.trim()].filter(Boolean).join(":"));
   const roomy = $derived(tab === "keybinds" || tab === "content" || tab === "performance" || tab === "security");
@@ -212,11 +213,7 @@
       ? own.slice(0, 8).map((category) => ({ id: String(category.id), name: category.name, count: category.mangas?.nodes?.length ?? 0 }))
       : ownBooks.length
       ? ownBooks.slice(0, 8).map((category) => ({ id: `b${category.id}`, name: category.name, count: countBooksForCategory(category.id, store.settings.booksCategoryAssignments) }))
-      : [
-          { id: "1", name: $_("tracking_status_reading"), count: 11 },
-          { id: "2", name: $_("tracking_status_completed"), count: 6 },
-          { id: "3", name: $_("tracking_status_planToRead"), count: 7 },
-        ];
+      : [];
     return shelves.map((shelf, index) => ({ ...shelf, tone: SHELF_TONES[index % SHELF_TONES.length] }));
   });
 
@@ -238,11 +235,22 @@
     <section class="ep-spv__block" data-preview-for="startup">
       <div class="ep-spv__eyebrow">{$_("settings_stage_opens")}</div>
       <div class="ep-spv__subhead">{launchIntoLibrary ? $_("shell_navigation_library") : $_("shell_navigation_home")}</div>
-      <div class="ep-spv__wall" aria-hidden="true">
-        {#each sampleWorks as work (work.src)}
-          <Cover src={work.src} size="sm" className="ep-spv__tile" />
-        {/each}
-      </div>
+      {#if launchIntoLibrary}
+        <div class="ep-spv__wall" aria-hidden="true">
+          {#each sampleWorks as work (work.src)}
+            <Cover src={work.src} size="sm" className="ep-spv__tile" />
+          {/each}
+        </div>
+      {:else}
+        <div class="ep-spv__home" aria-hidden="true">
+          <Cover src={featured.src} size="sm" className="ep-spv__home-cover" />
+          <div class="ep-spv__home-copy">
+            <span class="ep-spv__home-title ep-trunc">{featured.title}</span>
+            <span>{$_("detail_chapterNumber", { value: 12 })}</span>
+            <span class="ep-spv__home-go">{$_("home_continueReading")}</span>
+          </div>
+        </div>
+      {/if}
     </section>
 
     <section class="ep-spv__block" data-preview-for="notifications">
@@ -344,6 +352,8 @@
             <span class="ep-spv__shelf-name ep-trunc">{shelf.name}</span>
             <span class="ep-spv__shelf-count">{shelf.count}</span>
           </div>
+        {:else}
+          <p class="ep-spv__tr-status">{$_("settings_stage_noCategories")}</p>
         {/each}
       </div>
     </section>
@@ -462,7 +472,7 @@
       <div class="ep-spv__srv">
         <div class="ep-spv__sec-host">
           {#if serverSignIn}<LockSimple size={16} aria-hidden="true" />{:else}<Globe size={16} aria-hidden="true" />{/if}
-          <b>127.0.0.1:4567</b>
+          <b>{serverHost}</b>
         </div>
         <span class="ep-spv__srv-line">
           <i class="ep-spv__dot {serverSignIn ? 'ep-spv__dot--ok' : 'ep-spv__dot--warn'}" aria-hidden="true"></i>
@@ -530,6 +540,39 @@
     font-weight: 600;
     line-height: 18px;
     color: var(--ep-ink-1);
+  }
+
+  .ep-spv__home {
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+  }
+
+  .ep-spv__home :global(.ep-spv__home-cover) {
+    flex: none;
+    width: 74px;
+    aspect-ratio: 2 / 3;
+    border-radius: 5px;
+  }
+
+  .ep-spv__home-copy {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ep-ink-2);
+  }
+
+  .ep-spv__home-title {
+    color: var(--ep-ink-1);
+    font: 500 17px/20px var(--ep-font-display);
+  }
+
+  .ep-spv__home-go {
+    margin-top: 6px;
+    color: var(--ep-accent);
+    font: 500 15px/18px var(--ep-font-display);
   }
 
   .ep-spv__wall {

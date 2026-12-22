@@ -221,7 +221,7 @@ describe("Downloads", () => {
     });
 
     expect(container.querySelector(".downloads-page__eyebrow")).toBeNull();
-    expect(container.querySelector(".downloads-page__summary")?.textContent).toMatch(/4 chapters/);
+    expect(container.querySelector(".downloads-page__summary")?.textContent).toMatch(/3 chapters · 1 running/);
     expect(container.querySelector('[data-download-work-id="1"] .downloads-work__cover')?.getAttribute("src"))
       .toContain("/covers/vagabond.png");
     expect(container.querySelector('[data-download-work-id="4"] .downloads-work__cover')?.getAttribute("src"))

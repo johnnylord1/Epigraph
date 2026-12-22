@@ -34,6 +34,7 @@
 ></button>
 
 <style>
+  /* A line with a dot, like the app's sliders: no filled track to read as a box or a pill. */
   .ep-sw {
     position: relative;
     display: inline-block;
@@ -42,44 +43,51 @@
     height: 18px;
     padding: 0;
     border: 0;
-    border-radius: var(--ep-radius-cover);
-    background: var(--ep-track);
+    background: transparent;
     cursor: default;
-    transition: background-color 160ms var(--ep-ease-out), opacity 140ms var(--ep-ease-out);
+    transition: opacity 140ms var(--ep-ease-out);
+  }
+
+  .ep-sw::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: color-mix(in oklch, var(--ep-ink-1) 22%, transparent);
+    transition: background-color 160ms var(--ep-ease-out);
   }
 
   .ep-sw::after {
     content: "";
     position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 12px;
-    height: 12px;
-    border-radius: var(--ep-radius-control-thumb);
-    background: color-mix(in oklch, var(--ep-ink-1) 55%, transparent);
+    top: 4px;
+    left: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    /* Opaque, so the line never shows through the dot. */
+    background: color-mix(in oklch, var(--ep-ink-1) 58%, var(--ep-bg-canvas));
     transition: transform 180ms var(--ep-ease-out), background-color 160ms var(--ep-ease-out);
   }
 
-  .ep-sw.is-on {
+  .ep-sw.is-on::before {
     background: var(--ep-accent);
   }
 
   .ep-sw.is-on::after {
-    transform: translateX(12px);
-    background: var(--ep-on-accent);
+    transform: translateX(20px);
+    background: var(--ep-accent);
   }
 
-  /* controls.html hover: the off thumb brightens, the on track lightens toward ink */
   .ep-sw:hover::after {
-    background: color-mix(in oklch, var(--ep-ink-1) 80%, transparent);
+    background: color-mix(in oklch, var(--ep-ink-1) 85%, var(--ep-bg-canvas));
   }
 
-  .ep-sw.is-on:hover {
-    background: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
-  }
-
+  .ep-sw.is-on:hover::before,
   .ep-sw.is-on:hover::after {
-    background: var(--ep-on-accent);
+    background: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
   }
 
   .ep-sw:focus-visible {

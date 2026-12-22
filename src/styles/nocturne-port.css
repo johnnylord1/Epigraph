@@ -2617,52 +2617,64 @@ html[data-epigraph-motion="idle"] .epigraph-port--splash .brand-mark {
   gap: calc(8px * var(--hud-scale));
 }
 
+/* Same line and dot as components/ui/Switch.svelte. */
 .epigraph-port--settings .settings-toggle {
   position: relative;
-  width: calc(40px * var(--hud-scale));
-  height: calc(22px * var(--hud-scale));
-  border: none;
-  border-radius: 999px;
-  background: var(--ep-track);
-  cursor: pointer;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
   flex: 0 0 auto;
-  transition: background 180ms ease, opacity 140ms ease, transform 90ms ease, box-shadow 180ms ease;
-  box-shadow: var(--component-settings-toggle-shadow);
+  transition: opacity 140ms ease;
+}
+
+.epigraph-port--settings .settings-toggle::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: color-mix(in oklch, var(--ep-ink-1) 22%, transparent);
+  transition: background-color 160ms ease;
 }
 
 .epigraph-port--settings .settings-toggle::after {
   content: "";
   position: absolute;
-  top: calc(2px * var(--hud-scale));
-  left: calc(2px * var(--hud-scale));
-  width: calc(18px * var(--hud-scale));
-  height: calc(18px * var(--hud-scale));
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--ep-ink-1) 55%, transparent);
-  transition: transform 180ms ease, background 180ms ease;
+  top: 4px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--ep-ink-1) 58%, var(--ep-bg-canvas));
+  transition: transform 180ms ease, background-color 160ms ease;
 }
 
-.epigraph-port--settings .settings-toggle.is-on {
+.epigraph-port--settings .settings-toggle.is-on::before {
   background: var(--ep-accent);
 }
 
-.epigraph-port--settings .settings-toggle:hover:not(:disabled):not([aria-disabled="true"]) {
-  box-shadow: var(--component-settings-toggle-hover-shadow);
-}
-
-.epigraph-port--settings .settings-toggle:active:not(:disabled):not([aria-disabled="true"]) {
-  transform: scale(0.97);
-}
-
 .epigraph-port--settings .settings-toggle.is-on::after {
-  transform: translateX(calc(18px * var(--hud-scale)));
-  background: var(--ep-on-accent);
+  transform: translateX(20px);
+  background: var(--ep-accent);
+}
+
+.epigraph-port--settings .settings-toggle:hover:not(:disabled):not([aria-disabled="true"])::after {
+  background: color-mix(in oklch, var(--ep-ink-1) 85%, var(--ep-bg-canvas));
+}
+
+.epigraph-port--settings .settings-toggle.is-on:hover:not(:disabled):not([aria-disabled="true"])::before,
+.epigraph-port--settings .settings-toggle.is-on:hover:not(:disabled):not([aria-disabled="true"])::after {
+  background: color-mix(in oklch, var(--ep-accent) 70%, var(--ep-ink-1));
 }
 
 .epigraph-port--settings .settings-toggle:disabled,
 .epigraph-port--settings .settings-toggle[aria-disabled="true"] {
   cursor: default;
-  opacity: 0.72;
+  opacity: 0.38;
 }
 
 .epigraph-port--settings .settings-chip-list {

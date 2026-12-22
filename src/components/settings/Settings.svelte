@@ -556,6 +556,16 @@
       label: code === "all" ? $_("ui_allLanguages") : appLanguageLabel(code, locale, ""),
     }));
   });
+  // An empty preference follows the app's language.
+  const preferredLanguage = $derived((store.settings.preferredExtensionLang ?? "").trim().toLowerCase());
+  const preferredLanguages = $derived.by(() => {
+    const known = sourceLanguages.filter((lang) => lang.code !== "all").sort((a, b) => a.label.localeCompare(b.label));
+    if (preferredLanguage && !known.some((lang) => lang.code === preferredLanguage)) {
+      const locale = appliedAppLanguage() ?? resolveAppLocale(store.settings.appLanguage);
+      known.push({ code: preferredLanguage, label: appLanguageLabel(preferredLanguage, locale, "") });
+    }
+    return [{ code: "", label: $_("settings_readerPane_automatic") }, ...known];
+  });
   const enabledLanguages = $derived(store.settings.contentSourceLanguages?.map(code => code.toLowerCase())
     ?? sourceLanguages.map(lang => lang.code));
   function toggleSourceLanguage(code: string) {
@@ -3473,7 +3483,7 @@
   const flareUrlIsHere = $derived(/^(https?:\/\/)?(localhost|127\.0\.0\.1)(:8191)?(\/|$)/i.test(flareUrl.trim() || "localhost"));
   const flareInstance = $derived<FlareInstance>(
     flareInstanceChoice
-      ?? (!flareUrlIsHere ? "custom" : flareDockerStatus?.running ? "docker" : flareLocalStatus?.installed || flareLocalAutoStart ? "local" : "custom"),
+      ?? (!flareUrlIsHere ? "custom" : flareDockerStatus?.running ? "docker" : "local"),
   );
   const flareInstanceLabel = $derived($_(
     flareInstance === "docker" ? "settings_security_flareDocker" : flareInstance === "local" ? "settings_security_flareLocal" : "settings_security_flareCustom",
@@ -4978,13 +4988,19 @@
                       <p class="settings-mini-row__label">{$_("settings.general.desktop.sourceLanguage")}</p>
                       <p class="settings-mini-row__hint">{$_("settings.general.desktop.sourceLanguageHint")}</p>
                     </div>
-                    <input
-                      class="settings-text-input settings-text-input--short"
-                      value={store.settings.preferredExtensionLang ?? ""}
-                      oninput={(event) => updateSettings({ preferredExtensionLang: event.currentTarget.value.trim().toLowerCase() })}
-                      placeholder="en"
-                      spellcheck="false"
-                    />
+                    <div class="select-wrap" id="source-language">
+                      <button class="select-btn" type="button" onclick={() => toggleSelect("source-language")}>
+                        <span>{preferredLanguages.find((lang) => lang.code === preferredLanguage)?.label}</span>
+                        <svg class="select-caret" class:open={selectOpen === "source-language"} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+                      </button>
+                      {#if selectOpen === "source-language"}
+                        <div class="select-menu">
+                          {#each preferredLanguages as lang (lang.code)}
+                            <button class="select-option" class:active={preferredLanguage === lang.code} type="button" onclick={() => { updateSettings({ preferredExtensionLang: lang.code }); selectOpen = null; }}>{lang.label}</button>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
                   </div>
                 </div>
                 <div class="settings-card__footer settings-card__footer--split" style="margin-top:16px">
@@ -5906,7 +5922,7 @@
               <div class="settings-card__stack">
                 {#each [
                   { kind: "downloads" as const, label: $_("shell.navigation.downloads"), path: confirmedDownloadsPath || defaultDownloadsPath, empty: $_("settings.storage.notConfigured") },
-                  { kind: "local" as const, label: $_("settings.storage.books"), path: confirmedLocalSourcePath, empty: $_("common.optional") },
+                  { kind: "local" as const, label: $_("settings.storage.books"), path: confirmedLocalSourcePath, empty: $_("settings_storage_notChosen") },
                 ] as location (location.kind)}
                   <div class="settings-row settings-mini-row">
                     <div class="settings-mini-row__body">
@@ -6355,7 +6371,7 @@
                           <button class="ep-link" type="button" onclick={closeTrackerDetail}>{$_("settings_inline_cancel")}</button>
                         {:else}
                           <button class="n-btn n-btn--sm n-btn-ghost" type="button" onclick={() => usesOAuth(tracker) ? startOAuth(tracker) : startCredentials(tracker)}>
-                            {usesOAuth(tracker) ? $_("settings_inline_login") : $_("settings_inline_connect")}
+                            {$_("settings_inline_connect")}
                           </button>
                         {/if}
                       </div>
@@ -7192,7 +7208,7 @@
                   <p class="settings-mini-row__label">{$_("settings_inline_resetAllConfigsToDefault")}</p>
                   <p class="settings-mini-row__hint">{$_(clearAsk === "settings" ? "settings_inline_resetAllConfigsQuestion" : "settings_inline_resetAllConfigsHint")}</p>
                 </div>
-                {@render clearButtons("settings", $_("settings_inline_resetAllSettings"), resetAllSettingsToDefaults)}
+                {@render clearButtons("settings", $_("settings_inline_reset"), resetAllSettingsToDefaults)}
               </div>
             </div>
           </div>
@@ -8361,6 +8377,8 @@
   .settings-page:not(.settings-page--first-run) .settings-text-input { height: 34px; padding: 0; border: 0; border-bottom: 1px solid var(--ep-line); border-radius: var(--radius-none, 0); background: transparent; box-shadow: none; transition: border-color 140ms var(--ep-ease-out); }
   .settings-page:not(.settings-page--first-run) .settings-text-input:focus,
   .settings-page:not(.settings-page--first-run) .settings-text-input:focus-visible { border-bottom-color: var(--ep-accent); outline: none; box-shadow: none; }
+  /* On a row the value ends on the content edge, like every other control. */
+  .settings-page:not(.settings-page--first-run) .settings-mini-row > .settings-text-input { text-align: right; }
   .settings-page:not(.settings-page--first-run) .settings-text-input.path-input-error { border-bottom-color: var(--ep-danger); }
   .settings-page:not(.settings-page--first-run) .settings-reveal + .settings-row { border-top: 1px solid var(--ep-line); }
   .settings-page:not(.settings-page--first-run) .settings-reveal__label { margin: 12px 0 6px; color: var(--ep-ink-1); font-size: 13px; font-weight: var(--weight-medium); }
@@ -8390,9 +8408,6 @@
   .settings-page:not(.settings-page--first-run) .sec-status-pill { padding: 0; border: 0; background: transparent; color: var(--ep-ink-3); }
   .settings-page:not(.settings-page--first-run) .tracker-status-pill.pill-on,
   .settings-page:not(.settings-page--first-run) .sec-pill-on { color: var(--ep-ok); }
-  .settings-page:not(.settings-page--first-run) :global(.settings-toggle) { width: 30px; height: 18px; border-radius: var(--ep-radius-cover); }
-  .settings-page:not(.settings-page--first-run) :global(.settings-toggle)::after { top: 3px; left: 3px; width: 12px; height: 12px; border-radius: var(--ep-radius-control-thumb); }
-  .settings-page:not(.settings-page--first-run) :global(.settings-toggle.is-on)::after { transform: translateX(12px); }
   .settings-page:not(.settings-page--first-run) .settings-appearance-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-3); }
   .settings-page:not(.settings-page--first-run) .settings-appearance-action {
     display: inline-flex;
@@ -8526,10 +8541,9 @@
   .settings-page:not(.settings-page--first-run) .settings-theme-art .pv-ac {
     position: absolute;
     left: 36%;
-    bottom: 14%;
-    width: 34%;
-    height: 12%;
-    border-radius: var(--ep-radius-sm);
+    bottom: 18%;
+    width: 24%;
+    height: 2px;
     background: var(--ep-accent);
   }
   .settings-page:not(.settings-page--first-run) .settings-theme-art--system .pv-sb { background: var(--ep-bg-lift); }
@@ -8556,8 +8570,8 @@
   .settings-page:not(.settings-page--first-run) .settings-sync-dev__more { margin-right: -8px; color: var(--ep-ink-3); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev:is(.is-inactive, .is-paused) .settings-sync-dev__name { color: var(--ep-ink-2); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev.is-inactive > :global(svg) { color: var(--ep-ink-3); }
-  .settings-page:not(.settings-page--first-run) .settings-sync-open { padding: 0; border: 0; background: transparent; color: var(--ep-ink-2); font: 500 13px/18px var(--ep-font-ui); cursor: pointer; }
-  .settings-page:not(.settings-page--first-run) .settings-sync-open:hover { color: var(--ep-ink-1); }
+  .settings-page:not(.settings-page--first-run) .settings-sync-open { padding: 0; border: 0; background: transparent; color: var(--ep-ink-1); font: 500 13px/18px var(--ep-font-ui); cursor: pointer; }
+  .settings-page:not(.settings-page--first-run) .settings-sync-open:hover { color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add { min-height: 48px; cursor: pointer; color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > :global(svg) { justify-self: center; color: var(--ep-accent); }
   .settings-page:not(.settings-page--first-run) .settings-sync-dev--add > span { grid-column: 2 / -1; font-size: 13px; }
