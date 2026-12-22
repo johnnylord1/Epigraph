@@ -1030,9 +1030,10 @@
             {#each visibleNovelChapters as chapter (chapter.id)}
               {@const isCurrent = chapter.id === lastReadChapterId}
               {@const isBookmarked = bookmarkedChapterIds.has(chapter.id)}
+              {@const secondaryTitle = chapterSecondaryLabel(chapter)}
               <button class="grid-cell novel-grid-cell" class:read={!chapter.unread} class:in-progress={isCurrent} onclick={() => openChapter(chapter.id, chapter.path, chapter.title)} oncontextmenu={(event) => openChapterMenu(event, chapter.id)} title={chapterTitle(chapter)}>
                 <span class="grid-cell-title">{chapterPrimaryLabel(chapter)}</span>
-                {#if chapterSecondaryLabel(chapter)}<span class="grid-cell-sub">{chapterSecondaryLabel(chapter)}</span>{/if}
+                {#if secondaryTitle}<span class="grid-cell-sub">{secondaryTitle}</span>{/if}
                 <span class="chapter-progress" class:is-empty={chapter.unread}><span class="chapter-progress__fill" style={`width: ${chapter.unread ? 0 : 100}%`}></span></span>
                 {#if downloadingIds.has(chapter.id)}<span class="grid-cell-spinner"><CircleNotch size={10} weight="light" class="anim-spin" /></span>{:else if isChapterDownloaded(chapter)}<span class="grid-cell-dl" title={$_("detail.stats.downloaded")}></span>{/if}
                 {#if isCurrent}<span class="grid-cell-mark novel-current-dot" title={$_("bookDetail_filter_current")}></span>{/if}

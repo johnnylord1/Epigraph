@@ -1742,7 +1742,7 @@
   }
 
   function goPrev() {
-    if (!activeBook || loading) return;
+    if (!activeBook || loading || error) return;
     animateTurn();
     tts.stop();
     if (activeBook.subtype === "epub") {
@@ -1843,7 +1843,7 @@
   }
 
   function goNext() {
-    if (!activeBook || loading) return;
+    if (!activeBook || loading || error) return;
     animateTurn();
     tts.stop();
     if (activeBook.subtype === "epub") {
@@ -1867,7 +1867,7 @@
   }
 
   function jumpToSliderValue(value: number) {
-    if (!activeBook || loading) return;
+    if (!activeBook || loading || error) return;
     tts.stop();
     if (activeBook.subtype === "epub") {
       const pct = Math.max(0, Math.min(1, value / 100));
