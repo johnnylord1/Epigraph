@@ -232,6 +232,7 @@
   let categoryLoadRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let categoryLoadRetryCount = 0;
   let recoveredEmptyStartupCategory = false;
+  let categoryMembersHydrating = $state(false);
   const categoryMemberRefreshAttempts = new Set<number>();
   let lastLoadedScopeKey: string | null = null;
   const libraryLoadRetryLimit = 8;
@@ -356,6 +357,19 @@
     booksDefaultApplied = true;
     untrack(() => {
       if (bookActiveCategoryId === null) updateBooksLibraryUi({ activeCategoryId: defaultId });
+    });
+  });
+
+  // Comics shelves load from Suwayomi after mount, so wait until the default exists before applying it.
+  let comicsDefaultApplied = false;
+  $effect(() => {
+    const defaultId = store.settings.defaultLibraryCategoryId ?? null;
+    if (comicsDefaultApplied || !defaultId) return;
+    if (store.librarySection !== "comics") return;
+    if (!comicsSectionState.visibleCategories.some((category) => category.id === defaultId)) return;
+    comicsDefaultApplied = true;
+    untrack(() => {
+      if (store.libraryFilter === "library") setLibraryFilter(String(defaultId));
     });
   });
 
@@ -567,6 +581,7 @@
 
   async function hydrateCategoryMembers(force = false) {
     if (hydrateCategoriesInFlight) return hydrateCategoriesInFlight;
+    categoryMembersHydrating = true;
     hydrateCategoriesInFlight = (async () => {
       try {
         if (force) cache.clear(CATEGORY_MEMBERS_CACHE_KEY);
@@ -577,6 +592,7 @@
         return categories;
       } finally {
         hydrateCategoriesInFlight = null;
+        categoryMembersHydrating = false;
       }
     })();
     return hydrateCategoriesInFlight;
@@ -963,6 +979,7 @@
     const filter = store.libraryFilter;
     if (store.librarySection !== "comics") return;
     if (isComicsBaseLibraryFilter(filter)) return;
+    if (store.categories.length === 0) return;
 
     const id = Number(filter);
     if (!store.categories.some((category) => category.id === id)) {
@@ -1092,13 +1109,14 @@
   $effect(() => {
     if (store.frontPage !== "library" || recoveredEmptyStartupCategory) return;
     if (store.librarySection !== "comics") return;
-    if (loading || comicsSearch.trim() || activeLibraryGenre) return;
+    if (loading || categoryMembersHydrating || comicsSearch.trim() || activeLibraryGenre) return;
     const filter = store.libraryFilter;
     if (filter === "library" || filter === "downloaded") return;
     if (allManga.length === 0) return;
 
     const category = comicsSectionState.visibleCategories.find((entry) => String(entry.id) === filter);
     if (!category) return;
+    if (!categoryHasMangaMembers(category.id)) return;
     const count = comicsSectionState.counts[filter] ?? 0;
     if (count > 0) return;
 
@@ -1550,28 +1568,51 @@
     const novel = [...genreFilteredNovelEntries].sort((left, right) => (novelProgressByNovelId.get(right.id)?.updatedAt ?? 0) - (novelProgressByNovelId.get(left.id)?.updatedAt ?? 0))[0];
     const localAt = local ? bookProgressByBookId.get(local.id)?.lastReadAt ?? 0 : 0;
     const novelAt = novel ? novelProgressByNovelId.get(novel.id)?.updatedAt ?? 0 : 0;
-    if (novel && novelAt > localAt) {
-      const chapter = getNovelResumeChapter(novelsLibraryState, novel.id);
-      const alsoReading = genreFilteredNovelEntries
-        .filter((entry) => entry.id !== novel.id)
+    const buildAlsoReading = (excludeBookId: string | null, excludeNovelId: string | null) => {
+      const candidates = [
+        ...genreFilteredBooks
+          .filter((book) => book.id !== excludeBookId && !isFinishedBook(book.id) && (bookProgressByBookId.get(book.id)?.lastReadAt ?? 0) > 0)
+          .map((book) => ({
+            readAt: bookProgressByBookId.get(book.id)?.lastReadAt ?? 0,
+            item: {
+              id: `book:${book.id}`,
+              title: book.title,
+              coverSrc: BookAssetResolver.resolveCoverSrc(book),
+              chapterLabel: bookPlaceLabel(book),
+              unreadLabel: undefined,
+              onOpen: () => { setActiveBookId(book.id); },
+            },
+          })),
+        ...genreFilteredNovelEntries
+          .filter((entry) => entry.id !== excludeNovelId && (novelProgressByNovelId.get(entry.id)?.updatedAt ?? 0) > 0)
+          .map((entry) => ({
+            readAt: novelProgressByNovelId.get(entry.id)?.updatedAt ?? 0,
+            item: {
+              id: `novel:${entry.id}`,
+              title: entry.title,
+              coverSrc: entry.coverUrl,
+              chapterLabel: getNovelResumeChapter(novelsLibraryState, entry.id)?.title ?? $_("home_continueReading"),
+              unreadLabel: undefined,
+              onOpen: () => openNovelCard(entry.id),
+            },
+          })),
+      ];
+      return candidates
+        .sort((left, right) => right.readAt - left.readAt)
         .slice(0, 3)
-        .map((entry) => ({
-          id: `novel:${entry.id}`,
-          title: entry.title,
-          coverSrc: entry.coverUrl,
-          chapterLabel: getNovelResumeChapter(novelsLibraryState, entry.id)?.title ?? $_("home_continueReading"),
-          unreadLabel: undefined,
-          onOpen: () => openNovelCard(entry.id),
-        }));
+        .map((candidate) => candidate.item);
+    };
+    if (novel && (!local || novelAt > localAt)) {
+      const chapter = getNovelResumeChapter(novelsLibraryState, novel.id);
       return {
         id: novel.id,
         title: novel.title,
         author: novel.author ?? "",
         coverSrc: novel.coverUrl,
-        eyebrow: chapter ? $_("library.hero.whereStoppedChapter", { chapter: chapter.chapterNumber ?? chapter.order }) : $_("home.inYourLibrary"),
-        detail: chapter?.title ?? "",
-        started: true,
-        alsoReading,
+        eyebrow: novelAt > 0 && chapter ? $_("library.hero.whereStoppedChapter", { chapter: chapter.chapterNumber ?? chapter.order }) : $_("home.inYourLibrary"),
+        detail: novelAt > 0 ? (chapter?.title ?? "") : "",
+        started: novelAt > 0,
+        alsoReading: buildAlsoReading(null, novel.id),
         onResume: () => resumeNovel(novel.id),
         onDetails: () => openNovelCard(novel.id),
         onMore: () => {},
@@ -1579,18 +1620,6 @@
     }
     if (!local) return null;
     const progress = bookProgressByBookId.get(local.id);
-    const alsoReading = genreFilteredBooks
-      .filter((book) => book.id !== local.id && !isFinishedBook(book.id))
-      .sort((left, right) => (bookProgressByBookId.get(right.id)?.lastReadAt ?? 0) - (bookProgressByBookId.get(left.id)?.lastReadAt ?? 0))
-      .slice(0, 3)
-      .map((book) => ({
-        id: `book:${book.id}`,
-        title: book.title,
-        coverSrc: BookAssetResolver.resolveCoverSrc(book),
-        chapterLabel: bookPlaceLabel(book),
-        unreadLabel: undefined,
-        onOpen: () => { setActiveBookId(book.id); },
-      }));
     return {
       id: local.id,
       title: local.title,
@@ -1599,7 +1628,7 @@
       eyebrow: progress?.lastReadAt ? $_("home_whereYouStopped") : $_("home.inYourLibrary"),
       detail: progress?.lastReadAt ? bookPlaceLabel(local) : "",
       started: Boolean(progress?.lastReadAt),
-      alsoReading,
+      alsoReading: buildAlsoReading(local.id, null),
       onResume: () => { setActiveBookId(local.id); store.openBookReader(local.id); },
       onDetails: () => { setActiveBookId(local.id); },
       onMore: () => {},
@@ -2618,11 +2647,6 @@
 
     if (store.settings.defaultLibrarySection !== "last-used") {
       setLibrarySection(store.settings.defaultLibrarySection);
-    }
-
-    const defaultId = store.settings.defaultLibraryCategoryId;
-    if (store.librarySection === "comics" && defaultId && store.libraryFilter === "library") {
-      store.libraryFilter = String(defaultId);
     }
 
     return () => {
