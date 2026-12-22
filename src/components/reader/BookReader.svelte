@@ -3045,6 +3045,8 @@
   .epub-host :global(.epub-container) {
     scrollbar-width: none;
     outline: none; /* focused only so the arrow and page keys scroll it */
+    /* epub.js moves the scroll itself when a chapter loads above; the browser doing it too skipped half a chapter */
+    overflow-anchor: none;
   }
 
   .pdf-stage {

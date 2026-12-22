@@ -134,6 +134,31 @@ describe("EPUB", () => {
     await waitFor(() => expect(topParagraph()?.[0]).toBe(2), { timeout: 5_000 });
   });
 
+  test("opens a chapter on its first line and scrolls back into the one before without a jump", async () => {
+    for (const chapter of [2, 3, 4]) {
+      await userEvent.keyboard("]");
+      await waitFor(() => expect(topParagraph()?.[0]).toBe(chapter), { timeout: 5_000 });
+      await settle(900);
+      expect(topParagraph()).toEqual([chapter, 0]);
+    }
+
+    const place = () => {
+      const [chapter, paragraph] = topParagraph()!;
+      return chapter * 40 + paragraph;
+    };
+    let before = place();
+    while (before > 2 * 40 + 30) {
+      scroller().scrollTop -= 160;
+      await settle(60);
+      scroller().scrollTop -= 160;
+      await settle(300);
+      const now = place();
+      expect(before - now).toBeGreaterThanOrEqual(0);
+      expect(before - now).toBeLessThanOrEqual(8);
+      before = now;
+    }
+  }, 60_000);
+
   test("scrolls with the page and arrow keys, also after a click on the text", async () => {
     await userEvent.keyboard("{PageDown}");
     await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(400));
