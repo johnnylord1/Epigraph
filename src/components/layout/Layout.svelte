@@ -342,9 +342,10 @@
   const canGoBack = $derived(Boolean(themeEditor) || hasDetailLayer || Boolean(subpageBack.handler) || navHistoryIndex > 0);
   const canGoForward = $derived(!themeEditor && !hasDetailLayer && navHistoryIndex < navHistory.length - 1);
   const settingsFullscreen = $derived(navPage === "settings" && !hasDetailLayer);
-  // The docked side pane belongs to the front page; detail layers, full-screen Settings and readers cover it.
+  // The docked side pane belongs to the front page; full-screen Settings and readers unmount it,
+  // while work details cover it from above so opening or closing a detail never shifts the canvas.
   const paneHosted = $derived(
-    !!shellPane.content && shellPane.owner === navPage && !hasDetailLayer && !settingsFullscreen && !readerActive,
+    !!shellPane.content && shellPane.owner === navPage && !settingsFullscreen && !readerActive,
   );
   const paneOpen = $derived(paneHosted && shellPane.open);
   const detailBreadcrumb = $derived.by(() => {
@@ -504,6 +505,9 @@
   let detailLoadedKey = $state<DetailKey | null>(null);
   let detailCacheVersion = $state(0);
   let detailPendingVisible = $state(false);
+  let detailSettled = $state(false);
+  let rootElement = $state<HTMLDivElement>();
+  let firstRunElement = $state<HTMLDivElement>();
   let mainElement = $state<HTMLDivElement>();
   // A page that was loaded before renders in the same frame as the switch, so no loading state
   // flashes between two cached pages (the load effect only runs after that first render).
@@ -660,12 +664,14 @@
     const identity = detailIdentity;
     const page = navPage;
     const canvas = mainElement;
+    const detailHost = rootElement ?? firstRunElement;
     const hasLayer = hasDetailLayer;
     const reading = readerActive;
     const priorPage = lastDetailPage;
     lastDetailPage = page;
     if (reading) detailReturns = true;
     else if (!hasLayer) detailReturns = false;
+    if (!hasLayer) detailSettled = false;
     if (identity === enteredDetail) return;
     enteredDetail = identity;
     detailMotion?.cancel();
@@ -674,16 +680,30 @@
     if (identity) {
       const direction = detailReturns ? -1 : 1;
       detailReturns = false;
-      detailMotion = playRouteArrival(canvas?.querySelector(":scope > .detail-layer:not([data-detail-leaving])"), {
+      detailSettled = false;
+      const entrance = playRouteArrival(detailHost?.querySelector(":scope > .detail-layer:not([data-detail-leaving])"), {
         direction,
         distance: 32,
-        duration: 280,
+        duration: 260,
       });
+      if (!entrance) {
+        detailSettled = true;
+        return;
+      }
+      detailMotion = entrance;
+      const settle = () => {
+        if (detailMotion !== entrance) return;
+        detailMotion = null;
+        if (hasDetailLayer) detailSettled = true;
+      };
+      entrance.onfinish = settle;
+      entrance.oncancel = settle;
     } else if (!hasLayer && page === priorPage && !reading) {
       detailMotion = playRouteArrival(canvas?.querySelector(":scope > .page-keepalive.is-front"), {
         direction: -1,
-        distance: 24,
-        duration: 280,
+        opacity: 1,
+        distance: 12,
+        duration: 220,
       });
     }
   });
@@ -694,11 +714,11 @@
     }
     node.setAttribute("data-detail-leaving", "");
     node.style.pointerEvents = "none";
-    node.style.zIndex = "calc(var(--z-reader) + 9)";
+    node.style.zIndex = "19";
     return {
       duration: 180,
       easing: cubicIn,
-      css: (t, u) => `opacity:${t};transform:translate3d(${(u * 28).toFixed(2)}px, 0, 0)`,
+      css: (t, u) => `opacity:${t};transform:translate3d(${(u * 32).toFixed(2)}px, 0, 0)`,
     };
   }
   let detailError = $state<string | null>(null);
@@ -989,7 +1009,7 @@
 {#if firstRunPending && firstRunLaunchCheck}
   <div class="first-run-layout" aria-busy="true"></div>
 {:else if firstRunPending}
-  <div class="first-run-layout" out:handOver>
+  <div class="first-run-layout" out:handOver bind:this={firstRunElement}>
     <FirstRun serverUnavailable={firstRunServerUnavailable} skippable={firstRunSkippable} onComplete={finishFirstRun} />
     {@render detailSurface()}
   </div>
@@ -997,9 +1017,10 @@
 <div
   class="root epigraph-app-shell ep-shell"
   class:is-rail={sidebarRail}
-  class:is-full={detailChrome || settingsFullscreen}
+  class:is-full={settingsFullscreen}
   class:has-pane={paneOpen}
   class:pane-glide={shellPane.gliding}
+  bind:this={rootElement}
   use:arriveAfterFirstRun
 >
   {#if !detailChrome}
@@ -1022,17 +1043,17 @@
       onToggleSyncDetails={toggleSyncDetails}
     />
   {/if}
-  {#if !detailChrome && !settingsFullscreen}
-    <Sidebar rail={sidebarRail} />
+  {#if !settingsFullscreen}
+    <Sidebar rail={sidebarRail} covered={detailChrome} />
   {/if}
-  <div class="main ep-canvas" class:main--settings={navPage === "settings"} data-selected-route={navPage} bind:this={mainElement}>
+  <div class="main ep-canvas" class:main--settings={navPage === "settings"} data-selected-route={navPage} inert={detailChrome} bind:this={mainElement}>
     {#each KEEP_ALIVE_PAGES as key (key)}
       {#if keptPages[key]}
         {@const KeptPage = keptPages[key]}
         <div
           class="page-keepalive"
           class:is-front={navPage === key}
-          class:is-covered={detailChrome}
+          class:is-covered={detailSettled}
           data-keepalive-page={key}
           aria-hidden={navPage !== key}
         >
@@ -1123,14 +1144,15 @@
       {/key}
     {/if}
 
-    {@render detailSurface()}
   </div>
 
   {#if paneHosted && shellPane.content}
-    <aside class="shell-pane" class:is-open={paneOpen} aria-label={shellPane.label} inert={!paneOpen}>
+    <aside class="shell-pane" class:is-open={paneOpen} aria-label={shellPane.label} inert={!paneOpen || detailChrome}>
       <div class="shell-pane__in">{@render shellPane.content()}</div>
     </aside>
   {/if}
+
+  {@render detailSurface()}
 
   {#if activityPanelMounted}
     {#if ActivityPopoverComponent}
@@ -1312,15 +1334,21 @@
   .main :global(.window-controls-inline),
   .main :global(.n-topbar .activity-btn),
   .main :global(.n-topbar__left),
-  .main :global(.n-topbar__right) {
+  .main :global(.n-topbar__right),
+  .detail-layer :global(.window-controls-inline),
+  .detail-layer :global(.n-topbar .activity-btn),
+  .detail-layer :global(.n-topbar__left),
+  .detail-layer :global(.n-topbar__right) {
     display: none;
   }
 
-  .main :global(.n-topbar) {
+  .main :global(.n-topbar),
+  .detail-layer :global(.n-topbar) {
     display: none;
   }
 
-  .main :global(.n-content) {
+  .main :global(.n-content),
+  .detail-layer :global(.n-content) {
     margin-top: 0;
     height: 100%;
   }
@@ -1363,8 +1391,8 @@
     contain: layout paint style;
   }
 
-  /* A work page covers the whole canvas and takes the sidebar's width. Left rendered, the page under it was
-     laid out again at both widths, every card included, once on the way in and once on the way out. */
+  /* Once a detail surface finishes covering the shell, hide the kept-alive page underneath so
+     scrolling chapters doesn't pay paint cost for the hidden grid. */
   .page-keepalive.is-covered {
     content-visibility: hidden;
   }
@@ -1378,11 +1406,19 @@
     z-index: var(--component-app-leaving-page-z-index);
   }
 
+  /* Work details live above Sidebar, canvas and side pane so entering/exiting never resizes or
+     reflows the shell underneath, and stay below ShellTitleBar (25) and ActivityPopover (40). */
   .detail-layer {
     position: absolute;
     inset: 0;
-    z-index: calc(var(--z-reader) + 10);
+    container: canvas / inline-size;
+    overflow: hidden;
+    z-index: 20;
     background: var(--ep-bg-base, var(--component-detail-layer-bg));
+  }
+
+  .root > .detail-layer {
+    top: var(--ep-tb-h);
   }
 
   .detail-layer > :global(.series-v3-root.detail-focus) {

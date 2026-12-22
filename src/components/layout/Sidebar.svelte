@@ -48,9 +48,10 @@
 
   interface Props {
     rail?: boolean;
+    covered?: boolean;
   }
 
-  let { rail = false }: Props = $props();
+  let { rail = false, covered = false }: Props = $props();
 
   const isMac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
   const searchShortcut = isMac ? "⌘ K" : "Ctrl K";
@@ -332,7 +333,7 @@
   }
 </script>
 
-<aside class="ep-side" class:is-rail={rail} aria-label={$_("shell.navigation.primary")}>
+<aside class="ep-side" class:is-rail={rail} inert={covered} aria-hidden={covered} aria-label={$_("shell.navigation.primary")}>
   <button
     type="button"
     class="ep-side__search"
