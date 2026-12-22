@@ -1,5 +1,7 @@
 # Desempenho do first run
 
+Para o resto do app, veja [app-performance.md](app-performance.md).
+
 Medições e decisões de desempenho das telas do first run (dezembro de 2026). A regra: otimizar sem mudar nada visível. Cada mudança abaixo foi comprovada idêntica pixel a pixel antes de entrar. Uma troca que mude o visual precisa de aprovação antes.
 
 ## Como medir

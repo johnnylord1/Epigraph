@@ -95,6 +95,7 @@ The frontend is being rebuilt screen by screen to the native desktop design in `
 - Runtime detection lives in one function, `isTauri()` = `typeof window !== "undefined" && "__TAURI_INTERNALS__" in window`. Do not repeat the check in other modules.
 - Outside Tauri (`pnpm dev` in a browser, Playwright, browser component tests) the bridge answers from realistic mocks in `src/lib/bridge/mocks/`: a library with a few dozen comics, novels and books, varied title lengths, partial read progress, a running and a failed download, sync paired and unpaired, and the Suwayomi GraphQL responses those screens query. Fixtures use invented titles and generated placeholder covers, never copyrighted art or real user data.
 - Mocks load by dynamic import only when `isTauri()` is false and the build is a dev or test build, so they never ship in the production bundle. Mock behavior must not leak into the real product (see "Keep production behavior separate from test harness concerns").
+- Tauri runs a non-`async` command on the window's thread. A command that touches the disk or network, or waits for a process, is `async` or listed in `src-tauri/src/command_lanes.rs`, which keeps the order the page sent (saves depend on it).
 - Bridge functions are typed end to end: argument and result types mirror the Rust command signatures, and errors come back as the existing structured, redacted error shape.
 
 ### Native desktop behavior

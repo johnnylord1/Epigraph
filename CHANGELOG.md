@@ -36,6 +36,8 @@ All notable user-facing changes to Epigraph are documented here.
 - The window no longer freezes while the app saves or loads a novel or book library, imports a book, writes a cover, or checks Docker and FlareSolverr; saves keep their order and finish before the app closes.
 - Adding a novel with hundreds of chapters, saving the reading position with a large novel library, and restoring a novel backup no longer freeze the window for seconds.
 - Turning pages on a book that failed to open no longer raises an internal error.
+- The app opens without an internet connection: its interface fonts now ship with it instead of loading from Google.
+- Opening the Library, a work's page or Home, scrolling the Library and closing a reader take less work, with fewer repeated requests and no new download of covers already saved.
 - Context menus announce their items as menu items, return focus to their button on Escape, and close on Tab.
 - With the app lock on, the PIN screen now blocks the app until the PIN is entered: clicks, keyboard shortcuts and Tab no longer reach the library under it, and Enter anyway or Server settings on the startup error screen ask for the PIN first.
 - An EPUB that can no longer be opened (moved, renamed or damaged) now shows "Could not open this book" with the reason instead of a spinner that never ends.
