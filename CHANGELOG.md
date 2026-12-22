@@ -33,6 +33,8 @@ All notable user-facing changes to Epigraph are documented here.
 - A book that has never been opened shows "Start reading" on the Library hero, not "Continue reading".
 - At small window sizes the Library toolbar wraps its actions instead of covering the Books tab; in the collapsed sidebar, the Search tab no longer draws its count over the library analysis progress.
 - The book reader's error screen offers Retry.
+- The window no longer freezes while the app saves or loads a novel or book library, imports a book, writes a cover, or checks Docker and FlareSolverr; saves keep their order and finish before the app closes.
+- Turning pages on a book that failed to open no longer raises an internal error.
 - Context menus announce their items as menu items, return focus to their button on Escape, and close on Tab.
 - With the app lock on, the PIN screen now blocks the app until the PIN is entered: clicks, keyboard shortcuts and Tab no longer reach the library under it, and Enter anyway or Server settings on the startup error screen ask for the PIN first.
 - An EPUB that can no longer be opened (moved, renamed or damaged) now shows "Could not open this book" with the reason instead of a spinner that never ends.

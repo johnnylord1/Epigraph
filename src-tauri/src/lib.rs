@@ -1,4 +1,5 @@
 mod cloudflare_solver;
+mod command_lanes;
 mod compat;
 mod desktop_background;
 mod discord_cover;
@@ -9292,6 +9293,10 @@ pub(crate) fn prepare_owned_desktop_shutdown(app: &tauri::AppHandle) -> Result<(
         stop_flaresolverr_local()?;
     }
     clear_suwayomi_lan_state();
+    // A restart or an installer handoff ends the process right after this.
+    if !command_lanes::wait_until_idle(command_lanes::CLOSE_WAIT) {
+        eprintln!("[desktop shutdown] closing with commands still running");
+    }
     DESKTOP_EXIT_CONFIRMED.store(true, std::sync::atomic::Ordering::Release);
     Ok(())
 }
@@ -9415,7 +9420,7 @@ pub fn run() {
         .manage(syncd_desktop::SyncdDesktopState::default())
         .manage(syncd_replication::SyncdReplicationState::default())
         .manage(syncd_sidecar::SyncdState::default())
-        .invoke_handler(main_window_commands_only(tauri::generate_handler![
+        .invoke_handler(main_window_commands_only(command_lanes::in_lanes(tauri::generate_handler![
             restore_commands::restore_context,
             cloudflare_solver::builtin_cloudflare_solver_url,
             desktop_background::set_close_to_background,
@@ -9573,7 +9578,7 @@ pub fn run() {
             get_local_runtime_status,
             restart_app,
             relaunch_with_args,
-        ]))
+        ])))
         .setup(move |app| {
             // Do not hold the first paint hostage to a potentially large legacy
             // data tree. The merge is idempotent and conflict-safe; running it
@@ -9652,6 +9657,9 @@ pub fn run() {
         .expect("error while building epigraph");
 
     app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            command_lanes::wait_until_idle(command_lanes::CLOSE_WAIT);
+        }
         if let tauri::RunEvent::ExitRequested { api, .. } = &event {
             if !DESKTOP_EXIT_CONFIRMED.load(std::sync::atomic::Ordering::Acquire) {
                 api.prevent_exit();
