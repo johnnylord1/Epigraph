@@ -80,6 +80,15 @@ export function mutationMayChangeCatalog(document: string): boolean {
   return fields.length === 0 || fields.some((field) => !CATALOG_NEUTRAL_MUTATIONS.has(field));
 }
 
+/**
+ * The title a mutation adds to or removes from the library. Core finds a new title by itself, but not one
+ * that was removed or added back: without its id, paired devices would keep the old state.
+ */
+export function libraryEditMangaIds(document: string, variables: Record<string, unknown> | undefined): number[] {
+  if (typeof variables?.id !== "number" || typeof variables.inLibrary !== "boolean") return [];
+  return topLevelFields(document).includes("updateManga") ? [variables.id] : [];
+}
+
 function addIds(target: Set<number>, ids: readonly number[] | undefined) {
   for (const id of ids ?? []) {
     if (Number.isSafeInteger(id) && id > 0 && target.size < MAX_IDS_PER_REQUEST) target.add(id);
@@ -121,10 +130,11 @@ function schedule() {
 /**
  * Asks Core to mirror Suwayomi categories and title assignments soon, after this window changed the library,
  * its categories or extensions. Core also drops the catalog revision paired devices compare against until
- * that tick reads the change.
+ * that tick reads the change. `mangaIds` are the titles this window added or removed.
  */
-export function requestCatalogMirror() {
+export function requestCatalogMirror(mangaIds: readonly number[] = []) {
   if (typeof window === "undefined" || !(isTauri())) return;
+  addIds(pendingMangaIds, mangaIds);
   pendingCatalog = true;
   schedule();
 }

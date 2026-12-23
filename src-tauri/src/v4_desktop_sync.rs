@@ -58,6 +58,11 @@ const OUTBOX_RETRY_DELAY: Duration = Duration::from_secs(30);
 const OUTBOX_BATCH_ITEMS: usize = 15_000;
 const MAX_SYNCED_BOOK_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const V4_EVENT_LIBRARY_UPDATED: &str = "epigraph:v4-library-updated";
+/// Comics changed on another device. A joined computer's window brings them in through the comic
+/// bridge; the hosting one's looks for what this Core puts into its Suwayomi.
+const EVENT_COMIC_LIBRARY_CHANGED: &str = "syncd-comic-library-changed";
+/// A phone can send thousands of changes in a row; the window hears of them at most this often.
+const COMIC_ANNOUNCE_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
 struct ActiveV4Connection {
@@ -1556,6 +1561,73 @@ fn is_desktop_handled_domain(domain: &str) -> bool {
     matches!(domain, "novels" | "books" | "extensions" | "preferences")
 }
 
+/// Comics are not written here: this Core or, on a joined computer, the window does it. A bulk commit does not say what it holds, so it counts.
+fn stream_event_may_change_comics(event: &str, record: Option<&V4WireRecord>) -> bool {
+    match event {
+        "delta" => record.is_some_and(|record| {
+            record.domain == "comics"
+                || (record.domain == "extensions" && record.entity_key.starts_with("comic:"))
+        }),
+        "bulk_committed" | "catchup_required" => true,
+        _ => false,
+    }
+}
+
+/// The profiles announced within the last interval, and whether more changed since.
+fn comic_announcements() -> &'static StdMutex<HashMap<String, bool>> {
+    static ANNOUNCEMENTS: OnceLock<StdMutex<HashMap<String, bool>>> = OnceLock::new();
+    ANNOUNCEMENTS.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+/// The first change is announced at once, later ones when the interval ends.
+fn comic_change_starts_interval(profile_id: &str) -> bool {
+    let mut announcements = comic_announcements()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    match announcements.get_mut(profile_id) {
+        Some(changed_again) => {
+            *changed_again = true;
+            false
+        }
+        None => {
+            announcements.insert(profile_id.to_string(), false);
+            true
+        }
+    }
+}
+
+/// Whether changes came during the interval that ended, which starts another one.
+fn comic_interval_continues(profile_id: &str) -> bool {
+    let mut announcements = comic_announcements()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(changed_again @ true) = announcements.get_mut(profile_id) {
+        *changed_again = false;
+        return true;
+    }
+    announcements.remove(profile_id);
+    false
+}
+
+fn announce_comic_change(app: &AppHandle, profile_id: &str) {
+    if !comic_change_starts_interval(profile_id) {
+        return;
+    }
+    let (app, profile_id) = (app.clone(), profile_id.to_string());
+    tokio::spawn(async move {
+        loop {
+            let _ = app.emit(
+                EVENT_COMIC_LIBRARY_CHANGED,
+                json!({ "localProfileId": profile_id }),
+            );
+            tokio::time::sleep(COMIC_ANNOUNCE_INTERVAL).await;
+            if !comic_interval_continues(&profile_id) {
+                break;
+            }
+        }
+    });
+}
+
 fn build_snapshot_url(base_url: &str, after_seq: Option<i64>, as_of_seq: Option<i64>) -> String {
     let mut url = format!(
         "{base_url}/v4/snapshot?domains={DESKTOP_V4_DOMAINS}&includeTombstones=true&limit={V4_PAGE_LIMIT}"
@@ -1892,6 +1964,8 @@ async fn sync_and_stream_once(
     }
     if conn.tls_cert_sha256.is_some() {
         crate::syncd_replication::note_joined_v4_worker_live(app, &conn.profile_id).await;
+        // The catch-up above leaves comics out, so what changed while disconnected is looked for now.
+        announce_comic_change(app, &conn.profile_id);
     }
 
     let mut stream = resp.bytes_stream();
@@ -1910,6 +1984,7 @@ async fn sync_and_stream_once(
             let bytes = chunk.map_err(|err| err.to_string())?;
             let text = String::from_utf8_lossy(&bytes);
             line_buf.push_str(&text);
+            let mut comics_changed = false;
 
             while let Some(nl) = line_buf.find('\n') {
                 let line = line_buf[..nl].trim_end_matches('\r').to_string();
@@ -1923,6 +1998,8 @@ async fn sync_and_stream_once(
                             "delta" => {
                                 if let Ok(record) = serde_json::from_str::<V4WireRecord>(&payload) {
                                     if record.server_seq > cursor {
+                                        comics_changed |=
+                                            stream_event_may_change_comics(&ev, Some(&record));
                                         let relevant = is_desktop_handled_domain(&record.domain);
                                         if relevant {
                                             apply_remote_records_to_sqlite(
@@ -1941,6 +2018,7 @@ async fn sync_and_stream_once(
                                 }
                             }
                             "bulk_committed" | "catchup_required" => {
+                                comics_changed |= stream_event_may_change_comics(&ev, None);
                                 match pull_changes_paged(app, client, conn, cursor).await {
                                     Ok(next_seq) => {
                                         cursor = next_seq;
@@ -1968,6 +2046,9 @@ async fn sync_and_stream_once(
                     }
                     data_buf.push_str(data.trim_start());
                 }
+            }
+            if comics_changed {
+                announce_comic_change(app, &conn.profile_id);
             }
             // Heartbeats also wake the asset lane so files can appear without a record change.
             schedule_synced_book_asset_downloads(app, client, conn);
@@ -4909,6 +4990,40 @@ mod tests {
         let parsed: Value = serde_json::from_str(&decompressed).unwrap();
         assert_eq!(parsed["finalBatch"], json!(true));
         assert_eq!(parsed["items"].as_array().unwrap().len(), 100);
+    }
+
+    #[test]
+    fn comic_changes_on_the_stream_wake_the_window() {
+        let record = |domain: &str, entity_key: &str| V4WireRecord {
+            server_seq: 7,
+            domain: domain.to_string(),
+            entity_type: "entry".to_string(),
+            entity_key: entity_key.to_string(),
+            deleted: false,
+            hlc: Hlc::new(1, 0, "host".to_string()),
+            origin_device_id: "host".to_string(),
+            payload: json!({}),
+            updated_at_ms: 1,
+        };
+        let wakes = |record: V4WireRecord| stream_event_may_change_comics("delta", Some(&record));
+        assert!(wakes(record("comics", "1|/manga/1")));
+        assert!(wakes(record("extensions", "comic:eu.source")));
+        assert!(!wakes(record("extensions", "novel:source")));
+        assert!(!wakes(record("novels", "1")));
+        assert!(stream_event_may_change_comics("bulk_committed", None));
+        assert!(!stream_event_may_change_comics("clock", None));
+    }
+
+    #[test]
+    fn a_burst_of_comic_changes_is_announced_once_per_interval() {
+        let profile = "comic-announce-burst";
+        assert!(comic_change_starts_interval(profile));
+        assert!(!comic_change_starts_interval(profile));
+        assert!(!comic_change_starts_interval(profile));
+        assert!(comic_interval_continues(profile));
+        assert!(!comic_interval_continues(profile));
+        assert!(comic_change_starts_interval(profile));
+        assert!(!comic_interval_continues(profile));
     }
 
     #[test]

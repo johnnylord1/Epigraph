@@ -6,6 +6,9 @@ const SYNC_LANDING_INTERVAL_MS = 5_000;
 /** Idle safety fallback interval when event-driven wake subscriptions are active. */
 export const SYNC_LANDING_IDLE_FALLBACK_MS = 60_000;
 
+/** A change is announced before Core has put it into Suwayomi; checks stay close for this long after. */
+export const SYNC_LANDING_WAKE_WINDOW_MS = 15_000;
+
 /** While changes keep landing, how often they are shown; each reload reads the whole library. */
 export const SYNC_LIVE_RELOAD_INTERVAL_MS = 20_000;
 
@@ -142,6 +145,7 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
   let libraryGapMs = 0, worksGapMs = 0, retryAt = 0, consecutiveFailures = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let wakePending = false;
+  let watchCloselyUntil = 0;
   let wakeUnlisten: (() => void) | null = null;
   const hasEventWake = typeof handlers.subscribeWake === "function";
   const idleIntervalMs = handlers.idlePollIntervalMs ?? SYNC_LANDING_IDLE_FALLBACK_MS;
@@ -150,7 +154,7 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
 
   const nextDelayMs = () => {
     if (!hasEventWake) return SYNC_LANDING_INTERVAL_MS;
-    const active = wasArriving || !works.settled() || works.catalogChanged();
+    const active = wasArriving || !works.settled() || works.catalogChanged() || Date.now() < watchCloselyUntil;
     return active ? SYNC_LANDING_INTERVAL_MS : idleIntervalMs;
   };
 
@@ -263,6 +267,7 @@ export function startSyncLandingWatch(handlers: SyncLandingHandlers): () => void
   if (handlers.subscribeWake) {
     const wake = () => {
       if (stopped) return;
+      watchCloselyUntil = Date.now() + SYNC_LANDING_WAKE_WINDOW_MS;
       if (running) {
         wakePending = true;
         return;

@@ -390,6 +390,20 @@ describe("SeriesDetail chapter header", () => {
     expect(gqlMock).toHaveBeenLastCalledWith("UPDATE_MANGA", { id: 7, inLibrary: false });
   });
 
+  test("shows that another device removed the work while its page is open", async () => {
+    const profile = store.runtimeResolvedLocalProfileId;
+    store.runtimeResolvedLocalProfileId = "main";
+    render(SeriesDetail);
+    await screen.findByText("Arrival", { selector: ".ch-name" });
+    expect(screen.getByRole("button", { name: "In library" })).toBeTruthy();
+    gqlMock.mockImplementation((query: string) => query === "GET_MANGA"
+      ? Promise.resolve({ manga: { ...MANGA, inLibrary: false } })
+      : answer(query));
+    window.dispatchEvent(new CustomEvent("epigraph-comic-library-reconciled", { detail: { localProfileId: "main", landedWorks: [7] } }));
+    expect(await screen.findByRole("button", { name: "Add to library" })).toBeTruthy();
+    store.runtimeResolvedLocalProfileId = profile;
+  });
+
   test("a comic that could not be added stays out of the library", async () => {
     const browsed = { ...MANGA, inLibrary: false };
     store.activeManga = browsed;

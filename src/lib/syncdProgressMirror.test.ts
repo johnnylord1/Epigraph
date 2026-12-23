@@ -5,6 +5,7 @@ const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
 import {
+  libraryEditMangaIds,
   mutationMayChangeCatalog,
   CATALOG_MIRROR_DEBOUNCE_MS,
   PROGRESS_MIRROR_DEBOUNCE_MS,
@@ -65,6 +66,19 @@ describe("progress mirror requests", () => {
     requestProgressMirror({ mangaIds: [-1] });
     vi.advanceTimersByTime(PROGRESS_MIRROR_DEBOUNCE_MS);
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  test("names the title a mutation adds to or removes from the library", () => {
+    const update = "mutation UpdateManga($id: Int!, $inLibrary: Boolean) { updateManga(input: { id: $id, patch: { inLibrary: $inLibrary } }) { manga { id } } }";
+    expect(libraryEditMangaIds(update, { id: 68, inLibrary: false })).toEqual([68]);
+    expect(libraryEditMangaIds(update, { id: 68 })).toEqual([]);
+    expect(libraryEditMangaIds("mutation { updateCategory(input: {}) { category { id } } }", { id: 68, inLibrary: true })).toEqual([]);
+    expect(libraryEditMangaIds(update, undefined)).toEqual([]);
+
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    requestCatalogMirror([68]);
+    vi.advanceTimersByTime(CATALOG_MIRROR_DEBOUNCE_MS);
+    expect(invokeMock).toHaveBeenCalledWith("syncd_request_progress_mirror", { mangaIds: [68], chapterIds: [], catalog: true });
   });
 
   test("only progress, download and tracker mutations leave the catalog revision alone", () => {

@@ -725,6 +725,17 @@
     return true;
   }
 
+  /** Another device may have added or removed the work while its page is open. */
+  async function reloadLibraryState(id: number) {
+    const before = manga?.inLibrary;
+    const { manga: read } = await gql<{ manga: Manga }>(GET_MANGA, { id });
+    // An answer older than an edit made here meanwhile would undo it on the page.
+    if (togglingLibrary || manga?.id !== id || manga.inLibrary !== before || read.inLibrary === before) return;
+    const entry = mangaStore.get(id);
+    if (entry) mangaStore.set(id, { ...entry, data: { ...entry.data, inLibrary: read.inLibrary } });
+    manga = { ...manga, inLibrary: read.inLibrary };
+  }
+
   async function reloadChapters(id: number) {
     const d = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: id });
     chapterStore.set(id, { data: d.chapters.nodes, fetchedAt: Date.now() });
@@ -899,16 +910,22 @@
     if (store.activeManga && chapters.length > 0) void reloadChapters(store.activeManga.id).catch(() => {});
   }
 
+  function reloadAfterSync() {
+    reloadChaptersOnFocus();
+    if (manga) void reloadLibraryState(manga.id).catch(() => {});
+  }
+
   onMount(() => {
     void refreshDownloadQueue({ reschedule: true });
     window.addEventListener("focus", reloadChaptersOnFocus);
-    // Read state from another device reaches Suwayomi through the syncd projection a moment later.
+    // Read state from another device reaches Suwayomi through the syncd projection a moment later;
+    // works that already landed only wait for changes that come together.
     let syncedReloadTimer: ReturnType<typeof setTimeout> | null = null;
     const syncedUnlisten = listenSyncdComicLibraryChanged(({ localProfileId, landedWorks }) => {
       if (localProfileId !== normalizeLocalProfileId(store.runtimeResolvedLocalProfileId)) return;
       if (landedWorks && !landedWorks.includes(store.activeManga?.id ?? -1)) return;
       if (syncedReloadTimer) clearTimeout(syncedReloadTimer);
-      syncedReloadTimer = setTimeout(() => { syncedReloadTimer = null; reloadChaptersOnFocus(); }, 3000);
+      syncedReloadTimer = setTimeout(() => { syncedReloadTimer = null; reloadAfterSync(); }, landedWorks ? 300 : 3000);
     }).catch(() => null);
     return () => {
       window.removeEventListener("focus", reloadChaptersOnFocus);

@@ -7,7 +7,7 @@ import {
   getServerUrl,
 } from "./startupClient";
 import { serverFileUrl, thumbUrl } from "./clientUrls";
-import { mutationMayChangeCatalog, requestCatalogMirror } from "./syncdProgressMirror";
+import { libraryEditMangaIds, mutationMayChangeCatalog, requestCatalogMirror } from "./syncdProgressMirror";
 
 export { getServerAuthHeader, getServerUrl, LIBRARY_GQL_TIMEOUT_MS } from "./startupClient";
 export { serverFileUrl, thumbUrl } from "./clientUrls";
@@ -148,7 +148,7 @@ export async function gql<T>(
       const message = json.errors.map((error) => error.message?.trim()).filter(Boolean).join("; ");
       throw new Error(message || "Suwayomi returned an empty GraphQL error.");
     }
-    if (mutation && mutationMayChangeCatalog(query)) requestCatalogMirror();
+    if (mutation && mutationMayChangeCatalog(query)) requestCatalogMirror(libraryEditMangaIds(query, variables));
     return json.data;
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
@@ -204,7 +204,7 @@ export async function gqlUpload<T>(
       const message = json.errors.map((error) => error.message?.trim()).filter(Boolean).join("; ");
       throw new Error(message || "Suwayomi returned an empty GraphQL error.");
     }
-    if (mutation && mutationMayChangeCatalog(query)) requestCatalogMirror();
+    if (mutation && mutationMayChangeCatalog(query)) requestCatalogMirror(libraryEditMangaIds(query, variables));
     return json.data;
   } finally {
     await releaseMutationLease?.();

@@ -55,6 +55,15 @@ export const COMIC_SYNC_INTERVAL_MS = 2 * 60 * 1000;
 /** Returning to the window reconciles too, at most this often. */
 const COMIC_SYNC_FOCUS_GAP_MS = 20_000;
 const COMIC_SYNC_DEBOUNCE_MS = 4_000;
+/** A change on either computer starts a run this soon, but runs are at least the debounce apart. */
+const COMIC_SYNC_SOON_MS = 1_000;
+/**
+ * A phone's change is announced before the other computer's Suwayomi has it, so one more run
+ * follows the one the announcement started.
+ */
+const COMIC_SYNC_FOLLOW_UP_MS = 20_000;
+/** Rest after a run, in run durations, while the other computer keeps announcing changes. */
+const COMIC_SYNC_GAP_PER_RUN = 4;
 /** Sources searched at the same time while bringing works in; each source sees one search at a time. */
 const PARALLEL_SOURCES = 4;
 /** Works read for bringing in at once, and restored at once; the Core takes at most 25. */
@@ -958,6 +967,9 @@ export async function showLocalComicChanges(profileId: string, changes: LocalCom
 let running: Promise<void> | null = null;
 let rerun = false;
 let debounce: ReturnType<typeof setTimeout> | null = null;
+let dueAt = 0;
+let restUntil = 0;
+let announced = false;
 let localReader: LocalComicReader | null = null;
 
 function currentProfileId(): string | null {
@@ -980,6 +992,7 @@ async function runOnce(reader: LocalComicReader): Promise<void> {
 export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
   if (typeof window === "undefined" || !(isTauri())) return;
   if (debounce !== null) clearTimeout(debounce);
+  dueAt = Date.now() + delayMs;
   debounce = setTimeout(() => {
     debounce = null;
     if (!localReader) return;
@@ -992,13 +1005,30 @@ export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
 }
 
 function startRun(reader: LocalComicReader) {
+  const startedAt = Date.now();
+  const followUp = announced;
+  announced = false;
   running = runOnce(reader).finally(() => {
     running = null;
+    restUntil = Date.now() + Math.max(COMIC_SYNC_DEBOUNCE_MS, (Date.now() - startedAt) * COMIC_SYNC_GAP_PER_RUN);
     if (rerun) {
       rerun = false;
       requestComicSync();
-    }
+    } else if (followUp) requestComicSyncWithin(COMIC_SYNC_FOLLOW_UP_MS);
   });
+}
+
+/** Keeps a run already planned sooner: changes that keep coming must not put it off each time. */
+function requestComicSyncWithin(delayMs: number) {
+  const due = Math.max(Date.now() + delayMs, restUntil);
+  if (debounce !== null && dueAt <= due) return;
+  requestComicSync(due - Date.now());
+}
+
+/** The other computer said its comics changed. */
+function onRemoteChange() {
+  announced = true;
+  requestComicSyncWithin(COMIC_SYNC_SOON_MS);
 }
 
 /**
@@ -1018,8 +1048,8 @@ export async function runJoinedComicSync(): Promise<void> {
 /** Starts reconciling on changes from the other computer, on this window's edits, and periodically. */
 export async function startJoinedComicSync(reader: LocalComicReader): Promise<() => void> {
   localReader = reader;
-  const unlisten: UnlistenFn = await listen("syncd-comic-library-changed", () => requestComicSync());
-  const onLocalEdit = () => requestComicSync();
+  const unlisten: UnlistenFn = await listen("syncd-comic-library-changed", onRemoteChange);
+  const onLocalEdit = () => requestComicSyncWithin(COMIC_SYNC_SOON_MS);
   window.addEventListener(COMIC_LOCAL_EDIT_EVENT, onLocalEdit);
   // Coming back to this window usually follows reading on the other computer.
   let focusedAt = Date.now();
