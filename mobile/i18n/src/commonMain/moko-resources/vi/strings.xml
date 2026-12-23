@@ -359,7 +359,6 @@
     <string name="in_progress">Trong quá trình</string>
     <string name="not_started">Chưa bắt đầu</string>
     <string name="manhwa">Manhwa</string>
-    <string name="unofficial_extension_message">Tiện ích mở rộng này không nằm trong danh sách tiện ích mở rộng chính thức của Tachiyomi.</string>
     <string name="nsfw_short">18+</string>
     <string name="open_log">Nhật ký mở</string>
     <string name="unofficial">Không chính thức</string>
@@ -432,7 +431,7 @@
     <string name="beta">BETA</string>
     <string name="added_to_">Đã thêm vào %1$s</string>
     <string name="add_to_">Thêm vào %1$s</string>
-    <string name="webview_is_required">Tachiyomi yêu cầu phải có Webview</string>
+    <string name="webview_is_required">Epigraph yêu cầu phải có Webview</string>
     <string name="automatic_removal">Tự động xoá</string>
     <string name="always_delete">Luôn luôn xoá</string>
     <string name="always_keep">Luôn luôn giữ</string>
@@ -824,17 +823,16 @@
     <string name="log_out">Đăng xuất</string>
     <string name="log_out_from_">Bạn muốn đăng xuất ra khỏi %1$s\?</string>
     <string name="keep_in_">Giữ trong %1$s</string>
-    <string name="helpful_translation_links">Liên kết dịch thuật hữu ích</string>
     <string name="include_">Thêm vào: %s</string>
     <string name="remove_from_">Loại bỏ ra khỏi %1$s</string>
     <string name="orientation">Điều hướng</string>
     <string name="warning">Cảnh báo</string>
-    <string name="notification_size_warning">Các bản cập nhật lớn có thể làm tăng mức sử dụng pin và khiến các nguồn chậm hơn. Chạm vào để tìm hiểu thêm.</string>
+    <string name="notification_size_warning">Các bản cập nhật lớn có thể làm tăng mức sử dụng pin và khiến các nguồn chậm hơn.</string>
     <string name="show_outline_around_covers">Hiện viền quanh các mặt bìa</string>
     <string name="show_in_sources_and_extensions">Hiển thị trong các danh sách nguồn và tiện ích mở rộng</string>
     <string name="ext_installer_shizuku_stopped">Shizuku đang không chạy</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Cài và chạy Shizuku để sử dụng Shizuku như một trình cài đặt tiện ích mở rộng.</string>
-    <string name="download_queue_size_warning">Cảnh báo: các tải xuống hàng loạt lớn có thể dẫn đến các nguồn trở nên chậm hơn và / hoặc chặn Tachiyomi. Nhấn vào để tìm hiểu thêm.</string>
+    <string name="download_queue_size_warning">Cảnh báo: các tải xuống hàng loạt lớn có thể dẫn đến các nguồn trở nên chậm hơn và / hoặc chặn Epigraph.</string>
     <string name="every_3_days">3 ngày một lần</string>
     <string name="save_chapters_as_cbz">Lưu dưới định dạng CBZ</string>
     <string name="lime_time">Tới Lúc Xanh Mạ</string>
@@ -918,7 +916,6 @@
     <string name="violet">Cực Tím</string>
     <string name="open_in_app">Mở trong ứng dụng</string>
     <string name="download_notifier_split_failed">Không thể chia cắt ảnh đã tải xuống</string>
-    <string name="learn_why">Tìm hiểu lý do</string>
     <string name="download_notifier_split_page_not_found">Trang %d không thể được tìm thấy khi chia cắt</string>
     <string name="download_ahead">Tải Trước</string>
     <string name="split_tall_images">Tách ra những hình ảnh dài</string>

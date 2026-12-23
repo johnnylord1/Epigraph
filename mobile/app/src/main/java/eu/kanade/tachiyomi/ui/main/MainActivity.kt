@@ -176,6 +176,8 @@ import yokai.presentation.onboarding.OnboardingController
 import yokai.util.lang.getString
 import android.R as AR
 
+private const val STATE_AWAITING_ONBOARDING_DECISION = "epigraph.state.awaiting_onboarding_decision"
+
 @SuppressLint("ResourceType")
 open class MainActivity : BaseActivity<MainActivityBinding>() {
 
@@ -668,6 +670,13 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     }
                 }
             }
+        } else if (
+            savedInstanceState?.getBoolean(STATE_AWAITING_ONBOARDING_DECISION) == true &&
+            !basePreferences.hasShownOnboarding().get() &&
+            topRouter.backstack.none { it.controller is OnboardingController }
+        ) {
+            // The previous Activity's lookup was canceled even though Conductor saved its tab.
+            resolveInitialOnboarding()
         }
 
         binding.toolbar.setNavigationOnClickListener {
@@ -1211,6 +1220,11 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         } else {
             nav.removeBadge(R.id.nav_browse)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_AWAITING_ONBOARDING_DECISION, awaitingOnboardingDecision)
     }
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {

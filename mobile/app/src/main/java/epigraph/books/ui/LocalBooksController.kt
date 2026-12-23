@@ -1,6 +1,7 @@
 package epigraph.books.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
@@ -45,6 +46,7 @@ import epigraph.books.local.LocalBookRepository
 import epigraph.books.local.ImportPreview
 import epigraph.sync.core.assets.BookAssetCoordinator
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -113,22 +115,25 @@ class LocalBooksController(bundle: Bundle? = null) :
         if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
         val context = view?.context ?: return
-        val name = displayName(uri).ifBlank { context.getString(MR.strings.local_books_fallback_name) }
         if (requestCode == REQUEST_RELINK) {
             val targetId = relinkBookId ?: return
             relinkBookId = null
-            prepareRelink(uri, name, targetId)
+            prepareRelink(uri, targetId)
             return
         }
         if (requestCode != REQUEST_IMPORT) return
+        val fallbackName = context.getString(MR.strings.local_books_fallback_name)
         binding.status.isVisible = true
-        binding.status.text = context.getString(MR.strings.local_books_inspecting, name)
+        binding.status.text = context.getString(MR.strings.local_books_inspecting, fallbackName)
         viewScope.launch {
+            val name = displayName(context, uri, fallbackName)
+            binding.status.text = context.getString(MR.strings.local_books_inspecting, name)
             runCatching {
                 withContext(Dispatchers.IO) { importService.inspect(uri, name) }
             }.onSuccess { preview ->
                 showImportConfirmation(uri, name, preview)
             }.onFailure { error ->
+                if (error is CancellationException) throw error
                 binding.status.text = error.message ?: context.getString(MR.strings.local_books_import_failed)
                 view?.context?.toast(error.message)
             }
@@ -149,7 +154,7 @@ class LocalBooksController(bundle: Bundle? = null) :
         startActivityForResult(intent, REQUEST_RELINK)
     }
 
-    private fun prepareRelink(uri: Uri, name: String, targetId: String) {
+    private fun prepareRelink(uri: Uri, targetId: String) {
         val context = activity ?: return
         binding.status.isVisible = true
         binding.status.text = context.getString(MR.strings.local_books_checking_replacement)
@@ -159,6 +164,7 @@ class LocalBooksController(bundle: Bundle? = null) :
                 binding.status.text = context.getString(MR.strings.local_books_missing_target)
                 return@launch
             }
+            val name = displayName(context, uri, context.getString(MR.strings.local_books_fallback_name))
             runCatching {
                 withContext(Dispatchers.IO) {
                     importService.inspect(uri, name, expectedContentType = target.contentType)
@@ -178,6 +184,7 @@ class LocalBooksController(bundle: Bundle? = null) :
                         .show()
                 }
             }.onFailure { error ->
+                if (error is CancellationException) throw error
                 binding.status.text = error.message ?: context.getString(MR.strings.local_books_inspect_failed)
                 view?.context?.toast(error.message)
             }
@@ -255,10 +262,11 @@ class LocalBooksController(bundle: Bundle? = null) :
         }
     }
 
-    private fun displayName(uri: Uri): String = runCatching {
-        activity?.contentResolver?.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use(Cursor::readDisplayName)
-    }.getOrNull().orEmpty()
+    private suspend fun displayName(context: Context, uri: Uri, fallbackName: String): String =
+        resolveLocalBookDisplayName(fallbackName) {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use(Cursor::readDisplayName)
+        }
 
     private fun openBook(book: LocalBook) {
         router.pushController(LocalBookDetailsController(book.bookId).withFadeTransaction())

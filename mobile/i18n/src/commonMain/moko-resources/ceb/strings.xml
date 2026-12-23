@@ -58,7 +58,6 @@
     <string name="landscape">Landscape</string>
     <string name="untrusted_extension">Dili kasaligan nga extension</string>
     <string name="obsolete_extension_message">Kini nga extension dili na magamit.</string>
-    <string name="unofficial_extension_message">Kini nga extension dili gikan sa opisyal nga listahan sa mga extension sa Tachiyomi.</string>
     <string name="ext_installer_shizuku_stopped">Si Shizuku wala modagan</string>
     <string name="ext_installer_shizuku_unavailable_dialog">I-install ug sugdi ang Shizuku aron gamiton ang Shizuku isip extension installer.</string>
     <string name="none">Wala</string>

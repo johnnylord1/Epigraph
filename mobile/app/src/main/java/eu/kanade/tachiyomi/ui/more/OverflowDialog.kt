@@ -10,6 +10,7 @@ import androidx.core.text.color
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updateLayoutParams
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
+import epigraph.support.MobileHelp
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import yokai.i18n.MR
@@ -121,7 +122,7 @@ class OverflowDialog(
         }
 
         binding.helpItem.setOnClickListener {
-            activity.openInBrowser(URL_HELP)
+            activity.openInBrowser(MobileHelp.supportUrl)
             dismiss()
         }
 
@@ -157,9 +158,5 @@ class OverflowDialog(
             wic.isAppearanceLightStatusBars = false
             wic.isAppearanceLightNavigationBars = false
         }
-    }
-
-    private companion object {
-        private const val URL_HELP = "https://mihon.app/docs/guides/troubleshooting/"
     }
 }

@@ -332,7 +332,6 @@
     <string name="unlock_library">Вулавӑша уҫма ҫаклату салт</string>
     <string name="tracked">Сӑнавланакан</string>
     <string name="last_used">Юлашки усӑ курни</string>
-    <string name="unofficial_extension_message">Ҫак хушма Tachiyomi-н ӗҫ йӗркиллӗ хушмасен йат-йышне кӗмест.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Официаллӑ мар</string>
     <string name="may_contain_nsfw">NSFW (18+) шалаш пулма пултарать</string>
@@ -415,7 +414,7 @@
     <string name="log_out">Тух</string>
     <string name="log_out_from_">“%1$s тухмалла-и\?</string>
     <string name="hide_notification_content">Систерӳсенче мӗн ҫырнине пытарни</string>
-    <string name="webview_is_required">Tachiyomi валли WebView кирлӗ</string>
+    <string name="webview_is_required">Epigraph валли WebView кирлӗ</string>
     <string name="include_">Ҫут: %s</string>
     <string name="reading_mode">Вулав тытӑмӗ</string>
     <string name="actions">Тӑвӑмсем</string>

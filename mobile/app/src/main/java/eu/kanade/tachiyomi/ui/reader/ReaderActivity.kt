@@ -74,6 +74,9 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import co.touchlab.kermit.Logger
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import com.google.android.material.badge.BadgeDrawable
+import com.google.android.material.badge.BadgeUtils
+import com.google.android.material.badge.ExperimentalBadgeUtils
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.slider.Slider
@@ -127,6 +130,7 @@ import eu.kanade.tachiyomi.ui.reader.settings.ReadingModeType
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderSettingsPanel
 import eu.kanade.tachiyomi.ui.reader.settings.TabbedReaderSettingsSheet
 import eu.kanade.tachiyomi.ui.reader.settings.TabbedNovelReaderSettingsSheet
+import epigraph.reader.comments.ReaderCommentsPanel
 import eu.kanade.tachiyomi.ui.reader.viewer.BaseViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.L2RPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
@@ -183,6 +187,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -257,6 +262,22 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     private var readerSettingsRootHeight: Int? = null
     private var readerSettingsTopbarHeight: Int? = null
 
+    /** Public source comments are mounted inside the same sheet used by chapters and settings. */
+    private var readerCommentsPanel: ReaderCommentsPanel? = null
+    private val readerCommentsBadge by lazy {
+        BadgeDrawable.create(this).apply {
+            setBadgeGravity(BadgeDrawable.TOP_END)
+            // Align the badge with the bubble's upper edge inside the full touch target.
+            horizontalOffset = 25.dpToPx
+            maxCharacterCount = 3
+            setVisible(false)
+        }
+    }
+    private var readerCommentsCallback: BottomSheetBehavior.BottomSheetCallback? = null
+    private var readerCommentsRootHeight: Int? = null
+    private var readerCommentsTopbarHeight: Int? = null
+    private var readerCommentsUrlJob: Job? = null
+
     var sheetManageNavColor = false
 
     private val wic by lazy { WindowInsetsControllerCompat(window, binding.root) }
@@ -310,6 +331,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
 
     var isScrollingThroughPagesOrChapters = false
     private var lastUiModeMask = -1
+    private var lastReaderOrientation = Configuration.ORIENTATION_UNDEFINED
     private var hingeGapSize = 0
         set(value) {
             field = value
@@ -356,7 +378,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         config?.applyActiveFilterSnapshot()
         applyReaderSettings()
         updateCropBordersShortcut()
-        updateBottomShortcuts()
+        updateReaderShortcuts()
         toast(getString(R.string.epigraph_reader_reset_defaults))
     }
 
@@ -369,6 +391,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         const val SHIFT_DOUBLE_PAGES = "shiftingDoublePages"
         const val SHIFTED_PAGE_INDEX = "shiftedPageIndex"
         const val SHIFTED_CHAP_INDEX = "shiftedChapterIndex"
+        private const val COMMENTS_SHEET_WAS_OPEN = "commentsSheetWasOpen"
 
         const val TRANSITION_NAME = "${BuildConfig.APPLICATION_ID}.TRANSITION_NAME"
         const val VISIBLE_CHAPTERS = "${BuildConfig.APPLICATION_ID}.VISIBLE_CHAPTERS"
@@ -438,6 +461,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         super.onCreate(savedInstanceState)
 
         lastUiModeMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        lastReaderOrientation = resources.configuration.orientation
 
         binding = ReaderActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -471,6 +495,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                     closeReaderSettingsPanel()
                     return
                 }
+                if (readerCommentsPanel != null) {
+                    closeReaderCommentsPanel()
+                    return
+                }
                 if (binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
                     binding.chaptersSheet.root.lastScale = binding.chaptersSheet.root.scaleX
                     binding.chaptersSheet.root.sheetBehavior?.collapse()
@@ -479,19 +507,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             }
 
             override fun handleOnBackStarted(backEvent: BackEventCompat) {
-                if (binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
+                if (readerCommentsPanel == null && binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
                     binding.chaptersSheet.root.sheetBehavior?.startBackProgress(backEvent)
                 }
             }
 
             override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                if (binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
+                if (readerCommentsPanel == null && binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
                     binding.chaptersSheet.root.sheetBehavior?.updateBackProgress(backEvent)
                 }
             }
 
             override fun handleOnBackCancelled() {
-                if (binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
+                if (readerCommentsPanel == null && binding.chaptersSheet.root.sheetBehavior.isExpanded()) {
                     binding.chaptersSheet.root.sheetBehavior?.cancelBackProgress()
                 }
             }
@@ -668,6 +696,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         // Cleanup must happen BEFORE super.onDestroy(): unregisterReceiver and the
         // foreground-service stop both rely on Activity context state that super tears down.
         // This mirrors Tsundoku's `ReaderActivity.onDestroy` ordering exactly.
+        closeReaderCommentsPanel(collapseSheet = false)
         closeReaderSettingsPanel()
         removeNovelActionBar()
         // Detach the viewer from the controller before we tear the viewer down, so the
@@ -815,6 +844,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
      */
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(::menuVisible.name, menuVisible)
+        outState.putBoolean(COMMENTS_SHEET_WAS_OPEN, readerCommentsPanel != null)
         viewModel.state.value.viewerChapters?.currChapter?.chapter?.id?.let { currChapterId ->
             outState.putLong("saved_chapter_id", currChapterId)
         }
@@ -831,6 +861,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             }
         }
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        if (savedInstanceState.getBoolean(COMMENTS_SHEET_WAS_OPEN)) {
+            // The sheet restores its expanded state, while the transient comments view is gone.
+            binding.chaptersSheet.root.sheetBehavior?.collapse()
+            reEnableBackPressedCallBack()
+        }
     }
 
     /**
@@ -932,9 +971,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
     }
 
-    private fun updateBottomShortcuts() {
+    private fun updateReaderShortcuts() {
         val enabledButtons = preferences.readerBottomButtons().get()
         val isNovel = viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer
+        binding.commentsButton.isVisible =
+            viewModel.canOpenReaderComments && readerCommentsPanel == null && readerSettingsPanel == null
         with(binding.chaptersSheet) {
             // Novels repurpose these two slots for annotations and chapter search, which the
             // comic bottom-button preference does not describe; keep them on the novel HUD.
@@ -957,6 +998,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 ((viewer as? PagerViewer)?.config?.doublePages ?: false) && canShowSplitAtBottom()
             binding.toolbar.menu.findItem(R.id.action_shift_double_page)?.isVisible =
                 ((viewer as? PagerViewer)?.config?.doublePages ?: false) && !canShowSplitAtBottom()
+
+            if (readerCommentsPanel != null) {
+                listOf(
+                    chaptersButton,
+                    webviewButton,
+                    readingMode,
+                    rotationSheetButton,
+                    cropBordersSheetButton,
+                    doublePage,
+                    shiftPageButton,
+                    displayOptions,
+                ).forEach { it.isVisible = false }
+            }
         }
     }
 
@@ -1001,7 +1055,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     }
 
     fun reEnableBackPressedCallBack() {
-        backPressedCallback?.isEnabled = binding.chaptersSheet.chaptersBottomSheet.sheetBehavior.isExpanded()
+        backPressedCallback?.isEnabled =
+            readerCommentsPanel != null || binding.chaptersSheet.chaptersBottomSheet.sheetBehavior.isExpanded()
     }
 
     override fun finishAfterTransition() {
@@ -1022,6 +1077,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (readerCommentsPanel != null) return super.dispatchKeyEvent(event)
         val handled = viewer?.handleKeyEvent(event) ?: false
         return handled || super.dispatchKeyEvent(event)
     }
@@ -1232,7 +1288,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
      * remains a fixed bar; only this explicitly opened settings state is draggable to dismiss.
      */
     private fun showReaderSettings() {
-        if (readerSettingsPanel != null) return
+        if (readerSettingsPanel != null || readerCommentsPanel != null) return
 
         val root = binding.chaptersSheet.root
         val behavior = BottomSheetBehavior.from(root)
@@ -1278,6 +1334,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         )
         readerSettingsHost = host
         readerSettingsPanel = panel
+        binding.commentsButton.isVisible = false
 
         root.binding.chapterRecycler.isVisible = false
         root.backgroundTintList = ColorStateList.valueOf(currentReaderThemeColors().surface)
@@ -1349,7 +1406,11 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     }
 
     private fun applyReaderChromeTheme() {
-        binding.applyReaderTheme(currentReaderThemeColors())
+        val colors = currentReaderThemeColors()
+        binding.applyReaderTheme(colors)
+        readerCommentsBadge.backgroundColor = colors.accent
+        readerCommentsBadge.badgeTextColor =
+            if (ColorUtils.calculateLuminance(colors.accent) > 0.179) Color.BLACK else Color.WHITE
     }
 
     private fun currentReaderThemeColors(): ReaderThemeColors {
@@ -1397,7 +1458,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         // reader and prevents a stale anchored rail from being laid out a second time.
         binding.navLayout.isVisible = true
         novelActionBarComposeView?.isVisible = viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer
-        updateBottomShortcuts()
+        readerSettingsPanel = null
+        updateReaderShortcuts()
 
         binding.chaptersSheet.topbarLayout.updateLayoutParams<ViewGroup.LayoutParams> {
             height = readerSettingsTopbarHeight?.takeIf { it > 0 } ?: 56.dpToPx
@@ -1411,7 +1473,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         readerSettingsHost = null
         readerSettingsRootHeight = null
         readerSettingsTopbarHeight = null
-        readerSettingsPanel = null
         applyReaderChromeTheme()
         behavior.apply {
             isHideable = false
@@ -1420,10 +1481,186 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
     }
 
+    /** Opens the selected chapter's public source page in an isolated WebView inside the sheet. */
+    private fun showReaderCommentsPanel() {
+        if (!viewModel.canOpenReaderComments || readerCommentsPanel != null || readerSettingsPanel != null) return
+        val chapter = viewModel.getCurrentChapter()?.chapter ?: return
+        val chapterId = chapter.id
+        val root = binding.chaptersSheet.root
+        val behavior = BottomSheetBehavior.from(root)
+        readerCommentsRootHeight = root.layoutParams.height.takeIf { it > 0 } ?: root.height
+        readerCommentsTopbarHeight = binding.chaptersSheet.topbarLayout.layoutParams.height
+            .takeIf { it > 0 }
+
+        val colors = currentReaderThemeColors()
+        val panel = ReaderCommentsPanel(
+            context = this,
+            colors = colors,
+            // The panel takes on a site's own colour when it differs from the reader theme; the
+            // sheet repaints from themedSurface while dragged, so the colour goes there.
+            onSurfaceChange = { surface -> root.themedSurface = surface },
+            onCommentCount = { count ->
+                if (chapterId != null) {
+                    viewModel.rememberReaderCommentCount(chapterId, count)
+                    if (viewModel.getCurrentChapter()?.chapter?.id == chapterId) {
+                        updateReaderCommentsBadge(chapterId)
+                    }
+                }
+            },
+            onRetry = { readerCommentsPanel?.let { loadReaderCommentsPage(it, chapter) } },
+            onClose = ::closeReaderCommentsPanel,
+        )
+        readerCommentsPanel = panel
+        binding.commentsButton.isVisible = false
+        reEnableBackPressedCallBack()
+        root.binding.chapterRecycler.isVisible = false
+        root.backgroundTintList = ColorStateList.valueOf(colors.surface)
+        with(binding.chaptersSheet) {
+            // The panel draws its own handle, so the HUD action row collapses entirely.
+            topbarLayout.updateLayoutParams<ViewGroup.LayoutParams> {
+                height = 0
+            }
+            listOf(
+                chaptersButton,
+                webviewButton,
+                readingMode,
+                rotationSheetButton,
+                cropBordersSheetButton,
+                doublePage,
+                shiftPageButton,
+                displayOptions,
+            ).forEach { it.isVisible = false }
+        }
+        binding.navLayout.isVisible = false
+        novelActionBarComposeView?.isVisible = false
+        root.addView(
+            panel,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
+        root.updateLayoutParams<ViewGroup.LayoutParams> {
+            height = readerCommentsSheetHeight()
+        }
+        window.decorView.rootWindowInsetsCompat?.let(::applyReaderCommentsInsets)
+
+        behavior.isHideable = false
+        behavior.isDraggable = true
+        readerCommentsCallback = object : BottomSheetBehavior.BottomSheetCallback() {
+            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
+
+            override fun onStateChanged(bottomSheet: View, newState: Int) {
+                if (newState == BottomSheetBehavior.STATE_COLLAPSED ||
+                    newState == BottomSheetBehavior.STATE_HIDDEN
+                ) {
+                    closeReaderCommentsPanel(collapseSheet = false)
+                } else {
+                    binding.navLayout.isVisible = false
+                    novelActionBarComposeView?.isVisible = false
+                }
+            }
+        }.also(behavior::addBottomSheetCallback)
+
+        root.post {
+            if (readerCommentsPanel === panel && !isFinishing && !isDestroyed) {
+                behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            }
+        }
+
+        loadReaderCommentsPage(panel, chapter)
+    }
+
+    private fun updateReaderCommentsBadge(chapterId: Long?) {
+        val count = chapterId?.let(viewModel::readerCommentCount)
+        if (count != null) readerCommentsBadge.number = count
+        readerCommentsBadge.setVisible(count != null)
+        ViewCompat.setStateDescription(
+            binding.commentsButton,
+            count?.let { getString(MR.plurals.reader_comments_count, it, it) },
+        )
+    }
+
+    /** Resolves the chapter's public page and loads it; also backs the panel's Retry action. */
+    private fun loadReaderCommentsPage(panel: ReaderCommentsPanel, chapter: Chapter) {
+        if (!panel.canEmbed) return
+        readerCommentsUrlJob?.cancel()
+        readerCommentsUrlJob = lifecycleScope.launch {
+            try {
+                val url = viewModel.getCommentsPageUrl(chapter)
+                if (readerCommentsPanel !== panel) return@launch
+                if (viewModel.getCurrentChapter()?.chapter?.id != chapter.id) {
+                    closeReaderCommentsPanel()
+                    return@launch
+                }
+                if (url == null) panel.showNoPage() else panel.loadUrl(url)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (readerCommentsPanel === panel) panel.showLoadFailed()
+            }
+        }
+    }
+
+    /**
+     * The comments sheet stops short of the top so a strip of the page stays in view, which keeps
+     * the reader's place visible while the discussion is open.
+     */
+    private fun readerCommentsSheetHeight(): Int {
+        val available = binding.root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        return (available * 0.82f).roundToInt().coerceAtMost(available)
+    }
+
+    /** Lifts the comments page above the navigation bar and, while typing, the keyboard. */
+    private fun applyReaderCommentsInsets(insets: WindowInsetsCompat) {
+        val panel = readerCommentsPanel ?: return
+        val bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()).bottom
+        panel.setBottomInset(bottom)
+    }
+
+    /** Removes the comments surface and restores the existing chapter sheet and reader chrome. */
+    private fun closeReaderCommentsPanel(collapseSheet: Boolean = true) {
+        val panel = readerCommentsPanel ?: return
+        readerCommentsPanel = null
+        readerCommentsUrlJob?.cancel()
+        readerCommentsUrlJob = null
+
+        val root = binding.chaptersSheet.root
+        val behavior = BottomSheetBehavior.from(root)
+        readerCommentsCallback?.let(behavior::removeBottomSheetCallback)
+        readerCommentsCallback = null
+        root.removeView(panel)
+        panel.destroy()
+        root.binding.chapterRecycler.apply {
+            isVisible = true
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+        }
+        root.themedSurface = currentReaderThemeColors().surface
+        binding.navLayout.isVisible = true
+        novelActionBarComposeView?.isVisible =
+            viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer
+        binding.chaptersSheet.topbarLayout.updateLayoutParams<ViewGroup.LayoutParams> {
+            height = readerCommentsTopbarHeight?.takeIf { it > 0 } ?: 56.dpToPx
+        }
+        root.updateLayoutParams<ViewGroup.LayoutParams> {
+            height = readerCommentsRootHeight?.takeIf { it > 0 } ?: 300.dpToPx
+        }
+        readerCommentsTopbarHeight = null
+        readerCommentsRootHeight = null
+        // updateReaderShortcuts() leaves the display-options entry alone, so it is restored here.
+        binding.chaptersSheet.displayOptions.isVisible = true
+        updateReaderShortcuts()
+        applyReaderChromeTheme()
+        behavior.isHideable = false
+        behavior.isDraggable = false
+        if (collapseSheet) behavior.state = BottomSheetBehavior.STATE_COLLAPSED
+        reEnableBackPressedCallBack()
+    }
+
     /**
      * Initializes the reader menu. It sets up click listeners and the initial visibility.
      */
     @SuppressLint("ClickableViewAccessibility")
+    @androidx.annotation.OptIn(ExperimentalBadgeUtils::class)
     private fun initializeMenu() {
         // Set binding.toolbar
         setSupportActionBar(binding.toolbar)
@@ -1443,6 +1680,15 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             viewModel.manga?.id?.let { id ->
                 val intent = SearchActivity.openMangaIntent(this, id)
                 startActivity(intent)
+            }
+        }
+
+        binding.commentsButton.apply {
+            compatToolTipText = getString(MR.strings.comments)
+            setOnClickListener { showReaderCommentsPanel() }
+            addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                readerCommentsBadge.verticalOffset = view.height / 2 + 1.dpToPx
+                BadgeUtils.attachBadgeDrawable(readerCommentsBadge, view)
             }
         }
 
@@ -1667,8 +1913,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             binding.chaptersSheet.chaptersBottomSheet.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 leftMargin = systemInsets.left
                 rightMargin = systemInsets.right
-                height = 280.dpToPx + systemInsets.bottom
+                // An open comments page keeps its own height; the keyboard only pads its bottom.
+                height = if (readerCommentsPanel != null) {
+                    readerCommentsSheetHeight()
+                } else {
+                    280.dpToPx + systemInsets.bottom
+                }
             }
+            applyReaderCommentsInsets(insets)
             binding.toolbar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 leftMargin = cutOutInsets?.safeInsetLeft ?: 0
                 rightMargin = cutOutInsets?.safeInsetRight ?: 0
@@ -2191,7 +2443,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             }
         } else {
             binding.chaptersSheet.webviewButton.apply {
-                setImageResource(R.drawable.ic_open_in_webview_24dp)
+                setImageResource(R.drawable.ic_reader_source_page_24dp)
                 contentDescription = getString(MR.strings.open_in_webview)
                 compatToolTipText = getString(MR.strings.open_in_webview)
             }
@@ -2256,7 +2508,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         }
         invalidateOptionsMenu()
         updateCropBordersShortcut()
-        updateBottomShortcuts()
+        updateReaderShortcuts()
         // The novel HUD reuses this slot for annotations; its icon was set with the viewer.
         if (newViewer !is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer) {
             val viewerMode = ReadingModeType.fromPreference(viewModel.state.value.manga?.readingModeType ?: 0)
@@ -2284,6 +2536,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
         val oldUiMode = lastUiModeMask
         val newUiMode = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
         lastUiModeMask = newUiMode
+        val orientationChanged = lastReaderOrientation != newConfig.orientation
+        lastReaderOrientation = newConfig.orientation
 
         super.onConfigurationChanged(newConfig)
 
@@ -2293,6 +2547,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             return
         }
 
+        if (orientationChanged) closeReaderCommentsPanel()
         setOrientation(viewModel.getMangaOrientationType())
         setCutoutMode()
     }
@@ -2396,6 +2651,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
             binding.chaptersSheet.chaptersBottomSheet.refreshList()
         }
         val chapter = viewerChapters.currChapter.chapter
+        updateReaderCommentsBadge(chapter.id)
         binding.toolbar.subtitle = if (isNovelViewer) {
             formatNovelChapterTitle(chapter, viewModel.manga!!)
         } else {
@@ -2796,6 +3052,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
     @SuppressLint("SetTextI18n")
     fun onPageSelected(page: ReaderPage, hasExtraPage: Boolean) {
         viewModel.onPageSelected(page, hasExtraPage)
+        updateReaderCommentsBadge(page.chapter.chapter.id)
 
         if (viewer is eu.kanade.tachiyomi.ui.reader.viewer.text.NovelWebViewViewer) {
             if (binding.chaptersSheet.chaptersBottomSheet.selectedChapterId != page.chapter.chapter.id) {
@@ -3608,7 +3865,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>(), ReaderSettingsHost
                 }
                 .launchIn(scope)
 
-            preferences.readerBottomButtons().changesIn(scope) { updateBottomShortcuts() }
+            preferences.readerBottomButtons().changesIn(scope) { updateReaderShortcuts() }
 
             preferences.readerVerticalSeekbarModes().changesIn(scope) { applyReaderNavRailLayout() }
             preferences.novelVerticalSeekbar().changesIn(scope) { applyReaderNavRailLayout() }

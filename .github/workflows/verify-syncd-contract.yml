@@ -1,0 +1,39 @@
+name: Verify syncd contract
+
+on:
+  pull_request:
+    paths:
+      - 'src-tauri/src/syncd/models.rs'
+      - 'src-tauri/src/syncd/routes/capabilities.rs'
+      - 'src-tauri/src/syncd/config.rs'
+      - 'mobile/scripts/core_contract_fixture.py'
+      - 'mobile/app/src/main/java/epigraph/sync/core/protocol/**'
+      - 'mobile/app/src/test/java/epigraph/sync/core/protocol/**'
+      - 'mobile/app/src/test/resources/epigraph/contract/syncd_capabilities.json'
+      - '.github/workflows/verify-syncd-contract.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/src/syncd/models.rs'
+      - 'src-tauri/src/syncd/routes/capabilities.rs'
+      - 'src-tauri/src/syncd/config.rs'
+      - 'mobile/scripts/core_contract_fixture.py'
+      - 'mobile/app/src/main/java/epigraph/sync/core/protocol/**'
+      - 'mobile/app/src/test/java/epigraph/sync/core/protocol/**'
+      - 'mobile/app/src/test/resources/epigraph/contract/syncd_capabilities.json'
+      - '.github/workflows/verify-syncd-contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syncd-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the Android fixture against this desktop revision
+        run: python3 mobile/scripts/core_contract_fixture.py --desktop . --check

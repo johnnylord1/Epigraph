@@ -158,7 +158,6 @@
     <string name="never">Soha</string>
     <string name="search_settings">Keresési beállítások</string>
     <string name="locale">Helyszín</string>
-    <string name="unofficial_extension_message">Ez a bővítmény nem a hivatalos Tachiyomi bővítménylistából származik.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Nem hivatalos</string>
     <string name="nsfw_sources">NSFW (18+) források</string>
@@ -339,7 +338,7 @@
     <string name="invalid_download_location">Érvénytelen letöltési hely</string>
     <string name="custom_location">Egyedi hely</string>
     <string name="download_new_chapters">Új fejezetek letöltése</string>
-    <string name="webview_is_required">A Tachiyomi működéséhez WebView szükséges</string>
+    <string name="webview_is_required">A Epigraph működéséhez WebView szükséges</string>
     <string name="automatic">Automatikus</string>
     <string name="bottom">Alsó</string>
     <string name="cover_of_image">Manga borító</string>
@@ -424,7 +423,7 @@
     <string name="clear_history_confirmation">Biztos benne\? Minden előzmény elvész.</string>
     <string name="pref_library_update_manga_restriction">Frissülő elemek kihagyása</string>
     <string name="pref_update_only_started">Még nem lett elindítva</string>
-    <string name="download_queue_size_warning">Figyelmeztetés: a tömeges letöltések a források lelassulásához és/vagy a Tachiyomi leállásához vezethetnek. Koppintson további információért.</string>
+    <string name="download_queue_size_warning">Figyelmeztetés: a tömeges letöltések a források lelassulásához és/vagy a Epigraph leállásához vezethetnek.</string>
     <string name="notification_update_error">%1$d frissítés sikertelen</string>
     <string name="notification_update_skipped">%1$d frissítés kihagyva</string>
     <string name="skipped_reason_completed">Átugorva, mivel a sorozat befejeződött</string>
@@ -541,7 +540,7 @@
     <string name="library_is_empty_add_from_browse">A könyvtárad üres, adj hozzá mangát a böngészés fülön</string>
     <string name="updates_and_history">Frissítések és Előzmények</string>
     <string name="newly_added">Újonnan hozzáadva</string>
-    <string name="notification_size_warning">A nagy frissítés növelheti az akumulátor használatot és a források lassabbak lesznek.Nyomj ide további információkért.</string>
+    <string name="notification_size_warning">A nagy frissítés növelheti az akumulátor használatot és a források lassabbak lesznek.</string>
     <string name="auto_download_while_reading">Automatikus letöltés olvasás közben</string>
     <string name="download_ahead_info">Csak a könyvtár bejegyzéseinél működik, és ha az aktuális és a következő fejezet már letöltött</string>
     <string name="download_ahead">Letöltés előre</string>

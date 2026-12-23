@@ -74,7 +74,22 @@
             tools:subtitle="Chapter name"
             app:titleTextColor="?actionBarTintColor"
             app:subtitleTextColor="@color/action_bar_tint_alpha"
-            android:background="@drawable/reader_toolbar_ripple" />
+            android:background="@drawable/reader_toolbar_ripple">
+
+            <ImageButton
+                android:id="@+id/comments_button"
+                android:layout_width="56dp"
+                android:layout_height="match_parent"
+                android:layout_gravity="end|center_vertical"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/comments"
+                android:padding="0dp"
+                android:scaleType="center"
+                android:visibility="gone"
+                app:srcCompat="@drawable/ic_comments_24dp"
+                app:tint="?actionBarTintColor"
+                tools:visibility="visible" />
+        </androidx.appcompat.widget.Toolbar>
     </FrameLayout>
 
     <View

@@ -239,6 +239,84 @@ class EpigraphBookMutationRouterTest {
     }
 
     @Test
+    fun `progress keeps the time the reader moved, not the time it was written`() = runTest {
+        router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
+
+        router.saveProgress(
+            BOOK_ID.value,
+            ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/4)", 0.4),
+            readAtEpochMillis = 600,
+        )
+
+        val row = progressOutbox().single()
+        assertEquals(600L, row.created_at)
+        assertEquals(600L, database.local_booksQueries.findProgress(BOOK_ID.value).executeAsOne().updated_at)
+    }
+
+    @Test
+    fun `a move older than the stored position changes nothing and keeps the newer command`() = runTest {
+        router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
+        router.saveProgress(
+            BOOK_ID.value,
+            ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/8)", 0.8),
+            readAtEpochMillis = 3_000,
+        )
+        val before = coordinator.pendingCount()
+
+        router.saveProgress(
+            BOOK_ID.value,
+            ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/2)", 0.2),
+            readAtEpochMillis = 2_000,
+        )
+
+        assertEquals(before, coordinator.pendingCount())
+        val envelope = json.decodeFromString<SyncCommandEnvelope>(progressOutbox().single().payload_json)
+        val progress = assertInstanceOf(SyncCommand.SetProgress::class.java, envelope.command)
+        assertEquals(0.8, (progress.locator as ReaderLocator.Epub).progression)
+        val stored = database.local_booksQueries.findProgress(BOOK_ID.value).executeAsOne()
+        assertEquals(0.8, stored.progression)
+        assertEquals(3_000L, stored.updated_at)
+    }
+
+    @Test
+    fun `a newer position from another device is not overwritten or answered by an older move`() = runTest {
+        router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
+        val remote = ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/10)", 0.9)
+        database.local_booksQueries.upsertProgress(
+            BOOK_ID.value,
+            json.encodeToString(ReaderLocator.serializer(), remote),
+            0.9,
+            5_000,
+        )
+        val before = coordinator.pendingCount()
+
+        router.saveProgress(
+            BOOK_ID.value,
+            ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/2)", 0.2),
+            readAtEpochMillis = 4_000,
+        )
+
+        assertEquals(before, coordinator.pendingCount())
+        assertTrue(progressOutbox().isEmpty())
+        val stored = database.local_booksQueries.findProgress(BOOK_ID.value).executeAsOne()
+        assertEquals(0.9, stored.progression)
+        assertEquals(5_000L, stored.updated_at)
+    }
+
+    @Test
+    fun `the same move written twice enqueues one command`() = runTest {
+        router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
+        val locator = ReaderLocator.Epub(BOOK_ID, "epubcfi(/6/4)", 0.4)
+        router.saveProgress(BOOK_ID.value, locator, readAtEpochMillis = 700)
+        val before = coordinator.pendingCount()
+
+        router.saveProgress(BOOK_ID.value, locator, readAtEpochMillis = 700)
+
+        assertEquals(before, coordinator.pendingCount())
+        assertEquals(1, progressOutbox().size)
+    }
+
+    @Test
     fun `discovered book structure updates metadata without resetting asset state`() = runTest {
         router.publish(snapshot(), "/private/$BOOK_HASH.epub", coverPath = null)
         database.aethon_syncQueries.updateAssetMaterialization(
@@ -343,6 +421,11 @@ class EpigraphBookMutationRouterTest {
         val command = assertInstanceOf(SyncCommand.UpsertBookEntry::class.java, envelope.command)
         assertEquals(29, command.entry.chapterCount)
     }
+
+    private fun progressOutbox() = database.aethon_syncQueries
+        .selectReadyMutations(10_000, 20)
+        .executeAsList()
+        .filter { it.entity_type == "book.progress" }
 
     private fun markPublicationUploaded() {
         database.aethon_syncQueries.updateAssetMaterialization(

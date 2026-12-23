@@ -75,6 +75,7 @@ import java.security.Security
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
 import org.conscrypt.Conscrypt
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -227,7 +228,11 @@ open class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.F
         networkPreferences.verboseLogging().changes()
             .onEach { enabled ->
                 // FlexibleAdapter.enableLogs(if (enabled) Level.VERBOSE else Level.SUPPRESS)
-                Logger.setToDefault(buildLogWritersToAdd(storageManager.getLogsDirectory(), enabled))
+                // Preserve storage initialization without blocking the lifecycle Main scope.
+                val writers = withContext(Dispatchers.IO) {
+                    buildLogWritersToAdd(storageManager.getLogsDirectory(), enabled)
+                }
+                Logger.setToDefault(writers)
             }
             .launchIn(scope)
 

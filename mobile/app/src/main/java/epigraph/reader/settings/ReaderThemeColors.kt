@@ -156,6 +156,7 @@ fun ReaderActivityBinding.applyReaderTheme(colors: ReaderThemeColors) {
     toolbar.navigationIcon?.setTint(colors.foreground)
 
     listOf(
+        commentsButton,
         readerNav.leftChapter,
         readerNav.rightChapter,
         chaptersSheet.chaptersButton,

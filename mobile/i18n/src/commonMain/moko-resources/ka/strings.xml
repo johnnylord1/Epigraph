@@ -11,7 +11,6 @@
     <string name="date_added">დამატების თარიღი</string>
     <string name="global_search">გლობალური ძებნა…</string>
     <string name="obsolete_extension_message">დამატება აღარ არის ხელმისაწვდომი.</string>
-    <string name="unofficial_extension_message">დამატება არ არის Tachiyomi-ს ოფიციალური დამატებების სიიდან.</string>
     <string name="nsfw_short">18+</string>
     <string name="may_contain_nsfw">შეიძლება შეიჩაცდეს უცენზურო(18+) კონტენტს</string>
     <string name="vertical_viewer">ვერტიკალური</string>
@@ -299,7 +298,7 @@
     <string name="always">ყოველთვის</string>
     <string name="always_ask">ყოველთვის მკითხე</string>
     <string name="please_update_webview">გთხოვთ განაახლოთ WebView აპლიკაცია უკეთესი თავსებდობისთვის</string>
-    <string name="webview_is_required">WebView არის აუცილებელი Tachiyomi-ს სამუშაოდ</string>
+    <string name="webview_is_required">WebView არის აუცილებელი Epigraph-ს სამუშაოდ</string>
     <string name="automatic">ავტომატური</string>
     <string name="back">უკან</string>
     <string name="install">დაინსტალირება</string>
@@ -319,7 +318,6 @@
     <string name="lock_with_biometrics">განბლოკვის მოთხოვნა</string>
     <string name="decode_image_error">გამოსახულებსი ჩატვირთვის შეცდომა</string>
     <string name="backup_in_progress">მარქაფი უკვე მიმდინარეობს</string>
-    <string name="learn_why">გაიგეთ, რატომ</string>
     <string name="gray_background">ნაცრისფერი</string>
     <string name="library_entries">ბიბლიოთეკის ჩანაწერები</string>
     <string name="clear_database_summary">ისტორიიდან წაიშლება ჩანაწერები, რომლებიც თქვენს ბიბლიოთეკაში არაა შენახული</string>

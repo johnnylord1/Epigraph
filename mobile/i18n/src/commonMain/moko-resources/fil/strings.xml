@@ -307,7 +307,6 @@
     <string name="manhua">Manhua</string>
     <string name="manhwa">Manhwa</string>
     <string name="last_used">Huling ginamit</string>
-    <string name="unofficial_extension_message">Wala sa opisyal na listahan ng mga extension ng Tachiyomi ang extension na ito.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Di-opisyal</string>
     <string name="may_contain_nsfw">Maaaring may NSFW (18+)</string>
@@ -641,7 +640,7 @@
     <string name="exclude_">Di-kasama: %s</string>
     <string name="top">Taas</string>
     <string name="show_outline_around_covers">Ipakita ang outline sa paligid ng cover</string>
-    <string name="download_queue_size_warning">Babala: maaaring humantong sa pagbagal at/o pagharang ng mga source sa Epigraph ang mga malalaking maramihang pag-download. I-tap para matuto pa.</string>
+    <string name="download_queue_size_warning">Babala: maaaring humantong sa pagbagal at/o pagharang ng mga source sa Epigraph ang mga malalaking maramihang pag-download.</string>
     <string name="every_3_days">Kada 3 araw</string>
     <string name="publishing_finished">Tapos na ang paglalathala</string>
     <string name="enhanced_services">Pinahusay na serbisyo</string>
@@ -649,7 +648,7 @@
     <string name="on_hiatus">Naka-hiatus</string>
     <string name="tracking_info">Isahang pagsabay para ma-update ang bilang ng nabasang kabanata sa mga tracker. Isaayos ang pag-track sa mga ito sa Pagta-track na makikita sa screen nila.</string>
     <string name="enhanced_tracking_info">Mga serbisyong nagbibigay ng pinahusay na feature para sa mga piling source. Awtomatikong ita-track ang manga kapag naidagdag ito sa aklatan.</string>
-    <string name="notification_size_warning">Nakasasama ang mga malalaking update sa source at maaaring humantong sa mabagal na update at pagtaas ng paggamit sa baterya. I-tap para matuto pa.</string>
+    <string name="notification_size_warning">Nakasasama ang mga malalaking update sa source at maaaring humantong sa mabagal na update at pagtaas ng paggamit sa baterya.</string>
     <string name="local_invalid_format">Inbalidong pormat ng kabanata</string>
     <string name="order_by">Ayusin base sa</string>
     <string name="navigate_pan">Gumalaw para mag-pan</string>
@@ -835,7 +834,6 @@
     <string name="deleted_">Binura: %1$s</string>
     <string name="drag_handle">Hawakan sa pag-drag</string>
     <string name="keep_in_">Panatilihin sa %1$s</string>
-    <string name="learn_why">Alamin kung bakit</string>
     <string name="match_pinned_sources">Itugma ang mga naka-pin na source</string>
     <string name="match_enabled_sources">Itugma ang mga binuksang source</string>
     <string name="only_enable_pinned_for_migration">Buksan lang ang mga naka-pin na source para sa paglipat</string>
@@ -862,7 +860,6 @@
     <string name="auto_update_extensions">Awtomatikong i-update ang mga extension</string>
     <string name="some_extensions_may_not_update">Maaaring hindi awtomatikong mag-update ang ilang mga extension kung in-install ito sa labas ng app na ito</string>
     <string name="whats_new_this_release">Anong bago sa release na ito</string>
-    <string name="helpful_translation_links">Nakatutulong na link sa pagsalin</string>
     <string name="always_keep">Palaging panatilihin</string>
     <string name="delete_removed_chapters">Burahin ang mga tinanggal na kabanata</string>
     <string name="delete_downloaded_if_removed_online">Burahin ang mga na-download na kabanata kung tinanggal ng source ang kabanata online</string>
@@ -965,7 +962,7 @@
     <string name="onboarding_finish">Magsimula</string>
     <string name="onboarding_storage_info">Pumili ng folder kung saan mag-imbak ang %1$s ng mga na-download ng kabanata, mga backup, at higit pa. \n \nInirerekomenda ang isang nakalaang folder. \n \nNapiling folder: %2$s</string>
     <string name="onboarding_storage_action_select">Pumili ng folder</string>
-    <string name="onboarding_storage_help_info">Nag-a-update mula sa isang mas lumang bersyon at hindi sigurado kung ano ang pipiliin? Sumangguni sa Tachiyomi upgrade na seksyon sa Mihon storage guide para sa higit pang impormasyon.</string>
+    <string name="onboarding_storage_help_info">Lilipat mula sa lumang app? Tingnan kung paano ilipat ang library gamit ang backup o nakabahaging folder.</string>
     <string name="onboarding_storage_help_action">Gabay sa storage</string>
     <string name="onboarding_permission_type_required">Kinakailangan</string>
     <string name="onboarding_permission_type_optional">Opsyonal ngunit inirerekomenda</string>
@@ -1027,7 +1024,6 @@
     <string name="open_in_browser_fail">Hindi mabuksan ang url</string>
     <string name="move_series_to_bottom">Ilagay sa ibaba ang serye</string>
     <string name="download_with_id">Awtomatikong idagdag ang ID</string>
-    <string name="information_cloudflare_help">I-tap dito para sa tulong sa Cloudflare</string>
     <string name="information_webview_required">Kinakailangan ng app ang WebView upang gumana ito</string>
     <string name="file_picker_uri_permission_unsupported">Nabigong makakuha ng patuloy na pag-access ng folder. Ang app ay magkaroon ng di-inaasahang pagkilos.</string>
     <string name="action_webview_back">Bumalik</string>

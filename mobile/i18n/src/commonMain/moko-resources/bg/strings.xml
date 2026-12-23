@@ -363,7 +363,6 @@
     <string name="whats_new">Какво е новото</string>
     <string name="badges">Значки</string>
     <string name="last_used">Последно използвани</string>
-    <string name="unofficial_extension_message">Това разширение не е част от официалните разширения на Тачийоми.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Неофициален</string>
     <string name="animate_page_transitions">Анимирани преходи</string>
@@ -474,7 +473,7 @@
     <string name="nsfw_sources">NSFW (18+) източници</string>
     <string name="show_in_sources_and_extensions">Показвай в списъка с източници и разширения</string>
     <string name="log_out_from_">Искате ли да излезете от %1$s\?</string>
-    <string name="webview_is_required">WebView е необходим за Tachiyomi</string>
+    <string name="webview_is_required">WebView е необходим за Epigraph</string>
     <string name="next">След</string>
     <string name="top">Горна част</string>
     <string name="warning">Предупреждение</string>
@@ -575,7 +574,7 @@
     <string name="yin">Ин</string>
     <string name="by_default_side_nav_info">По подразбиране страничната навигация се използва за някои телефони и малки таблети, когато са в хоризонтално положение, и винаги се показва на по-големи таблети</string>
     <string name="app_shortcuts">Преки пътища за приложения</string>
-    <string name="download_queue_size_warning">Предупреждение: големите масови изтегляния могат да доведат до забавяне на източниците и/или блокиране на Tachiyomi. Натиснете тук, за да научите повече.</string>
+    <string name="download_queue_size_warning">Предупреждение: големите масови изтегляния могат да доведат до забавяне на източниците и/или блокиране на Epigraph.</string>
     <string name="restrictions_">Ограничения: %1$s</string>
     <string name="include_in_global_update">Включване в глобалното актуализиране</string>
     <string name="certain_buttons_can_be_found">Някои бутони могат да бъдат намерени на други места, ако са деактивирани тук</string>
@@ -776,7 +775,6 @@
     <string name="match_enabled_sources">Съвпадение на разрешени източници</string>
     <string name="only_enable_enabled_for_migration">Разрешете само текущо разрешените източници за миграция</string>
     <string name="migration_sources_changed">Промяна на източниците на миграция</string>
-    <string name="helpful_translation_links">Полезни връзки за превод</string>
     <string name="remove_downloads">Премахване на изтеглянията</string>
     <string name="nothing_is_downloading">В момента не се изтегля нищо</string>
     <string name="manage_whats_downloading">Управление на това, което се изтегля</string>

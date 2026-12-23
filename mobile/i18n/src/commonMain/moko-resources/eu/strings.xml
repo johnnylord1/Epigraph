@@ -234,7 +234,7 @@
     <string name="clean_up_cached_covers">Garbitu cacheko azalak</string>
     <string name="log_in">Saioa hasi</string>
     <string name="display_as">Erakutsi gisa</string>
-    <string name="download_queue_size_warning">Abisua: deskarga handiek iturriak motelagoak izatea eta/edo Tachiyomi blokeatzea ekar dezakete</string>
+    <string name="download_queue_size_warning">Abisua: deskarga handiek iturriak motelagoak izatea eta/edo Epigraph blokeatzea ekar dezakete</string>
     <string name="reset_all_chapters_for_this_">Berrezarri %1$s honen kapitulu guztiak</string>
     <string name="no_recent_chapters">Ez dago duela gutxiko kapitulurik</string>
     <string name="previous_chapter">Aurreko kapitulua</string>
@@ -349,7 +349,7 @@
     <string name="select_cover_image">Hautatu azaleko irudia</string>
     <string name="file_picker_error">Ez da aurkitu fitxategiak hautatzeko aplikaziorik</string>
     <string name="please_update_webview">Mesedez, eguneratu WebView aplikazioa bateragarritasun hobea izateko</string>
-    <string name="webview_is_required">WebView beharrezkoa da Tachiyomi-rentzat</string>
+    <string name="webview_is_required">WebView beharrezkoa da Epigraph-rentzat</string>
     <string name="select_backup_file">Hautatu babeskopia fitxategia</string>
     <string name="show_unread_badges">Erakutsi irakurri gabeko bereizgarriak</string>
     <string name="restore_content_full">Babeskopia fitxategiko datuak berreskuratu egingo dira.
@@ -399,7 +399,6 @@
     <string name="disabled">Desgaitua</string>
     <string name="source_migration_guide">Iturrien migrazio gida</string>
     <string name="show_in_sources_and_extensions">Erakutsi iturrien eta luzapenen zerrendetan</string>
-    <string name="helpful_translation_links">Itzulpen-esteka lagungarriak</string>
     <string name="website">Webgunea</string>
     <string name="open_source_licenses">Open Source lizentziak</string>
     <string name="password">Pasahitza</string>
@@ -615,7 +614,6 @@
     <string name="volume_">%1$d Liburukia</string>
     <string name="ext_installer_shizuku_stopped">Shizuku ez dago martxan</string>
     <string name="obsolete_extension_message">Luzapen hau jada ez dago eskuragarri.</string>
-    <string name="unofficial_extension_message">Luzapen hau ez da Tachiyomi-ren luzapenen zerrenda ofizialekoa.</string>
     <string name="version_">Bertsioa: %1$s</string>
     <string name="language_">Hizkuntza: %1$s</string>
     <string name="app_info">Aplikazioaren informazioa</string>

@@ -4,6 +4,7 @@ import epigraph.sync.core.protocol.SuwayomiCoreContentReference
 import epigraph.sync.core.protocol.SuwayomiContentOperation
 import epigraph.sync.core.protocol.SuwayomiContentRequest
 import epigraph.sync.core.protocol.SuwayomiContentResponse
+import epigraph.sync.core.protocol.SuwayomiGraphqlResponse
 import kotlinx.serialization.json.JsonObject
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.test.runTest
@@ -27,6 +28,12 @@ class EpigraphCoreSourceTest {
                     profileId: String,
                     request: SuwayomiContentRequest,
                 ): SuwayomiContentResponse = error("not needed")
+
+                override suspend fun chapterPageUrl(
+                    serverId: String?,
+                    profileId: String,
+                    chapterId: Long,
+                ): SuwayomiGraphqlResponse = error("not needed")
 
                 override suspend fun image(
                     serverId: String?,
@@ -68,6 +75,96 @@ class EpigraphCoreSourceTest {
             ),
             gateway.operations,
         )
+    }
+
+    @Test
+    fun `comments target uses the fixed Core query and verifies its work identity`() = runTest {
+        val gateway = RecordingGateway()
+        gateway.graphqlResponse = SuwayomiGraphqlResponse(
+            data = buildJsonObject {
+                put("chapter", buildJsonObject {
+                    put("id", 11)
+                    put("mangaId", 7)
+                    put("realUrl", "https://novels.example/chapter/11")
+                    put("manga", buildJsonObject { put("id", 7) })
+                })
+            },
+        )
+        val source = EpigraphCoreSource(gateway)
+        val mangaUrl = SuwayomiCoreContentReference.forManga("desktop-one", "main", 7)
+        val chapterUrl = SuwayomiCoreContentReference.forChapter("desktop-one", "main", 11)
+
+        val result = source.getPublicChapterPageUrl(mangaUrl, chapterUrl)
+
+        assertEquals("https://novels.example/chapter/11", result)
+        assertEquals("desktop-one", gateway.requestedServerId)
+        assertEquals("main", gateway.requestedProfileId)
+        assertEquals(11L, gateway.requestedChapterId)
+        val request = buildChapterSourcePageUrlQuery(11L)
+        assertEquals(
+            "query ReaderChapterPageUrl(\$id: Int!) { chapter(id: \$id) { id mangaId realUrl manga { id } } }",
+            request.query,
+        )
+        assertEquals(JsonPrimitive(11), request.variables["id"])
+    }
+
+    @Test
+    fun `comments target rejects a Core chapter from another profile before querying`() = runTest {
+        val gateway = RecordingGateway()
+        val source = EpigraphCoreSource(gateway)
+        val mangaUrl = SuwayomiCoreContentReference.forManga("desktop-one", "main", 7)
+        val chapterUrl = SuwayomiCoreContentReference.forChapter("desktop-one", "other", 11)
+
+        val failure = runCatching {
+            source.getPublicChapterPageUrl(mangaUrl, chapterUrl)
+        }.exceptionOrNull()
+
+        assertEquals(true, failure is EpigraphCoreSourceException)
+        assertEquals(null, gateway.requestedChapterId)
+    }
+
+    @Test
+    fun `comments target rejects chapter ids outside GraphQL Int range before querying`() = runTest {
+        val gateway = RecordingGateway()
+        val source = EpigraphCoreSource(gateway)
+        val mangaUrl = SuwayomiCoreContentReference.forManga("desktop-one", "main", 7)
+        val chapterUrl = SuwayomiCoreContentReference.forChapter(
+            "desktop-one",
+            "main",
+            Int.MAX_VALUE.toLong() + 1,
+        )
+
+        val failure = runCatching {
+            source.getPublicChapterPageUrl(mangaUrl, chapterUrl)
+        }.exceptionOrNull()
+
+        assertEquals(true, failure is EpigraphCoreSourceException)
+        assertEquals(null, gateway.requestedChapterId)
+    }
+
+    @Test
+    fun `comments target rejects a Core response for a different work`() = runTest {
+        val gateway = RecordingGateway().apply {
+            graphqlResponse = SuwayomiGraphqlResponse(
+                data = buildJsonObject {
+                    put("chapter", buildJsonObject {
+                        put("id", 11)
+                        put("mangaId", 8)
+                        put("realUrl", "https://other.example/chapter/11")
+                        put("manga", buildJsonObject { put("id", 8) })
+                    })
+                },
+            )
+        }
+        val source = EpigraphCoreSource(gateway)
+        val mangaUrl = SuwayomiCoreContentReference.forManga("desktop-one", "main", 7)
+        val chapterUrl = SuwayomiCoreContentReference.forChapter("desktop-one", "main", 11)
+
+        val failure = runCatching {
+            source.getPublicChapterPageUrl(mangaUrl, chapterUrl)
+        }.exceptionOrNull()
+
+        assertEquals(true, failure is EpigraphCoreSourceException)
     }
 
     @Test
@@ -175,6 +272,21 @@ class EpigraphCoreSourceTest {
         val includeCachedChapters: Boolean = false,
     ) : EpigraphCoreSourceGateway {
         val operations = mutableListOf<SuwayomiContentOperation>()
+        var graphqlResponse: SuwayomiGraphqlResponse? = null
+        var requestedServerId: String? = null
+        var requestedProfileId: String? = null
+        var requestedChapterId: Long? = null
+
+        override suspend fun chapterPageUrl(
+            serverId: String?,
+            profileId: String,
+            chapterId: Long,
+        ): SuwayomiGraphqlResponse {
+            requestedServerId = serverId
+            requestedProfileId = profileId
+            requestedChapterId = chapterId
+            return graphqlResponse ?: error("missing GraphQL response")
+        }
 
         override suspend fun content(
             serverId: String?,

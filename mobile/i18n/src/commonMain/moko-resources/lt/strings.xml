@@ -89,7 +89,7 @@
     <string name="new_version_available">Nauja versija pasiekiama!</string>
     <string name="local">Vietinis</string>
     <string name="total_chapters">Skyrių skaičius</string>
-    <string name="download_queue_size_warning">Įspėjimas: dėl didelių masinių atsisiuntimų šaltiniai gali tapti lėtesni ir (arba) jie blokuoti \"Tachiyomi\". Bakstelėkite , jei norite sužinoti daugiau.</string>
+    <string name="download_queue_size_warning">Įspėjimas: dėl didelių masinių atsisiuntimų šaltiniai gali tapti lėtesni ir (arba) jie blokuoti \"Epigraph\".</string>
     <string name="notification_update_error">Nepavyko atnaujinti %1$d</string>
     <string name="notification_update_skipped">Praleistas %1$d naujinys (-iai)</string>
     <string name="skipped_reason_completed">Praleista, nes leidinys nebeleidžiamas</string>
@@ -212,7 +212,7 @@
     <string name="file_picker_error">Nerandama failų rinkiklio programos</string>
     <string name="failed_to_bypass_cloudflare">Nepavyko apeiti \"Cloudflare\"</string>
     <string name="please_update_webview">Atnaujinkite „WebView“ programą dėl geresnio suderinamumo</string>
-    <string name="webview_is_required">\"WebView\" reikalingas \"Tachiyomi\"</string>
+    <string name="webview_is_required">\"WebView\" reikalingas \"Epigraph\"</string>
     <string name="add">Pridėti</string>
     <string name="alphabetically">Abėcėlės tvarka</string>
     <string name="always">Visada</string>
@@ -376,7 +376,6 @@
     <string name="blue_initial">B</string>
     <string name="alpha_initial">A</string>
     <string name="obsolete_extension_message">Šis plėtinys nebėra prieinamas.</string>
-    <string name="unofficial_extension_message">Šis plėtinys nėra iš oficialaus Tachiyomi sąrašo.</string>
     <string name="nsfw_short">18+</string>
     <string name="unofficial">Neoficiali</string>
     <string name="app_info">Aplikacijos informacija</string>

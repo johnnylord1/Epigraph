@@ -237,6 +237,67 @@ class V4BookDomainBridgeTest {
     }
 
     @Test
+    fun `book progress applies by last read time, not the wire clock or percentage`(@TempDir root: File) = runTest {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            Database.Schema.create(driver)
+            val db = Database(driver, Chapters.Adapter(memoColumnAdapter), Mangas.Adapter(memoColumnAdapter))
+            val bridge = V4BookDomainBridge(AndroidDatabaseHandler(db, driver), root)
+            val hash = "c".repeat(64)
+            val work = V4WireRecord(
+                1, "books", "book.work", hash, false, V4Hlc(1, 0, "desktop"), "desktop",
+                buildJsonObject { put("subtype", "epub"); put("title", "Example") }, 1,
+            )
+            val localRead = 20_000L
+            fun remoteProgress(seq: Long, readAt: Long?, progress: Double, position: String): V4WireRecord {
+                val wireTime = 30_000L + seq
+                val payload = buildJsonObject {
+                    put("locator", V4CoreHttpClient.DEFAULT_JSON.encodeToJsonElement(
+                        ReaderLocator.serializer(),
+                        ReaderLocator.Epub(EpigraphEntityId("desktop-book"), position, progress, "chapter.xhtml"),
+                    ))
+                    put("progressPercent", progress)
+                    put("updatedAtMs", wireTime)
+                    if (readAt != null) put("lastReadAtMs", readAt)
+                }
+                return V4WireRecord(
+                    seq, "books", "book.progress", hash, false, V4Hlc(wireTime, 0, "desktop"),
+                    "desktop", payload, wireTime,
+                )
+            }
+
+            bridge.applyRemoteRecords("core", "main", listOf(work, remoteProgress(2, null, 0.8, "legacy")))
+            val book = db.local_booksQueries.findBySha256(hash).executeAsOne()
+            fun assertProgress(readAt: Long, progress: Double, position: String) {
+                val row = db.local_booksQueries.findProgress(book.book_id).executeAsOne()
+                assertEquals(readAt, row.updated_at)
+                assertEquals(progress, row.progression)
+                val locator = V4CoreHttpClient.DEFAULT_JSON.decodeFromString(
+                    ReaderLocator.serializer(), row.locator_json,
+                ) as ReaderLocator.Epub
+                assertEquals(position, locator.cfi)
+            }
+            assertProgress(0L, 0.8, "legacy")
+
+            val localLocator = V4CoreHttpClient.DEFAULT_JSON.encodeToString(
+                ReaderLocator.serializer(),
+                ReaderLocator.Epub(EpigraphEntityId(book.book_id), "local-current", 0.6, "chapter.xhtml"),
+            )
+            db.local_booksQueries.upsertProgress(book.book_id, localLocator, 0.6, localRead)
+
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(3, 19_000L, 0.9, "older")))
+            assertProgress(localRead, 0.6, "local-current")
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(4, null, 0.95, "unknown")))
+            assertProgress(localRead, 0.6, "local-current")
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(5, 0L, 0.97, "unknown-zero")))
+            assertProgress(localRead, 0.6, "local-current")
+
+            // Rereading an earlier section still wins when its read time is later.
+            bridge.applyRemoteRecords("core", "main", listOf(remoteProgress(6, 21_000L, 0.3, "newer")))
+            assertProgress(21_000L, 0.3, "newer")
+        }
+    }
+
+    @Test
     fun `PDF state round trips through local reader tables and deletes cleanly`(@TempDir root: File) = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)

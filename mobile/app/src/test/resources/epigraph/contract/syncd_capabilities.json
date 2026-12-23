@@ -32,7 +32,9 @@
     "comic.history",
     "comic.page_bookmark",
     "comic.tracking",
-    "novel.tracking"
+    "novel.tracking",
+    "comic.source_preference",
+    "novel.plugin_setting"
   ],
   "snapshotSchemaVersion": 3,
   "supportedScopes": [
@@ -45,12 +47,16 @@
   "supportsCausalMutationsV3": true,
   "supportsComicDeleteProjectionWithoutRecord": true,
   "supportsConfirmedSuwayomiCommandsV1": true,
+  "supportsGzipRequestBodiesV1": true,
+  "supportsHeldVersionsV1": true,
   "supportsManualIpFallback": true,
   "supportsNovelChapterAssets": true,
   "supportsNovelPluginSync": true,
   "supportsOwnerTransfer": true,
+  "supportsPagedSnapshotV1": true,
   "supportsPortableSyncV3": true,
   "supportsSessionEndV1": true,
+  "supportsSkipOwnEchoesV1": true,
   "supportsSnapshot": true,
   "supportsSseReplay": true,
   "supportsSuwayomiCatalog": true,
@@ -61,6 +67,7 @@
   "supportsSuwayomiProxy": true,
   "supportsSuwayomiWebsocketProxy": true,
   "supportsSyncStatusV1": true,
+  "supportsSyncV4": true,
   "suwayomiProxyPathTemplate": "/v1/suwayomi/{path}?scopeId=comics%3Aprofile%3A{pairedProfile}",
   "tlsCertSha256": "0000000000000000000000000000000000000000000000000000000000000000"
 }

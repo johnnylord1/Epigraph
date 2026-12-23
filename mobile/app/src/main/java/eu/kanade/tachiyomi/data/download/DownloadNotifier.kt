@@ -8,7 +8,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
-import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -241,12 +240,7 @@ internal class DownloadNotifier(private val context: Context) {
                 NotificationCompat.BigTextStyle()
                     .bigText(context.getString(MR.strings.download_queue_size_warning)),
             )
-            setContentIntent(
-                NotificationHandler.openUrl(
-                    context,
-                    LibraryUpdateNotifier.HELP_WARNING_URL,
-                ),
-            )
+            setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(context))
             setTimeoutAfter(30000)
         }
             .build()

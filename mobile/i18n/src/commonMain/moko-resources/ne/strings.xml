@@ -90,7 +90,7 @@
     <string name="list">सूची</string>
     <string name="cover_only_grid">आवरण मात्र ग्रिड</string>
     <string name="new_chapters_found">नयाँ अध्यायहरू फेला पर्यो</string>
-    <string name="download_queue_size_warning">सावधान: ठूलो हिस्सामा डाउनलोड गर्नाले स्रोत ढिलो चल्न अनि/वा ताचियोमीलाई अवरुद्घ गर्न सक्नेछ। थप जान्न ट्याप गर्नुहोस्।</string>
+    <string name="download_queue_size_warning">सावधान: ठूलो हिस्सामा डाउनलोड गर्नाले स्रोत ढिलो चल्न अनि/वा Epigraph लाई अवरुद्घ गर्न सक्नेछ।</string>
     <string name="notification_update_error">%1$d अपडेट(हरू) असफल भयो</string>
     <string name="notification_update_skipped">%1$d अपडेट(हरू) छोडियो</string>
     <string name="skipped_reason_completed">श्रृङ्खला पूरा भएकोले छोडियो</string>
@@ -128,7 +128,6 @@
     <string name="ext_installer_shizuku_stopped">Shizuku चलिरहेको छैन</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Shizuku लाई एक्सटेन्शन इंस्टलरको रूपमा प्रयोग गर्न Shizuku स्थापना गर्नुहोस् र सुरु गर्नुहोस्।</string>
     <string name="untrusted_extension">अविश्वसनीय एक्सटेन्शन</string>
-    <string name="unofficial_extension_message">यो एक्सटेन्शन आधिकारिक ताचियोमीको एक्सटेन्शन सूचीबाट होइन।</string>
     <string name="nsfw_short">१८+</string>
     <string name="unofficial">अनौपचारिक</string>
     <string name="app_info">एप जानकारी</string>
@@ -361,7 +360,7 @@
     <string name="file_picker_error">कुनै फाइल पिकर एप फेला परेन</string>
     <string name="failed_to_bypass_cloudflare">Cloudflare लाई बाइपास गर्न असफल भयो</string>
     <string name="please_update_webview">राम्रो संगतताको लागि कृपया WebView एप अपडेट गर्नुहोस्</string>
-    <string name="webview_is_required">ताचियोमी को लागि WebView आवश्यक छ</string>
+    <string name="webview_is_required">Epigraph को लागि WebView आवश्यक छ</string>
     <string name="appwidget_updates_description">तपाईंको भर्खरै अपडेट गरिएको पुस्तकालय इन्ट्रीहरू हेर्नुहोस्</string>
     <string name="appwidget_unavailable_locked">एप लक सक्षम हुँदा विजेट उपलब्ध छैन</string>
     <string name="add">थप्नुहोस्</string>
@@ -464,7 +463,6 @@
     <string name="stats">तथ्याङ्क</string>
     <string name="statistics_details">तथ्याङ्क विवरण</string>
     <string name="tags">ट्यागहरू</string>
-    <string name="learn_why">जान्नुहोस् किन</string>
     <string name="updates_last_update_info">पुस्तकालय पछिल्लो पटक अपडेट गरिएको: %s</string>
     <string name="add_to_library">पुस्तकालयमा राख्नुहोस्</string>
     <string name="decode_image_error">छवि लोड गर्न सकिएन</string>
@@ -601,7 +599,7 @@
     <string name="sort_by">यसद्वारा क्रमबद्ध गर्नुहोस्</string>
     <string name="uniform_grid_covers">समान ग्रिड आवरण</string>
     <string name="library_update_frequency">पुस्तकालय अपडेट फ्रिक्वेन्सी</string>
-    <string name="notification_size_warning">ठूला अपडेटहरूले स्रोतहरूलाई हानि पुर्‍याउँछ र यसले ढिलो अपडेटहरू निम्त्याउन सक्छ र ब्याट्रीको प्रयोग पनि बढाउँछ। थप जान्न ट्याप गर्नुहोस्।</string>
+    <string name="notification_size_warning">ठूला अपडेटहरूले स्रोतहरूलाई हानि पुर्‍याउँछ र यसले ढिलो अपडेटहरू निम्त्याउन सक्छ र ब्याट्रीको प्रयोग पनि बढाउँछ।</string>
     <string name="show_outline_around_covers">आवरण वरिपरि रूपरेखा देखाउनुहोस्</string>
     <string name="grid_size">ग्रिड साइज</string>
     <string name="tap_library_to_show_filters">फिल्टरहरू देखाउन पुस्तकालय आइकनमा ट्याप गर्नुहोस्</string>
@@ -865,7 +863,6 @@
     <string name="migration_sources_changed">स्थानान्तरण स्रोतहरू परिवर्तन गरियो</string>
     <string name="build_time">निर्माण समय</string>
     <string name="whats_new_this_release">यो रिलीजमा नयाँ के छ</string>
-    <string name="helpful_translation_links">उपयोगी अनुवाद लिङ्कहरू</string>
     <string name="log_in">लगइन</string>
     <string name="remove_download">डाउनलोड हटाउनुहोस्</string>
     <string name="remove_downloads">डाउनलोडहरू हटाउनुहोस्</string>

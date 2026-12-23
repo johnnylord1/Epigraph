@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixes
+- The PDF reader saves only the position you actually moved to. Rotating, pausing or reopening a
+  PDF no longer marks the page as newly read, so it cannot override a newer position from another
+  device.
+- Rotating the screen in the PDF reader's continuous mode keeps the same part of the page in the
+  centre. The page indicator no longer advances by one page.
+
 ## [1.10.5] - 2026-12-06
 
 ### Changes
@@ -54,12 +61,14 @@ All notable changes to this project will be documented in this file.
 - Sync V4 pages large snapshots (`afterSeq`/`limit`) when the Core advertises `supportsPagedSnapshot`, so libraries too big for one response can finish syncing. Older Cores keep the single full request.
 - Sync V4 reading progress and chapter state for a comic upload only that work's changes, with a full pass one minute later as a safety net. Library, category and removal edits still use the full pass.
 - Removed the legacy V1/V2/V3 Core sync engine (and Suwayomi catalog/mutation sync) and slimmed `CoreOutboxSyncRunner`, `CoreLiveEventSupervisor`, `CoreSessionTransportFactory`, and `epigraphSyncModule` to Sync V4-only (with `CoreSyncReleaseLog` release logging).
+- The Comments button in the reader toolbar opens the chapter discussion in the expandable chapter sheet. Where supported, the panel shows images and GIFs inline and keeps writing a comment behind a separate control. If the discussion cannot be located, the public source page remains available.
 - Discover is now a bottom navigation tab: Library · Discover · Recents · Browse. It has two sub-tabs, For you (picks from the library and trackers) and Catalog (everything the installed extensions list, with tracker score badges), each for comics or novels. The For you cards at the top of Browse and Recents are gone.
 - Content-type switches are one compact pill in the same place on every screen: the top bar, right before the ⋮ menu (or at the end of the actions when there is none). Library (Comics / Books, replacing the swap button), Discover (Comics / Novels), Browse (Manga / Novel), the Extensions sheet and Repositories (Manga / Novels), Upcoming (All / Manga / Novels) and Reader settings (Manga / Novel / Books). The tab strips they replace are gone, and the Extensions sheet drops its title (the selected tab below already says Extensions) to make room.
 - Settings: the main list has one entry per area. Security moved into General, Recents and Books (EPUB/PDF) into Library, E-Hentai into Browse, and Translation stays inside Reader › Novel. The tab gestures (long and double tap) are only in General › Navigation instead of also in Appearance. Settings search still finds every screen.
 - Sync V4 local-edit passes upload only items whose content digest changed since the last baseline, instead of every local item. Migration `68.sqm` (68 → 69) adds the `v4_local_digest` table.
 
 ### Fixes
+- Android help opens Epigraph's support and migration pages or shows instructions in the app. Download and WebView messages now use the Epigraph name.
 - Library categories sync for comics, novels and books. A folder used by several libraries keeps one desktop category per library. A rename, reorder or delete of the folder reaches all of them, and books no longer take over the comic category.
 - A desktop category with the same name as an existing folder joins that folder instead of creating a duplicate, in every library.
 - Removing a comic from the library on the phone removes it from the desktop library too, whatever desktop folder it was in (Default and Completed included), and adding it back restores it on both sides. This also covers comics the desktop sent, which previously did not start a sync.

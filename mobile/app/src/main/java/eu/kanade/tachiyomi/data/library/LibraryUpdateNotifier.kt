@@ -22,7 +22,6 @@ import coil3.transform.CircleCropTransformation
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.LibraryManga
-import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
@@ -134,7 +133,7 @@ class LibraryUpdateNotifier(private val context: Context) {
     }
 
     /**
-     * Shows notification containing update entries that were skipped with actions to open full log and learn more.
+     * Shows skipped entries with access to the in-app report and full log.
      *
      * @param skips List of entry titles that were skipped.
      * @param uri Uri for error log file containing all titles that were skipped.
@@ -144,8 +143,7 @@ class LibraryUpdateNotifier(private val context: Context) {
             return
         }
 
-        // Body tap goes to the in-app report (Skipped tab); "Open log" still launches the
-        // .txt file, and the "Learn why" link is unchanged.
+        // The in-app report lists the reason for each skipped entry.
         val reportIntent =
             NotificationReceiver.openLibraryUpdateReportPendingActivity(context, "SKIPPED")
         context.notificationManager.notify(
@@ -167,11 +165,6 @@ class LibraryUpdateNotifier(private val context: Context) {
                     R.drawable.ic_file_open_24dp,
                     context.getString(MR.strings.open_log),
                     NotificationReceiver.openErrorOrSkippedLogPendingActivity(context, uri),
-                )
-                addAction(
-                    R.drawable.ic_help_outline_24dp,
-                    context.getString(MR.strings.learn_why),
-                    NotificationHandler.openUrl(context, HELP_SKIPPED_URL),
                 )
             }
                 .build(),
@@ -314,11 +307,12 @@ class LibraryUpdateNotifier(private val context: Context) {
     }
 
     fun showQueueSizeWarningNotification() {
+        val message = context.getString(MR.strings.notification_size_warning)
         val notification = context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
             setContentTitle(context.getString(MR.strings.warning))
+            setContentText(message)
             setSmallIcon(R.drawable.ic_warning_white_24dp)
-            setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(MR.strings.notification_size_warning)))
-            setContentIntent(NotificationHandler.openUrl(context, HELP_WARNING_URL))
+            setStyle(NotificationCompat.BigTextStyle().bigText(message))
             setTimeoutAfter(30000)
         }
             .build()
@@ -351,7 +345,5 @@ class LibraryUpdateNotifier(private val context: Context) {
         private const val MAX_CHAPTERS = 5
         private const val TITLE_MAX_LEN = 45
         private const val ICON_SIZE = 192
-        const val HELP_SKIPPED_URL = "https://mihon.app/docs/faq/library#why-is-global-update-skipping-entries"
-        const val HELP_WARNING_URL = "https://mihon.app/docs/faq/library#why-am-i-warned-about-large-bulk-updates-and-downloads"
     }
 }

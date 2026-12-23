@@ -358,7 +358,6 @@
     <string name="enhanced_tracking_info">특정 소스에 향상된 서비스를 제공합니다. 서재에 만화가 추가될 시 자동으로 트래킹 됩니다.</string>
     <string name="ext_installer_shizuku_stopped">Shizuku가 실행 중이 아닙니다</string>
     <string name="obsolete_extension_message">이 확장 앱은 더이상 이용이 불가능합니다.</string>
-    <string name="unofficial_extension_message">이 확장 앱은 Tachiyomi 공식 앱이 아닙니다.</string>
     <string name="crash_log_saved">오류 로그가 저장되었습니다</string>
     <string name="about_dont_kill_my_app">일부 제조사는 백그라운드 서비스를 종료하는 추가적인 제한 사항이 있습니다. 자세한 사항은 웹사이트를 참조하세요.</string>
     <string name="battery_optimization_disabled">배터리 최적화가 이미 꺼져 있습니다</string>
@@ -366,7 +365,7 @@
     <string name="long_strip_side_padding_25">25%</string>
     <string name="cancel_all_for_series">이 만화의 항목을 모두 취소</string>
     <string name="no_chapters_error">검색된 회차가 없습니다</string>
-    <string name="download_queue_size_warning">경고: 대량 다운로드는 소스가 느려지거나 Tachiyomi를 차단할 수 있습니다. 탭하여 자세히 알아보기.</string>
+    <string name="download_queue_size_warning">경고: 대량 다운로드는 소스가 느려지거나 Epigraph를 차단할 수 있습니다.</string>
     <string name="add_tracking">트래커 추가</string>
     <string name="backup_in_progress">백업이 이미 진행중입니다</string>
     <string name="publishing_finished">완결됨</string>
@@ -391,7 +390,7 @@
     <string name="show_in_sources_and_extensions">소스 또는 확장 앱 목록에 보이기</string>
     <string name="does_not_prevent_unofficial_nsfw">오류 또는 잘못된 분류로 인하여 성인 컨텐츠가 표시될 가능성이 있습니다.</string>
     <string name="please_update_webview">호환성을 위해 WebView 어플리케이션을 업데이트 해 주세요</string>
-    <string name="webview_is_required">Tachiyomi를 사용하려면 WebView가 필요합니다</string>
+    <string name="webview_is_required">Epigraph를 사용하려면 WebView가 필요합니다</string>
     <string name="bottom">아래</string>
     <string name="include_">포함: %s</string>
     <string name="less">상세정보 숨김</string>
@@ -561,7 +560,7 @@
     <string name="restrictions_">제한 사항: %1$s</string>
     <string name="hide_category_hopper">카테고리 리모컨 숨기기</string>
     <string name="unfinished_list">미완성된 목록</string>
-    <string name="notification_size_warning">대규모 업데이트는 배터리 사용량이 증가하고 느려질 수 있습니다. 탭하여 자세히 알아보기.</string>
+    <string name="notification_size_warning">대규모 업데이트는 배터리 사용량이 증가하고 느려질 수 있습니다.</string>
     <string name="pref_update_only_completely_read_summary">읽지 않은 화가 없을 때만 업데이트 하기 (완전히 읽기)</string>
     <string name="sort_by_ignoring_articles">관사 무시하고 정렬하기</string>
     <string name="more_library_settings">추가 서재 설정</string>
@@ -819,7 +818,6 @@
     <string name="show_recent_series">최근 시리즈 표시</string>
     <string name="includes_recently_read_updated_added">최근 읽기, 업데이트 및 추가된 시리즈 포함</string>
     <string name="series_opens_new_chapters">시리즈 바로 가기가 새 챕터를 엽니다</string>
-    <string name="helpful_translation_links">유용한 번역 링크</string>
     <string name="view_all">모두 보기</string>
     <string name="only_enable_pinned_for_migration">고정된 원본만 마이그레이션에 사용하도록 설정</string>
     <string name="recently_installed">최근에 설치됨</string>
@@ -855,7 +853,6 @@
     <string name="always_keep">항상 유지</string>
     <string name="mark_all_as_read">모두 읽은 것으로 표시</string>
     <string name="hide">숨김</string>
-    <string name="learn_why">업데이트를 건너뛰는 이유에 대해 Tachiyomi 웹 페이지에 연결하는 데 사용됩니다. \"Learn why\"는 \"서재 업데이트를 건너뛰는 이유 알아보기\"의 컨텍스트에서만 사용됩니다 생성된 건너뛰기 txt 파일에서 \"이유 알아보기 - 웹 페이지 링크\"와 같이 사용됩니다.</string>
     <string name="mark_all_as_unread">모두 읽지 않은 것으로 표시</string>
     <string name="mark_previous_as_unread">이전 챕터를 읽지 않은 것으로 표시</string>
     <string name="menu">메뉴</string>
