@@ -93,11 +93,13 @@ class PdfContinuousView(
                 val anchor = centerAnchor((oldBottom - oldTop) / 2f)
                 val page = currentPage
                 post {
+                    placedWidth = width
                     adapter?.notifyDataSetChanged()
                     applyFitZoom()
                     if (anchor != null) restoreCenter(anchor.first, anchor.second) else scrollToPage(page)
                 }
             } else if (oldRight == oldLeft) {
+                placedWidth = right - left
                 post { applyFitZoom() }
             }
         }
@@ -113,6 +115,9 @@ class PdfContinuousView(
     }
 
     private var currentPage = -1
+
+    /** Width the column was last placed for; at any other width the pages are not back in place yet. */
+    private var placedWidth = 0
 
     val isSettling: Boolean get() = recycler.scrollState == RecyclerView.SCROLL_STATE_SETTLING
 
@@ -172,6 +177,7 @@ class PdfContinuousView(
     }
 
     private fun reportPage() {
+        if (placedWidth != 0 && recycler.width != placedWidth) return
         val page = centerPage()
         if (page < 0 || page == currentPage) return
         currentPage = page

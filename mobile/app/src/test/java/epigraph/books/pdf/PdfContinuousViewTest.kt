@@ -32,9 +32,10 @@ class PdfContinuousViewTest {
             override suspend fun pagePixelWidth(pageIndex: Int) = 400
         }
         val settled = mutableListOf<Int>()
+        val reported = mutableListOf<Int>()
         val column = PdfContinuousView(
             activity, scope, renderer, aspects, "width", 400, false, false,
-            onPageChanged = {}, onSettled = { page, _ -> settled.add(page) }, onLongPress = {}, firstPage = 7,
+            onPageChanged = { reported.add(it) }, onSettled = { page, _ -> settled.add(page) }, onLongPress = {}, firstPage = 7,
         )
         val frame = FrameLayout(activity)
         activity.setContentView(frame)
@@ -56,6 +57,7 @@ class PdfContinuousViewTest {
         }
 
         checkCenter()
+        reported.clear()
         for ((width, height) in listOf(900 to 400, 400 to 900)) {
             column.root.layoutParams = FrameLayout.LayoutParams(width, height)
             main.idle()
@@ -64,6 +66,8 @@ class PdfContinuousViewTest {
             checkCenter()
         }
         assertEquals(emptyList<Int>(), settled)
+        // The pages pass through other places while they are resized; none of those was read.
+        assertEquals(emptyList<Int>(), reported)
         column.release()
         scope.cancel()
         activity.finish()
