@@ -4,6 +4,40 @@
 
 [Evidências de verificação por execução e artefato](verification-evidence.md).
 
+## Pendências e problemas conhecidos — 23/12/2026 (pós-merge `f18b3823e`)
+
+Registro dos problemas observados, lacunas conhecidas e validações ainda pendentes após o merge da PR #2 (`54e87d937`, redesign nativo + integrações `integration/dot-20261219` e `integration/dot-android-20261219`) e dos merges de `docs/trim-desktop-agent-rules` (`4c597379d`) e `redesign/comments-sign-in` (`f18b3823e`).
+
+### Problemas observados e lacunas de interface
+
+- **Datas de capítulos cortadas em 1280×800 (`src/components/pages/SeriesDetail.svelte`):** na lista de capítulos de quadrinhos, datas de outros anos em português ficam truncadas na coluna `.ch-date` (por exemplo, `"11 de abr. c"` em vez de `"11 de abr. de 2024"`).
+- **Limpeza de sessões dos comentários sem botão na interface (`reader_comments_clear_sign_ins`):** o comando Rust (`src-tauri/src/reader_comments_webview.rs`) e a função de bridge `clearReaderCommentsSignIns` (`src/lib/bridge/readerComments.ts`) estão implementados e cobertos por testes, mas ainda não há um botão nas Configurações ou no painel de comentários para o usuário encerrar todas as sessões salvas de uma vez. Até lá, o logout precisa ser feito na própria página de comentários.
+- **Testes de capas do Discord acoplados ao DNS externo de `uguu.se` (`src-tauri/src/discord_cover.rs`):** `uses_uguu_when_no_custom_upload_endpoint_is_configured` e `accepts_uguu_https_response_with_3h_expiration` falham sempre que `uguu.se` não responde ao DNS; o envio real de capas do Discord Rich Presence também depende desse host quando nenhum endpoint alternativo está configurado.
+- **Fechamento silencioso intermitente na abertura (não reproduzido):** em uma abertura com duas instâncias compiladas isoladas, ambas fecharam logo em seguida sem erro registrado no Windows. Não se repetiu em 3 reaberturas consecutivas; manter sob observação.
+- **Higiene técnica pendente (sem impacto funcional direto):**
+  - Aviso Svelte `binding_property_non_reactive` em `src/components/pages/Library.svelte` (`bind:this={sectionPanels.books}` e `bind:this={sectionPanels.comics}`).
+  - Os dados simulados do modo navegador (`src/lib/bridge/mocks/`) ainda usam títulos/capas reais em alguns pontos, em desacordo com `AGENTS.md`.
+
+### Limitações conhecidas de protocolo e comportamento
+
+- **Empate de posição de leitura com mesma data (`read_at`):** quando duas edições de livro têm o mesmo timestamp de leitura, uma reexportação passiva sem o relógio original ainda pode alterar o vencedor; resolver isso definitivamente requer evolução de protocolo.
+- **Retomada de restauração após reiniciar o app:** cancelar e tentar novamente na mesma tela já retoma de onde parou (`bd20dcfa5`), mas não há retomada durável após fechar e reabrir o aplicativo (precisaria distinguir uma restauração interrompida de uma nova restauração intencional).
+
+### Validações ainda pendentes em ambiente real
+
+- **Celular Android real + Desktop atual:**
+  - Confirmar a propagação para celulares quando uma obra é removida e readicionada no computador principal (após os ajustes de latência `170bfa209` e `e0ddb9f3a`).
+  - Revalidar no aparelho real os itens levantados na abertura da PR #2 antes da integração Android: envio de progresso de leitura (0%), reabertura do leitor na página 1, preservação de `byteSize` ao republicar livros pelo celular e pareamento via QR/PIN (até agora validado apenas por deep link via `adb`).
+- **Dois PCs reais na rede (Wi-Fi):** as medições de sincronização de quadrinhos em 0,7–1,6 s nos dois sentidos foram feitas com duas instâncias isoladas no mesmo computador.
+- **Android (emulador / aparelho):**
+  - Conferir no emulador a correção da rotação no modo PDF contínuo (`b1e58890a`), até agora coberta apenas por teste Robolectric (`PdfContinuousViewTest`).
+  - Validar abertura por sumário de PDF (o arquivo de teste não possuía sumário).
+  - Cobrir testes de ciclo de vida de onboarding, acesso a arquivos, religação e pausa de EPUB.
+- **Desktop (app compilado):**
+  - Validar troca de pasta de downloads com a fila ativa no Suwayomi real.
+  - Validar interrupção e reabertura do app durante uma restauração com perfil descartável.
+  - Conferir no executável compilado o ajuste final da animação da etapa de Backup e fazer conferência no WebView2 em 800×600 e temas claros nas telas fora do first-run.
+
 ## Revalidação do primeiro acesso — 02/09/2026 (em andamento)
 
 Os totais históricos abaixo não certificam o novo first-run. Na build limpa
