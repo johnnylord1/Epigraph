@@ -98,6 +98,7 @@ android {
                     "**/EpubReaderSyncProgressionTest*",
                     "**/TtsVoiceCatalogTest*",
                     "**/LocalBookReaderRestoreTest*",
+                    "**/PdfContinuousViewTest*",
                     "**/V4ProductionSyncCoordinatorLocalEditTest*",
                     "**/V4SyncDomainProgressHandOverTest*",
                     "**/ReaderControlSizingTest*",
