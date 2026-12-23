@@ -39,6 +39,12 @@ class V4CoreHttpClient(
     private val json: Json = DEFAULT_JSON,
 ) {
     private val logger = Logger.withTag("EpigraphSyncV4")
+
+    /** True once this Core answered that it knows [V4SyncFeatures.FRAGMENT_IDENTITY]. Older Cores never do. */
+    @Volatile
+    var coreKeepsFragmentIdentity: Boolean = false
+        private set
+
     private val client = baseClient.newBuilder()
         .cache(null)
         .cookieJar(CookieJar.NO_COOKIES)
@@ -91,7 +97,7 @@ class V4CoreHttpClient(
             .build()
 
         return client.newCall(req).await().use { response ->
-            observeServerTime(response)
+            observeServer(response)
             when (response.code) {
                 304 -> CoreHttpResult.Success(null, etag = response.header("ETag") ?: ifNoneMatch)
                 in 200..299 -> {
@@ -192,7 +198,7 @@ class V4CoreHttpClient(
         val url = extensionPackageUrl(kind, packageId, version)
         val req = protectedBuilder(url, accessToken).head().build()
         return client.newCall(req).await().use { response ->
-            observeServerTime(response)
+            observeServer(response)
             response.isSuccessful
         }
     }
@@ -206,7 +212,7 @@ class V4CoreHttpClient(
         val url = extensionPackageUrl(kind, packageId, version)
         val req = protectedBuilder(url, accessToken).get().build()
         return client.newCall(req).await().use { response ->
-            observeServerTime(response)
+            observeServer(response)
             if (response.isSuccessful) {
                 CoreHttpResult.Success(response.body.bytes())
             } else {
@@ -251,10 +257,11 @@ class V4CoreHttpClient(
             .header("Authorization", "Bearer $accessToken")
             .header("X-Epigraph-Client-Version", clientVersion)
             .header("X-Epigraph-Client-Protocol-Version", "4")
+            .header(V4SyncFeatures.HEADER, V4SyncFeatures.FRAGMENT_IDENTITY)
 
     private suspend inline fun <reified T> executeJson(request: Request): CoreHttpResult<T> =
         client.newCall(request).await().use { response ->
-            observeServerTime(response)
+            observeServer(response)
             val bodyText = response.body.string()
             if (response.isSuccessful) {
                 CoreHttpResult.Success(
@@ -266,7 +273,8 @@ class V4CoreHttpClient(
             }
         }
 
-    private fun observeServerTime(response: okhttp3.Response) {
+    private fun observeServer(response: okhttp3.Response) {
+        if (V4SyncFeatures.keepsFragmentIdentity(response.header(V4SyncFeatures.HEADER))) coreKeepsFragmentIdentity = true
         val serverTime = response.header("X-Epigraph-Server-Time-Ms")?.toLongOrNull() ?: return
         hlcClock?.calibrateServerTime(serverTime)
     }

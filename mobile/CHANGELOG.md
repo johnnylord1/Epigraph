@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixes
+- Comics from sources such as MANGA Plus, whose addresses differ only after the `#`, sync as
+  separate works. Before, they shared one record: only one arrived, and removing one could remove
+  another. Works already mixed up are separated on the first sync. The computer needs the update
+  too; until then these works stay on each device.
+- Removing a comic from the library keeps its read chapters, bookmarks and history on the phone and
+  on the computer, so they are still there when you add it back.
 - The PDF reader saves only the position you actually moved to. Rotating, pausing or reopening a
   PDF no longer marks the page as newly read, so it cannot override a newer position from another
   device.

@@ -308,10 +308,8 @@ internal class V4NovelDomainBridge(
         local: MutableMap<String, Long>,
     ): Long? {
         val prior = local[record.entityKey]
-        if (record.deleted) {
-            prior?.let { updateChapter(it, read = false, bookmark = false, progress = 0L) }
-            return prior
-        }
+        // A tombstone says nothing about what was read here. Marking a chapter unread arrives as a live record.
+        if (record.deleted) return prior
         val reading = fields.flag("isRead")
         val bookmark = fields.flag("isBookmarked")
         val progress = fields.number("progressPercent")?.let { (it.coerceIn(0.0, 1.0) * 100).roundToLong() }

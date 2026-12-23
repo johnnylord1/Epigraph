@@ -507,7 +507,11 @@ internal class V4ComicDomainBridge(
                 listOfNotNull(work) + assignments
             }
         }
-        val rows = all.filter { it.deleted == 0L }
+        // A row under a key shared by a whole source predates the fragment keys and names no work.
+        val rows = all.filter {
+            it.deleted == 0L &&
+                V4PortableUrl.keyIdentity(COMICS, it.entity_type, it.entity_key) != V4KeyIdentity.COLLAPSED
+        }
         val known = rows.associateBy { it.entity_type to it.entity_key }
         val retracted = all.filter { it.deleted != 0L }.mapTo(mutableSetOf()) { it.entity_type to it.entity_key }
         val entityMapUpserts = linkedMapOf<Pair<String, String>, V4EntityMapUpsert>()
@@ -1140,15 +1144,12 @@ internal class V4ComicDomainBridge(
                 query.getChaptersById(it).executeAsOneOrNull()?.takeIf { it.manga_id == workId }
             }
             val current = boundChapter?._id ?: chaptersFor(workId, workKey)[key]
-            if (record.deleted) {
-                // Leave the local catalog and download intact. Clear portable reader state.
-                current?.let { updateChapter(it, JsonObject(emptyMap()), reset = true) }
-                return current
-            }
+            // A tombstone says nothing about what was read here. Marking a chapter unread arrives as a live record.
+            if (record.deleted) return current
             val url = payload.text("url") ?: payload.text("chapterUrl")
             if (url != null) require(V4PortableUrl.canonicalChapterKey(workKey, url) == key)
             if (current != null) {
-                updateChapter(current, payload, reset = false)
+                updateChapter(current, payload)
                 return current
             }
             require(!url.isNullOrBlank()) { "Comics chapter is missing its URL" }
@@ -1163,11 +1164,11 @@ internal class V4ComicDomainBridge(
             return query.selectLastInsertedRowId().executeAsOne().also { chaptersFor(workId, workKey)[key] = it }
         }
 
-        private fun updateChapter(id: Long, payload: JsonObject, reset: Boolean) {
+        private fun updateChapter(id: Long, payload: JsonObject) {
             database.chaptersQueries.update(
                 chapterId = id, mangaId = null, url = null, name = payload.text("name"), scanlator = payload.text("scanlator"),
-                read = if (reset) false else payload.bool("isRead"), bookmark = if (reset) false else payload.bool("isBookmarked"),
-                lastPageRead = if (reset) 0L else payload.long("lastPageRead"), pagesLeft = null,
+                read = payload.bool("isRead"), bookmark = payload.bool("isBookmarked"),
+                lastPageRead = payload.long("lastPageRead"), pagesLeft = null,
                 chapterNumber = payload.number("chapterNumber"), sourceOrder = payload.long("sourceOrder"),
                 dateFetch = payload.long("dateFetch"), dateUpload = payload.long("dateUpload"), memo = null,
             )

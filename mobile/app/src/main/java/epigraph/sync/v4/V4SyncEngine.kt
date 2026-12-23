@@ -99,11 +99,19 @@ internal class V4SyncEngine(
     }
 
     private fun msSince(startNs: Long): Long = (System.nanoTime() - startNs) / 1_000_000L
-    @Volatile private var domainPolicy = V4SyncDomainPolicy()
+    @Volatile private var requestedPolicy = V4SyncDomainPolicy()
+    @Volatile private var domainPolicy = requestedPolicy.withCoreFeatures()
 
     fun useDomainPolicy(policy: V4SyncDomainPolicy) {
-        domainPolicy = policy
+        requestedPolicy = policy
+        domainPolicy = policy.withCoreFeatures()
     }
+
+    /** An older Core rejects or misreads fragment keys, so they wait until it answers that it knows them. */
+    private fun V4SyncDomainPolicy.withCoreFeatures() = copy(
+        fragmentIdentity = http.coreKeepsFragmentIdentity ||
+            V4SyncDomainPolicy.FRAGMENT_IDENTITY in domainProgress.load(serverId, profileId).orEmpty(),
+    )
 
     private fun enabled(items: List<V4OutgoingItem>): List<V4OutgoingItem> {
         val policy = domainPolicy
@@ -248,6 +256,10 @@ internal class V4SyncEngine(
         if (state.serverSeq > previousSeq) {
             pruneDisabledDomains()
         }
+        // The answers above can be the first to say that this Core, now updated, keeps URL fragments.
+        val late = bootstrapReenabledDomainsLocked(accessToken, state, clock)
+        if (late is V4SyncRunResult.Failed) return@locked late
+        state = persistClock(state, clock)
         val tailMs = (System.nanoTime() - tailStartNs) / 1_000_000
         // A full baseline scan is only needed when none exists yet. Applies keep it current after that.
         val baselineStartNs = System.nanoTime()
@@ -575,15 +587,28 @@ internal class V4SyncEngine(
             .filter { domainPolicy.allows(it.key.domain, it.key.entityType, it.key.entityKey, null) }
             .associateBy { it.key }
 
-    /** Recorded live keys (in enabled domains) that are absent from [current]. */
+    /**
+     * Recorded live keys (in enabled domains) that are absent from [current]. A comic that left the
+     * library takes its chapters, history, folders and tracking out of the export too, but only the
+     * comic was removed: its reading state stays on the Core for when it comes back.
+     */
     private fun vanishedKeys(
         stored: Map<V4DigestKey, V4StoredDigest>,
         current: List<V4DigestedItem>,
     ): Set<V4DigestKey> {
         val present = current.mapTo(HashSet()) { it.key }
         return stored.filter { (key, row) ->
-            !row.deleted && key !in present && domainPolicy.allows(key.domain, key.entityType, key.entityKey, null)
+            !row.deleted && key !in present &&
+                domainPolicy.allows(key.domain, key.entityType, key.entityKey, null) &&
+                key.comicParent()?.let { it in present } != false
         }.keys
+    }
+
+    private fun V4DigestKey.comicParent(): V4DigestKey? = when (entityType) {
+        "comic.history" -> copy(entityType = "comic.work")
+        "comic.chapter", "comic.category_assignment", "comic.tracking" ->
+            copy(entityType = "comic.work", entityKey = entityKey.substringBeforeLast('|'))
+        else -> null
     }
 
     /**
@@ -734,16 +759,18 @@ internal class V4SyncEngine(
         state: V4SyncCursorState,
         clock: V4HlcClock,
     ): V4SyncRunResult? {
+        domainPolicy = requestedPolicy.withCoreFeatures()
+        // Older installs have no domain ledger. Their active domains were included in the
+        // already-completed initial sync, so seed those keys without replaying them. Works identified
+        // by a URL fragment were not: those versions could not tell them apart.
         val completed = domainProgress.load(serverId, profileId)
-        if (completed == null) {
-            // Older installs have no domain ledger. Their active domains were included in the
-            // already-completed initial sync, so seed those keys without replaying them.
-            domainProgress.save(serverId, profileId, domainPolicy.enabledKeys)
-            return null
-        }
+            ?: (domainPolicy.enabledKeys - V4SyncDomainPolicy.FRAGMENT_IDENTITY).also {
+                domainProgress.save(serverId, profileId, it)
+            }
         val newlyEnabled = domainPolicy.enabledKeys - completed
         if (newlyEnabled.isEmpty()) return null
         val catchupPolicy = domainPolicy.only(newlyEnabled)
+        val generation = localEditGeneration()
         val baseline = bridge.exportLocalSnapshot(serverId, profileId, clock)
             .filter { catchupPolicy.allows(it.domain, it.entityType, it.entityKey, it.payload) }
             .map { it.copy(hlc = it.hlc.copy(tsMs = 1L, counter = 0L)) }
@@ -790,8 +817,22 @@ internal class V4SyncEngine(
         domainProgress.save(serverId, profileId, completed + domainPolicy.enabledKeys)
         if (!store.hasDigests(serverId, profileId)) {
             refreshBaselineLocked(0L)
+        } else if (localEditGeneration() == generation) {
+            recordCaughtUpDigests(catchupPolicy)
         }
         return null
+    }
+
+    /**
+     * Both sides now hold the caught-up items, so the next pass must not send them again with a fresh
+     * clock. A key that already has a digest keeps it: a different one is an edit still to be sent.
+     */
+    private suspend fun recordCaughtUpDigests(catchupPolicy: V4SyncDomainPolicy) {
+        val stored = store.loadDigests(serverId, profileId)
+        val rows = bridge.digestSnapshot(serverId, profileId)
+            .filter { it.key !in stored && catchupPolicy.allows(it.key.domain, it.key.entityType, it.key.entityKey, null) }
+            .associate { it.key to V4StoredDigest(it.digest, it.deleted) }
+        store.saveDigests(serverId, profileId, rows)
     }
 
     private suspend fun runFullMergeLocked(
@@ -802,6 +843,7 @@ internal class V4SyncEngine(
         val capabilities = when (val capRes = http.capabilities(accessToken)) {
             is CoreHttpResult.Success -> {
                 clock.calibrateServerTime(capRes.value.serverTimeMs)
+                domainPolicy = requestedPolicy.withCoreFeatures()
                 capRes.value
             }
             is CoreHttpResult.Failure -> {
@@ -1217,12 +1259,20 @@ internal class V4SyncEngine(
         var latestSeq = state.serverSeq
 
         while (true) {
-            val due = store.loadDueOutbox(serverId, profileId, domainPolicy, limit = DELTA_BATCH_SIZE.toLong())
+            val (sendable, unsendable) = store
+                .loadDueOutbox(serverId, profileId, domainPolicy, limit = DELTA_BATCH_SIZE.toLong())
+                .partition { domainPolicy.carriesKey(it.domain, it.entity_type, it.entity_key) }
+            // This Core never held these keys, or the key names no particular work: nothing to tell it.
+            if (unsendable.isNotEmpty()) store.acknowledgeMutations(unsendable.map { it.client_mutation_id })
+            val due = sendable
                 .filter { row ->
                     val payload = runCatching { json.parseToJsonElement(row.payload_json) }.getOrNull()
                     domainPolicy.allows(row.domain, row.entity_type, row.entity_key, payload)
                 }
-            if (due.isEmpty()) break
+            if (due.isEmpty()) {
+                if (unsendable.isEmpty()) break
+                continue
+            }
 
             val outgoing = due.map { row ->
                 V4OutgoingItem(

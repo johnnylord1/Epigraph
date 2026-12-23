@@ -78,9 +78,27 @@ class V4HlcClock(
     }
 }
 
+enum class V4KeyIdentity {
+    /** Identified by path and query, as every version understands. Also any key without an address. */
+    PATH,
+
+    /** Identified by the fragment. Older versions compute a different key for the same URL. */
+    FRAGMENT,
+
+    /**
+     * A bare `/`: older versions dropped the fragment, so every work of such a source shared this key.
+     * It names no particular work or chapter, so nothing may be read or written through it.
+     */
+    COLLAPSED,
+}
+
 /**
  * Canonical portable URL and key normalization matching Rust `v4/hlc.rs` byte-for-byte.
  * Strips host/scheme and transient query params like `?style=list` or `utm_*`.
+ *
+ * The fragment is dropped, unless it is all that tells the address apart: when the rest is just
+ * `/`, the key is `/#` plus the fragment as written (`#/titles/100151` -> `/#/titles/100151`).
+ * `|` separates key parts, so a fragment carries it as `%7C`.
  */
 object V4PortableUrl {
     private val TRANSIENT_QUERY_PARAMS = setOf(
@@ -99,7 +117,12 @@ object V4PortableUrl {
         if (isAlreadyNormalizedRelativePath(raw)) return raw
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
+        val normalized = normalizeAddress(trimmed.substringBefore('#'))
+        val fragment = trimmed.substringAfter('#', missingDelimiterValue = "")
+        return if (normalized == "/" && fragment.isNotEmpty()) "/#${fragment.replace("|", "%7C")}" else normalized
+    }
 
+    private fun normalizeAddress(trimmed: String): String {
         val parsed = runCatching {
             val candidate = if (trimmed.contains("://")) {
                 trimmed
@@ -154,11 +177,26 @@ object V4PortableUrl {
     fun canonicalChapterKey(workKey: String, rawChapterUrl: String): String =
         "${workKey.trim()}|${normalizePortableUrl(rawChapterUrl)}"
 
+    /** Matches Rust `key_identity`: how the addresses inside a comic or novel record key tell works apart. */
+    fun keyIdentity(domain: String, entityType: String, entityKey: String): V4KeyIdentity {
+        if (domain != "comics" && domain != "novels" || entityType.endsWith(".category")) return V4KeyIdentity.PATH
+        val work = entityKey.substringBefore('|')
+        val chapter = if (entityType.endsWith(".chapter") || entityType.endsWith(".bookmark")) {
+            entityKey.substringAfter('|', missingDelimiterValue = "").substringBefore('|')
+        } else {
+            ""
+        }
+        return when {
+            work.endsWith(":/") || chapter == "/" -> V4KeyIdentity.COLLAPSED
+            ":/#" in work || chapter.startsWith("/#") -> V4KeyIdentity.FRAGMENT
+            else -> V4KeyIdentity.PATH
+        }
+    }
+
     private fun normalizePathSegments(rawPath: String): String {
-        val withoutFragment = rawPath.substringBefore('#')
-        val out = StringBuilder(withoutFragment.length + 1)
+        val out = StringBuilder(rawPath.length + 1)
         var prevSlash = false
-        for (ch in withoutFragment) {
+        for (ch in rawPath) {
             if (ch == '/') {
                 if (!prevSlash) {
                     out.append('/')

@@ -73,6 +73,7 @@ class V4SseClient(
             .header("Authorization", "Bearer $accessToken")
             .header("X-Epigraph-Client-Version", clientVersion)
             .header("X-Epigraph-Client-Protocol-Version", "4")
+            .header(V4SyncFeatures.HEADER, V4SyncFeatures.FRAGMENT_IDENTITY)
             .header("Accept", "text/event-stream")
             .header("Last-Event-ID", sinceSeq.toString())
             .get()

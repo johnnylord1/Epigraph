@@ -16,6 +16,11 @@ data class V4SyncDomainPolicy(
     val reconcileComicExtensions: Boolean = true,
     val reconcileNovelRepositories: Boolean = true,
     val reconcileNovelPlugins: Boolean = true,
+    /** The Core computes the same [V4KeyIdentity.FRAGMENT] keys. Without it those works stay on this device. */
+    val fragmentIdentity: Boolean = true,
+    /** Set by [only] for a catch-up that brings in just the fragment keys of an already synced domain. */
+    private val comicFragmentsOnly: Boolean = false,
+    private val novelFragmentsOnly: Boolean = false,
 ) {
     val enabledKeys: Set<String> get() = buildSet {
         if (syncComics) add("comics")
@@ -25,6 +30,7 @@ data class V4SyncDomainPolicy(
         if (reconcileComicExtensions) add("comicExtensions")
         if (reconcileNovelRepositories) add("novelRepositories")
         if (reconcileNovelPlugins) add("novelPlugins")
+        if (fragmentIdentity && (syncComics || syncNovels)) add(FRAGMENT_IDENTITY)
     }
 
     val outboxDomains: List<String> get() = buildList {
@@ -38,8 +44,8 @@ data class V4SyncDomainPolicy(
     fun allows(domain: String, entityType: String, entityKey: String, payload: JsonElement?): Boolean {
         val fields = payload as? JsonObject
         return when (domain) {
-            "comics" -> syncComics
-            "novels" -> syncNovels
+            "comics" -> syncComics && allowsKey(domain, entityType, entityKey, comicFragmentsOnly)
+            "novels" -> syncNovels && allowsKey(domain, entityType, entityKey, novelFragmentsOnly)
             "books" -> syncBooks
             "preferences" -> when (entityKey.substringBefore(':')) {
                 "comic" -> syncComics
@@ -66,9 +72,24 @@ data class V4SyncDomainPolicy(
         }
     }
 
+    /** False for a key the Core cannot hold, whatever the domain switches say. */
+    fun carriesKey(domain: String, entityType: String, entityKey: String): Boolean =
+        allowsKey(domain, entityType, entityKey, fragmentsOnly = false)
+
+    private fun allowsKey(domain: String, entityType: String, entityKey: String, fragmentsOnly: Boolean): Boolean =
+        when (V4PortableUrl.keyIdentity(domain, entityType, entityKey)) {
+            // Folders always go along: a work brought in by the catch-up can name one not seen yet.
+            V4KeyIdentity.PATH -> !fragmentsOnly || entityType.endsWith(".category")
+            V4KeyIdentity.FRAGMENT -> fragmentIdentity
+            V4KeyIdentity.COLLAPSED -> false
+        }
+
     fun only(keys: Set<String>) = V4SyncDomainPolicy(
-        syncComics = syncComics && "comics" in keys,
-        syncNovels = syncNovels && "novels" in keys,
+        syncComics = syncComics && ("comics" in keys || FRAGMENT_IDENTITY in keys),
+        syncNovels = syncNovels && ("novels" in keys || FRAGMENT_IDENTITY in keys),
+        fragmentIdentity = fragmentIdentity,
+        comicFragmentsOnly = "comics" !in keys,
+        novelFragmentsOnly = "novels" !in keys,
         syncBooks = syncBooks && "books" in keys,
         reconcileComicRepositories = reconcileComicRepositories && "comicRepositories" in keys,
         reconcileComicExtensions = reconcileComicExtensions && "comicExtensions" in keys,
@@ -77,6 +98,9 @@ data class V4SyncDomainPolicy(
     )
 
     companion object {
+        /** Ledger key: the works identified by a URL fragment already took part in a catch-up. */
+        const val FRAGMENT_IDENTITY = "fragmentIdentity"
+
         fun from(policy: EffectiveSyncPolicy) = V4SyncDomainPolicy(
             syncComics = policy.syncComics,
             syncNovels = policy.syncNovels,

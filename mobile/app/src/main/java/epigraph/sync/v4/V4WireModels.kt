@@ -4,6 +4,20 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 
+/**
+ * What each side understands beyond the protocol version, as a comma separated header. This app sends
+ * it on every V4 request and the Core answers with its own. A peer that sends none is an older version.
+ */
+internal object V4SyncFeatures {
+    const val HEADER = "X-Epigraph-Sync-Features"
+
+    /** Work and chapter keys keep a URL fragment that is the only thing telling the address apart. */
+    const val FRAGMENT_IDENTITY = "fragment-identity"
+
+    fun keepsFragmentIdentity(header: String?): Boolean =
+        header?.split(',')?.any { it.trim() == FRAGMENT_IDENTITY } == true
+}
+
 @Serializable
 data class V4CapabilitiesResponse(
     val protocolVersion: Int = 4,

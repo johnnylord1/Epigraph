@@ -1,5 +1,6 @@
 package epigraph.sync
 
+import epigraph.sync.v4.V4KeyIdentity
 import epigraph.sync.v4.V4PortableUrl
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -36,6 +37,56 @@ class V4PortableUrlCompatibilityTest {
 
         for (input in inputs) {
             assertEquals(legacyNormalize(input), V4PortableUrl.normalizePortableUrl(input), input)
+        }
+    }
+
+    /** The Core's `tests.rs` holds the same vectors. A change here needs one there. */
+    @Test
+    fun `a fragment is the key only when nothing else identifies the address`() {
+        val vectors = mapOf(
+            "#/titles/100151" to "/#/titles/100151",
+            "/#/viewer/1009" to "/#/viewer/1009",
+            "https://mangaplus.shueisha.co.jp/#/titles/100151" to "/#/titles/100151",
+            "https://mirror.example#/titles/1" to "/#/titles/1",
+            "  #/titles/1  " to "/#/titles/1",
+            "#/a|b" to "/#/a%7Cb",
+            "#/ação/1 2" to "/#/ação/1 2",
+            "#/open?u=https://a.example/b#c" to "/#/open?u=https://a.example/b#c",
+            "/#" to "/",
+            "/" to "/",
+            "/manga/one#top" to "/manga/one",
+            "/?id=5#top" to "/?id=5",
+        )
+
+        for ((raw, expected) in vectors) {
+            assertEquals(expected, V4PortableUrl.normalizePortableUrl(raw), raw)
+        }
+    }
+
+    /** Same cases as the Core's `key_identity_tells_collapsed_and_fragment_keys_apart`. */
+    @Test
+    fun `key identity tells collapsed and fragment keys apart`() {
+        val cases = listOf(
+            Triple("comics", "comic.work", "344:/") to V4KeyIdentity.COLLAPSED,
+            Triple("comics", "comic.history", "344:/") to V4KeyIdentity.COLLAPSED,
+            Triple("comics", "comic.tracking", "344:/|2") to V4KeyIdentity.COLLAPSED,
+            Triple("comics", "comic.category_assignment", "344:/|reading") to V4KeyIdentity.COLLAPSED,
+            Triple("comics", "comic.chapter", "344:/|/") to V4KeyIdentity.COLLAPSED,
+            Triple("comics", "comic.chapter", "344:/manga/a|/") to V4KeyIdentity.COLLAPSED,
+            Triple("novels", "novel.bookmark", "plugin:/novel/a|/|0") to V4KeyIdentity.COLLAPSED,
+            Triple("comics", "comic.work", "344:/#/titles/1") to V4KeyIdentity.FRAGMENT,
+            Triple("comics", "comic.chapter", "344:/#/titles/1|/#/viewer/9") to V4KeyIdentity.FRAGMENT,
+            Triple("comics", "comic.chapter", "344:/manga/a|/#/viewer/9") to V4KeyIdentity.FRAGMENT,
+            Triple("novels", "novel.work", "plugin:/#/n/1") to V4KeyIdentity.FRAGMENT,
+            Triple("comics", "comic.work", "344:/manga/a") to V4KeyIdentity.PATH,
+            Triple("comics", "comic.chapter", "344:/manga/a|/manga/a/1") to V4KeyIdentity.PATH,
+            Triple("comics", "comic.category", "a:/") to V4KeyIdentity.PATH,
+            Triple("comics", "comic.category_assignment", "344:/manga/a|/") to V4KeyIdentity.PATH,
+            Triple("extensions", "extension.repo", "comic:https://example.org/") to V4KeyIdentity.PATH,
+        )
+
+        for ((key, expected) in cases) {
+            assertEquals(expected, V4PortableUrl.keyIdentity(key.first, key.second, key.third), key.toString())
         }
     }
 
