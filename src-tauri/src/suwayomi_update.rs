@@ -597,6 +597,53 @@ pub fn create_suwayomi_update_snapshot(
     log_update_result("snapshot", started, result)
 }
 
+/// Removes the file a removed extension left behind. Windows refuses to delete a JAR the running
+/// server has loaded, so Suwayomi marks the extension as removed and keeps the file, and every later
+/// install of it then fails because the file already exists. When the file is still loaded the
+/// server is restarted to let go of it. The caller has confirmed the extension is not installed.
+#[tauri::command]
+pub fn release_suwayomi_extension_file(
+    server_url: Option<String>,
+    profile_id: Option<String>,
+    profile_label: Option<String>,
+    file_name: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    let target = resolve_update_target(server_url, profile_id, profile_label, &app)?;
+    if target.attach_only {
+        return Err("This Suwayomi runtime is not managed by Epigraph.".to_string());
+    }
+    if extension_file_released(&target.root_dir, &file_name)? {
+        return Ok(());
+    }
+    let mut guard = try_acquire_suwayomi_update_lock("extension-file")?;
+    guard.begin_maintenance("extension-file", MaintenancePhase::Updating)?;
+    let stopped_runtime = stop_managed_runtime_for_snapshot(&app, &target)?;
+    let released = extension_file_released(&target.root_dir, &file_name);
+    restart_runtime_after_snapshot_failure(stopped_runtime, || {
+        restart_managed_runtime(&app, &target)
+    })?;
+    match released? {
+        true => Ok(()),
+        false => Err("The extension file is still in use.".to_string()),
+    }
+}
+
+/// Whether the file is gone, removing it when it is there. An unsafe name is an error.
+fn extension_file_released(root_dir: &Path, file_name: &str) -> Result<bool, String> {
+    use crate::syncd::routes::suwayomi_commands::remove_stale_extension_jar_if_uninstalled;
+    let safe_name = file_name.ends_with(".jar")
+        && Path::new(file_name).file_name().and_then(|name| name.to_str()) == Some(file_name)
+        && !file_name.contains([':', '/', '\\']);
+    if !safe_name {
+        return Err("Invalid extension file name.".to_string());
+    }
+    if !root_dir.join("extensions").join(file_name).exists() {
+        return Ok(true);
+    }
+    Ok(remove_stale_extension_jar_if_uninstalled(root_dir, false, Some(file_name)))
+}
+
 fn create_suwayomi_update_snapshot_unlocked(
     server_url: Option<String>,
     binary: Option<String>,
@@ -4353,6 +4400,39 @@ fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_leftover_extension_file_is_removed_and_only_inside_the_extensions_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("extensions")).unwrap();
+        let jar = root.join("extensions").join("tachiyomi-all.demo-v1.jar");
+        std::fs::write(&jar, b"jar").unwrap();
+        std::fs::write(root.join("keep.jar"), b"keep").unwrap();
+
+        assert_eq!(super::extension_file_released(root, "tachiyomi-all.demo-v1.jar"), Ok(true));
+        assert!(!jar.exists());
+        assert_eq!(super::extension_file_released(root, "tachiyomi-all.demo-v1.jar"), Ok(true));
+        for name in ["../keep.jar", "..\\keep.jar", "C:keep.jar", "database.mv.db", ""] {
+            assert!(super::extension_file_released(root, name).is_err(), "{name}");
+        }
+        assert!(root.join("keep.jar").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_loaded_extension_file_is_reported_as_still_there() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("extensions")).unwrap();
+        let jar = dir.path().join("extensions").join("demo.jar");
+        std::fs::write(&jar, b"jar").unwrap();
+        // Java opens a JAR for shared reading and writing, but not for deletion.
+        let loaded = std::fs::OpenOptions::new().read(true).share_mode(0x3).open(&jar).unwrap();
+        assert_eq!(super::extension_file_released(dir.path(), "demo.jar"), Ok(false));
+        drop(loaded);
+        assert_eq!(super::extension_file_released(dir.path(), "demo.jar"), Ok(true));
+    }
+
     #[test]
     fn unreadable_journal_is_kept_aside_and_an_incomplete_runtime_is_rolled_back() {
         let dir = tempfile::tempdir().unwrap();

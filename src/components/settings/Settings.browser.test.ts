@@ -696,7 +696,7 @@ describe("Settings (browser)", () => {
     expect(rail.getBoundingClientRect().width).toBe(64);
     expect(firstTheme.getBoundingClientRect().left).toBe(92);
 
-    const search = screen.getByRole("searchbox", { name: "Find a setting" });
+    const search = screen.getByRole("combobox", { name: "Find a setting" });
     search.focus();
     expect(search.getBoundingClientRect().width).toBeGreaterThan(100);
     await fireEvent.input(search, { target: { value: "Storage" } });

@@ -360,16 +360,16 @@ export const DEFAULT_HUD_THEME_TOKENS: HudThemeTokens = {
 };
 
 export const NOCTURNE_THEME_TOKENS: ThemeTokens = {
-  "bg-void": "#08080b", "bg-base": "#131313", "bg-surface": "#1c1b1b", "bg-raised": "#201f1f", "bg-overlay": "#2a2a2a", "bg-subtle": "#353534",
+  "bg-void": "#08080b", "bg-base": "#12121a", "bg-surface": "#1b1a23", "bg-raised": "#1f1e28", "bg-overlay": "#292933", "bg-subtle": "#34343e",
   "border-dim": "#1b1a20", "border-base": "#2a2733", "border-strong": "#48454f", "border-focus": "#8173d6",
   "text-primary": "#e5e2e1", "text-secondary": "#cac4d0", "text-muted": "rgba(202, 196, 208, 0.62)", "text-faint": "rgba(202, 196, 208, 0.38)",
   "text-disabled": "rgba(202, 196, 208, 0.24)", "text-tertiary": "rgba(202, 196, 208, 0.62)", "text-inverse": "#08080b",
   "accent": "#d3c4ff", "accent-dim": "#4f4279", "accent-muted": "rgba(184, 167, 234, 0.12)", "accent-fg": "#d7d0ff", "accent-bright": "#b8a7ea",
   "color-error": "#cf8aa0", "color-error-bg": "#24121b", "color-success": "#8acfa6", "color-success-bg": "rgba(138, 207, 166, 0.12)",
   "color-warning": "#d6c09a", "color-warning-bg": "rgba(214, 192, 154, 0.12)", "color-danger": "#cf8aa0", "color-danger-bg": "#24121b",
-  "color-info": "#91a7e8", "color-info-bg": "#12172c", "color-background": "#131313", "color-background-void": "#08080b",
-  "color-surface": "#1c1b1b", "color-surface-secondary": "#353534", "color-elevated": "#201f1f", "color-card": "#201f1f",
-  "color-modal": "#2a2a2a", "color-popover": "#2a2a2a", "color-menu": "#2a2a2a", "color-overlay": "rgba(0, 0, 0, 0.68)",
+  "color-info": "#91a7e8", "color-info-bg": "#12172c", "color-background": "#12121a", "color-background-void": "#08080b",
+  "color-surface": "#1b1a23", "color-surface-secondary": "#34343e", "color-elevated": "#1f1e28", "color-card": "#1f1e28",
+  "color-modal": "#292933", "color-popover": "#292933", "color-menu": "#292933", "color-overlay": "rgba(0, 0, 0, 0.68)",
   "color-border": "#2a2733", "color-outline": "#8173d6", "color-divider": "#1b1a20", "color-accent": "#d3c4ff", "color-accent-muted": "rgba(184, 167, 234, 0.12)",
   "color-shadow-source": "#000000", "color-highlight-source": "#ffffff",
 };

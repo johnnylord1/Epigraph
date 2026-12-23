@@ -96,6 +96,15 @@ describe("navigation subscriptions", () => {
     expect(store.homePanelHint).toBeNull();
   });
 
+  test("openMangaDetail covers the page it was opened from, so Back returns there", () => {
+    for (const [from, under] of [["home", "home"], ["search", "search"], ["library", "library"], ["downloads", "library"]] as const) {
+      setNavPage(from);
+      openMangaDetail({ id: 42, title: "Opened", thumbnailUrl: "" } as never);
+      expect(store.navPage).toBe(under);
+      store.activeManga = null;
+    }
+  });
+
   test("openMangaDetail navigates to library without clearing the selected manga", () => {
     store.activeBookId = "book-1";
     store.activeBookReaderId = "book-1";
@@ -106,6 +115,7 @@ describe("navigation subscriptions", () => {
     store.previewManga = { id: 11, title: "Preview", thumbnailUrl: "" } as never;
     store.activeSource = { id: "source-1" } as never;
 
+    store.navPage = "library";
     openMangaDetail({ id: 42, title: "Opened", thumbnailUrl: "" } as never);
 
     expect(store.navPage).toBe("library");

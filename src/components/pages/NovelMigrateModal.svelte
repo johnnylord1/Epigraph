@@ -86,7 +86,7 @@
   // The query of the search on screen; null until the first search starts.
   let searchedQuery = $state<string | null>(null);
   let filter = $state<Filter>("all");
-  // The match picked by hand; until then the best match is picked.
+  // The match picked by hand; until then the best match is, but only when it has the same title.
   let pickedKey = $state<string | null>(null);
   let opening = $state<string | null>(null);
   let migrating = $state(false);
@@ -167,7 +167,7 @@
     : filter === "more" ? candidates.filter((candidate) => (chapterCount(candidate) ?? -Infinity) > totalCount)
     : candidates,
   );
-  const picked = $derived((pickedKey ? candidates.find((candidate) => candidate.key === pickedKey) : null) ?? candidates[0] ?? null);
+  const picked = $derived((pickedKey ? candidates.find((candidate) => candidate.key === pickedKey) : null) ?? (candidates[0] && isSameTitle(candidates[0]) ? candidates[0] : null));
   const pickedInfo = $derived(picked ? detailInfo.get(picked.key) ?? null : null);
 
   const searchedCount = $derived(groups.filter((group) => group.status !== "searching").length);
@@ -502,7 +502,7 @@
         <div class="mgd-ent is-empty">
           <span class="mgd-ent-cover mgd-ph" class:is-wait={waiting}>{#if !waiting}<MagnifyingGlass size={18} />{/if}</span>
           <span class="mgd-ent-copy">
-            <span class="mgd-ent-title is-quiet">{waiting ? $_("migrate.findingMatch") : $_("migrate.noMatch")}</span>
+            <span class="mgd-ent-title is-quiet">{waiting ? $_("migrate.findingMatch") : $_(candidates.length > 0 ? "migrate.pickMatch" : "migrate.noMatch")}</span>
           </span>
         </div>
       {/if}

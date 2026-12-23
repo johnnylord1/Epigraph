@@ -4,8 +4,8 @@
   import type { BackupWorkflowFile } from "../../lib/backup/backupWorkflow";
   import FirstRunDependencies from "../firstRun/FirstRunDependencies.svelte";
   import { novelRestoreRuntimeState } from "../../lib/backup/novelsRestoreProvisioning";
-  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
-  import { enterOnChange, routeArrivalOnChange, leaveView, systemPrefersReducedMotion } from "../../lib/motion/motion";
+  import { mount, onDestroy, onMount, tick, unmount, untrack, type Snippet } from "svelte";
+  import { enterOnChange, routeArrivalOnChange, leaveView, prefersReducedMotion, systemPrefersReducedMotion } from "../../lib/motion/motion";
   import { slide } from "svelte/transition";
   import { _, appliedAppLanguage, translate } from "../../lib/i18n/runtime";
   import { ArrowsClockwise, BookOpen, Cloud, Copy, Desktop, DotsSixVertical, DotsThree, Export, MagnifyingGlass, Palette, SlidersHorizontal, Target } from "phosphor-svelte";
@@ -17,7 +17,7 @@
   import { trackerLogoUrl } from "../../lib/tracking/trackerLogo";
   import { operationFailure, presentOperationFailure, restoreNote, restorePayloadSummary, type OperationFailure } from "../../lib/i18n/operationPresentation";
   import "../../lib/i18n/runtime";
-  import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS } from "../../lib/search/settingsCatalog";
+  import { SETTINGS_SEARCH_KEYWORDS as SHARED_SETTINGS_SEARCH_KEYWORDS, settingsSearchWords } from "../../lib/search/settingsCatalog";
   import { Book, Image, Info, Keyboard, Gear, HardDrives, FolderSimple, Plus, Pencil, Trash, Wrench, Lock, Eye, EyeSlash, Star, ShieldCheck, CheckCircle, PuzzlePiece, CircleNotch, Tag, CaretDown, CaretLeft, CaretRight, DownloadSimple, GitBranch, X, Check, GithubLogo, DeviceMobile, HardDrive, Pause, Play, ArrowSquareOut } from "phosphor-svelte";
   import {
     getVersion,
@@ -144,7 +144,7 @@
     type SyncdPairedDeviceView,
     type SyncdReplicationSnapshot,
   } from "../../lib/syncdDesktop";
-  import { syncdDeviceStatus, syncdPlatformLabel, syncdWhen } from "../../lib/syncdDeviceStatus";
+  import { syncdDeviceStatus, syncdJoinedName, syncdJoinedStatus, syncdLastSyncAtMs, syncdPlatformLabel, syncdWhen } from "../../lib/syncdDeviceStatus";
   import SettingsSidebarContent from "./SettingsSidebarContent.svelte";
   import { loadNovelLibraryState } from "../../lib/novels/libraryState";
   import { shouldRefreshNovelEntry } from "../../lib/novels/libraryRefresh";
@@ -153,13 +153,14 @@
   import { excludedMangaIdsFromCategories } from "../../lib/library/updateRuntime";
   import ReaderChromeSettings from "./ReaderChromeSettings.svelte";
   import ReaderSettings from "./ReaderSettings.svelte";
+  import { FINDER_ROW_LABELS, finderLabel, findSettings, readFinderRows, type FinderEntry, type FinderResult } from "./settingsFinder";
   import NovelCustomizationSettings from "./NovelCustomizationSettings.svelte";
   import SettingsPreviewStage from "./SettingsPreviewStage.svelte";
   import { readTtsPreferences } from "../../lib/reader/ttsPreferences";
   import LangFlag from "../ui/LangFlag.svelte";
   import SuwayomiUpdatePanel from "./SuwayomiUpdatePanel.svelte";
   import { store, updateSettings, resetSettings, resetKeybinds, clearHistory, wipeAllData, setSettingsOpen, setRuntimeSettingsTab, engageSearch, disengageSearch, openSearchPalette, setSearchQuery, deleteCustomTheme, toggleHiddenCategory, toggleHiddenBooksCategory, setCategories, setLibraryMangaSnapshot, setLibraryTrackingSummarySnapshot, addToast, replaceAppReadingState, replaceBooksState, flushBookLibraryPersistence, DEFAULT_READING_STATS, setNavPage } from "../../store/state.svelte";
-  import { KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind } from "../../lib/keybinds";
+  import { assignKeybind, KEYBIND_LABELS, DEFAULT_KEYBINDS, eventToKeybind, isAppKeybind, setKeybindRecording } from "../../lib/keybinds";
   import type { HistoryEntry, ReadLogEntry, ReadingStats, Settings, BooksCategory, BooksLibraryStatusFilter, BooksLibraryTypeFilter, RuntimeSettingsTab } from "../../store/state.svelte";
   import type { Keybinds } from "../../lib/keybinds";
   import type { Tracker } from "../../lib/types";
@@ -176,8 +177,10 @@
     type EpigraphReleaseInfo,
     type EpigraphUpdateStatus,
   } from "../../lib/epigraphUpdater";
-  import { normalizeSocksProxyInput } from "../../lib/proxySettings";
+  import { normalizeSocksProxyInput, parseSocksAddress } from "../../lib/proxySettings";
   import {
+    enableBuiltinCloudflareSolver,
+    isBuiltinCloudflareSolverUrl,
     startDockerFlareSolverrAndEnable,
     startLocalFlareSolverrAndEnable,
   } from "../../lib/flaresolverr";
@@ -232,11 +235,11 @@
   let syncDialogTrigger: HTMLElement | null = null;
   let syncDialogTriggerByKeyboard = false;
   const syncPaused = $derived(syncReplication?.paused ?? false);
-  const syncLastAtMs = $derived(syncReplication?.lastAppliedAtMs ?? syncReplication?.lastConnectedAtMs ?? null);
+  const syncLastAtMs = $derived(syncdLastSyncAtMs(syncReplication, syncDevices));
   const syncPreviewDevice = $derived(syncDevices.find((device) => !syncdDeviceStatus(device).inactive));
   const syncPreviewJoined = $derived.by(() => {
     const session = syncJoined[0];
-    return session ? { name: syncJoinedName(session), live: !syncPaused && syncJoinedStatus(session).tone === "ok" } : undefined;
+    return session ? { name: syncdJoinedName(session), live: !syncPaused && syncdJoinedStatus(session, syncReplication).tone === "ok" } : undefined;
   });
 
   async function loadSyncDevices(profile: string) {
@@ -249,37 +252,6 @@
     if (devices) syncDevices = devices.filter((device) => device.profileId === profile);
     syncReplication = replication;
     syncJoined = catalog?.sessions ?? [];
-  }
-
-  function syncJoinedName(session: PersistedSyncSessionView) {
-    if (session.remoteDeviceName) return session.remoteDeviceName;
-    try {
-      return new URL(session.canonicalOrigin).host;
-    } catch {
-      return session.canonicalOrigin;
-    }
-  }
-
-  /** A joined Core's row status, from the worker that syncs this computer with it. */
-  function syncJoinedStatus(session: PersistedSyncSessionView) {
-    const replicating = syncReplication?.activeSessionKey === session.sessionKey;
-    const status = replicating ? syncReplication?.replicationStatus : session.replicationStatus;
-    if (syncPaused) return { tone: "off", row: translate("syncd_pane_paused"), hint: "", reauth: false };
-    if (status === "live") return { tone: "ok", row: translate("syncd_pane_syncedNow"), hint: "", reauth: false };
-    if (status === "needs_reauth") {
-      return { tone: "danger", row: translate("syncd_status_needs_reauth"), hint: translate("syncd_pane_joinedReauthHint"), reauth: true };
-    }
-    if (status === "offline") {
-      return { tone: "warn", row: translate("syncd_status_unreachable"), hint: translate("syncd_pane_joinedOfflineHint"), reauth: false };
-    }
-    if (status === "degraded") {
-      const update = /\b426\b|upgrade required/i.test(syncReplication?.lastError ?? "");
-      return update
-        ? { tone: "warn", row: translate("syncd_pane_joinedUpdate"), hint: translate("syncd_pane_joinedUpdateHint"), reauth: false }
-        : { tone: "warn", row: translate("syncd_status_degraded"), hint: translate("syncd_pane_joinedRetryHint"), reauth: false };
-    }
-    if (replicating) return { tone: "ok", row: translate("syncd_status_connecting"), hint: "", reauth: false };
-    return { tone: "ok", row: translate("syncd_pane_paired"), hint: "", reauth: false };
   }
 
   async function forgetJoinedSession(session: PersistedSyncSessionView) {
@@ -424,7 +396,7 @@
     version: string | null;
     message: string | null;
   };
-  type FlareInstance = "local" | "docker" | "custom";
+  type FlareInstance = "builtin" | "local" | "docker" | "custom";
   type LocalFlareSolverrStatus = {
     installed: boolean;
     running: boolean;
@@ -988,6 +960,73 @@
     activeSettingsSearchHit.classList.remove("is-search-hit");
     activeSettingsSearchHit = null;
   }
+  // The sidebar's finder. It reads the settings from the pages themselves when its field gets the focus:
+  // the pages not opened yet are drawn hidden, and the reader's other tabs off screen for a moment.
+  let finderEntries = $state.raw<FinderEntry[]>([]);
+  const finderResults = $derived(settingsNavQuery.trim() ? findSettings(finderEntries, settingsNavQuery) : []);
+  async function indexSettings() {
+    for (const lazy of LAZY_TAB_SUBTREES) ensurePaneHydrated(lazy);
+    await tick();
+    const entries: FinderEntry[] = [];
+    for (const group of settingsNavGroups) {
+      for (const item of group.items) {
+        const section = item.id as Tab;
+        entries.push({
+          id: section, section, page: "", label: item.label, hint: item.description,
+          words: [...item.keywords, ...settingsSearchWords(section === "categories" ? "folders" : section, translate)],
+        });
+        if (section === "reader") entries.push(...readReaderRows());
+        else {
+          const pane = getSettingsPaneElement(section);
+          if (pane) entries.push(...readFinderRows(pane, section, item.label));
+        }
+      }
+    }
+    finderEntries = entries;
+  }
+  function readReaderRows(): FinderEntry[] {
+    const tabs = [
+      ["comics", "manga", translate("library.sections.comics")],
+      ["novels", "novel", translate("ui.novels")],
+      ["books", "book", translate("common.books")],
+    ] as const;
+    const read = (place: string, name: string, draw: (target: HTMLElement) => Record<string, unknown>) => {
+      const target = document.createElement("div");
+      const component = draw(target);
+      const rows = readFinderRows(target, "reader", name, place);
+      void unmount(component);
+      return rows;
+    };
+    const rows = tabs.flatMap(([reader, , name]) => read(reader, name, (target) =>
+      mount(ReaderSettings, { target, props: { reader, tts: readTtsPreferences(), openPage: () => {} } })));
+    const controls = translate("settings_readerPane_controls");
+    for (const [reader, kind] of tabs) {
+      for (const row of read(`controls:${reader}`, controls, (target) => mount(ReaderChromeSettings, { target, props: { kind } }))) {
+        if (!rows.some((known) => known.page === controls && known.label === row.label)) rows.push(row);
+      }
+    }
+    return rows;
+  }
+  async function openFinderResult(result: FinderResult) {
+    openTab(result.section as Tab);
+    if (result.section === "reader") {
+      const [page, reader] = result.place?.startsWith("controls:") ? ["controls", result.place.slice(9)] : ["main", result.place];
+      if (reader) readerSubtab = reader as typeof readerSubtab;
+      if (readerPage !== page) openReaderPage(page as typeof readerPage);
+    }
+    if (!result.page) return;
+    // Past the page's own scroll restore, which waits one tick.
+    await tick();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const label = [...getSettingsPaneElement(result.section as Tab)?.querySelectorAll<HTMLElement>(FINDER_ROW_LABELS) ?? []]
+      .find((element) => finderLabel(element) === result.label);
+    if (!label) return;
+    label.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "instant" : "smooth" });
+    label.classList.remove("is-finder-hit");
+    void label.offsetWidth;
+    label.classList.add("is-finder-hit");
+    label.addEventListener("animationend", () => label.classList.remove("is-finder-hit"), { once: true });
+  }
   function normalizeSearchText(value: string | null | undefined) {
     return value?.replace(/\s+/g, " ").trim().toLowerCase() ?? "";
   }
@@ -1064,7 +1103,6 @@
     storageAdvancedSource = null;
     flareAdvancedOpen = false;
     flareInstanceChoice = null;
-    backupSavedPath = null;
     backupError = null;
     backupSectionScrollKey = null;
     paneHydrated = { ...INITIAL_PANE_HYDRATION };
@@ -1280,26 +1318,44 @@
     ...APP_SHORTCUT_ROWS.flatMap((row) => row.keys),
     ...Object.values(store.settings.keybinds).flatMap(formatKeybindParts),
   ] : []);
+  let keybindNote = $state<{ key: keyof Keybinds; text: string; warn: boolean } | null>(null);
+  function setKeybind(key: keyof Keybinds, bind: string) {
+    const keys = formatKeybindParts(bind).join(" + ");
+    if (isAppKeybind(bind)) {
+      keybindNote = { key, text: translate("settings_keybind_reserved", { keys }), warn: true };
+      return;
+    }
+    const { keybinds, swappedWith } = assignKeybind(store.settings.keybinds, key, bind);
+    updateSettings({ keybinds });
+    keybindNote = swappedWith
+      ? { key, text: translate("settings_keybind_swapped", { keys, action: translate(KEYBIND_LABEL_KEYS[swappedWith]) }), warn: false }
+      : null;
+    previewKeys = formatKeybindParts(bind);
+  }
   function startListen(key: keyof Keybinds) {
+    keybindNote = null;
     listeningKey = listeningKey === key ? null : key;
   }
   function onKeyCapture(e: KeyboardEvent) {
     if (!listeningKey) return;
-    e.preventDefault(); e.stopPropagation();
+    e.preventDefault(); e.stopImmediatePropagation();
     if (e.key === "Escape") {
       listeningKey = null;
       return;
     }
     const bind = eventToKeybind(e);
     if (!bind) return;
-    updateSettings({ keybinds: { ...store.settings.keybinds, [listeningKey]: bind } });
-    previewKeys = formatKeybindParts(bind);
+    setKeybind(listeningKey, bind);
     listeningKey = null;
   }
   $effect(() => {
     if (tab === "keybinds" && listeningKey) {
+      setKeybindRecording(true);
       window.addEventListener("keydown", onKeyCapture, true);
-      return () => window.removeEventListener("keydown", onKeyCapture, true);
+      return () => {
+        setKeybindRecording(false);
+        window.removeEventListener("keydown", onKeyCapture, true);
+      };
     }
   });
   interface DownloadedWorkUsage { source: string; title: string; bytes: number; chapters: number; }
@@ -1452,6 +1508,8 @@
     backupViewMode = "restore";
     advStorageOpen = true;
     storageAdvancedSource = "backup";
+    // The row already says "Choose file", so it asks for one right away.
+    if (!backupSelectedFileLabel) void triggerBackupImport();
   }
   function closeStorageBackupPanel() {
     if (!backupRestoring && backupRestoreResults) resetBackupImportState();
@@ -1884,7 +1942,6 @@
   let backupValidating = $state(false);
   let backupRestoring = $state(false);
   let backupError: OperationFailure | null = $state(null);
-  let backupSavedPath: string | null = $state(null);
   let backupSelectedFile: File | null = $state(null);
   let backupParsed: ParsedBackup | null = $state(null);
   let backupAnalysis: ReconciliationAnalysis | null = $state(null);
@@ -1948,9 +2005,9 @@
   );
   const backupCurrentTargetSummary = $derived.by(
     () => backupRestoreTargetMode === "current-profile"
-      ? `${$_("settings_inline_currentProfile")} (${profileName(currentProfileMeta?.label ?? currentSessionProfileLabel)})`
+      ? profileName(currentProfileMeta?.label ?? currentSessionProfileLabel)
       : otherLocalProfileMeta
-        ? `${$_("settings_inline_otherLocalProfile")} (${profileName(otherLocalProfileMeta.label)})`
+        ? profileName(otherLocalProfileMeta.label)
         : $_("settings_inline_otherLocalProfile")
   );
   const backupCurrentProfileGateRequired = $derived.by(
@@ -2291,7 +2348,11 @@
       ],
     });
     if (typeof selected !== "string" || !selected.trim()) return;
-    await loadSelectedBackupPath(selected);
+    try {
+      await loadSelectedBackupPath(selected);
+    } catch (error) {
+      backupError = operationFailure(error, "firstRun.backup.restoreError");
+    }
   }
 
   async function fileFromPath(path: string): Promise<File> {
@@ -2522,7 +2583,6 @@
   async function exportBackup() {
     backupExporting = true;
     backupError = null;
-    backupSavedPath = null;
     try {
       const built = await buildSelectedExportBytes();
       const savePath = await saveDialog({
@@ -2537,12 +2597,13 @@
         backupExportMode === "manga" ? ".tachibk" : SETTINGS_EPIGRAPH_BACKUP_EXTENSION,
       );
       const savedPath = await saveBytesToPath(normalizedPath, built.bytes);
-      backupSavedPath = savedPath;
       addToast({
         kind: "success",
         title: translate("ui_backupSaved"),
         body: savedPath,
       });
+      // The notice says where the file went; the dialog has nothing left to decide.
+      if (backupViewMode === "create") closeStorageBackupPanel();
     } catch (e: any) {
       backupError = operationFailure(e, "firstRun.backup.restoreError");
     } finally {
@@ -3481,14 +3542,16 @@
   const flareTimeoutOptions = $derived([...new Set([10, 20, 30, 60, 90, 120, 180, 300, flareTimeout])].sort((a, b) => a - b));
   // An address on another machine is always a custom instance, whatever is installed here.
   const flareUrlIsHere = $derived(/^(https?:\/\/)?(localhost|127\.0\.0\.1)(:8191)?(\/|$)/i.test(flareUrl.trim() || "localhost"));
+  const flareUrlIsBuiltin = $derived(isBuiltinCloudflareSolverUrl(flareUrl));
   const flareInstance = $derived<FlareInstance>(
     flareInstanceChoice
-      ?? (!flareUrlIsHere ? "custom" : flareDockerStatus?.running ? "docker" : "local"),
+      ?? (flareUrlIsBuiltin ? "builtin" : !flareUrlIsHere ? "custom" : flareDockerStatus?.running ? "docker" : "local"),
   );
   const flareInstanceLabel = $derived($_(
-    flareInstance === "docker" ? "settings_security_flareDocker" : flareInstance === "local" ? "settings_security_flareLocal" : "settings_security_flareCustom",
+    flareInstance === "builtin" ? "settings_security_flareBuiltin" : flareInstance === "docker" ? "settings_security_flareDocker" : flareInstance === "local" ? "settings_security_flareLocal" : "settings_security_flareCustom",
   ));
-  const flareReady = $derived(flareTestState === "ready");
+  // Epigraph's own solver runs with the app and has no test of its own.
+  const flareReady = $derived(flareInstance === "builtin" ? flareUrlIsBuiltin : flareTestState === "ready");
   const flareVersion = $derived(flareInstance === "docker" ? flareDockerStatus?.version?.trim().replace(/^v/i, "") : "");
   const flareMeta = $derived(flareReady
     ? [$_("settings_inline_running"), flareVersion && `v${flareVersion}`].filter(Boolean).join(" · ")
@@ -3546,7 +3609,7 @@
       flareAutoChecked = false;
       return;
     }
-    if (!flareEnabled || flareAutoChecked || flareTestState !== "idle") return;
+    if (!flareEnabled || flareUrlIsBuiltin || flareAutoChecked || flareTestState !== "idle") return;
     flareAutoChecked = true;
     void testFlareSolverr();
   });
@@ -3585,11 +3648,11 @@
     return socksHost.trim() ? `${socksHost.trim()}:${socksPort.trim() || "1080"}` : "";
   }
   let socksAddressEdit = $state<string | null>(null);
-  // "host", "host:port" and "[::1]:port" are all accepted; a bare IPv6 address keeps its colons.
+  let socksAddressInvalid = $state(false);
   function readSocksAddress(value: string) {
-    const match = value.trim().match(/^(\[[^\]]+\]|[^:]+)(?::(\d*))?$/);
-    socksHost = match ? match[1] : value.trim();
-    socksPort = match?.[2] || "1080";
+    const address = parseSocksAddress(value);
+    socksHost = address?.host ?? "";
+    socksPort = address?.port ?? "1080";
   }
   async function toggleSocksProxy() {
     const next = !socksEnabled;
@@ -3601,6 +3664,9 @@
   }
   async function commitSocksAddress() {
     if (socksAddressEdit === null) return;
+    // What was typed stays in the field to be fixed; the address in use does not change.
+    socksAddressInvalid = Boolean(socksAddressEdit.trim()) && parseSocksAddress(socksAddressEdit) === null;
+    if (socksAddressInvalid) return;
     readSocksAddress(socksAddressEdit);
     socksAddressEdit = null;
     if (socksHost.trim()) await saveSocksProxy();
@@ -3685,6 +3751,20 @@
   }
   async function commitFlareUrl() {
     if (await saveFlareSolverr()) void testFlareSolverr();
+  }
+  async function chooseFlareInstance(next: FlareInstance) {
+    flareInstanceChoice = next;
+    if (next !== "builtin" || flareUrlIsBuiltin) return;
+    secLoading = true; secError = null;
+    try {
+      if (!(await enableBuiltinCloudflareSolver({ replaceConfigured: true }))) throw new Error("built-in solver unavailable");
+      flareUrl = store.settings.flareSolverrUrl ?? "";
+      flareFallback = false;
+      setFlareLocalAutoStart(false);
+    } catch (e) {
+      flareInstanceChoice = null;
+      secError = operationFailure(e, "settings_inline_saveFlareFailed");
+    } finally { secLoading = false; }
   }
   function flareDockerStateLabel() {
     if (flareDockerBusy) return translate("settings_inline_checking");
@@ -3894,6 +3974,8 @@
   let trackersLoading: boolean      = $state(false);
   let trackersLoadAttempted: boolean = $state(false);
   let trackersError: OperationFailure | null  = $state(null);
+  /** A sign-in or sign-out that failed, shown under its own tracker; the list itself is fine. */
+  let trackerFailure = $state.raw<{ trackerId: number; failure: OperationFailure } | null>(null);
   let oauthTrackerId:  number|null  = $state(null);
   let oauthCallbackInput: string    = $state("");
   let oauthSubmitting: boolean      = $state(false);
@@ -3924,7 +4006,7 @@
   );
   async function loadTrackers() {
     trackersLoadAttempted = true;
-    trackersLoading = true; trackersError = null;
+    trackersLoading = true; trackersError = null; trackerFailure = null;
     try {
       const res = await gql<{ trackers: { nodes: Tracker[] } }>(GET_TRACKERS);
       trackers = res.trackers.nodes;
@@ -3990,7 +4072,7 @@
   async function startOAuth(tracker: Tracker) {
     if (!tracker.authUrl) return;
     const authUrl = (await epigraphMyAnimeListAuthUrl(tracker)) ?? tracker.authUrl;
-    trackersError = null;
+    trackerFailure = null;
     hardcoverAuthOpen = false;
     credsTrackerId = null;
     credsUsername = "";
@@ -4017,12 +4099,13 @@
       oauthAutoUnlisten?.();
       oauthAutoUnlisten = null;
       await openUrl(authUrl);
-      trackersError = operationFailure(null, "firstRun.trackers.automaticUnavailable");
+      trackerFailure = { trackerId: tracker.id, failure: operationFailure(null, "firstRun.trackers.automaticUnavailable") };
     }
   }
   async function submitOAuth() {
     if (!oauthTrackerId || !oauthCallbackInput.trim()) return;
     oauthSubmitting = true;
+    trackerFailure = null;
     try {
       const tracker = trackers.find((candidate) => candidate.id === oauthTrackerId) ?? null;
       if (isEpigraphMyAnimeListCallback(oauthCallbackInput)) {
@@ -4033,7 +4116,7 @@
         });
         cache.clear(CACHE_KEYS.TRACKERS);
         await loadTrackers();
-        if (!confirmed) trackersError = operationFailure(null, "settings_inline_loginFailed");
+        if (!confirmed) trackerFailure = { trackerId, failure: operationFailure(null, "firstRun.trackers.connectionError") };
         oauthTrackerId     = null;
         oauthCallbackInput = "";
         oauthAutoCapturing = false;
@@ -4043,7 +4126,7 @@
       }
       const callbackUrl = normalizeTrackerOAuthInput(tracker, oauthCallbackInput);
       if (!callbackUrl) {
-        trackersError = operationFailure(null, "settings_inline_callbackUrlHint");
+        trackerFailure = { trackerId: oauthTrackerId, failure: operationFailure(null, "settings_inline_callbackUrlHint") };
         return;
       }
       await gql(LOGIN_TRACKER_OAUTH, {
@@ -4058,12 +4141,13 @@
       oauthAutoUnlisten?.();
       oauthAutoUnlisten = null;
     } catch (e: any) {
-      trackersError = operationFailure(e, "settings_inline_loginFailed");
+      if (oauthTrackerId) trackerFailure = { trackerId: oauthTrackerId, failure: operationFailure(e, "firstRun.trackers.connectionError") };
     } finally {
       oauthSubmitting = false;
     }
   }
   function cancelOAuth() {
+    trackerFailure = null;
     oauthTrackerId = null;
     oauthCallbackInput = "";
     oauthAutoCapturing = false;
@@ -4071,6 +4155,7 @@
     oauthAutoUnlisten = null;
   }
   function startCredentials(tracker: Tracker) {
+    trackerFailure = null;
     hardcoverAuthOpen = false;
     oauthTrackerId = null;
     oauthCallbackInput = "";
@@ -4084,6 +4169,7 @@
   async function submitCredentials() {
     if (!credsTrackerId || !credsUsername.trim() || !credsPassword.trim()) return;
     credsSubmitting = true;
+    trackerFailure = null;
     try {
       await gql(LOGIN_TRACKER_CREDENTIALS, {
         trackerId: credsTrackerId,
@@ -4095,12 +4181,12 @@
       credsUsername  = "";
       credsPassword  = "";
     } catch (e: any) {
-      trackersError = operationFailure(e, "settings_inline_loginFailed");
+      if (credsTrackerId) trackerFailure = { trackerId: credsTrackerId, failure: operationFailure(e, "settings_inline_credentialsRefused") };
     } finally {
       credsSubmitting = false;
     }
   }
-  function cancelCredentials() { credsTrackerId = null; credsUsername = ""; credsPassword = ""; }
+  function cancelCredentials() { trackerFailure = null; credsTrackerId = null; credsUsername = ""; credsPassword = ""; }
   async function logoutTracker(trackerId: number) {
     loggingOut = trackerId;
     try {
@@ -4108,12 +4194,13 @@
       publishTrackerLogout({ id: trackerId, name: trackers.find((candidate) => candidate.id === trackerId)?.name });
       await loadTrackers();
     } catch (e: any) {
-      trackersError = operationFailure(e, "firstRun.trackers.disconnectError");
+      trackerFailure = { trackerId, failure: operationFailure(e, "firstRun.trackers.disconnectError") };
     } finally {
       loggingOut = null;
     }
   }
   function closeTrackerDetail() {
+    trackerFailure = null;
     hardcoverAuthOpen = false;
     oauthTrackerId = null;
     oauthCallbackInput = "";
@@ -4464,6 +4551,9 @@
       groups={settingsNavGroups}
       activeSection={tab}
       bind:query={settingsNavQuery}
+      results={finderResults}
+      onFind={indexSettings}
+      onOpenResult={openFinderResult}
       themeName={themeLabel(previewThemeId ?? (systemThemeChoice ? "system" : store.settings.theme))}
       appVersion={appVersion}
       updateMessage={updateCheck?.update_available ? $_("settings_sidebar_updateAvailable", { version: updateCheck.version }) : ""}
@@ -5790,6 +5880,9 @@
                     onpointerenter={() => previewKeys = parts} onpointerleave={() => previewKeys = []}>
                     <div class="settings-mini-row__body">
                       <p class="settings-mini-row__label">{$_(KEYBIND_LABEL_KEYS[k])}</p>
+                      {#if keybindNote?.key === k}
+                        <p class="settings-mini-row__hint settings-keybind-note" class:is-warn={keybindNote.warn} role="status">{keybindNote.text}</p>
+                      {/if}
                     </div>
                     <div class="settings-keybind-actions">
                       <button class="settings-shortcut-button" class:listening={isListening} type="button"
@@ -5807,7 +5900,7 @@
                         {/if}
                       </button>
                       {#if !isDefault}
-                        <button class="n-btn n-btn--sm n-btn-ghost settings-mini-action" type="button" onclick={() => updateSettings({ keybinds: { ...store.settings.keybinds, [k]: DEFAULT_KEYBINDS[k] } })} title={$_("settings_inline_reset")}>{$_("settings_inline_reset")}</button>
+                        <button class="n-btn n-btn--sm n-btn-ghost settings-mini-action" type="button" onclick={() => setKeybind(k, DEFAULT_KEYBINDS[k])} title={$_("settings_inline_reset")}>{$_("settings_inline_reset")}</button>
                       {/if}
                     </div>
                   </div>
@@ -6410,6 +6503,7 @@
                         <div class="settings-reveal__field">
                           <input
                             class="settings-text-input settings-reveal__grow"
+                            class:path-input-error={trackerFailure?.trackerId === tracker.id}
                             type="password"
                             placeholder={$_("settings_inline_password")}
                             aria-label={$_("settings_inline_password")}
@@ -6421,6 +6515,11 @@
                             {credsSubmitting ? $_("settings_inline_connecting") : $_("settings_inline_connect")}
                           </button>
                         </div>
+                      </div>
+                    {/if}
+                    {#if trackerFailure?.trackerId === tracker.id}
+                      <div class="settings-reveal settings-reveal--tracker">
+                        <p class="settings-reveal__note settings-reveal__note--error" role="alert">{presentOperationFailure(trackerFailure.failure, $_)}</p>
                       </div>
                     {/if}
                   {/each}
@@ -6468,7 +6567,7 @@
                         </button>
                       </div>
                       {#if hardcoverError}
-                        <p class="settings-reveal__note settings-reveal__note--error" role="alert">{$_("settings_inline_couldNotConnectHardcover")} · {presentOperationFailure(hardcoverError, $_)}</p>
+                        <p class="settings-reveal__note settings-reveal__note--error" role="alert">{[...new Set([$_("settings_inline_couldNotConnectHardcover"), presentOperationFailure(hardcoverError, $_)])].join(" · ")}</p>
                       {:else}
                         <p class="settings-reveal__note">{$_("settings_inline_hardcoverApiKeyHint")}</p>
                       {/if}
@@ -6548,15 +6647,15 @@
                     </div>
                   {/each}
                   {#each syncJoined as session (session.sessionKey)}
-                    {@const status = syncJoinedStatus(session)}
+                    {@const status = syncdJoinedStatus(session, syncReplication)}
                     {@const askId = `session:${session.sessionKey}`}
                     <div class="settings-sync-dev" class:is-paused={syncPaused} data-testid="settings-sync-joined">
                       <HardDrive size={18} aria-hidden="true" />
                       <div class="settings-sync-dev__body">
                         {#if syncForgetAskId === askId}
-                        <p class="settings-sync-dev__name" role="status">{$_("syncd_pane_forgetConfirm", { name: syncJoinedName(session) })}</p>
+                        <p class="settings-sync-dev__name" role="status">{$_("syncd_pane_forgetConfirm", { name: syncdJoinedName(session) })}</p>
                         {:else}
-                        <p class="settings-sync-dev__name">{syncJoinedName(session)}</p>
+                        <p class="settings-sync-dev__name">{syncdJoinedName(session)}</p>
                         <p class="settings-sync-dev__meta">{status.hint || $_("syncd_pane_joined")}</p>
                         {/if}
                       </div>
@@ -6569,7 +6668,7 @@
                         {#if status.reauth}
                         <button class="settings-sync-dev__link settings-sync-dev__link--again" type="button" onclick={(event) => openSyncDialog("pairing", event.currentTarget)}>{$_("syncd_pairAgain")}</button>
                         {/if}
-                        <button class="ep-ib ep-ib--sm settings-sync-dev__more" type="button" data-testid="settings-sync-joined-more" aria-haspopup="menu" aria-expanded={syncJoinedMenu?.session.sessionKey === session.sessionKey} aria-label={$_("syncd_pane_more", { name: syncJoinedName(session) })} onclick={(event) => openSyncJoinedMenu(event, session)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
+                        <button class="ep-ib ep-ib--sm settings-sync-dev__more" type="button" data-testid="settings-sync-joined-more" aria-haspopup="menu" aria-expanded={syncJoinedMenu?.session.sessionKey === session.sessionKey} aria-label={$_("syncd_pane_more", { name: syncdJoinedName(session) })} onclick={(event) => openSyncJoinedMenu(event, session)}><DotsThree size={16} weight="bold" aria-hidden="true" /></button>
                         {/if}
                       </div>
                     </div>
@@ -6732,7 +6831,7 @@
                 {#if flareEnabled}
                   {@const status = flareInstance === "local" ? flareLocalStatus : flareInstance === "docker" && flareDockerStatus?.daemon ? flareDockerStatus : null}
                   <div class="settings-inline-actions">
-                    <button class="n-btn n-btn--sm n-btn-ghost settings-quiet-head-action" type="button" onclick={checkFlare} disabled={flareTestState === "testing" || secLoading}>{$_("settings_inline_test")}</button>
+                    {#if flareInstance !== "builtin"}<button class="n-btn n-btn--sm n-btn-ghost settings-quiet-head-action" type="button" onclick={checkFlare} disabled={flareTestState === "testing" || secLoading}>{$_("settings_inline_test")}</button>{/if}
                     {#if status?.installed}
                       <button class="n-btn n-btn--sm n-btn-ghost" class:settings-quiet-head-action={status.running} type="button" disabled={flareLocalBusy || flareDockerBusy}
                         onclick={flareInstance === "local" ? (status.running ? stopFlareLocal : startFlareLocal) : (status.running ? stopFlareDocker : startFlareDocker)}>{status.running ? $_("settings_inline_stop") : $_("settings_inline_start")}</button>
@@ -6766,11 +6865,11 @@
                     <div class="settings-row settings-mini-row">
                       <div class="settings-mini-row__body">
                         <p class="settings-mini-row__label">{$_("settings_inline_flareInstance")}</p>
-                        {#if flareInstance === "docker" && !flareDockerStatus?.running}<p class="settings-mini-row__hint">{flareDockerStateLabel()}</p>{/if}
+                        {#if flareInstance === "builtin"}<p class="settings-mini-row__hint">{$_("settings_security_flareBuiltinHint")}</p>{:else if flareInstance === "docker" && !flareDockerStatus?.running}<p class="settings-mini-row__hint">{flareDockerStateLabel()}</p>{/if}
                       </div>
                       <div class="n-inline-segmented" role="group" aria-label={$_("settings_inline_flareInstance")}>
-                        {#each [["local", "settings_security_flareLocal"], ["docker", "settings_security_flareDocker"], ["custom", "settings_security_flareCustom"]] as const as [id, labelKey] (id)}
-                          <button class="n-inline-segment" class:is-selected={flareInstance === id} aria-pressed={flareInstance === id} type="button" onclick={() => (flareInstanceChoice = id)}>{$_(labelKey)}</button>
+                        {#each [["builtin", "settings_security_flareBuiltin"], ["local", "settings_security_flareLocal"], ["docker", "settings_security_flareDocker"], ["custom", "settings_security_flareCustom"]] as const as [id, labelKey] (id)}
+                          <button class="n-inline-segment" class:is-selected={flareInstance === id} aria-pressed={flareInstance === id} type="button" disabled={secLoading} onclick={() => void chooseFlareInstance(id)}>{$_(labelKey)}</button>
                         {/each}
                       </div>
                     </div>
@@ -6796,7 +6895,7 @@
                       <div class="settings-row settings-mini-row">
                         <p class="settings-mini-row__label">{$_("settings_inline_address")}</p>
                         <label class="settings-line-field">
-                          <input class="settings-line-field__input" type="text" bind:value={flareUrl} placeholder="http://127.0.0.1:8191" spellcheck="false" aria-label={$_("settings_inline_address")} onchange={commitFlareUrl} />
+                          <input class="settings-line-field__input" type="text" value={flareUrlIsBuiltin ? "" : flareUrl} oninput={(event) => (flareUrl = event.currentTarget.value)} placeholder="http://127.0.0.1:8191" spellcheck="false" aria-label={$_("settings_inline_address")} onchange={commitFlareUrl} />
                         </label>
                       </div>
                     {/if}
@@ -6876,10 +6975,15 @@
                 {#if socksEnabled}
                   <div class="settings-subgroup">
                     <div class="settings-row settings-mini-row">
-                      <p class="settings-mini-row__label">{$_("settings_inline_address")}</p>
-                      <label class="settings-line-field">
-                        <input class="settings-line-field__input" type="text" value={socksAddressEdit ?? socksAddressText()} placeholder="127.0.0.1:1080" spellcheck="false" aria-label={$_("settings_inline_address")}
-                          oninput={(event) => (socksAddressEdit = event.currentTarget.value)} onchange={commitSocksAddress} />
+                      <div class="settings-mini-row__body">
+                        <p class="settings-mini-row__label">{$_("settings_inline_address")}</p>
+                        {#if socksAddressInvalid}<p class="settings-mini-row__hint" role="alert">{$_("settings_security_socksAddressInvalid")}</p>{/if}
+                      </div>
+                      <label class="settings-line-field" class:is-invalid={socksAddressInvalid}>
+                        <!-- Turned on with no address yet: the field is the next step, and it may be below the fold. -->
+                        <input class="settings-line-field__input" type="text" value={socksAddressEdit ?? socksAddressText()} placeholder="127.0.0.1:1080" spellcheck="false" aria-label={$_("settings_inline_address")} aria-invalid={socksAddressInvalid}
+                          {@attach (node) => { if (untrack(() => !socksHost.trim())) node.focus(); }}
+                          oninput={(event) => { socksAddressEdit = event.currentTarget.value; socksAddressInvalid = false; }} onchange={commitSocksAddress} />
                       </label>
                     </div>
                     <button class="settings-fold" type="button" aria-expanded={socksAdvancedOpen} onclick={() => (socksAdvancedOpen = !socksAdvancedOpen)}>
@@ -7224,7 +7328,7 @@
   {#if advStorageOpen && storageAdvancedSource === "backup" && backupViewMode === "create"}
     {#snippet partRow(label: string, hint: string, checked: boolean, toggle: () => void, sub = false)}
       <button type="button" class={["ep-dlg-check backup-part", sub && "is-sub"]} role="checkbox" aria-checked={checked} aria-label={label}
-        disabled={backupExporting} onclick={() => { toggle(); backupSavedPath = null; }}>
+        disabled={backupExporting} onclick={toggle}>
         <span class="ep-check">{#if checked}<Check weight="bold" aria-hidden="true" />{/if}</span>
         <span class="backup-part__copy"><strong>{label}</strong><small>{hint}</small></span>
       </button>
@@ -7243,9 +7347,7 @@
         {@render partRow($_("settings_backup_includeNovels"), $_("settings_backup_includeNovelsHint"), backupUnifiedIncludeNovels, () => (backupUnifiedIncludeNovels = !backupUnifiedIncludeNovels))}
         {@render partRow($_("settings_backup_includeHistory"), $_("settings_backup_includeHistoryHint"), backupUnifiedIncludeApp, () => (backupUnifiedIncludeApp = !backupUnifiedIncludeApp))}
       </div>
-      {#if backupSavedPath}
-        <p class="backup-note" role="status"><span class="ep-dot ep-dot--ok"></span>{$_("common_saved")} · {backupSavedPath}</p>
-      {:else if backupError}
+      {#if backupError}
         <p class="backup-note is-warn" role="alert">{presentOperationFailure(backupError, $_)}</p>
       {/if}
       {#snippet footer()}
@@ -7317,9 +7419,9 @@
           </div>
         {:else if page === "main"}
           <div class="backup-file-row">
-            <span class="backup-file" class:is-empty={!backupSelectedFile} title={backupSelectedFileLabel ?? undefined}>{backupSelectedFileLabel ?? $_("settings_backup_noFile")}</span>
+            <span class="backup-file" class:is-empty={!backupSelectedFileLabel} title={backupSelectedFileLabel ?? undefined}>{backupSelectedFileLabel ?? $_("settings_backup_noFile")}</span>
             <button type="button" class="ep-btn" onclick={triggerBackupImport} disabled={backupExporting || backupValidating || backupRestoring}>
-              {backupSelectedFile ? $_("settings_backup_change") : $_("settings_storage_chooseFile")}
+              {backupSelectedFileLabel ? $_("settings_backup_change") : $_("settings_storage_chooseFile")}
             </button>
             {#if !backupValidating && backupDependencyPreview?.titleCount != null}
               <small>{backupDependencyPreview.titleCount} {$_("ui_titles")}{#if backupDependencyPreview.chapterCount}{" · "}{backupDependencyPreview.chapterCount} {$_("ui_chapters")}{/if}</small>
@@ -7440,7 +7542,7 @@
 {/if}
 {#if syncJoinedMenu}
   {@const menu = syncJoinedMenu}
-  {@const reauth = syncJoinedStatus(menu.session).reauth}
+  {@const reauth = syncdJoinedStatus(menu.session, syncReplication).reauth}
   <ContextMenu
     x={menu.x}
     y={menu.y}
@@ -7935,6 +8037,9 @@
     background: var(--ep-accent);
     animation: settings-key-blink 1s steps(1) infinite;
   }
+  .settings-page:not(.settings-page--first-run) .settings-keybind-note.is-warn { color: var(--ep-warn); }
+  :global(.settings-pane .is-finder-hit) { animation: settings-finder-hit 1.8s var(--ep-ease-out); }
+  @keyframes -global-settings-finder-hit { 0%, 60% { color: var(--ep-accent); } }
   @keyframes settings-key-blink { 50% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
     .settings-shortcut-button.listening::after { animation: none; }
@@ -8124,6 +8229,7 @@
     font-size: 12px;
   }
   .settings-page:not(.settings-page--first-run) .settings-line-field:focus-within { box-shadow: var(--ep-field-line-focus); }
+  .settings-page:not(.settings-page--first-run) .settings-line-field.is-invalid { box-shadow: inset 0 -1px 0 var(--ep-danger); }
   .settings-page:not(.settings-page--first-run) .settings-line-field--wide { width: auto; margin-top: 8px; }
   .settings-page:not(.settings-page--first-run) .settings-line-field--pin { width: 90px; }
   .settings-page:not(.settings-page--first-run) .settings-line-field--short { width: 64px; }

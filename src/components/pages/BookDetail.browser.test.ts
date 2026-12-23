@@ -1,7 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/svelte";
 import { page } from "@vitest/browser/context";
 import { expect, test } from "vitest";
-import { MISSING_BOOK_ASSET_MESSAGE } from "../../lib/books/availability";
 import { normalizeLoadedBook } from "../../lib/books/libraryState";
 import { store } from "../../store/state.svelte";
 import BookDetail from "./BookDetail.svelte";
@@ -24,7 +23,7 @@ test.each(["epub", "pdf"])("keeps the missing %s file notice clear of the toolba
     host.style.cssText = "width: 100%; height: 100%";
     document.body.append(host);
     const { container } = render(BookDetail, { target: host });
-    const notice = await screen.findByText(MISSING_BOOK_ASSET_MESSAGE);
+    const notice = await screen.findByText(/restored without its EPUB or PDF file/);
     const header = container.querySelector(".focus-chapters-head")!;
     const bounds = notice.getBoundingClientRect();
     expect(bounds.width).toBeGreaterThan(0);

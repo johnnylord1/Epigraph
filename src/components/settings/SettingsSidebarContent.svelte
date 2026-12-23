@@ -4,57 +4,65 @@
   import EpigraphMark from "../ui/EpigraphMark.svelte";
 
   type NavItem = { id: string; label: string; description?: string; icon: any; keywords?: string[] };
+  import type { FinderResult } from "./settingsFinder";
+
   type NavGroup = { id: string; label: string; items: NavItem[] };
 
   let {
     groups,
     activeSection,
     query = $bindable(""),
+    results = [],
     themeName = "Nocturne",
     appVersion = "…",
     updateMessage = "",
     onSelect,
+    onFind,
+    onOpenResult,
     onCheckUpdates,
     onOpenProject,
   }: {
     groups: NavGroup[];
     activeSection: string;
     query?: string;
+    /** What the finder found for `query`, best first. */
+    results?: readonly FinderResult[];
     themeName?: string;
     appVersion?: string;
     updateMessage?: string;
     onSelect: (section: string) => void;
+    /** The finder's field got the focus: time to gather the settings. */
+    onFind?: () => void;
+    onOpenResult?: (result: FinderResult) => void;
     onCheckUpdates: () => void;
     onOpenProject?: () => void;
   } = $props();
 
   /** a nightly tag is longer than the row; the whole one is in the tooltip. */
   const shortVersion = $derived(appVersion.replace(/^(\d+(?:\.\d+)*)-.*$/, "$1-…"));
-  const normalizedQuery = $derived(query.trim().toLocaleLowerCase());
-  const filteredGroups = $derived(groups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => !normalizedQuery || [
-        item.label,
-        item.description ?? "",
-        ...(item.keywords ?? []),
-      ].join(" ").toLocaleLowerCase().includes(normalizedQuery)),
-    }))
-    .filter((group) => group.items.length > 0));
+  const finding = $derived(query.trim().length > 0);
+  let picked = $state(0);
+  const current = $derived(Math.min(picked, results.length - 1));
+  let resultsEl = $state<HTMLElement>();
 
-  function selectSection(section: string) {
+  function openResult(result: FinderResult) {
     query = "";
-    onSelect(section);
+    onOpenResult?.(result);
   }
 
   function handleSearchKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && query) {
+    if (!finding) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
       event.stopPropagation();
       query = "";
-    }
-    if (event.key === "Enter" && normalizedQuery) {
-      const match = filteredGroups[0]?.items[0];
-      if (match) selectSection(match.id);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (results[current]) openResult(results[current]);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      picked = Math.max(0, Math.min(results.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)));
+      resultsEl?.children[picked]?.scrollIntoView({ block: "nearest" });
     }
   }
 </script>
@@ -64,13 +72,36 @@
     <h2>{$_("shell_navigation_settings")}</h2>
     <label class="settings-navigator__search">
       <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
-      <input bind:value={query} type="search" placeholder={$_("settings_sidebar_find")} aria-label={$_("settings_sidebar_find")} onkeydown={handleSearchKeydown} />
+      <input bind:value={query} type="search" placeholder={$_("settings_sidebar_find")} aria-label={$_("settings_sidebar_find")} role="combobox" aria-expanded={finding} aria-controls="settings-finder-results" aria-activedescendant={finding && results.length ? `settings-finder-${current}` : undefined} onfocus={onFind} oninput={() => (picked = 0)} onkeydown={handleSearchKeydown} />
     </label>
   </header>
 
   <nav class="settings-navigator__sections" aria-label={$_("settings_sidebar_sections")}>
-    {#if filteredGroups.length}
-      {#each filteredGroups as group (group.id)}
+    {#if finding}
+      {#if results.length}
+        <div class="settings-navigator__results" id="settings-finder-results" role="listbox" aria-label={$_("settings_sidebar_find")} bind:this={resultsEl}>
+          {#each results as result, index (result.id)}
+            <button
+              class="settings-navigator__result"
+              class:is-current={index === current}
+              id={`settings-finder-${index}`}
+              type="button"
+              role="option"
+              aria-selected={index === current}
+              tabindex="-1"
+              title={result.page ? `${result.label} · ${result.page}` : result.label}
+              onclick={() => openResult(result)}
+            >
+              <span>{#each result.parts as part, at (at)}{#if part.match}<b>{part.text}</b>{:else}{part.text}{/if}{/each}</span>
+              {#if result.page}<em>{result.page}</em>{/if}
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <p class="settings-navigator__empty" role="status">{$_("settings_sidebar_empty")}</p>
+      {/if}
+    {:else}
+      {#each groups as group (group.id)}
         <section class="settings-navigator__group" aria-label={group.label || $_("home_calendarMore")}>
           {#if group.label}<h3>{group.label}</h3>{/if}
           {#each group.items as item (item.id)}
@@ -81,7 +112,7 @@
               aria-label={item.label}
               aria-current={activeSection === item.id ? "page" : undefined}
               title={item.label}
-              onclick={() => selectSection(item.id)}
+              onclick={() => onSelect(item.id)}
             >
               <item.icon size={16} weight="regular" aria-hidden="true" />
               <span>{item.label}</span>
@@ -89,8 +120,6 @@
           {/each}
         </section>
       {/each}
-    {:else}
-      <p class="settings-navigator__empty" role="status">{$_("settings_sidebar_empty")}</p>
     {/if}
   </nav>
 
@@ -207,7 +236,28 @@
   .settings-navigator__item:hover { color: var(--ep-ink-1); background: transparent; }
   .settings-navigator__item.is-active { color: var(--ep-ink-1); font-weight: 400; background: transparent; }
   .settings-navigator__item.is-active :global(svg) { color: var(--ep-accent); }
-  .settings-navigator__empty { padding: var(--sp-2); color: var(--ep-ink-3); font-size: var(--text-sm); }
+  .settings-navigator__results { display: flex; flex-direction: column; }
+  .settings-navigator__result {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    min-height: 34px;
+    padding: 7px 12px 7px 14px;
+    border: 0;
+    border-radius: var(--ep-radius-md);
+    color: var(--ep-ink-2);
+    background: transparent;
+    font: 400 13px/18px var(--ep-font-ui);
+    text-align: left;
+    cursor: default;
+    transition: color var(--t-fast);
+  }
+  .settings-navigator__result span { flex: 1; min-width: 0; }
+  .settings-navigator__result b { color: var(--ep-accent); font-weight: 600; }
+  .settings-navigator__result em { flex: none; max-width: 45%; overflow: hidden; color: var(--ep-ink-3); font-size: 11px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-navigator__result:hover, .settings-navigator__result.is-current { color: var(--ep-ink-1); }
+  .settings-navigator__empty { padding: 8px 12px 8px 14px; color: var(--ep-ink-3); font-size: var(--text-sm); }
 
   :global(.epigraph-app-shell.is-rail) .settings-navigator { align-items: stretch; padding: 4px 12px 12px; }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__header { position: relative; z-index: 1; padding: 0; }
@@ -241,6 +291,18 @@
     position: static;
     width: 100%;
     opacity: 1;
+  }
+  :global(.epigraph-app-shell.is-rail) .settings-navigator__results {
+    position: absolute;
+    z-index: 2;
+    width: 260px;
+    max-height: calc(100% - 60px);
+    margin-top: 6px;
+    padding: 6px;
+    overflow: auto;
+    border-radius: 12px;
+    background: var(--ep-bg-overlay);
+    box-shadow: var(--ep-shadow-overlay);
   }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__sections { padding: 0; scrollbar-width: none; }
   :global(.epigraph-app-shell.is-rail) .settings-navigator__group { padding-top: 0; }

@@ -3,13 +3,14 @@
   import { createDialogFocusBoundary, isTopDialogFocusBoundary } from "../../lib/accessibility/dialogFocus";
   import { DeviceMobile, HardDrive } from "phosphor-svelte";
   import { _ } from "../../lib/i18n/runtime";
-  import { syncdDeviceStatus, syncdWhen } from "../../lib/syncdDeviceStatus";
+  import { syncdDeviceStatus, syncdWhen, type SyncdJoinedStatus } from "../../lib/syncdDeviceStatus";
   import type { SyncdPairedDeviceView, SyncdSyncProgress } from "../../lib/syncdDesktop";
   import type { NotFoundWorkView } from "../../lib/syncdNotFoundWorks";
   import SyncStatusList from "./SyncStatusList.svelte";
 
   let {
     device,
+    joined = null,
     progress,
     waitingWorks = [],
     paused = false,
@@ -21,6 +22,8 @@
     onFind,
   }: {
     device: SyncdPairedDeviceView | null;
+    /** The device is the computer this one joined, whose status comes from the worker that syncs with it. */
+    joined?: SyncdJoinedStatus | null;
     progress: SyncdSyncProgress | null;
     waitingWorks?: NotFoundWorkView[];
     paused?: boolean;
@@ -33,7 +36,7 @@
     onFind?: (work: NotFoundWorkView) => void;
   } = $props();
 
-  const status = $derived(device ? syncdDeviceStatus(device, paused) : null);
+  const status = $derived(device ? joined ?? syncdDeviceStatus(device, paused) : null);
   const isPhone = $derived(/android|ios|phone|tablet/i.test(device?.platform ?? ""));
   let dialogElement: HTMLDialogElement;
   let overlayElement: HTMLDivElement;
@@ -59,7 +62,8 @@
           <p><span class={["ep-dot", status.tone !== "off" && `ep-dot--${status.tone}`]} aria-hidden="true"></span>{status.detail}</p>
         </div>
       </header>
-      <SyncStatusList {device} {progress} {waitingWorks} {paused} {onFind} />
+      {#if joined?.hint}<p class="sync-details__hint">{joined.hint}</p>{/if}
+      <SyncStatusList {device} progress={joined?.tone === "warn" ? null : progress} {waitingWorks} {paused} {onFind} />
       <footer class="sync-details__foot">
         {#if !status.inactive && lastSyncAtMs}<span class="sync-details__note">{$_("syncd_live_lastSync", { when: syncdWhen(lastSyncAtMs) })}</span>{/if}
         {#if onAllDetails}<button class="sync-details__link" type="button" onclick={onAllDetails}>{$_("syncd_live_allDetails")}</button>{/if}

@@ -79,6 +79,9 @@
     motionEnvironment = DEFAULT_LIBRARY_MOTION_ENVIRONMENT,
     panelMotionEnabled = true,
   }: Props = $props();
+
+  // While selecting, a click picks the card and the check takes the link's corner.
+  const resumeShown = $derived(Boolean(onResume) && !vm.disabled && !showSelectableState);
   let cardElement: HTMLButtonElement | null = $state(null);
   let cardActuallyVisible = $state(false);
   let suppressNextClick = false;
@@ -190,7 +193,7 @@
   class:card-selected={vm.selected}
   class:card-selectable={vm.selectable}
   class:library-motion-running={liquidMotionAllowed}
-  class:card-has-resume={!!onResume && !vm.disabled}
+  class:card-has-resume={resumeShown}
   disabled={vm.disabled}
   onclick={(event) => {
     if (suppressNextClick) {
@@ -374,10 +377,12 @@
     </div>
   {/if}
 </button>
-{#if onResume && !vm.disabled}
+{#if onResume && resumeShown}
   <button
     type="button"
     class="resume-link"
+    class:is-list={viewMode === "list"}
+    class:is-beside-progress={viewMode === "list" && showProgress && Boolean(vm.progress)}
     onclick={(event) => {
       event.stopPropagation();
       onResume(vm.id);
@@ -455,6 +460,19 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity 150ms var(--ep-ease-out), color 150ms var(--ep-ease-out);
+  }
+
+  /* In a row it sits on the row's middle line, clear of the progress column. */
+  .resume-link.is-list {
+    top: 50%;
+    right: calc(20px * var(--component-library-scale, 1));
+    padding: 2px 0;
+    text-shadow: none;
+    transform: translateY(-50%);
+  }
+
+  .resume-link.is-list.is-beside-progress {
+    right: calc(184px * var(--component-library-scale, 1));
   }
 
   .resume-link :global(svg) {
@@ -596,7 +614,7 @@
     box-shadow: inset 0 0 0 1px var(--ep-cover-ring), var(--component-library-card-cover-shadow);
   }
 
-  .cover-wrap.n-library-card__cover::before {
+  .card-has-resume .cover-wrap.n-library-card__cover::before {
     content: "";
     position: absolute;
     inset: 0 0 auto;
@@ -608,8 +626,8 @@
     transition: opacity 140ms var(--ep-ease-out);
   }
 
-  .card-shell:hover .cover-wrap.n-library-card__cover::before,
-  .card-shell:focus-within .cover-wrap.n-library-card__cover::before {
+  .card-shell:hover .card-has-resume .cover-wrap.n-library-card__cover::before,
+  .card-shell:focus-within .card-has-resume .cover-wrap.n-library-card__cover::before {
     opacity: 1;
   }
 
@@ -757,6 +775,7 @@
   }
 
   .select-check {
+    display: grid;
     color: var(--text-faint);
     opacity: 0.7;
     transition: color var(--t-base), opacity var(--t-base);
@@ -765,6 +784,8 @@
   .select-check.checked {
     color: var(--accent-fg);
     opacity: 1;
+    /* The icon's tick is cut out: without this the cover shows through and pale art hides it. */
+    background: linear-gradient(var(--ep-on-accent), var(--ep-on-accent)) center / 60% 60% no-repeat;
   }
 
   .select-check-empty {

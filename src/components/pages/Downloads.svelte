@@ -160,6 +160,7 @@
     syncPausedItems(Array.from(nextPaused.values()));
 
     status = next;
+    if (next.state === "STOPPED") pausingAll = false;
     if (hiddenFinishedChapterIds.size) {
       const stillHidden = new Set<number>();
       for (const item of next.queue) {
@@ -285,21 +286,27 @@
   async function pauseAll() {
     if (pausingAll || !status || activeCount === 0) return;
     pausingAll = true;
+    const generation = ++pauseStatusGeneration;
+    // The queue stops at once, but the server only answers when the page on the wire ends. Ask it sooner.
+    scheduleStatusPoll(400);
 
     try {
       const data = await gql<{ stopDownloader: { downloadStatus: DownloadStatus } }>(STOP_DOWNLOADER);
-      applyStatus(data.stopDownloader.downloadStatus);
+      // Resumed meanwhile: this answer would show the queue stopped again.
+      if (generation === pauseStatusGeneration) applyStatus(data.stopDownloader.downloadStatus);
     } catch (error) {
       console.error(error);
       await loadStatus();
     } finally {
-      pausingAll = false;
+      if (generation === pauseStatusGeneration) pausingAll = false;
     }
   }
 
   async function resumeAll() {
     if (resumingAll || pausedCount === 0) return;
     resumingAll = true;
+    pauseStatusGeneration += 1;
+    pausingAll = false;
     const pausedEntries = [...store.pausedDownloads].sort((left, right) => left.order - right.order);
 
     try {
@@ -841,7 +848,7 @@
               {$_("downloads.actions.resumeAll")}
             </button>
           {/if}
-          {#if activeCount > 0 || pausingAll}
+          {#if activeCount > 0}
             <button class="ep-link" type="button" onclick={pauseAll} disabled={pausingAll}>
               {#if pausingAll}<CircleNotch size={15} class="anim-spin" />{:else}<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" /></svg>{/if}
               {$_("downloads.actions.pauseAll")}
@@ -1028,8 +1035,6 @@
   }
 
   .downloads-page {
-    width: min(100%, 1280px);
-    margin: 0 auto;
     /* The same fluid gutter as the Library and Settings, so titles share one left edge. */
     padding: 32px clamp(28px, 3.4cqw, 56px) 44px;
   }

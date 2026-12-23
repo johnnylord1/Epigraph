@@ -42,14 +42,12 @@ novels:
 The shared desktop Search Palette adds a second layer without replacing those
 page-specific contracts:
 
-- Home searches local comics, imported books, hydrated source novels,
-  collections, settings, downloads, and navigation actions.
-- Library searches only the active Comics or Books collection, including
-  matching categories and source novels where applicable.
+- Ctrl+K searches the whole app from every page: local comics, imported books,
+  hydrated source novels, shelves, settings, downloads, and navigation actions.
+- A page's own search field still covers only that page: the open Comics or
+  Books tab in Library, settings in Settings, downloads in Downloads.
 - Browse searches remote installed sources only after the explicit
   **Search in Browse** action. Discover and Sources keep their own filters.
-- Settings and Downloads expose their current local actions and controls as
-  searchable results.
 - Queries are normalized for case, accents, punctuation, and spacing. Results
   use deterministic exact/prefix/partial/keyword/description/context ranking,
   typed actions, deduplication, bounded caching, cancellation of stale remote

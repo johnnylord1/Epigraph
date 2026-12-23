@@ -669,6 +669,23 @@ export function removeNovelFromLibraryState(
   };
 }
 
+/** Puts back everything removeNovelFromLibraryState took out, as it was in `before`. */
+export function restoreNovelToLibraryState(
+  state: PersistedNovelLibraryState,
+  before: PersistedNovelLibraryState,
+  novelId: string,
+): PersistedNovelLibraryState {
+  const without = removeNovelFromLibraryState(state, novelId);
+  return {
+    ...without,
+    entries: [...without.entries, ...before.entries.filter((entry) => entry.id === novelId)],
+    chapters: [...without.chapters, ...before.chapters.filter((entry) => entry.novelId === novelId)],
+    progress: [...without.progress, ...before.progress.filter((entry) => entry.novelId === novelId)],
+    bookmarks: [...without.bookmarks, ...before.bookmarks.filter((entry) => entry.novelId === novelId)],
+    history: [...without.history, ...before.history.filter((entry) => entry.novelId === novelId)],
+  };
+}
+
 export function getNovelLibraryEntry(
   state: PersistedNovelLibraryState,
   novelId: string,

@@ -4,7 +4,7 @@
   import type { Attachment } from "svelte/attachments";
   import { SvelteMap } from "svelte/reactivity";
   import { afterPaint, enterView, playRouteArrival, popIn, popOut, prefersReducedMotion } from "../../lib/motion/motion";
-  import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, MagnifyingGlass, Plus, Sparkle, Star, Target, WarningCircle, X } from "phosphor-svelte";
+  import { ArrowClockwise, Books, CaretDown, CaretLeft, CaretRight, Check, Funnel, FunnelSimple, MagnifyingGlass, Plus, PuzzlePiece, Sparkle, Star, Target, WarningCircle, X } from "phosphor-svelte";
   import { gql, LIBRARY_GQL_TIMEOUT_MS } from "../../lib/client";
   import { resumeLibraryAniListLookup } from "../../lib/recommendations/anilistLibraryLookup";
   import { libraryLookupsWaitForSync, requestLibraryAnalysis } from "../../lib/recommendations/libraryLookupGate.svelte";
@@ -56,6 +56,7 @@
     searchKitsuNovels,
     type KitsuNovel,
   } from "../../lib/recommendations/kitsuNovels";
+  import { readableErrorText } from "../../lib/i18n/networkErrorText";
   import { classifySourceAccessError, isConfirmedAntibotChallengeMessage, isSourceChallengeMessage, sourceAccessErrorMessage } from "../../lib/sourceAccess";
   import {
     getHardcoverUserBooks,
@@ -1872,6 +1873,17 @@
       kw_query = q;
       kwDoSearch(q);
     }
+  });
+
+  /** Why no installed source can be browsed: the catalogue is not empty, a filter hides it or nothing is installed. */
+  const sourceGap = $derived.by<"adult" | "language" | "novels" | null>(() => {
+    if (loadingSources) return null;
+    if (activeContentType === "novels") return allNovelSources.some((source) => source.enabled) ? null : "novels";
+    if (installedMangaSources.length === 0) return null;
+    if (allSources.length === 0) return "language";
+    return allSources.every((source) => shouldHideSource(source, store.settings)) && allSources.some((source) => source.isNsfw) && !store.settings.showNsfw
+      ? "adult"
+      : null;
   });
 
   function kwGetVisibleSources(): Source[] {
@@ -8861,6 +8873,25 @@
   </div>
 {/snippet}
 
+{#snippet sourceGapState()}
+  <div class="kwState dstate" role="status">
+    <span class="kwState__ic" aria-hidden="true">{#if sourceGap === "novels"}<PuzzlePiece size={22} />{:else}<FunnelSimple size={22} />{/if}</span>
+    {#if sourceGap === "adult"}
+      {@const names = Array.from(new Set(allSources.map((source) => source.name)))}
+      <h3>{$_("browse_gap_adultTitle")}</h3>
+      <p>{names.length === 1 ? $_("browse_gap_adultBodyOne", { name: names[0] }) : $_("browse_gap_adultBody", { count: names.length })}</p>
+      <button class="ep-btn" type="button" onclick={() => updateSettings({ showNsfw: true })}>{$_("sources.adult.show")}</button>
+    {:else if sourceGap === "language"}
+      <h3>{$_("browse_empty_languageFilter")}</h3>
+      <p>{$_("browse_empty_languageFilterHint")}</p>
+    {:else}
+      <h3>{$_("browse_gap_novelsTitle")}</h3>
+      <p>{$_("browse_gap_novelsBody")}</p>
+      <button class="ep-btn" type="button" onclick={() => selectBrowseTab("source")}>{$_("browse_gap_openSources")}</button>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="root" class:root--embedded={presentation === "embedded"} bind:this={browseRoot}>
   <AppTopbar className="browse-topbar">
     {#snippet center()}
@@ -9014,6 +9045,8 @@
                 </div>
               {/each}
             </div>
+          {:else if searchEmptyStateMessage && sourceGap}
+            {@render sourceGapState()}
           {:else if searchEmptyStateMessage}
             {#if setupState && setupState.kind !== "ready"}
               <SetupStatusCard
@@ -9204,19 +9237,16 @@
               <path d="M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,61.59,40,93.27,40,128a88,88,0,0,0,176,0c0-34.73-20.15-66.41-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z"/>
             </svg>
           </div>
+        {:else if kw_submitted && sourceGap}
+          {@render sourceGapState()}
         {:else if kw_submitted && (
           (activeContentType === "novels" && kw_visibleNovelSourceCount === 0)
           || (activeContentType === "manga" && kw_visibleMangaSourceCount === 0)
         )}
           <div class="kwState" role="status">
             <span class="kwState__ic" aria-hidden="true"><MagnifyingGlass size={22} /></span>
-            {#if activeContentType === "manga" && installedMangaSources.length && !allSources.length}
-              <h3>{$_("browse_empty_languageFilter")}</h3>
-              <p>{$_("browse_empty_languageFilterHint")}</p>
-            {:else}
-              <h3>{activeContentType === "novels" ? $_("browse.search.noNovelData") : $_("browse.search.noMangaData")}</h3>
-              <p>{$_("browse.search.noKeywordResultsBody")}</p>
-            {/if}
+            <h3>{activeContentType === "novels" ? $_("browse.search.noNovelData") : $_("browse.search.noMangaData")}</h3>
+            <p>{$_("browse.search.noKeywordResultsBody")}</p>
           </div>
         {:else}
           <div class="kwSub">
@@ -9269,7 +9299,7 @@
                   </div>
                   {#if error}
                     <p class="kwError"><WarningCircle size={16} aria-hidden="true" />{$_("ui_couldNotLoadThisNovelSource")}</p>
-                    <p class="kwErrorBody">{error}</p>
+                    <p class="kwErrorBody">{readableErrorText(error)}</p>
                   {:else}
                     <div
                       class="kwRow"
@@ -9331,7 +9361,7 @@
                   </div>
                   {#if error}
                     <p class="kwError"><WarningCircle size={16} aria-hidden="true" />{$_("ui_couldNotLoadThisMangaSource")}</p>
-                    <p class="kwErrorBody">{error}</p>
+                    <p class="kwErrorBody">{readableErrorText(error)}</p>
                   {:else}
                     <div
                       class="kwRow"
@@ -9625,7 +9655,7 @@
                 <div class="n-library-card__info">
                   <p class="n-library-card__title">{item.title}</p>
                   <div class="n-library-card__meta">
-                    <span class="discoverCaption">{item.publishingStatus ?? item.publishingType ?? (item.totalChapters ? $_("browse_chapterShort", { count: item.totalChapters }) : discoverFocusedTracker.name)}</span>
+                    <span class="discoverCaption">{(item.publishingStatus && formatWorkStatus(item.publishingStatus)) || (item.publishingType ?? (item.totalChapters ? $_("browse_chapterShort", { count: item.totalChapters }) : discoverFocusedTracker.name))}</span>
                   </div>
                 </div>
               </a>
@@ -9688,6 +9718,8 @@
             onRetry={refreshSetupState}
           />
         </div>
+      {:else if sourceGap}
+        {@render sourceGapState()}
       {:else}
         {@render discoverState("search_off", $_("ui_nothingFoundForThisView"), $_("browse.discover.noResultsBody"))}
       {/if}
@@ -11865,6 +11897,7 @@
     line-height: 0;
   }
   .kwState h3 { margin: 14px 0 0; color: var(--ep-ink-1); font: 600 14px/20px var(--ep-font-ui); }
+  .kwState .ep-btn { margin-top: 16px; }
   .kwState p { max-width: 34ch; margin: 6px 0 0; color: var(--ep-ink-2); font-size: 13px; line-height: 18px; }
   .kwError { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ep-ink-1); font-size: 13px; line-height: 18px; }
   .kwError :global(svg) { flex: none; color: var(--ep-danger); }

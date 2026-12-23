@@ -51,7 +51,7 @@
     resolveBookSectionProgress,
   } from "../../lib/books/summary";
   import { parseReadiumLocator, resolveBookResumeTarget, resolveEpubDisplayTarget } from "../../lib/books/progress";
-  import { hasBookLocalAsset, MISSING_BOOK_ASSET_MESSAGE } from "../../lib/books/availability";
+  import { hasBookLocalAsset } from "../../lib/books/availability";
   import { mediaAuditEnabled, traceMediaAudit } from "../../lib/mediaAudit";
   import type { BookBookmarkEntry, BookEntry, BookProgress, BookSectionSummaryItem } from "../../lib/books/types";
   import { peekPersistedBookEntry, peekPersistedBookProgress } from "../../lib/books/libraryState";
@@ -1735,7 +1735,7 @@
 
     if (!hasBookLocalAsset(book)) {
       if (token === loadToken) {
-        error = MISSING_BOOK_ASSET_MESSAGE;
+        error = translate("bookDetail_fileMissingBody");
         auditReader("books.reader.error", {
           message: error,
           stage: "idle",

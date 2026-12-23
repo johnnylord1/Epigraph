@@ -26,6 +26,7 @@
   import { extractedChapterNumber } from "../../lib/migration/chapterMapping";
   import { getCategoryDisplayName } from "../../lib/library/categories";
   import { chapterLabel } from "../../lib/library/chapterLabel";
+  import { isKeybindRecording } from "../../lib/keybinds";
   import { knownSources } from "../../lib/ui/navActivity.svelte";
   import { rankSearchResults } from "../../lib/search/ranking";
   import {
@@ -34,7 +35,7 @@
     createCatalogProvider,
   } from "../../lib/search/providers";
   import { SearchController } from "../../lib/search/controller";
-  import { SETTINGS_SEARCH_CATALOG } from "../../lib/search/settingsCatalog";
+  import { SETTINGS_SEARCH_CATALOG, settingsSearchWords } from "../../lib/search/settingsCatalog";
   import { prefersReducedMotion } from "../../lib/motion/motion";
   import type { SearchBrowseContentType, SearchCatalog, SearchContext, SearchResult } from "../../lib/search/types";
   import type { Manga, Source } from "../../lib/types";
@@ -110,7 +111,8 @@
   let paletteRequested = $state(false);
   let activeScope = $state<SearchScope>("all");
   let recentSearches = $state<RecentSearch[]>([]);
-  let activeRecentIndex = $state(0);
+  /** The chosen row before anything is typed: the works to resume, then the recent searches. */
+  let activeHomeIndex = $state(0);
   let paletteInput = $state<HTMLInputElement | null>(null);
   let localSearchTimer: ReturnType<typeof setTimeout> | null = null;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -165,10 +167,7 @@
 
   function currentContext(): SearchContext {
     if (store.searchOpen) return store.searchContext;
-    if (store.navPage === "library") return "library";
-    if (store.navPage === "search") return "browse";
-    if (store.navPage === "settings") return "settings";
-    if (store.navPage === "downloads") return "downloads";
+    // Ctrl+K searches the whole app from every page; a page's own field searches only that page.
     return "home";
   }
 
@@ -202,7 +201,7 @@
       const contexts: SearchContext[] = ["home", "library", "browse", "settings", "downloads"];
       recentSearches = parsed
         .filter((entry): entry is RecentSearch => !!entry && typeof entry.query === "string" && contexts.includes(entry.context))
-        .map((entry) => ({ query: entry.query.trim(), context: entry.context }))
+        .map((entry) => ({ query: entry.query.trim(), context: recentContext(entry.context) }))
         .filter((entry) => entry.query.length > 0)
         .slice(0, 5);
     } catch {
@@ -210,12 +209,17 @@
     }
   }
 
+  // Searches kept from a single page run again over the whole app.
+  function recentContext(context: SearchContext): SearchContext {
+    return context === "browse" ? "browse" : "home";
+  }
+
   function rememberSearch(query: string, context: SearchContext) {
     const cleanQuery = query.trim();
     if (!cleanQuery) return;
     const normalized = normalizeSearchText(cleanQuery);
     recentSearches = [
-      { query: cleanQuery, context },
+      { query: cleanQuery, context: recentContext(context) },
       ...recentSearches.filter((entry) => normalizeSearchText(entry.query) !== normalized),
     ].slice(0, 5);
     try {
@@ -269,6 +273,7 @@
       ],
       settings: SETTINGS_SEARCH_CATALOG.map((entry) => ({
         ...entry,
+        keywords: [...(entry.keywords ?? []), ...settingsSearchWords(entry.tab, translate)],
         title: translate(entry.titleKey),
         description: translate(entry.descriptionKey),
         groupLabel: translate(entry.groupKey),
@@ -624,7 +629,7 @@
   const selectedResult = $derived(
     displayResults.find((result) => result.id === activeResultId)
       ?? displayResults[0]
-      ?? (!renderedQuery.trim() ? jumpBackInResults[0] ?? null : null),
+      ?? (!renderedQuery.trim() ? jumpBackInResults[activeHomeIndex] ?? jumpBackInResults[0] ?? null : null),
   );
   const liveStatusMessage = $derived.by(() => {
     if (!store.searchEngaged) return "";
@@ -999,6 +1004,7 @@
       localResults = [];
       remoteResults = [];
       activeResultId = null;
+      activeHomeIndex = 0;
       error = null;
       loading = false;
       if (keepPaletteOpen) return;
@@ -1122,6 +1128,11 @@
     keepWithinContainer(resultsContainer, activeItem, "vertical");
   }
 
+  function moveHomeRow(delta: 1 | -1) {
+    const last = Math.max(jumpBackInResults.length + recentSearches.length - 1, 0);
+    activeHomeIndex = Math.max(0, Math.min(activeHomeIndex + delta, last));
+  }
+
   function moveBrowseResult(key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown") {
     const rows = browseGroups.filter((group) => group.results.length > 0);
     if (rows.length === 0) return;
@@ -1145,6 +1156,7 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
+    if (isKeybindRecording()) return;
     const searchInputTarget = event.target instanceof HTMLInputElement
       && event.target.matches(".n-search__input, .search-palette__input");
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !event.altKey) {
@@ -1155,7 +1167,7 @@
         renderedContext = currentContext();
         renderedQuery = store.searchQuery;
         activeScope = "all";
-        activeRecentIndex = 0;
+        activeHomeIndex = 0;
         if (store.searchQuery.trim()) {
           store.openSearchPalette(renderedContext, store.searchQuery);
         } else {
@@ -1178,6 +1190,8 @@
       return;
     }
     if (!paletteOpen) return;
+    // Enter on a button of the palette presses that button, not the chosen row.
+    if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && event.target instanceof HTMLButtonElement && paletteRoot?.contains(event.target)) return;
     const scopeButton = event.target instanceof HTMLElement && event.target.matches(".search-palette__scope");
     if (scopeButton && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
@@ -1204,19 +1218,21 @@
       event.preventDefault();
       event.stopPropagation();
       focusable[next].focus();
-    } else if (!renderedQuery.trim() && paletteRequested && recentSearches.length > 0 && event.key === "ArrowDown") {
+    } else if (paletteView === "global" && !renderedQuery.trim() && event.key === "ArrowDown") {
       event.preventDefault();
       event.stopPropagation();
-      activeRecentIndex = Math.min(activeRecentIndex + 1, recentSearches.length - 1);
-    } else if (!renderedQuery.trim() && paletteRequested && recentSearches.length > 0 && event.key === "ArrowUp") {
+      moveHomeRow(1);
+    } else if (paletteView === "global" && !renderedQuery.trim() && event.key === "ArrowUp") {
       event.preventDefault();
       event.stopPropagation();
-      activeRecentIndex = Math.max(activeRecentIndex - 1, 0);
-    } else if (!renderedQuery.trim() && paletteRequested && event.key === "Enter") {
+      moveHomeRow(-1);
+    } else if (paletteView === "global" && !renderedQuery.trim() && event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      const entry = recentSearches[activeRecentIndex];
-      if (entry) runRecentSearch(entry);
+      const work = jumpBackInResults[activeHomeIndex];
+      const entry = recentSearches[activeHomeIndex - jumpBackInResults.length];
+      if (work) selectResult(work);
+      else if (entry) runRecentSearch(entry);
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1261,9 +1277,10 @@
   }
 
   $effect(() => {
-    store.searchActiveResultId = paletteOpen && activeResult()
-      ? `search-result-${activeResult()?.id}`
-      : null;
+    const recent = !renderedQuery.trim() ? activeHomeIndex - jumpBackInResults.length : -1;
+    store.searchActiveResultId = !paletteOpen ? null
+      : recent >= 0 && recent < recentSearches.length ? `search-result-recent-${recent}`
+        : activeResult() ? `search-result-${activeResult()?.id}` : null;
   });
 
   $effect(() => {
@@ -1528,13 +1545,11 @@
                     <small>{group.lang.toUpperCase()}</small>
                   {/if}
                 </span>
-                {#if group.error}
-                  <span class="search-palette__source-state is-error">{$_("ui_error")}</span>
-                {:else if group.loading}
+                {#if group.loading}
                   <span class="search-palette__source-state">{$_("ui_loading")}</span>
                 {:else if group.results.length > 0}
-                  <span class="search-palette__source-state">{group.results.length} {$_("ui_results")}</span>
-                {:else}
+                  <span class="search-palette__source-state">{group.results.length === 1 ? $_("browse_search_resultCountOne") : $_("browse_search_resultCount", { count: group.results.length })}</span>
+                {:else if !group.error}
                   <span class="search-palette__source-state is-empty">
                     {$_("browse.source.noResultsFor", { query: browseQuery })}
                   </span>
@@ -1612,12 +1627,12 @@
               {@const imageUrl = resultImageUrl(item)}
               <button
                 class="search-palette__result is-work-card"
-                class:is-active={selectedResult?.id === item.id || (!activeResultId && idx === 0)}
+                class:is-active={activeHomeIndex === idx}
                 id={`search-result-${item.id}`}
                 role="option"
-                aria-selected={selectedResult?.id === item.id || (!activeResultId && idx === 0)}
+                aria-selected={activeHomeIndex === idx}
                 type="button"
-                onmouseenter={() => { activeResultId = item.id; }}
+                onmouseenter={() => { activeHomeIndex = idx; }}
                 onclick={() => selectResult(item)}
               >
                 <span class="search-palette__result-media">
@@ -1634,9 +1649,9 @@
                 {#if Number(item.metadata?.unread ?? 0) > 0}
                   <span class="search-palette__result-hint">
                     <span class="search-palette__fresh">{$_("activity_newCount", { count: item.metadata?.unread })}</span>
-                    {#if idx === 0}<kbd>Enter</kbd>{/if}
+                    {#if activeHomeIndex === idx}<kbd>Enter</kbd>{/if}
                   </span>
-                {:else if idx === 0}
+                {:else if activeHomeIndex === idx}
                   <span class="search-palette__result-hint"><kbd>Enter</kbd></span>
                 {/if}
               </button>
@@ -1652,12 +1667,13 @@
             {#each recentSearches as entry, index (entry.query + entry.context)}
               <button
                 class="search-palette__result search-palette__recent-search"
-                class:is-active={paletteRequested && activeRecentIndex === index}
+                class:is-active={activeHomeIndex === jumpBackInResults.length + index}
                 id={`search-result-recent-${index}`}
                 role="option"
-                aria-selected={paletteRequested && activeRecentIndex === index}
+                aria-selected={activeHomeIndex === jumpBackInResults.length + index}
                 type="button"
                 aria-label={$_("commandPalette_searchFor", { query: entry.query })}
+                onmouseenter={() => { activeHomeIndex = jumpBackInResults.length + index; }}
                 onclick={() => runRecentSearch(entry)}
               >
                 <span class="search-palette__result-icon" aria-hidden="true"><ClockCounterClockwise size={17} /></span>
@@ -2157,10 +2173,6 @@
   .search-palette__source-state {
     color: var(--ep-ink-3);
     font-size: 11px;
-  }
-
-  .search-palette__source-state.is-error {
-    color: var(--ep-danger);
   }
 
   .search-palette__source-state.is-empty {

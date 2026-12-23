@@ -1,12 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
 import type { MihonImportWork } from "../backup/mihonBackup";
-import { comicKey } from "./plan";
+import { comicKey, emptyBaseline, type ComicSyncBaseline } from "./plan";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("../../store/state.svelte", () => ({ store: {}, bumpContentSetupVersion: vi.fn() }));
 
-const { COMIC_LIBRARY_RECONCILED_EVENT, fillChapters, importBatches, libraryMembershipChanges, showLocalComicChanges } = await import(
+const { applyChapters, COMIC_LIBRARY_RECONCILED_EVENT, fillChapters, importBatches, libraryMembershipChanges, showLocalComicChanges } = await import(
   "./desktopComicBridge"
 );
 const { MAX_WORKS_PER_READ } = await import("./syncLandingWatch");
@@ -85,6 +85,48 @@ describe("fillChapters", () => {
 
     expect(await fillChapters(from, to, [{ key: comicKey("1", "/manga/a"), source: comic(7), target: comic(9) }], 0)).toBe(0);
     expect(to.fetchChapters).toHaveBeenCalledWith(9);
+  });
+});
+
+describe("applyChapters", () => {
+  const key = comicKey("1", "/manga/a");
+
+  /** One work with one chapter; its digest follows the chapter, as the library read reports it. */
+  function computer(name: "local" | "remote", isRead: boolean, lastReadAt: number) {
+    const chapter = { id: 11, mangaId: 1, url: "/c/1", isRead, isBookmarked: false, lastPageRead: 0, lastReadAt };
+    const updateChapters = vi.fn(async (batch: { isRead: boolean }) => {
+      chapter.isRead = batch.isRead;
+    });
+    const query = vi.fn(async () => ({ chapters: { pageInfo: { hasNextPage: false }, nodes: [{ ...chapter }] } }));
+    const library = () => {
+      const work = { id: 1, sourceId: "1", url: "/manga/a", title: "A", categories: [], digest: chapter.isRead ? "read" : "unread" };
+      return { works: new Map([[key, work]]), ids: new Map([[1, key]]) };
+    };
+    return { chapter, library, updateChapters, side: { name, query, updateChapters } as any };
+  }
+
+  test("sends an edit that undoes what the last run brought in", async () => {
+    const mine = computer("local", false, 0);
+    const theirs = computer("remote", true, 5);
+    let baseline: ComicSyncBaseline = { ...emptyBaseline(), chapters: { [key]: {} }, sweptAt: Date.now() };
+    const run = async () => {
+      const result = await applyChapters(mine.side, theirs.side, mine.library(), theirs.library(), baseline);
+      baseline = { ...baseline, chapters: result.chapters, digests: result.digests };
+    };
+
+    await run();
+    expect(mine.chapter.isRead).toBe(true);
+
+    // Marked unread again here, which puts the library back to how the last run read it.
+    mine.chapter.isRead = false;
+    await run();
+    expect(theirs.chapter.isRead).toBe(false);
+
+    // Settled: one more look, then the work is not read again.
+    await run();
+    mine.side.query.mockClear();
+    await run();
+    expect(mine.side.query).not.toHaveBeenCalled();
   });
 });
 

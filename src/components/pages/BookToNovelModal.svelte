@@ -194,7 +194,7 @@
     : filter === "exact" ? candidates.filter(isExact)
     : candidates,
   );
-  const picked = $derived((pickedKey ? candidates.find((candidate) => candidate.key === pickedKey) : null) ?? candidates[0] ?? null);
+  const picked = $derived((pickedKey ? candidates.find((candidate) => candidate.key === pickedKey) : null) ?? (candidates[0] && isSameTitle(candidates[0]) ? candidates[0] : null));
   const pickedInfo = $derived(picked ? detailInfo.get(picked.key) ?? null : null);
   const pickedPreview = $derived(pickedInfo?.detail && libraryState
     ? previewBookToNovel({ bookTitle: book.title, progress, target: pickedInfo.detail, state: libraryState })
@@ -499,7 +499,7 @@
         <div class="mgd-ent is-empty">
           <span class="mgd-ent-cover mgd-ph" class:is-wait={waiting}>{#if !waiting}<MagnifyingGlass size={18} />{/if}</span>
           <span class="mgd-ent-copy">
-            <span class="mgd-ent-title is-quiet">{waiting ? $_("migrate.findingMatch") : $_("migrate.noMatch")}</span>
+            <span class="mgd-ent-title is-quiet">{waiting ? $_("migrate.findingMatch") : $_(candidates.length > 0 ? "migrate.pickMatch" : "migrate.noMatch")}</span>
           </span>
         </div>
       {/if}

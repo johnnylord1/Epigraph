@@ -8,10 +8,8 @@
     ArrowsClockwise,
     CaretDown,
     CaretRight,
-    Check,
     CircleNotch,
     DownloadSimple,
-    FileArrowUp,
     GitBranch,
     LinkSimple,
     Trash,
@@ -19,7 +17,8 @@
   import { gqlUpload } from "../../lib/client";
 import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { INSTALL_EXTERNAL_EXTENSION } from "../../lib/queries";
-  import { inspectExternalExtensionApk } from "../../lib/manga/apkPreflight";
+  import Dialog from "../ui/Dialog.svelte";
+  import { ApkPreflightError, inspectExternalExtensionApk } from "../../lib/manga/apkPreflight";
   import {
     toManagedMangaRuntimeExtension,
     toManagedNovelCatalogEntry,
@@ -67,12 +66,12 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     type NovelPluginSetting,
     type NovelPluginSettingValues,
   } from "../../lib/novels/pluginSettings";
-  import { addToast, bumpContentSetupVersion, setExtensionsPanelHint, setNavPage, store } from "../../store/state.svelte";
+  import { addToast, bumpContentSetupVersion, setExtensionsPanelHint, setNavPage, store, updateSettings } from "../../store/state.svelte";
   import { extensionUpdates } from "../../lib/ui/navActivity.svelte";
   import { _, appliedAppLanguage } from "../../lib/i18n/runtime";
   import { languageFlag, languageFlagName } from "../../lib/i18n/languageFlags";
   import { fallbackCoverHue } from "../../lib/ui/coverHue";
-  import { ensureServerAwakeFor, maybeStandbyLocalServer, SERVER_READY_EVENT } from "../../lib/serverLifecycle";
+  import { ensureServerAwakeFor, SERVER_READY_EVENT } from "../../lib/serverLifecycle";
   import { waitForSuwayomiGraphqlReady } from "../../lib/suwayomiReadiness";
   import { getSuwayomiRuntimeStatus } from "../../lib/suwayomiRuntimeUpdate";
   import { detectSetupState, type SetupState } from "../../lib/setupState";
@@ -135,7 +134,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   let externalFileInput: HTMLInputElement | null = $state(null);
   let installingExternal = $state(false);
   let installError = $state<string | null>(null);
-  let installSuccess = $state(false);
   let repos: string[] = $state([]);
   let reposLoading = $state(false);
   // The server did not answer, so the list is unknown rather than empty.
@@ -185,6 +183,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   function extensionLanguage(lang: string): string {
+    if (lang.trim().toLowerCase() === "other") return $_("firstRun.sources.languageOther");
     return isMultiLanguage(lang) ? $_("sources.card.multiLanguage") : languageFlagName(lang, appliedAppLanguage() ?? "en");
   }
 
@@ -225,7 +224,21 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     if (lastMangaExtensions.length) extensionUpdates.count = lastMangaExtensions.filter((extension) => extension.hasUpdate).length;
   });
   const installedCount = $derived(extensions.filter((extension) => extension.isInstalled).length);
-  const availableCount = $derived(extensions.filter((extension) => !extension.isInstalled).length);
+  // Adult sources stay out of Browse while adult content is off, so the list does not offer them without saying so.
+  const adultHidden = (extension: ManagedExtension) => Boolean(extension.isNsfw) && !extension.isInstalled && !store.settings.showNsfw;
+  const availableCount = $derived(extensions.filter((extension) => !extension.isInstalled && !adultHidden(extension)).length);
+  let availableLanguage = $state("");
+  const inAvailableLanguage = (extension: ManagedExtension) => !availableLanguage || extension.lang === availableLanguage;
+  const availableLanguages = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const extension of extensions) {
+      if (!extension.isInstalled && !adultHidden(extension)) counts.set(extension.lang, (counts.get(extension.lang) ?? 0) + 1);
+    }
+    if (availableLanguage && !counts.has(availableLanguage)) counts.set(availableLanguage, 0);
+    return Array.from(counts, ([lang, count]) => ({ lang, count, label: extensionLanguage(lang) })).sort((left, right) => (
+      Number(isMultiLanguage(right.lang)) - Number(isMultiLanguage(left.lang)) || left.label.localeCompare(right.label)
+    ));
+  });
   const nothingInstalledYet = $derived(filter === "installed" && installedCount === 0 && availableCount > 0);
 
   $effect(() => {
@@ -264,11 +277,14 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     const matchesFilter =
       query && filter === "installed" ? true :
       filter === "installed" ? extension.isInstalled :
-      filter === "available" ? !extension.isInstalled :
+      filter === "available" ? !extension.isInstalled && !adultHidden(extension) && inAvailableLanguage(extension) :
       filter === "updates" ? extension.hasUpdate :
       true;
     return matchesSearch && matchesFilter;
   }));
+  const hiddenAdultCount = $derived((filter as Filter) === "available"
+    ? extensions.filter((extension) => adultHidden(extension) && inAvailableLanguage(extension) && matchesExtensionSearch(extension, effectiveSearch.toLowerCase())).length
+    : 0);
   const groups = $derived.by(() => {
     const map = new Map<string, ManagedExtension[]>();
     for (const extension of filtered) {
@@ -600,43 +616,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   function isExtensionWorking(pkgName: string) {
     return activeOperations.has(pkgName);
-  }
-
-  function isLockedExtensionFileError(error: unknown) {
-    const message = extensionErrorMessage(error).toLowerCase();
-    return (
-      message.includes("being used by another process") ||
-      message.includes("arquivo já está sendo usado") ||
-      message.includes("process cannot access the file")
-    );
-  }
-
-  async function recoverLockedExtensionInstall(extension: ManagedExtension) {
-    addToast({
-      kind: "info",
-      title: translate("ui_restartingExtensionManager"),
-      body: translate("sources_lockedExtensionBody", { name: extension.name }),
-      duration: 6000,
-    });
-
-    await maybeStandbyLocalServer({
-      serverUrl: store.runtimeServerUrl ?? store.settings.serverUrl,
-      binary: store.settings.serverBinary,
-    }).catch(() => false);
-
-    const woke = await ensureMangaServerAwake();
-    if (!woke) {
-      throw new Error(translate("sources_runtime_restartFailed"));
-    }
-
-    await loadExtensions();
-    const refreshed = extensions.find((item) => item.pkgName === extension.pkgName);
-    if (refreshed?.isInstalled) return refreshed;
-
-    const runtime = await getManagedSourceRuntime();
-    await runtime.installExtension({ packageName: extension.pkgName });
-    await loadExtensions();
-    return extensions.find((item) => item.pkgName === extension.pkgName) ?? refreshed ?? extension;
   }
 
   function isCurrentExtensionLoad(run: number, mode: "manga" | "novels") {
@@ -1024,8 +1003,14 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   async function addRepo() {
     const rawUrl = newRepoUrl.trim();
     if (!rawUrl) return;
+    let url: string;
     try {
-      const url = resolveExtensionStoreInputUrl(rawUrl);
+      url = resolveExtensionStoreInputUrl(rawUrl);
+    } catch {
+      repoError = translate("sources_runtime_invalidRepositoryUrl");
+      return;
+    }
+    try {
       const existing = new Set(repos.map(canonicalizeExtensionStoreUrl));
       if (existing.has(url)) {
         repoError = translate("sources_runtime_repoAlreadyAdded");
@@ -1034,7 +1019,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
       await saveRepos([...repos, url]);
       if (!repoError) newRepoUrl = "";
     } catch (error) {
-      repoError = error instanceof Error ? error.message : translate("sources_runtime_invalidRepositoryUrl");
+      repoError = error instanceof Error ? error.message : translate("ui_couldNotSaveRepository");
     }
   }
 
@@ -1166,35 +1151,18 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
         hasUpdate: false,
       };
     } catch (error) {
-      if (isLockedExtensionFileError(error)) {
-        try {
-          installedExtension = await recoverLockedExtensionInstall(extension);
-          bumpContentSetupVersion();
-        } catch (recoveryError) {
-          console.error(recoveryError);
-          setExtensionOperationError(extension.pkgName, extensionErrorMessage(recoveryError));
-          addToast({
-            kind: "error",
-            title: translate("ui_extensionInstallNeedsRestart"),
-            body: extensionErrorMessage(recoveryError),
-            duration: 8000,
-          });
-          installedExtension = null;
-        }
+      console.error(error);
+      setExtensionOperationError(extension.pkgName, extensionErrorMessage(error));
+      const nextState = blockedByRuntime ? null : await refreshSetupState();
+      if (blockedByRuntime || isServerUnavailableState(nextState)) {
+        if (blockedByRuntime) await refreshSetupState();
       } else {
-        console.error(error);
-        setExtensionOperationError(extension.pkgName, extensionErrorMessage(error));
-        const nextState = blockedByRuntime ? null : await refreshSetupState();
-        if (blockedByRuntime || isServerUnavailableState(nextState)) {
-          if (blockedByRuntime) await refreshSetupState();
-        } else {
-          addToast({
-            kind: "error",
-            title: translate("ui_couldNotInstallExtension"),
-            body: extensionErrorMessage(error),
-            duration: 7000,
-          });
-        }
+        addToast({
+          kind: "error",
+          title: translate("ui_couldNotInstallExtension"),
+          body: extensionErrorMessage(error),
+          duration: 7000,
+        });
       }
     } finally {
       finishExtensionOperation(extension.pkgName);
@@ -1222,13 +1190,9 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
   async function installExternal() {
     const file = externalFile;
-    if (!file) {
-      installError = translate("sources_runtime_chooseApk");
-      return;
-    }
+    if (!file || installingExternal) return;
     installingExternal = true;
     installError = null;
-    installSuccess = false;
     try {
       await inspectExternalExtensionApk(file, file.name);
       if (!(await ensureMangaServerAwake())) {
@@ -1244,16 +1208,17 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
         { extensionFile: null },
         { "variables.extensionFile": file },
       );
-      installSuccess = true;
+      utilityPanel = null;
       clearExternalFile();
+      addToast({ kind: "success", title: translate("ui_extensionInstalled"), body: file.name });
       bumpContentSetupVersion();
       await loadExtensions();
-      window.setTimeout(() => {
-        utilityPanel = null;
-        installSuccess = false;
-      }, 1400);
     } catch (error) {
-      installError = error instanceof Error ? error.message : translate("sources_runtime_installFailed");
+      console.error("APK install failed:", error);
+      installError = translate(
+        !(error instanceof ApkPreflightError) ? "sources_apk_errorTitle"
+          : error.reason === "not-extension" ? "sources_apk_notExtension" : "sources_apk_damaged",
+      );
     } finally {
       installingExternal = false;
     }
@@ -1262,7 +1227,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   function openUtilityPanel(next: UtilityPanel) {
     utilityPanel = utilityPanel === next ? null : next;
     installError = null;
-    installSuccess = false;
     clearExternalFile();
     repoError = null;
     newRepoUrl = "";
@@ -1270,7 +1234,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   }
 
   function handleUtilityPanelKeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || utilityPanel === null) return;
+    if (event.key !== "Escape" || utilityPanel === null || utilityPanel === "apk") return;
     event.preventDefault();
     event.stopPropagation();
     utilityPanel = null;
@@ -1280,7 +1244,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     const input = event.currentTarget as HTMLInputElement;
     externalFile = input.files?.[0] ?? null;
     installError = null;
-    installSuccess = false;
   }
 
   function clearExternalFile() {
@@ -1314,6 +1277,19 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     preferenceLoadRun += 1;
     resetPreferenceState();
     selectedPkgName = null;
+  }
+
+  // The first click asks on the row itself; leaving the row or the button takes the question back.
+  let confirmingRemoval = $state<string | null>(null);
+
+  function askRemoval(extension: ManagedExtension, event: MouseEvent) {
+    event.stopPropagation();
+    if (confirmingRemoval !== extension.pkgName) {
+      confirmingRemoval = extension.pkgName;
+      return;
+    }
+    confirmingRemoval = null;
+    void removeExtension(extension);
   }
 
   async function removeExtension(extension: ManagedExtension, event?: MouseEvent) {
@@ -1644,6 +1620,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   $effect(() => {
     filter;
     effectiveSearch;
+    availableLanguage;
     loading;
 
     if (loading) {
@@ -1713,15 +1690,17 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 {/snippet}
 
 {#snippet removeAction(name: string, extension: ManagedExtension)}
+  {@const asking = confirmingRemoval === extension.pkgName}
   <button
-    class="extensionRowAction"
+    class={["extensionRowAction", asking && "is-asking"]}
     type="button"
-    aria-label={$_("sources.card.remove", { name })}
+    aria-label={asking ? $_("sources.card.confirmRemove", { name }) : $_("sources.card.remove", { name })}
     title={$_("sources.card.remove", { name })}
     disabled={isExtensionWorking(extension.pkgName)}
-    onclick={(event) => removeExtension(extension, event)}
+    onclick={(event) => askRemoval(extension, event)}
+    onblur={() => { if (asking) confirmingRemoval = null; }}
   >
-    <Trash size={15} />
+    {#if asking}{$_("sources.card.askRemove")}{:else}<Trash size={15} />{/if}
   </button>
 {/snippet}
 
@@ -1862,51 +1841,32 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     {/if}
 
     {#if !isNovelMode && utilityPanel === "apk"}
-      <div {@attach portalToBody} class="repoOverlay" role="presentation">
-        <button class="repoOverlayBackdrop" type="button" aria-label={$_("sources.apk.closePanel")} onclick={() => openUtilityPanel("apk")}></button>
-        <div class="utilityPanel repoWindow repoWindowNarrow apkInstallDialog" role="dialog" aria-modal="true" aria-label={$_("sources.apk.title")}>
-          <div class="utilityHeader">
-            <div class="utilityHeaderCopy">
-              <strong>{$_("sources.apk.title")}</strong>
-              <span>{$_("sources.apk.subtitle")}</span>
-            </div>
-          </div>
-          <p class="apkInstallHint">{$_("sources.apk.hint")}</p>
-          <div class="apkFilePicker" class:error={installError}>
-            <input
-              class="apkFileInput"
-              class:error={installError}
-              type="file"
-              accept=".apk,application/vnd.android.package-archive"
-              bind:this={externalFileInput}
-              disabled={installingExternal}
-              onchange={selectExternalFile}
-            />
-            <button class="apkChooseFile" type="button" disabled={installingExternal} onclick={() => externalFileInput?.click()}>
-              <FileArrowUp size={14} weight="regular" />
-              <span>{$_("ui_chooseFile")}</span>
-            </button>
-            <div class="apkFileCopy">
-              <strong>{externalFile?.name ?? $_("sources.apk.noFile")}</strong>
-              <span>{externalFile ? $_("ui_selectedFile") : ".apk"}</span>
-            </div>
-          </div>
-          <div class="apkInstallActions">
-            <button class="apkInstallButton" type="button" class:success={installSuccess} disabled={installingExternal} onclick={installExternal}>
-              {#if installingExternal}
-                <CircleNotch size={13} weight="bold" class="anim-spin" />
-              {:else if installSuccess}
-                <Check size={13} weight="bold" /> {$_("sources.actions.done")}
-              {:else}
-                {$_("sources.actions.install")}
-              {/if}
-            </button>
-          </div>
-          {#if installError}
-            <NocturneState layout="compact" tone="danger" icon="warning" eyebrow={$_("sources.apk.errorEyebrow")} title={$_("sources.apk.errorTitle")} body={installError} />
-          {/if}
+      <Dialog class="apkInstallDialog" title={$_("sources.apk.title")} lede={$_("sources.apk.hint")} busy={installingExternal}
+        onconfirm={() => void installExternal()} onclose={() => (utilityPanel = null)}>
+        <input
+          class="apkFileInput"
+          type="file"
+          accept=".apk,application/vnd.android.package-archive"
+          bind:this={externalFileInput}
+          disabled={installingExternal}
+          onchange={selectExternalFile}
+        />
+        <div class="apkFileRow">
+          <span class="apkFile" class:is-empty={!externalFile} title={externalFile?.name}>{externalFile?.name ?? $_("sources.apk.noFile")}</span>
+          <button class="ep-btn apkChooseFile" type="button" disabled={installingExternal} onclick={() => externalFileInput?.click()}>
+            {externalFile ? $_("settings_backup_change") : $_("ui_chooseFile")}
+          </button>
         </div>
-      </div>
+        {#if installError}
+          <p class="apkError" role="alert"><span class="ep-dot ep-dot--danger"></span>{installError}</p>
+        {/if}
+        {#snippet footer()}
+          <button type="button" class="ep-btn ep-btn--ghost" disabled={installingExternal} onclick={() => (utilityPanel = null)}>{$_("ui_cancel")}<kbd aria-hidden="true">Esc</kbd></button>
+          <button type="button" class="ep-btn ep-btn--primary apkInstallButton" disabled={!externalFile || installingExternal} onclick={installExternal}>
+            {$_(installingExternal ? "library.import.installing" : "sources.actions.install")}<kbd aria-hidden="true">Enter</kbd>
+          </button>
+        {/snippet}
+      </Dialog>
     {/if}
 
     {#if !isNovelMode && utilityPanel === "repos"}
@@ -1976,6 +1936,28 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
           {/if}
         {/if}
         </div>
+      </div>
+    {/if}
+
+    {#if filter === "available" && !loading && (availableCount > 0 || hiddenAdultCount > 0)}
+      <div class="availableFilters">
+        {#if availableLanguages.length > 1}
+          <label class="languageFilter">
+            <select aria-label={$_("sources.table.language")} value={availableLanguage} onchange={(event) => (availableLanguage = event.currentTarget.value)}>
+              <option value="">{$_("ui_allLanguages")}</option>
+              {#each availableLanguages as language (language.lang)}
+                <option value={language.lang}>{language.label} · {language.count}</option>
+              {/each}
+            </select>
+            <CaretDown size={12} aria-hidden="true" />
+          </label>
+        {/if}
+        {#if hiddenAdultCount > 0}
+          <p class="adultHidden">
+            {hiddenAdultCount === 1 ? $_("sources.adult.hiddenOne") : $_("sources.adult.hidden", { count: hiddenAdultCount })}
+            <button type="button" onclick={() => updateSettings({ showNsfw: true })}>{$_("sources.adult.show")}</button>
+          </p>
+        {/if}
       </div>
     {/if}
 
@@ -2053,7 +2035,8 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                 role="button"
                 tabindex="0"
                 onclick={() => openExtensionSettings(extension)}
-                onkeydown={(event) => event.key === "Enter" && openExtensionSettings(extension)}
+                onkeydown={(event) => event.key === "Enter" && event.target === event.currentTarget && openExtensionSettings(extension)}
+                onpointerleave={() => { if (confirmingRemoval === extension.pkgName) confirmingRemoval = null; }}
               >
                 {@render extensionIdentity(extension.name, extension, 1)}
                 <div class="cardActions extensionRowActions">
@@ -2084,7 +2067,8 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
             role="button"
             tabindex="0"
             onclick={() => openExtensionSettings(primary)}
-            onkeydown={(event) => event.key === "Enter" && openExtensionSettings(primary)}
+            onkeydown={(event) => event.key === "Enter" && event.target === event.currentTarget && openExtensionSettings(primary)}
+            onpointerleave={() => { if (confirmingRemoval === primary.pkgName) confirmingRemoval = null; }}
           >
             {@render extensionIdentity(base, primary, variants.length + 1)}
 
@@ -2375,10 +2359,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   @media (prefers-reduced-motion: reduce) {
     .repoWindow { animation: none; }
   }
-  .repoWindowNarrow {
-    width: min(500px, 100%);
-  }
-
   .utilityPanel {
     display: grid;
     gap: 12px;
@@ -2418,157 +2398,50 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     font: 400 12px/16px var(--ep-font-ui);
   }
 
-  .apkInstallDialog {
-    gap: 0;
-    padding: 0;
-  }
-
-  .apkInstallDialog .utilityHeader {
-    padding: 14px 16px 12px;
-  }
-
-  .apkInstallHint {
-    margin: 0;
-    padding: 13px 16px 0;
-    color: var(--component-sources-hint-fg);
-    font-size: 11.5px;
-    line-height: 1.5;
-  }
-
-  .apkFilePicker {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 11px;
-    margin: 13px 16px 0;
-    min-height: 54px;
-    padding: 8px;
-    border: 1px solid var(--component-sources-apk-picker-border);
-    border-radius: var(--component-sources-apk-picker-radius);
-    background: var(--component-sources-apk-picker-bg);
-    transition: border-color 140ms ease, background 140ms ease;
-  }
-
-  .apkFilePicker:hover {
-    border-color: var(--component-sources-apk-picker-hover-border);
-    background: var(--component-sources-apk-picker-hover-bg);
-  }
-
-  .apkFilePicker.error {
-    border-color: var(--component-sources-field-error-border);
-  }
-
   .apkFileInput {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
-    clip: rect(0 0 0 0);
     clip-path: inset(50%);
-    white-space: nowrap;
   }
 
-  .apkChooseFile {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    min-height: 36px;
-    padding: 0 11px;
-    border: 1px solid var(--component-sources-apk-button-border);
-    border-radius: var(--component-sources-apk-button-radius);
-    background: var(--component-sources-apk-button-bg);
-    color: var(--component-sources-apk-button-fg);
-    font-size: 10.5px;
-    font-weight: 800;
-  }
-
-  .apkChooseFile:hover:not(:disabled) {
-    border-color: var(--component-sources-apk-button-hover-border);
-    background: var(--component-sources-apk-button-hover-bg);
-    color: var(--component-sources-apk-button-hover-fg);
-  }
-
-  .apkChooseFile:focus-visible,
-  .apkInstallButton:focus-visible {
-    outline: none;
-    box-shadow: var(--component-sources-apk-focus-shadow);
-  }
-
-  .apkFileCopy {
+  .apkFileRow {
     display: grid;
-    gap: 2px;
-    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 22px;
+    margin-top: 20px;
   }
 
-  .apkFileCopy strong {
+  .apkFileRow .ep-btn {
+    height: 36px;
+    font-size: 14px;
+  }
+
+  .apkFile {
     overflow: hidden;
-    color: var(--component-sources-apk-file-fg);
-    font-size: 11.5px;
-    font-weight: 750;
+    height: 36px;
+    box-shadow: var(--ep-field-line);
+    color: var(--ep-ink-1);
+    font-size: 14px;
+    line-height: 36px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .apkFileCopy span {
-    color: var(--component-sources-apk-meta-fg);
-    font-size: 9.5px;
-    font-weight: 700;
+  .apkFile.is-empty {
+    color: var(--ep-ink-3);
   }
 
-  .apkInstallActions {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 14px;
-    padding: 11px 16px 14px;
-    border-top: 1px solid var(--component-sources-panel-divider);
+  .apkError {
+    margin: 14px 0 0;
+    color: var(--ep-ink-2);
+    font-size: 13px;
+    line-height: 19px;
   }
 
-  .apkInstallButton {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-width: 82px;
-    min-height: 31px;
-    padding: 0 13px;
-    border: 1px solid var(--component-sources-apk-install-border);
-    border-radius: var(--component-sources-action-radius);
-    background: var(--component-sources-apk-install-bg);
-    color: var(--component-sources-apk-install-fg);
-    font-size: 10.5px;
-    font-weight: 900;
-  }
-
-  .apkInstallButton:hover:not(:disabled) {
-    border-color: var(--component-sources-apk-install-hover-border);
-    background: var(--component-sources-apk-install-hover-bg);
-    color: var(--component-sources-apk-install-hover-fg);
-  }
-
-  .apkInstallButton.success {
-    border-color: var(--component-sources-apk-install-success-border);
-    background: var(--component-sources-apk-install-success-bg);
-    color: var(--component-sources-apk-install-success-fg);
-  }
-
-  .apkInstallButton:disabled {
-    border-color: var(--component-sources-apk-install-disabled-border);
-    background: var(--component-sources-apk-install-disabled-bg);
-    color: var(--component-sources-apk-install-disabled-fg);
-  }
-
-  .apkChooseFile:disabled {
-    cursor: default;
-    opacity: 0.52;
-  }
-
-  .apkInstallButton:disabled {
-    cursor: default;
-  }
-
-  .apkInstallDialog :global(.n-state) {
-    margin: 12px 16px 0;
+  .apkError .ep-dot {
+    margin-right: 8px;
   }
 
   .inlineForm {
@@ -2934,6 +2807,19 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     margin-inline: -10px;
   }
   .pendingUpdates { margin-bottom: 28px; }
+  .availableFilters { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 18px; min-height: 30px; margin-bottom: 8px; color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
+  .languageFilter { position: relative; display: inline-flex; align-items: center; min-width: 0; color: var(--ep-ink-2); }
+  .languageFilter:hover { color: var(--ep-ink-1); }
+  .languageFilter select {
+    appearance: none; max-width: 260px; height: 30px; padding: 0 20px 0 0; border: 0; border-radius: var(--ep-radius-sm); background: none;
+    color: inherit; font: 500 12.5px/18px var(--ep-font-ui); text-overflow: ellipsis; cursor: default; field-sizing: content;
+  }
+  .languageFilter select:focus-visible,
+  .adultHidden button:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .languageFilter option { background: var(--ep-bg-overlay); color: var(--ep-ink-1); }
+  .languageFilter > :global(svg) { position: absolute; right: 2px; pointer-events: none; }
+  .adultHidden { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .adultHidden button { margin-left: 8px; border-radius: var(--ep-radius-sm); color: var(--ep-accent); font-weight: 500; }
   .pendingUpdatesHeading { display: flex; align-items: center; gap: 18px; }
   .pendingUpdatesLabel { display: flex; align-items: center; gap: 8px; }
   .pendingUpdatesLabel,
@@ -2992,6 +2878,7 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .extensionCard:focus-visible .extensionRowAction,
   .extensionCard:focus-within .extensionRowAction { opacity: 1; }
   .extensionRowAction:hover { color: var(--ep-danger); }
+  .extensionRowAction.is-asking { width: auto; padding: 0 6px; color: var(--ep-danger); opacity: 1; font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; }
   .variantBtn:hover { color: var(--ep-ink-1); }
   .actionBtn:focus-visible,
   .updateAllPending:focus-visible,

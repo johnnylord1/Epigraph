@@ -184,12 +184,14 @@ describe("BooksLibraryBody", () => {
   test("keeps a broken source novel cover on the placeholder and allows sharing without plugin metadata", async () => {
     const { default: BooksLibraryBody } = await import("./BooksLibraryBody.svelte");
 
+    // A cover that loads: an address that fails on its own could break before the test looks.
+    const coverUrl = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
     const novel: PersistedNovelLibraryEntry = {
       id: "novel-1",
       title: "Source Novel",
       author: "Author",
       description: null,
-      coverUrl: "https://example.test/cover.jpg",
+      coverUrl,
       path: "/novel/1",
       status: "Ongoing",
       tags: [],
@@ -249,7 +251,7 @@ describe("BooksLibraryBody", () => {
     });
 
     const img = await screen.findByAltText("Source Novel");
-    expect(img).toHaveAttribute("src", "https://example.test/cover.jpg");
+    expect(img).toHaveAttribute("src", coverUrl);
 
     await fireEvent.error(img);
 

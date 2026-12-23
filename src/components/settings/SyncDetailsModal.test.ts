@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { afterEach, describe, expect, test, vi } from "vitest";
 import SyncDetailsModal from "./SyncDetailsModal.svelte";
 import type { NotFoundWorkView } from "../../lib/syncdNotFoundWorks";
-import type { SyncdPairedDeviceView, SyncdSyncProgress } from "../../lib/syncdDesktop";
+import type { SyncdPairedDeviceView, SyncdSessionCatalog, SyncdSyncProgress } from "../../lib/syncdDesktop";
+import { syncdJoinedDevice, syncdLastSyncAtMs } from "../../lib/syncdDeviceStatus";
 
 const activeDevice: SyncdPairedDeviceView = {
   deviceId: "phone-1",
@@ -142,5 +143,46 @@ describe("SyncDetailsModal", () => {
     await view.rerender({ ...props, onTogglePause, paused: true });
     expect(screen.getByRole("button", { name: "Resume sync" })).toBeTruthy();
     expect(screen.getAllByText(/still trusted/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a computer this one joined", () => {
+  const session = {
+    sessionKey: "s1", localProfileId: "main", remoteServerId: "r", remoteProfileId: "p", remoteDeviceName: "Studio PC",
+    canonicalOrigin: "https://10.0.0.2:4887", fallbackOrigins: [], tlsCertSha256: "", accessToken: "", lastDiscoverySource: "mdns",
+    lastKnownStatus: "connected", isActiveForSync: true, actions: {},
+  };
+  const catalog = (replicationStatus: string, paused = false) => ({
+    localProfileId: "main", activeSessionKey: "s1", sessions: [session],
+    replication: { localProfileId: "main", activeSessionKey: "s1", replicationStatus, paused, lastAppliedScopes: [], lastConnectedAtMs: 1 },
+  }) as unknown as SyncdSessionCatalog;
+  const show = (replicationStatus: string, paused = false) => {
+    const joined = syncdJoinedDevice(catalog(replicationStatus, paused))!;
+    render(SyncDetailsModal, { props: { device: joined.device, joined: joined.status, progress, paused, onClose: vi.fn(), onPairAgain: vi.fn() } });
+    return joined;
+  };
+
+  test("shows its name and that it is connected, however long ago the connection opened", () => {
+    expect(show("live").status.tone).toBe("ok");
+    expect(screen.getByRole("heading", { name: "Studio PC" })).toBeTruthy();
+    expect(screen.getByText("Connected")).toBeTruthy();
+    expect(screen.queryByText("No device paired")).toBeNull();
+  });
+
+  test("says why it stopped when the other computer is away, and offers to pair again once it refuses", () => {
+    show("offline");
+    expect(screen.getByText(/isn't answering/)).toBeTruthy();
+    cleanup();
+    expect(show("needs_reauth").device.inactive).toBe(true);
+    expect(screen.getByRole("button", { name: "Pair again" })).toBeTruthy();
+  });
+
+  test("a live connection is in step now; a stopped one keeps its last time", () => {
+    expect(syncdLastSyncAtMs(catalog("live").replication, [], 500)).toBe(500);
+    expect(syncdLastSyncAtMs(catalog("offline").replication, [], 500)).toBe(1);
+    expect(syncdLastSyncAtMs(catalog("live", true).replication, [], 500)).toBe(1);
+    expect(syncdLastSyncAtMs(catalog("offline").replication, [{ ...activeDevice, lastSeenAtMs: 400 }], 500)).toBe(400);
+    expect(syncdLastSyncAtMs(null, [], 500)).toBeNull();
+    expect(syncdJoinedDevice({ ...catalog("live"), sessions: [] })).toBeNull();
   });
 });

@@ -6,11 +6,13 @@
   import { handleWindowDragMouseDown } from "../../lib/tauri/windowDrag";
   import { groupReadingSessions } from "../../lib/history/sessions";
   import {
+    syncdGetSessionCatalog,
     syncdGetSyncProgressIfRunning,
     syncdListPairedDevicesIfRunning,
     type SyncdPairedDeviceView,
     type SyncdSyncProgress,
   } from "../../lib/syncdDesktop";
+  import { syncdJoinedDevice } from "../../lib/syncdDeviceStatus";
   import {
     store,
     closeActivityPanel,
@@ -78,12 +80,13 @@
   let lastActivitySeenAt = $state(0);
   let bellWiggling = $state(false);
   let pairedDevices = $state<SyncdPairedDeviceView[]>([]);
+  /** The computer this one joined, if any: it is not among the devices that joined this one. */
+  let joinedComputer = $state.raw<ReturnType<typeof syncdJoinedDevice>>(null);
   let syncProgress = $state<SyncdSyncProgress | null>(null);
 
   const primaryPairedDevice = $derived.by(() => {
-    if (pairedDevices.length === 0) return null;
     const active = pairedDevices.find((d) => !d.inactive);
-    return active ?? pairedDevices[0];
+    return active ?? joinedComputer?.device ?? pairedDevices[0] ?? null;
   });
 
   const syncPendingCount = $derived(
@@ -91,7 +94,7 @@
   );
 
   const syncState = $derived.by((): {
-    mode: "none" | "synced" | "syncing" | "inactive";
+    mode: "none" | "synced" | "syncing" | "paused" | "inactive";
     title: string;
     subtitle: string;
   } => {
@@ -109,6 +112,9 @@
         title: dev.deviceName,
         subtitle: $_("shell_syncInactive"),
       };
+    }
+    if (dev === joinedComputer?.device && joinedComputer.status.tone !== "ok") {
+      return { mode: "paused", title: dev.deviceName, subtitle: joinedComputer.status.row };
     }
     if (syncPendingCount > 0) {
       return {
@@ -189,25 +195,34 @@
     };
     window.addEventListener(ACTIVITY_SEEN_EVENT, syncSeen);
 
+    const syncTimer = window.setInterval(() => { syncTick += 1; }, 20000);
+
+    return () => {
+      window.clearInterval(syncTimer);
+      window.removeEventListener(ACTIVITY_SEEN_EVENT, syncSeen);
+    };
+  });
+
+  // Read again every 20 s, once the profile is known, and when Sync details opens or closes.
+  let syncTick = $state(0);
+  $effect(() => {
+    void [syncTick, syncDetailsOpen, store.runtimeResolvedLocalProfileId];
     let cancelled = false;
     const refreshSync = () => {
+      const profile = store.runtimeResolvedLocalProfileId;
       void Promise.all([
         syncdListPairedDevicesIfRunning().catch(() => [] as SyncdPairedDeviceView[]),
         syncdGetSyncProgressIfRunning().catch(() => null),
-      ]).then(([devices, progress]) => {
+        profile ? syncdGetSessionCatalog(profile).catch(() => null) : null,
+      ]).then(([devices, progress, catalog]) => {
         if (cancelled) return;
+        joinedComputer = syncdJoinedDevice(catalog);
         pairedDevices = devices;
         syncProgress = progress;
       });
     };
     refreshSync();
-    const syncTimer = window.setInterval(refreshSync, 20000);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(syncTimer);
-      window.removeEventListener(ACTIVITY_SEEN_EVENT, syncSeen);
-    };
+    return () => { cancelled = true; };
   });
 
   function markActivitySeen() {
@@ -378,6 +393,7 @@
             class="ep-dot ep-tb__sync-dot"
             class:ep-dot--ok={syncState.mode === "synced"}
             class:ep-dot--accent={syncState.mode === "syncing"}
+            class:ep-dot--warn={syncState.mode === "paused" && joinedComputer?.status.tone === "warn"}
             class:ep-dot--danger={syncState.mode === "inactive"}
             aria-hidden="true"
           ></span>

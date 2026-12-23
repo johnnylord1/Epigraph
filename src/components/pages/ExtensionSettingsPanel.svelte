@@ -102,6 +102,7 @@
   const ALL_LANGUAGE_TAGS = new Set(["all", "multi", "mul", ""]);
 
   let detailsOpen = $state(false);
+  let askingRemoval = $state(false);
   let openListKey = $state<string | null>(null);
 
   const isNovel = $derived(extension.kind === "novels");
@@ -282,6 +283,16 @@
     return labels.length > 0 ? labels.join(", ") : $_("extensionSettings_noneSelected");
   }
 
+  /** Android puts the chosen value where a summary says "%s"; here the control beside it already shows the value. */
+  function summaryText(field: Field): string {
+    const summary = field.summary?.trim() ?? "";
+    if (!summary.includes("%s") || summary === "%s") return summary === "%s" ? "" : summary;
+    const chosen = field.options.length > 0
+      ? field.options.find((option) => option.value === String(field.value ?? ""))?.label
+      : String(field.value ?? "");
+    return summary.replaceAll("%s", chosen ?? "").trim();
+  }
+
   /** The values stay in the order the source declares them, like a native multiple select. */
   function toggleOption(field: Field, value: string) {
     const current = selectedOptions(field);
@@ -418,7 +429,7 @@
   <div class="row" class:quiet={field.disabled && !saving}>
     <div class="copy">
       <div class="label">{field.title}</div>
-      {#if field.summary}<div class="desc">{field.summary}</div>{/if}
+      {#if summaryText(field)}<div class="desc">{summaryText(field)}</div>{/if}
       {#if saving}
         <div class="desc" role="status">{field.savingLabel}</div>
       {:else if preferenceErrors[field.key]}
@@ -605,7 +616,10 @@
         <button type="button" class="ep-link" disabled={busy} onclick={() => onMassMigration?.(extension)}>{$_("massMigration_title")}</button>
       {/if}
       {#if extension.isInstalled}
-        <button type="button" class="ep-link ep-link--danger" disabled={busy} onclick={() => onRemove(extension)}>{$_("sources_actions_remove")}</button>
+        <button type="button" class="ep-link ep-link--danger" disabled={busy}
+          aria-label={askingRemoval ? $_("sources_card_confirmRemove", { name: extension.name }) : undefined}
+          onclick={() => { if (askingRemoval) onRemove(extension); askingRemoval = !askingRemoval; }}
+          onblur={() => (askingRemoval = false)}>{askingRemoval ? $_("sources_card_askRemove") : $_("sources_actions_remove")}</button>
       {/if}
     </div>
     {#if extension.isObsolete}

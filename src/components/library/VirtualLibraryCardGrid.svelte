@@ -258,10 +258,15 @@
     };
   }
 
+  // Svelte keeps a card's first exit options for as long as the card lives. Were the duration fixed
+  // then, a card that once faded out and came back would leave with a fade beside cards that leave at
+  // once, and that mixed group is never removed: its cards stay on screen over the new layout. Read
+  // when the exit starts, the duration is the same for the whole group.
   function cardExit(_node: Element): TransitionConfig {
-    if (!animateMembership) return { duration: 0 };
     return {
-      duration: 160,
+      get duration() {
+        return animateMembership ? 160 : 0;
+      },
       easing: cubicOut,
       css: (t) => `opacity:${t};scale:${0.96 + 0.04 * t}`,
     };

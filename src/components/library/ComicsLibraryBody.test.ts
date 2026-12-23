@@ -338,6 +338,7 @@ describe("ComicsLibraryBody", () => {
     expect(card.textContent).not.toContain("Ongoing");
     expect(card.textContent).not.toContain("Unknown");
 
+    store.navPage = "library";
     await fireEvent.click(card);
     expect(store.navPage).toBe("library");
     expect(store.librarySection).toBe("comics");
@@ -622,6 +623,7 @@ describe("ComicsLibraryBody", () => {
     expect(screen.getByRole("button", { name: /Paged Manga 4/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Load 2 more/i })).toBeNull();
 
+    store.navPage = "library";
     await fireEvent.click(screen.getByRole("button", { name: /Paged Manga 3/i }));
     expect(store.navPage).toBe("library");
     expect(store.librarySection).toBe("comics");

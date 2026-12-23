@@ -2,6 +2,7 @@ import type { BookEntry } from "../books/types";
 import type { BookProgress } from "../books/types";
 import { hasBookLocalAsset } from "../books/availability";
 import { formatWorkStatus } from "../i18n/format";
+import { chapterLabel } from "../library/chapterLabel";
 import { translate } from "../i18n/runtime";
 import type { Manga } from "../types";
 import { rankSearchResults } from "./ranking";
@@ -105,7 +106,7 @@ function downloadResult(entry: SearchDownloadEntry): SearchResult {
     id: "novelId" in entry ? `download:novel:${entry.novelId}` : `download:${entry.chapterId}`,
     type: "download",
     title: entry.mangaTitle,
-    description: entry.chapterName,
+    description: chapterLabel(entry.chapterName),
     group: "downloads",
     groupLabel: downloadsLabel,
     breadcrumb: `${downloadsLabel} > ${entry.status}`,

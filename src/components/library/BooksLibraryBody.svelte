@@ -9,7 +9,7 @@
   import { getCurrentWindow, openDialog as openFileDialog } from "../../lib/bridge";
   import { Books, CheckSquare, Folder, FolderSimplePlus, ShareNetwork, Trash, UploadSimple, X } from "phosphor-svelte";
   import { addToast, openBookReader, removeBook, setActiveBookId, setLibraryScrollTop, store, updateSettings, upsertBook } from "../../store/state.svelte";
-  import { hasBookLocalAsset, MISSING_BOOK_ASSET_MESSAGE } from "../../lib/books/availability";
+  import { hasBookLocalAsset } from "../../lib/books/availability";
   import { BookAssetResolver } from "../../lib/books/assets";
   import { removeBookAssets } from "../../lib/books/storage";
   import { BOOK_IMPORT_EXTENSIONS, importLocalBookFile, isSupportedBookImportPath } from "../../lib/books/importFile";
@@ -389,12 +389,11 @@
         try {
           await importBookFile(path);
         } catch (error) {
-          const message =
-            error instanceof Error ? error.message : translate("library.import.failedBody", { file: fileBasename(path) });
+          console.error("Book import failed:", error);
           addToast({
             kind: "error",
             title: translate("library.import.failedTitle", { file: fileBasename(path) }),
-            body: message,
+            body: translate("library.import.failedBody"),
           });
         }
       }
@@ -498,7 +497,7 @@
       addToast({
         kind: "info",
         title: translate("bookDetail_fileMissing"),
-        body: MISSING_BOOK_ASSET_MESSAGE,
+        body: translate("bookDetail_fileMissingBody"),
       });
       return;
     }

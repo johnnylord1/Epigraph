@@ -137,7 +137,7 @@ async function selectApk(driver, filePath) {
   await driver.executeScript("const input=document.querySelector('.apkFileInput'); input.style.display='block'; input.style.position='fixed'; input.style.left='16px'; input.style.bottom='16px'; input.style.opacity='1';");
   await driver.findElement(By.css(".apkFileInput")).sendKeys(filePath);
   await waitFor(driver, () => driver.executeScript(function selected(name) {
-    return document.querySelector(".apkFileCopy strong")?.textContent?.trim() === name;
+    return document.querySelector(".apkFile")?.textContent?.trim() === name;
   }, path.basename(filePath)), `The APK picker did not show ${path.basename(filePath)}.`);
   await driver.executeScript("document.querySelector('.apkFileInput').style.display='none'");
 }
@@ -156,16 +156,15 @@ async function installValidApk(driver, filePath) {
   await openApkPanel(driver);
   await selectApk(driver, filePath);
   await clickInstall(driver);
-  await waitFor(driver, () => driver.executeScript("return Boolean(document.querySelector('.apkInstallButton.success')) || !document.querySelector('.apkInstallDialog')"), "The valid APK did not finish installing.", 300_000);
-  await waitFor(driver, () => driver.executeScript("return !document.querySelector('.apkInstallDialog')"), "The successful APK dialog did not close.");
+  await waitFor(driver, () => driver.executeScript("return !document.querySelector('.apkInstallDialog')"), "The valid APK did not finish installing.", 300_000);
 }
 
 async function rejectInvalidApk(driver, filePath) {
   await openApkPanel(driver);
   await selectApk(driver, filePath);
   await clickInstall(driver);
-  await waitFor(driver, () => driver.executeScript("return Boolean(document.querySelector('.apkInstallDialog .n-state'))"), `Invalid APK ${path.basename(filePath)} was not rejected.`);
-  const message = await driver.executeScript("return document.querySelector('.apkInstallDialog .n-state')?.innerText ?? ''");
+  await waitFor(driver, () => driver.executeScript("return Boolean(document.querySelector('.apkInstallDialog .apkError'))"), `Invalid APK ${path.basename(filePath)} was not rejected.`);
+  const message = await driver.executeScript("return document.querySelector('.apkInstallDialog .apkError')?.innerText ?? ''");
   assert(message.trim(), "The invalid APK error message was empty.");
   await driver.executeScript("document.querySelector('.apkInstallDialog [aria-label]')?.click()");
   await waitFor(driver, () => driver.executeScript("return !document.querySelector('.apkInstallDialog')"), "The invalid APK dialog did not close.");

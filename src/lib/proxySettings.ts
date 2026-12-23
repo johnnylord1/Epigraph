@@ -12,6 +12,17 @@ export interface NormalizedSocksProxyInput extends SocksProxyInput {
   version: 4 | 5;
 }
 
+/** Reads "host", "host:port" and "[::1]:port", with or without "socks5://"; a bare IPv6 address keeps its colons. Null when it is none of them. */
+export function parseSocksAddress(value: string): { host: string; port: string } | null {
+  const text = value.trim().replace(/^socks[45]?[ah]?:\/\//i, "");
+  const match = text.match(/^(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)(?::(\d{1,5}))?$/i);
+  if (match) {
+    const port = match[2] ?? "1080";
+    return Number(port) >= 1 && Number(port) <= 65535 ? { host: match[1], port } : null;
+  }
+  return /^[0-9a-f:.]+$/i.test(text) && text.split(":").length > 2 ? { host: text, port: "1080" } : null;
+}
+
 export function normalizeSocksProxyInput(input: SocksProxyInput): NormalizedSocksProxyInput {
   const normalized = {
     enabled: input.enabled,

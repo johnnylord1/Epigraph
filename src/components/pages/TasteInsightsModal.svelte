@@ -70,10 +70,14 @@
     readLog.length < READ_LOG_LIMIT ? 0 : readLog.reduce((oldest, entry) => Math.min(oldest, entry.readAt), Infinity),
   );
 
-  const totals = $derived(activity ?? {
-    chaptersRead: store.readingStats.totalChaptersRead,
-    minutesRead: store.readingStats.totalMinutesRead,
-    streakDays: store.readingStats.currentStreakDays,
+  const totals = $derived.by(() => {
+    const known = activity ?? {
+      chaptersRead: store.readingStats.totalChaptersRead,
+      minutesRead: store.readingStats.totalMinutesRead,
+      streakDays: store.readingStats.currentStreakDays,
+    };
+    // The figures by month and year also count reads only history knows, so the total never falls below them.
+    return { ...known, chaptersRead: Math.max(known.chaptersRead ?? 0, new Set(reads.map((entry) => entry.chapterId)).size) };
   });
 
   const months = $derived.by(() => {

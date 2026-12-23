@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 use crate::syncd::db;
+use crate::syncd::landed_works;
 use crate::syncd::middleware::validate_scope;
 use crate::syncd::models::{AppError, AuthenticatedSession, SharedAppState};
 use crate::syncd::routes::{suwayomi_catalog, suwayomi_import};
@@ -339,6 +340,7 @@ pub async fn post_command(
     }
 
     let (document, variables) = normalized_command(&request.operation, request.variables)?;
+    let landed_variables = variables.clone();
     let data = if request.operation == CommandOperation::CreateCategory {
         create_category_confirmed(&state, &session, document, variables).await?
     } else if request.operation == CommandOperation::AddExtensionRepos {
@@ -366,6 +368,10 @@ pub async fn post_command(
             | CommandOperation::UninstallExtension
     ) {
         crate::syncd::v4::wake_comic_extension_capture(&session.profile_id);
+    }
+    // The command came from another device, so this computer's window has not seen the change.
+    if let Some(operation) = library_change(request.operation) {
+        landed_works::record_projection(&session.profile_id, operation, &landed_variables);
     }
 
     Ok(Json(CommandResponse {
@@ -503,6 +509,27 @@ async fn remove_extension_repos_confirmed(
         ));
     }
     Ok(json!({"extensionRepos":configured,"changed":true}))
+}
+
+/// The name under which `landed_works` knows a command that changes what the library shows.
+fn library_change(operation: CommandOperation) -> Option<&'static str> {
+    match operation {
+        CommandOperation::UpdateManga => Some("UpdateManga"),
+        CommandOperation::UpdateMangaCategories => Some("UpdateMangaCategories"),
+        CommandOperation::UpdateChaptersProgress => Some("UpdateChaptersProgress"),
+        CommandOperation::CreateCategory
+        | CommandOperation::UpdateCategory
+        | CommandOperation::DeleteCategory
+        | CommandOperation::UpdateCategoryOrder => Some("UpdateCategory"),
+        CommandOperation::FetchChapters => Some("FetchChapters"),
+        CommandOperation::ImportWorks => Some("ImportWorks"),
+        // A work found at its source joins the library with its own UpdateManga.
+        CommandOperation::ResolveManga
+        | CommandOperation::AddExtensionRepos
+        | CommandOperation::RemoveExtensionRepos
+        | CommandOperation::InstallExtension
+        | CommandOperation::UninstallExtension => None,
+    }
 }
 
 pub(crate) async fn execute_internal_command(
@@ -833,7 +860,7 @@ fn normalize_extension_jar_filename(raw_name: &str) -> Option<String> {
     }
 }
 
-fn remove_stale_extension_jar_if_uninstalled(
+pub(crate) fn remove_stale_extension_jar_if_uninstalled(
     suwayomi_root: &std::path::Path,
     is_installed: bool,
     apk_name: Option<&str>,
@@ -1015,8 +1042,30 @@ async fn uninstall_extension_confirmed(
         return Ok(json!({"pkgName":pkg_name,"available":true,"isInstalled":false}));
     }
     let result =
-        suwayomi_catalog::execute_graphql_document(state, session, document, variables, true)
-            .await?;
+        match suwayomi_catalog::execute_graphql_document(state, session, document, variables, true)
+            .await
+        {
+            Ok(result) => result,
+            Err(error) => {
+                // On Windows Suwayomi cannot delete the file of an extension it has used, and reports
+                // that after it has already removed the extension.
+                let after = suwayomi_catalog::execute_graphql_document(
+                    state,
+                    session,
+                    LIST_EXTENSIONS_QUERY,
+                    json!({}),
+                    false,
+                )
+                .await?;
+                let installed = listed_extension(after.pointer("/extensions/nodes"), &pkg_name)
+                    .and_then(|extension| extension.get("isInstalled"))
+                    .and_then(Value::as_bool);
+                if installed != Some(false) {
+                    return Err(error);
+                }
+                return Ok(json!({"pkgName":pkg_name,"available":true,"isInstalled":false}));
+            }
+        };
     if result
         .pointer("/updateExtension/extension/isInstalled")
         .and_then(Value::as_bool)

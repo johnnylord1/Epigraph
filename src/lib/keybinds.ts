@@ -60,6 +60,31 @@ export function matchesKeybind(e: KeyboardEvent, bind: string): boolean {
   return eventToKeybind(e) === bind;
 }
 
+/** Epigraph's own shortcuts, which a reader key can't take. */
+export const APP_KEYBINDS: readonly string[] = ["ctrl+k", "ctrl+b", "ctrl+,", "ctrl+r", "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5"];
+
+export function isAppKeybind(bind: string): boolean {
+  return APP_KEYBINDS.includes(bind.toLowerCase());
+}
+
+/** The binds after giving `bind` to `key`. An action that already used it takes the key's old bind, so none is left without one. */
+export function assignKeybind(keybinds: Keybinds, key: keyof Keybinds, bind: string): { keybinds: Keybinds; swappedWith: keyof Keybinds | null } {
+  const swappedWith = (Object.keys(DEFAULT_KEYBINDS) as (keyof Keybinds)[])
+    .find((other) => other !== key && keybinds[other]?.toLowerCase() === bind.toLowerCase()) ?? null;
+  const next = { ...keybinds, [key]: bind };
+  if (swappedWith) next[swappedWith] = keybinds[key];
+  return { keybinds: next, swappedWith };
+}
+
+// While Settings waits for a new shortcut, the keys pressed belong to it and run nothing.
+let recordingKeybind = false;
+export function setKeybindRecording(recording: boolean) {
+  recordingKeybind = recording;
+}
+export function isKeybindRecording(): boolean {
+  return recordingKeybind;
+}
+
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined") return false;
   if (!(target instanceof HTMLElement)) return false;

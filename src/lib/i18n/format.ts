@@ -63,14 +63,15 @@ export function formatWorkStatus(status: string | null | undefined): string {
     current: "library.status.ongoing",
     completed: "library.status.completed",
     finished: "library.status.completed",
-    publishing_finished: "library.status.completed",
     cancelled: "library.status.cancelled",
     hiatus: "library.status.hiatus",
     on_hiatus: "library.status.hiatus",
     unknown: "library.status.unknown",
+    licensed: "library.status.licensed",
+    publishing_finished: "library.status.completed",
+    not_yet_released: "library.status.notYetReleased",
   }[statusKey];
   if (translatedStatus) return translate(translatedStatus);
-  return normalized
-    .toLowerCase()
-    .replace(/\b\w/g, (character) => character.toUpperCase());
+  // A status no language file knows, or one already translated: only the first letter changes.
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1).toLowerCase();
 }

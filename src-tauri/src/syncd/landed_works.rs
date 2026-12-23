@@ -152,7 +152,7 @@ fn projection_landing(operation: &str, variables: &Value) -> Landing {
     let (field, catalog) = match operation {
         "UpdateManga" => ("id", true),
         "UpdateMangaCategories" => ("mangaId", true),
-        "UpdateChaptersProgress" => ("mangaId", false),
+        "UpdateChaptersProgress" | "FetchChapters" => ("mangaId", false),
         "UpdateCategory" | "DeleteCategory" | "UpdateCategoryOrder" => return Landing::Categories,
         _ => return Landing::Unknown { catalog: true },
     };
@@ -242,6 +242,15 @@ mod tests {
         assert_eq!(
             projection_landing("UpdateChaptersProgress", &json!({ "mangaId": 8, "ids": [90] })),
             work(8, false)
+        );
+        assert_eq!(
+            projection_landing("FetchChapters", &json!({ "mangaId": 9 })),
+            work(9, false)
+        );
+        // Restored works are not named, so the window reads the library.
+        assert_eq!(
+            projection_landing("ImportWorks", &json!({ "works": [] })),
+            Landing::Unknown { catalog: true }
         );
         assert_eq!(projection_landing("DeleteCategory", &json!({ "id": 3 })), Landing::Categories);
         assert_eq!(

@@ -239,7 +239,9 @@ export function fadeOutView(outgoing: Element | null | undefined, incoming?: Ele
  */
 export function leaveView(node: HTMLElement): TransitionConfig {
   if (prefersReducedMotion()) return { duration: 0 };
-  Object.assign(node.style, { position: "absolute", inset: "0", zIndex: "var(--component-app-leaving-page-z-index)", pointerEvents: "none" });
+  // The layout styles `[data-leaves][inert]`. Svelte keeps `inert` for the length of the outro and takes it back when
+  // the page returns before the fade ends; an inline style stayed on that page and left it dead to the mouse.
+  node.setAttribute("data-leaves", "");
   leaving += 1;
   setTimeout(() => (leaving -= 1), LEAVE_MS);
   return { duration: LEAVE_MS, easing: cubicOut, css: (t) => `opacity:${t}` };

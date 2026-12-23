@@ -86,7 +86,7 @@
   let groups: SourceGroup[] = $state.raw([]);
   let query                 = $state(untrack(() => manga.title));
   let filter = $state<Filter>("all");
-  // The match picked by hand; until then the best match is picked.
+  // The match picked by hand; until then the best match is, but only when it has the same title.
   let pickedKey: string | null = $state(null);
   let migrating             = $state(false);
   let error: string | null  = $state(null);
@@ -168,7 +168,7 @@
     : filter === "more" ? candidates.filter((candidate) => (chapterCount(candidate) ?? -Infinity) > totalCount)
     : candidates,
   );
-  const picked = $derived((pickedKey ? candidates.find((candidate) => candidate.key === pickedKey) : null) ?? candidates[0] ?? null);
+  const picked = $derived((pickedKey ? candidates.find((candidate) => candidate.key === pickedKey) : null) ?? (candidates[0] && isSameTitle(candidates[0]) ? candidates[0] : null));
   const pickedInfo = $derived(picked ? chapterInfo.get(picked.manga.id) ?? null : null);
 
   const searchedCount = $derived(groups.filter((group) => group.status !== "searching").length);
@@ -480,7 +480,7 @@
         <div class="mgd-ent is-empty">
           <span class="mgd-ent-cover mgd-ph" class:is-wait={searching}>{#if !searching}<MagnifyingGlass size={18} />{/if}</span>
           <span class="mgd-ent-copy">
-            <span class="mgd-ent-title is-quiet">{searching ? $_("migrate.findingMatch") : $_("migrate.noMatch")}</span>
+            <span class="mgd-ent-title is-quiet">{searching ? $_("migrate.findingMatch") : $_(candidates.length > 0 ? "migrate.pickMatch" : "migrate.noMatch")}</span>
           </span>
         </div>
       {/if}

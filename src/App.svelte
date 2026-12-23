@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { finishedDownloads } from "./lib/downloads/completions";
   import { ANILIST_LOOKUP_TOAST_ID, NOVEL_LOOKUP_TOAST_ID } from "./lib/ui/navActivity.svelte";
   import { onMount, tick } from "svelte";
   import { playRouteArrival } from "./lib/motion/motion";
@@ -91,7 +92,7 @@
   import { hasLibrarySnapshot } from "./lib/library/snapshotPresence";
   import { setLibraryMotionEnvironment } from "./lib/library/motionGate";
   import { getLibraryVisibilityRegistryStats } from "./lib/library/visibilityRegistry";
-  import { isEditableKeyboardTarget } from "./lib/keybinds";
+  import { eventToKeybind, isEditableKeyboardTarget, isKeybindRecording } from "./lib/keybinds";
   import { hasActiveReaderCommandScope } from "./lib/reader/commands";
   import {
     announceServerWhenReady,
@@ -2101,15 +2102,12 @@
     }
   }
 
-  function detectCompletions(prev: DownloadQueueItem[], next: DownloadQueueItem[]) {
-    for (const item of prev) {
-      if (item.state !== "DOWNLOADING") continue;
-      if (!next.some(q => q.chapter.id === item.chapter.id)) {
-        const manga = item.chapter.manga;
-        addToast({ kind: "success", title: $_("feedback.chapterDownloaded"),
-          body: manga ? `${manga.title} — ${item.chapter.name}` : item.chapter.name,
-          duration: 4000 });
-      }
+  async function announceCompletions(prev: DownloadQueueItem[], next: DownloadQueueItem[]) {
+    for (const item of await finishedDownloads(prev, next, gql)) {
+      const manga = item.chapter.manga;
+      addToast({ kind: "success", title: $_("feedback.chapterDownloaded"),
+        body: manga ? `${manga.title} — ${item.chapter.name}` : item.chapter.name,
+        duration: 4000 });
     }
   }
 
@@ -2147,7 +2145,7 @@
   }
 
   function applyQueue(next: DownloadQueueItem[]) {
-      detectCompletions(prevQueue, next);
+      void announceCompletions(prevQueue, next);
       prevQueue = next;
       commitActiveDownloads(mergePausedDownloads(next.map(item => ({
         chapterId: item.chapter.id, mangaId: item.chapter.mangaId, progress: item.progress, state: item.state,
@@ -3976,6 +3974,7 @@
   }
 
   function handleGlobalFullscreenKey(e: KeyboardEvent) {
+    if (isKeybindRecording()) return;
     if (isEditableKeyboardTarget(e.target)) return;
     if (e.key === "Escape" && store.isFullscreen) {
       e.preventDefault();
@@ -3985,7 +3984,7 @@
     }
     if (hasActiveReaderCommandScope()) return;
     const bind = store.settings.keybinds?.toggleFullscreen ?? "f";
-    if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === bind.toLowerCase()) {
+    if (eventToKeybind(e).toLowerCase() === bind.toLowerCase()) {
       e.preventDefault();
       void toggleAppFullscreen();
     }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { translate } from "../../lib/i18n/runtime";
-  import { currentAppLocale, formatAppDate } from "../../lib/i18n/format";
+  import { currentAppLocale, formatAppDate, formatWorkStatus } from "../../lib/i18n/format";
   import { genreDisplayLabel } from "../../lib/recommendations/genreLabels";
   import { onMount, untrack } from "svelte";
   import { BookmarkSimple, Check, Download, CheckCircle, Circle, ArrowSquareOut, CircleNotch, Play, CaretDown, ArrowsClockwise, ArrowsLeftRight, FolderSimplePlus, Target, Trash, DownloadSimple, X, LinkSimpleHorizontalBreak } from "phosphor-svelte";
@@ -102,6 +102,10 @@
   }
 
   function clearSelection() { selectedIds = new Set(); }
+  // Escape drops the chapter selection first; the next one leaves the page (Layout).
+  function clearSelectionOnEscape(event: KeyboardEvent) {
+    if (event.key === "Escape" && hasSelection && !(event.target as HTMLElement | null)?.closest?.("input, textarea, [role=menu], [role=dialog]")) clearSelection();
+  }
 
   // Chapters stay marked as downloaded unless Suwayomi deleted them, and either outcome is shown.
   async function deleteDownloadedChapters(ids: number[]) {
@@ -397,7 +401,7 @@
   const filteredChaptersAsc = $derived(buildReaderChapterList(chapters, mangaReaderPrefs, sourceScanlatorFallback));
 
   // Chapters with a page marker placed in the reader, shown as a bookmark glyph beside the title.
-  const bookmarkedChapterIds = $derived(new Set(store.bookmarks.filter((entry) => entry.mangaId === manga?.id).map((entry) => entry.chapterId)));
+  const bookmarkedChapterIds = $derived(new Set(store.bookmarks.filter((entry) => !entry.auto && entry.mangaId === manga?.id).map((entry) => entry.chapterId)));
   const downloadQueueByChapterId = $derived(new Map(downloadQueueItems.map((item) => [item.chapter.id, item])));
   const sortedChapters = $derived.by(() => {
     const base = [...filteredChaptersAsc];
@@ -511,18 +515,7 @@
     return `${$_("home_whereYouStopped")} · ${where}`;
   });
 
-  const statusLabel     = $derived.by(() => {
-    const current = manga;
-    if (!current?.status || current.status.toUpperCase() === "UNKNOWN") return null;
-    const statusKeys: Record<string, string> = {
-      ONGOING: "library.status.ongoing",
-      COMPLETED: "library.status.completed",
-      CANCELLED: "library.status.cancelled",
-      HIATUS: "library.status.hiatus",
-    };
-    const key = statusKeys[current.status.toUpperCase()];
-    return key ? $_(key) : current.status.charAt(0) + current.status.slice(1).toLowerCase();
-  });
+  const statusLabel     = $derived.by(() => manga?.status && manga.status.toUpperCase() !== "UNKNOWN" ? formatWorkStatus(manga.status) : null);
   const assignedFolders = $derived(normalizeCategories(mangaCategories).filter(c => c.id !== 0));
   const hasFolders      = $derived(assignedFolders.length > 0);
 
@@ -708,6 +701,8 @@
       untrack(() => { loadChapters(id); });
     }
   });
+
+  let libraryAction = $state<DetailLibraryAction>();
 
   async function setInLibrary(next: boolean): Promise<boolean> {
     if (!manga || togglingLibrary) return false;
@@ -1046,6 +1041,8 @@
   }
 </script>
 
+<svelte:window onkeydown={clearSelectionOnEscape} />
+
 {#if store.activeManga}
   <SeriesDetailV3Shell
     mediaKind="manga"
@@ -1113,7 +1110,7 @@
     {/snippet}
 
     {#snippet secondaryActions()}
-      <DetailLibraryAction workId={manga?.id} inLibrary={Boolean(manga?.inLibrary)} disabled={togglingLibrary || loadingManga} onadd={() => setInLibrary(true)} onremove={() => setInLibrary(false)} />
+      <DetailLibraryAction bind:this={libraryAction} workId={manga?.id} inLibrary={Boolean(manga?.inLibrary)} disabled={togglingLibrary || loadingManga} onadd={() => setInLibrary(true)} onremove={() => setInLibrary(false)} />
       <button class="series-action" onclick={() => trackingOpen = true} disabled={!store.activeManga} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
         <Target size={14} weight="regular" />
         {$_("detail.actions.tracking")}
@@ -1189,7 +1186,7 @@
         <CopyLinkItem url={manga.realUrl} onclose={closeMenu} />
       {/if}
       {#if manga?.inLibrary}
-        <button class="series-utility series-danger" type="button" disabled={togglingLibrary} onclick={() => void setInLibrary(false)}>
+        <button class="series-utility series-danger" type="button" disabled={togglingLibrary} onclick={() => { closeMenu(); void libraryAction?.remove(); }}>
           <Trash size={14} weight="light" />
           {$_("ui_removeFromLibrary")}
         </button>

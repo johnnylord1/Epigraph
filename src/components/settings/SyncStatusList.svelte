@@ -42,16 +42,21 @@
   const done = $derived(Math.max(0, peak - pending));
   const busy = $derived(!inactive && !paused && pending > 0);
 
+  /* Only phones tell what they still have to send; another computer never does, so its silence
+     is not something to wait for. */
+  const phone = $derived(["", "android", "ios"].includes((device.platform ?? "").trim().toLowerCase()));
+  const awaitingReport = $derived(phone && progress?.pendingUploads == null);
+
   const headline = $derived(
     inactive ? $_("syncd_live_notSyncing")
       : paused ? $_("syncd_live_paused")
         : !progress ? $_("syncd_live_unavailable")
           : pending > 0 ? (done > 0 ? $_("syncd_live_syncingOf", { done, total: peak })
             : pending === 1 ? $_("syncd_live_syncingOne") : $_("syncd_live_syncing", { count: pending }))
-            : progress.pendingUploads == null ? $_("syncd_live_waitingDevice", { name: device.deviceName })
+            : awaitingReport ? $_("syncd_live_waitingDevice", { name: device.deviceName })
               : $_("syncd_live_synced"),
   );
-  const fill = $derived(busy ? Math.max(0.04, done / peak) : inactive || paused || !progress || progress.pendingUploads == null ? 0 : 1);
+  const fill = $derived(busy ? Math.max(0.04, done / peak) : inactive || paused || !progress || awaitingReport ? 0 : 1);
 
   function row(label: string, left: number | null, busyDetail: string, { warning = "", ring = 0 } = {}) {
     const waiting = left === null || left > 0;

@@ -74,6 +74,7 @@ const RUNTIME_COMMANDS: &[&str] = &[
     "end_suwayomi_runtime_operation",
     "get_suwayomi_runtime_status",
     "create_suwayomi_update_snapshot",
+    "release_suwayomi_extension_file",
 ];
 
 /// Commands that list every process or wait for another program.

@@ -43,5 +43,10 @@ describe("formatWorkStatus", () => {
     expect(formatWorkStatus("FINISHED")).toBe("Concluído");
     expect(formatWorkStatus("ONGOING")).toBe("Em andamento");
     expect(formatWorkStatus("current")).toBe("Em andamento");
+    expect(formatWorkStatus("On_hiatus")).toBe(formatWorkStatus("HIATUS"));
+    expect(formatWorkStatus("LICENSED")).toBe("Licenciado");
+    expect(formatWorkStatus("NOT_YET_RELEASED")).not.toMatch(/_|released/i);
+    // already in the app's language: accented letters stay as they are
+    expect(formatWorkStatus("Concluído")).toBe("Concluído");
   });
 });

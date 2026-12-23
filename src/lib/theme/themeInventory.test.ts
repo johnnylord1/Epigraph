@@ -35,7 +35,7 @@ const EXPECTED_FAMILY_COUNTS = {
   settings: 98,
   sidebar: 8,
   soft: 1,
-  sources: 73,
+  sources: 44,
   splash: 21,
   syncd: 65,
   taste: 2,
@@ -209,10 +209,10 @@ describe("exhaustive component theme inventory", () => {
   const scoped = inventory.entries;
 
   test("classifies every definition without inferring dead tokens", () => {
-    expect(inventory.entries).toHaveLength(1744);
-    expect(scoped).toHaveLength(1744);
-    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(1426);
-    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(318);
+    expect(inventory.entries).toHaveLength(1715);
+    expect(scoped).toHaveLength(1715);
+    expect(scoped.filter(({ status }) => status === "Active")).toHaveLength(1396);
+    expect(scoped.filter(({ status }) => status === "Legacy")).toHaveLength(319);
     expect(inventory.entries.every(({ status }) => ["Active", "Legacy"].includes(status))).toBe(true);
     expect(inventory.entries.some(({ status }) => (status as string) === "Dead")).toBe(false);
   });
@@ -225,7 +225,7 @@ describe("exhaustive component theme inventory", () => {
     );
     expect(families).toEqual(EXPECTED_FAMILY_COUNTS);
     // Identical :root values live once in the fallback layer; Nocturne only defines differences.
-    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1285);
+    expect(scoped.filter(({ layers }) => layers.join("+") === "fallback+nocturne")).toHaveLength(1256);
     expect(scoped.filter(({ layers }) => layers.join("+") === "fallback")).toHaveLength(459);
     expect(scoped.filter(({ layers }) => layers.join("+") === "nocturne")).toHaveLength(0);
   });
@@ -237,9 +237,9 @@ describe("exhaustive component theme inventory", () => {
     const unconsumed = legacy.filter(({ consumption }) => consumption === "none");
     const dynamic = scoped.filter(({ consumption }) => consumption === "dynamic");
 
-    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(1410);
+    expect(active.filter(({ consumption }) => consumption === "static")).toHaveLength(1381);
     expect(active.filter(({ consumption }) => consumption === "dynamic")).toHaveLength(1);
-    expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(15);
+    expect(active.filter(({ consumption }) => consumption === "transitive")).toHaveLength(14);
     expect(legacyOnly).toHaveLength(0);
     // Home, Downloads, Library, Reader, Search, toast (now the title bar notice), and layout-main-sidebar-offset tokens
     // migrated to --ep-* and await Phase 5 cleanup.
@@ -258,8 +258,9 @@ describe("exhaustive component theme inventory", () => {
         && token !== "--component-layout-main-sidebar-offset",
       )
       .sort();
-    expect(unconsumed).toHaveLength(318);
+    expect(unconsumed).toHaveLength(319);
     expect(nonMigratedUnconsumed).toEqual([
+      "--component-input-border",
       "--component-settings-overlay-blur",
       "--component-topbar-idle-blur",
       "--component-topbar-idle-shadow",

@@ -8,9 +8,37 @@ All notable user-facing changes to Epigraph are documented here.
 
 - Redesigned the Desktop app as a quiet native window: new shell and title bar, Home, Library, Browse, Sources, work pages, readers, migration, first run, Settings and every dialog, with eight built-in themes plus saved ones. Sync has its own Settings page, where a Desktop can also join another computer and pause, resume or forget it.
 - Comic, novel and book readers gained settings that were missing on Desktop, such as click zones, chapter skips, text cleanup, color filters and two-page books.
+- Your collections are called shelves everywhere, instead of folder, category or shelf depending on the screen.
+- Settings search finds the settings themselves, with other words for them and without accents, and opens the page on the row.
+- Ctrl+1 to 5, Ctrl+B and Ctrl+, work from a search field, and Escape leaves a work's page.
+- Ctrl+K searches the whole library, downloads and settings from any page, instead of only the open tab or page, and has its search field on Browse and Sources too; before you type, the arrows and Enter act on the highlighted row, works to resume and recent searches alike.
+- A source that fails with only an internal name says so in plain words in search and Browse.
+- FlareSolverr settings offer Epigraph's built-in solver by name instead of showing it as a custom address.
+- Restoring a backup in Settings opens the file picker right away, and the APK install dialog says when a file is not an APK or not an extension.
 
 ### Fixed
 
+- Two computers keep their comics in step: marking chapters unread right after a sync reaches the other one, the other computer's open window shows what arrived without changing pages, and coming back to the window checks for new progress.
+- Joining another computer no longer stalls on works from local files, which stay on the computer that has them, and nearby computers are found in about 3 seconds instead of 10.
+- A computer that joined another one now shows it in the title bar and in Sync details, instead of "No device paired".
+- A tracker sign-in that is refused says so under that tracker, instead of "Could not load trackers".
+- Importing something that is not a book, or opening one whose file is missing, says what happened in plain words.
+- Pausing all downloads shows as paused sooner, resuming right after no longer flips back to paused, and "Chapter downloaded" is only announced for chapters that really finished.
+- The SOCKS proxy address is checked before it is saved, with an example of a valid one.
+- A page that is fading out no longer catches clicks meant for the next one.
+- Removing a comic extension that works in your library still use no longer leaves its sources broken, and removing any extension asks first.
+- Removing a work from the library can be undone for a few seconds, with its progress and shelves.
+- Long strip keeps its place when a chapter is reopened, and the left and right arrows move it.
+- Back on a work's page returns to where it was opened from, and the app starts on the page chosen in Settings.
+- Reading on no longer replaces a bookmark you placed; the automatic one is kept apart.
+- Recording a shortcut no longer runs the action it types, and a key already in use swaps with the other action.
+- The Library no longer leaves a card stuck over the list when the layout changes, and Resume no longer covers the check while you select works.
+- Migration only picks a match by itself when the title is the same.
+- With adult content off, Browse says when a filter hides every source, and Sources no longer lists adult extensions.
+- Home's In progress skips works with nothing left to read.
+- Work statuses, chapter names and counts read in the app's language ("Concluído", "1 restante", "Capítulo 48").
+- The reader's bars no longer cast a gray haze over light pages.
+- Library list rows, the selection bar and the theme editor's Nocturne start use the violet grays of the theme.
 - Returning to Home no longer flashes the previous page behind the reading summary.
 - In the first run, the welcome screen no longer slides down while Get started opens the theme step.
 - Comic migration skips the original source even when its details have not loaded yet.

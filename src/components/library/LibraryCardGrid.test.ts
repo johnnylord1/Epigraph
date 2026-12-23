@@ -207,7 +207,7 @@ describe("LibraryCardGrid", () => {
   test("exposes a separate bare resume action without changing card activation", async () => {
     const onOpen = vi.fn();
     const onResume = vi.fn();
-    render(LibraryCardGrid, {
+    const { rerender } = render(LibraryCardGrid, {
       props: {
         items: [{
           id: "comic:resume",
@@ -231,6 +231,10 @@ describe("LibraryCardGrid", () => {
     await fireEvent.click(resume);
     expect(onResume).toHaveBeenCalledWith("comic:resume");
     expect(onOpen).not.toHaveBeenCalled();
+
+    // While selecting, the check takes that corner.
+    await rerender({ showSelectableState: true });
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
   });
 
   test("applies explicit items-per-row density to the grid style", () => {

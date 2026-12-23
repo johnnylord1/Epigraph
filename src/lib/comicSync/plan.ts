@@ -11,6 +11,9 @@ export function comicKey(sourceId: string, url: string): ComicKey {
   return JSON.stringify([String(sourceId), url]);
 }
 
+/** Suwayomi's Local source: folders on that computer's disk, which the other one cannot open. */
+export const LOCAL_COMIC_SOURCE_ID = "0";
+
 export interface ComicWork {
   id: number;
   sourceId: string;
@@ -125,9 +128,11 @@ export function planLibrary(
   const removedLocally = onlyRemote.filter(([key]) => known.has(key));
   const honorRemote = removalsLookIntentional(removedRemotely.length, remote.size, known.size);
   const honorLocal = removalsLookIntentional(removedLocally.length, local.size, known.size);
+  // Files on one computer's disk stay there: on the other the work would open to nothing.
+  const canMove = (work: ComicWork) => work.sourceId !== LOCAL_COMIC_SOURCE_ID;
   return {
-    addRemote: onlyLocal.filter(([key]) => !known.has(key) || !honorRemote).map(([, work]) => work),
-    addLocal: onlyRemote.filter(([key]) => !known.has(key) || !honorLocal).map(([, work]) => work),
+    addRemote: onlyLocal.filter(([key, work]) => canMove(work) && (!known.has(key) || !honorRemote)).map(([, work]) => work),
+    addLocal: onlyRemote.filter(([key, work]) => canMove(work) && (!known.has(key) || !honorLocal)).map(([, work]) => work),
     removeLocal: honorRemote ? removedRemotely.map(([, work]) => work) : [],
     removeRemote: honorLocal ? removedLocally.map(([, work]) => work) : [],
   };

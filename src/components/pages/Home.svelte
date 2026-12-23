@@ -788,13 +788,15 @@
       if (!manga) continue;
       if (featuredWork?.kind === "manga" && featuredWork.manga?.id === manga.id && libraryManga.length > 4) continue;
       const unread = manga.unreadCount ?? 0;
+      // Read to the last chapter: there is nothing to go back to until a new one comes out.
+      if (unread <= 0) continue;
       rows.push({
         key: `hm:${manga.id}`,
         kind: "manga",
         title: manga.title,
         subtitle: chapterLabel(entry.chapterName) || $_("home_inProgress"),
-        remaining: unread > 0 ? String(unread) : "0",
-        remainingUnit: $_("home_leftUnit"),
+        remaining: String(unread),
+        remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
         coverUrl: resolveMangaCoverUrl(entry.thumbnailUrl || manga.thumbnailUrl, {
           context: "home",
           persistence: "persistent",
@@ -841,7 +843,7 @@
           title: manga.title,
           subtitle: $_("detail.chapterNumber", { value: total - unread + 1 }),
           remaining: String(unread),
-          remainingUnit: $_("home_leftUnit"),
+          remainingUnit: $_(unread === 1 ? "home_leftUnitOne" : "home_leftUnit"),
           coverUrl: resolveMangaCoverUrl(manga.thumbnailUrl, {
             context: "home",
             persistence: "persistent",
@@ -1973,6 +1975,7 @@
 
     .ep-cont__title {
       font-size: clamp(18px, 2.3cqw, 21px);
+      line-height: 25px;
     }
 
     .ep-head__acts {

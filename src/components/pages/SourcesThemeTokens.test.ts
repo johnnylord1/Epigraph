@@ -125,13 +125,4 @@ describe("Sources theme token contract", () => {
     expect(refreshButtonRule).toContain("var(--component-sources-control-fg)");
     expect(refreshButtonRule).not.toContain("var(--component-sources-primary-ink)");
   });
-
-  it("keeps the APK install action readable with dedicated modal tokens", () => {
-    const source = read("src/components/pages/SourcesView.svelte");
-    const installButtonRule = source.match(/\.apkInstallButton\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-
-    expect(installButtonRule).toContain("var(--component-sources-apk-install-bg)");
-    expect(installButtonRule).toContain("var(--component-sources-apk-install-fg)");
-    expect(installButtonRule).not.toContain("var(--component-sources-primary-ink)");
-  });
 });

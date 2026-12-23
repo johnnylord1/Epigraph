@@ -47,7 +47,7 @@
     type BookRuntimeRequestKind,
     type BookRuntimeStage,
   } from "../../lib/books/runtime";
-  import { hasBookLocalAsset, MISSING_BOOK_ASSET_MESSAGE } from "../../lib/books/availability";
+  import { hasBookLocalAsset } from "../../lib/books/availability";
   import { presentBook } from "../../lib/books/presentation";
   import { mediaAuditEnabled, traceMediaAudit } from "../../lib/mediaAudit";
   import { peekPersistedBookEntry, peekPersistedBookProgress } from "../../lib/books/libraryState";
@@ -928,7 +928,7 @@
 
     {#snippet chapterList()}
       {#if !bookFileAvailable}
-        <p class="book-missing-notice">{MISSING_BOOK_ASSET_MESSAGE}</p>
+        <p class="book-missing-notice">{$_("bookDetail_fileMissingBody")}</p>
       {/if}
       {#if previewing}
         {#if previewError}

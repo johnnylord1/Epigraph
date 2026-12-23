@@ -7,7 +7,7 @@ const cleanup: CleanupContext = {
   execute: gql,
   getSettings: () => store.settings,
   getBookmarkedChapterIds: (mangaId) => store.bookmarks
-    .filter((bookmark) => bookmark.mangaId === mangaId)
+    .filter((bookmark) => !bookmark.auto && bookmark.mangaId === mangaId)
     .map((bookmark) => bookmark.chapterId),
   getScope: () => `${getServerUrl()}:${store.runtimeResolvedLocalProfileId ?? "main"}`,
 };

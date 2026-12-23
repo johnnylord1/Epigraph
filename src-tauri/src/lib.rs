@@ -9578,6 +9578,7 @@ pub fn run() {
             begin_suwayomi_runtime_operation,
             end_suwayomi_runtime_operation,
             suwayomi_update::create_suwayomi_update_snapshot,
+            suwayomi_update::release_suwayomi_extension_file,
             suwayomi_update::stage_suwayomi_runtime_update,
             suwayomi_update::promote_suwayomi_runtime_update,
             suwayomi_update::install_suwayomi_runtime_update,

@@ -213,6 +213,49 @@ describe("SearchPalette behavior", () => {
     expect(origin.isConnected).toBe(true);
   });
 
+  test("opens with its own search field over Browse and Sources too", async () => {
+    store.navPage = "search";
+    render(SearchPalette);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+
+    const input = await screen.findByRole("combobox", { name: "Search library, downloads, settings…" });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+
+  test("Ctrl+K finds a comic from the Books tab, Downloads and Settings", async () => {
+    render(SearchPalette);
+    for (const page of ["library", "downloads", "settings"] as const) {
+      store.navPage = page;
+      store.librarySection = "books";
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+      const input = await screen.findByRole("combobox", { name: "Search library, downloads, settings…" });
+      await fireEvent.input(input, { target: { value: "moon" } });
+      expect(await screen.findByRole("option", { name: /Moon Reader/i })).toBeTruthy();
+      store.closeSearchPalette(false);
+      store.setSearchQuery("");
+      await waitFor(() => expect(screen.queryByRole("option", { name: /Moon Reader/i })).toBeNull());
+    }
+  });
+
+  test("marks one row before anything is typed, and Enter opens that row", async () => {
+    window.localStorage.setItem("epigraph.search.recents.v1", JSON.stringify([{ query: "moon", context: "home" }]));
+    render(SearchPalette);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    const input = await screen.findByRole("combobox", { name: "Search library, downloads, settings…" });
+    const recent = screen.getByRole("option", { name: "Search for moon" });
+    const chosen = () => screen.getAllByRole("option").filter((row) => row.getAttribute("aria-selected") === "true");
+
+    expect(chosen()).toHaveLength(1);
+    expect(chosen()[0]).not.toBe(recent);
+    for (const row of screen.getAllByRole("option")) if (row !== recent) await fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(chosen()).toEqual([recent]);
+
+    await fireEvent.keyDown(input, { key: "ArrowUp" });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(store.activeManga?.id).toBe(17));
+    expect(store.searchQuery).toBe("");
+  });
+
   test("clears the in-modal query to recent searches without closing the palette", async () => {
     window.localStorage.setItem("epigraph.search.recents.v1", JSON.stringify([
       { query: "moon", context: "home" },

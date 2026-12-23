@@ -40,6 +40,12 @@ describe("planLibrary", () => {
     expect(plan.removeRemote).toEqual([]);
   });
 
+  test("works from the Local source stay on the computer that has their files", () => {
+    const plan = planLibrary(library({ ...work(1), sourceId: "0" }, work(2)), library({ ...work(3), sourceId: "0" }), null);
+    expect(plan.addRemote.map((item) => item.url)).toEqual(["/w/2"]);
+    expect(plan.addLocal).toEqual([]);
+  });
+
   test("a work both held that one side removed is removed on the other", () => {
     const known = [1, 2, 3].map((id) => comicKey("100", `/w/${id}`));
     const plan = planLibrary(library(work(1), work(2), work(3)), library(work(1), work(2)), baselineOf({ library: known }));

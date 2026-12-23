@@ -315,6 +315,13 @@ export interface BookmarkEntry {
   savedAt:      number;
   /** Optional user label, e.g. "before the fight scene" */
   label?:       string;
+  /** Kept by the reader as you read (Auto-bookmark), not placed by the user. */
+  auto?:        boolean;
+}
+
+/** Bookmarks saved before `auto` existed: with Auto-bookmark on, turning a page had already replaced any the user placed. */
+function withBookmarkOrigin(bookmarks: BookmarkEntry[], autoBookmark: boolean): BookmarkEntry[] {
+  return bookmarks.map((bookmark) => typeof bookmark.auto === "boolean" ? bookmark : { ...bookmark, auto: autoBookmark });
 }
 
 /**
@@ -1831,6 +1838,19 @@ function normalizeNavPage(savedNavPage: unknown): NavPage {
   return "home";
 }
 
+/** The page a reload returns to. A new launch opens Home (or the Library, by the setting App applies). */
+function pageBeforeReload(savedNavPage: unknown): unknown {
+  try {
+    if (sessionStorage.getItem("epigraph-running")) return savedNavPage;
+    sessionStorage.setItem("epigraph-running", "1");
+  } catch {
+    // Without session storage every load counts as a launch.
+  }
+  return "home";
+}
+
+const initialNavPage = pageBeforeReload(saved?.navPage);
+
 function normalizePrimaryNavPage(savedNavPage: unknown): Exclude<NavPage, "settings"> {
   const normalized = normalizeNavPage(savedNavPage);
   return normalized === "settings" ? "home" : normalized;
@@ -1879,8 +1899,8 @@ export function sameSnapshotData(a: unknown, b: unknown): boolean {
 
 class Store {
   private navigationListeners = new Set<() => void>();
-  navPage:           NavPage          = $state(normalizeNavPage(saved?.navPage));
-  lastPrimaryNavPage: Exclude<NavPage, "settings"> = $state(normalizePrimaryNavPage(saved?.navPage));
+  navPage:           NavPage          = $state(normalizeNavPage(initialNavPage));
+  lastPrimaryNavPage: Exclude<NavPage, "settings"> = $state(normalizePrimaryNavPage(initialNavPage));
   librarySection:    LibrarySection   = $state(normalizeLibrarySection(saved?.librarySection));
   libraryFilter:     LibraryFilter    = $state("library");
   history:           HistoryEntry[]   = $state(saved?.history       ?? []);
@@ -1919,7 +1939,7 @@ class Store {
    * bookmarks — user-placed markers at a specific page in a chapter.
    * Capped at 200 entries; oldest are trimmed first when the cap is hit.
    */
-  bookmarks:         BookmarkEntry[]  = $state(saved?.bookmarks     ?? []);
+  bookmarks:         BookmarkEntry[]  = $state(withBookmarkOrigin(saved?.bookmarks ?? [], saved?.settings?.autoBookmark ?? true));
   readingStats:      ReadingStats     = $state(mergeStats(saved));
   settings:          Settings         = $state(mergeSettings(saved));
 
@@ -1955,7 +1975,7 @@ class Store {
   pageUrls:          string[]         = $state([]);
   pageNumber:        number           = $state(1);
   libraryTagFilter:  string[]         = $state([]);
-  settingsOpen:      boolean          = $state(normalizeNavPage(saved?.navPage) === "settings");
+  settingsOpen:      boolean          = $state(normalizeNavPage(initialNavPage) === "settings");
   runtimeSettingsTab: RuntimeSettingsTab | null = $state(null);
   homePanelHint:     "history" | null = $state(null);
   homePanelReturnPage: NavPage | null = $state(null);
@@ -2302,7 +2322,7 @@ class Store {
       booksCategoryAssignments: this.settings.booksCategoryAssignments,
       booksLibraryUi: this.settings.booksLibraryUi,
     };
-    if (Array.isArray(data.bookmarks)) this.bookmarks = data.bookmarks;
+    if (Array.isArray(data.bookmarks)) this.bookmarks = withBookmarkOrigin(data.bookmarks, this.settings.autoBookmark ?? true);
   }
 
   /**
@@ -2379,20 +2399,20 @@ class Store {
     }
 
   /**
-   * Add or update a bookmark for the given chapter/page. Only one bookmark
-   * per chapter is kept — adding a second one replaces the first.
+   * Add or move a bookmark. The user's own are one per chapter and stay until removed; the automatic
+   * one (`auto`) is one per work, follows the reading and never touches the user's.
    */
   addBookmark(entry: Omit<BookmarkEntry, "savedAt">, label?: string) {
-    const bookmark: BookmarkEntry = { ...entry, savedAt: Date.now(), label };
-    this.bookmarks = [
-      bookmark,
-      // Keep bookmarks from other manga only — one bookmark per manga at a time
-      ...this.bookmarks.filter(b => b.mangaId !== entry.mangaId),
-    ].slice(0, 200);
+    const bookmark: BookmarkEntry = { ...entry, auto: entry.auto === true, savedAt: Date.now(), label };
+    const kept = this.bookmarks.filter(b => b.auto !== bookmark.auto
+      || (bookmark.auto ? b.mangaId !== entry.mangaId : b.chapterId !== entry.chapterId));
+    let automatic = 0;
+    this.bookmarks = [bookmark, ...kept].filter(b => !b.auto || (automatic += 1) <= 200);
   }
 
+  /** Removes the user's bookmark from a chapter. */
   removeBookmark(chapterId: number) {
-    this.bookmarks = this.bookmarks.filter(b => b.chapterId !== chapterId);
+    this.bookmarks = this.bookmarks.filter(b => b.auto || b.chapterId !== chapterId);
   }
 
   clearBookmarks() {
@@ -2400,7 +2420,7 @@ class Store {
   }
 
   getBookmark(chapterId: number): BookmarkEntry | undefined {
-    return this.bookmarks.find(b => b.chapterId === chapterId);
+    return this.bookmarks.find(b => !b.auto && b.chapterId === chapterId);
   }
 
   clearHistory()                        { this.history = []; this.readLog = []; this.historyClearedAt = Date.now(); bumpContentSetupVersion(); }
@@ -2904,8 +2924,10 @@ class Store {
   }
 
   openMangaDetail(next: Manga, options?: { linkPicker?: boolean }) {
-    this.preparePrimaryNavigation("library");
-    this.navPage = "library";
+    // The work covers the page it was opened from, so Back returns there.
+    const page = this.navPage === "home" || this.navPage === "search" ? this.navPage : "library";
+    this.preparePrimaryNavigation(page);
+    this.navPage = page;
     this.settingsOpen = false;
     this.librarySection = "comics";
     this.seriesLinkPickerFor = options?.linkPicker ? next.id : null;

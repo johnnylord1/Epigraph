@@ -52,6 +52,8 @@ const FULL_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000;
 const MAX_RETRY_AFTER_FAILURE_MS = 24 * 60 * 60 * 1000;
 export const COMIC_SYNC_INTERVAL_MS = 2 * 60 * 1000;
+/** Returning to the window reconciles too, at most this often. */
+const COMIC_SYNC_FOCUS_GAP_MS = 20_000;
 const COMIC_SYNC_DEBOUNCE_MS = 4_000;
 /** Sources searched at the same time while bringing works in; each source sees one search at a time. */
 const PARALLEL_SOURCES = 4;
@@ -797,7 +799,7 @@ async function applyCategories(
   return { changed, localChanged, names: [...shared].sort(), assignments };
 }
 
-async function applyChapters(
+export async function applyChapters(
   local: ComicSide,
   remote: ComicSide,
   localLibrary: SideLibrary,
@@ -845,7 +847,10 @@ async function applyChapters(
     remoteUpdates.push(...plan.remoteUpdates);
     if (plan.localUpdates.length) localWorks.push(mine.id);
     chapters[key] = plan.merged;
-    digests[key] = digestOf(key);
+    // The digests were read before these writes. Undoing them would look like nothing changed, so a
+    // work written now is compared once more on the next run.
+    if (plan.localUpdates.length || plan.remoteUpdates.length) delete digests[key];
+    else digests[key] = digestOf(key);
   }
   for (const batch of batchChapterUpdates(localUpdates)) await local.updateChapters(batch);
   for (const batch of batchChapterUpdates(remoteUpdates)) await remote.updateChapters(batch);
@@ -996,11 +1001,20 @@ export async function startJoinedComicSync(reader: LocalComicReader): Promise<()
   const unlisten: UnlistenFn = await listen("syncd-comic-library-changed", () => requestComicSync());
   const onLocalEdit = () => requestComicSync();
   window.addEventListener(COMIC_LOCAL_EDIT_EVENT, onLocalEdit);
+  // Coming back to this window usually follows reading on the other computer.
+  let focusedAt = Date.now();
+  const onFocus = () => {
+    if (Date.now() - focusedAt < COMIC_SYNC_FOCUS_GAP_MS) return;
+    focusedAt = Date.now();
+    requestComicSync(0);
+  };
+  window.addEventListener("focus", onFocus);
   const timer = setInterval(() => requestComicSync(0), COMIC_SYNC_INTERVAL_MS);
   requestComicSync(0);
   return () => {
     unlisten();
     window.removeEventListener(COMIC_LOCAL_EDIT_EVENT, onLocalEdit);
+    window.removeEventListener("focus", onFocus);
     clearInterval(timer);
     if (debounce !== null) clearTimeout(debounce);
     debounce = null;

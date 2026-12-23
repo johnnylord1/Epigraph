@@ -1015,7 +1015,7 @@ describe("BrowseV3", () => {
     const preview = await screen.findByRole("dialog", { name: /^Popular Mock Manga/i });
     expect(within(preview).getByRole("button", { name: /Add to library/i })).toBeTruthy();
     expect(within(preview).getByRole("button", { name: /Read chapter 1/i })).toBeTruthy();
-    expect(within(preview).getByRole("button", { name: /Add to folder/i })).toBeTruthy();
+    expect(within(preview).getByRole("button", { name: /Add to shelf/i })).toBeTruthy();
     expect(within(preview).getByRole("button", { name: /Link as same series/i })).toBeTruthy();
     // A dialog-weight layer: Esc or a click outside closes it, so it has no close button.
     expect(within(preview).queryByRole("button", { name: /Close/i })).toBeNull();
@@ -1142,7 +1142,7 @@ describe("BrowseV3", () => {
     await waitFor(() => {
       expect((screen.getByRole("textbox", { name: "Search all sources" }) as HTMLInputElement).value).toBe("missing source");
       expect(sourceMangaSearchMock).not.toHaveBeenCalled();
-      expect(screen.getByText("No Suwayomi source data is available yet.")).toBeTruthy();
+      expect(screen.getByText("Nothing from comic sources yet. Add or check them in Sources.")).toBeTruthy();
     });
   });
 
@@ -1459,6 +1459,8 @@ describe("BrowseV3", () => {
 
     const settingsPanel = await waitFor(() => screen.getByRole("dialog", { name: "Asura Scans" }));
     await fireEvent.click(within(settingsPanel).getByRole("button", { name: "Remove" }));
+    expect(managedRuntimeUninstallExtensionMock).not.toHaveBeenCalled();
+    await fireEvent.click(within(settingsPanel).getByRole("button", { name: /remov.*Asura Scans/i }));
 
     await waitFor(() => {
       expect(managedRuntimeUninstallExtensionMock).toHaveBeenCalledWith(expect.any(String));
@@ -1529,7 +1531,7 @@ describe("BrowseV3", () => {
 
     await fireEvent.click(screen.getByTitle("Install APK file"));
     await waitFor(() => {
-      expect(screen.getByText("Choose a local `.apk` extension package. Epigraph will install it through the same extension manager used by repository installs.")).toBeTruthy();
+      expect(screen.getByText("Choose the .apk of an extension you trust.")).toBeTruthy();
     });
 
     const dialog = screen.getByRole("dialog", { name: "Install APK file" });
@@ -1544,11 +1546,7 @@ describe("BrowseV3", () => {
     const panel = dialog;
     expect(panel).toBeTruthy();
     const installButton = within(panel as HTMLElement).getByRole("button", { name: "Install" });
-
-    await fireEvent.click(installButton);
-    await waitFor(() => {
-      expect(screen.getByText("Choose an .apk extension file first.")).toBeTruthy();
-    });
+    expect(installButton.hasAttribute("disabled")).toBe(true);
     expect(gqlUploadMock).not.toHaveBeenCalled();
 
     await fireEvent.change(fileInput!, {
@@ -1556,7 +1554,7 @@ describe("BrowseV3", () => {
     });
     await fireEvent.click(installButton);
     await waitFor(() => {
-      expect(screen.getByText("Choose a file with the .apk extension.")).toBeTruthy();
+      expect(screen.getByText("This file isn't an APK, or it is incomplete.")).toBeTruthy();
     });
     expect(gqlUploadMock).not.toHaveBeenCalled();
 

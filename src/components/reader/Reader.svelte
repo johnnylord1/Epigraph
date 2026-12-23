@@ -308,6 +308,7 @@
   // Going back from a chapter's first page: the start page names the chapter before it (or says there is none).
   let chapterStartScreen = $state(false);
   let stripOpenAtEnd = false;
+  let openAtPage: { chapterId: number; page: number } | null = null;
   let uiVisible        = $state(true);
   let pageReady        = $state(false);
   let pageGroups: number[][] = $state([]);
@@ -416,7 +417,7 @@
 
   $effect(() => {
     const manga = store.activeManga;
-    const chapterId = store.activeChapter?.id;
+    const chapterId = displayChapter?.id;
     const count = store.settings.downloadWhileReading === undefined || store.settings.downloadWhileReading === "off"
       ? 0
       : Number(store.settings.downloadWhileReading);
@@ -474,7 +475,7 @@
     });
   }
 
-  const currentBookmark = $derived(displayChapter ? store.bookmarks.find(b => b.chapterId === displayChapter!.id) : undefined);
+  const currentBookmark = $derived(displayChapter ? store.bookmarks.find(b => !b.auto && b.chapterId === displayChapter!.id) : undefined);
   const isBookmarked = $derived(!!currentBookmark && currentBookmark.pageNumber === store.pageNumber);
   // the chapter in view (in a strip, the one on screen) and its page on the source site, for the comments panel
   const commentsTarget = $derived.by(() => {
@@ -487,10 +488,12 @@
   const chapterSheetItems = $derived.by<ReaderChapterItem[]>(() => store.activeChapterList.map((chapter) => {
     const total = chapter.pageCount ?? 0;
     const readPages = chapter.id === displayChapter?.id ? store.pageNumber : (chapter.lastPageRead ?? 0);
+    // The number has its own column when the source also gives a title; alone, it reads "Chapter 48".
+    const { eyebrow, title } = chapterParts(chapter.name, chapter.chapterNumber);
     return {
       id: chapter.id,
-      title: chapter.name,
-      number: chapter.chapterNumber,
+      title,
+      number: eyebrow ? chapter.chapterNumber : null,
       downloaded: chapter.isDownloaded,
       percent: total > 0 && !chapter.isRead && readPages > 0 ? Math.min(100, (readPages / total) * 100) : undefined,
       current: chapter.id === displayChapter?.id,
@@ -777,7 +780,7 @@
   function publishResolvedDiscordCover(manga: Manga, coverUrl: string, lookupVersion: number) {
     if (lookupVersion !== discordCoverLookupVersion) return;
     if (store.activeManga?.id !== manga.id || !canResolveDiscordExternalCover()) return;
-    const chapter = store.activeChapter;
+    const chapter = displayChapter;
     if (!chapter) return;
     discordPublicCoverUrl = coverUrl;
     void setReading(manga, chapter, {
@@ -868,6 +871,25 @@
     });
   });
 
+  // The strip scrolls on through later chapters while the opened one stays the active one. Leaving it
+  // opens the chapter in view at its page; before the page effects run, so none records the old one.
+  let wasStrip = false;
+  $effect.pre(() => {
+    const strip = style === "longstrip";
+    const leftStrip = wasStrip && !strip;
+    wasStrip = strip;
+    if (!leftStrip) return;
+    untrack(() => {
+      const chapter = store.activeChapterList.find((entry) => entry.id === visibleChapterId);
+      if (!chapter || chapter.id === store.activeChapter?.id) return;
+      // Only network URLs live in this cache; offline pages are read again.
+      const urls = pageCache.get(chapter.id) ?? [];
+      openAtPage = { chapterId: chapter.id, page: store.pageNumber };
+      handedOverPages = { chapterId: chapter.id, urls };
+      openReader(chapter, store.activeChapterList);
+    });
+  });
+
   $effect(() => {
     const id = activeChapterId;
     if (id != null) untrack(() => loadChapter(id));
@@ -908,6 +930,8 @@
     // Kept until the pages arrive: a second load of the same chapter (the empty-reader retry) must still open at the end.
     const openAtEnd = openAtEndChapterId === id;
     if (!openAtEnd) openAtEndChapterId = null;
+    const askedPage = openAtPage?.chapterId === id ? openAtPage.page : null;
+    openAtPage = null;
     stripOpenAtEnd = false;
     readerSessionGeneration += 1;
     abortCtrl?.abort();
@@ -939,26 +963,26 @@
     }
     const savedProgress = progressPersister.peek(id);
     if (savedProgress) applyLocalChapterProgress(savedProgress);
-    const bookmark  = store.bookmarks.find(b => b.chapterId === id);
+    const bookmark  = resumeBookmark(id);
     const persistedResumePage = (lastPageRead: number | null | undefined) =>
       typeof lastPageRead === "number" && lastPageRead > 0 ? Math.trunc(lastPageRead) + 1 : 0;
     // A finished chapter opens from the start (re-reading, or picking it again from the list), like Mihon.
     const finished  = chapterProgress?.isRead === true || savedProgress?.isRead === true;
     // Opened by going back from the next chapter: start at its end, not at a saved page.
-    const resumeTo  = openAtEnd ? 0 : Math.max(
+    const resumeTo  = openAtEnd ? 0 : askedPage ?? Math.max(
       bookmark?.pageNumber ?? 0,
       finished ? 0 : persistedResumePage(chapterProgress?.lastPageRead),
       finished ? 0 : persistedResumePage(savedProgress?.lastPageRead),
     );
     resumePage      = resumeTo > 1 ? resumeTo : 0;
     resumeDismissed  = false;
-    resumeVisible    = resumeTo > 1;
-    if (resumeTo > 1) scheduleResumeDismiss();
+    resumeVisible    = resumeTo > 1 && askedPage === null;
+    if (resumeVisible) scheduleResumeDismiss();
     stripResumeReady = false;
 
     store.pageNumber = 1;
     // Suwayomi drops a page another device restored while it does not know the chapter's page count; Core keeps it.
-    const storedPage = finished || openAtEnd || resumeTo > 1 ? null : storedChapterPage(id);
+    const storedPage = finished || openAtEnd || askedPage !== null || resumeTo > 1 ? null : storedChapterPage(id);
     try {
       const urls = await fetchPagesWithEmptyRetry(id, ctrl.signal);
       if (ctrl.signal.aborted) return;
@@ -996,7 +1020,7 @@
       const urls     = store.pageUrls;
       const atEnd    = stripOpenAtEnd;
       stripOpenAtEnd = false;
-      const targetPg = atEnd ? urls.length : untrack(() => resumePage);
+      const targetPg = atEnd ? urls.length : untrack(() => store.pageNumber);
       appending        = false;
       appendFailedId   = null;
       stripChapters    = [{ chapterId: ch.id, chapterName: ch.name, urls }];
@@ -1139,7 +1163,7 @@
     // Only resume if this chapter was opened directly, not auto-appended (or put back above) while reading
     const wasAppended = untrack(() => prependedChapterIds.has(chId) || stripChapters.findIndex(c => c.chapterId === chId) > 0);
     if (wasAppended) { untrack(() => { resumePage = 0; resumeVisible = false; }); return; }
-    const bookmark = store.bookmarks.find(b => b.chapterId === chId);
+    const bookmark = resumeBookmark(chId);
     if (bookmark && bookmark.pageNumber > 1) {
       untrack(() => {
         resumePage = bookmark.pageNumber; resumeDismissed = false; resumeVisible = true; stripResumeReady = true;
@@ -1322,7 +1346,7 @@
       try { await flushReaderProgress(); }
       catch (saveError) { reportProgressSaveError(saveError); return; }
       // Taken after the flush so the new window resumes from the page just saved.
-      const chapter = $state.snapshot(store.activeChapter);
+      const chapter = $state.snapshot(displayChapter);
       if (!chapter) return;
       const title = [store.activeManga?.title, displayChapter?.name].filter(Boolean).join(" - ") || "Epigraph";
       try {
@@ -1564,7 +1588,7 @@
         // Read untracked: a detached window replaces its settings each time another window persists state,
         // and re-running here would relay history and bookmarks back to it in an endless loop.
         if (store.settings.autoBookmark ?? true) {
-          addBookmark({ mangaId, mangaTitle, thumbnailUrl: thumb, chapterId, chapterName, pageNumber: pageNum });
+          addBookmark({ mangaId, mangaTitle, thumbnailUrl: thumb, chapterId, chapterName, pageNumber: pageNum, auto: true });
         }
         if (style !== "longstrip" && store.settings.autoMarkRead && atLast) markChapterRead(chapterId);
       });
@@ -1779,6 +1803,14 @@
     restoreZoomAnchor();
   }
 
+  /** Where a chapter picks up: the page the reader kept, or the user's own bookmark when it kept none. */
+  function resumeBookmark(chapterId: number) {
+    const placed = store.bookmarks.filter((bookmark) => bookmark.chapterId === chapterId);
+    return placed.find((bookmark) => bookmark.auto) ?? placed[0];
+  }
+
+  const notDownloadedLabel = (count: number) => count === 1 ? $_("ui_notYetDownloadedOne") : $_("ui_notYetDownloaded", { count });
+
   function toggleBookmark() {
     const ch    = displayChapter;
     const manga = store.activeManga;
@@ -1876,18 +1908,18 @@
     if (e.ctrlKey && e.key === "0")                    { e.preventDefault(); resetZoom(); return; }
     if      (matchesKeybind(e, kb.exitReader))             { e.preventDefault(); exitReader(); }
     // "Turn page right/left" go the way the pages lie, like the tap zones and the bottom bar: right to left, left moves on.
-    else if (matchesKeybind(e, kb.pageRight))              { e.preventDefault(); goNext(); }
-    else if (matchesKeybind(e, kb.pageLeft))               { e.preventDefault(); goPrev(); }
+    else if (matchesKeybind(e, kb.pageRight))              { e.preventDefault(); if (!scrollStrip(true)) goNext(); }
+    else if (matchesKeybind(e, kb.pageLeft))               { e.preventDefault(); if (!scrollStrip(false)) goPrev(); }
     else if (matchesKeybind(e, kb.firstPage))              { e.preventDefault(); jumpToPage(1); }
     else if (matchesKeybind(e, kb.lastPage))               { e.preventDefault(); jumpToPage(style === "double" ? pageGroups.length : lastPage); }
     else if (matchesKeybind(e, kb.chapterRight)) {
       e.preventDefault();
-      const next = neighbourOf(store.activeChapter?.id, 1);
+      const next = adjacent.next;
       if (next) { maybeMarkCurrentRead(); openReader(next, store.activeChapterList); }
     }
     else if (matchesKeybind(e, kb.chapterLeft)) {
       e.preventDefault();
-      const prev = neighbourOf(store.activeChapter?.id, -1);
+      const prev = adjacent.prev;
       if (prev) openReader(prev, store.activeChapterList);
     }
     else if (matchesKeybind(e, kb.togglePageStyle))        { e.preventDefault(); cycleStyle(); }
@@ -1928,17 +1960,25 @@
     return true;
   }
 
+  /** Moves the strip most of a window. False when it is not a strip, or already at that end of it. */
+  function scrollStrip(down: boolean): boolean {
+    const el = containerEl;
+    if (style !== "longstrip" || !el || loading) return false;
+    const room = down ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+    if (room <= 1) return false;
+    hasNavigated = true;
+    stepAway();
+    el.scrollBy({ top: (down ? 1 : -1) * el.clientHeight * 0.85, behavior: smoothScroll() });
+    return true;
+  }
+
   function handleTap(e: MouseEvent) {
     if (pageMenu) return;
     const zone = clickZoneAt(e);
     if (!zone) return;
     e.stopPropagation();
     if (style === "longstrip") {
-      if (!containerEl || loading) return;
-      hasNavigated = true;
-      stepAway();
-      const down = zone === "next" || zone === "right";
-      containerEl.scrollBy({ top: (down ? 1 : -1) * containerEl.clientHeight * 0.85, behavior: smoothScroll() });
+      scrollStrip(zone === "next" || zone === "right");
       return;
     }
     // next and prev follow the reading order; the sides follow how the pages lie
@@ -2573,21 +2613,22 @@
     <ContextMenu x={pageMenu.x} y={pageMenu.y} items={pageMenuItems} onClose={() => (pageMenu = null)} />
   {/if}
 
-  {#if dlOpen && store.activeChapter}
+  {#if dlOpen && displayChapter}
+    {@const current = displayChapter}
     {@const queueable = adjacent.remaining.filter(c => !c.isDownloaded)}
     <div class="dl-backdrop" role="presentation" data-reader-dialog onclick={(event) => { if (event.target === event.currentTarget) dlOpen = false; }}>
       <div class="dl-modal" role="group" aria-label={$_("detail_actions_download")}>
         <p class="dl-title">{$_("detail_actions_download")}</p>
-        <button class="dl-option" disabled={dlBusy || !!store.activeChapter.isDownloaded}
-          onclick={() => runDl(() => gql(ENQUEUE_DOWNLOAD, { chapterId: store.activeChapter!.id }))}>
+        <button class="dl-option" disabled={dlBusy || !!current.isDownloaded}
+          onclick={() => runDl(() => gql(ENQUEUE_DOWNLOAD, { chapterId: current.id }))}>
           {$_("ui_thisChapter")}
-          <span class="dl-sub">{store.activeChapter.isDownloaded ? $_("ui_alreadyDownloaded") : store.activeChapter.name}</span>
+          <span class="dl-sub">{current.isDownloaded ? $_("ui_alreadyDownloaded") : chapterHeadingOf(current)}</span>
         </button>
         <div class="dl-row">
           <button class="dl-option" disabled={dlBusy || queueable.length === 0}
             onclick={() => runDl(() => gql(ENQUEUE_CHAPTERS_DOWNLOAD, { chapterIds: queueable.slice(0, nextN).map(c => c.id) }))}>
             {$_("ui_nextChapters")}
-            <span class="dl-sub">{Math.min(nextN, queueable.length)} {$_("ui_notYetDownloaded")}</span>
+            <span class="dl-sub">{notDownloadedLabel(Math.min(nextN, queueable.length))}</span>
           </button>
           <div class="dl-stepper">
             <button class="dl-step-btn" aria-label={$_("ui_nextChapters") + " −"} onclick={() => nextN = Math.max(1, nextN - 1)} disabled={nextN <= 1}>−</button>
@@ -2598,7 +2639,7 @@
         <button class="dl-option" disabled={dlBusy || queueable.length === 0}
           onclick={() => runDl(() => gql(ENQUEUE_CHAPTERS_DOWNLOAD, { chapterIds: queueable.map(c => c.id) }))}>
           {$_("ui_allRemaining")}
-          <span class="dl-sub">{queueable.length} {$_("ui_notYetDownloaded")}</span>
+          <span class="dl-sub">{notDownloadedLabel(queueable.length)}</span>
         </button>
       </div>
     </div>

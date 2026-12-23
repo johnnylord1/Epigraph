@@ -8,7 +8,8 @@ import {
 } from "../../suwayomiUpdateLock.svelte";
 import { createSuwayomiSourceRuntime } from "./factory";
 import { SuwayomiTransport } from "./transport";
-import { serverFetch } from "../../bridge";
+import { invoke, serverFetch } from "../../bridge";
+import { store } from "../../../store/state.svelte";
 import type { SourceRuntime } from "./types";
 
 interface CachedRuntime {
@@ -85,6 +86,14 @@ const managedRuntimeCache = new ManagedSourceRuntimeCache((endpoint, generation)
   return createSuwayomiSourceRuntime(transport, {
     endpointIdentity: transport.getEndpointIdentity(),
     localRuntimeGeneration: isLoopbackEndpoint(endpoint) ? String(generation) : null,
+    releaseExtensionFile: isLoopbackEndpoint(endpoint)
+      ? (fileName) => invoke<void>("release_suwayomi_extension_file", {
+        serverUrl: getServerUrl(),
+        profileId: store.runtimeResolvedLocalProfileId,
+        profileLabel: store.runtimeResolvedLocalProfileMeta?.label ?? store.runtimeServerLabel,
+        fileName,
+      })
+      : undefined,
   });
 });
 

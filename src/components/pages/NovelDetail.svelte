@@ -32,10 +32,12 @@
     parseNovelScrollLocator,
     peekNovelLibraryState,
     removeNovelFromLibraryState,
+    restoreNovelToLibraryState,
     saveNovelLibraryState,
     setNovelChaptersRead,
     upsertNovelInLibrary,
   } from "../../lib/novels/libraryState";
+  import type { PersistedNovelLibraryState } from "../../lib/novels/domain";
   import { loadNovelSourceClassificationState, peekNovelSourceClassificationState, type PersistedNovelSourceClassificationState } from "../../lib/novels/sourceClassificationState";
   import { getNovelMigrationBlockerKind } from "../../lib/novels/migrationSafe";
   import { findHardcoverRecordForNovel, loadHardcoverState } from "../../lib/novels/hardcover";
@@ -329,15 +331,32 @@
     ];
   }
 
-  async function removeFromLibrary() {
-    if (!activeDetail) return;
+  // Removing a novel also drops its chapters, progress, bookmarks and history, so undoing puts all of it back.
+  let removedNovel: { id: string; state: PersistedNovelLibraryState } | null = null;
+
+  async function removeFromLibrary(): Promise<boolean> {
+    if (!activeDetail) return false;
+    const id = activeDetail.novel.id;
     const state = await loadNovelLibraryState(scopeInput);
-    libraryState = await saveNovelLibraryState(removeNovelFromLibraryState(state, activeDetail.novel.id), scopeInput);
+    libraryState = await saveNovelLibraryState(removeNovelFromLibraryState(state, id), scopeInput);
+    removedNovel = { id, state };
     bumpContentSetupVersion();
     setActiveNovelDetail({
       ...activeDetail,
       inLibrary: false,
     });
+    return true;
+  }
+
+  async function restoreToLibrary(): Promise<boolean> {
+    if (!activeDetail || removedNovel?.id !== activeDetail.novel.id) return addToLibrary();
+    const { id, state: before } = removedNovel;
+    const state = await loadNovelLibraryState(scopeInput);
+    libraryState = await saveNovelLibraryState(restoreNovelToLibraryState(state, before, id), scopeInput);
+    removedNovel = null;
+    bumpContentSetupVersion();
+    setActiveNovelDetail({ ...activeDetail, inLibrary: true });
+    return true;
   }
 
   function openChapter(chapterId: string, chapterPath: string, chapterTitle: string) {
@@ -862,7 +881,7 @@
 
     {#snippet secondaryActions()}
       {#if !metadataOnly}
-        <DetailLibraryAction workId={activeDetail.novel.id} inLibrary={activeDetail.inLibrary} onadd={addToLibrary} onremove={removeFromLibrary} />
+        <DetailLibraryAction workId={activeDetail.novel.id} inLibrary={activeDetail.inLibrary} onadd={addToLibrary} onremove={removeFromLibrary} onrestore={restoreToLibrary} />
         <button class="series-action" type="button" onclick={() => trackingOpen = true} title={$_("detail.actions.tracking")} aria-label={$_("detail.actions.tracking")}>
           <Target size={14} weight="regular" />
           {$_("detail.actions.tracking")}

@@ -22,6 +22,8 @@ import {
   loadNovelLibraryStateForRestore,
   markNovelChapterRead,
   normalizeNovelLibraryState,
+  removeNovelFromLibraryState,
+  restoreNovelToLibraryState,
   parseNovelScrollLocator,
   peekNovelLibraryState,
   resetNovelLibraryStateCacheForTests,
@@ -144,6 +146,20 @@ describe("re-adding a novel the source no longer serves", () => {
     expect(next.chapters).toHaveLength(1);
     expect(next.chapters[0]?.id).toBe(chapterId);
     expect(next.progress[0]?.chapterId).toBe(chapterId);
+  });
+
+  it("undoing a removal brings back the chapters, progress, bookmarks and history", () => {
+    const before = createState();
+    const id = before.entries[0]!.id;
+    const removed = removeNovelFromLibraryState(before, id);
+    expect(removed.entries).toEqual([]);
+
+    const restored = restoreNovelToLibraryState(removed, before, id);
+    for (const list of ["entries", "chapters", "progress", "bookmarks", "history"] as const) {
+      expect(restored[list]).toEqual(before[list]);
+    }
+    // Twice in a row changes nothing.
+    expect(restoreNovelToLibraryState(restored, before, id).chapters).toEqual(before.chapters);
   });
 
   it("matches a long chapter list to its saved chapters without comparing every pair", () => {

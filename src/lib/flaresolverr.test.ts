@@ -278,6 +278,21 @@ describe("built-in Cloudflare solver endpoint", () => {
     }
   });
 
+  it("takes over from a configured FlareSolverr when the user picks the built-in one", async () => {
+    const { enableBuiltinCloudflareSolver } = await import("./flaresolverr");
+    vi.clearAllMocks();
+    const endpoint = `http://127.0.0.1:51234/epigraph-cf-${"e".repeat(32)}`;
+    Object.assign(settings, { flareSolverrEnabled: true, flareSolverrUrl: "http://localhost:8191" });
+    invoke.mockResolvedValueOnce(endpoint);
+    gql.mockResolvedValueOnce({});
+    try {
+      await expect(enableBuiltinCloudflareSolver({ replaceConfigured: true })).resolves.toBe(true);
+      expect(gql).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ flareSolverrUrl: endpoint }));
+    } finally {
+      Object.assign(settings, { flareSolverrEnabled: false, flareSolverrUrl: "http://localhost:8191" });
+    }
+  });
+
   it("enables the built-in endpoint when no FlareSolverr is configured", async () => {
     const { enableBuiltinCloudflareSolver } = await import("./flaresolverr");
     vi.clearAllMocks();

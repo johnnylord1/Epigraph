@@ -18,7 +18,7 @@
   import type { EpigraphRestorePlan } from "../../lib/backup/epigraphRestorePlanner";
   import type { BackupLaunchIntent } from "../../lib/backup/backupRollout";
   import {
-    syncdGetReplicationState,
+    syncdGetSessionCatalog,
     syncdGetSyncProgressIfRunning,
     syncdListPairedDevicesIfRunning,
     syncdPauseReplication,
@@ -27,6 +27,7 @@
     type SyncdReplicationSnapshot,
     type SyncdSyncProgress,
   } from "../../lib/syncdDesktop";
+  import { syncdJoinedDevice, syncdLastSyncAtMs, type SyncdJoinedStatus } from "../../lib/syncdDeviceStatus";
   import { loadNotFoundWorks, type NotFoundWorkView } from "../../lib/syncdNotFoundWorks";
   import Sidebar from "./Sidebar.svelte";
   import ShellTitleBar from "./ShellTitleBar.svelte";
@@ -81,24 +82,29 @@
 
   let syncDetailsOpen = $state(false);
   let syncDetailsDevice = $state<SyncdPairedDeviceView | null>(null);
+  /** Set when the device shown is the computer this one joined. */
+  let syncDetailsJoined = $state.raw<SyncdJoinedStatus | null>(null);
   let syncDetailsProgress = $state<SyncdSyncProgress | null>(null);
   let syncDetailsWaitingWorks = $state.raw<NotFoundWorkView[]>([]);
   let syncDetailsReplication = $state.raw<SyncdReplicationSnapshot | null>(null);
   const SYNC_DETAILS_REFRESH_MS = 3000;
+  const SYNC_DETAILS_FIRST_READ_MS = 500;
 
   async function refreshSyncDetailsData() {
     const profile = store.runtimeResolvedLocalProfileId;
-    const [devices, progress, waitingWorks, replication] = await Promise.all([
+    const [devices, progress, waitingWorks, catalog] = await Promise.all([
       syncdListPairedDevicesIfRunning().catch(() => [] as SyncdPairedDeviceView[]),
       syncdGetSyncProgressIfRunning().catch(() => null),
       loadNotFoundWorks().catch(() => [] as NotFoundWorkView[]),
-      profile ? syncdGetReplicationState(profile).catch(() => null) : null,
+      profile ? syncdGetSessionCatalog(profile).catch(() => null) : null,
     ]);
     const active = devices.find((d) => !d.inactive);
-    syncDetailsDevice = active ?? devices[0] ?? null;
+    const joined = active ? null : syncdJoinedDevice(catalog);
+    syncDetailsDevice = active ?? joined?.device ?? devices[0] ?? null;
+    syncDetailsJoined = joined?.status ?? null;
     syncDetailsProgress = progress;
     syncDetailsWaitingWorks = waitingWorks;
-    syncDetailsReplication = replication;
+    syncDetailsReplication = catalog?.replication ?? null;
   }
 
   // A reader takes the whole window, dialogs included.
@@ -113,14 +119,16 @@
     return () => clearInterval(timer);
   });
 
-  function toggleSyncDetails() {
+  async function toggleSyncDetails() {
     if (syncDetailsOpen) {
       syncDetailsOpen = false;
       return;
     }
     closeActivityPanel();
+    const loaded = refreshSyncDetailsData();
+    // The first opening waits a moment for the device, so it does not start as "No device paired".
+    if (!syncDetailsDevice) await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, SYNC_DETAILS_FIRST_READ_MS))]);
     syncDetailsOpen = true;
-    void refreshSyncDetailsData();
   }
 
   function openSyncPairingFromDetails() {
@@ -314,7 +322,7 @@
   }
 
   // Lightweight navigation history for TitleBar Back / Forward controls.
-  // The app reopens on the page it closed on. Settings replaces the sidebar, so there Back needs somewhere to go.
+  // A reload stays on the page it was on. Settings replaces the sidebar, so there Back needs somewhere to go.
   let navHistory = $state<NavPage[]>(
     untrack(() => (store.navPage === "settings" ? [store.lastPrimaryNavPage, "settings"] : [store.navPage])),
   );
@@ -352,7 +360,7 @@
     if (!hasDetailLayer) return "";
     if (navPage === "home") return $_("shell.navigation.home");
     if (navPage === "library") return $_("shell.navigation.library");
-    if (navPage === "search") return $_("shell.navigation.browse");
+    if (navPage === "search") return $_(store.searchSection === "sources" ? "home.sections.sources" : "shell.navigation.browse");
     if (navPage === "downloads") return $_("shell.navigation.downloads");
     return "";
   });
@@ -371,6 +379,15 @@
     const reading = readerActive;
     if (!showingWork && !reading) untrack(() => endMigrationPeek({ restore: false }));
   });
+
+  /** What Escape closes on a work's page before it leaves the page. */
+  const DETAIL_ESCAPE_LAYERS = '[role="menu"], [role="listbox"], [role="dialog"], [aria-haspopup][aria-expanded="true"], .fp-menu, .ch-selected';
+
+  /** The palette and the pages under the work stay in the document while hidden, so only what shows counts. */
+  function detailLayerOpen(): boolean {
+    return [...document.querySelectorAll<HTMLElement>(DETAIL_ESCAPE_LAYERS)]
+      .some((layer) => !layer.closest("[inert], [aria-hidden=\"true\"]") && layer.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  }
 
   function handleNavBack() {
     if (themeEditor) {
@@ -685,7 +702,7 @@
       const direction = detailReturns ? -1 : 1;
       detailReturns = false;
       detailSettled = false;
-      const entrance = playRouteArrival(detailHost?.querySelector(":scope > .detail-layer:not([data-detail-leaving])"), {
+      const entrance = playRouteArrival(detailHost?.querySelector(":scope > .detail-layer:not([inert])"), {
         direction,
         distance: 32,
         duration: 260,
@@ -712,13 +729,11 @@
     }
   });
 
-  function detailExit(node: HTMLElement): TransitionConfig {
+  // Svelte keeps the layer `inert` while it leaves (styled below) and undoes that by itself if the work is reopened.
+  function detailExit(_node: HTMLElement): TransitionConfig {
     if (readerActive || navPage === "settings" || navPage === "downloads" || prefersReducedMotion()) {
       return { duration: 0 };
     }
-    node.setAttribute("data-detail-leaving", "");
-    node.style.pointerEvents = "none";
-    node.style.zIndex = "19";
     return {
       duration: 180,
       easing: cubicIn,
@@ -874,13 +889,22 @@
       shellPane.wide = window.innerWidth >= PANE_WIDE_MIN;
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (readerActive || isEditableKeyboardTarget(event.target) || hasDialogFocusBoundary(document)) return;
+      if (readerActive || hasDialogFocusBoundary(document)) return;
+      // A search field keeps its keys, but Ctrl+1..5, Ctrl+B and Ctrl+, are not text.
+      if (isEditableKeyboardTarget(event.target) && !(event.target instanceof HTMLInputElement && (event.ctrlKey || event.metaKey))) return;
       if (themePreview && (event.key === "Escape" || (event.key === "Enter" && event.target === document.body))) {
         event.preventDefault();
         onCloseThemePreview?.(event.key === "Enter");
         return;
       }
       const mod = event.ctrlKey || event.metaKey;
+      // Escape leaves a work's page, once nothing smaller on it is open.
+      if (event.key === "Escape" && !mod && !event.altKey && !event.shiftKey && hasDetailLayer) {
+        if (event.defaultPrevented || detailLayerOpen()) return;
+        event.preventDefault();
+        handleNavBack();
+        return;
+      }
       if (mod && !event.altKey && !event.shiftKey) {
         const key = event.key.toLowerCase();
         if (key === "b") {
@@ -1191,10 +1215,11 @@
   {#if syncDetailsOpen}
     <SyncDetailsModal
       device={syncDetailsDevice}
+      joined={syncDetailsJoined}
       progress={syncDetailsProgress}
       waitingWorks={syncDetailsWaitingWorks}
       paused={syncDetailsReplication?.paused ?? false}
-      lastSyncAtMs={syncDetailsReplication?.lastAppliedAtMs ?? syncDetailsReplication?.lastConnectedAtMs ?? null}
+      lastSyncAtMs={syncdLastSyncAtMs(syncDetailsReplication, syncDetailsDevice && !syncDetailsJoined ? [syncDetailsDevice] : [])}
       onClose={() => { syncDetailsOpen = false; }}
       onPairAgain={openSyncPairingFromDetails}
       onAllDetails={openSyncDeviceDetails}
@@ -1409,6 +1434,13 @@
     z-index: calc(var(--component-app-leaving-page-z-index) - 1);
   }
 
+  /* A page root on its way out (`leaveView`). */
+  :global(:root [data-leaves][inert]) {
+    position: absolute;
+    inset: 0;
+    z-index: var(--component-app-leaving-page-z-index);
+  }
+
   .main > :global([data-route-arriving]) {
     z-index: var(--component-app-leaving-page-z-index);
   }
@@ -1424,6 +1456,9 @@
     background: var(--ep-bg-base, var(--component-detail-layer-bg));
   }
 
+  .root > .detail-layer:global([inert]) {
+    z-index: calc(var(--ep-z-canvas) + 17);
+  }
   .root > .detail-layer {
     top: var(--ep-tb-h);
   }

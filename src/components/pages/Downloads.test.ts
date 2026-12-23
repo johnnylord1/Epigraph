@@ -273,6 +273,30 @@ describe("Downloads", () => {
     expect(screen.getByRole("button", { name: "Pause all" })).toBeTruthy();
   });
 
+  test("stops offering Pause all as soon as the queue stops, even when the server is slow to answer", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const original = gqlMock.getMockImplementation()!;
+    gqlMock.mockImplementation(async (query, variables) => {
+      const result = await original(query, variables);
+      return String(query).includes("mutation StopDownloader") ? await answer.promise.then(() => result) : result;
+    });
+    try {
+      render(Downloads);
+      await waitFor(() => expect(screen.getByText("Vagabond")).toBeTruthy());
+      await fireEvent.click(screen.getByRole("button", { name: "Pause all" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Pause all" })).toBeNull());
+
+      await fireEvent.click(screen.getByRole("button", { name: "Resume all" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Pause all" }).hasAttribute("disabled")).toBe(false));
+      // The late answer belongs to a pause that no longer holds.
+      answer.resolve(null);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByRole("button", { name: "Pause all" }).hasAttribute("disabled")).toBe(false);
+    } finally {
+      gqlMock.mockImplementation(original);
+    }
+  });
+
   test("connects pause all, resume all, and row remove to the real mutations", async () => {
     render(Downloads);
 
