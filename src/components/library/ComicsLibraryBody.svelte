@@ -135,6 +135,12 @@
   /** The works the Share dialog shows, in library order; null while it is closed. */
   let shareMangas = $state<Manga[] | null>(null);
   let pendingRemoval = $state.raw<Manga[] | null>(null);
+
+  /** Opens the Share dialog for one work, for the featured work's menu above the grid. */
+  export function shareWork(manga: Manga) {
+    shareMangas = [manga];
+  }
+
   let failedCoverKeys = $state(new Set<string>());
   let coverRetryCounts = $state(new Map<string, number>());
   let coverWakeAttemptedKeys = $state(new Set<string>());

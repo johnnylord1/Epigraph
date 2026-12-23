@@ -228,7 +228,6 @@ describe("LibraryToolbar", () => {
         alsoReading: [],
         onResume,
         onDetails: vi.fn(),
-        onMore: vi.fn(),
       },
     });
     expect(screen.queryByText("Continue reading")).toBeNull();
@@ -236,10 +235,10 @@ describe("LibraryToolbar", () => {
     expect(onResume).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps Continue reading, Details, and More as separate hero actions", async () => {
+  test("opens the details from the cover, and keeps the work's other actions in More", async () => {
     const onResume = vi.fn();
     const onDetails = vi.fn();
-    const onMore = vi.fn();
+    const onShare = vi.fn();
     render(LibraryFeaturedHero, {
       props: {
         title: "The Lantern Keeper",
@@ -250,20 +249,22 @@ describe("LibraryToolbar", () => {
         alsoReading: [],
         onResume,
         onDetails,
-        onMore,
-        onRemove: vi.fn(),
+        moreItems: [{ label: "Share", onClick: onShare }],
       },
     });
 
     await fireEvent.click(screen.getByRole("button", { name: /Continue reading/ }));
-    await fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Open details: The Lantern Keeper" }));
+    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "More for The Lantern Keeper" }));
+    expect(screen.queryByRole("menuitem", { name: "Open details" })).toBeNull();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Share" }));
     expect(onResume).toHaveBeenCalledTimes(1);
     expect(onDetails).toHaveBeenCalledTimes(1);
-    expect(onMore).toHaveBeenCalledTimes(1);
+    expect(onShare).toHaveBeenCalledTimes(1);
   });
 
-  test("drops More when the work cannot be removed, since its menu would only repeat Details", () => {
+  test("drops More when the work has no other actions", () => {
     render(LibraryFeaturedHero, {
       props: {
         title: "Salt and Static",
@@ -274,11 +275,10 @@ describe("LibraryToolbar", () => {
         alsoReading: [],
         onResume: vi.fn(),
         onDetails: vi.fn(),
-        onMore: vi.fn(),
       },
     });
 
-    expect(screen.getByRole("button", { name: "Details" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open details: Salt and Static" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "More for Salt and Static" })).toBeNull();
   });
 

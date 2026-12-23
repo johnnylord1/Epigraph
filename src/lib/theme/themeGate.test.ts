@@ -201,10 +201,10 @@ describe("final derived theme gate", () => {
 
     expect(selectorStart).toBeGreaterThan(-1);
     expect(selectorEnd).toBeGreaterThan(selectorStart);
-    expect(exactSources).toHaveLength(165);
+    expect(exactSources).toHaveLength(162);
     expect(builtinBlock).toContain("--color-on-accent-strong: #352660;");
     expect(outsideBuiltin).not.toMatch(/--color-on-accent-strong\s*:/);
-    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(165);
+    expect(new Set(exactSources.map(({ name }) => name)).size).toBe(162);
     expect(missingFallback).toEqual([]);
     expect(unreferenced).toEqual([]);
     expect(leaked).toEqual([]);
@@ -330,13 +330,13 @@ describe("final derived theme gate", () => {
       runtime: runtime.length,
       neutral: neutral.length,
     }).toEqual({
-      componentColors: 989,
-      editable: 883,
-      absolute: 144,
+      componentColors: 965,
+      editable: 863,
+      absolute: 137,
       absoluteOnly: 0,
-      mixedEditableAbsolute: 144,
+      mixedEditableAbsolute: 137,
       runtime: 8,
-      neutral: 106,
+      neutral: 102,
     });
     expect(unresolved).toEqual([]);
   });
@@ -355,7 +355,7 @@ describe("final derived theme gate", () => {
       "--ep-bg-canvas",
       "--component-library-card-list-bg",
       "--component-browse-searchbar-background",
-      "--component-sources-root-bg",
+      "--component-sources-window-bg",
       "--component-reader-bg",
       "--component-migration-modal-bg",
       "--component-updater-pill-bg",

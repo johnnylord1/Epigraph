@@ -1962,6 +1962,8 @@ class Store {
   activityPanelOpen: boolean = $state(false);
   activityPanelReturnPage: NavPage | null = $state(null);
   searchTabHint:     SearchHubTab | null = $state(null);
+  /** Which of the two sections of the Search page is on screen; the sidebar marks it. */
+  searchSection:     "browse" | "sources" = $state("browse");
   searchBrowseHint:  SearchBrowseTab | null = $state(null);
   searchSourcesPaneHint: SearchSourcesPane | null = $state(null);
   searchVisibilityDismissed: boolean  = $state(false);
@@ -2414,7 +2416,10 @@ class Store {
       changed = true;
     }
     if (!changed) return;
-    this.history = [...byChapter.values()].sort((a, b) => b.readAt - a.readAt).slice(0, 300);
+    const merged = [...byChapter.values()].sort((a, b) => b.readAt - a.readAt).slice(0, 300);
+    // Reads older than a full history are cut again: nothing changed, so nothing redraws or saves.
+    if (merged.length === this.history.length && merged.every((entry, index) => entry === this.history[index])) return;
+    this.history = merged;
   }
   clearLibraryUpdateNotifications()     { this.libraryUpdateNotifications = []; this.libraryUpdateIssues = []; }
   clearSystemNotifications()            { this.systemNotifications = []; }

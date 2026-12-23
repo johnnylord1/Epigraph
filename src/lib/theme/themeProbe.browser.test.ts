@@ -22,7 +22,7 @@ const surfaceTokens = [
   "--component-downloads-summary-bg",
   "--component-library-card-list-bg",
   "--component-browse-searchbar-background",
-  "--component-sources-root-bg",
+  "--component-sources-window-bg",
   "--component-reader-bg",
   "--component-migration-modal-bg",
   "--component-updater-pill-bg",
@@ -220,7 +220,7 @@ describe("test-only theme probe", () => {
       const builtinShadow = computedShadow("--component-card-shadow");
       const builtinRadius = computedToken("--component-toast-radius");
 
-      expect(exactProperties).toHaveLength(206);
+      expect(exactProperties).toHaveLength(203);
       expect(applyCustomTheme(root, {
         version: 5,
         id: "custom:empty-nocturne-browser",
@@ -432,7 +432,7 @@ describe("test-only theme probe", () => {
       const sourceNames = builtinExactSourceNames();
       const builtin = new Map(sourceNames.map((token) => [token, computedToken(token)]));
 
-      expect(sourceNames).toHaveLength(165);
+      expect(sourceNames).toHaveLength(162);
       applyProbeContract(true);
       await new Promise(requestAnimationFrame);
       const custom = new Map(sourceNames.map((token) => [token, computedToken(token)]));
@@ -452,7 +452,7 @@ describe("test-only theme probe", () => {
       expect(
         sourceNames.filter((token) => custom.get(token) !== builtin.get(token)).length,
         "the custom V5 contract must materially change the exact Nocturne source palette",
-      ).toBeGreaterThanOrEqual(165);
+      ).toBeGreaterThanOrEqual(162);
     } finally {
       restoreRootState(original);
       await new Promise(requestAnimationFrame);

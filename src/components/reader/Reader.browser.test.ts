@@ -6,7 +6,8 @@ import { DEFAULT_SETTINGS, store } from "../../store/state.svelte";
 import type { Chapter, Manga } from "../../lib/types";
 import { resetMangaProgressRuntimeForTests } from "../../lib/reader/mangaProgressRuntime";
 
-const { fetchPages, writes, storedPage, preloadBlobUrls, warmResolvedMediaUrl } = vi.hoisted(() => ({
+const { fetchPages, writes, storedPage, preloadBlobUrls, warmResolvedMediaUrl, imageDelay } = vi.hoisted(() => ({
+  imageDelay: { ms: 0 },
   fetchPages: vi.fn(),
   storedPage: vi.fn(async (_chapterId: number) => 0),
   writes: [] as Array<{ ids: number[]; lastPageRead: number; isRead: boolean }>,
@@ -30,7 +31,7 @@ vi.mock("../../lib/client", () => ({
 vi.mock("../../lib/imageCache", () => ({
   acquireResolvedMediaUrl: vi.fn(async (url: string) => ({ url, resolvedUrl: url, release: () => {} })),
   preloadBlobUrls, resetImageCache: vi.fn(),
-  resolvedImage: (node: HTMLImageElement, input: string) => { node.src = input; return { update(next: string) { node.src = next; }, destroy() {} }; }, warmResolvedMediaUrl,
+  resolvedImage: (node: HTMLImageElement, input: string) => { if (imageDelay.ms) setTimeout(() => { node.src = input; }, imageDelay.ms); else node.src = input; return { update(next: string) { node.src = next; }, destroy() {} }; }, warmResolvedMediaUrl,
 }));
 vi.mock("../../lib/reader/storedChapterPage", () => ({ storedChapterPage: storedPage }));
 vi.mock("../../lib/discord", () => ({ setReading: vi.fn(async () => {}), clearActivity: vi.fn(async () => {}) }));
@@ -48,6 +49,7 @@ function clickViewer(viewer: HTMLElement, fx: number, fy = 0.5) {
 
 describe("manga reader progress lifecycle", () => {
   beforeEach(() => {
+    imageDelay.ms = 0;
     localStorage.clear();
     resetMangaProgressRuntimeForTests();
     writes.length = 0;
@@ -227,6 +229,73 @@ describe("manga reader progress lifecycle", () => {
     await waitFor(() => expect(seam().textContent).toContain("Finished · Chapter 1"));
   });
 
+  const stripChapterList = () => [81, 82, 83, 84, 85].map((id, i) => ({ id, mangaId: 91, name: `Quiet Canals ${i}`, chapterNumber: i + 1, pageCount: 10, lastPageRead: 0, isRead: false }) as Chapter);
+
+  test("reads on through every chapter of the strip while its images are still arriving", async () => {
+    store.settings.pageStyle = "longstrip";
+    store.settings.fitMode = "width";
+    store.settings.autoNextChapter = true;
+    imageDelay.ms = 250;
+    store.activeChapterList = stripChapterList();
+    store.activeChapter = store.activeChapterList[0];
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelectorAll("img[data-local-page]")).toHaveLength(10));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    await fireEvent.pointerDown(viewer);
+    const seen = new Set<string>();
+    const order: number[] = [];
+    let early: string | null = null;
+    for (let step = 0; step < 220 && !seen.has("85/10"); step += 1) {
+      viewer.scrollTop += 500;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const view = viewer.getBoundingClientRect();
+      for (const img of container.querySelectorAll<HTMLImageElement>("img[data-local-page]")) {
+        const box = img.getBoundingClientRect();
+        if (box.bottom <= view.top || box.top >= view.bottom) continue;
+        seen.add(`${img.dataset.chapter}/${img.dataset.localPage}`);
+        if (order.at(-1) !== Number(img.dataset.chapter)) order.push(Number(img.dataset.chapter));
+      }
+      for (const chapter of store.activeChapterList) {
+        if (chapter.isRead && !seen.has(`${chapter.id}/10`)) early ??= `chapter ${chapter.id} was marked read before its last page`;
+      }
+      const inStrip = new Set([...container.querySelectorAll<HTMLElement>("img[data-chapter]")].map((img) => img.dataset.chapter));
+      expect(inStrip.size).toBeLessThanOrEqual(3);
+    }
+    expect(early).toBeNull();
+    // Every page of every chapter passed by: none was skipped, and the strip never got stuck.
+    expect(seen.size).toBe(50);
+    expect([...new Set(order)]).toEqual([81, 82, 83, 84, 85]);
+  }, 40000);
+
+  test("offers another try at the end of the strip when the next chapter does not load", async () => {
+    store.settings.pageStyle = "longstrip";
+    store.settings.fitMode = "width";
+    store.settings.autoNextChapter = true;
+    store.activeChapterList = stripChapterList();
+    store.activeChapter = store.activeChapterList[0];
+    const { container } = render(Reader);
+    await waitFor(() => expect(container.querySelectorAll("img[data-local-page]")).toHaveLength(10));
+    const viewer = container.querySelector<HTMLElement>(".viewer")!;
+    await waitFor(() => expect(container.querySelector("img[data-local-page='1']")).toHaveAttribute("data-page-state", "loaded"));
+    const loadPages = fetchPages.getMockImplementation();
+    fetchPages.mockRejectedValue(new Error("offline"));
+    await fireEvent.pointerDown(viewer);
+    const toEnd = async () => { viewer.scrollTop = viewer.scrollHeight; await new Promise((resolve) => setTimeout(resolve, 80)); };
+    await waitFor(async () => {
+      await toEnd();
+      expect(container.querySelector(".strip-seam-status")?.textContent).toContain("The next chapter did not load.");
+    }, { timeout: 5000 });
+    const calls = fetchPages.mock.calls.length;
+    viewer.scrollTop -= 200;
+    await toEnd();
+    expect(fetchPages.mock.calls.length).toBe(calls);
+
+    if (loadPages) fetchPages.mockImplementation(loadPages);
+    else fetchPages.mockResolvedValue({ fetchChapterPages: { pages: Array.from({ length: 10 }, (_, i) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><text>${i}</text></svg>`)}`) } });
+    await fireEvent.click(container.querySelector<HTMLButtonElement>(".strip-seam-status button")!);
+    await waitFor(() => expect(container.querySelectorAll('img[data-chapter="82"]')).toHaveLength(10));
+  }, 20000);
+
   test("keeps the longstrip page under the read line when the viewer is resized, as fullscreen does", async () => {
     store.settings.pageStyle = "longstrip";
     store.settings.fitMode = "width";
@@ -275,7 +344,7 @@ describe("manga reader progress lifecycle", () => {
     const images = [...container.querySelectorAll<HTMLImageElement>("img[data-local-page]")];
     await waitFor(() => expect(images.every((img) => img.complete && img.naturalHeight > 0)).toBe(true));
     // A slice taller than the viewer used to be capped to its height and shrink narrower.
-    expect(new Set(images.map((img) => Math.round(img.getBoundingClientRect().width)))).toEqual(new Set([400]));
+    await waitFor(() => expect(new Set(images.map((img) => Math.round(img.getBoundingClientRect().width)))).toEqual(new Set([400])));
   });
 
   test("opens a page taller than the viewer at its top", async () => {

@@ -59,20 +59,19 @@ describe("Sources theme token contract", () => {
     expect(unused).toEqual([]);
   });
 
-  it("uses extension row proportions that fit long language names and a name-based initial badge", () => {
+  it("lays extensions out in columns that follow the width, with a name-based initial badge", () => {
     const source = read("src/components/pages/SourcesView.svelte");
-    const rowRule = Array.from(source.matchAll(/\.extensionCard\s*\{([^}]*)\}/g), (match) => match[1] ?? "")
-      .find((rule) => rule.includes("184px 96px 150px")) ?? "";
+    const listRule = lastStyleRule(source, ".extensionList,\n  .pendingUpdatesRows");
+    const cardRule = lastStyleRule(source, ".extensionCard");
     const initialRule = lastStyleRule(source, ".extensionInitial");
     const iconRule = lastStyleRule(source, ".extensionCardIcon");
 
-    expect(rowRule).toContain("grid-template-columns: 34px minmax(0, 1fr) 184px 96px 150px;");
-    expect(rowRule).toContain("height: 54px;");
-    expect(rowRule).toContain("padding: 0;");
-    expect(rowRule).toContain("margin: 0;");
-    expect(rowRule).toContain("border-radius: var(--ep-radius-md);");
+    expect(listRule).toContain("grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));");
+    expect(cardRule).toContain("grid-template-columns: 40px minmax(0, 1fr) auto;");
+    expect(cardRule).toContain("min-height: 56px;");
+    expect(cardRule).toContain("border-radius: var(--ep-radius-md);");
     expect(source).toContain('<span class="extensionIconWrap">');
-    expect(source).toContain('class="extensionCardIcon extensionInitial ep-mono" style:--h={fallbackCoverHue(primary.name)}');
+    expect(source).toContain('class="extensionCardIcon extensionInitial ep-mono" style:--h={fallbackCoverHue(extension.name)}');
     expect(iconRule).toContain("border-radius: var(--ep-radius-lg);");
     expect(initialRule).not.toContain("color:");
   });
@@ -111,9 +110,10 @@ describe("Sources theme token contract", () => {
     expect(source).toContain("availableCount");
     expect(source).not.toContain("sourceTabSeparator");
     expect(source).toContain('class="headerAction sourceActionLink"');
-    expect(source).toContain('class="extensionVersion"');
     expect(source).toContain('extensionRowActions');
-    expect(source).toContain('className="extensionSwitch"');
+    // One way to each action: the row opens the settings, the trash removes. No switch or gear repeats them.
+    expect(source).not.toContain("<Switch");
+    expect(source).not.toContain("GearSix");
     expect(actionRule).toContain("border: 0;");
     expect(actionRule).toContain("background: transparent;");
   });

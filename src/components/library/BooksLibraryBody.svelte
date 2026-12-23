@@ -403,6 +403,17 @@
     }
   }
 
+  /** Opens the Share dialog for one card, for the featured work's menu above the grid. */
+  export function shareWork(cardId: string) {
+    const works = buildShareWorksForSelection(new Set([cardId]));
+    if (works.length) shareMangas = works;
+  }
+
+  /** Asks before removing, for the featured work's menu above the grid. */
+  export function askRemoval(removal: { books: BookEntry[]; novels: PersistedNovelLibraryEntry[] }) {
+    pendingRemoval = removal;
+  }
+
   /** Imports books chosen in the system file picker, for people who do not drag files in. */
   export async function pickBooksToImport() {
     if (importingDrop) return;

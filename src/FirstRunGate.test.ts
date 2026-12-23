@@ -132,7 +132,7 @@ describe("first-run startup gate", () => {
     expect(document.querySelector(".epigraph-app-shell")).not.toBeNull();
   });
 
-  it("keeps the inactive library inert while exiting and hidden once Home settles", async () => {
+  it("keeps the outgoing library out of the Tab order and hidden once Home settles", async () => {
     localStorage.setItem(FIRST_RUN_STORAGE_KEY, JSON.stringify({ ...createFirstRunState(), status: "complete", step: "complete" }));
     const { container } = render(Layout);
     const front = (page: string) => container.querySelector<HTMLElement>(`.is-front[data-keepalive-page="${page}"]`);
@@ -140,12 +140,14 @@ describe("first-run startup gate", () => {
     store.navPage = "library";
     await waitFor(() => expect(front("library")).toBeTruthy());
     const library = front("library")!;
-    let finishExit: (() => void) | null = null;
+    const exit: { finish: (() => void) | null } = { finish: null };
     const exitAnim = {
       cancel: vi.fn(),
-      set onfinish(cb: (() => void) | null) { finishExit = cb; },
+      set onfinish(cb: (() => void) | null) { exit.finish = cb; },
     } as unknown as Animation;
     library.animate = vi.fn(() => exitAnim);
+    // jsdom has no Web Animations; Home is the page that leaves on the second round.
+    container.querySelector<HTMLElement>('[data-keepalive-page="home"]')!.animate = vi.fn(() => exitAnim);
     const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
     const arrival = vi.spyOn(motion, "playRouteArrival").mockReturnValue({
       cancel: vi.fn(),
@@ -156,12 +158,19 @@ describe("first-run startup gate", () => {
       store.navPage = "home";
       await waitFor(() => expect(arrival).toHaveBeenCalledWith(front("home"), expect.anything()));
       expect(library.getAttribute("aria-hidden")).toBe("true");
-      expect(library.inert).toBe(true);
+      // Inherited, so it would restyle every card of the page on each switch.
+      expect(library.inert).toBeFalsy();
       expect(library.hasAttribute("data-route-outgoing")).toBe(true);
       expect(library.animate).toHaveBeenCalledTimes(1);
-      finishExit?.();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
       expect(library.hasAttribute("data-route-outgoing")).toBe(false);
-      expect(library.inert).toBe(false);
+
+      store.navPage = "library";
+      await waitFor(() => expect(front("library")).toBeTruthy());
+      store.navPage = "home";
+      await waitFor(() => expect(library.hasAttribute("data-route-outgoing")).toBe(true));
+      exit.finish?.();
+      expect(library.hasAttribute("data-route-outgoing")).toBe(false);
     } finally {
       reduced.mockRestore();
       arrival.mockRestore();

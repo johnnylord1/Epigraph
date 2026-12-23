@@ -11,7 +11,7 @@
 
 <script lang="ts">
   import { _ } from "../../lib/i18n/runtime";
-  import { Trash, DotsThree, Info } from "phosphor-svelte";
+  import { DotsThree } from "phosphor-svelte";
   import ContextMenu, { type MenuEntry } from "../shared/ContextMenu.svelte";
   import Cover from "../ui/Cover.svelte";
   import CoverLight from "../ui/CoverLight.svelte";
@@ -28,19 +28,15 @@
     alsoReading: LibraryAlsoReadingItem[];
     onResume: () => void;
     onDetails: () => void;
-    onMore: () => void;
-    onRemove?: () => void;
+    /** What the work's ⋯ offers. The cover already opens the details, so they are not listed again. */
+    moreItems?: MenuEntry[];
   };
 
-  let { title, author, coverSrc, started = true, eyebrow, detail, alsoReading, onResume, onDetails, onMore, onRemove }: Props = $props();
+  let { title, author, coverSrc, started = true, eyebrow, detail, alsoReading, onResume, onDetails, moreItems = [] }: Props = $props();
   const readLabel = $derived(started ? $_("home_continueReading") : $_("detail_actions_startReading"));
   // The work's ⋯ opens the shared library menu, so it reads like the cover's own.
   let moreTrigger = $state<HTMLButtonElement>();
   let moreAt = $state<{ x: number; y: number } | null>(null);
-  const moreItems = $derived<MenuEntry[]>([
-    { label: $_("browse_preview_openDetails"), icon: Info, onClick: onDetails },
-    ...(onRemove ? [{ label: $_("ui_removeFromLibrary"), icon: Trash, danger: true, onClick: onRemove }] : []),
-  ]);
 
   function toggleMore(event: MouseEvent) {
     if (moreAt) {
@@ -49,7 +45,6 @@
     }
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     moreAt = { x: rect.left, y: rect.bottom + 6 };
-    onMore();
   }
   let heroSectionEl = $state<HTMLElement | null>(null);
   let heroCoverEl = $state<HTMLDivElement | null>(null);
@@ -79,7 +74,9 @@
 >
   <CoverLight src={coverSrc ?? ""} target={heroCoverEl} container={heroSectionEl} />
   <div class="feature-cover-wrap" bind:this={heroCoverEl}>
-    <Cover src={coverSrc} alt={title} size="hero" className="feature-cover" />
+    <button type="button" class="feature-cover-open" aria-label={`${$_("browse_preview_openDetails")}: ${title}`} title={$_("browse_preview_openDetails")} onclick={onDetails}>
+      <Cover src={coverSrc} alt="" size="hero" className="feature-cover" />
+    </button>
   </div>
 
   <div class="feature-info">
@@ -88,18 +85,16 @@
     <div class="feature-action-row">
       <ContinueRibbon {eyebrow} {detail} actionLabel={readLabel} onAction={onResume}>
         {#snippet afterAction()}
-          <div class="feature-links">
-            <button type="button" class="feature-link" onclick={onDetails}>{$_("syncd_modal_details")}</button>
-            <!-- Without Remove the menu would only repeat Details beside it. -->
-            {#if onRemove}
+          {#if moreItems.length > 0}
+            <div class="feature-links">
               <button type="button" bind:this={moreTrigger} class="feature-more" aria-label={$_("library.hero.moreFor", { title })} title={$_("ui_more")} aria-haspopup="menu" aria-expanded={moreAt !== null} onclick={toggleMore}>
-                <DotsThree size={17} weight="bold" aria-hidden="true" />
+                <DotsThree size={20} weight="bold" aria-hidden="true" />
               </button>
               {#if moreAt}
                 <ContextMenu trigger={moreTrigger} label={$_("library.hero.moreActionsFor", { title })} x={moreAt.x} y={moreAt.y} items={moreItems} onClose={() => (moreAt = null)} />
               {/if}
-            {/if}
-          </div>
+            </div>
+          {/if}
         {/snippet}
       </ContinueRibbon>
     </div>
@@ -140,6 +135,21 @@
     flex: 0 0 152px;
     width: 152px;
     height: 228px;
+  }
+
+  .feature-cover-open {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border-radius: var(--ep-radius-cover);
+    background: transparent;
+    cursor: default;
+  }
+
+  .feature-cover-open:focus-visible {
+    outline: 2px solid var(--ep-accent);
+    outline-offset: 2px;
   }
 
   :global(.ep-cover.feature-cover) {
@@ -200,38 +210,30 @@
     min-width: 0;
   }
 
-  /* Details sits on the action's baseline (the action has a 9px underline band below its text);
-     the 30px More target starts 10px after Details, as in library.html. */
+  /* More centers on the action's text: the action has a 9px underline band below it. */
   .feature-links {
     display: inline-flex;
-    align-items: center;
-    gap: 10px;
     flex: none;
     padding-bottom: 9px;
     position: relative;
   }
 
-  .feature-link,
   .feature-more {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    width: 30px;
+    height: 30px;
     padding: 0;
+    border-radius: var(--ep-radius-sm);
     color: var(--ep-ink-2);
     background: transparent;
-    font-family: var(--ep-font-ui);
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 18px;
-    transition: color 120ms var(--ep-ease-out);
+    transition: color 120ms var(--ep-ease-out), background-color 120ms var(--ep-ease-out);
   }
 
-  .feature-more { width: 30px; height: 30px; border-radius: var(--ep-radius-sm); }
+  .feature-more:hover,
+  .feature-more[aria-expanded="true"] { color: var(--ep-ink-1); background: var(--ep-hover); }
 
-  .feature-link:hover,
-  .feature-more:hover { color: var(--ep-ink-1); }
-
-  .feature-link:focus-visible,
   .feature-more:focus-visible {
     outline: 2px solid var(--ep-accent);
     outline-offset: 3px;

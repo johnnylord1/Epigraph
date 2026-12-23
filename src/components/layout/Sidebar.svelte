@@ -69,11 +69,10 @@
 
   let showAllShelves = $state(false);
   let pendingNav = $state<NavPage | null>(null);
-  let activeSearchView = $state<"browse" | "sources">("browse");
   const shownNav = $derived(pendingNav ?? store.navPage);
   const activeTabId = $derived.by((): SidebarTabId | "settings" => {
     if (shownNav === "search") {
-      if (store.searchTabHint === "sources" || activeSearchView === "sources") return "sources";
+      if (store.searchTabHint === "sources" || store.searchSection === "sources") return "sources";
       return "search";
     }
     return shownNav;
@@ -233,12 +232,12 @@
 
   function navigate(id: SidebarTabId) {
     if (id === "sources") {
-      activeSearchView = "sources";
+      store.searchSection = "sources";
       commitNav("search", () => openSearchSources("browse"));
       return;
     }
     if (id === "search") {
-      activeSearchView = "browse";
+      store.searchSection = "browse";
       commitNav("search", () => {
         setSearchTabHint("keyword");
         setNavPage("search");

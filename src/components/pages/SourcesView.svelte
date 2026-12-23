@@ -13,7 +13,6 @@
     DownloadSimple,
     FileArrowUp,
     GitBranch,
-    GearSix,
     LinkSimple,
     Trash,
   } from "phosphor-svelte";
@@ -78,7 +77,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   import { getSuwayomiRuntimeStatus } from "../../lib/suwayomiRuntimeUpdate";
   import { detectSetupState, type SetupState } from "../../lib/setupState";
   import LangFlag from "../ui/LangFlag.svelte";
-  import Switch from "../ui/Switch.svelte";
   import NocturneState from "../shared/NocturneState.svelte";
   import SetupStatusCard from "../shared/SetupStatusCard.svelte";
   import ExtensionSettingsPanel from "./ExtensionSettingsPanel.svelte";
@@ -182,21 +180,23 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     return name.trim().slice(0, 1).toLocaleUpperCase() || "?";
   }
 
-  function extensionSubtitle(extension: ManagedExtension, languageCount: number) {
-    if (extension.kind === "novels") {
-      return extension.site?.trim()
-        || (extension.repositoryUrl ? repositoryLabel(extension.repositoryUrl) : "LNReader");
-    }
-    if (languageCount > 1) return $_("sources.card.languages", { count: languageCount });
-    return isMultiLanguage(extension.lang) ? $_("sources.card.multiLanguage") : $_("sources.card.oneSource");
-  }
-
   function isMultiLanguage(lang: string): boolean {
     return languageFlag(lang) === "multi";
   }
 
   function extensionLanguage(lang: string): string {
-    return isMultiLanguage(lang) ? $_("sources.card.multi") : languageFlagName(lang, appliedAppLanguage() ?? "en");
+    return isMultiLanguage(lang) ? $_("sources.card.multiLanguage") : languageFlagName(lang, appliedAppLanguage() ?? "en");
+  }
+
+  // One quiet line under the name: language, version, then what only some extensions have to say.
+  function extensionMeta(extension: ManagedExtension, languageCount: number) {
+    const parts = [extensionLanguage(extension.lang), extension.versionName];
+    if (extension.kind === "novels") {
+      parts.push(extension.site?.trim() || (extension.repositoryUrl ? repositoryLabel(extension.repositoryUrl) : "LNReader"));
+    } else if (languageCount > 1) {
+      parts.push($_("sources.card.languages", { count: languageCount }));
+    }
+    return parts.filter(Boolean).join(" · ");
   }
 
   const novelCatalogCount = $derived.by<number>(() => {
@@ -1688,6 +1688,43 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   {#if extension.isNsfw}<em class="extensionAdult">18+</em>{/if}
 {/snippet}
 
+{#snippet extensionIdentity(name: string, extension: ManagedExtension, languageCount: number)}
+  <span class="extensionIconWrap">
+    <span class="extensionCardIcon extensionInitial ep-mono" style:--h={fallbackCoverHue(extension.name)} aria-hidden="true">{extensionInitial(extension.name)}</span>
+    {#if extension.iconUrl}
+      <img
+        class="extensionCardIcon extensionImage"
+        src={resolveServiceIconUrl(extension.iconUrl, { kind: "extension" })}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        onload={(event) => ((event.currentTarget as HTMLImageElement).dataset.loaded = "")}
+        onerror={(event) => ((event.currentTarget as HTMLImageElement).hidden = true)}
+      />
+    {/if}
+  </span>
+  <div class="extensionCardCopy">
+    <h3>{@render extensionTitle(name, extension)}</h3>
+    <p title={extension.apkName}>
+      <span class="extensionFlag" aria-hidden="true"><LangFlag lang={extension.lang} /></span>
+      <span class="ep-trunc">{extensionMeta(extension, languageCount)}</span>
+    </p>
+  </div>
+{/snippet}
+
+{#snippet removeAction(name: string, extension: ManagedExtension)}
+  <button
+    class="extensionRowAction"
+    type="button"
+    aria-label={$_("sources.card.remove", { name })}
+    title={$_("sources.card.remove", { name })}
+    disabled={isExtensionWorking(extension.pkgName)}
+    onclick={(event) => removeExtension(extension, event)}
+  >
+    <Trash size={15} />
+  </button>
+{/snippet}
+
 <svelte:window onkeydown={handleUtilityPanelKeydown} />
 
 <div
@@ -2018,39 +2055,12 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                 onclick={() => openExtensionSettings(extension)}
                 onkeydown={(event) => event.key === "Enter" && openExtensionSettings(extension)}
               >
-                <span class="extensionIconWrap">
-                  <span class="extensionCardIcon extensionInitial ep-mono" style:--h={fallbackCoverHue(extension.name)} aria-hidden="true">{extensionInitial(extension.name)}</span>
-                  {#if extension.iconUrl}
-                    <img
-                      class="extensionCardIcon extensionImage"
-                      src={resolveServiceIconUrl(extension.iconUrl, { kind: "extension" })}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      onerror={(event) => ((event.currentTarget as HTMLImageElement).hidden = true)}
-                    />
-                  {/if}
-                </span>
-                <div class="extensionCardCopy">
-                  <h3>{@render extensionTitle(extension.name, extension)}</h3>
-                  <p>{extensionSubtitle(extension, 1)}</p>
-                </div>
-                <span class="extensionLanguage">
-                  <span class="extensionFlag" aria-hidden="true"><LangFlag lang={extension.lang} /></span>
-                  <span class="ep-trunc">{extensionLanguage(extension.lang)}</span>
-                </span>
-                <span class="extensionVersion">{extension.versionName}</span>
+                {@render extensionIdentity(extension.name, extension, 1)}
                 <div class="cardActions extensionRowActions">
+                  {@render removeAction(baseName(extension.name), extension)}
                   <button class="actionBtn" type="button" disabled={isExtensionWorking(extension.pkgName)} onclick={(event) => updateExtension(event, extension)}>
                     {$_("sources.actions.update")}
                   </button>
-                  <Switch
-                    className="extensionSwitch"
-                    checked
-                    disabled={isExtensionWorking(extension.pkgName)}
-                    label={$_("sources.card.installed", { name: baseName(extension.name) })}
-                    onchange={() => void removeExtension(extension)}
-                  />
                 </div>
                 {#if operationErrors.get(extension.pkgName)}
                   <p class="extensionOperationError">{readableErrorText(operationErrors.get(extension.pkgName) ?? "")}</p>
@@ -2061,9 +2071,11 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
         </section>
       {/if}
       {#if visibleGroups.length > 0}
-        <div class="sourcesSectionLabel">{filter === "installed" ? $_("sources.filters.installed") : $_("sources.repositories.yours")}</div>
+        {#if hasPendingUpdatesSection}
+          <div class="sourcesSectionLabel">{$_("sources.filters.installed")}</div>
+        {/if}
         <div class="extensionList" data-sources-list={filter}>
-        {#each visibleGroups as { base, primary, variants }}
+        {#each visibleGroups as { base, primary, variants } (primary.pkgName)}
           {@const isExpanded = expanded.has(base)}
           {@const hasVariants = variants.length > 0}
           <div
@@ -2074,32 +2086,11 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
             onclick={() => openExtensionSettings(primary)}
             onkeydown={(event) => event.key === "Enter" && openExtensionSettings(primary)}
           >
-            <span class="extensionIconWrap">
-              <span class="extensionCardIcon extensionInitial ep-mono" style:--h={fallbackCoverHue(primary.name)} aria-hidden="true">{extensionInitial(primary.name)}</span>
-              {#if primary.iconUrl}
-                <img
-                  class="extensionCardIcon extensionImage"
-                  src={resolveServiceIconUrl(primary.iconUrl, { kind: "extension" })}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  onerror={(event) => ((event.currentTarget as HTMLImageElement).hidden = true)}
-                />
-              {/if}
-            </span>
-            <div class="extensionCardCopy">
-              <h3>{@render extensionTitle(base, primary)}</h3>
-              <p title={primary.apkName}>{extensionSubtitle(primary, variants.length + 1)}</p>
-            </div>
-
-            <span class="extensionLanguage">
-              <span class="extensionFlag" aria-hidden="true"><LangFlag lang={primary.lang} /></span>
-              <span class="ep-trunc">{extensionLanguage(primary.lang)}</span>
-            </span>
-
-            <span class="extensionVersion">{primary.versionName}</span>
+            {@render extensionIdentity(base, primary, variants.length + 1)}
 
             <div class="cardActions extensionRowActions">
+              {#if primary.isInstalled}{@render removeAction(base, primary)}{/if}
+
               {#if isExtensionWorking(primary.pkgName)}
                 <CircleNotch size={16} weight="bold" class="anim-spin" />
               {:else if primary.hasUpdate && filter !== "installed"}
@@ -2108,38 +2099,8 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                 <button class="actionBtn" type="button" onclick={(event) => installFromList(event, primary)}>{$_("sources.actions.install")}</button>
               {/if}
 
-              {#if primary.isInstalled}
-                <button
-                  class="extensionRowAction"
-                  type="button"
-                  aria-label={$_("sources.card.settingsFor", { name: base })}
-                  title={$_("sources.card.settingsFor", { name: base })}
-                  onclick={(event) => {
-                    event.stopPropagation();
-                    openExtensionSettings(primary);
-                  }}
-                >
-                  <GearSix size={15} />
-                </button>
-                <button
-                  class="extensionRowAction"
-                  type="button"
-                  aria-label={$_("sources.card.remove", { name: base })}
-                  title={$_("sources.card.remove", { name: base })}
-                  onclick={(event) => removeExtension(primary, event)}
-                >
-                  <Trash size={15} />
-                </button>
-                <Switch
-                  className="extensionSwitch"
-                  checked
-                  label={$_("sources.card.installed", { name: base })}
-                  onchange={() => void removeExtension(primary)}
-                />
-              {/if}
-
               {#if hasVariants}
-                <button class="variantBtn" type="button" onclick={(event) => toggleExpand(event, base)} title={$_("sources.card.variants", { count: variants.length + 1 })}>
+                <button class="variantBtn" type="button" onclick={(event) => toggleExpand(event, base)} aria-expanded={isExpanded} aria-label={$_("sources.card.variants", { count: variants.length + 1 })} title={$_("sources.card.variants", { count: variants.length + 1 })}>
                   {#if isExpanded}<CaretDown size={13} weight="bold" />{:else}<CaretRight size={13} weight="bold" />{/if}
                 </button>
               {/if}
@@ -2151,9 +2112,10 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
 
             {#if isExpanded && hasVariants}
               <div class="variantList">
-                {#each variants as variant}
+                {#each variants as variant (variant.pkgName)}
                   <div
                     class="variantRow"
+                    title={variant.name}
                     class:selected={selectedPkgName === variant.pkgName}
                     role="button"
                     tabindex="0"
@@ -2168,10 +2130,9 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
                       openExtensionSettings(variant);
                     }}
                   >
-                    <span>{variant.lang.toUpperCase()}</span>
-                    <strong>{variant.name}</strong>
-                    <small>v{variant.versionName}</small>
-                    {#if variant.hasUpdate}<em>{$_("sources.actions.update")}</em>{/if}
+                    <span class="extensionFlag" aria-hidden="true"><LangFlag lang={variant.lang} /></span>
+                    <span class="ep-trunc">{extensionLanguage(variant.lang)}</span>
+                    <small>{variant.versionName}</small>
                     <button
                       type="button"
                       class="variantAction"
@@ -2319,17 +2280,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     color: var(--component-sources-control-hover-fg);
     border-color: var(--component-sources-control-hover-border);
     background: var(--component-sources-control-hover-bg);
-  }
-
-  .sourcesSurface {
-    min-height: 0;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: 1px solid var(--component-sources-root-border);
-    border-radius: var(--component-sources-root-radius);
-    background: var(--component-sources-root-bg);
   }
 
   .sourceToolActions {
@@ -2684,18 +2634,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     flex-shrink: 0;
   }
 
-  .extensionOperationError {
-    grid-column: 1 / -1;
-    margin: -2px 0 0 46px;
-    color: var(--component-sources-danger-fg);
-    font-size: 10px;
-    font-weight: 650;
-  }
-
-  .extensionOperationErrorVariant {
-    margin: -2px 0 2px 10px;
-  }
-
   .repoList {
     display: grid;
     gap: 6px;
@@ -2837,68 +2775,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     color: var(--component-sources-subtle-fg);
   }
 
-  .extensionList {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    gap: 0;
-    padding: 0 14px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--component-sources-scrollbar-thumb) transparent;
-  }
-
-  .extensionCard {
-    display: grid;
-    grid-template-columns: 30px minmax(160px, 1fr) minmax(72px, 110px) 18px minmax(68px, auto);
-    gap: 11px;
-    align-items: center;
-    min-height: 52px;
-    padding: 5px 1px;
-    border-radius: var(--component-sources-flat-radius);
-    border: 0;
-    border-bottom: 1px solid var(--component-sources-card-border);
-    background: transparent;
-    cursor: pointer;
-    transition: background 160ms ease, border-color 160ms ease;
-  }
-
-  .extensionCard:hover,
-  .extensionCard.selected {
-    background: var(--component-sources-card-hover-bg);
-    border-bottom-color: var(--component-sources-card-hover-border);
-  }
-
-  .extensionCard:last-of-type {
-    border-bottom-color: transparent;
-  }
-
-  .extensionCard:focus-visible {
-    outline: 2px solid var(--component-sources-card-focus-outline);
-    outline-offset: 2px;
-  }
-
-  .extensionCardIcon {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--component-sources-icon-radius);
-    object-fit: cover;
-  }
-
-  .extensionCardCopy {
-    min-width: 0;
-    display: grid;
-    gap: 4px;
-  }
-
-  .cardActions,
-  .variantRow {
-    display: flex;
-    align-items: center;
-  }
-
   h3 {
     min-width: 0;
     overflow: hidden;
@@ -2908,105 +2784,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     font-size: 12px;
     font-weight: 760;
     line-height: 1.2;
-  }
-
-  .extensionCardCopy p {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--component-sources-cell-muted-fg);
-    font-size: 9px;
-  }
-
-  .extensionLanguage {
-    color: var(--component-sources-cell-muted-fg);
-    font-size: 9px;
-    text-align: right;
-  }
-
-  .variantRow span,
-  .variantRow small,
-  .variantRow em {
-    border-radius: var(--component-sources-badge-radius);
-    padding: 2px 6px 1px;
-    border: 1px solid var(--component-sources-badge-border);
-    background: var(--component-sources-badge-bg);
-    color: var(--component-sources-badge-fg);
-    font-family: var(--font-ui);
-    font-size: 8.5px;
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: none;
-    line-height: 1.2;
-  }
-
-  .variantRow em {
-    color: var(--component-sources-update-fg);
-    background: var(--component-sources-update-bg);
-    border-color: var(--component-sources-update-border);
-    font-style: normal;
-  }
-
-  .cardActions {
-    justify-content: flex-end;
-    gap: 6px;
-    color: var(--component-sources-available-fg);
-  }
-
-  .variantBtn {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: var(--component-sources-action-radius);
-    color: var(--component-sources-subtle-fg);
-    border: 1px solid var(--component-sources-root-border);
-    background: var(--component-sources-variant-bg);
-  }
-
-  .variantList {
-    grid-column: 1 / -1;
-    display: grid;
-    gap: 5px;
-    padding: 3px 0 0 46px;
-  }
-
-  .variantRow {
-    width: 100%;
-    gap: 8px;
-    min-height: 36px;
-    padding: 0 9px;
-    border-radius: var(--component-sources-variant-radius);
-    background: var(--component-sources-variant-bg);
-    border: 1px solid var(--component-sources-variant-border);
-    text-align: left;
-  }
-
-  .variantRow.selected {
-    border-color: var(--component-sources-variant-selected-border);
-    background: var(--component-sources-variant-selected-bg);
-  }
-
-  .variantRow strong {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--component-sources-cell-fg);
-    font-size: 12px;
-  }
-
-  .loadMoreBtn {
-    grid-column: 1 / -1;
-    justify-self: center;
-    min-height: 34px;
-    padding: 0 16px;
-    border-radius: var(--component-sources-load-more-radius);
-    color: var(--component-sources-load-more-fg);
-    background: var(--component-sources-load-more-bg);
-    border: 1px solid var(--component-sources-load-more-border);
-    font-weight: 900;
   }
 
   .sourcesState {
@@ -3031,9 +2808,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
       flex-direction: row;
     }
 
-    .extensionCard {
-      grid-template-columns: 30px minmax(0, 1fr) minmax(60px, 90px) 18px minmax(68px, auto);
-    }
   }
 
   @media (max-width: 760px) {
@@ -3042,20 +2816,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
       padding: 10px;
     }
 
-    .extensionCard {
-      grid-template-columns: 30px minmax(0, 1fr) 18px;
-    }
-
-    .extensionLanguage { display: none; }
-
-    .cardActions {
-      grid-column: 2 / -1;
-      justify-content: flex-end;
-    }
-
-    .variantList {
-      padding-left: 0;
-    }
   }
   .sourcesRoot {
     grid-template-columns: minmax(0, 1fr);
@@ -3065,33 +2825,6 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
     font-family: var(--ep-font-ui);
   }
 
-  .sourcesSurface {
-    overflow-y: auto;
-    border: 0;
-    border-radius: var(--ep-radius-sm);
-    background: transparent;
-  }
-
-  .pendingUpdates {
-    display: grid;
-    gap: 8px;
-    margin: 14px 0 0;
-    padding: 0 0 14px;
-    border-bottom: 1px solid var(--ep-line);
-  }
-
-  .pendingUpdatesHeading {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-
-  .pendingUpdatesHeading { justify-content: space-between; gap: 12px; }
-
-  .pendingUpdatesRows { display: grid; }
-
-  .extensionList { overflow: visible; padding: 2px 0 12px; }
-  .extensionCard { border-bottom-color: var(--ep-line); }
   .sourcesHeader { min-height: 54px; padding-bottom: 10px; }
   @media (max-width: 720px) {
     .sourcesRoot { padding: 12px 14px; }
@@ -3176,134 +2909,124 @@ import { resolveServiceIconUrl } from "../../lib/assets/serviceIconResolver";
   .headerAction.sourceActionLink:hover,
   .headerAction.sourceActionLink.active { border: 0; background: transparent; color: var(--ep-accent); }
 
-  .sourcesSurface { min-height: 0; flex: 1; overflow: auto; }
-  .extensionList { display: grid; gap: 0; padding: 0 0 12px; }
+  @media (max-width: 760px) {
+    .sourcesRoot { padding: 0 14px 12px; }
+  }
+
+  /* The list fills the canvas in columns, so a wide window shows more extensions instead of longer rows. The surface
+     reaches into the gutters: its scrollbar runs there, and an entry's hover fill hangs 10px past the text edge. */
+  .sourcesSurface {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    margin-inline: calc(-1 * var(--browse-gutter));
+    padding: 18px var(--browse-gutter) 32px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .extensionList,
+  .pendingUpdatesRows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    align-items: start;
+    gap: 4px 12px;
+    margin-inline: -10px;
+  }
+  .pendingUpdates { margin-bottom: 28px; }
+  .pendingUpdatesHeading { display: flex; align-items: center; gap: 18px; }
+  .pendingUpdatesLabel { display: flex; align-items: center; gap: 8px; }
+  .pendingUpdatesLabel,
+  .sourcesSectionLabel { min-height: 28px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; line-height: 28px; }
+  .pendingUpdatesHeading,
+  .sourcesSectionLabel { margin-bottom: 4px; }
+
   .extensionCard {
-    grid-template-columns: 34px minmax(180px, 1fr) minmax(90px, 130px) minmax(84px, 110px) minmax(130px, auto);
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
     column-gap: 14px;
     min-height: 56px;
     padding: 8px 10px;
-    margin: 0 -10px;
-    border: 0;
-    border-radius: var(--ep-radius-sm);
-    background: transparent;
-  }
-
-  .extensionCard:hover,
-  .extensionCard.selected { border: 0; background: transparent; }
-  .extensionCard:hover h3,
-  .extensionCard.selected h3 { color: var(--ep-accent); }
-  .extensionCard:last-of-type { border-bottom: 0; }
-  .extensionCardIcon { width: 30px; height: 30px; border: 0; border-radius: var(--ep-radius-sm); }
-  .extensionCardCopy { gap: 3px; }
-  .extensionCardCopy h3 { color: var(--ep-ink-1); font-size: 13px; font-weight: 500; }
-  .extensionCardCopy p { color: var(--ep-ink-3); font-size: 12px; }
-  .extensionLanguage { color: var(--ep-ink-2); font-size: 12px; text-align: left; }
-  .extensionVersion { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .extensionRowActions { justify-content: flex-end; gap: 8px; opacity: 0; }
-  .extensionCard:hover .extensionRowActions,
-  .extensionCard:focus-within .extensionRowActions { opacity: 1; }
-
-  .extensionRowAction {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--ep-radius-sm);
-    background: transparent;
-    color: var(--ep-ink-3);
-  }
-
-  .extensionRowAction:hover,
-  .extensionRowAction:focus-visible { color: var(--ep-ink-1); }
-
-  @media (max-width: 760px) {
-    .sourcesRoot { padding: 0 14px 12px; }
-    .extensionCard {
-      grid-template-columns: 30px minmax(0, 1fr) minmax(64px, auto);
-      column-gap: 10px;
-    }
-    .extensionLanguage,
-    .extensionVersion { display: none; }
-    .extensionRowActions { grid-column: 3; }
-  }
-
-  /* Approved Nocturne Sources composition: full-area workspace, flat rows and a quiet rail. */
-
-  /* Source rows use the same quiet columns and soft controls as the mockup. */
-  .pendingUpdates { border-bottom: 0; padding-bottom: 0; margin-top: 28px; gap: 0; }
-  .sourcesSectionLabel { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 28px 0 4px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
-  .pendingUpdatesHeading { align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 4px; }
-  .pendingUpdatesLabel { display: flex; align-items: center; gap: 8px; color: var(--ep-ink-3); font-size: 12px; font-weight: 500; }
-.pendingUpdatesHeading > .pendingUpdatesLabel { display: flex; align-items: center; gap: 8px; }
-  .pendingUpdatesHeading .updateAllPending {
-    gap: 7px;
-    min-height: 28px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ep-accent);
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .pendingUpdatesHeading .updateAllPending:hover:not(:disabled),
-  .extensionRowActions .actionBtn:hover:not(:disabled) { background: transparent; color: var(--ep-accent-hover); }
-  .extensionCard {
-    grid-template-columns: 34px minmax(0, 1fr) 184px 96px 150px;
-    align-items: center;
-    column-gap: 14px;
-    height: 54px;
-    min-height: 54px;
-    padding: 0;
-    margin: 0;
     border-radius: var(--ep-radius-md);
+    transition: background 120ms var(--ep-ease-out);
   }
-  .extensionIconWrap { position: relative; display: grid; place-items: center; width: 34px; height: 34px; }
+  .extensionCard:hover,
+  .extensionCard.selected { background: var(--ep-hover); }
+  .extensionCard:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+  .extensionIconWrap { position: relative; display: grid; width: 40px; height: 40px; }
   .extensionCardIcon {
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
-    border: 0;
+    width: 40px;
+    height: 40px;
     border-radius: var(--ep-radius-lg);
     object-fit: cover;
   }
-  .extensionInitial { font-size: 14px; font-weight: 600; }
+  .extensionInitial { font-size: 15px; font-weight: 600; }
+  .extensionImage { position: absolute; inset: 0; }
+  .extensionIconWrap:has(:global(img[data-loaded])) .extensionInitial { visibility: hidden; }
+  .extensionCardCopy { display: grid; gap: 2px; min-width: 0; }
+  .extensionCardCopy h3 { display: flex; align-items: baseline; min-width: 0; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
+  .extensionCardCopy p { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ep-ink-2); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
   .extensionAdult { flex: none; margin-left: 6px; color: var(--ep-danger); font-size: 11px; font-style: normal; font-weight: 500; }
-  .extensionImage { position: absolute; inset: 0; background: transparent; }
-  .extensionCardCopy { gap: 2px; }
-  .extensionCardCopy h3 { display: flex; align-items: baseline; color: var(--ep-ink-1); font-size: 13px; font-weight: 500; line-height: 18px; }
-  .extensionCardCopy p { color: var(--ep-ink-3); font-size: 12px; line-height: 16px; }
-  .extensionLanguage { display: flex; align-items: center; gap: 7px; color: var(--ep-ink-2); font-size: 12px; text-align: left; }
   .extensionFlag { display: grid; flex: none; }
-  .extensionVersion { color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .extensionRowActions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; opacity: 1; }
-  .extensionRowAction { width: 26px; height: 26px; opacity: 0; transition: opacity 140ms var(--ep-ease-out), background 140ms var(--ep-ease-out), color 140ms var(--ep-ease-out); }
-  .extensionCard:hover .extensionRowAction,
-  .extensionCard:focus-within .extensionRowAction { opacity: 1; }
-  .extensionRowActions .actionBtn {
-    min-height: 28px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ep-accent);
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .extensionRowAction:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
-  .extensionRowActions > :global(.extensionSwitch) { margin-left: 8px; }
 
-  @media (max-width: 900px) {
-    .extensionCard { grid-template-columns: 34px minmax(0, 1fr) 172px 150px; }
-    .extensionVersion { display: none; }
+  .extensionRowActions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--ep-ink-3); }
+  .extensionRowActions .actionBtn:hover:not(:disabled),
+  .updateAllPending:hover:not(:disabled) { color: var(--ep-accent-hover); }
+  .extensionRowActions .actionBtn,
+  .updateAllPending { border-radius: var(--ep-radius-sm); }
+  .extensionRowAction,
+  .variantBtn {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-2);
+    transition: opacity 120ms var(--ep-ease-out), color 120ms var(--ep-ease-out);
   }
-  @media (max-width: 760px) {
-    .extensionCard { grid-template-columns: 34px minmax(0, 1fr) 150px; }
-    .extensionLanguage { display: none; }
-    .extensionRowActions { grid-column: 3; }
+  .extensionRowAction { opacity: 0; }
+  .extensionCard:hover .extensionRowAction,
+  .extensionCard:focus-visible .extensionRowAction,
+  .extensionCard:focus-within .extensionRowAction { opacity: 1; }
+  .extensionRowAction:hover { color: var(--ep-danger); }
+  .variantBtn:hover { color: var(--ep-ink-1); }
+  .actionBtn:focus-visible,
+  .updateAllPending:focus-visible,
+  .extensionRowAction:focus-visible,
+  .variantBtn:focus-visible,
+  .variantRow:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 2px; }
+
+  .extensionOperationError { grid-column: 2 / -1; margin-top: 4px; color: var(--ep-danger); font-size: 12px; line-height: 16px; }
+  .variantList { grid-column: 2 / -1; display: grid; margin-top: 6px; }
+  .variantRow {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    border-radius: var(--ep-radius-sm);
+    color: var(--ep-ink-2);
+    font-size: 12px;
   }
+  .variantRow:hover,
+  .variantRow.selected { color: var(--ep-ink-1); }
+  .variantRow small { flex: none; color: var(--ep-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  .loadMoreBtn {
+    grid-column: 1 / -1;
+    justify-self: start;
+    height: 32px;
+    margin: 12px 10px 0;
+    padding: 0 14px;
+    border-radius: var(--ep-radius-md);
+    background: var(--ep-hover);
+    color: var(--ep-ink-1);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .loadMoreBtn:hover { background: var(--ep-pressed); }
 
   /* Browse's tab line (BrowseV3 .browseTabRow): 26px, 12px under the Comics / Books title and flush with it, the
      hairline inside so the active underline covers it, the labels on its top 18px. The list's actions sit on that

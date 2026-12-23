@@ -9396,8 +9396,18 @@ pub fn run() {
     }
     let app = builder
         .plugin(tauri_plugin_deep_link::init())
-        .register_uri_scheme_protocol("book", |_ctx, request| serve_book_asset(request))
-        .register_uri_scheme_protocol("cover", |_ctx, request| serve_library_cover_asset(request))
+        // A plain protocol handler runs on the window's thread, where a wall of covers would hold
+        // up scrolling and input while it reads the disk.
+        .register_asynchronous_uri_scheme_protocol("book", |_ctx, request, responder| {
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(serve_book_asset(request))
+            });
+        })
+        .register_asynchronous_uri_scheme_protocol("cover", |_ctx, request, responder| {
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(serve_library_cover_asset(request))
+            });
+        })
         .register_asynchronous_uri_scheme_protocol("offline-page", |ctx, request, responder| {
             let trusted = offline_chapter::may_read_pages(ctx.webview_label());
             tauri::async_runtime::spawn_blocking(move || {

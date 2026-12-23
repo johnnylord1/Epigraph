@@ -16,6 +16,7 @@
   import { buildNovelShelf } from "../../lib/novels/libraryShelf";
   import { getHardcoverUserBooks, loadHardcoverState, type HardcoverNovelTrackRecord } from "../../lib/novels/hardcover";
   import type { BookEntry } from "../../lib/books/types";
+  import type { PersistedNovelLibraryEntry } from "../../lib/novels/domain";
   import { hasBookLocalAsset } from "../../lib/books/availability";
   import {
     buildNovelDetailRecordFromLibrary,
@@ -87,6 +88,8 @@
     GET_SOURCES,
     UPDATE_MANGA,
     DELETE_DOWNLOADED_CHAPTERS,
+    ENQUEUE_CHAPTERS_DOWNLOAD,
+    START_DOWNLOADER,
     CREATE_CATEGORY,
     DELETE_CATEGORY,
     UPDATE_MANGA_CATEGORIES,
@@ -118,6 +121,7 @@
     setNavPage,
     setRuntimeSettingsTab,
     setSettingsOpen,
+    bumpContentSetupVersion,
     LIBRARY_UPDATE_TOAST_ID,
     openActivityPanel,
     store,
@@ -153,7 +157,14 @@
   import { warmAllLibraryCovers } from "../../lib/library/backgroundCoverWarm";
   import LibraryKindSwitch from "../library/LibraryKindSwitch.svelte";
   import LibraryFeaturedHero from "../library/LibraryFeaturedHero.svelte";
-  import { X } from "phosphor-svelte";
+  import { ArrowSquareOut, ArrowsLeftRight, BookOpenText, DownloadSimple, FolderOpen, ShareNetwork, Trash, X } from "phosphor-svelte";
+  import type { MenuEntry } from "../shared/ContextMenu.svelte";
+  import { openMigrationDialog } from "./migrationLayer.svelte";
+  import { openExternal } from "../../lib/bridge/shell";
+  import { revealBookFile } from "../../lib/books/storage";
+  import { getNovelMigrationBlockerKind } from "../../lib/novels/migrationSafe";
+  import { loadNovelSourceClassificationState, peekNovelSourceClassificationState } from "../../lib/novels/sourceClassificationState";
+  import { nextChaptersInReadingOrder } from "../../lib/library/nextChapters";
   import { closeLibraryRecent, libraryRecent } from "../../lib/library/openRecent.svelte";
   import {
     buildLibraryTimeline,
@@ -206,6 +217,7 @@
   let settledLibrarySection: LibrarySectionKind = $state(store.librarySection);
   let genreScrollEl: HTMLDivElement | null = $state(null);
   let booksLibraryBody: ReturnType<typeof BooksLibraryBody> | undefined = $state();
+  let comicsLibraryBody: ReturnType<typeof ComicsLibraryBody> | undefined = $state();
   let genreDragStartX = 0;
   let genreDragStartScrollLeft = 0;
   let genreDragActive = $state(false);
@@ -247,6 +259,10 @@
   }
   // Replaced as a whole, never mutated: a deep proxy made every read of the chapter list slow.
   let novelsLibraryState = $state.raw(peekNovelLibraryState({
+    profileId: store.runtimeResolvedLocalProfileId,
+    serverUrl: store.runtimeServerUrl,
+  }));
+  let novelSourceClassification = $state.raw(peekNovelSourceClassificationState({
     profileId: store.runtimeResolvedLocalProfileId,
     serverUrl: store.runtimeServerUrl,
   }));
@@ -1025,6 +1041,12 @@
       }).then((state) => {
         novelsLibraryState = state;
       });
+      void loadNovelSourceClassificationState({
+        profileId: store.runtimeResolvedLocalProfileId,
+        serverUrl: store.runtimeServerUrl,
+      }).then((state) => {
+        novelSourceClassification = state;
+      }).catch(() => {});
     });
   });
 
@@ -1540,8 +1562,7 @@
       alsoReading,
       onResume: () => void resumeComic(manga),
       onDetails: () => openMangaDetail(manga),
-      onMore: () => {},
-      onRemove: () => { featuredRemovalManga = manga; },
+      moreItems: comicMoreItems(manga),
     };
   });
 
@@ -1613,7 +1634,7 @@
         alsoReading: buildAlsoReading(null, novel.id),
         onResume: () => resumeNovel(novel.id),
         onDetails: () => openNovelCard(novel.id),
-        onMore: () => {},
+        moreItems: novelMoreItems(novel),
       };
     }
     if (!local) return null;
@@ -1629,7 +1650,7 @@
       alsoReading: buildAlsoReading(local.id, null),
       onResume: () => { setActiveBookId(local.id); store.openBookReader(local.id); },
       onDetails: () => { setActiveBookId(local.id); },
-      onMore: () => {},
+      moreItems: bookMoreItems(local),
     };
   });
 
@@ -1839,20 +1860,128 @@
     novelsLibraryState = await saveNovelLibraryState(state, scope);
   }
 
-  function openNovelCard(novelId: string) {
+  function novelDetailFor(novelId: string) {
     const entry = getNovelLibraryEntry(novelsLibraryState, novelId);
-    if (!entry) return;
-    setActiveNovelDetail({
+    return entry ? {
       novel: buildNovelDetailRecordFromLibrary(entry, getNovelLibraryChapters(novelsLibraryState, novelId)),
       inLibrary: true,
-    });
+    } : null;
+  }
+
+  function openNovelCard(novelId: string) {
+    const detail = novelDetailFor(novelId);
+    if (detail) setActiveNovelDetail(detail);
+  }
+
+  const FEATURED_DOWNLOAD_COUNT = 5;
+
+  function comicMoreItems(manga: Manga): MenuEntry[] {
+    const site = manga.realUrl;
+    return [
+      { label: $_("detail_download_nextAmount", { count: FEATURED_DOWNLOAD_COUNT }), icon: DownloadSimple, onClick: () => void downloadNextChapters(manga, FEATURED_DOWNLOAD_COUNT) },
+      { label: $_("detail_actions_switchSource"), icon: ArrowsLeftRight, onClick: () => void switchComicSource(manga) },
+      { separator: true },
+      { label: $_("library_share_action"), icon: ShareNetwork, onClick: () => comicsLibraryBody?.shareWork(manga) },
+      ...(site ? [{ label: $_("ui_openInBrowser"), icon: ArrowSquareOut, onClick: () => void openWorkSite(site) }] : []),
+      { separator: true },
+      ...((manga.downloadCount ?? 0) > 0 ? [{ label: $_("ui_deleteAllDownloads"), icon: Trash, danger: true, onClick: () => void deleteAllDownloads(manga) }] : []),
+      { label: $_("ui_removeFromLibrary"), icon: X, danger: true, onClick: () => { featuredRemovalManga = manga; } },
+    ];
+  }
+
+  function novelMoreItems(novel: PersistedNovelLibraryEntry): MenuEntry[] {
+    const site = /^https?:\/\//i.test(novel.path) ? novel.path : null;
+    // A source that cannot be migrated safely explains why on the novel's own page.
+    const canMigrate = !!novel.source.sourceId && !getNovelMigrationBlockerKind(novel.source.sourceId, novelSourceClassification);
+    return [
+      ...(canMigrate ? [{ label: $_("detail_actions_switchSource"), icon: ArrowsLeftRight, onClick: () => switchNovelSource(novel.id) }] : []),
+      { label: $_("library_share_action"), icon: ShareNetwork, onClick: () => booksLibraryBody?.shareWork(`novel-card:${novel.id}`) },
+      ...(site ? [{ label: $_("ui_openInBrowser"), icon: ArrowSquareOut, onClick: () => void openWorkSite(site) }] : []),
+      { separator: true },
+      { label: $_("ui_removeFromLibrary"), icon: X, danger: true, onClick: () => booksLibraryBody?.askRemoval({ books: [], novels: [novel] }) },
+    ];
+  }
+
+  function bookMoreItems(book: BookEntry): MenuEntry[] {
+    return [
+      { label: $_("detail_actions_showFile"), icon: FolderOpen, onClick: () => void showBookFile(book) },
+      { label: $_("bookToNovel_action"), icon: BookOpenText, onClick: () => openMigrationDialog({ kind: "book", book, progress: bookProgressByBookId.get(book.id) ?? null, coverSrc: BookAssetResolver.resolveCoverSrc(book) }) },
+      { label: $_("library_share_action"), icon: ShareNetwork, onClick: () => booksLibraryBody?.shareWork(createBookLibraryCardId(book.id)) },
+      { separator: true },
+      { label: $_("ui_removeFromLibrary"), icon: X, danger: true, onClick: () => booksLibraryBody?.askRemoval({ books: [book], novels: [] }) },
+    ];
+  }
+
+  async function openWorkSite(url: string) {
+    try {
+      await openExternal(url);
+    } catch (openError) {
+      addToast({ kind: "error", title: translate("ui_couldNotOpenSource"), body: openError instanceof Error ? openError.message : String(openError) });
+    }
+  }
+
+  async function showBookFile(book: BookEntry) {
+    try {
+      await revealBookFile(book.assetPath);
+    } catch (revealError) {
+      addToast({ kind: "error", title: translate("detail_showFileFailed"), body: revealError instanceof Error ? revealError.message : String(revealError) });
+    }
+  }
+
+  async function comicChaptersInReadingOrder(manga: Manga): Promise<Chapter[]> {
+    const data = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: manga.id });
+    return [...data.chapters.nodes].sort((left, right) => left.sourceOrder - right.sourceOrder);
+  }
+
+  /** The chapter to read next and those after it, skipping the ones already on this computer. */
+  async function downloadNextChapters(manga: Manga, count: number) {
+    try {
+      const chapters = await comicChaptersInReadingOrder(manga);
+      const start = resumeChapterInReadingOrder(chapters, latestHistoryEntry(store.history, manga.id)?.chapterId);
+      const chapterIds = nextChaptersInReadingOrder(chapters, start, chapters.length)
+        .filter((chapter) => !chapter.isDownloaded)
+        .slice(0, count)
+        .map((chapter) => chapter.id);
+      if (!chapterIds.length) {
+        addToast({ kind: "info", title: translate("ui_alreadyDownloaded"), body: manga.title });
+        return;
+      }
+      await gql(ENQUEUE_CHAPTERS_DOWNLOAD, { chapterIds });
+      await gql(START_DOWNLOADER);
+      addToast({ kind: "download", title: translate("ui_downloadStarted"), body: translate("detail_chapterCount", { count: chapterIds.length }) });
+    } catch (downloadError) {
+      console.error("Could not download the next chapters from the Library:", downloadError);
+      addToast({ kind: "error", title: translate("detail_download_failed"), body: manga.title });
+    }
+  }
+
+  async function switchComicSource(manga: Manga) {
+    try {
+      const currentChapters = await comicChaptersInReadingOrder(manga);
+      openMigrationDialog({
+        kind: "manga",
+        manga,
+        currentChapters,
+        onMigrated: () => {
+          cache.clearGroup(CACHE_GROUPS.LIBRARY);
+          void loadData();
+        },
+      });
+    } catch (migrateError) {
+      console.error("Could not read the chapters to migrate from the Library:", migrateError);
+      addToast({ kind: "error", title: translate("library.toasts.openChapterFailed"), body: manga.title });
+    }
+  }
+
+  function switchNovelSource(novelId: string) {
+    const active = novelDetailFor(novelId);
+    if (active) openMigrationDialog({ kind: "novel", active, onMigrated: () => bumpContentSetupVersion() });
   }
 
   async function resumeComic(manga: Manga) {
     const recent = latestHistoryEntry(store.history, manga.id);
     try {
-      const data = await gql<{ chapters: { nodes: Chapter[] } }>(GET_CHAPTERS, { mangaId: manga.id });
-      const chapters = [...data.chapters.nodes].sort((left, right) => left.sourceOrder - right.sourceOrder);
+      const chapters = await comicChaptersInReadingOrder(manga);
       const target = resumeChapterInReadingOrder(chapters, recent?.chapterId);
       if (target) openReader(target, chapters, manga);
       else openMangaDetail(manga);
@@ -2720,8 +2849,7 @@
               alsoReading={featuredWork.alsoReading}
               onResume={featuredWork.onResume}
               onDetails={featuredWork.onDetails}
-              onMore={featuredWork.onMore}
-              onRemove={"onRemove" in featuredWork ? featuredWork.onRemove : undefined}
+              moreItems={featuredWork.moreItems}
             />
           </div>
         {/if}
@@ -2827,6 +2955,7 @@
       aria-hidden={entireLibraryEmpty || visualLibrarySection !== "comics"}
     >
       <ComicsLibraryBody
+        bind:this={comicsLibraryBody}
         vm={localizedComicsSectionVm}
         active={store.frontPage === "library" && visualLibrarySection === "comics"}
         mangas={wallComicsManga}

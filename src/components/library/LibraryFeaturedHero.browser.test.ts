@@ -36,7 +36,7 @@ test.each([
     target: canvas,
     props: {
       title: "Title", author: "Author", coverSrc: null, detail: "Chapter 52",
-      eyebrow: "Onde você parou", onResume: noop, onDetails: noop, onMore: noop,
+      eyebrow: "Onde você parou", onResume: noop, onDetails: noop,
       alsoReading: [
         { id: "1", title: "Lantern Keeper", coverSrc: null, chapterLabel: long, unreadLabel: newLabel(11), onOpen: noop },
         { id: "2", title: "The River Book", coverSrc: null, chapterLabel: "Capítulo 7", unreadLabel: newLabel(2), onOpen: noop },

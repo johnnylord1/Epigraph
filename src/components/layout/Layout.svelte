@@ -544,9 +544,14 @@
   function clearLeavingRoute() {
     routeFade?.cancel();
     routeFade = null;
-    if (leavingRoute?.classList.contains("page-keepalive")) leavingRoute.inert = false;
     leavingRoute?.removeAttribute("data-route-outgoing");
     leavingRoute = null;
+  }
+
+  // `inert` would keep Tab out of the outgoing page too, but it is inherited: every card of the page was
+  // restyled before the first frame of the arrival. Ending the fade on Tab costs nothing until Tab is pressed.
+  function endFadeOnTab(event: KeyboardEvent) {
+    if (event.key === "Tab" && leavingRoute) clearLeavingRoute();
   }
 
   function cancelRouteMotion() {
@@ -605,7 +610,6 @@
     if (shareCanvas) {
       leavingRoute = oldSurface;
       oldSurface.setAttribute("data-route-outgoing", "");
-      if (oldSurface.classList.contains("page-keepalive")) oldSurface.inert = true;
       const exit = oldSurface.animate([
         { opacity: oldOpacity, transform: oldTransform },
         { opacity: 0, transform: translate(-18) },
@@ -816,7 +820,7 @@
     const previous = previousNavPage;
     previousNavPage = page;
     if (previous === null || previous === page) return;
-    // A cached page outside the brief inert outro uses content-visibility to stay out of the Tab order.
+    // A cached page uses content-visibility to stay out of the Tab order; Tab ends the brief outro first.
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused.closest(`[data-keepalive-page="${previous}"]`)) focused.blur();
   });
@@ -909,6 +913,7 @@
     };
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", endFadeOnTab, true);
     const syncFirstRunPending = () => {
       firstRunLaunchCheck = false;
       firstRunPending = readFirstRunPending();
@@ -960,6 +965,7 @@
     return () => {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", endFadeOnTab, true);
       if (preloadIdleId !== null) idleWindow.cancelIdleCallback?.(preloadIdleId);
       if (preloadTimer !== null) window.clearTimeout(preloadTimer);
       window.removeEventListener(FIRST_RUN_COMPLETED_EVENT, syncFirstRunPending);
@@ -1386,7 +1392,8 @@
        It also skips rendering the hidden pages altogether. */
     content-visibility: hidden;
     opacity: 0;
-    pointer-events: none;
+    /* No `pointer-events: none`: it is inherited, so each switch restyled every card of the page. A skipped
+       page takes no hits, and an outgoing one sits under the page that arrives. */
     overflow: hidden;
     contain: layout paint style;
   }

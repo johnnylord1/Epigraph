@@ -47,7 +47,6 @@
     loadTrackingProviderInventory,
     TRACKING_PROVIDER_STATE_EVENTS,
   } from "../../lib/tracking/providerInventory";
-  import { detectSetupState, type SetupState } from "../../lib/setupState";
   import { SERVER_READY_EVENT } from "../../lib/serverLifecycle";
   import {
     store,
@@ -100,7 +99,6 @@
   let trackedCompletedIds = $state<Set<number>>(new Set());
   let trackedMangaIds = $state<Set<number>>(new Set());
   let trackedChapterTotalsByMangaId = $state<Map<number, number>>(new Map());
-  let setupState = $state<SetupState | null>(null);
   let homeSources = $state<Source[]>([]);
   let homeTrackers = $state<Tracker[]>([]);
   let homeExtensions = $state<Extension[]>([]);
@@ -110,11 +108,9 @@
   let loadLibraryRequest: Promise<void> | null = null;
   let loadHomeMetaRequest: Promise<void> | null = null;
   let appliedLibrary: { mangas: unknown; snapshot: unknown; trackingSummary: unknown } | null = null;
-  let setupStateController: AbortController | null = null;
   let componentActive = true;
   let pendingLibraryReload = false;
   let pendingHomeMetaReload = false;
-  let pendingSetupStateReload = false;
   let scheduledHomeMetaLoad: number | null = null;
 
   function isHomeForeground(): boolean {
@@ -160,10 +156,6 @@
       pendingHomeMetaReload = false;
       scheduleHomeMetaLoad();
     }
-    if (pendingSetupStateReload) {
-      pendingSetupStateReload = false;
-      void refreshSetupState();
-    }
   }
   const libraryManga = $derived(store.libraryMangaSnapshot);
   const mangaById = $derived(new Map(libraryManga.map((m) => [m.id, m] as const)));
@@ -175,15 +167,12 @@
       if (isHomeForeground()) {
         pendingLibraryReload = false;
         pendingHomeMetaReload = false;
-        pendingSetupStateReload = false;
         void loadLibrary();
         loadSyncedComicHistory();
         scheduleHomeMetaLoad();
-        void refreshSetupState();
       } else {
         pendingLibraryReload = true;
         pendingHomeMetaReload = true;
-        pendingSetupStateReload = true;
       }
     };
     const handleResumeForeground = () => {
@@ -202,7 +191,6 @@
     }
     return () => {
       componentActive = false;
-      setupStateController?.abort();
       cancelScheduledHomeMetaLoad();
       window.removeEventListener(SERVER_READY_EVENT, handleServerReady);
       window.removeEventListener("focus", handleResumeForeground);
@@ -225,17 +213,14 @@
       if (!isHomeForeground()) {
         pendingLibraryReload = true;
         pendingHomeMetaReload = true;
-        pendingSetupStateReload = true;
         return;
       }
       pendingLibraryReload = false;
       pendingHomeMetaReload = false;
-      pendingSetupStateReload = false;
       void loadLibrary();
       // Continue reading also covers chapters read on paired devices.
       loadSyncedComicHistory();
       scheduleHomeMetaLoad();
-      void refreshSetupState();
     });
   });
 
@@ -258,20 +243,6 @@
       .then((state) => { novelSourceCount = novelRestoreRuntimeState(state).installedPluginIds.length; })
       .catch(() => { novelSourceCount = 0; });
   });
-
-  async function refreshSetupState() {
-    setupStateController?.abort();
-    const controller = new AbortController();
-    setupStateController = controller;
-    try {
-      const next = await detectSetupState(store.settings, controller.signal);
-      if (componentActive && setupStateController === controller) setupState = next;
-    } catch {
-      // Non-fatal in Home status row.
-    } finally {
-      if (setupStateController === controller) setupStateController = null;
-    }
-  }
 
   function cancelScheduledHomeMetaLoad() {
     if (scheduledHomeMetaLoad === null) return;
@@ -934,12 +905,7 @@
   const dedupedSources = $derived(
     dedupeSources(homeSources, preferredSourceLanguage(store.settings.preferredExtensionLang, appliedAppLanguage())),
   );
-  const comicSourceCount = $derived.by(() => {
-    if (homeSources.length > 0) return dedupedSources.length;
-    const count = setupState && "usableSourceCount" in setupState ? setupState.usableSourceCount : null;
-    return count ?? 0;
-  });
-  const totalSourceCount = $derived(comicSourceCount + novelSourceCount);
+  const totalSourceCount = $derived(dedupedSources.length + novelSourceCount);
   const updatableExtensionsCount = $derived(homeExtensions.filter((e) => e.hasUpdate).length);
 
   const displayTrackers = $derived.by(() => {

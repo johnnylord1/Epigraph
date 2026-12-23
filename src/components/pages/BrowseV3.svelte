@@ -1491,6 +1491,8 @@
       activeBrowseTab = store.searchTabHint === "sources" ? "source" : store.searchTabHint;
       setSearchTabHint(null);
     }
+    // The sidebar marks Browse or Sources from this, however the tab was opened (click, shortcut, link).
+    if (presentation === "page") store.searchSection = activeBrowseTab === "source" ? "sources" : "browse";
     if (store.searchBrowseHint) {
       browseTab = store.searchBrowseHint === "tags" ? "tag" : "featured";
       catalogFeed = "popular";

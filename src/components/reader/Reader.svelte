@@ -319,7 +319,9 @@
   let dlBusy           = $state(false);
   let hideTimer:       ReturnType<typeof setTimeout> | null = null;
   let markedRead       = new Set<number>();
-  let appending        = false;
+  let appending        = $state(false);
+  /** The next chapter whose pages did not arrive: the seam offers another try instead of asking again on every scroll. */
+  let appendFailedId: number | null = $state(null);
   let abortCtrl:       AbortController | null = null;
   let hasNavigated     = false;
   let previousEndScreenChapterId: number | null = null;
@@ -339,7 +341,6 @@
   let preloadedChapterIds = new Set<number>();
   let requestedReadingAheadChapterIds = new Set<number>();
   let requestedReadingAheadMangaId: number | null = null;
-  let autoAppendedChapterIds = new Set<number>();
   let prependedChapterIds = new Set<number>();
   let prepending = false;
   let loadedProgressChapterId: number | null = null;
@@ -916,7 +917,7 @@
     appending        = false;
     markedRead       = new Set();
     preloadedChapterIds = new Set();
-    autoAppendedChapterIds = new Set();
+    appendFailedId   = null;
     prependedChapterIds = new Set();
     prepending       = false;
     loading          = true;
@@ -997,6 +998,7 @@
       stripOpenAtEnd = false;
       const targetPg = atEnd ? urls.length : untrack(() => resumePage);
       appending        = false;
+      appendFailedId   = null;
       stripChapters    = [{ chapterId: ch.id, chapterName: ch.name, urls }];
       visibleChapterId = ch.id;
       tick().then(() => {
@@ -1039,25 +1041,35 @@
     }
   });
 
-  function pruneStripWindow(anchorChapterId: number | null) {
-    if (style !== "longstrip" || !anchorChapterId || stripChapters.length <= (STRIP_WINDOW_RADIUS * 2 + 1)) return;
-    if (!store.activeChapterList.some((chapter) => chapter.id === anchorChapterId)) return;
-
-    // The anchor and the chapters that read next to it, skipped chapters left out.
-    const keepIds = new Set<number>([anchorChapterId]);
-    for (const step of [-1, 1] as const) {
-      let from: number | null = anchorChapterId;
-      for (let reach = 0; reach < STRIP_WINDOW_RADIUS && from !== null; reach += 1) {
-        from = neighbourOf(from, step)?.id ?? null;
-        if (from !== null) keepIds.add(from);
-      }
+  /** Changes what sits in the strip while the page in view stays where it is on screen. */
+  function keepStripInPlace(chapterId: number, change: () => void) {
+    const scroller = containerEl;
+    const pages = scroller ? [...scroller.querySelectorAll<HTMLElement>(`img[data-chapter="${chapterId}"]`)] : [];
+    const top = scroller?.getBoundingClientRect().top ?? 0;
+    const page = pages.find((img) => img.getBoundingClientRect().bottom > top) ?? pages[0];
+    const before = page?.getBoundingClientRect().top ?? 0;
+    change();
+    flushSync();
+    // The browser may have anchored the page already; only what it still moved is put back.
+    if (scroller && page?.isConnected) {
+      const moved = page.getBoundingClientRect().top - before;
+      if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
     }
+  }
 
-    const removed = stripChapters.filter((chunk) => !keepIds.has(chunk.chapterId));
+  /** Keeps the chapter in view and its neighbours in the strip; the rest leave and load again when reached. */
+  function pruneStripWindow(anchorChapterId: number) {
+    if (style !== "longstrip") return;
+    // By place in the strip, not in the chapter list: a chapter just read can be one the list now skips.
+    const at = stripChapters.findIndex((chunk) => chunk.chapterId === anchorChapterId);
+    if (at < 0) return;
+    const from = Math.max(0, at - STRIP_WINDOW_RADIUS);
+    const kept = stripChapters.slice(from, at + STRIP_WINDOW_RADIUS + 1);
+    const removed = stripChapters.filter((chunk) => !kept.includes(chunk));
     if (!removed.length) return;
-
-    stripChapters = stripChapters.filter((chunk) => keepIds.has(chunk.chapterId));
+    keepStripInPlace(anchorChapterId, () => { stripChapters = kept; });
     for (const chunk of removed) {
+      preloadedChapterIds.delete(chunk.chapterId);
       clearChapterPageCache(chunk.chapterId);
     }
   }
@@ -1142,30 +1154,30 @@
     if (appending || !stripChapters.length) return;
     const lastChunk = stripChapters[stripChapters.length - 1];
     const next = neighbourOf(lastChunk.chapterId, 1);
-    if (
-      !next
-      || stripChapters.some(c => c.chapterId === next.id)
-      || autoAppendedChapterIds.has(next.id)
-    ) return;
+    if (!next || appendFailedId === next.id || stripChapters.some(c => c.chapterId === next.id)) return;
     const generation = readerSessionGeneration;
     appending = true;
     fetchPages(next.id)
       .then(urls => {
+        if (generation !== readerSessionGeneration || !autoNext || style !== "longstrip") return;
+        if (!urls.length) { appendFailedId = next.id; return; }
+        if (stripChapters[stripChapters.length - 1]?.chapterId !== lastChunk.chapterId) return;
         urls.slice(0, comicSettings.preloadPages).forEach(preloadImage);
-        return urls;
-      })
-      .then(urls => {
-        if (generation !== readerSessionGeneration || !autoNext) {
-          appending = false;
-          return;
-        }
-        if (stripChapters.some(c => c.chapterId === next.id)) { appending = false; return; }
-        autoAppendedChapterIds.add(next.id);
         stripChapters = [...stripChapters, { chapterId: next.id, chapterName: next.name, urls }];
-        pruneStripWindow(visibleChapterId ?? next.id);
-        appending = false;
       })
-      .catch(() => { appending = false; });
+      .catch(() => { if (generation === readerSessionGeneration) appendFailedId = next.id; })
+      .finally(() => { if (generation === readerSessionGeneration) appending = false; });
+  }
+
+  /** Whether a chapter's last page has its image (or gave up on it), so the strip's end is where it looks. */
+  function stripPageSettled(scroller: HTMLElement, chunk: StripChapter) {
+    return !!scroller.querySelector<HTMLElement>(`img[data-chapter="${chunk.chapterId}"][data-local-page="${chunk.urls.length}"]`)?.dataset.pageState;
+  }
+
+  function retryAppend() {
+    if (appendFailedId !== null) clearChapterPageCache(appendFailedId);
+    appendFailedId = null;
+    appendNextChapter();
   }
 
   /** Auto next chapter: scrolling back above a strip's first chapter puts the chapter before it there. */
@@ -1182,14 +1194,10 @@
       .then((urls) => {
         if (generation !== readerSessionGeneration || style !== "longstrip" || !urls.length) return;
         if (stripChapters.some((chunk) => chunk.chapterId === prev.id) || stripChapters[0]?.chapterId !== first.chapterId) return;
-        // Keep the page in view where it is while the chapter goes in above it.
-        const scroller = containerEl;
-        const anchorEl = scroller?.querySelector<HTMLElement>(`img[data-chapter="${first.chapterId}"]`);
-        const before = anchorEl?.getBoundingClientRect().top ?? 0;
         prependedChapterIds.add(prev.id);
-        stripChapters = [{ chapterId: prev.id, chapterName: prev.name, urls }, ...stripChapters];
-        flushSync();
-        if (scroller && anchorEl?.isConnected) scroller.scrollTop += anchorEl.getBoundingClientRect().top - before;
+        keepStripInPlace(first.chapterId, () => {
+          stripChapters = [{ chapterId: prev.id, chapterName: prev.name, urls }, ...stripChapters];
+        });
         pruneStripWindow(visibleChapterId ?? first.chapterId);
       })
       .catch(() => {})
@@ -1202,7 +1210,7 @@
     if (!stripChapters.length) return;
     const lastChunk = stripChapters[stripChapters.length - 1];
     const next = neighbourOf(lastChunk.chapterId, 1);
-    if (!next || preloadedChapterIds.has(next.id)) return;
+    if (!next || appendFailedId === next.id || preloadedChapterIds.has(next.id)) return;
     const generation = readerSessionGeneration;
     preloadedChapterIds.add(next.id);
     void fetchPages(next.id)
@@ -1400,17 +1408,24 @@
       const activePage = Number(activeImg.dataset.localPage);
       const activeChId = Number(activeImg.dataset.chapter);
       store.pageNumber = activePage;
-      if (activeChId && activeChId !== visibleChapterId) visibleChapterId = activeChId;
+      if (activeChId && activeChId !== visibleChapterId) {
+        visibleChapterId = activeChId;
+        pruneStripWindow(activeChId);
+      }
       if (store.settings.autoMarkRead && activeChId) {
         const chunk = stripChaptersRef.find(c => c.chapterId === activeChId);
         const total = chunk ? chunk.urls.length : store.pageUrls.length;
         if (total > 0 && activePage >= total) markChapterRead(activeChId);
       }
-      const atChapterEnd = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 40;
-      if (atChapterEnd) {
-        const last = stripChaptersRef[stripChaptersRef.length - 1];
-        if (last && store.settings.autoMarkRead) markChapterRead(last.chapterId);
-        if (autoNext) appendNextChapter();
+      const last = stripChaptersRef[stripChaptersRef.length - 1];
+      const room = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+      if (last) {
+        // A chapter shorter than the window never crosses the read line, so it ends once its last page is on screen.
+        const atEnd = room <= 40 && stripPageSettled(scrollEl, last);
+        if (atEnd && store.settings.autoMarkRead) markChapterRead(last.chapterId);
+        // One chapter at a time: the next one goes in below while the last pages of this one are still ahead.
+        const nearEnd = activeChId === last.chapterId && room <= scrollEl.clientHeight * 1.5;
+        if (autoNext && (nearEnd || atEnd)) appendNextChapter();
       }
       const pct = (scrollEl.scrollTop + scrollEl.clientHeight) / scrollEl.scrollHeight;
       if (pct >= 0.80) preloadNextChapter();
@@ -1476,11 +1491,6 @@
       const url = store.pageUrls[store.pageNumber - 1 - i];
       if (url) preloadImage(url);
     }
-  });
-
-  $effect(() => {
-    if (style !== "longstrip") return;
-    pruneStripWindow(visibleChapterId ?? store.activeChapter?.id ?? null);
   });
 
   $effect(() => {
@@ -2479,6 +2489,8 @@
             use:cropComicPageBorders={{ pageKey: `${store.activeManga?.id ?? ""}:${chunk.chapterId}:${i + 1}:${url}`, enabled: comicSettings.cropBorders }}
             loading={i < 5 ? "eager" : "lazy"}
             decoding="async"
+            onload={(event) => { (event.currentTarget as HTMLImageElement).dataset.pageState = "loaded"; }}
+            onerror={(event) => { (event.currentTarget as HTMLImageElement).dataset.pageState = "failed"; }}
           />
         {/each}
       {/each}
@@ -2486,6 +2498,15 @@
         {@const last = stripToRender[stripToRender.length - 1]}
         {#if stripEdges.after && autoNext}
           {@render stripSeam(last.chapterId, last.chapterName, stripEdges.after.id, chapterTitle(stripEdges.after))}
+          <!-- Always here, so its words come and go without moving the seam. -->
+          <div class="strip-seam-status" role="status">
+            {#if appendFailedId === stripEdges.after.id}
+              <span class="strip-seam-n">{$_("reader_seam_failed")}</span>
+              <button class="ep-btn ep-btn--ghost" type="button" onclick={retryAppend}>{$_("reader_comments_retry")}</button>
+            {:else if appending}
+              <span class="strip-seam-n">{$_("reader_seam_loading")}</span>
+            {/if}
+          </div>
         {:else}
           <!-- The strip's last chapter: the next one waits for a click, or there is none yet. -->
           <div class="strip-chapter-edge strip-chapter-edge--end" aria-label={chapterEndLabel(last.chapterId)}>
@@ -2635,6 +2656,15 @@
   .viewer.magnified::-webkit-scrollbar { display: none; }
   .viewer.magnified .double-wrap { width: max-content; max-width: none; }
   .viewer.magnified:not(.strip) .img { height: var(--magnify-size); width: auto; max-width: none; max-height: none; flex: none; }
+  /* A page still on its way holds its place, so a chapter just added never collapses and skips ahead. */
+  .viewer.strip .img:not(:global([data-page-state="loaded"])) {
+    width: 100%;
+    max-width: min(var(--effective-width, 720px), 720px);
+    aspect-ratio: 2 / 3;
+    flex: none;
+    background: var(--ep-hover);
+    color: transparent;
+  }
   .viewer.strip.magnified .img { width: var(--magnify-size); max-width: none; height: auto; max-height: none; flex: none; }
   .viewer:focus { outline: none; }
 
@@ -2911,6 +2941,16 @@
     gap: 3px;
     padding: 40px 0 44px;
     text-align: center;
+    line-height: 18px;
+  }
+
+  .strip-seam-status {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    height: 112px;
+    flex: none;
     line-height: 18px;
   }
 
