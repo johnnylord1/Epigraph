@@ -45,8 +45,8 @@ All notable user-facing changes to Epigraph are documented here.
 - Library list rows, the selection bar and the theme editor's Nocturne start use the violet grays of the theme.
 - Returning to Home no longer flashes the previous page behind the reading summary.
 - In the first run, the welcome screen no longer slides down while Get started opens the theme step.
-- Removing a comic from the library on the main computer, or adding a removed one back, reaches a joined computer within seconds too. The open page of a comic follows when another device adds or removes it.
-- Comic changes made on the main computer, or on a phone paired with it, reach a joined computer within seconds instead of at the next 2-minute check, and the main computer's open window shows changes from phones and joined computers within seconds instead of up to a minute later.
+- Removing a comic from the library on the main computer, or adding a removed one back, reaches a joined computer within seconds too, and a comic a joined computer adds back is no longer kept as removed by the main one. The open page of a comic follows when another device adds or removes it.
+- Comic changes between two computers show on the other one in about a second, both ways; from the main computer to a joined one they could take 2 minutes. Changes from a phone reach a joined computer without waiting for that check either, and the main computer's open window shows changes from phones and joined computers within seconds instead of up to a minute later.
 - A computer that joins another one during the first run finishes syncing instead of staying on "Syncing" after its library arrived, and shows the kinds that arrived as synced instead of "Nothing to sync". It now brings that computer's comics in before saying it is done.
 - During the first run, denying a pairing request brings a new code right away, canceling a sync no longer picks another paired device, and going back to a device that is already paired no longer jumps ahead by itself.
 - The first run no longer says "Server not responding" while the server is only starting for the first time; it says so after a minute without an answer.

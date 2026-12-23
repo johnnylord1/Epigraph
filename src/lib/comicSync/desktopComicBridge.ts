@@ -54,16 +54,20 @@ const MAX_RETRY_AFTER_FAILURE_MS = 24 * 60 * 60 * 1000;
 export const COMIC_SYNC_INTERVAL_MS = 2 * 60 * 1000;
 /** Returning to the window reconciles too, at most this often. */
 const COMIC_SYNC_FOCUS_GAP_MS = 20_000;
-const COMIC_SYNC_DEBOUNCE_MS = 4_000;
-/** A change on either computer starts a run this soon, but runs are at least the debounce apart. */
-const COMIC_SYNC_SOON_MS = 1_000;
+/** A change on either computer starts a run this soon, but runs rest at least `COMIC_SYNC_MIN_REST_MS`. */
+const COMIC_SYNC_SOON_MS = 100;
+const COMIC_SYNC_MIN_REST_MS = 300;
 /**
- * A phone's change is announced before the other computer's Suwayomi has it, so one more run
- * follows the one the announcement started.
+ * A phone's change is announced before the other computer's Suwayomi has it, so more runs follow
+ * the one the announcement started. The quick one is left out when that run already found something.
  */
-const COMIC_SYNC_FOLLOW_UP_MS = 20_000;
-/** Rest after a run, in run durations, while the other computer keeps announcing changes. */
+const COMIC_SYNC_FOLLOW_UPS_MS = [2_000, 20_000];
+/**
+ * Each run owes this many times its length in rest, so changes that keep coming use a fifth of the
+ * time at most. A few changes in a row do not wait for it: it is only taken past the allowance.
+ */
 const COMIC_SYNC_GAP_PER_RUN = 4;
+const COMIC_SYNC_REST_ALLOWANCE_MS = 10_000;
 /** Sources searched at the same time while bringing works in; each source sees one search at a time. */
 const PARALLEL_SOURCES = 4;
 /** Works read for bringing in at once, and restored at once; the Core takes at most 25. */
@@ -969,7 +973,9 @@ let rerun = false;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 let dueAt = 0;
 let restUntil = 0;
-let announced = false;
+let owedRest = 0;
+let lastRunEndedAt = 0;
+let followUps: number[] = [];
 let localReader: LocalComicReader | null = null;
 
 function currentProfileId(): string | null {
@@ -977,19 +983,22 @@ function currentProfileId(): string | null {
   return profileId ? profileId : null;
 }
 
-async function runOnce(reader: LocalComicReader): Promise<void> {
+/** Resolves whether it changed this desktop's library. */
+async function runOnce(reader: LocalComicReader): Promise<boolean> {
   const profileId = currentProfileId();
-  if (!profileId || !store.runtimeServerUrl) return;
+  if (!profileId || !store.runtimeServerUrl) return false;
   try {
-    await showLocalComicChanges(profileId, await reconcileJoinedComics(profileId), reader);
+    const changes = await reconcileJoinedComics(profileId);
+    await showLocalComicChanges(profileId, changes, reader);
+    return changes.works.length > 0 || changes.categories;
   } catch (error) {
-    if (String(error).includes("needs_reauth")) return;
-    console.warn("Comic sync with the other computer failed:", error);
+    if (!String(error).includes("needs_reauth")) console.warn("Comic sync with the other computer failed:", error);
+    return false;
   }
 }
 
 /** Reconciles soon; requests during a run start one more run after it. */
-export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
+function requestComicSync(delayMs: number) {
   if (typeof window === "undefined" || !(isTauri())) return;
   if (debounce !== null) clearTimeout(debounce);
   dueAt = Date.now() + delayMs;
@@ -1006,15 +1015,22 @@ export function requestComicSync(delayMs = COMIC_SYNC_DEBOUNCE_MS) {
 
 function startRun(reader: LocalComicReader) {
   const startedAt = Date.now();
-  const followUp = announced;
-  announced = false;
-  running = runOnce(reader).finally(() => {
+  running = runOnce(reader).then((changed) => {
     running = null;
-    restUntil = Date.now() + Math.max(COMIC_SYNC_DEBOUNCE_MS, (Date.now() - startedAt) * COMIC_SYNC_GAP_PER_RUN);
+    const now = Date.now();
+    owedRest = Math.max(0, owedRest - (startedAt - lastRunEndedAt)) + (now - startedAt) * COMIC_SYNC_GAP_PER_RUN;
+    lastRunEndedAt = now;
+    restUntil = now + Math.max(COMIC_SYNC_MIN_REST_MS, owedRest - COMIC_SYNC_REST_ALLOWANCE_MS);
     if (rerun) {
       rerun = false;
-      requestComicSync();
-    } else if (followUp) requestComicSyncWithin(COMIC_SYNC_FOLLOW_UP_MS);
+      requestComicSyncWithin(0);
+      return;
+    }
+    // A run already planned keeps the follow-ups for after it.
+    if (debounce !== null) return;
+    if (changed && followUps.length > 1) followUps.shift();
+    const followUp = followUps.shift();
+    if (followUp !== undefined) requestComicSyncWithin(followUp);
   });
 }
 
@@ -1027,7 +1043,7 @@ function requestComicSyncWithin(delayMs: number) {
 
 /** The other computer said its comics changed. */
 function onRemoteChange() {
-  announced = true;
+  followUps = [...COMIC_SYNC_FOLLOW_UPS_MS];
   requestComicSyncWithin(COMIC_SYNC_SOON_MS);
 }
 
@@ -1068,6 +1084,8 @@ export async function startJoinedComicSync(reader: LocalComicReader): Promise<()
     clearInterval(timer);
     if (debounce !== null) clearTimeout(debounce);
     debounce = null;
+    followUps = [];
+    restUntil = owedRest = lastRunEndedAt = 0;
     localReader = null;
   };
 }

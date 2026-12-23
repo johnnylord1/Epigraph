@@ -755,7 +755,7 @@
     const mangaId = store.activeManga?.id;
     const marked = await gql(MARK_CHAPTER_READ, { id: chapterId, isRead }).then(() => true, (error) => { console.error(error); return false; });
     if (!marked) return;
-    requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: [chapterId] });
+    requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: [chapterId], byHand: true });
     chapters = chapters.map(c => c.id === chapterId ? { ...c, isRead } : c);
     if (mangaId) {
       if (isRead) afterChaptersRead(mangaId, [chapterId]);
@@ -769,7 +769,7 @@
     const mangaId = store.activeManga?.id;
     const marked = await gql(MARK_CHAPTERS_READ, { ids, isRead }).then(() => true, (error) => { console.error(error); return false; });
     if (!marked) return;
-    requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: ids });
+    requestProgressMirror({ mangaIds: mangaId ? [mangaId] : [], chapterIds: ids, byHand: true });
     const idSet = new Set(ids);
     chapters = chapters.map(c => idSet.has(c.id) ? { ...c, isRead } : c);
     if (mangaId) {
@@ -918,14 +918,20 @@
   onMount(() => {
     void refreshDownloadQueue({ reschedule: true });
     window.addEventListener("focus", reloadChaptersOnFocus);
-    // Read state from another device reaches Suwayomi through the syncd projection a moment later;
-    // works that already landed only wait for changes that come together.
+    // A change that was only received reaches Suwayomi a moment later, and says so again then. What
+    // already landed is read at once, and a later notice never puts off a reload already planned.
     let syncedReloadTimer: ReturnType<typeof setTimeout> | null = null;
-    const syncedUnlisten = listenSyncdComicLibraryChanged(({ localProfileId, landedWorks }) => {
+    let syncedReloadDue = 0;
+    const syncedUnlisten = listenSyncdComicLibraryChanged(({ localProfileId, landedWorks, libraryReloaded }) => {
       if (localProfileId !== normalizeLocalProfileId(store.runtimeResolvedLocalProfileId)) return;
       if (landedWorks && !landedWorks.includes(store.activeManga?.id ?? -1)) return;
-      if (syncedReloadTimer) clearTimeout(syncedReloadTimer);
-      syncedReloadTimer = setTimeout(() => { syncedReloadTimer = null; reloadAfterSync(); }, landedWorks ? 300 : 3000);
+      const delayMs = landedWorks || libraryReloaded ? 50 : 3000;
+      if (syncedReloadTimer) {
+        if (syncedReloadDue <= Date.now() + delayMs) return;
+        clearTimeout(syncedReloadTimer);
+      }
+      syncedReloadDue = Date.now() + delayMs;
+      syncedReloadTimer = setTimeout(() => { syncedReloadTimer = null; reloadAfterSync(); }, delayMs);
     }).catch(() => null);
     return () => {
       window.removeEventListener("focus", reloadChaptersOnFocus);

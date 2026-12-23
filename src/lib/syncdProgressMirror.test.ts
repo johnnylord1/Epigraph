@@ -28,6 +28,16 @@ describe("progress mirror requests", () => {
     vi.unstubAllGlobals();
   });
 
+  test("chapters marked by hand leave without waiting for a series of page turns", () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    requestProgressMirror({ chapterIds: [1], byHand: true });
+    vi.advanceTimersByTime(CATALOG_MIRROR_DEBOUNCE_MS);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    requestProgressMirror({ chapterIds: [2] });
+    vi.advanceTimersByTime(CATALOG_MIRROR_DEBOUNCE_MS);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
   test("coalesces a burst of edits into one request after the debounce", () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     requestProgressMirror({ mangaIds: [3], chapterIds: [508] });

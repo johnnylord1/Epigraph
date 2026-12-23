@@ -62,7 +62,7 @@ const V4_EVENT_LIBRARY_UPDATED: &str = "epigraph:v4-library-updated";
 /// bridge; the hosting one's looks for what this Core puts into its Suwayomi.
 const EVENT_COMIC_LIBRARY_CHANGED: &str = "syncd-comic-library-changed";
 /// A phone can send thousands of changes in a row; the window hears of them at most this often.
-const COMIC_ANNOUNCE_INTERVAL: Duration = Duration::from_secs(2);
+const COMIC_ANNOUNCE_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 struct ActiveV4Connection {

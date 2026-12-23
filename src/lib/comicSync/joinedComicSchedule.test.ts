@@ -35,43 +35,64 @@ afterEach(() => {
 });
 
 describe("joined comic sync schedule", () => {
-  it("runs a second after the other computer announces a change, and once more for a late one", async () => {
+  it("runs at once when the other computer announces a change, and twice more for a late one", async () => {
     await vi.advanceTimersByTimeAsync(4_000);
     bridge.listener?.();
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(100);
     expect(runs()).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(runs()).toBe(2);
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(runs()).toBe(2);
+    expect(runs()).toBe(3);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(runs()).toBe(2);
+    expect(runs()).toBe(3);
   });
 
-  it("sends an edit made here a second later, with nothing left to look for after it", async () => {
+  it("sends an edit made here at once, with nothing left to look for after it", async () => {
     await vi.advanceTimersByTimeAsync(4_000);
     window.dispatchEvent(new Event(COMIC_LOCAL_EDIT_EVENT));
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(100);
     expect(runs()).toBe(1);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(runs()).toBe(1);
   });
 
-  it("is not put off by changes that keep coming", async () => {
-    for (let second = 0; second < 12; second += 1) {
+  it("rests between runs but is not put off by changes that keep coming", async () => {
+    for (let tenth = 0; tenth < 100; tenth += 1) {
       bridge.listener?.();
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(100);
     }
-    expect(runs()).toBe(3);
+    expect(runs()).toBeGreaterThanOrEqual(20);
+    expect(runs()).toBeLessThanOrEqual(34);
+  });
+
+  it("takes a few changes in a row at once, then uses a fifth of the time at most", async () => {
+    bridge.invoke.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(false), 500)));
+    const announce = async (seconds: number) => {
+      for (let tenth = 0; tenth < seconds * 10; tenth += 1) {
+        bridge.listener?.();
+        await vi.advanceTimersByTimeAsync(100);
+      }
+    };
+    await announce(4);
+    expect(runs()).toBeGreaterThanOrEqual(4);
+    await announce(26);
+    const settled = runs();
+    await announce(50);
+    expect(runs() - settled).toBeGreaterThanOrEqual(18);
+    expect(runs() - settled).toBeLessThanOrEqual(21);
   });
 
   it("rests after a long run before it answers the next change", async () => {
     bridge.invoke.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(false), 5_000)));
     bridge.listener?.();
-    await vi.advanceTimersByTimeAsync(9_000);
+    // It took 5 s, so 20 s of rest are owed and 10 s of them are taken.
+    await vi.advanceTimersByTimeAsync(6_000);
     expect(runs()).toBe(1);
     bridge.listener?.();
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(8_000);
     expect(runs()).toBe(1);
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(runs()).toBe(2);
   });
 });

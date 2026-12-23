@@ -523,13 +523,16 @@ describe("startSyncLandingWatch", () => {
     expect(progress).toHaveBeenCalledTimes(2);
     expect(handlers.readWorks.mock.calls).toEqual([[[42]]]);
 
-    // Checks stay close for 15s after an event, then only the 60s safety fallback is left.
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(progress).toHaveBeenCalledTimes(5);
+    // Checks come every second for 5s after an event, every 5s until 15s, and then only the 60s
+    // safety fallback is left.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(progress).toHaveBeenCalledTimes(7);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(progress).toHaveBeenCalledTimes(9);
     await vi.advanceTimersByTimeAsync(59_000);
-    expect(progress).toHaveBeenCalledTimes(5);
+    expect(progress).toHaveBeenCalledTimes(9);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(progress).toHaveBeenCalledTimes(6);
+    expect(progress).toHaveBeenCalledTimes(10);
 
     stop();
     expect(unlisten).toHaveBeenCalledTimes(1);
@@ -549,7 +552,7 @@ describe("startSyncLandingWatch", () => {
     triggerWake?.();
     await vi.advanceTimersByTimeAsync(0);
     expect(handlers.readWorks).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(handlers.readWorks.mock.calls).toEqual([[[42]]]);
     stop();
   });

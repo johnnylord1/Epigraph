@@ -50,7 +50,7 @@ const UPDATE_CHAPTERS_PROGRESS_QUERY: &str = r#"
         lastPageRead: $lastPageRead
       }
     }) {
-      chapters { id isRead isBookmarked lastPageRead }
+      chapters { id mangaId isRead isBookmarked lastPageRead }
     }
   }
 "#;
@@ -371,27 +371,46 @@ pub async fn post_command(
         crate::syncd::v4::wake_comic_extension_capture(&session.profile_id);
     }
     // The command came from another device, so this computer's window has not seen the change.
-    if let Some(operation) = library_change(request.operation) {
+    let chapter_works = updated_chapter_works(&data);
+    let imported = if request.operation == CommandOperation::ImportWorks {
+        imported_work_ids(&state, &session, &landed_variables).await
+    } else {
+        Vec::new()
+    };
+    if !chapter_works.is_empty() {
+        for manga_id in chapter_works {
+            landed_works::record_work(&session.profile_id, manga_id);
+        }
+    } else if !imported.is_empty() {
+        for manga_id in &imported {
+            landed_works::record_projection(
+                &session.profile_id,
+                "UpdateManga",
+                &json!({ "id": manga_id }),
+            );
+        }
+    } else if let Some(operation) = library_change(request.operation) {
         landed_works::record_projection(&session.profile_id, operation, &landed_variables);
     }
     // Nor has Core: without this a phone paired here keeps the state from before a joined computer
     // changed it.
     if let Some(Extension(v4_runtime)) = v4_runtime {
         if request.operation == CommandOperation::ImportWorks {
-            // The import does not name what it created; the baseline finds what Core lacks.
+            // The baseline finds the chapters Core lacks. It never brings back a work Core knows as
+            // removed, so the works themselves are named below.
             v4_runtime.rearm_comic_baseline(&session.profile_id);
-        } else {
-            let (manga_ids, chapter_ids, catalog) =
-                mirrored_edit(request.operation, &landed_variables);
-            super::local::mirror_comic_edits(
-                &state,
-                &v4_runtime,
-                session.profile_id.clone(),
-                manga_ids,
-                chapter_ids,
-                catalog,
-            );
         }
+        let (mut manga_ids, chapter_ids, catalog) =
+            mirrored_edit(request.operation, &landed_variables);
+        manga_ids.extend(imported);
+        super::local::mirror_comic_edits(
+            &state,
+            &v4_runtime,
+            session.profile_id.clone(),
+            manga_ids,
+            chapter_ids,
+            catalog,
+        );
     }
 
     Ok(Json(CommandResponse {
@@ -550,6 +569,78 @@ fn library_change(operation: CommandOperation) -> Option<&'static str> {
         | CommandOperation::InstallExtension
         | CommandOperation::UninstallExtension => None,
     }
+}
+
+/// The works whose chapters an `UpdateChaptersProgress` answer lists. The command names only
+/// chapters, and a change without its work makes the window read the whole library.
+fn updated_chapter_works(data: &Value) -> BTreeSet<i64> {
+    data["updateChapters"]["chapters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chapter| chapter["mangaId"].as_i64())
+        .filter(|id| *id > 0)
+        .collect()
+}
+
+const IMPORTED_WORKS_QUERY: &str = r#"
+  query EpigraphCoreImportedWorks($urls: [String!]) {
+    mangas(filter: { url: { in: $urls }, inLibrary: { equalTo: true } }) {
+      nodes { id sourceId url }
+    }
+  }
+"#;
+
+/// The ids of the works an import just brought into the library. Empty when they cannot be read:
+/// the window then reads the whole library, as for any change without its works.
+async fn imported_work_ids(
+    state: &SharedAppState,
+    session: &AuthenticatedSession,
+    variables: &Value,
+) -> Vec<i64> {
+    let urls: Vec<&str> = variables["works"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|work| work["url"].as_str())
+        .collect();
+    match suwayomi_catalog::execute_graphql_document(
+        state,
+        session,
+        IMPORTED_WORKS_QUERY,
+        json!({ "urls": urls }),
+        false,
+    )
+    .await
+    {
+        Ok(answer) => match_imported_works(variables, &answer),
+        Err(error) => {
+            tracing::debug!(?error, "imported works could not be read back");
+            Vec::new()
+        }
+    }
+}
+
+/// Two sources can use the same url, so a work counts only with its own source.
+fn match_imported_works(variables: &Value, answer: &Value) -> Vec<i64> {
+    let imported: BTreeSet<(&str, &str)> = variables["works"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|work| Some((work["sourceId"].as_str()?, work["url"].as_str()?)))
+        .collect();
+    answer["mangas"]["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|node| {
+            node["sourceId"]
+                .as_str()
+                .zip(node["url"].as_str())
+                .is_some_and(|work| imported.contains(&work))
+        })
+        .filter_map(|node| node["id"].as_i64())
+        .collect()
 }
 
 /// The works, chapters and catalog a command changed, for Core to read back from Suwayomi.
@@ -1551,6 +1642,25 @@ mod tests {
             mirrored_edit(CommandOperation::FetchChapters, &json!({"mangaId":7})),
             (vec![], vec![], false)
         );
+    }
+
+    #[test]
+    fn a_chapter_update_names_the_works_it_changed() {
+        let answer = json!({"updateChapters":{"chapters":[
+            {"id":4,"mangaId":7}, {"id":9,"mangaId":7}, {"id":12,"mangaId":8}
+        ]}});
+        assert_eq!(updated_chapter_works(&answer), BTreeSet::from([7, 8]));
+        assert!(updated_chapter_works(&json!({"updateManga":{"manga":{"id":7}}})).is_empty());
+    }
+
+    #[test]
+    fn an_import_names_only_the_works_it_brought_in() {
+        let variables = json!({"works":[{"sourceId":"5","url":"/a"},{"sourceId":"5","url":"/b"}]});
+        let answer = json!({"mangas":{"nodes":[
+            {"id":7,"sourceId":"5","url":"/a"}, {"id":8,"sourceId":"6","url":"/b"}
+        ]}});
+        assert_eq!(match_imported_works(&variables, &answer), vec![7]);
+        assert!(match_imported_works(&variables, &json!({})).is_empty());
     }
 
     #[test]
