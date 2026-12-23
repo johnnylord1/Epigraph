@@ -80,6 +80,18 @@ export async function closeReaderComments(sessionId: string, refocus = false): P
   await invoke("reader_comments_close", { sessionId, refocus });
 }
 
+/** `scheduled`: a comments page was still letting go of the sign-in data, so it is removed the next time comments
+ * open; until then they open signed out. */
+export type ReaderCommentsClearResult = "cleared" | "scheduled";
+
+/** Signs out of every site shown in reader comments (Disqus, Google, the sources' own accounts, Cloudflare checks).
+ * Open comment pages close. Only the comments sign-in data is removed, never library, download or app data. */
+export async function clearReaderCommentsSignIns(): Promise<ReaderCommentsClearResult> {
+  if (shouldUseMocks()) return (await mocks()).mockClearReaderCommentsSignIns();
+  if (!isTauri()) return "cleared";
+  return invoke<ReaderCommentsClearResult>("reader_comments_clear_sign_ins");
+}
+
 /** Follows one comments session. The event is sent to the reader's own webview, so a detached reader hears its
  * page and nobody else's. */
 export async function listenReaderComments(

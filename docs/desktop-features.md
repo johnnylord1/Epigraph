@@ -324,10 +324,22 @@ the user one operational workspace:
   to the right, left, or bottom of the reader; the page, bars, and other reader
   panels make room for it, the panel follows the chapter in view, and its dock
   and size are remembered. Only public `https` pages load (no local, private,
-  or credential-bearing addresses), in a private session without devtools,
-  popups, or navigation off public `https`. Books and chapters without a
-  public page have no comments. Detached reader windows show their own panel,
-  resolved through the main window.
+  or credential-bearing addresses), without devtools or navigation off public
+  `https`. Sign-ins made in the panel (Disqus, Google, the source's own
+  account) and Cloudflare clearance persist in a WebView2 profile of their
+  own, `%LOCALAPPDATA%\Epigraph\reader-comments`, separate from the app's
+  data and with basic tracking prevention. A page may open a sign-in window
+  only on its own site or on Disqus, Google, Facebook, X, Apple, or Discord;
+  that small window shares the page's profile, follows the same address
+  rules, and cannot open further windows. Every other popup stays blocked.
+  `reader_comments_clear_sign_ins` signs out of everything by closing the
+  comment pages and removing only that marked folder (never through a link);
+  when WebView2 still holds it, the removal waits for the next open and
+  comments open in a private session until then. Debug builds (which set
+  `WEBVIEW2_USER_DATA_FOLDER`) always use a private session. On macOS the
+  button opens the page in the default browser instead. Books and chapters
+  without a public page have no comments. Detached reader windows show their
+  own panel, resolved through the main window.
 - Downloads expose queued, active, finished, failed, pause, resume, cancel,
   retry, and local/offline states. Optionally, the next chapters of a library
   comic download while you read, and read chapters are deleted from disk. The

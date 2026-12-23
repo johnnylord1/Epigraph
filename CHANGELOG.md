@@ -107,6 +107,7 @@ All notable user-facing changes to Epigraph are documented here.
 ### Added
 
 - The Desktop reader can show the source site's comments for the comic or novel chapter in view, in a panel docked to the right, left, or bottom of the page. It opens from the bottom bar, beside the page count, which also shows the chapter's comment count for MangaDex, WEBTOON, Asura, and Weeb Central.
+- Sign-ins made in the reader's comments panel (Disqus, Google, the source's own account) now stay saved across panel opens and app restarts, in a comments-only profile kept apart from library data. Sign-in windows open in a small window of their own; ad and other popups stay blocked. On macOS, Comments opens the page in the default browser.
 
 ## [1.0.7] - 2026-12-06
 

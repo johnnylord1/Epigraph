@@ -120,6 +120,15 @@ export function mockCloseReaderComments(sessionId: string) {
   sessions.delete(sessionId);
 }
 
+/** Signing out closes every open comments page, the way the desktop app does, and tells its panel to close. */
+export function mockClearReaderCommentsSignIns(): "cleared" {
+  for (const sessionId of [...sessions.keys()]) {
+    mockCloseReaderComments(sessionId);
+    notify(sessionId, "close", null);
+  }
+  return "cleared";
+}
+
 export function mockListenReaderComments(sessionId: string, listener: Listener): () => void {
   const set = listeners.get(sessionId) ?? new Set<Listener>();
   set.add(listener);
